@@ -529,13 +529,10 @@
       white-space: nowrap;
     }
     .workspace-brand {
-      position: relative;
-      isolation: isolate;
       justify-self: start;
       min-height: 44px;
       margin-inline-start: -8px;
       padding-inline: 8px;
-      overflow: hidden;
       border-radius: 8px;
       color: var(--accent);
       text-decoration: none;
@@ -544,23 +541,24 @@
       font: 700 22px/1 "Space Grotesk", "Segoe UI", sans-serif;
       letter-spacing: -.8px;
     }
-    @media (forced-colors: none) {
-      :root:not([data-preview="frame"]) .workspace-brand:is(:hover, :focus-visible) {
-        background-color: var(--brand-hover);
-      }
-      @media (prefers-reduced-motion: no-preference) {
-        :root:not([data-preview="frame"]) .workspace-brand:is(:hover, :focus-visible)::before {
-          position: absolute;
-          z-index: -1;
-          inset: 0;
-          content: "";
-          pointer-events: none;
-          background: linear-gradient(110deg, transparent 24%, var(--brand-glint) 50%, transparent 76%);
-          animation: wordmark-sheen 760ms linear both;
+    @supports (background-clip: text) {
+      @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+        :root:not([data-preview="frame"]) .workspace-brand:is(:hover, :focus-visible) > .workspace-brand-name {
+          color: transparent;
+          background-image: linear-gradient(108deg,
+            var(--accent) 36%,
+            var(--brand-glint-tint) 41%,
+            var(--brand-glint) 46% 54%,
+            var(--brand-glint-tint) 59%,
+            var(--accent) 64%
+          );
+          background-size: 300% 100%;
+          background-clip: text;
+          animation: wordmark-sheen 900ms linear both;
         }
         @keyframes wordmark-sheen {
-          from { transform: translateX(-100%); }
-          to { transform: translateX(100%); }
+          from { background-position: 100% 50%; }
+          to { background-position: 0% 50%; }
         }
       }
     }

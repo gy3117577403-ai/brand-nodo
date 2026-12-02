@@ -26,8 +26,8 @@
   --muted: #6d7a73;
   --control-text: #55645d;
   --accent: #21604e;
-  --brand-hover: #dfefe7;
-  --brand-glint: #fff;
+  --brand-glint-tint: #1d7d66;
+  --brand-glint: #109f75;
   --focus: #30856c;
   --overdue: #9a503b;
 
@@ -87,8 +87,8 @@
   --muted: #98aca1;
   --control-text: #aec2b6;
   --accent: #a3d9c0;
-  --brand-hover: #2b4439;
-  --brand-glint: #3c5d4e;
+  --brand-glint-tint: #54dfb3;
+  --brand-glint: #f1fff7;
   --focus: #8dceb2;
   --overdue: #eba78e;
 
