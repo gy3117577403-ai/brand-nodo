@@ -761,6 +761,7 @@
       .detail-content { animation: none; }
     }
   </style>
+  <link rel="stylesheet" href="./workbench-sales.css">
   <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=5">
 </head>
 <body>
@@ -790,6 +791,176 @@
       </nav>
       <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
     </header>
+
+    <main class="sales-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
+      <header class="page-heading sales-heading">
+        <h1 id="sales-title">销售工作台</h1>
+        <div class="sales-tools">
+          <label class="search sales-search">
+            <span class="icon icon-search" aria-hidden="true"></span>
+            <span class="sr-only">搜索客户、商机或报价单号</span>
+            <input id="sales-search" type="search" placeholder="搜索客户、商机或报价单号" autocomplete="off">
+          </label>
+          <button type="button" class="button primary" id="sales-create-quote">
+            <span class="icon icon-plus" aria-hidden="true"></span>新建报价
+          </button>
+        </div>
+      </header>
+
+      <div class="sales-layout">
+        <section class="sales-queue" aria-labelledby="sales-queue-title">
+          <header class="sales-queue-header">
+            <div class="sales-queue-title">
+              <h2 id="sales-queue-title">我的待办</h2>
+              <span class="sales-count tabular" id="sales-count" role="status"></span>
+            </div>
+            <div class="sales-filters" role="group" aria-label="待办范围">
+              <button type="button" data-sales-filter="all" aria-pressed="true" aria-controls="sales-rows">全部</button>
+              <button type="button" data-sales-filter="mine" aria-pressed="false" aria-controls="sales-rows">需我处理</button>
+              <button type="button" data-sales-filter="internal" aria-pressed="false" aria-controls="sales-rows">等待内部处理</button>
+              <button type="button" data-sales-filter="followup" aria-pressed="false" aria-controls="sales-rows">客户跟进</button>
+            </div>
+          </header>
+          <div class="sales-table-scroll">
+            <table class="sales-table" aria-labelledby="sales-queue-title">
+              <colgroup>
+                <col><col class="sales-col-code"><col class="sales-col-stage"><col class="sales-col-owner"><col class="sales-col-date">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">客户与商机</th>
+                  <th scope="col">报价与版本</th>
+                  <th scope="col">当前环节</th>
+                  <th scope="col">当前处理</th>
+                  <th scope="col">最近更新</th>
+                </tr>
+              </thead>
+              <tbody id="sales-rows"></tbody>
+            </table>
+          </div>
+          <p class="sales-empty" id="sales-empty" hidden></p>
+        </section>
+
+        <aside class="sales-preview" aria-label="报价详情">
+          <div id="sales-quote-detail"></div>
+          <p id="sales-selection-status" class="sr-only" role="status"></p>
+        </aside>
+      </div>
+
+      <template id="sales-row-template">
+        <tr>
+          <td>
+            <button class="sales-row-trigger" type="button" aria-pressed="false" aria-controls="sales-quote-detail">
+              <strong data-field="customer"></strong>
+              <span data-field="subject"></span>
+            </button>
+          </td>
+          <td class="sales-reference">
+            <strong class="tabular" data-field="id"></strong>
+            <span class="tabular" data-field="version"></span>
+          </td>
+          <td><span class="status" data-field="stage"></span></td>
+          <td class="sales-row-owner" data-field="processor"></td>
+          <td><time class="sales-row-date tabular" data-field="date"></time></td>
+        </tr>
+      </template>
+
+      <template id="sales-detail-template">
+        <article class="sales-detail">
+          <header class="sales-detail-header">
+            <div class="sales-detail-meta">
+              <span class="sales-detail-code tabular" data-field="reference"></span>
+              <span class="status" data-field="stage"></span>
+            </div>
+            <h2 data-field="subject"></h2>
+            <p data-field="customer"></p>
+          </header>
+          <div class="sales-detail-body">
+            <section class="sales-next">
+              <div class="sales-next-heading">
+                <h3>下一步</h3>
+                <span data-field="processor"></span>
+              </div>
+              <p data-field="next"></p>
+            </section>
+            <dl class="sales-figures">
+              <div>
+                <dt data-field="amountLabel"></dt>
+                <dd class="sales-detail-amount tabular" data-field="amount"></dd>
+              </div>
+              <div>
+                <dt>柜体数量</dt>
+                <dd class="tabular" data-field="quantity"></dd>
+              </div>
+            </dl>
+            <ol class="sales-progress" aria-label="报价进度">
+              <li>选型</li>
+              <li>核算</li>
+              <li>批准</li>
+              <li>发出</li>
+            </ol>
+            <section class="sales-drawing">
+              <h3>原图与版本</h3>
+              <div class="sales-document">
+                <span class="icon icon-folder" aria-hidden="true"></span>
+                <div>
+                  <strong data-field="drawing"></strong>
+                  <p data-field="revision"></p>
+                </div>
+              </div>
+            </section>
+          </div>
+          <footer class="sales-detail-footer">
+            <button type="button" class="button primary" data-sales-open-quote data-field="action"></button>
+          </footer>
+        </article>
+      </template>
+
+      <dialog id="sales-quote-dialog" aria-labelledby="sales-quote-title">
+        <form method="dialog">
+          <div class="form-heading">
+            <h2 id="sales-quote-title"></h2>
+            <button type="submit" class="button ghost icon-button" aria-label="关闭报价资料">
+              <span class="icon icon-close" aria-hidden="true"></span>
+            </button>
+          </div>
+          <dl class="form-body form-grid sales-quote-sheet">
+            <div><dt>客户</dt><dd data-field="customer"></dd></div>
+            <div><dt>商机</dt><dd data-field="subject"></dd></div>
+            <div><dt>产品</dt><dd>AE-202 双门柜</dd></div>
+            <div><dt>规格</dt><dd class="tabular" data-field="specification"></dd></div>
+            <div><dt>报价版本</dt><dd class="tabular" data-field="version"></dd></div>
+            <div><dt>原图</dt><dd data-field="drawing"></dd></div>
+            <div><dt>含税单价</dt><dd class="tabular" data-field="unitPrice"></dd></div>
+            <div><dt data-field="amountLabel"></dt><dd class="tabular" data-field="amount"></dd></div>
+          </dl>
+          <div class="form-actions"><button type="submit" class="button">返回待办</button></div>
+        </form>
+      </dialog>
+
+      <dialog id="sales-create-dialog" aria-labelledby="sales-create-title">
+        <form id="sales-create-form">
+          <div class="form-heading">
+            <h2 id="sales-create-title">新建报价</h2>
+            <button type="button" class="button ghost icon-button" aria-label="关闭新建报价" data-sales-close-form>
+              <span class="icon icon-close" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="form-body">
+            <label class="field"><span>客户名称</span><input name="customer" required maxlength="60" autofocus></label>
+            <label class="field"><span>商机名称</span><input name="subject" required maxlength="100"></label>
+            <div class="form-grid">
+              <label class="field"><span>产品型号</span><input value="AE-202" readonly></label>
+              <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="button" data-sales-close-form>取消</button>
+            <button type="submit" class="button primary">创建草稿</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
 
     <main class="dashboard-page" id="project-dashboard" hidden>
       <header class="dashboard-summary">
@@ -1018,6 +1189,7 @@
     </form>
   </dialog>
   <script src="./arc-segmented-control/dist/project-scope.js?v=5"></script>
+  <script src="./workbench-sales.js"></script>
   <script>
     "use strict";
 
@@ -1108,6 +1280,7 @@
       scroll: byId("dashboard-table-scroll"),
       detailSlot: byId("dashboard-detail-slot")
     };
+    const salesView = { page: byId("sales-workbench") };
     let activeView = null;
     const scopeHost = byId("project-scope");
     const scopeButtons = [...scopeHost.querySelectorAll("[data-scope]")];
@@ -1579,7 +1752,9 @@
     }
 
     function syncWorkspaceNavigation() {
-      const current = activeView === dashboardView ? "dashboard" : state.role;
+      let current = state.role;
+      if (activeView === dashboardView) current = "dashboard";
+      if (activeView === salesView) current = "sales";
       if (renderCenteredNav) {
         renderCenteredNav(current, workspaceBrand.href);
         return;
@@ -1605,6 +1780,7 @@
       }
       byId("close-detail").removeAttribute("title");
     } else {
+      mountSalesWorkbench(salesView.page, people.lin.name, formatAmount);
       window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name, () => {
         byId("account-profile-name").textContent = people.lin.name;
         accountProfileDialog.showModal();
@@ -1616,24 +1792,31 @@
     function applyWorkspaceLocation() {
       const route = new URLSearchParams(location.search);
       const onDashboard = route.get("view") === "dashboard";
-      const nextView = onDashboard ? dashboardView : listView;
+      const requestedRole = route.get("role");
+      const onSales = !onDashboard && !framePreview && requestedRole === "sales" && !route.has("project");
+      let nextView = listView;
+      if (onDashboard) nextView = dashboardView;
+      if (onSales) nextView = salesView;
       const viewChanged = activeView !== nextView;
       const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
 
       if (viewChanged) {
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
+        for (const dialog of salesView.page.querySelectorAll("dialog[open]")) dialog.close();
         activeView = nextView;
-        dashboardView.page.hidden = !onDashboard;
-        listView.page.hidden = onDashboard;
-        activeView.detailSlot.append(ui.detail);
+        dashboardView.page.hidden = activeView !== dashboardView;
+        salesView.page.hidden = activeView !== salesView;
+        listView.page.hidden = activeView !== listView;
+        activeView.detailSlot?.append(ui.detail);
       }
 
       if (onDashboard) {
         document.title = framePreview ? "布局预览" : "仪表盘 · NODO";
         renderDashboardFromLocation();
+      } else if (onSales) {
+        document.title = "销售工作台 · NODO";
       } else {
-        const requestedRole = route.get("role");
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
         if (viewChanged || state.role !== role) changeRole(role);
