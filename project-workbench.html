@@ -737,7 +737,7 @@
       .detail-content { animation: none; }
     }
   </style>
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=3">
 </head>
 <body>
   <div class="workspace">
@@ -765,7 +765,7 @@
           </li>
         </ul>
       </nav>
-      <div class="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+      <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
     </header>
 
     <main class="dashboard-page" id="project-dashboard" hidden>
@@ -980,7 +980,7 @@
       </div>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=2"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=3"></script>
   <script>
     "use strict";
 
@@ -1566,6 +1566,8 @@
         control.inert = true;
       }
       byId("close-detail").removeAttribute("title");
+    } else {
+      window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name);
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);

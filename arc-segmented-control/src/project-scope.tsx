@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CenteredNavigation } from "./arc/site-header/centered-navigation";
+import { UserMenu } from "./arc/user-menu/user-menu";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
@@ -44,4 +45,8 @@ export function mountCenteredNav(host: HTMLElement) {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
     flushSync(() => root.render(<CenteredNavigation items={items} current={current} />));
   };
+}
+
+export function mountUserMenu(host: HTMLElement, name: string) {
+  createRoot(host).render(<UserMenu user={{ name, caption: "当前账号" }} showName showTheme={false} />);
 }
