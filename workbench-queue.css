@@ -39,7 +39,7 @@
 }
 
 .queue-title { display: flex; align-items: baseline; gap: 10px; }
-.queue-title h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.queue-title :is(h1, h2) { font-size: 16px; line-height: 22px; font-weight: 600; }
 .queue-count { color: var(--secondary); font-size: 12px; white-space: nowrap; }
 
 .queue-table-scroll {

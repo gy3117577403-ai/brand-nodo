@@ -895,55 +895,59 @@
       </dialog>
     </main>
 
-    <main class="queue-page home-page" id="home-workbench" aria-labelledby="home-title" hidden>
-      <header class="page-heading home-heading">
-        <h1 id="home-title">工作台</h1>
-      </header>
-
-      <div class="home-metrics" role="group" aria-label="按待办状态筛选">
-        <button class="home-metric" type="button" data-home-filter="mine" aria-pressed="false" aria-controls="home-rows">
-          <span class="home-metric-label">待我处理</span>
-          <span class="home-metric-hint">由我继续办理</span>
-          <strong class="home-metric-count tabular"></strong>
-        </button>
-        <button class="home-metric" type="button" data-home-filter="waiting" aria-pressed="false" aria-controls="home-rows">
-          <span class="home-metric-label">等待协作</span>
-          <span class="home-metric-hint">由其他岗位处理</span>
-          <strong class="home-metric-count tabular"></strong>
-        </button>
-        <button class="home-metric" type="button" data-home-filter="attention" aria-pressed="false" aria-controls="home-rows">
-          <span class="home-metric-label">需关注</span>
-          <span class="home-metric-hint">退回补件或逾期</span>
-          <strong class="home-metric-count tabular"></strong>
-        </button>
-      </div>
-
+    <main class="queue-page home-page" id="home-workbench" aria-labelledby="home-queue-title" hidden>
       <div class="queue-layout">
-        <section class="queue-panel" aria-labelledby="home-queue-title">
-          <header class="queue-header">
-            <div class="queue-title">
-              <h2 id="home-queue-title">我的工作</h2>
-              <span class="queue-count tabular" id="home-count" role="status"></span>
+        <div class="home-column">
+          <section class="queue-panel home-queue" aria-labelledby="home-queue-title">
+            <header class="queue-header">
+              <div class="queue-title">
+                <h1 id="home-queue-title">我的工作</h1>
+                <span class="queue-count tabular" id="home-count" role="status"></span>
+              </div>
+              <button class="button ghost" type="button" id="home-clear" hidden>清除筛选</button>
+            </header>
+            <div class="home-metrics" role="group" aria-label="按待办状态筛选">
+              <button class="home-metric" type="button" data-home-filter="mine" aria-pressed="false" aria-controls="home-rows">
+                <span class="home-metric-label">待我处理</span>
+                <span class="home-metric-hint">由我继续办理</span>
+                <strong class="home-metric-count tabular"></strong>
+              </button>
+              <button class="home-metric" type="button" data-home-filter="waiting" aria-pressed="false" aria-controls="home-rows">
+                <span class="home-metric-label">等待协作</span>
+                <span class="home-metric-hint">由其他岗位处理</span>
+                <strong class="home-metric-count tabular"></strong>
+              </button>
+              <button class="home-metric" type="button" data-home-filter="attention" aria-pressed="false" aria-controls="home-rows">
+                <span class="home-metric-label">需关注</span>
+                <span class="home-metric-hint">退回补件或逾期</span>
+                <strong class="home-metric-count tabular"></strong>
+              </button>
             </div>
-            <button class="button ghost" type="button" id="home-clear" hidden>清除筛选</button>
-          </header>
-          <div class="queue-table-scroll">
-            <table class="queue-table" aria-labelledby="home-queue-title">
-              <colgroup><col><col class="home-col-module"><col class="home-col-stage"><col class="home-col-owner"><col class="home-col-time"></colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">待办事项</th>
-                  <th scope="col">所属模块</th>
-                  <th scope="col">当前环节</th>
-                  <th scope="col">当前处理</th>
-                  <th scope="col">最近更新</th>
-                </tr>
-              </thead>
-              <tbody id="home-rows"></tbody>
-            </table>
-          </div>
-          <p class="queue-empty" id="home-empty" hidden>当前筛选没有待办</p>
-        </section>
+            <div class="queue-table-scroll">
+              <table class="queue-table" aria-labelledby="home-queue-title">
+                <colgroup><col><col class="home-col-module"><col class="home-col-stage"><col class="home-col-owner"><col class="home-col-time"></colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">待办事项</th>
+                    <th scope="col">所属模块</th>
+                    <th scope="col">当前环节</th>
+                    <th scope="col">当前处理</th>
+                    <th scope="col">最近更新</th>
+                  </tr>
+                </thead>
+                <tbody id="home-rows"></tbody>
+              </table>
+            </div>
+            <p class="queue-empty" id="home-empty" hidden>当前筛选没有待办</p>
+          </section>
+
+          <section class="queue-panel home-recent" aria-labelledby="home-recent-title">
+            <header class="queue-header">
+              <div class="queue-title"><h2 id="home-recent-title">最近办理</h2></div>
+            </header>
+            <p class="queue-empty home-recent-empty">暂无办理记录</p>
+          </section>
+        </div>
 
         <aside class="queue-preview" aria-label="当前任务详情">
           <div id="home-detail"></div>
