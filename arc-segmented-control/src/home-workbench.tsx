@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight } from "lucide-react";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "./shadcn/item";
+import { ArrowRight, DraftingCompass, FileText } from "lucide-react";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "./shadcn/item";
 import "./home-workbench.css";
 
 interface WorkbenchTask {
@@ -26,7 +26,7 @@ interface WorkbenchTask {
 function TaskDetail({ task }: { task: WorkbenchTask }) {
   return (
     <article id="home-task-detail" className="home-task-detail" aria-labelledby="home-task-detail-title">
-      <div key={task.id} className="home-task-detail-content">
+      <div className="home-task-detail-content">
         <header className="home-task-detail-header">
           <div className="home-task-detail-meta">
             <span>{task.module}</span>
@@ -46,7 +46,7 @@ function TaskDetail({ task }: { task: WorkbenchTask }) {
           </div>
         </dl>
         <div className="home-task-detail-sections">
-          <section>
+          <section className="home-task-next">
             <h3>下一步</h3>
             <p>{task.next}</p>
           </section>
@@ -87,6 +87,7 @@ function HomeWorkbench({ tasks }: { tasks: WorkbenchTask[] }) {
         <ItemGroup className="home-task-rows" aria-label="待办事项">
           {tasks.map(task => {
             const isSelected = task.id === selected.id;
+            const TaskIcon = task.module === "技术任务" ? DraftingCompass : FileText;
             const titleId = "home-task-title-" + task.id;
             const contextId = "home-task-context-" + task.id;
             const labelId = "home-task-status-" + task.id;
@@ -104,11 +105,15 @@ function HomeWorkbench({ tasks }: { tasks: WorkbenchTask[] }) {
                   aria-controls="home-task-detail"
                   onClick={() => setSelectedId(task.id)}
                 >
+                  <ItemMedia aria-hidden="true">
+                    <TaskIcon size={16} strokeWidth={1.65} />
+                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle id={titleId}>{task.title}</ItemTitle>
-                    <ItemDescription id={contextId}>{task.module} · {task.context}</ItemDescription>
+                    <ItemDescription id={contextId}>{task.context}</ItemDescription>
                   </ItemContent>
                   <ItemActions>
+                    <time className="tabular" dateTime={task.updated}>{task.date}</time>
                     <span id={labelId} className={"status " + task.tone}>{task.label}</span>
                   </ItemActions>
                 </Item>
@@ -117,7 +122,7 @@ function HomeWorkbench({ tasks }: { tasks: WorkbenchTask[] }) {
           })}
         </ItemGroup>
       </section>
-      <TaskDetail task={selected} />
+      <TaskDetail key={selected.id} task={selected} />
       <p className="sr-only" role="status">当前详情：{selected.title}</p>
     </div>
   );

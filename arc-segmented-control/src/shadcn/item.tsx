@@ -22,6 +22,10 @@ export function Item({ render, variant = "default", size = "default", ...props }
 }
 
 // Phrasing elements let the entire item render as a native button.
+export function ItemMedia(props: ComponentProps<"span">) {
+  return <span data-slot="item-media" data-variant="icon" {...props} />;
+}
+
 export function ItemContent(props: ComponentProps<"span">) {
   return <span data-slot="item-content" {...props} />;
 }
