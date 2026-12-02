@@ -694,7 +694,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=5">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=6">
 </head>
 <body>
   <div class="workspace">
@@ -1064,9 +1064,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=5"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=6"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js"></script>
+  <script src="./workbench-home.js"></script>
   <script>
     "use strict";
 
@@ -1584,6 +1585,7 @@
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
+    mountHomeWorkbench(homeView.page, { projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
@@ -1655,6 +1657,7 @@
       applyWorkspaceLocation();
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
+    homeView.page.addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>

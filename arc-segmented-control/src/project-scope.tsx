@@ -7,6 +7,8 @@ import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
+export { mountHomeWorkbench } from "./home-workbench";
+
 interface ScopeOption {
   value: string;
   label: string;
