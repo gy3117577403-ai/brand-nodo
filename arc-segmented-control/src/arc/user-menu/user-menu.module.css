@@ -42,11 +42,9 @@
 .identity { display: grid; min-width: 0; flex: 1; gap: 2px; }
 /* The name keeps its room; a long plan or role shrinks and truncates first. */
 .nameRow { display: flex; min-width: 0; align-items: center; gap: 6px; }
-.name { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--foreground); font-size: calc(var(--text-sm) - 1px); font-weight: 500; letter-spacing: -.012em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.name { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--foreground); font-size: 13px; font-weight: 600; letter-spacing: -.012em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .plan { display: inline-block; min-width: 0; max-width: 55%; flex: 0 100 auto; overflow: hidden; height: 17px; padding: 0 5px; border: .5px solid var(--menu-line); border-radius: 4px; background: color-mix(in oklab, var(--foreground) 4%, transparent); color: var(--text-secondary); font-size: 11px; font-weight: 500; letter-spacing: -.005em; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.email { overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); letter-spacing: -.008em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.panel[data-identity-only] .name { font-size: 13px; font-weight: 600; }
-.panel[data-identity-only] .email { font-size: 11px; }
+.email { overflow: hidden; color: var(--text-muted); font-size: 11px; letter-spacing: -.008em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 
 .list { position: relative; }
 .separator { height: .5px; margin: var(--inset) calc(var(--inset) * -1); background: var(--menu-line); }
@@ -58,10 +56,12 @@
 .item { position: relative; display: flex; width: 100%; height: var(--row); box-sizing: border-box; align-items: center; gap: 10px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); font: inherit; font-size: calc(var(--text-sm) - 1px); text-align: left; cursor: pointer; outline: none; user-select: none; -webkit-tap-highlight-color: transparent; transition: color var(--duration-fast) var(--ease-standard); }
 .icon { display: inline-grid; width: 16px; flex: none; place-items: center; color: var(--text-secondary); transition: color var(--duration-fast) var(--ease-standard); }
 .item:focus .icon { color: var(--foreground); }
+.item:disabled { color: var(--text-muted); cursor: not-allowed; }
+.item:disabled .icon { color: inherit; }
 .itemLabel { position: relative; display: inline-flex; min-width: 0; flex: 1; }
 .rise { display: inline-block; white-space: nowrap; }
 /* Sign out is not destructive, so it stays neutral like every other row. */
-@media (hover: none) { .item:active { background: var(--surface-muted); } }
+@media (hover: none) { .item:enabled:active { background: var(--surface-muted); } }
 
 .keys { display: inline-flex; flex: none; align-items: center; gap: 1px; margin-left: auto; color: var(--text-muted); font-family: var(--font-body); font-size: var(--text-xs); letter-spacing: 0; opacity: .8; font-variant-numeric: tabular-nums; }
 .key { display: inline-block; min-width: 1.05em; font: inherit; text-align: center; }
@@ -75,8 +75,10 @@
 :global([data-theme="dark"]) .thumb { background: color-mix(in oklab, var(--foreground) 20%, var(--surface-raised)); box-shadow: none; }
 .segment { display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; transition: color var(--duration-fast) var(--ease-standard); }
 .segment .dot { --dot-size: 9px; --presence-surface: var(--surface-raised); }
-@media (hover: hover) and (pointer: fine) { .segment:hover { color: var(--text-secondary); } }
+@media (hover: hover) and (pointer: fine) { .segment:enabled:hover { color: var(--text-secondary); } }
 .segment[aria-checked="true"] { color: var(--foreground); }
+.segment:disabled { cursor: not-allowed; }
+.segment:disabled:not([aria-checked="true"]) { opacity: .55; }
 
 .spinner { animation: user-menu-spin .8s linear infinite; } /* motion: continuous spinner */
 @keyframes user-menu-spin { to { transform: rotate(360deg); } }

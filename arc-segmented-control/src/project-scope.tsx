@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { CreditCard, Settings, UserRound } from "lucide-react";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CenteredNavigation } from "./arc/site-header/centered-navigation";
 import { UserMenu } from "./arc/user-menu/user-menu";
@@ -47,6 +48,19 @@ export function mountCenteredNav(host: HTMLElement) {
   };
 }
 
-export function mountUserMenu(host: HTMLElement, name: string) {
-  createRoot(host).render(<UserMenu user={{ name, caption: "当前账号" }} showName showTheme={false} />);
+export function mountUserMenu(host: HTMLElement, name: string, onProfile: () => void) {
+  createRoot(host).render(
+    <UserMenu
+      user={{ name, caption: "当前账号" }}
+      showName
+      theme="light"
+      themeReadOnly
+      showSignOut
+      items={[
+        { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
+        { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
+        { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
+      ]}
+    />
+  );
 }

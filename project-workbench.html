@@ -506,6 +506,9 @@
     .form-body { display: grid; gap: 13px; padding: 16px; }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+    #account-profile-dialog { width: min(344px, calc(100vw - 32px)); }
+    .account-profile-details dt { color: var(--secondary); font-size: 12px; }
+    .account-profile-details dd { margin-top: 4px; font-weight: 600; }
 
     .workspace-topbar {
       display: grid;
@@ -737,7 +740,7 @@
       .detail-content { animation: none; }
     }
   </style>
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=3">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=4">
 </head>
 <body>
   <div class="workspace">
@@ -980,7 +983,21 @@
       </div>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=3"></script>
+  <dialog id="account-profile-dialog" aria-labelledby="account-profile-title">
+    <form method="dialog">
+      <div class="form-heading">
+        <h2 id="account-profile-title">个人资料</h2>
+        <button type="submit" class="button ghost icon-button" aria-label="关闭个人资料">
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <dl class="form-body form-grid account-profile-details">
+        <div><dt>姓名</dt><dd id="account-profile-name"></dd></div>
+        <div><dt>工作台</dt><dd>协同工作台</dd></div>
+      </dl>
+    </form>
+  </dialog>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=4"></script>
   <script>
     "use strict";
 
@@ -1081,6 +1098,7 @@
     const workspaceTopbar = byId("workspace-topbar");
     const workspaceBrand = workspaceTopbar.querySelector(".workspace-brand");
     const workspaceNav = byId("workspace-navigation");
+    const accountProfileDialog = byId("account-profile-dialog");
     const sortButtons = [...document.querySelectorAll("[data-sort]")];
     const detailTabs = [...document.querySelectorAll("[data-detail-tab]")];
     const currency = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1420,7 +1438,7 @@
       if (!ui.filter.hidden && !ui.filterAnchor.contains(event.target)) setFilterOpen(false);
     });
     document.addEventListener("keydown", event => {
-      if (ui.dialog.open) return;
+      if (event.defaultPrevented || ui.dialog.open || accountProfileDialog.open) return;
       if (event.key === "Escape") {
         if (!ui.filter.hidden) {
           event.preventDefault();
@@ -1567,7 +1585,10 @@
       }
       byId("close-detail").removeAttribute("title");
     } else {
-      window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name);
+      window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name, () => {
+        byId("account-profile-name").textContent = people.lin.name;
+        accountProfileDialog.showModal();
+      });
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
