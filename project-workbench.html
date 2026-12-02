@@ -694,7 +694,6 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./workbench-home.css">
   <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=5">
 </head>
 <body>
@@ -895,126 +894,7 @@
       </dialog>
     </main>
 
-    <main class="queue-page home-page" id="home-workbench" aria-labelledby="home-queue-title" hidden>
-      <div class="queue-layout">
-        <div class="home-column">
-          <section class="queue-panel home-queue" aria-labelledby="home-queue-title">
-            <header class="queue-header">
-              <div class="queue-title">
-                <h1 id="home-queue-title">我的工作</h1>
-                <span class="queue-count tabular" id="home-count" role="status"></span>
-              </div>
-              <button class="button ghost" type="button" id="home-clear" hidden>清除筛选</button>
-            </header>
-            <div class="home-metrics" role="group" aria-label="按待办状态筛选">
-              <button class="home-metric" type="button" data-home-filter="mine" aria-pressed="false" aria-controls="home-rows">
-                <span class="home-metric-label">待我处理</span>
-                <span class="home-metric-hint">由我继续办理</span>
-                <strong class="home-metric-count tabular"></strong>
-              </button>
-              <button class="home-metric" type="button" data-home-filter="waiting" aria-pressed="false" aria-controls="home-rows">
-                <span class="home-metric-label">等待协作</span>
-                <span class="home-metric-hint">由其他岗位处理</span>
-                <strong class="home-metric-count tabular"></strong>
-              </button>
-              <button class="home-metric" type="button" data-home-filter="attention" aria-pressed="false" aria-controls="home-rows">
-                <span class="home-metric-label">需关注</span>
-                <span class="home-metric-hint">退回补件或逾期</span>
-                <strong class="home-metric-count tabular"></strong>
-              </button>
-            </div>
-            <div class="queue-table-scroll">
-              <table class="queue-table" aria-labelledby="home-queue-title">
-                <colgroup><col><col class="home-col-module"><col class="home-col-stage"><col class="home-col-owner"><col class="home-col-time"></colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col">待办事项</th>
-                    <th scope="col">所属模块</th>
-                    <th scope="col">当前环节</th>
-                    <th scope="col">当前处理</th>
-                    <th scope="col">最近更新</th>
-                  </tr>
-                </thead>
-                <tbody id="home-rows"></tbody>
-              </table>
-            </div>
-            <p class="queue-empty" id="home-empty" hidden>当前筛选没有待办</p>
-          </section>
-
-          <section class="queue-panel home-recent" aria-labelledby="home-recent-title">
-            <header class="queue-header">
-              <div class="queue-title"><h2 id="home-recent-title">最近办理</h2></div>
-            </header>
-            <p class="queue-empty home-recent-empty">暂无办理记录</p>
-          </section>
-        </div>
-
-        <aside class="queue-preview" aria-label="当前任务详情">
-          <div id="home-detail"></div>
-          <p class="sr-only" id="home-selection-status" role="status"></p>
-        </aside>
-      </div>
-
-      <template id="home-row-template">
-        <tr>
-          <td>
-            <button class="queue-row-trigger" type="button" aria-pressed="false" aria-controls="home-detail">
-              <strong data-field="title"></strong>
-              <span data-field="context"></span>
-            </button>
-          </td>
-          <td class="queue-owner" data-field="module"></td>
-          <td><span class="status" data-field="stage"></span></td>
-          <td class="queue-owner" data-field="owner"></td>
-          <td><time class="queue-time tabular" data-field="date"></time></td>
-        </tr>
-      </template>
-
-      <template id="home-detail-template">
-        <article class="queue-detail">
-          <header class="queue-detail-header">
-            <div class="queue-detail-meta">
-              <span class="queue-detail-code" data-field="module"></span>
-              <span class="status" data-field="stage"></span>
-            </div>
-            <h2 data-field="title"></h2>
-            <p data-field="context"></p>
-          </header>
-          <div class="queue-detail-body">
-            <section class="queue-next">
-              <div class="queue-next-heading">
-                <h3>下一步</h3>
-                <span data-field="owner"></span>
-              </div>
-              <p data-field="next"></p>
-            </section>
-            <section class="home-activity">
-              <h3>最近交接</h3>
-              <div class="home-handoff">
-                <div>
-                  <strong data-field="handoff"></strong>
-                  <p data-field="from"></p>
-                </div>
-                <time class="queue-time tabular" data-field="date"></time>
-              </div>
-            </section>
-            <section class="queue-document-section">
-              <h3>原单</h3>
-              <div class="queue-document">
-                <span class="icon icon-folder" aria-hidden="true"></span>
-                <div>
-                  <strong class="tabular" data-field="source"></strong>
-                  <p data-field="sourceContext"></p>
-                </div>
-              </div>
-            </section>
-          </div>
-          <footer class="queue-footer">
-            <a class="button primary home-source-action" data-home-source data-field="action"></a>
-          </footer>
-        </article>
-      </template>
-    </main>
+    <main class="queue-page" id="home-workbench" aria-label="工作台" hidden></main>
 
     <main class="projects-page" id="project-workbench">
       <section class="page" aria-labelledby="page-title">
@@ -1187,7 +1067,6 @@
   <script src="./arc-segmented-control/dist/project-scope.js?v=5"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js"></script>
-  <script src="./workbench-home.js"></script>
   <script>
     "use strict";
 
@@ -1705,7 +1584,6 @@
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
-    mountHomeWorkbench(homeView.page, { projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
@@ -1777,7 +1655,6 @@
       applyWorkspaceLocation();
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
-    homeView.page.addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>
