@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>项目 · 协同工作台</title>
+  <title>项目 · NODO</title>
   <script>
     const workbenchAppearance = (() => {
       const key = "brand-nodo.theme";
@@ -83,26 +83,6 @@
       min-height: 420px;
       background: radial-gradient(ellipse at 81% 0%, var(--canvas-glow), transparent 54%), var(--canvas);
     }
-    .brand-mark {
-      display: grid;
-      flex: none;
-      width: 32px;
-      height: 32px;
-      grid-template-columns: repeat(2, 6px);
-      grid-template-rows: repeat(2, 6px);
-      gap: 3px;
-      place-content: center;
-      border-radius: 9px;
-      border: 1px solid #276451;
-      background: linear-gradient(150deg, #3b826a, #225748 72%);
-      box-shadow: inset 0 1px 1px #ffffff35, 0 2px 5px #153d3021;
-    }
-    .brand-mark span {
-      border-radius: 2px;
-      background: #f0fff6;
-    }
-    .brand-mark span:nth-child(2) { background: #a7decb; }
-    .brand-mark span:nth-child(3) { background: #cbeadf; }
     .avatar {
       display: inline-grid;
       flex: 0 0 23px;
@@ -546,21 +526,35 @@
     .workspace-brand, .workspace-account {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-weight: 600;
       white-space: nowrap;
     }
     .workspace-brand {
       justify-self: start;
-      gap: 8px;
       min-height: 44px;
       border-radius: 8px;
-      color: var(--text);
-      font-size: 15px;
+      color: var(--accent);
       text-decoration: none;
     }
-    .workspace-brand:hover { color: var(--accent); }
-    .workspace-account { justify-self: end; gap: 7px; font-size: 13px; }
+    .workspace-brand-name {
+      font: 700 22px/1 "Space Grotesk", "Segoe UI", sans-serif;
+      letter-spacing: -.8px;
+    }
+    @supports (background-clip: text) {
+      @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+        :root:not([data-preview="frame"]) .workspace-brand:is(:hover, :focus-visible) .workspace-brand-name {
+          color: transparent;
+          background-image: linear-gradient(110deg, var(--accent) 37%, var(--brand-glint) 50%, var(--accent) 63%);
+          background-size: 280% 100%;
+          background-clip: text;
+          animation: wordmark-sheen 520ms ease-in-out both;
+        }
+        @keyframes wordmark-sheen {
+          from { background-position: 100% 50%; }
+          to { background-position: 0% 50%; }
+        }
+      }
+    }
+    .workspace-account { justify-self: end; gap: 7px; font-size: 13px; font-weight: 600; }
     .workspace-nav { min-width: 0; width: 432px; max-width: 100%; }
     /* Centered navigation styles adapted from Arc UI SiteHeader (MIT). */
     .workspace-nav-list {
@@ -764,9 +758,8 @@
 <body>
   <div class="workspace">
     <header class="workspace-topbar" id="workspace-topbar">
-      <a class="workspace-brand" href="?view=dashboard" aria-label="协同工作台，返回仪表盘">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
-        <span class="workspace-brand-name">协同工作台</span>
+      <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回仪表盘">
+        <span class="workspace-brand-name">NODO</span>
       </a>
       <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
         <ul class="workspace-nav-list">
@@ -1012,7 +1005,7 @@
       </div>
       <dl class="form-body form-grid account-profile-details">
         <div><dt>姓名</dt><dd id="account-profile-name"></dd></div>
-        <div><dt>工作台</dt><dd>协同工作台</dd></div>
+        <div><dt>工作台</dt><dd>NODO</dd></div>
       </dl>
     </form>
   </dialog>
@@ -1629,12 +1622,12 @@
       }
 
       if (onDashboard) {
-        document.title = framePreview ? "布局预览" : "仪表盘 · 协同工作台";
+        document.title = framePreview ? "布局预览" : "仪表盘 · NODO";
         renderDashboardFromLocation();
       } else {
         const requestedRole = route.get("role");
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
-        document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · 协同工作台";
+        document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
         if (viewChanged || state.role !== role) changeRole(role);
         const project = projects.find(item => item.id === route.get("project"));
         const trigger = project && ui.rows.querySelector(`[data-project="${project.id}"] .project-trigger`);
