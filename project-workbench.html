@@ -1,0 +1,1592 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>项目 · 协同工作台</title>
+  <style>
+    :root {
+      --background: #f4f6f5;
+      --surface: #fff;
+      --text: #202a26;
+      --secondary: #606e67;
+      --muted: #6d7a73;
+      --line: #e5eae7;
+      --selected: #eaf4f0;
+      --accent: #21604e;
+      --detail-width: 420px;
+      --page-gutter: clamp(20px, 2.2vw, 36px);
+      --panel-gap: 16px;
+      --row-height: 48px;
+      --feedback-duration: 130ms;
+      color-scheme: light;
+      font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--text);
+      font-synthesis: none;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; cursor: pointer; }
+    button:disabled { cursor: default; }
+    a { color: var(--accent); }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+    textarea:focus-visible, summary:focus-visible {
+      outline: 2px solid #30856c;
+      outline-offset: 2px;
+    }
+    [hidden] { display: none !important; }
+    h1, h2, h3, p, dl, dd, ul, ol { margin: 0; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .workspace {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100vh;
+      height: 100dvh;
+      min-height: 420px;
+      background: radial-gradient(ellipse at 81% 0%, #e3eee7, transparent 54%), #f3f5f4;
+    }
+    .brand-mark {
+      display: grid;
+      flex: none;
+      width: 32px;
+      height: 32px;
+      grid-template-columns: repeat(2, 6px);
+      grid-template-rows: repeat(2, 6px);
+      gap: 3px;
+      place-content: center;
+      border-radius: 9px;
+      border: 1px solid #276451;
+      background: linear-gradient(150deg, #3b826a, #225748 72%);
+      box-shadow: inset 0 1px 1px #ffffff35, 0 2px 5px #153d3021;
+    }
+    .brand-mark span {
+      border-radius: 2px;
+      background: #f0fff6;
+    }
+    .brand-mark span:nth-child(2) { background: #a7decb; }
+    .brand-mark span:nth-child(3) { background: #cbeadf; }
+    .avatar {
+      display: inline-grid;
+      flex: 0 0 23px;
+      width: 23px;
+      height: 23px;
+      place-items: center;
+      border: 1px solid #00000007;
+      border-radius: 50%;
+      background: #dfeee6;
+      color: #396353;
+      font-size: 11px;
+      line-height: 1;
+      font-weight: 600;
+    }
+    .avatar.lavender { background: #eee9f6; color: #6c5686; }
+    .avatar.blue { background: #e4edf8; color: #4c6383; }
+    .avatar.sand { background: #f4e9da; color: #825d35; }
+    .avatar.rose { background: #f5e8e7; color: #865858; }
+
+    .projects-page { display: grid; min-width: 0; min-height: 0; max-width: 1680px; width: 100%; margin-inline: auto; }
+
+    .page {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      gap: 16px;
+      min-width: 0;
+      min-height: 0;
+      padding: 20px var(--page-gutter) 22px;
+    }
+    .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .page-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-width: 0; }
+    .page-heading h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.4px; white-space: nowrap; }
+    .toolbar { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; }
+    .scope-slot {
+      --scope-height: 32px;
+      --scope-inset: 2px;
+      --scope-border: #b7c7bd;
+      width: 268px;
+      max-width: 100%;
+      min-height: var(--scope-height);
+    }
+    .scope-switch {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 2px;
+      width: 100%;
+      height: var(--scope-height);
+      padding: var(--scope-inset);
+      border: 1px solid var(--scope-border);
+      border-radius: 12px;
+      background: linear-gradient(115deg, #ffffffd9, #eaf2eed9);
+      box-shadow: inset 0 1px #fff, 0 2px 5px #204a3a0b;
+      backdrop-filter: blur(12px);
+    }
+    .scope-button {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 4px;
+      padding: 0 4px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background-color: transparent;
+      color: var(--secondary);
+      font-size: 13px;
+      line-height: 18px;
+      white-space: nowrap;
+      transition: background-color var(--feedback-duration) ease-out,
+        border-color var(--feedback-duration) ease-out, color var(--feedback-duration) ease-out;
+    }
+    .scope-button:hover { background-color: #ffffffbd; color: var(--text); }
+    .scope-button:focus-visible { outline-offset: -2px; }
+    .scope-button[aria-pressed="true"] {
+      border-color: #c5dfd3;
+      background-color: #deefe6;
+      color: var(--accent);
+      box-shadow: inset 0 1px #ffffffae, 0 1px 2px #1c3d2c10;
+      font-weight: 600;
+    }
+    .scope-count { min-width: 2ch; color: var(--text); font-size: 13px; font-weight: 600; text-align: right; }
+    .scope-button[aria-pressed="true"] .scope-count { color: inherit; }
+    .search {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: min(265px, 26vw);
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid #dfe7e1;
+      border-radius: 9px;
+      background: #ffffffda;
+      color: var(--muted);
+    }
+    .search:focus-within { border-color: #80ab98; box-shadow: 0 0 0 2px #21916f21; }
+    .search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
+    .search input:focus-visible { outline: 0; }
+    .search input::placeholder { color: var(--muted); font-size: 13px; }
+    .shortcut {
+      border: 1px solid #e5e9e6;
+      border-radius: 4px;
+      padding: 0 4px;
+      color: var(--secondary);
+      background: #f8faf8;
+      font-size: 11px;
+      line-height: 17px;
+      white-space: nowrap;
+    }
+
+    .button {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 0 12px;
+      border: 1px solid #dfe7e1;
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .button:hover { background: #f3f7f4; border-color: #d3e3da; }
+    .button.primary {
+      border-color: #245b49;
+      background: linear-gradient(180deg, #33715b, #235944);
+      color: #fff;
+      box-shadow: inset 0 1px #ffffff26, 0 2px 4px #234f3d1c;
+      font-weight: 600;
+    }
+    .button.primary:hover { background: #245944; }
+    .button.ghost { border-color: transparent; background: transparent; color: var(--secondary); }
+    .button.ghost:hover { background: #eef3ef; }
+    .button.icon-button { width: 34px; min-height: 34px; padding: 0; }
+    .filter-anchor { position: relative; }
+    .filter-toggle[aria-expanded="true"], .filter-toggle.has-filters { color: var(--accent); border-color: #a1c3b3; }
+    .filter-count { font-size: 11px; background: #e3f0e9; color: var(--accent); padding: 0 5px; border-radius: 5px; }
+    .filter-popup {
+      position: absolute;
+      z-index: 10;
+      top: calc(100% + 8px);
+      right: 0;
+      display: grid;
+      gap: 12px;
+      width: 232px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 12px 34px #1b3f3023;
+    }
+    .popup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .popup-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+    .popup-head .button { min-height: 28px; padding: 0 6px; }
+    .field { display: grid; gap: 5px; min-width: 0; }
+    .field label, .field > span { color: var(--secondary); font-size: 12px; line-height: 16px; }
+    .field select, .field input {
+      min-width: 0;
+      width: 100%;
+      min-height: 35px;
+      padding: 6px 8px;
+      border: 1px solid #dfe7e1;
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+    }
+    .field input::placeholder { color: var(--muted); }
+
+    .workarea {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 0px;
+      column-gap: 0;
+      min-width: 0;
+      min-height: 0;
+      transition: grid-template-columns 200ms ease-out, column-gap 200ms ease-out;
+    }
+    .workarea.has-detail { grid-template-columns: minmax(0, 1fr) var(--detail-width); column-gap: var(--panel-gap); }
+    .table-panel, .detail-panel {
+      min-width: 0;
+      min-height: 0;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: 0 1px 2px #20392a08, 0 8px 28px #20392a05;
+    }
+    .table-panel { display: grid; grid-template-rows: minmax(0, 1fr) 36px; overflow: hidden; }
+    .table-scroll { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: #c7d4cd #fff; }
+    table { width: 100%; min-width: 660px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+    col.col-next { width: 170px; }
+    col.col-owner { width: 152px; }
+    col.col-date { width: 148px; }
+    col.col-amount { width: 154px; }
+    .has-detail col.col-next { width: 120px; }
+    .has-detail col.col-owner { width: 104px; }
+    .has-detail col.col-date { width: 110px; }
+    .has-detail col.col-amount { width: 124px; }
+    th, td { padding: 0 14px; text-align: left; }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      height: 36px;
+      border-bottom: 1px solid var(--line);
+      background: #f8faf8;
+      color: var(--secondary);
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    td {
+      height: var(--row-height);
+      border-bottom: 1px solid #edf0ee;
+      vertical-align: middle;
+    }
+    .position-end { text-align: right; }
+    .sortable {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-size: inherit;
+      line-height: inherit;
+      font-weight: inherit;
+    }
+    .sortable:hover, th[aria-sort="ascending"] .sortable, th[aria-sort="descending"] .sortable { color: var(--accent); }
+    .data-row { cursor: pointer; }
+    .data-row:hover td { background: #f7faf8; }
+    .data-row.is-selected td { background: var(--selected); border-bottom-color: #e0ece5; }
+    .data-row.is-selected td:first-child { box-shadow: inset 2px 0 #54947e; }
+    .project-trigger {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+      gap: 9px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      text-align: left;
+    }
+    .project-label { display: grid; min-width: 0; gap: 0; }
+    .project-label strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+    }
+    .project-label small { color: var(--muted); font-size: 12px; line-height: 16px; }
+    .project-icon {
+      display: inline-grid;
+      flex: 0 0 27px;
+      width: 27px;
+      height: 27px;
+      place-items: center;
+      border-radius: 7px;
+      background: #eef4f1;
+      color: #548473;
+    }
+    .project-icon.eng { background: #edf2f8; color: #607d9e; }
+    .project-icon.buy { background: #f6f1e9; color: #91754f; }
+    .person { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; white-space: nowrap; }
+    .person-name { overflow: hidden; text-overflow: ellipsis; }
+    .due, .amount { white-space: nowrap; }
+    .amount { font-variant-numeric: tabular-nums; }
+    .overdue { color: #9a503b; }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 100%;
+      min-height: 23px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 16px;
+      white-space: nowrap;
+    }
+    .status::before { content: ""; width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: currentColor; opacity: .75; }
+    .status.green { background: #e8f3ec; color: #2b6552; }
+    .status.blue { background: #eaf0f8; color: #415f85; }
+    .status.amber { background: #f7efe1; color: #795529; }
+    .status.gray { background: #eef1ef; color: #58645e; }
+    .table-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 14px;
+      padding: 0 14px;
+      border-top: 1px solid var(--line);
+      background: #fcfdfc;
+      color: var(--secondary);
+      font-size: 12px;
+      line-height: 16px;
+    }
+    .table-footer button { min-height: 24px; padding: 0 5px; font-size: 12px; }
+    .empty-table { padding: 44px 16px; color: var(--secondary); text-align: center; }
+
+    .detail-slot { min-width: 0; min-height: 0; overflow: hidden; }
+    .detail-panel {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      width: var(--detail-width);
+      height: 100%;
+      overflow: hidden;
+      transform: translateX(12px);
+      opacity: 0;
+      visibility: hidden;
+      transition: transform 200ms ease-out, opacity 180ms ease-out, visibility 0s linear 200ms;
+    }
+    .has-detail .detail-panel { transform: translateX(0); opacity: 1; visibility: visible; transition-delay: 0s; }
+    .detail-header {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 17px 16px 14px;
+      background: linear-gradient(110deg, #ffffffef, #edf6f0cc);
+      backdrop-filter: blur(14px);
+      box-shadow: inset 0 1px #fff;
+    }
+    .detail-identity { min-width: 0; }
+    .detail-identity h2 {
+      overflow-wrap: anywhere;
+      margin-bottom: 4px;
+      font-size: 20px;
+      line-height: 28px;
+      font-weight: 600;
+      letter-spacing: -.2px;
+    }
+    .detail-identity p { color: var(--secondary); font-size: 12px; line-height: 16px; }
+    .detail-tabs { display: flex; align-items: end; gap: 19px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+    .detail-tab {
+      min-height: 38px;
+      padding: 3px 1px 0;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--secondary);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .detail-tab:hover { color: var(--accent); }
+    .detail-tab[aria-selected="true"] { border-bottom-color: #3b8b72; color: var(--accent); font-weight: 600; }
+    .detail-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; scrollbar-color: #c7d4cd #fff; }
+    .detail-content { animation: content-in var(--feedback-duration) ease-out both; }
+    @keyframes content-in { from { opacity: .55; } to { opacity: 1; } }
+    .detail-facts {
+      display: grid;
+      grid-template-columns: 1.15fr .95fr 1.08fr;
+      gap: 8px;
+      padding: 11px 10px;
+      border: 1px solid #e9eeea;
+      border-radius: 10px;
+      background: #f8faf8;
+    }
+    .detail-facts > div { display: grid; align-content: start; gap: 6px; min-width: 0; }
+    .detail-facts dt, .detail-meta { color: var(--muted); font-size: 12px; line-height: 16px; }
+    .detail-facts dd { line-height: 23px; white-space: nowrap; }
+    .detail-section { display: grid; gap: 9px; padding: 17px 0; border-bottom: 1px solid var(--line); }
+    .detail-section:last-child { border-bottom: 0; }
+    .detail-section h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
+    .summary-text { color: var(--secondary); line-height: 22px; }
+    .amount-detail { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .amount-detail dd { font-size: 16px; line-height: 22px; font-weight: 600; }
+    .detail-list { display: grid; gap: 12px; padding: 0; list-style: none; }
+    .event {
+      position: relative;
+      display: grid;
+      gap: 2px;
+      padding-left: 17px;
+    }
+    .event::before {
+      content: "";
+      position: absolute;
+      top: 7px;
+      left: 0;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #76a795;
+    }
+    .event strong { font-weight: 600; }
+    .attachment { border: 1px solid var(--line); border-radius: 9px; }
+    .attachment + .attachment { margin-top: 9px; }
+    .attachment summary { cursor: pointer; padding: 10px 11px; color: var(--text); }
+    .attachment p { padding: 0 11px 11px; color: var(--secondary); line-height: 22px; }
+    .empty-detail { color: var(--secondary); padding: 7px 0; }
+
+    .icon { position: relative; display: inline-block; flex: 0 0 15px; width: 15px; height: 15px; color: currentColor; }
+    .icon::before, .icon::after { content: ""; position: absolute; display: block; }
+    .icon-search::before { width: 10px; height: 10px; left: 1px; top: 1px; border: 1.5px solid; border-radius: 50%; }
+    .icon-search::after { width: 6px; height: 1.5px; left: 9px; top: 10px; border-radius: 1px; background: currentColor; transform: rotate(45deg); transform-origin: left; }
+    .icon-plus::before, .icon-close::before { width: 12px; height: 1.5px; left: 1.5px; top: 6.5px; border-radius: 1px; background: currentColor; }
+    .icon-plus::after, .icon-close::after { width: 1.5px; height: 12px; left: 6.5px; top: 1.5px; border-radius: 1px; background: currentColor; }
+    .icon-close { transform: rotate(45deg); }
+    .icon-filter::before { width: 13px; height: 1.5px; left: 1px; top: 4px; background: currentColor; border-radius: 1px; }
+    .icon-filter::after { width: 8px; height: 1.5px; left: 3.5px; top: 9px; background: currentColor; border-radius: 1px; }
+    .icon-folder::before { width: 13px; height: 9px; left: 1px; top: 5px; border: 1.3px solid; border-radius: 2px; }
+    .icon-folder::after { width: 6px; height: 3px; left: 1px; top: 3px; border: 1.3px solid; border-bottom: 0; border-radius: 2px 2px 0 0; }
+    .sort-arrow { min-width: 8px; font-size: 11px; line-height: 12px; opacity: .7; }
+
+    dialog {
+      width: min(480px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      color: var(--text);
+      box-shadow: 0 24px 80px #122e2640;
+    }
+    dialog::backdrop { background: #213d353c; backdrop-filter: blur(2px); }
+    .form-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .form-heading h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
+    .form-body { display: grid; gap: 13px; padding: 16px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+
+    .workspace-topbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 16px;
+      min-height: 60px;
+      padding: 0 var(--page-gutter);
+      border-bottom: 1px solid #dce6e0;
+      background: #ffffffa8;
+      backdrop-filter: blur(16px);
+    }
+    .workspace-brand, .workspace-account {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .workspace-brand {
+      justify-self: start;
+      gap: 8px;
+      min-height: 44px;
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 15px;
+      text-decoration: none;
+    }
+    .workspace-brand:hover { color: var(--accent); }
+    .workspace-account { justify-self: end; gap: 7px; font-size: 13px; }
+    .workspace-nav {
+      display: flex;
+      gap: 3px;
+      width: 432px;
+      max-width: 100%;
+      padding: 3px;
+      border: 1px solid #dbe5df;
+      border-radius: 11px;
+      background: linear-gradient(125deg, #edf2ee, #f8fbf9cf);
+      box-shadow: inset 0 1px #fff;
+    }
+    .workspace-nav a {
+      display: grid;
+      flex: 1;
+      place-items: center;
+      min-height: 30px;
+      padding: 0 5px;
+      border-radius: 7px;
+      color: var(--secondary);
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .workspace-nav a:hover { color: var(--accent); background: #ffffffc7; }
+    .workspace-nav a[aria-current="page"] {
+      color: var(--accent);
+      background: #fff;
+      box-shadow: 0 1px 4px #243c2d17, inset 0 -2px #75aa91;
+      font-weight: 600;
+    }
+    .dashboard-page { min-width: 0; width: 100%; max-width: 1680px; margin-inline: auto; padding: 11px var(--page-gutter) 24px; overflow: auto; }
+    .dashboard-summary {
+      display: grid;
+      grid-template-columns: minmax(182px, 21%) minmax(0, 1fr) auto;
+      gap: 24px;
+      align-items: center;
+      min-height: 89px;
+      margin-bottom: 10px;
+    }
+    .dashboard-summary h1 { font-size: 28px; line-height: 36px; letter-spacing: -.7px; font-weight: 650; }
+    .dashboard-date { display: grid; justify-items: end; gap: 3px; color: var(--secondary); font-size: 12px; }
+    .dashboard-date time { color: var(--text); font-size: 14px; font-weight: 600; }
+    .dashboard-metrics { display: grid; grid-template-columns: repeat(3, minmax(90px, 114px)); gap: 10px; }
+    .dashboard-metric {
+      display: grid;
+      justify-items: start;
+      gap: 2px;
+      min-height: 58px;
+      padding: 5px 12px 6px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--secondary);
+      font-size: 12px;
+      line-height: 17px;
+      transition: background-color var(--feedback-duration) ease-out, border-color var(--feedback-duration) ease-out;
+    }
+    .dashboard-metric:hover { background-color: #ffffffab; border-color: #e0e9e3; }
+    .dashboard-metric[aria-pressed="true"] { background-color: #e2efe8; border-color: #bad8c9; color: var(--accent); }
+    .dashboard-metric-count { color: var(--text); font-size: 22px; line-height: 25px; font-weight: 650; }
+    .dashboard-metric[aria-pressed="true"] .dashboard-metric-count { color: var(--accent); }
+    .dashboard-board { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(235px, 1fr); gap: 16px; align-items: start; }
+    .dashboard-side { min-width: 0; }
+    .dashboard-detail-slot { height: clamp(314px, calc(100dvh - 195px), 784px); }
+    .dashboard-detail-slot .detail-panel { width: 100%; }
+    .dashboard-panel {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid #e2e9e4;
+      border-radius: 15px;
+      background: #ffffffed;
+      box-shadow: 0 1px 2px #20392a07, 0 8px 26px #20392a06;
+    }
+    .dashboard-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 16px; }
+    .dashboard-panel-heading h2 { font-size: 15px; line-height: 21px; font-weight: 650; }
+    .dashboard-panel-heading .button { min-height: 28px; padding-inline: 8px; }
+    .dashboard-table-scroll { max-height: clamp(220px, calc(100dvh - 289px), 690px); overflow: auto; overscroll-behavior: contain; scrollbar-color: #c7d4cd #fff; }
+    .dashboard-table { min-width: 540px; }
+    .dashboard-table th, .dashboard-table td { padding-inline: 16px; }
+    .dashboard-table td { height: 45px; }
+    .dashboard-table .project-label small { font-size: 11px; line-height: 15px; }
+    .dashboard-table .empty-table { height: 112px; }
+    .dashboard-footer { padding: 10px 16px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
+    .dashboard-distribution { display: grid; gap: 18px; padding: 3px 16px 20px; list-style: none; }
+    .dashboard-role { display: grid; gap: 7px; }
+    .dashboard-role-label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+    .dashboard-role-track { overflow: hidden; height: 6px; border-radius: 4px; background: #ecf0ed; }
+    .dashboard-role-fill { display: block; height: 100%; width: 0; border-radius: inherit; transition: width var(--feedback-duration) ease-out; }
+    .dashboard-role.sales .dashboard-role-fill { background: #69a187; }
+    .dashboard-role.eng .dashboard-role-fill { background: #809dc6; }
+    .dashboard-role.buy .dashboard-role-fill { background: #bf9d6f; }
+
+    [data-preview="frame"] {
+      --frame-mark: #8fa69ba3;
+    }
+    [data-preview="frame"] :is(.workspace, #project-dialog) * {
+      -webkit-text-fill-color: transparent;
+      text-shadow: none;
+      text-decoration: none;
+    }
+    [data-preview="frame"] :is(input, textarea)::placeholder {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+    }
+    [data-preview="frame"] :is(
+      .workspace-brand-name, .workspace-account > span:last-child, .workspace-nav a > span,
+      .dashboard-summary h1, .page-heading h1, .dashboard-date > *, .dashboard-panel-heading h2,
+      .dashboard-metric > *, .dashboard-role-label > span, .scope-button > span,
+      .project-label > *, .person-name, .due time, .detail-identity > *, .detail-tab > span,
+      .detail-facts dt, .detail-section h3, .detail-list strong, .attachment summary,
+      .detail-meta, .form-heading h2, .popup-head h2, .field label, .field > span
+    ) {
+      background-image: linear-gradient(var(--frame-mark), var(--frame-mark));
+      background-repeat: no-repeat;
+      background-size: var(--frame-width, min(38px, 85%)) var(--frame-height, 5px);
+      background-position: left center;
+    }
+    [data-preview="frame"] :is(.dashboard-summary h1, .page-heading h1, .detail-identity h2) {
+      --frame-width: min(104px, 92%);
+      --frame-height: 12px;
+    }
+    [data-preview="frame"] :is(.workspace-brand-name, .dashboard-panel-heading h2, .project-label strong) {
+      --frame-width: min(82px, 92%);
+      --frame-height: 7px;
+    }
+    [data-preview="frame"] :is(.workspace-nav a > span, .scope-button > span, .detail-tab > span) {
+      background-position: center;
+    }
+    [data-preview="frame"] .dashboard-date > * { background-position: right center; }
+    [data-preview="frame"] .dashboard-metric-count { --frame-height: 10px; }
+    [data-preview="frame"] .due time { --frame-width: min(64px, 100%); }
+    [data-preview="frame"] .shortcut { visibility: hidden; }
+    [data-preview="frame"] .dashboard-role-fill { visibility: hidden; }
+    [data-preview="frame"] .status { background: #eaf0ed; color: #729082; }
+    [data-preview="frame"] th::after {
+      content: "";
+      position: absolute;
+      inset-inline-start: 16px;
+      inset-block-start: calc(50% - 2px);
+      width: 35px;
+      height: 5px;
+      border-radius: 2px;
+      background: var(--frame-mark);
+      pointer-events: none;
+    }
+    [data-preview="frame"] th.position-end::after { inset-inline-end: 16px; inset-inline-start: auto; }
+    [data-preview="frame"] .summary-text {
+      background-image: linear-gradient(var(--frame-mark), var(--frame-mark)), linear-gradient(var(--frame-mark), var(--frame-mark));
+      background-repeat: no-repeat;
+      background-size: 78% 5px, 54% 5px;
+      background-position: left 7px, left 27px;
+    }
+
+    @media (max-width: 1199px) {
+      :root { --detail-width: 364px; --page-gutter: 16px; --panel-gap: 12px; }
+      table { min-width: 550px; }
+      .has-detail col.col-next { width: 100px; }
+      .has-detail col.col-owner { width: 88px; }
+      .has-detail col.col-date { width: 96px; }
+      .has-detail col.col-amount { width: 108px; }
+      th, td { padding-inline: 9px; }
+      .shortcut { display: none; }
+      .detail-facts { gap: 6px; padding-inline: 7px; }
+    }
+    @media (max-width: 760px) {
+      :root { --detail-width: min(344px, 48vw); --page-gutter: 12px; --panel-gap: 8px; }
+      .page-heading, .toolbar { flex-wrap: wrap; }
+      .search { width: min(249px, 51vw); }
+      .detail-body, .detail-header, .detail-tabs { padding-inline: 11px; }
+      .detail-tabs { gap: 9px; }
+      .detail-facts { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 860px) {
+      .workspace-topbar { grid-template-columns: 1fr auto; gap: 9px; padding-block: 10px; }
+      .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
+      .dashboard-summary { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-block: 8px; }
+      .dashboard-metrics { grid-column: 1 / -1; grid-row: 2; }
+      .dashboard-board { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .scope-button, .workarea, .detail-panel, .dashboard-metric, .dashboard-role-fill { transition: none; }
+      .detail-content { animation: none; }
+    }
+  </style>
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css">
+</head>
+<body>
+  <div class="workspace">
+    <header class="workspace-topbar" id="workspace-topbar">
+      <a class="workspace-brand" href="?view=dashboard" aria-label="协同工作台，返回仪表盘">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        <span class="workspace-brand-name">协同工作台</span>
+      </a>
+      <nav class="workspace-nav" aria-label="工作台模块">
+        <a href="?view=dashboard" data-workspace-view="dashboard"><span>仪表盘</span></a>
+        <a href="project-workbench.html" data-workspace-view="all"><span>项目列表</span></a>
+        <a href="?role=sales" data-workspace-view="sales"><span>销售报价</span></a>
+        <a href="?role=eng" data-workspace-view="eng"><span>技术任务</span></a>
+        <a href="?role=buy" data-workspace-view="buy"><span>采购跟进</span></a>
+      </nav>
+      <div class="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+    </header>
+
+    <main class="dashboard-page" id="project-dashboard" hidden>
+      <header class="dashboard-summary">
+        <h1>项目总览</h1>
+        <div class="dashboard-metrics" role="group" aria-label="按项目状态查看">
+          <button class="dashboard-metric" type="button" data-dashboard-status="pending" aria-pressed="false" aria-controls="dashboard-projects">
+            <span>待处理</span>
+            <strong class="dashboard-metric-count tabular"></strong>
+          </button>
+          <button class="dashboard-metric" type="button" data-dashboard-status="active" aria-pressed="false" aria-controls="dashboard-projects">
+            <span>进行中</span>
+            <strong class="dashboard-metric-count tabular"></strong>
+          </button>
+          <button class="dashboard-metric" type="button" data-dashboard-status="claim" aria-pressed="false" aria-controls="dashboard-projects">
+            <span>待认领</span>
+            <strong class="dashboard-metric-count tabular"></strong>
+          </button>
+        </div>
+        <div class="dashboard-date"><span>数据日期</span><time id="dashboard-date"></time></div>
+      </header>
+
+      <div class="dashboard-board" id="dashboard-board">
+        <section class="dashboard-panel" aria-labelledby="dashboard-projects-title">
+          <header class="dashboard-panel-heading">
+            <h2 id="dashboard-projects-title">项目进度</h2>
+            <button type="button" class="button ghost" id="dashboard-clear" hidden>清除状态筛选</button>
+          </header>
+          <div class="dashboard-table-scroll" id="dashboard-table-scroll">
+            <table class="dashboard-table" id="dashboard-projects" aria-label="当前状态的项目">
+              <colgroup><col><col style="width: 21%"><col style="width: 19%"><col style="width: 18%"></colgroup>
+              <thead><tr><th scope="col">项目名称</th><th scope="col">下一步</th><th scope="col">负责人</th><th scope="col">截止日期</th></tr></thead>
+              <tbody id="dashboard-project-rows"></tbody>
+            </table>
+          </div>
+          <div class="dashboard-footer tabular" role="status" id="dashboard-results"></div>
+        </section>
+
+        <div class="dashboard-side">
+          <section class="dashboard-panel" id="dashboard-role-panel" aria-labelledby="dashboard-roles-title">
+            <header class="dashboard-panel-heading"><h2 id="dashboard-roles-title">当前项目的岗位分布</h2></header>
+            <ul class="dashboard-distribution">
+              <li class="dashboard-role sales" data-dashboard-role="sales">
+                <div class="dashboard-role-label"><span>销售报价</span><strong class="tabular" data-role-count></strong></div>
+                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
+              </li>
+              <li class="dashboard-role eng" data-dashboard-role="eng">
+                <div class="dashboard-role-label"><span>技术任务</span><strong class="tabular" data-role-count></strong></div>
+                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
+              </li>
+              <li class="dashboard-role buy" data-dashboard-role="buy">
+                <div class="dashboard-role-label"><span>采购跟进</span><strong class="tabular" data-role-count></strong></div>
+                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
+              </li>
+            </ul>
+          </section>
+          <div class="detail-slot dashboard-detail-slot" id="dashboard-detail-slot" hidden></div>
+        </div>
+      </div>
+    </main>
+    <main class="projects-page" id="project-workbench">
+      <section class="page" aria-labelledby="page-title">
+        <div class="page-heading">
+          <div class="page-title-group">
+            <h1 id="page-title">项目列表</h1>
+            <div class="scope-slot" id="project-scope">
+              <div class="scope-switch" role="group" aria-label="项目状态筛选">
+                <button class="scope-button" type="button" data-scope="all" aria-pressed="true" aria-controls="project-rows">
+                  <span>全部项目</span> <span class="scope-count tabular"></span>
+                </button>
+                <button class="scope-button" type="button" data-scope="mine" aria-pressed="false" aria-controls="project-rows">
+                  <span>待我处理</span> <span class="scope-count tabular"></span>
+                </button>
+                <button class="scope-button" type="button" data-scope="attention" aria-pressed="false" aria-controls="project-rows">
+                  <span>需关注</span> <span class="scope-count tabular"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="button primary" id="create-project">
+            <span class="icon icon-plus" aria-hidden="true"></span>新建项目
+          </button>
+        </div>
+
+        <div class="toolbar">
+          <label class="search">
+            <span class="icon icon-search" aria-hidden="true"></span>
+            <span class="sr-only">搜索项目名称或编号</span>
+            <input type="search" id="project-search" placeholder="搜索项目名称或编号" autocomplete="off">
+            <kbd class="shortcut" aria-hidden="true">Ctrl K</kbd>
+          </label>
+
+          <div class="filter-anchor" id="filter-anchor">
+            <button type="button" class="button filter-toggle" id="filter-toggle" aria-expanded="false" aria-controls="filter-popup">
+              <span class="icon icon-filter" aria-hidden="true"></span>筛选
+              <span class="filter-count" id="filter-count" hidden></span>
+            </button>
+            <section class="filter-popup" id="filter-popup" aria-labelledby="filter-title" hidden>
+              <div class="popup-head">
+                <h2 id="filter-title">筛选项目</h2>
+                <button type="button" class="button ghost" id="reset-popup">重置</button>
+              </div>
+              <div class="field">
+                <label for="filter-role">岗位</label>
+                <select id="filter-role">
+                  <option value="all">全部岗位</option>
+                  <option value="sales">销售</option>
+                  <option value="eng">技术</option>
+                  <option value="buy">采购</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="filter-status">下一步</label>
+                <select id="filter-status"><option value="all">全部状态</option></select>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div class="workarea" id="workarea">
+          <section class="table-panel" aria-label="项目列表">
+            <div class="table-scroll" id="table-scroll">
+              <table aria-label="项目列表">
+                <colgroup><col><col class="col-next"><col class="col-owner"><col class="col-date"><col class="col-amount"></colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">项目名称</th>
+                    <th scope="col">下一步</th>
+                    <th scope="col">负责人</th>
+                    <th scope="col" id="due-sort" aria-sort="none">
+                      <button class="sortable" type="button" data-sort="due">截止日期<span class="sort-arrow" aria-hidden="true">↕</span></button>
+                    </th>
+                    <th scope="col" id="amount-sort" aria-sort="none" class="position-end">
+                      <button class="sortable" type="button" data-sort="amount"><span id="amount-label">金额</span><span class="sort-arrow" aria-hidden="true">↕</span></button>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="project-rows"></tbody>
+              </table>
+            </div>
+            <div class="table-footer">
+              <span class="tabular" id="result-count" role="status"></span>
+              <button type="button" class="button ghost" id="clear-all" hidden>清除筛选</button>
+            </div>
+          </section>
+
+          <div class="detail-slot" id="list-detail-slot">
+            <aside class="detail-panel" id="project-detail" aria-labelledby="detail-title" aria-hidden="true" inert>
+              <header class="detail-header">
+                <div class="detail-identity">
+                  <h2 id="detail-title"></h2>
+                  <p id="detail-code" class="tabular"></p>
+                </div>
+                <button type="button" class="button ghost icon-button" id="close-detail" aria-label="关闭快览" title="关闭快览（Esc）">
+                  <span class="icon icon-close" aria-hidden="true"></span>
+                </button>
+              </header>
+              <div class="detail-tabs" role="tablist" aria-label="项目详情">
+                <button type="button" class="detail-tab" id="tab-overview" data-detail-tab="overview" role="tab" aria-selected="true" aria-controls="detail-body"><span>概览</span></button>
+                <button type="button" class="detail-tab" id="tab-activity" data-detail-tab="activity" role="tab" aria-selected="false" aria-controls="detail-body" tabindex="-1"><span>活动</span></button>
+                <button type="button" class="detail-tab" id="tab-files" data-detail-tab="files" role="tab" aria-selected="false" aria-controls="detail-body" tabindex="-1"><span>附件</span></button>
+              </div>
+              <div class="detail-body" id="detail-body" role="tabpanel" aria-labelledby="tab-overview" tabindex="0"></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <p id="selection-status" class="sr-only" role="status"></p>
+  </div>
+
+  <dialog id="project-dialog" aria-labelledby="form-title">
+    <form id="project-form">
+      <div class="form-heading">
+        <h2 id="form-title">新建项目</h2>
+        <button type="button" class="button ghost icon-button" data-dismiss-form aria-label="关闭新建项目">
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="form-body">
+        <label class="field">
+          <span>项目名称</span>
+          <input name="name" required maxlength="80" placeholder="输入项目名称" autofocus>
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>岗位</span>
+            <select name="role">
+              <option value="sales">销售</option>
+              <option value="eng">技术</option>
+              <option value="buy">采购</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>负责人</span>
+            <select id="project-owner" name="owner" required></select>
+          </label>
+          <label class="field">
+            <span>截止日期</span>
+            <input name="due" type="date" required>
+          </label>
+          <label class="field">
+            <span>金额（元）</span>
+            <input name="amount" type="number" min="0" max="99999999.99" step="0.01" placeholder="选填">
+          </label>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="button" data-dismiss-form>取消</button>
+        <button type="submit" class="button primary">创建项目</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="./arc-segmented-control/dist/project-scope.js"></script>
+  <script>
+    "use strict";
+
+    const roleNames = { all: "全部岗位", sales: "销售报价", eng: "技术任务", buy: "采购跟进" };
+    const amountNames = { all: "金额", sales: "报价金额", eng: "金额", buy: "采购金额" };
+    const stages = {
+      quote: { label: "待报价", role: "sales", color: "green", dashboardStatus: "pending" },
+      review: { label: "待确认报价", role: "sales", color: "amber", dashboardStatus: "pending" },
+      claim: { label: "可领取", role: "eng", color: "blue", dashboardStatus: "claim" },
+      technical: { label: "技术处理中", role: "eng", color: "blue", dashboardStatus: "active" },
+      order: { label: "待下单", role: "buy", color: "green", dashboardStatus: "pending" },
+      follow: { label: "跟进交期", role: "buy", color: "amber", dashboardStatus: "active" },
+      closed: { label: "已完成", role: "eng", color: "gray" }
+    };
+    const people = {
+      lin: { name: "林予安", color: "" },
+      zhou: { name: "周临", color: "blue" },
+      xu: { name: "许棠", color: "lavender" },
+      song: { name: "宋宁", color: "sand" },
+      cheng: { name: "程禾", color: "rose" },
+      tang: { name: "唐昱", color: "blue" }
+    };
+    const demoDate = "2026-12-02";
+    const sampleProjects = [
+      [12, "东区配电柜扩容", "quote", "lin", "2026-12-08", 186400, "东区新增两组生产设备，需要扩充原有低压配电柜。报价应包含柜体、断路器、现场安装和调试。"],
+      [13, "研发楼弱电改造", "claim", "zhou", "2026-12-10", null, "研发楼重新划分网络与门禁点位。接手后先核对现场点位表和机柜余量，再整理布线路径。"],
+      [14, "装配线控制柜升级", "technical", "xu", "2026-12-09", 268000, "更新装配线的控制柜和安全回路。技术正在复核端子表，确认现有设备接口与本次升级一致。"],
+      [15, "二号厂房照明改造", "follow", "song", "2026-12-08", 78200, "厂房更换高位照明及分区控制。灯具规格已确认，采购需跟进两批到货日期，便于安排停线窗口。"],
+      [16, "屋顶光伏并网配电", "review", "lin", "2026-12-12", 425600, "将屋顶光伏接入厂区配电系统。报价已整理柜体、防雷和现场服务，待确认计量设备供货范围。"],
+      [17, "成品仓温控箱补装", "order", "cheng", "2026-12-05", 46350, "增加两组温控箱并补齐接线端子。物料型号已核对，等待采购下单。"],
+      [18, "喷涂间排风控制", "claim", "lin", "2026-12-11", null, "为喷涂间补充排风联锁，需要复核风机电气参数和急停输入。"],
+      [19, "精加工工位电源增设", "quote", "tang", "2026-12-15", 96500, "新增四个工位电源与防护插座。报价应包含两条桥架走线方案。"],
+      [20, "物流区门禁点位调整", "follow", "song", "2026-11-30", 24800, "原门禁位置与新隔离栏冲突，需协调读卡器交期和现场安装时间。"],
+      [21, "机房应急电源更新", "technical", "zhou", "2026-12-17", 132600, "更新应急电源和旁路切换装置。技术已收到负载清单，正在核算容量。"],
+      [22, "冷冻站计量回路改造", "review", "lin", "2026-12-07", 64800, "为冷冻站增加独立计量。待核对表计采购范围与安装工期。"],
+      [23, "包装工段配电支路", "order", "cheng", "2026-12-18", 119400, "新增包装支路，柜体与母排规格已确认。采购需核对分批供货数量。"],
+      [24, "检测平台接线柜", "closed", "xu", "2026-11-27", 48250, "检测台接线柜已交付，点位核对和现场验收已完成。"],
+      [25, "空压站控制箱迁移", "claim", "zhou", "2026-12-06", null, "迁移控制箱并调整信号线长度，待核对新位置的维护空间。"],
+      [26, "涂装线隔离开关替换", "follow", "song", "2026-12-04", 35680, "旧开关的面板开孔尺寸已记录，采购需确认替代型号与预计到货日。"],
+      [27, "试制区工位电气改造", "quote", "lin", "2026-12-21", 158800, "试制区增加两组移动工位，需要核算移动线缆、接口板与防护件。"],
+      [28, "立库提升机安全回路", "technical", "xu", "2026-12-19", 194000, "提升机补充限位和安全继电器，已排定停机时段并开始复核原理图。"],
+      [29, "原料区照明备件补采", "order", "cheng", "2026-12-23", 18860, "按年度备件计划补采购照明模块及电源，型号与库存表已核对。"]
+    ];
+    const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary]) => ({
+      id: "PRJ-" + String(number).padStart(4, "0"),
+      name, stage, owner, due, amount, summary,
+      role: stages[stage].role,
+      updated: demoDate,
+      hasFiles: true
+    }));
+
+    const byId = id => document.getElementById(id);
+    const framePreview = new URLSearchParams(location.search).get("layout") === "frame";
+    const ui = {
+      workarea: byId("workarea"),
+      rows: byId("project-rows"),
+      scroll: byId("table-scroll"),
+      search: byId("project-search"),
+      filter: byId("filter-popup"),
+      filterAnchor: byId("filter-anchor"),
+      filterToggle: byId("filter-toggle"),
+      filterRole: byId("filter-role"),
+      filterStatus: byId("filter-status"),
+      filterCount: byId("filter-count"),
+      amountLabel: byId("amount-label"),
+      resultCount: byId("result-count"),
+      clearAll: byId("clear-all"),
+      detail: byId("project-detail"),
+      title: byId("detail-title"),
+      code: byId("detail-code"),
+      detailBody: byId("detail-body"),
+      announcement: byId("selection-status"),
+      dialog: byId("project-dialog"),
+      form: byId("project-form"),
+      createButton: byId("create-project")
+    };
+    const listView = {
+      page: byId("project-workbench"),
+      layout: ui.workarea,
+      rows: ui.rows,
+      scroll: ui.scroll,
+      detailSlot: byId("list-detail-slot")
+    };
+    const dashboardView = {
+      page: byId("project-dashboard"),
+      layout: byId("dashboard-board"),
+      rows: byId("dashboard-project-rows"),
+      scroll: byId("dashboard-table-scroll"),
+      detailSlot: byId("dashboard-detail-slot")
+    };
+    let activeView = null;
+    const scopeHost = byId("project-scope");
+    const scopeButtons = [...scopeHost.querySelectorAll("[data-scope]")];
+    const scopeOptions = scopeButtons.map(button => ({
+      value: button.dataset.scope,
+      label: button.firstElementChild.textContent
+    }));
+    const workspaceLinks = [...document.querySelectorAll("[data-workspace-view]")];
+    const sortButtons = [...document.querySelectorAll("[data-sort]")];
+    const detailTabs = [...document.querySelectorAll("[data-detail-tab]")];
+    const currency = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const htmlCharacters = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    const textValue = value => String(value ?? "").replace(/[&<>"']/g, character => htmlCharacters[character]);
+    const formatAmount = value => value === null ? "—" : "¥" + currency.format(value);
+    const isOverdue = project => project.stage !== "closed" && project.due < demoDate;
+    const scopeFilters = {
+      all: () => true,
+      mine: project => project.owner === "lin" && project.stage !== "closed",
+      attention: project => isOverdue(project) || project.stage === "review"
+    };
+    const state = { scope: "all", role: "all", status: "all", query: "", selected: null, tab: "overview", sort: null };
+    const renderArcScope = window.WorkbenchArcScope?.mount(scopeHost, changeProjectScope);
+    let nextProjectNumber = 30;
+
+    function projectsMatchingFilters() {
+      const query = state.query.trim().toLowerCase();
+      const matches = projects.filter(project => {
+        if (state.role !== "all" && project.role !== state.role) return false;
+        if (state.status !== "all" && project.stage !== state.status) return false;
+        return !query || project.name.toLowerCase().includes(query) || project.id.toLowerCase().includes(query);
+      });
+      if (!state.sort) return matches;
+      const { key, direction } = state.sort;
+      return matches.sort((a, b) => {
+        const left = a[key];
+        const right = b[key];
+        if (left === right) return 0;
+        if (left === null) return 1;
+        if (right === null) return -1;
+        return (left < right ? -1 : 1) * direction;
+      });
+    }
+
+    function statusMarkup(key) {
+      const { label, color } = stages[key];
+      return `<span class="status ${color}">${label}</span>`;
+    }
+
+    function ownerMarkup(owner) {
+      const person = people[owner];
+      return `<span class="person"><span class="avatar ${person.color}" aria-hidden="true">${person.name[0]}</span><span class="person-name">${person.name}</span></span>`;
+    }
+
+    function rowMarkup(project, showAmount) {
+      const selected = project.id === state.selected;
+      const tooltip = framePreview ? "" : ` title="${textValue(project.name)}"`;
+      return `
+        <tr class="data-row${selected ? " is-selected" : ""}" data-project="${project.id}">
+          <td>
+            <button type="button" class="project-trigger" aria-controls="project-detail" aria-expanded="${selected}"${tooltip}>
+              <span class="project-icon ${project.role}" aria-hidden="true"><span class="icon icon-folder"></span></span>
+              <span class="project-label">
+                <strong>${textValue(project.name)}</strong>
+                <small class="tabular">${project.id}</small>
+              </span>
+            </button>
+          </td>
+          <td>${statusMarkup(project.stage)}</td>
+          <td>${ownerMarkup(project.owner)}</td>
+          <td class="due tabular${isOverdue(project) ? " overdue" : ""}">
+            <time datetime="${textValue(project.due)}">${textValue(project.due)}</time>${isOverdue(project) ? '<span class="sr-only">（已逾期）</span>' : ""}
+          </td>
+          ${showAmount ? `<td class="amount position-end">${formatAmount(project.amount)}</td>` : ""}
+        </tr>`;
+    }
+
+    function renderStatusOptions() {
+      const available = Object.entries(stages).filter(([, stage]) => state.role === "all" || stage.role === state.role);
+      ui.filterStatus.replaceChildren(new Option("全部状态", "all"));
+      for (const [value, stage] of available) ui.filterStatus.add(new Option(stage.label, value));
+      ui.filterStatus.value = state.status;
+    }
+
+    function syncControls(matches, visibleCount) {
+      const filterCount = Number(state.role !== "all") + Number(state.status !== "all");
+      ui.filterRole.value = state.role;
+      ui.filterStatus.value = state.status;
+      ui.filterCount.textContent = String(filterCount);
+      ui.filterCount.hidden = filterCount === 0;
+      ui.filterToggle.classList.toggle("has-filters", filterCount > 0);
+      ui.amountLabel.textContent = amountNames[state.role];
+      ui.resultCount.textContent = `共 ${visibleCount} 个项目`;
+      ui.clearAll.hidden = filterCount === 0 && !state.query.trim() && state.scope === "all";
+
+      const options = scopeOptions.map(option => ({
+        ...option,
+        count: matches.filter(scopeFilters[option.value]).length
+      }));
+      if (renderArcScope) {
+        renderArcScope(state.scope, options);
+      } else {
+        scopeButtons.forEach((button, index) => {
+          const option = options[index];
+          button.setAttribute("aria-pressed", String(option.value === state.scope));
+          button.querySelector(".scope-count").textContent = option.count;
+        });
+      }
+      syncWorkspaceNavigation();
+      for (const button of sortButtons) {
+        const direction = state.sort?.key === button.dataset.sort ? state.sort.direction : 0;
+        button.closest("th").setAttribute("aria-sort", direction === 0 ? "none" : direction > 0 ? "ascending" : "descending");
+        button.querySelector(".sort-arrow").textContent = direction === 0 ? "↕" : direction > 0 ? "↑" : "↓";
+      }
+    }
+
+    function renderTable({ resetScroll = false } = {}) {
+      const matches = projectsMatchingFilters();
+      const list = matches.filter(scopeFilters[state.scope]);
+      if (state.selected && !list.some(project => project.id === state.selected)) {
+        closeDetail({ restoreFocus: false });
+      }
+      ui.rows.innerHTML = list.length
+        ? list.map(project => rowMarkup(project, true)).join("")
+        : '<tr><td class="empty-table" colspan="5">没有符合当前条件的项目</td></tr>';
+      if (resetScroll) ui.scroll.scrollTop = 0;
+      syncControls(matches, list.length);
+    }
+
+    function changeProjectScope(scope) {
+      if (scope === state.scope) return;
+      state.scope = scope;
+      renderTable({ resetScroll: true });
+    }
+
+    function changeRole(role) {
+      state.role = role;
+      if (state.status !== "all" && role !== "all" && stages[state.status].role !== role) {
+        state.status = "all";
+      }
+      renderStatusOptions();
+      renderTable({ resetScroll: true });
+    }
+
+    function clearFilters({ includeSearch = false } = {}) {
+      state.status = "all";
+      if (includeSearch) {
+        state.scope = "all";
+        state.query = "";
+        ui.search.value = "";
+      }
+      changeRole("all");
+    }
+
+    function factMarkup(project) {
+      return `
+        <dl class="detail-facts">
+          <div><dt>下一步</dt><dd>${statusMarkup(project.stage)}</dd></div>
+          <div><dt>负责人</dt><dd>${ownerMarkup(project.owner)}</dd></div>
+          <div><dt>截止日期</dt><dd class="tabular${isOverdue(project) ? " overdue" : ""}">${textValue(project.due)}</dd></div>
+        </dl>`;
+    }
+
+    function overviewMarkup(project) {
+      const summary = project.summary ? textValue(project.summary) : "暂无项目摘要。";
+      return factMarkup(project) + `
+        <section class="detail-section">
+          <h3>项目摘要</h3>
+          <p class="summary-text">${summary}</p>
+        </section>
+        <section class="detail-section">
+          <dl class="amount-detail">
+            <dt class="detail-meta">${amountNames[project.role]}</dt>
+            <dd class="tabular">${formatAmount(project.amount)}</dd>
+          </dl>
+        </section>`;
+    }
+
+    function activityMarkup(project) {
+      const person = people[project.owner].name;
+      return `
+        <ul class="detail-list">
+          <li class="event">
+            <strong>下一步更新为${stages[project.stage].label}</strong>
+            <p class="detail-meta tabular">${project.updated} · ${person}</p>
+          </li>
+          <li class="event">
+            <strong>登记项目并指定负责人</strong>
+            <p class="detail-meta tabular">${project.updated} · ${person}</p>
+          </li>
+        </ul>`;
+    }
+
+    function fileMarkup(project) {
+      if (!project.hasFiles) return '<p class="empty-detail">暂无附件</p>';
+      return `
+        <details class="attachment">
+          <summary>项目需求摘要.txt</summary>
+          <p>${textValue(project.summary)}</p>
+        </details>
+        <details class="attachment">
+          <summary>项目跟进记录.txt</summary>
+          <p>当前下一步是「${stages[project.stage].label}」，负责人为${people[project.owner].name}。截止日期 ${textValue(project.due)}。</p>
+        </details>`;
+    }
+
+    const detailViews = { overview: overviewMarkup, activity: activityMarkup, files: fileMarkup };
+
+    function renderDetail(project) {
+      ui.title.textContent = project.name;
+      ui.code.textContent = project.id;
+      ui.detailBody.innerHTML = '<div class="detail-content">' + detailViews[state.tab](project) + "</div>";
+      ui.detailBody.scrollTop = 0;
+      ui.detailBody.setAttribute("aria-labelledby", "tab-" + state.tab);
+      for (const tab of detailTabs) {
+        const active = tab.dataset.detailTab === state.tab;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+      }
+    }
+
+    function updateSelectedRow() {
+      for (const row of activeView.rows.querySelectorAll(".data-row")) {
+        const selected = row.dataset.project === state.selected;
+        row.classList.toggle("is-selected", selected);
+        row.querySelector(".project-trigger").setAttribute("aria-expanded", String(selected));
+      }
+    }
+
+    function setDetailOpen(open) {
+      activeView.layout.classList.toggle("has-detail", open);
+      ui.detail.inert = !open;
+      ui.detail.setAttribute("aria-hidden", String(!open));
+      if (activeView === dashboardView) {
+        dashboardView.detailSlot.hidden = !open;
+        byId("dashboard-role-panel").hidden = open;
+      }
+    }
+
+    function selectProject(id) {
+      const project = projects.find(item => item.id === id);
+      if (!project || state.selected === id) return;
+      if (!state.selected) state.tab = "overview";
+      state.selected = id;
+      renderDetail(project);
+      updateSelectedRow();
+      setDetailOpen(true);
+      ui.announcement.textContent = `已打开${project.name}的项目快览`;
+    }
+
+    function closeDetail({ restoreFocus = true } = {}) {
+      if (!state.selected) return;
+      const previous = state.selected;
+      const { scroll, rows } = activeView;
+      const top = scroll.scrollTop;
+      const left = scroll.scrollLeft;
+      state.selected = null;
+      updateSelectedRow();
+      if (restoreFocus) {
+        const button = rows.querySelector(`[data-project="${previous}"] .project-trigger`);
+        button?.focus({ preventScroll: true });
+      }
+      setDetailOpen(false);
+      scroll.scrollTop = top;
+      scroll.scrollLeft = left;
+      ui.announcement.textContent = "已关闭项目快览";
+    }
+
+    function setFilterOpen(open, restoreFocus = false) {
+      ui.filter.hidden = !open;
+      ui.filterToggle.setAttribute("aria-expanded", String(open));
+      if (open) ui.filterRole.focus();
+      if (restoreFocus) ui.filterToggle.focus();
+    }
+
+    for (const view of [listView, dashboardView]) {
+      view.rows.addEventListener("click", event => {
+        const row = event.target.closest(".data-row");
+        if (!row) return;
+        selectProject(row.dataset.project);
+        row.querySelector(".project-trigger").focus({ preventScroll: true });
+      });
+      view.rows.addEventListener("keydown", event => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        const row = event.target.closest(".data-row");
+        if (!row) return;
+        event.preventDefault();
+        const target = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+        if (!target?.classList.contains("data-row")) return;
+        target.querySelector(".project-trigger").focus();
+        if (state.selected) selectProject(target.dataset.project);
+      });
+    }
+
+    byId("close-detail").addEventListener("click", () => closeDetail());
+    for (const tab of detailTabs) {
+      tab.addEventListener("click", () => {
+        const project = projects.find(item => item.id === state.selected);
+        if (!project || state.tab === tab.dataset.detailTab) return;
+        state.tab = tab.dataset.detailTab;
+        renderDetail(project);
+      });
+    }
+    byId("project-detail").querySelector(".detail-tabs").addEventListener("keydown", event => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const index = detailTabs.indexOf(event.target);
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const nextTab = detailTabs[(index + step + detailTabs.length) % detailTabs.length];
+      nextTab.focus();
+      nextTab.click();
+    });
+
+    if (!renderArcScope) {
+      for (const button of scopeButtons) {
+        button.addEventListener("click", () => {
+          button.focus({ preventScroll: true });
+          changeProjectScope(button.dataset.scope);
+        });
+      }
+    }
+    for (const button of sortButtons) {
+      button.addEventListener("click", () => {
+        const key = button.dataset.sort;
+        const direction = state.sort?.key === key ? -state.sort.direction : 1;
+        state.sort = { key, direction };
+        renderTable({ resetScroll: true });
+      });
+    }
+    ui.search.addEventListener("input", () => {
+      state.query = ui.search.value;
+      renderTable({ resetScroll: true });
+    });
+    ui.filterToggle.addEventListener("click", () => setFilterOpen(ui.filter.hidden));
+    ui.filterRole.addEventListener("change", () => changeRole(ui.filterRole.value));
+    ui.filterStatus.addEventListener("change", () => {
+      state.status = ui.filterStatus.value;
+      renderTable({ resetScroll: true });
+    });
+    byId("reset-popup").addEventListener("click", () => clearFilters());
+    ui.clearAll.addEventListener("click", () => {
+      clearFilters({ includeSearch: true });
+      ui.search.focus();
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!ui.filter.hidden && !ui.filterAnchor.contains(event.target)) setFilterOpen(false);
+    });
+    document.addEventListener("keydown", event => {
+      if (ui.dialog.open) return;
+      if (event.key === "Escape") {
+        if (!ui.filter.hidden) {
+          event.preventDefault();
+          setFilterOpen(false, true);
+        } else if (state.selected) {
+          event.preventDefault();
+          closeDetail();
+        }
+      }
+      if (activeView === listView && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        ui.search.focus();
+      }
+    });
+
+    const defaultStages = { sales: "quote", eng: "claim", buy: "order" };
+    const formName = ui.form.elements.namedItem("name");
+    for (const [value, person] of Object.entries(people)) {
+      byId("project-owner").add(new Option(person.name, value));
+    }
+    ui.createButton.addEventListener("click", () => {
+      ui.form.reset();
+      formName.setCustomValidity("");
+      ui.form.elements.namedItem("role").value = state.role === "all" ? "sales" : state.role;
+      ui.form.elements.namedItem("due").value = "2026-12-09";
+      ui.dialog.showModal();
+    });
+    for (const button of ui.dialog.querySelectorAll("[data-dismiss-form]")) {
+      button.addEventListener("click", () => ui.dialog.close());
+    }
+    formName.addEventListener("input", () => formName.setCustomValidity(""));
+    ui.form.addEventListener("submit", event => {
+      event.preventDefault();
+      const data = new FormData(ui.form);
+      const name = String(data.get("name")).trim();
+      if (!name) {
+        formName.setCustomValidity("请输入项目名称");
+        formName.reportValidity();
+        return;
+      }
+      const role = String(data.get("role"));
+      const amount = data.get("amount");
+      const id = "PRJ-" + String(nextProjectNumber++).padStart(4, "0");
+      projects.unshift({
+        id, name, role, stage: defaultStages[role], owner: String(data.get("owner")),
+        due: String(data.get("due")), amount: amount === "" ? null : Number(amount),
+        summary: "", updated: demoDate, hasFiles: false
+      });
+      ui.dialog.close();
+      clearFilters({ includeSearch: true });
+      selectProject(id);
+      const trigger = ui.rows.querySelector(`[data-project="${id}"] .project-trigger`);
+      trigger?.focus();
+    });
+
+    function initializeDashboard() {
+      const dashboard = dashboardView.page;
+      const metrics = [...dashboard.querySelectorAll("[data-dashboard-status]")];
+      const roles = [...dashboard.querySelectorAll("[data-dashboard-role]")];
+      const { rows, scroll } = dashboardView;
+      const homeLinks = byId("workspace-topbar").querySelectorAll('.workspace-brand, [data-workspace-view="dashboard"]');
+      const results = byId("dashboard-results");
+      const clear = byId("dashboard-clear");
+      const date = byId("dashboard-date");
+      const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long", timeZone: "UTC" });
+      date.dateTime = demoDate;
+      date.textContent = dateFormat.format(new Date(demoDate));
+      let selected = null;
+
+      function render(status) {
+        selected = status;
+        const matching = status ? projects.filter(project => stages[project.stage].dashboardStatus === status) : projects;
+        if (state.selected && !matching.some(project => project.id === state.selected)) {
+          closeDetail({ restoreFocus: false });
+        }
+        rows.innerHTML = matching.length
+          ? matching.map(project => rowMarkup(project, false)).join("")
+          : '<tr><td class="empty-table" colspan="4">当前状态没有项目</td></tr>';
+        scroll.scrollTop = 0;
+        results.textContent = `共 ${matching.length} 个项目`;
+        clear.hidden = !status;
+
+        for (const button of metrics) {
+          const scope = button.dataset.dashboardStatus;
+          button.setAttribute("aria-pressed", String(scope === status));
+          button.querySelector(".dashboard-metric-count").textContent = projects.filter(project => stages[project.stage].dashboardStatus === scope).length;
+        }
+        for (const link of homeLinks) link.hash = status || "";
+        for (const item of roles) {
+          const count = matching.filter(project => project.role === item.dataset.dashboardRole).length;
+          item.querySelector("[data-role-count]").textContent = count;
+          item.querySelector(".dashboard-role-fill").style.width = `${matching.length ? count * 100 / matching.length : 0}%`;
+        }
+      }
+
+      function changeStatus(status) {
+        const url = new URL(location.href);
+        url.hash = status || "";
+        history.replaceState(history.state, "", url);
+        render(status);
+      }
+
+      for (const button of metrics) {
+        const status = button.dataset.dashboardStatus;
+        button.addEventListener("click", () => {
+          button.focus({ preventScroll: true });
+          changeStatus(status === selected ? null : status);
+        });
+      }
+      clear.addEventListener("click", () => {
+        metrics.find(button => button.dataset.dashboardStatus === selected)?.focus({ preventScroll: true });
+        changeStatus(null);
+      });
+      return () => {
+        const status = location.hash.slice(1);
+        render(metrics.some(button => button.dataset.dashboardStatus === status) ? status : null);
+      };
+    }
+
+    function syncWorkspaceNavigation() {
+      const current = activeView === dashboardView ? "dashboard" : state.role;
+      for (const link of workspaceLinks) {
+        if (link.dataset.workspaceView === current) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+    }
+
+    if (framePreview) {
+      document.documentElement.dataset.preview = "frame";
+      for (const link of byId("workspace-topbar").querySelectorAll("a")) {
+        const url = new URL(link.href);
+        url.searchParams.set("layout", "frame");
+        link.href = url.href;
+      }
+      for (const control of document.querySelectorAll(
+        '#project-search, #filter-popup select, #project-form input, #project-form select, #project-form button[type="submit"]'
+      )) {
+        control.inert = true;
+      }
+      byId("close-detail").removeAttribute("title");
+    }
+
+    const renderDashboardFromLocation = initializeDashboard();
+    function applyWorkspaceLocation() {
+      const route = new URLSearchParams(location.search);
+      const onDashboard = route.get("view") === "dashboard";
+      const nextView = onDashboard ? dashboardView : listView;
+      const viewChanged = activeView !== nextView;
+      const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
+
+      if (viewChanged) {
+        closeDetail({ restoreFocus: false });
+        setFilterOpen(false);
+        activeView = nextView;
+        dashboardView.page.hidden = !onDashboard;
+        listView.page.hidden = onDashboard;
+        activeView.detailSlot.append(ui.detail);
+      }
+
+      if (onDashboard) {
+        document.title = framePreview ? "布局预览" : "仪表盘 · 协同工作台";
+        renderDashboardFromLocation();
+      } else {
+        const requestedRole = route.get("role");
+        const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
+        document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · 协同工作台";
+        if (viewChanged || state.role !== role) changeRole(role);
+        const project = projects.find(item => item.id === route.get("project"));
+        const trigger = project && ui.rows.querySelector(`[data-project="${project.id}"] .project-trigger`);
+        if (trigger) {
+          selectProject(project.id);
+          trigger.focus();
+        }
+      }
+      syncWorkspaceNavigation();
+      if (restoreNavigationFocus && !state.selected) {
+        workspaceLinks.find(link => link.getAttribute("aria-current") === "page")?.focus({ preventScroll: true });
+      }
+    }
+
+    byId("workspace-topbar").addEventListener("click", event => {
+      const link = event.target.closest("a");
+      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const next = new URL(link.href);
+      if (next.href !== location.href) {
+        try {
+          history.pushState(null, "", next);
+        } catch {
+          return;
+        }
+      }
+      event.preventDefault();
+      applyWorkspaceLocation();
+    });
+    window.addEventListener("popstate", applyWorkspaceLocation);
+    applyWorkspaceLocation();
+  </script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+.arc-project-scope {
+  --control-height-sm: 26px;
+  --radius-control: 12px;
+  --text-sm: 13px;
+  --surface-muted: #edf2ef;
+  --text-muted: #55645d;
+  --border: #cdd9d1;
+  border-color: var(--scope-border);
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  line-height: 18px;
+}
+
+.arc-project-scope > div { padding: var(--scope-inset); }
+.arc-project-scope [data-value] { padding-inline: 6px; }
+.arc-project-scope [data-value] > span:last-child { gap: 4px; }
+.arc-project-scope [data-value]:focus-visible { outline-offset: -2px; }
+
+.arc-project-scope .arc-scope-count {
+  min-width: 2ch;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+[data-preview="frame"] .arc-project-scope [data-value] > span:last-child {
+  background: linear-gradient(var(--frame-mark), var(--frame-mark)) center / 36px 5px no-repeat;
+}
