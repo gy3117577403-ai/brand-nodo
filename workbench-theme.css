@@ -63,9 +63,6 @@
   --gray-surface: #eef1ef;
   --gray-ink: #58645e;
 
-  --sales-fill: #69a187;
-  --engineering-fill: #809dc6;
-  --purchasing-fill: #bf9d6f;
 }
 
 :root[data-theme="dark"] {
@@ -124,7 +121,4 @@
   --gray-surface: #323d36;
   --gray-ink: #c3d0c6;
 
-  --sales-fill: #7db99a;
-  --engineering-fill: #8eacda;
-  --purchasing-fill: #cea97a;
 }

@@ -610,68 +610,6 @@
       background: var(--raised);
       box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .1);
     }
-    .dashboard-page { min-width: 0; width: 100%; max-width: 1680px; margin-inline: auto; padding: 11px var(--page-gutter) 24px; overflow: auto; }
-    .dashboard-summary {
-      display: grid;
-      grid-template-columns: minmax(182px, 21%) minmax(0, 1fr) auto;
-      gap: 24px;
-      align-items: center;
-      min-height: 89px;
-      margin-bottom: 10px;
-    }
-    .dashboard-summary h1 { font-size: 28px; line-height: 36px; letter-spacing: -.7px; font-weight: 650; }
-    .dashboard-date { display: grid; justify-items: end; gap: 3px; color: var(--secondary); font-size: 12px; }
-    .dashboard-date time { color: var(--text); font-size: 14px; font-weight: 600; }
-    .dashboard-metrics { display: grid; grid-template-columns: repeat(3, minmax(90px, 114px)); gap: 10px; }
-    .dashboard-metric {
-      display: grid;
-      justify-items: start;
-      gap: 2px;
-      min-height: 58px;
-      padding: 5px 12px 6px;
-      border: 1px solid transparent;
-      border-radius: 10px;
-      background: transparent;
-      color: var(--secondary);
-      font-size: 12px;
-      line-height: 17px;
-      transition: background-color var(--feedback-duration) ease-out, border-color var(--feedback-duration) ease-out;
-    }
-    .dashboard-metric:hover { background-color: color-mix(in srgb, var(--raised) 67%, transparent); border-color: var(--edge); }
-    .dashboard-metric[aria-pressed="true"] { background-color: var(--selected); border-color: var(--selected-outline); color: var(--accent); }
-    .dashboard-metric-count { color: var(--text); font-size: 22px; line-height: 25px; font-weight: 650; }
-    .dashboard-metric[aria-pressed="true"] .dashboard-metric-count { color: var(--accent); }
-    .dashboard-board { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(235px, 1fr); gap: 16px; align-items: start; }
-    .dashboard-side { min-width: 0; }
-    .dashboard-detail-slot { height: clamp(314px, calc(100dvh - 195px), 784px); }
-    .dashboard-detail-slot .detail-panel { width: 100%; }
-    .dashboard-panel {
-      min-width: 0;
-      overflow: hidden;
-      border: 1px solid var(--edge);
-      border-radius: 15px;
-      background: color-mix(in srgb, var(--surface) 93%, transparent);
-      box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06), 0 8px 26px rgb(var(--shadow-rgb) / .07);
-    }
-    .dashboard-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 16px; }
-    .dashboard-panel-heading h2 { font-size: 15px; line-height: 21px; font-weight: 650; }
-    .dashboard-panel-heading .button { min-height: 28px; padding-inline: 8px; }
-    .dashboard-table-scroll { max-height: clamp(220px, calc(100dvh - 289px), 690px); overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--scroll-thumb) var(--surface); }
-    .dashboard-table { min-width: 540px; }
-    .dashboard-table th, .dashboard-table td { padding-inline: 16px; }
-    .dashboard-table td { height: 45px; }
-    .dashboard-table .project-label small { font-size: 11px; line-height: 15px; }
-    .dashboard-table .empty-table { height: 112px; }
-    .dashboard-footer { padding: 10px 16px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
-    .dashboard-distribution { display: grid; gap: 18px; padding: 3px 16px 20px; list-style: none; }
-    .dashboard-role { display: grid; gap: 7px; }
-    .dashboard-role-label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
-    .dashboard-role-track { overflow: hidden; height: 6px; border-radius: 4px; background: var(--controls); }
-    .dashboard-role-fill { display: block; height: 100%; width: 0; border-radius: inherit; transition: width var(--feedback-duration) ease-out; }
-    .dashboard-role.sales .dashboard-role-fill { background: var(--sales-fill); }
-    .dashboard-role.eng .dashboard-role-fill { background: var(--engineering-fill); }
-    .dashboard-role.buy .dashboard-role-fill { background: var(--purchasing-fill); }
-
     [data-preview="frame"] :is(.workspace, #project-dialog) * {
       -webkit-text-fill-color: transparent;
       text-shadow: none;
@@ -683,8 +621,7 @@
     }
     [data-preview="frame"] :is(
       .workspace-brand-name, .workspace-account > span:last-child, .workspace-nav-label,
-      .dashboard-summary h1, .page-heading h1, .dashboard-date > *, .dashboard-panel-heading h2,
-      .dashboard-metric > *, .dashboard-role-label > span, .scope-button > span,
+      .page-heading h1, .scope-button > span,
       .project-label > *, .person-name, .due time, .detail-identity > *, .detail-tab > span,
       .detail-facts dt, .detail-section h3, .detail-list strong, .attachment summary,
       .detail-meta, .form-heading h2, .popup-head h2, .field label, .field > span
@@ -694,22 +631,19 @@
       background-size: var(--frame-width, min(38px, 85%)) var(--frame-height, 5px);
       background-position: left center;
     }
-    [data-preview="frame"] :is(.dashboard-summary h1, .page-heading h1, .detail-identity h2) {
+    [data-preview="frame"] :is(.page-heading h1, .detail-identity h2) {
       --frame-width: min(104px, 92%);
       --frame-height: 12px;
     }
-    [data-preview="frame"] :is(.workspace-brand-name, .dashboard-panel-heading h2, .project-label strong) {
+    [data-preview="frame"] :is(.workspace-brand-name, .project-label strong) {
       --frame-width: min(82px, 92%);
       --frame-height: 7px;
     }
     [data-preview="frame"] :is(.workspace-nav-label, .scope-button > span, .detail-tab > span) {
       background-position: center;
     }
-    [data-preview="frame"] .dashboard-date > * { background-position: right center; }
-    [data-preview="frame"] .dashboard-metric-count { --frame-height: 10px; }
     [data-preview="frame"] .due time { --frame-width: min(64px, 100%); }
     [data-preview="frame"] .shortcut { visibility: hidden; }
-    [data-preview="frame"] .dashboard-role-fill { visibility: hidden; }
     [data-preview="frame"] .status { background: var(--gray-surface); color: var(--muted); }
     [data-preview="frame"] th::after {
       content: "";
@@ -752,28 +686,27 @@
     @media (max-width: 860px) {
       .workspace-topbar { grid-template-columns: 1fr auto; gap: 9px; padding-block: 10px; }
       .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
-      .dashboard-summary { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-block: 8px; }
-      .dashboard-metrics { grid-column: 1 / -1; grid-row: 2; }
-      .dashboard-board { grid-template-columns: minmax(0, 1fr); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .workspace-nav-item, .scope-button, .workarea, .detail-panel, .dashboard-metric, .dashboard-role-fill { transition: none; }
+      .workspace-nav-item, .scope-button, .workarea, .detail-panel { transition: none; }
       .detail-content { animation: none; }
     }
   </style>
+  <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
+  <link rel="stylesheet" href="./workbench-home.css">
   <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=5">
 </head>
 <body>
   <div class="workspace">
     <header class="workspace-topbar" id="workspace-topbar">
-      <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回仪表盘">
+      <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回工作台">
         <span class="workspace-brand-name">NODO</span>
       </a>
       <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
         <ul class="workspace-nav-list">
           <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">仪表盘</span></a>
+            <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">工作台</span></a>
           </li>
           <li class="workspace-nav-cell">
             <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">项目列表</span></a>
@@ -792,7 +725,7 @@
       <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
     </header>
 
-    <main class="sales-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
+    <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
       <header class="page-heading sales-heading">
         <h1 id="sales-title">销售工作台</h1>
         <div class="sales-tools">
@@ -807,12 +740,12 @@
         </div>
       </header>
 
-      <div class="sales-layout">
-        <section class="sales-queue" aria-labelledby="sales-queue-title">
-          <header class="sales-queue-header">
-            <div class="sales-queue-title">
+      <div class="queue-layout">
+        <section class="queue-panel" aria-labelledby="sales-queue-title">
+          <header class="queue-header">
+            <div class="queue-title">
               <h2 id="sales-queue-title">我的待办</h2>
-              <span class="sales-count tabular" id="sales-count" role="status"></span>
+              <span class="queue-count tabular" id="sales-count" role="status"></span>
             </div>
             <div class="sales-filters" role="group" aria-label="待办范围">
               <button type="button" data-sales-filter="all" aria-pressed="true" aria-controls="sales-rows">全部</button>
@@ -821,8 +754,8 @@
               <button type="button" data-sales-filter="followup" aria-pressed="false" aria-controls="sales-rows">客户跟进</button>
             </div>
           </header>
-          <div class="sales-table-scroll">
-            <table class="sales-table" aria-labelledby="sales-queue-title">
+          <div class="queue-table-scroll">
+            <table class="queue-table" aria-labelledby="sales-queue-title">
               <colgroup>
                 <col><col class="sales-col-code"><col class="sales-col-stage"><col class="sales-col-owner"><col class="sales-col-date">
               </colgroup>
@@ -838,10 +771,10 @@
               <tbody id="sales-rows"></tbody>
             </table>
           </div>
-          <p class="sales-empty" id="sales-empty" hidden></p>
+          <p class="queue-empty" id="sales-empty" hidden></p>
         </section>
 
-        <aside class="sales-preview" aria-label="报价详情">
+        <aside class="queue-preview" aria-label="报价详情">
           <div id="sales-quote-detail"></div>
           <p id="sales-selection-status" class="sr-only" role="status"></p>
         </aside>
@@ -850,34 +783,34 @@
       <template id="sales-row-template">
         <tr>
           <td>
-            <button class="sales-row-trigger" type="button" aria-pressed="false" aria-controls="sales-quote-detail">
+            <button class="queue-row-trigger" type="button" aria-pressed="false" aria-controls="sales-quote-detail">
               <strong data-field="customer"></strong>
               <span data-field="subject"></span>
             </button>
           </td>
-          <td class="sales-reference">
+          <td class="queue-reference">
             <strong class="tabular" data-field="id"></strong>
             <span class="tabular" data-field="version"></span>
           </td>
           <td><span class="status" data-field="stage"></span></td>
-          <td class="sales-row-owner" data-field="processor"></td>
-          <td><time class="sales-row-date tabular" data-field="date"></time></td>
+          <td class="queue-owner" data-field="processor"></td>
+          <td><time class="queue-time tabular" data-field="date"></time></td>
         </tr>
       </template>
 
       <template id="sales-detail-template">
-        <article class="sales-detail">
-          <header class="sales-detail-header">
-            <div class="sales-detail-meta">
-              <span class="sales-detail-code tabular" data-field="reference"></span>
+        <article class="queue-detail">
+          <header class="queue-detail-header">
+            <div class="queue-detail-meta">
+              <span class="queue-detail-code tabular" data-field="reference"></span>
               <span class="status" data-field="stage"></span>
             </div>
             <h2 data-field="subject"></h2>
             <p data-field="customer"></p>
           </header>
-          <div class="sales-detail-body">
-            <section class="sales-next">
-              <div class="sales-next-heading">
+          <div class="queue-detail-body">
+            <section class="queue-next">
+              <div class="queue-next-heading">
                 <h3>下一步</h3>
                 <span data-field="processor"></span>
               </div>
@@ -899,9 +832,9 @@
               <li>批准</li>
               <li>发出</li>
             </ol>
-            <section class="sales-drawing">
+            <section class="queue-document-section">
               <h3>原图与版本</h3>
-              <div class="sales-document">
+              <div class="queue-document">
                 <span class="icon icon-folder" aria-hidden="true"></span>
                 <div>
                   <strong data-field="drawing"></strong>
@@ -910,7 +843,7 @@
               </div>
             </section>
           </div>
-          <footer class="sales-detail-footer">
+          <footer class="queue-footer">
             <button type="button" class="button primary" data-sales-open-quote data-field="action"></button>
           </footer>
         </article>
@@ -962,64 +895,123 @@
       </dialog>
     </main>
 
-    <main class="dashboard-page" id="project-dashboard" hidden>
-      <header class="dashboard-summary">
-        <h1>项目总览</h1>
-        <div class="dashboard-metrics" role="group" aria-label="按项目状态查看">
-          <button class="dashboard-metric" type="button" data-dashboard-status="pending" aria-pressed="false" aria-controls="dashboard-projects">
-            <span>待处理</span>
-            <strong class="dashboard-metric-count tabular"></strong>
-          </button>
-          <button class="dashboard-metric" type="button" data-dashboard-status="active" aria-pressed="false" aria-controls="dashboard-projects">
-            <span>进行中</span>
-            <strong class="dashboard-metric-count tabular"></strong>
-          </button>
-          <button class="dashboard-metric" type="button" data-dashboard-status="claim" aria-pressed="false" aria-controls="dashboard-projects">
-            <span>待认领</span>
-            <strong class="dashboard-metric-count tabular"></strong>
-          </button>
-        </div>
-        <div class="dashboard-date"><span>数据日期</span><time id="dashboard-date"></time></div>
+    <main class="queue-page home-page" id="home-workbench" aria-labelledby="home-title" hidden>
+      <header class="page-heading home-heading">
+        <h1 id="home-title">工作台</h1>
       </header>
 
-      <div class="dashboard-board" id="dashboard-board">
-        <section class="dashboard-panel" aria-labelledby="dashboard-projects-title">
-          <header class="dashboard-panel-heading">
-            <h2 id="dashboard-projects-title">项目进度</h2>
-            <button type="button" class="button ghost" id="dashboard-clear" hidden>清除状态筛选</button>
+      <div class="home-metrics" role="group" aria-label="按待办状态筛选">
+        <button class="home-metric" type="button" data-home-filter="mine" aria-pressed="false" aria-controls="home-rows">
+          <span class="home-metric-label">待我处理</span>
+          <span class="home-metric-hint">由我继续办理</span>
+          <strong class="home-metric-count tabular"></strong>
+        </button>
+        <button class="home-metric" type="button" data-home-filter="waiting" aria-pressed="false" aria-controls="home-rows">
+          <span class="home-metric-label">等待协作</span>
+          <span class="home-metric-hint">由其他岗位处理</span>
+          <strong class="home-metric-count tabular"></strong>
+        </button>
+        <button class="home-metric" type="button" data-home-filter="attention" aria-pressed="false" aria-controls="home-rows">
+          <span class="home-metric-label">需关注</span>
+          <span class="home-metric-hint">退回补件或逾期</span>
+          <strong class="home-metric-count tabular"></strong>
+        </button>
+      </div>
+
+      <div class="queue-layout">
+        <section class="queue-panel" aria-labelledby="home-queue-title">
+          <header class="queue-header">
+            <div class="queue-title">
+              <h2 id="home-queue-title">我的工作</h2>
+              <span class="queue-count tabular" id="home-count" role="status"></span>
+            </div>
+            <button class="button ghost" type="button" id="home-clear" hidden>清除筛选</button>
           </header>
-          <div class="dashboard-table-scroll" id="dashboard-table-scroll">
-            <table class="dashboard-table" id="dashboard-projects" aria-label="当前状态的项目">
-              <colgroup><col><col style="width: 21%"><col style="width: 19%"><col style="width: 18%"></colgroup>
-              <thead><tr><th scope="col">项目名称</th><th scope="col">下一步</th><th scope="col">负责人</th><th scope="col">截止日期</th></tr></thead>
-              <tbody id="dashboard-project-rows"></tbody>
+          <div class="queue-table-scroll">
+            <table class="queue-table" aria-labelledby="home-queue-title">
+              <colgroup><col><col class="home-col-module"><col class="home-col-stage"><col class="home-col-owner"><col class="home-col-time"></colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">待办事项</th>
+                  <th scope="col">所属模块</th>
+                  <th scope="col">当前环节</th>
+                  <th scope="col">当前处理</th>
+                  <th scope="col">最近更新</th>
+                </tr>
+              </thead>
+              <tbody id="home-rows"></tbody>
             </table>
           </div>
-          <div class="dashboard-footer tabular" role="status" id="dashboard-results"></div>
+          <p class="queue-empty" id="home-empty" hidden>当前筛选没有待办</p>
         </section>
 
-        <div class="dashboard-side">
-          <section class="dashboard-panel" id="dashboard-role-panel" aria-labelledby="dashboard-roles-title">
-            <header class="dashboard-panel-heading"><h2 id="dashboard-roles-title">当前项目的岗位分布</h2></header>
-            <ul class="dashboard-distribution">
-              <li class="dashboard-role sales" data-dashboard-role="sales">
-                <div class="dashboard-role-label"><span>销售报价</span><strong class="tabular" data-role-count></strong></div>
-                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
-              </li>
-              <li class="dashboard-role eng" data-dashboard-role="eng">
-                <div class="dashboard-role-label"><span>技术任务</span><strong class="tabular" data-role-count></strong></div>
-                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
-              </li>
-              <li class="dashboard-role buy" data-dashboard-role="buy">
-                <div class="dashboard-role-label"><span>采购跟进</span><strong class="tabular" data-role-count></strong></div>
-                <div class="dashboard-role-track" aria-hidden="true"><span class="dashboard-role-fill"></span></div>
-              </li>
-            </ul>
-          </section>
-          <div class="detail-slot dashboard-detail-slot" id="dashboard-detail-slot" hidden></div>
-        </div>
+        <aside class="queue-preview" aria-label="当前任务详情">
+          <div id="home-detail"></div>
+          <p class="sr-only" id="home-selection-status" role="status"></p>
+        </aside>
       </div>
+
+      <template id="home-row-template">
+        <tr>
+          <td>
+            <button class="queue-row-trigger" type="button" aria-pressed="false" aria-controls="home-detail">
+              <strong data-field="title"></strong>
+              <span data-field="context"></span>
+            </button>
+          </td>
+          <td class="queue-owner" data-field="module"></td>
+          <td><span class="status" data-field="stage"></span></td>
+          <td class="queue-owner" data-field="owner"></td>
+          <td><time class="queue-time tabular" data-field="date"></time></td>
+        </tr>
+      </template>
+
+      <template id="home-detail-template">
+        <article class="queue-detail">
+          <header class="queue-detail-header">
+            <div class="queue-detail-meta">
+              <span class="queue-detail-code" data-field="module"></span>
+              <span class="status" data-field="stage"></span>
+            </div>
+            <h2 data-field="title"></h2>
+            <p data-field="context"></p>
+          </header>
+          <div class="queue-detail-body">
+            <section class="queue-next">
+              <div class="queue-next-heading">
+                <h3>下一步</h3>
+                <span data-field="owner"></span>
+              </div>
+              <p data-field="next"></p>
+            </section>
+            <section class="home-activity">
+              <h3>最近交接</h3>
+              <div class="home-handoff">
+                <div>
+                  <strong data-field="handoff"></strong>
+                  <p data-field="from"></p>
+                </div>
+                <time class="queue-time tabular" data-field="date"></time>
+              </div>
+            </section>
+            <section class="queue-document-section">
+              <h3>原单</h3>
+              <div class="queue-document">
+                <span class="icon icon-folder" aria-hidden="true"></span>
+                <div>
+                  <strong class="tabular" data-field="source"></strong>
+                  <p data-field="sourceContext"></p>
+                </div>
+              </div>
+            </section>
+          </div>
+          <footer class="queue-footer">
+            <a class="button primary home-source-action" data-home-source data-field="action"></a>
+          </footer>
+        </article>
+      </template>
     </main>
+
     <main class="projects-page" id="project-workbench">
       <section class="page" aria-labelledby="page-title">
         <div class="page-heading">
@@ -1189,19 +1181,21 @@
     </form>
   </dialog>
   <script src="./arc-segmented-control/dist/project-scope.js?v=5"></script>
+  <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js"></script>
+  <script src="./workbench-home.js"></script>
   <script>
     "use strict";
 
     const roleNames = { all: "全部岗位", sales: "销售报价", eng: "技术任务", buy: "采购跟进" };
     const amountNames = { all: "金额", sales: "报价金额", eng: "金额", buy: "采购金额" };
     const stages = {
-      quote: { label: "待报价", role: "sales", color: "green", dashboardStatus: "pending" },
-      review: { label: "待确认报价", role: "sales", color: "amber", dashboardStatus: "pending" },
-      claim: { label: "可领取", role: "eng", color: "blue", dashboardStatus: "claim" },
-      technical: { label: "技术处理中", role: "eng", color: "blue", dashboardStatus: "active" },
-      order: { label: "待下单", role: "buy", color: "green", dashboardStatus: "pending" },
-      follow: { label: "跟进交期", role: "buy", color: "amber", dashboardStatus: "active" },
+      quote: { label: "待报价", role: "sales", color: "green" },
+      review: { label: "待确认报价", role: "sales", color: "amber" },
+      claim: { label: "可领取", role: "eng", color: "blue" },
+      technical: { label: "技术处理中", role: "eng", color: "blue" },
+      order: { label: "待下单", role: "buy", color: "green" },
+      follow: { label: "跟进交期", role: "buy", color: "amber" },
       closed: { label: "已完成", role: "eng", color: "gray" }
     };
     const people = {
@@ -1266,20 +1260,8 @@
       form: byId("project-form"),
       createButton: byId("create-project")
     };
-    const listView = {
-      page: byId("project-workbench"),
-      layout: ui.workarea,
-      rows: ui.rows,
-      scroll: ui.scroll,
-      detailSlot: byId("list-detail-slot")
-    };
-    const dashboardView = {
-      page: byId("project-dashboard"),
-      layout: byId("dashboard-board"),
-      rows: byId("dashboard-project-rows"),
-      scroll: byId("dashboard-table-scroll"),
-      detailSlot: byId("dashboard-detail-slot")
-    };
+    const listView = { page: byId("project-workbench") };
+    const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
     let activeView = null;
     const scopeHost = byId("project-scope");
@@ -1337,7 +1319,7 @@
       return `<span class="person"><span class="avatar ${person.color}" aria-hidden="true">${person.name[0]}</span><span class="person-name">${person.name}</span></span>`;
     }
 
-    function rowMarkup(project, showAmount) {
+    function rowMarkup(project) {
       const selected = project.id === state.selected;
       const tooltip = framePreview ? "" : ` title="${textValue(project.name)}"`;
       return `
@@ -1356,7 +1338,7 @@
           <td class="due tabular${isOverdue(project) ? " overdue" : ""}">
             <time datetime="${textValue(project.due)}">${textValue(project.due)}</time>${isOverdue(project) ? '<span class="sr-only">（已逾期）</span>' : ""}
           </td>
-          ${showAmount ? `<td class="amount position-end">${formatAmount(project.amount)}</td>` : ""}
+          <td class="amount position-end">${formatAmount(project.amount)}</td>
         </tr>`;
     }
 
@@ -1406,7 +1388,7 @@
         closeDetail({ restoreFocus: false });
       }
       ui.rows.innerHTML = list.length
-        ? list.map(project => rowMarkup(project, true)).join("")
+        ? list.map(rowMarkup).join("")
         : '<tr><td class="empty-table" colspan="5">没有符合当前条件的项目</td></tr>';
       if (resetScroll) ui.scroll.scrollTop = 0;
       syncControls(matches, list.length);
@@ -1505,7 +1487,7 @@
     }
 
     function updateSelectedRow() {
-      for (const row of activeView.rows.querySelectorAll(".data-row")) {
+      for (const row of ui.rows.querySelectorAll(".data-row")) {
         const selected = row.dataset.project === state.selected;
         row.classList.toggle("is-selected", selected);
         row.querySelector(".project-trigger").setAttribute("aria-expanded", String(selected));
@@ -1513,13 +1495,9 @@
     }
 
     function setDetailOpen(open) {
-      activeView.layout.classList.toggle("has-detail", open);
+      ui.workarea.classList.toggle("has-detail", open);
       ui.detail.inert = !open;
       ui.detail.setAttribute("aria-hidden", String(!open));
-      if (activeView === dashboardView) {
-        dashboardView.detailSlot.hidden = !open;
-        byId("dashboard-role-panel").hidden = open;
-      }
     }
 
     function selectProject(id) {
@@ -1536,7 +1514,7 @@
     function closeDetail({ restoreFocus = true } = {}) {
       if (!state.selected) return;
       const previous = state.selected;
-      const { scroll, rows } = activeView;
+      const { scroll, rows } = ui;
       const top = scroll.scrollTop;
       const left = scroll.scrollLeft;
       state.selected = null;
@@ -1558,24 +1536,22 @@
       if (restoreFocus) ui.filterToggle.focus();
     }
 
-    for (const view of [listView, dashboardView]) {
-      view.rows.addEventListener("click", event => {
-        const row = event.target.closest(".data-row");
-        if (!row) return;
-        selectProject(row.dataset.project);
-        row.querySelector(".project-trigger").focus({ preventScroll: true });
-      });
-      view.rows.addEventListener("keydown", event => {
-        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-        const row = event.target.closest(".data-row");
-        if (!row) return;
-        event.preventDefault();
-        const target = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
-        if (!target?.classList.contains("data-row")) return;
-        target.querySelector(".project-trigger").focus();
-        if (state.selected) selectProject(target.dataset.project);
-      });
-    }
+    ui.rows.addEventListener("click", event => {
+      const row = event.target.closest(".data-row");
+      if (!row) return;
+      selectProject(row.dataset.project);
+      row.querySelector(".project-trigger").focus({ preventScroll: true });
+    });
+    ui.rows.addEventListener("keydown", event => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const row = event.target.closest(".data-row");
+      if (!row) return;
+      event.preventDefault();
+      const target = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+      if (!target?.classList.contains("data-row")) return;
+      target.querySelector(".project-trigger").focus();
+      if (state.selected) selectProject(target.dataset.project);
+    });
 
     byId("close-detail").addEventListener("click", () => closeDetail());
     for (const tab of detailTabs) {
@@ -1687,73 +1663,9 @@
       trigger?.focus();
     });
 
-    function initializeDashboard() {
-      const dashboard = dashboardView.page;
-      const metrics = [...dashboard.querySelectorAll("[data-dashboard-status]")];
-      const roles = [...dashboard.querySelectorAll("[data-dashboard-role]")];
-      const { rows, scroll } = dashboardView;
-      const results = byId("dashboard-results");
-      const clear = byId("dashboard-clear");
-      const date = byId("dashboard-date");
-      const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long", timeZone: "UTC" });
-      date.dateTime = demoDate;
-      date.textContent = dateFormat.format(new Date(demoDate));
-      let selected = null;
-
-      function render(status) {
-        selected = status;
-        const matching = status ? projects.filter(project => stages[project.stage].dashboardStatus === status) : projects;
-        if (state.selected && !matching.some(project => project.id === state.selected)) {
-          closeDetail({ restoreFocus: false });
-        }
-        rows.innerHTML = matching.length
-          ? matching.map(project => rowMarkup(project, false)).join("")
-          : '<tr><td class="empty-table" colspan="4">当前状态没有项目</td></tr>';
-        scroll.scrollTop = 0;
-        results.textContent = `共 ${matching.length} 个项目`;
-        clear.hidden = !status;
-
-        for (const button of metrics) {
-          const scope = button.dataset.dashboardStatus;
-          button.setAttribute("aria-pressed", String(scope === status));
-          button.querySelector(".dashboard-metric-count").textContent = projects.filter(project => stages[project.stage].dashboardStatus === scope).length;
-        }
-        workspaceBrand.hash = status || "";
-        for (const item of roles) {
-          const count = matching.filter(project => project.role === item.dataset.dashboardRole).length;
-          item.querySelector("[data-role-count]").textContent = count;
-          item.querySelector(".dashboard-role-fill").style.width = `${matching.length ? count * 100 / matching.length : 0}%`;
-        }
-      }
-
-      function changeStatus(status) {
-        const url = new URL(location.href);
-        url.hash = status || "";
-        history.replaceState(history.state, "", url);
-        render(status);
-        syncWorkspaceNavigation();
-      }
-
-      for (const button of metrics) {
-        const status = button.dataset.dashboardStatus;
-        button.addEventListener("click", () => {
-          button.focus({ preventScroll: true });
-          changeStatus(status === selected ? null : status);
-        });
-      }
-      clear.addEventListener("click", () => {
-        metrics.find(button => button.dataset.dashboardStatus === selected)?.focus({ preventScroll: true });
-        changeStatus(null);
-      });
-      return () => {
-        const status = location.hash.slice(1);
-        render(metrics.some(button => button.dataset.dashboardStatus === status) ? status : null);
-      };
-    }
-
     function syncWorkspaceNavigation() {
       let current = state.role;
-      if (activeView === dashboardView) current = "dashboard";
+      if (activeView === homeView) current = "dashboard";
       if (activeView === salesView) current = "sales";
       if (renderCenteredNav) {
         renderCenteredNav(current, workspaceBrand.href);
@@ -1766,6 +1678,7 @@
       }
     }
 
+    let selectSalesQuote;
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
       for (const link of workspaceTopbar.querySelectorAll("a")) {
@@ -1780,7 +1693,7 @@
       }
       byId("close-detail").removeAttribute("title");
     } else {
-      mountSalesWorkbench(salesView.page, people.lin.name, formatAmount);
+      selectSalesQuote = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount);
       window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name, () => {
         byId("account-profile-name").textContent = people.lin.name;
         accountProfileDialog.showModal();
@@ -1788,14 +1701,30 @@
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
-    const renderDashboardFromLocation = initializeDashboard();
+    mountHomeWorkbench(homeView.page, { projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
+
+    function openLinkedProject(id, role) {
+      const project = projects.find(item => item.id === id);
+      if (!project || (role !== "all" && project.role !== role)) return;
+      const selector = '[data-project="' + project.id + '"] .project-trigger';
+      if (!ui.rows.querySelector(selector)) {
+        state.scope = "all";
+        state.status = "all";
+        state.query = "";
+        ui.search.value = "";
+        renderTable({ resetScroll: true });
+      }
+      selectProject(project.id);
+      ui.rows.querySelector(selector)?.focus();
+    }
+
     function applyWorkspaceLocation() {
       const route = new URLSearchParams(location.search);
-      const onDashboard = route.get("view") === "dashboard";
+      const onHome = route.get("view") === "dashboard";
       const requestedRole = route.get("role");
-      const onSales = !onDashboard && !framePreview && requestedRole === "sales" && !route.has("project");
+      const onSales = !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
       let nextView = listView;
-      if (onDashboard) nextView = dashboardView;
+      if (onHome) nextView = homeView;
       if (onSales) nextView = salesView;
       const viewChanged = activeView !== nextView;
       const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
@@ -1805,38 +1734,34 @@
         setFilterOpen(false);
         for (const dialog of salesView.page.querySelectorAll("dialog[open]")) dialog.close();
         activeView = nextView;
-        dashboardView.page.hidden = activeView !== dashboardView;
+        homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
         listView.page.hidden = activeView !== listView;
-        activeView.detailSlot?.append(ui.detail);
       }
 
-      if (onDashboard) {
-        document.title = framePreview ? "布局预览" : "仪表盘 · NODO";
-        renderDashboardFromLocation();
+      let openedQuote = false;
+      if (onHome) {
+        document.title = framePreview ? "布局预览" : "工作台 · NODO";
       } else if (onSales) {
         document.title = "销售工作台 · NODO";
+        openedQuote = selectSalesQuote(route.get("quote"));
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
         if (viewChanged || state.role !== role) changeRole(role);
-        const project = projects.find(item => item.id === route.get("project"));
-        const trigger = project && ui.rows.querySelector(`[data-project="${project.id}"] .project-trigger`);
-        if (trigger) {
-          selectProject(project.id);
-          trigger.focus();
-        }
+        openLinkedProject(route.get("project"), role);
       }
       syncWorkspaceNavigation();
-      if (restoreNavigationFocus && !state.selected) {
+      if (restoreNavigationFocus && !state.selected && !openedQuote) {
         workspaceNav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
       }
     }
 
-    workspaceTopbar.addEventListener("click", event => {
+    function navigateWorkspace(event) {
       const link = event.target.closest("a");
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);
+      if (next.origin !== location.origin || next.pathname !== location.pathname) return;
       if (next.href !== location.href) {
         try {
           history.pushState(null, "", next);
@@ -1846,7 +1771,9 @@
       }
       event.preventDefault();
       applyWorkspaceLocation();
-    });
+    }
+    workspaceTopbar.addEventListener("click", navigateWorkspace);
+    homeView.page.addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>

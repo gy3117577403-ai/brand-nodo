@@ -1,5 +1,11 @@
 "use strict";
 
+const approvedQuoteExample = {
+  id: "S00043", customer: "青汀成套", subject: "AE-202 光伏配电柜增补", stage: "approved",
+  version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
+  drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
+};
+
 function mountSalesWorkbench(page, salesperson, formatAmount) {
   const stages = {
     selection: {
@@ -30,11 +36,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
       version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T10:16:00"
     },
-    {
-      id: "S00043", customer: "青汀成套", subject: "AE-202 光伏配电柜增补", stage: "approved",
-      version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
-      drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
-    }
+    approvedQuoteExample
   ];
 
   const search = page.querySelector("#sales-search");
@@ -51,45 +53,23 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
   const createForm = page.querySelector("#sales-create-form");
   const customerInput = createForm.elements.namedItem("customer");
   const subjectInput = createForm.elements.namedItem("subject");
-  const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  });
-
   let filter = "all";
   let selected;
   let nextQuoteNumber = 44;
-
-  function fillFields(container, fields) {
-    for (const node of container.querySelectorAll("[data-field]")) {
-      const name = node.dataset.field;
-      if (Object.hasOwn(fields, name)) node.textContent = fields[name];
-    }
-  }
-
-  function setStatus(container, stage) {
-    const badge = container.querySelector('[data-field="stage"]');
-    badge.textContent = stage.label;
-    badge.classList.add(stage.tone);
-  }
-
-  function setRowSelection(row, isSelected) {
-    row.dataset.selected = String(isSelected);
-    row.querySelector(".sales-row-trigger").setAttribute("aria-pressed", String(isSelected));
-  }
 
   function makeRow(quote) {
     const row = rowTemplate.firstElementChild.cloneNode(true);
     const stage = stages[quote.stage];
     row.dataset.quote = quote.id;
-    fillFields(row, {
+    fillQueueFields(row, {
       id: quote.id, customer: quote.customer, subject: quote.subject,
       version: quote.version ?? "草稿", processor: stage.processor,
-      date: dateFormat.format(new Date(quote.updated)).replaceAll("/", "-")
+      date: formatQueueDate(quote.updated)
     });
     row.querySelector("time").dateTime = quote.updated;
-    row.querySelector(".sales-row-trigger").title = quote.customer + " · " + quote.subject;
-    setStatus(row, stage);
-    setRowSelection(row, quote === selected);
+    row.querySelector(".queue-row-trigger").title = quote.customer + " · " + quote.subject;
+    setQueueStatus(row, stage);
+    setQueueRowSelection(row, quote === selected);
     return row;
   }
 
@@ -108,10 +88,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
   function selectQuote(quote) {
     if (quote === selected) return;
     selected = quote;
-    for (const row of rows.children) setRowSelection(row, row.dataset.quote === quote?.id);
+    for (const row of rows.children) setQueueRowSelection(row, row.dataset.quote === quote?.id);
     if (!quote) {
       const message = document.createElement("p");
-      message.className = "sales-empty";
+      message.className = "queue-empty";
       message.textContent = "当前没有可查看的报价";
       detail.replaceChildren(message);
       announcement.textContent = "";
@@ -125,14 +105,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
       revision = "图版 " + quote.drawing.revision;
       if (quote.version) revision += " · 对应报价 " + quote.version;
     }
-    fillFields(content, {
+    fillQueueFields(content, {
       ...quoteFields(quote),
       reference: quote.id + " / " + (quote.version ?? "草稿"),
       customer: quote.customer + " · 销售 " + salesperson,
       quantity: quote.quantity + " 台",
       revision, processor: stage.processor, action: stage.action, next: stage.next
     });
-    setStatus(content, stage);
+    setQueueStatus(content, stage);
     content.querySelector('[data-field="amount"]').toggleAttribute("data-unpriced", quote.unitPrice === null);
     for (const [index, step] of [...content.querySelectorAll(".sales-progress li")].entries()) {
       if (index < stage.step) step.dataset.complete = "";
@@ -164,11 +144,6 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
     }
   }
 
-  function pickRow(row, preventScroll) {
-    selectQuote(quotes.find(quote => quote.id === row.dataset.quote));
-    row.querySelector(".sales-row-trigger").focus({ preventScroll });
-  }
-
   for (const button of filters) {
     button.addEventListener("click", () => {
       if (button.dataset.salesFilter === filter) return;
@@ -177,22 +152,12 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
     });
   }
   search.addEventListener("input", () => renderQueue());
-  rows.addEventListener("click", event => {
-    const row = event.target.closest("tr[data-quote]");
-    if (row) pickRow(row, true);
-  });
-  rows.addEventListener("keydown", event => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    const row = event.target.closest("tr[data-quote]");
-    const next = event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling;
-    event.preventDefault();
-    if (next) pickRow(next, false);
-  });
+  bindQueueRows(rows, row => selectQuote(quotes.find(quote => quote.id === row.dataset.quote)));
 
   detail.addEventListener("click", event => {
     if (!selected || !event.target.closest("[data-sales-open-quote]")) return;
     quoteDialog.querySelector("h2").textContent = stages[selected.stage].action;
-    fillFields(quoteDialog, quoteFields(selected));
+    fillQueueFields(quoteDialog, quoteFields(selected));
     quoteDialog.showModal();
   });
 
@@ -226,8 +191,22 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
     search.value = "";
     applyFilter("all");
     renderQueue(quote);
-    rows.firstElementChild.querySelector(".sales-row-trigger").focus();
+    rows.firstElementChild.querySelector(".queue-row-trigger").focus();
   });
 
-  renderQueue(quotes[2]);
+  renderQueue(approvedQuoteExample);
+  return id => {
+    const quote = quotes.find(item => item.id === id);
+    if (!quote) return false;
+    const position = '[data-quote="' + quote.id + '"] .queue-row-trigger';
+    if (rows.querySelector(position)) {
+      selectQuote(quote);
+    } else {
+      search.value = "";
+      applyFilter("all");
+      renderQueue(quote);
+    }
+    rows.querySelector(position).focus({ preventScroll: true });
+    return true;
+  };
 }
