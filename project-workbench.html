@@ -536,36 +536,52 @@
     }
     .workspace-brand:hover { color: var(--accent); }
     .workspace-account { justify-self: end; gap: 7px; font-size: 13px; }
-    .workspace-nav {
+    .workspace-nav { min-width: 0; width: 432px; max-width: 100%; }
+    /* Centered navigation styles adapted from Arc UI SiteHeader (MIT). */
+    .workspace-nav-list {
       display: flex;
-      gap: 3px;
-      width: 432px;
-      max-width: 100%;
+      align-items: center;
+      gap: 2px;
       padding: 3px;
       border: 1px solid #dbe5df;
-      border-radius: 11px;
-      background: linear-gradient(125deg, #edf2ee, #f8fbf9cf);
-      box-shadow: inset 0 1px #fff;
+      border-radius: 9999px;
+      background: #edf2ef;
+      list-style: none;
     }
-    .workspace-nav a {
-      display: grid;
+    .workspace-nav-cell { display: flex; flex: 1; min-width: 0; }
+    .workspace-nav-item {
+      position: relative;
+      isolation: isolate;
+      display: inline-flex;
       flex: 1;
-      place-items: center;
-      min-height: 30px;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      height: 32px;
       padding: 0 5px;
-      border-radius: 7px;
+      border-radius: 9999px;
       color: var(--secondary);
       font-size: 13px;
       font-weight: 500;
       text-decoration: none;
       white-space: nowrap;
+      transition: color var(--feedback-duration) ease-out;
     }
-    .workspace-nav a:hover { color: var(--accent); background: #ffffffc7; }
-    .workspace-nav a[aria-current="page"] {
-      color: var(--accent);
-      background: #fff;
-      box-shadow: 0 1px 4px #243c2d17, inset 0 -2px #75aa91;
-      font-weight: 600;
+    .workspace-nav-item:hover { color: var(--accent); }
+    .workspace-nav-item[aria-current="page"] { color: var(--accent); font-weight: 600; }
+    .workspace-nav-label { position: relative; }
+    .workspace-nav-indicator {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .workspace-nav-indicator,
+    .workspace-nav-item[aria-current="page"]:not(:has(.workspace-nav-indicator)) {
+      border: 1px solid #dbe5df;
+      background: var(--surface);
+      box-shadow: 0 1px 2px #243c2d12;
     }
     .dashboard-page { min-width: 0; width: 100%; max-width: 1680px; margin-inline: auto; padding: 11px var(--page-gutter) 24px; overflow: auto; }
     .dashboard-summary {
@@ -642,7 +658,7 @@
       -webkit-text-fill-color: transparent;
     }
     [data-preview="frame"] :is(
-      .workspace-brand-name, .workspace-account > span:last-child, .workspace-nav a > span,
+      .workspace-brand-name, .workspace-account > span:last-child, .workspace-nav-label,
       .dashboard-summary h1, .page-heading h1, .dashboard-date > *, .dashboard-panel-heading h2,
       .dashboard-metric > *, .dashboard-role-label > span, .scope-button > span,
       .project-label > *, .person-name, .due time, .detail-identity > *, .detail-tab > span,
@@ -662,7 +678,7 @@
       --frame-width: min(82px, 92%);
       --frame-height: 7px;
     }
-    [data-preview="frame"] :is(.workspace-nav a > span, .scope-button > span, .detail-tab > span) {
+    [data-preview="frame"] :is(.workspace-nav-label, .scope-button > span, .detail-tab > span) {
       background-position: center;
     }
     [data-preview="frame"] .dashboard-date > * { background-position: right center; }
@@ -717,7 +733,7 @@
       .dashboard-board { grid-template-columns: minmax(0, 1fr); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .scope-button, .workarea, .detail-panel, .dashboard-metric, .dashboard-role-fill { transition: none; }
+      .workspace-nav-item, .scope-button, .workarea, .detail-panel, .dashboard-metric, .dashboard-role-fill { transition: none; }
       .detail-content { animation: none; }
     }
   </style>
@@ -730,12 +746,24 @@
         <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
         <span class="workspace-brand-name">协同工作台</span>
       </a>
-      <nav class="workspace-nav" aria-label="工作台模块">
-        <a href="?view=dashboard" data-workspace-view="dashboard"><span>仪表盘</span></a>
-        <a href="project-workbench.html" data-workspace-view="all"><span>项目列表</span></a>
-        <a href="?role=sales" data-workspace-view="sales"><span>销售报价</span></a>
-        <a href="?role=eng" data-workspace-view="eng"><span>技术任务</span></a>
-        <a href="?role=buy" data-workspace-view="buy"><span>采购跟进</span></a>
+      <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
+        <ul class="workspace-nav-list">
+          <li class="workspace-nav-cell">
+            <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">仪表盘</span></a>
+          </li>
+          <li class="workspace-nav-cell">
+            <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">项目列表</span></a>
+          </li>
+          <li class="workspace-nav-cell">
+            <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
+          </li>
+          <li class="workspace-nav-cell">
+            <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
+          </li>
+          <li class="workspace-nav-cell">
+            <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
+          </li>
+        </ul>
       </nav>
       <div class="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
     </header>
@@ -952,7 +980,7 @@
       </div>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=2"></script>
   <script>
     "use strict";
 
@@ -1050,7 +1078,9 @@
       value: button.dataset.scope,
       label: button.firstElementChild.textContent
     }));
-    const workspaceLinks = [...document.querySelectorAll("[data-workspace-view]")];
+    const workspaceTopbar = byId("workspace-topbar");
+    const workspaceBrand = workspaceTopbar.querySelector(".workspace-brand");
+    const workspaceNav = byId("workspace-navigation");
     const sortButtons = [...document.querySelectorAll("[data-sort]")];
     const detailTabs = [...document.querySelectorAll("[data-detail-tab]")];
     const currency = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1451,7 +1481,6 @@
       const metrics = [...dashboard.querySelectorAll("[data-dashboard-status]")];
       const roles = [...dashboard.querySelectorAll("[data-dashboard-role]")];
       const { rows, scroll } = dashboardView;
-      const homeLinks = byId("workspace-topbar").querySelectorAll('.workspace-brand, [data-workspace-view="dashboard"]');
       const results = byId("dashboard-results");
       const clear = byId("dashboard-clear");
       const date = byId("dashboard-date");
@@ -1478,7 +1507,7 @@
           button.setAttribute("aria-pressed", String(scope === status));
           button.querySelector(".dashboard-metric-count").textContent = projects.filter(project => stages[project.stage].dashboardStatus === scope).length;
         }
-        for (const link of homeLinks) link.hash = status || "";
+        workspaceBrand.hash = status || "";
         for (const item of roles) {
           const count = matching.filter(project => project.role === item.dataset.dashboardRole).length;
           item.querySelector("[data-role-count]").textContent = count;
@@ -1491,6 +1520,7 @@
         url.hash = status || "";
         history.replaceState(history.state, "", url);
         render(status);
+        syncWorkspaceNavigation();
       }
 
       for (const button of metrics) {
@@ -1512,7 +1542,12 @@
 
     function syncWorkspaceNavigation() {
       const current = activeView === dashboardView ? "dashboard" : state.role;
-      for (const link of workspaceLinks) {
+      if (renderCenteredNav) {
+        renderCenteredNav(current, workspaceBrand.href);
+        return;
+      }
+      for (const link of workspaceNav.querySelectorAll("[data-workspace-view]")) {
+        if (link.dataset.workspaceView === "dashboard") link.href = workspaceBrand.href;
         if (link.dataset.workspaceView === current) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
       }
@@ -1520,7 +1555,7 @@
 
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
-      for (const link of byId("workspace-topbar").querySelectorAll("a")) {
+      for (const link of workspaceTopbar.querySelectorAll("a")) {
         const url = new URL(link.href);
         url.searchParams.set("layout", "frame");
         link.href = url.href;
@@ -1533,6 +1568,7 @@
       byId("close-detail").removeAttribute("title");
     }
 
+    const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
     const renderDashboardFromLocation = initializeDashboard();
     function applyWorkspaceLocation() {
       const route = new URLSearchParams(location.search);
@@ -1567,11 +1603,11 @@
       }
       syncWorkspaceNavigation();
       if (restoreNavigationFocus && !state.selected) {
-        workspaceLinks.find(link => link.getAttribute("aria-current") === "page")?.focus({ preventScroll: true });
+        workspaceNav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
       }
     }
 
-    byId("workspace-topbar").addEventListener("click", event => {
+    workspaceTopbar.addEventListener("click", event => {
       const link = event.target.closest("a");
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);

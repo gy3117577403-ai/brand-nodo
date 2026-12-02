@@ -1,5 +1,7 @@
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { CenteredNavigation } from "./arc/site-header/centered-navigation";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
@@ -27,5 +29,19 @@ export function mount(host: HTMLElement, onValueChange: (value: string) => void)
         }))}
       />
     );
+  };
+}
+
+export function mountCenteredNav(host: HTMLElement) {
+  const links = Array.from(host.querySelectorAll<HTMLAnchorElement>("[data-workspace-view]"), link => ({
+    value: link.dataset.workspaceView!,
+    label: (link.textContent ?? "").trim(),
+    href: link.href
+  }));
+  const root = createRoot(host);
+
+  return (current: string, dashboardHref: string) => {
+    const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
+    flushSync(() => root.render(<CenteredNavigation items={items} current={current} />));
   };
 }
