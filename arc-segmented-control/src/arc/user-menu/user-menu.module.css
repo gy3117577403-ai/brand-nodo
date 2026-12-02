@@ -16,7 +16,7 @@
 .face[data-size="sm"] { --face-size: 24px; --dot-size: 9px; }
 .face[data-size="md"] { --face-size: 34px; --dot-size: 10px; }
 .portrait { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--surface-muted); object-fit: cover; object-position: 50% 15%; outline: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent); outline-offset: -1px; user-select: none; }
-.initials { display: grid; place-items: center; background: #dfeee6; color: #396353; font-size: calc(var(--face-size) * .43); font-weight: 600; line-height: 1; }
+.initials { display: grid; place-items: center; background: var(--avatar-surface); color: var(--avatar-ink); font-size: calc(var(--face-size) * .43); font-weight: 600; line-height: 1; }
 .face .dot { position: absolute; right: -1px; bottom: -1px; box-shadow: 0 0 0 2px var(--presence-surface, var(--surface)); }
 
 /* One mark, three shapes: solid for available, a bar for busy, a ring for away. Color and shape change together, so status never rests on color alone. */

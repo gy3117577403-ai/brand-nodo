@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { CreditCard, Settings, UserRound } from "lucide-react";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CenteredNavigation } from "./arc/site-header/centered-navigation";
-import { UserMenu } from "./arc/user-menu/user-menu";
+import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
@@ -48,13 +48,18 @@ export function mountCenteredNav(host: HTMLElement) {
   };
 }
 
-export function mountUserMenu(host: HTMLElement, name: string, onProfile: () => void) {
+interface WorkbenchAppearance {
+  preference: ThemePreference;
+  select: (preference: ThemePreference) => void;
+}
+
+export function mountUserMenu(host: HTMLElement, name: string, onProfile: () => void, appearance: WorkbenchAppearance) {
   createRoot(host).render(
     <UserMenu
       user={{ name, caption: "当前账号" }}
       showName
-      theme="light"
-      themeReadOnly
+      defaultTheme={appearance.preference}
+      onThemeChange={appearance.select}
       showSignOut
       items={[
         { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },

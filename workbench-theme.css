@@ -1,0 +1,117 @@
+:root {
+  color-scheme: light;
+  --background: #f4f6f5;
+  --canvas: #f3f5f4;
+  --canvas-glow: #e3eee7;
+  --surface: #fff;
+  --raised: #fff;
+  --detail-surface: #fcfdfc;
+  --well: #f8faf8;
+  --controls: #edf2ef;
+  --hover: #f3f7f4;
+  --selected: #eaf4f0;
+  --selected-strong: #deefe6;
+
+  --text: #202a26;
+  --secondary: #606e67;
+  --muted: #6d7a73;
+  --control-text: #55645d;
+  --accent: #21604e;
+  --focus: #30856c;
+  --overdue: #9a503b;
+
+  --line: #e5eae7;
+  --edge: #dce6e0;
+  --control-outline: #cdd9d1;
+  --scope-border: #b7c7bd;
+  --selected-outline: #a1c3b3;
+  --selected-line: #54947e;
+  --scroll-thumb: #c7d4cd;
+  --shadow-rgb: 32 57 42;
+  --scrim: #213d353c;
+  --frame-mark: #8fa69ba3;
+
+  --action-top: #33715b;
+  --action-bottom: #235944;
+  --action-outline: #245b49;
+  --action-hover: #245944;
+  --action-ink: #fff;
+
+  --avatar-surface: #dfeee6;
+  --avatar-ink: #396353;
+  --lavender-surface: #eee9f6;
+  --lavender-ink: #6c5686;
+  --rose-surface: #f5e8e7;
+  --rose-ink: #865858;
+  --green-surface: #e8f3ec;
+  --green-ink: #2b6552;
+  --blue-surface: #eaf0f8;
+  --blue-ink: #415f85;
+  --amber-surface: #f7efe1;
+  --amber-ink: #795529;
+  --gray-surface: #eef1ef;
+  --gray-ink: #58645e;
+
+  --sales-fill: #69a187;
+  --engineering-fill: #809dc6;
+  --purchasing-fill: #bf9d6f;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #141b18;
+  --canvas: #121915;
+  --canvas-glow: #25372f;
+  --surface: #1b2520;
+  --raised: #25322b;
+  --detail-surface: #1b2621;
+  --well: #202c26;
+  --controls: #202f28;
+  --hover: #25352c;
+  --selected: #294036;
+  --selected-strong: #304b3f;
+
+  --text: #e7efea;
+  --secondary: #b6c6bd;
+  --muted: #98aca1;
+  --control-text: #aec2b6;
+  --accent: #a3d9c0;
+  --focus: #8dceb2;
+  --overdue: #eba78e;
+
+  --line: #304038;
+  --edge: #3a4d42;
+  --control-outline: #475e50;
+  --scope-border: #496355;
+  --selected-outline: #658e7a;
+  --selected-line: #75b89c;
+  --scroll-thumb: #526b5e;
+  --shadow-rgb: 0 0 0;
+  --scrim: #080d0ac2;
+  --frame-mark: #91b5a3a3;
+
+  --action-top: #32785e;
+  --action-bottom: #276149;
+  --action-outline: #48866e;
+  --action-hover: #316f56;
+  --action-ink: #f4fff8;
+
+  --avatar-surface: #2c483c;
+  --avatar-ink: #b8decb;
+  --lavender-surface: #42364e;
+  --lavender-ink: #d7c3ed;
+  --rose-surface: #473237;
+  --rose-ink: #edbcc2;
+  --green-surface: #2b463a;
+  --green-ink: #b2dec9;
+  --blue-surface: #2a3c50;
+  --blue-ink: #bbd3ef;
+  --amber-surface: #44392a;
+  --amber-ink: #eed5ac;
+  --gray-surface: #323d36;
+  --gray-ink: #c3d0c6;
+
+  --sales-fill: #7db99a;
+  --engineering-fill: #8eacda;
+  --purchasing-fill: #cea97a;
+}

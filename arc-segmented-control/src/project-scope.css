@@ -2,9 +2,9 @@
   --control-height-sm: 26px;
   --radius-control: 12px;
   --text-sm: 13px;
-  --surface-muted: #edf2ef;
-  --text-muted: #55645d;
-  --border: #cdd9d1;
+  --surface-muted: var(--controls);
+  --text-muted: var(--control-text);
+  --border: var(--control-outline);
   border-color: var(--scope-border);
   font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   line-height: 18px;
