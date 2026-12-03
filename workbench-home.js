@@ -90,7 +90,7 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
   ];
   const signedAmount = contracts.reduce((total, item) => total + item.amount, 0);
   const signingGoal = 600000;
-  const formatTenThousands = amount => "¥" + (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+  const formatTenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
 
   function projectRows(plans, role, describe) {
     return plans.flatMap(plan => {
@@ -134,7 +134,7 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
   return [
     {
       id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
-      note: "今日新增 +" + newCount,
+      note: "今日新增 " + newCount + " 笔",
       badge: { text: flaggedInquiries.length + " 笔 SLA 预警", tone: "danger", dot: true },
       detailLabel: "待响应询价记录",
       rows: orderedInquiries.map(item => ({
@@ -143,8 +143,8 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
       }))
     },
     {
-      id: "signing", title: "本月签单额", value: formatTenThousands(signedAmount), unit: "万",
-      note: "目标 " + formatTenThousands(signingGoal) + " 万",
+      id: "signing", title: "本月签单额", value: formatTenThousands(signedAmount), currency: "¥", unit: "万",
+      note: "目标 ¥" + formatTenThousands(signingGoal) + " 万",
       progress: { value: signedAmount, target: signingGoal },
       detailLabel: "本月签单明细",
       rows: contracts.map(item => ({
@@ -159,8 +159,8 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
     },
     {
       id: "delivery", title: "临期/异常交付", value: String(deliveryRows.length), unit: "单",
-      note: coatingDelays ? "含 " + coatingDelays + " 单外协喷涂延期" : "请核对交付计划",
-      badge: { text: "需介入", tone: "warning" },
+      note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "请核对交付计划",
+      badge: { text: "需介入", tone: "warning", dot: true },
       detailLabel: "临期及异常交付清单", rows: deliveryRows
     }
   ];

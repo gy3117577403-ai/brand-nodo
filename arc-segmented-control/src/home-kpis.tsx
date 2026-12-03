@@ -1,8 +1,8 @@
-import { ChevronRight, DraftingCompass } from "lucide-react";
-import { useId } from "react";
+import { ChevronRight, Clock3 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Badge, type BadgeTone } from "./arc/badge/badge";
 import { Card } from "./arc/card/card";
+import { Gauge } from "./arc/gauge/gauge";
 import { Progress } from "./arc/progress/progress";
 import "./home-kpis.css";
 
@@ -19,6 +19,7 @@ interface HomeMetric {
   id: string;
   title: string;
   value: string;
+  currency?: string;
   unit: string;
   note: string;
   badge?: { text: string; tone: BadgeTone; dot?: boolean };
@@ -28,22 +29,24 @@ interface HomeMetric {
 }
 
 function MetricSummary({ metric }: { metric: HomeMetric }) {
-  const progressLabel = useId();
   const { badge, progress } = metric;
 
-  return <div className="home-kpi-summary">
-    <span className="home-kpi-corner">
-      {badge ? <Badge size="sm" tone={badge.tone} dot={badge.dot}>{badge.text}</Badge>
-        : progress ? <span className="home-kpi-percentage tabular">{Math.round(progress.value / progress.target * 100)}%</span>
-          : <DraftingCompass size={16} strokeWidth={1.7} aria-hidden="true" />}
-    </span>
-    <div className="home-kpi-reading">
-      <span className="home-kpi-value tabular">{metric.value}<span className="home-kpi-unit">{metric.unit}</span></span>
-      <span className="home-kpi-note tabular" data-warning={metric.badge?.tone === "warning" || undefined}>{metric.note}</span>
+  return <div className="home-kpi-summary" data-goal={progress ? "" : undefined}>
+    <div className="home-kpi-value tabular">
+      {metric.currency && <span className="home-kpi-currency">{metric.currency}</span>}
+      <span>{metric.value}</span>
+      <span className="home-kpi-unit">{metric.unit}</span>
+    </div>
+    <div className="home-kpi-context">
+      {badge && <Badge size="sm" tone={badge.tone} dot={badge.dot}>{badge.text}</Badge>}
+      {metric.id === "engineering" && <Clock3 size={13} strokeWidth={1.8} aria-hidden="true" />}
+      <span className="home-kpi-note tabular">{metric.note}</span>
     </div>
     {progress && <>
-      <span id={progressLabel} className="sr-only">本月签单目标进度</span>
-      <Progress className="home-kpi-progress" value={progress.value} max={progress.target} aria-labelledby={progressLabel} />
+      <div className="home-kpi-gauge">
+        <Gauge label="达成率" value={progress.value} max={progress.target} tone="success" />
+      </div>
+      <Progress className="home-kpi-progress" label={metric.note} value={progress.value} max={progress.target} showValue />
     </>}
   </div>;
 }
@@ -82,14 +85,18 @@ function MetricDetails({ metric, onNavigate }: { metric: HomeMetric; onNavigate:
 export function mountHomeKpis(host: HTMLElement, metrics: HomeMetric[], onNavigate: (event: MouseEvent) => void) {
   const root = createRoot(host);
   return (visible: boolean) => {
-    root.render(visible ? metrics.map(metric => <Card
-      key={metric.id}
-      className="arc-workbench-theme home-kpi-card"
-      data-metric={metric.id}
-      title={metric.title}
-      details={<MetricDetails metric={metric} onNavigate={onNavigate} />}
-    >
-      <MetricSummary metric={metric} />
-    </Card>) : null);
+    root.render(visible ? metrics.map(metric => (
+      <div className="home-kpi-cell" key={metric.id}>
+        <Card
+          className="arc-workbench-theme home-kpi-card"
+          data-metric={metric.id}
+          title={metric.title}
+          details={<MetricDetails metric={metric} onNavigate={onNavigate} />}
+        >
+          <ChevronRight className="home-kpi-open-mark" size={14} strokeWidth={1.8} aria-hidden="true" />
+          <MetricSummary metric={metric} />
+        </Card>
+      </div>
+    )) : null);
   };
 }
