@@ -29,6 +29,22 @@ async page => {
     const calendar = id => card.getByRole("dialog", { name: id + " 跟进日期 calendar" });
     const rowCount = () => card.getByRole("listitem").count();
     const date = (id, day) => calendar(id).locator('[data-present] [data-date="' + day + '"]');
+    const workbenchScroll = tab.locator("#home-workbench-scroll");
+    async function checkPipelineBoundary(surface, label) {
+      const gaps = await workbenchScroll.evaluate((scroll, selector) => {
+        const rail = document.querySelector(selector);
+        const pipeline = document.getElementById("home-pipeline");
+        const initial = scroll.scrollTop;
+        const range = scroll.scrollHeight - scroll.clientHeight;
+        const gaps = [0, .33, .66, 1].map(progress => {
+          scroll.scrollTop = range * progress;
+          return pipeline.getBoundingClientRect().top - rail.getBoundingClientRect().bottom;
+        });
+        scroll.scrollTop = initial;
+        return gaps;
+      }, surface);
+      assert(gaps.every(gap => gap >= 0), label + "跨过了商机管线边界，间距 " + gaps.join(", "));
+    }
     async function choose(id, day) {
       const openedDay = await field(id).getAttribute("title") ?? today;
       await field(id).click();
@@ -54,6 +70,9 @@ async page => {
     await original("S00040").waitFor();
     await original("S00039").waitFor();
     passed.push("右栏位置、紧凑双行、未安排状态");
+    await tab.setViewportSize({ width: 1361, height: 881 });
+    await checkPipelineBoundary("#home-quote-followup", "默认右栏");
+    await tab.setViewportSize({ width: 1536, height: 960 });
 
     await field("S00039").press("ArrowDown");
     const picker = calendar("S00039");
@@ -135,12 +154,15 @@ async page => {
     await tab.locator('[data-task-id="S00043"]').click();
     await task.getByRole("button", { name: "登记已发出" }).click();
     await task.getByText(/已登记发出/).waitFor();
+    await checkPipelineBoundary("#home-task-panel", "右侧待办详情");
     await task.getByRole("button", { name: "返回工作台" }).click();
     const expand = card.getByRole("button", { name: "查看全部" });
     await expand.waitFor();
     assert(await rowCount() === 2, "发出新报价后卡片仍默认两行");
     await expand.click();
     assert(await rowCount() === 3, "完整列表包含全部已发出报价");
+    await checkPipelineBoundary("#home-quote-followup", "展开后的右栏");
+    passed.push("默认右栏、展开跟进及待办详情的滚动边界");
     await original("S00043").waitFor();
     await choose("S00039", today);
     await card.getByRole("button", { name: "收起", exact: true }).click();

@@ -154,7 +154,9 @@
 
 @media (min-width: 1280px) {
   .home-task-layout { grid-template-columns: minmax(0, 860px) clamp(440px, 32vw, 480px); }
-  #home-task-desktop { position: sticky; inset-block-start: 0; }
+  /* Keep sticky content within the first grid row, above the full-width pipeline. */
+  #home-task-desktop { align-self: stretch; min-width: 0; }
+  #home-task-desktop > :is(#home-quote-followup, .home-task-panel) { position: sticky; inset-block-start: 0; }
   .home-task-view { max-height: max(310px, calc(100dvh - 196px)); }
 }
 
