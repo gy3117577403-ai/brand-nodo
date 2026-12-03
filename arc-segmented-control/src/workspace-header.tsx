@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { CreditCard, Settings, UserRound } from "lucide-react";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
+import { WorkspaceMeetings } from "./meetings/workspace-meetings";
 
 interface WorkspaceHeaderOptions {
   ownerId: string;
@@ -16,7 +17,7 @@ interface WorkspaceHeaderOptions {
   onNavigate: (event: MouseEvent) => void;
 }
 
-type HeaderSurface = "account" | "notifications";
+type HeaderSurface = "account" | "notifications" | "meetings";
 
 function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
   const [surface, setSurface] = useState<HeaderSurface | null>(null);
@@ -53,32 +54,40 @@ function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, 
   }
 
   return (
-    <NotificationCenter
-      notifications={initialNotifications}
-      open={surface === "notifications"}
-      onOpenChange={open => changeSurface("notifications", open)}
-      onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
-      onDismiss={item => rememberNotification(item.id, "dismissed")}
-      onNavigate={onNavigate}
-    >
-      <div className="workspace-account" id="workspace-account">
-        <UserMenu
-          className="workspace-account-trigger"
-          user={{ name, caption: "当前账号" }}
-          showName
-          open={surface === "account"}
-          onOpenChange={open => changeSurface("account", open)}
-          defaultTheme={appearance.preference}
-          onThemeChange={appearance.select}
-          showSignOut
-          items={[
-            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
-            { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
-            { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
-          ]}
-        />
-      </div>
-    </NotificationCenter>
+    <>
+      <WorkspaceMeetings
+        ownerId={ownerId}
+        ownerName={name}
+        open={surface === "meetings"}
+        onOpenChange={open => changeSurface("meetings", open)}
+      />
+      <NotificationCenter
+        notifications={initialNotifications}
+        open={surface === "notifications"}
+        onOpenChange={open => changeSurface("notifications", open)}
+        onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+        onDismiss={item => rememberNotification(item.id, "dismissed")}
+        onNavigate={onNavigate}
+      >
+        <div className="workspace-account" id="workspace-account">
+          <UserMenu
+            className="workspace-account-trigger"
+            user={{ name, caption: "当前账号" }}
+            showName
+            open={surface === "account"}
+            onOpenChange={open => changeSurface("account", open)}
+            defaultTheme={appearance.preference}
+            onThemeChange={appearance.select}
+            showSignOut
+            items={[
+              { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
+              { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
+              { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
+            ]}
+          />
+        </div>
+      </NotificationCenter>
+    </>
   );
 }
 
