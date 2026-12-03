@@ -1,0 +1,156 @@
+.home-workbench-primary {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+#home-recent-quotes:empty { display: none; }
+
+.home-recent-quotes {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06);
+}
+
+.recent-quotes-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.recent-quotes-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+}
+
+.recent-quotes-title h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.recent-quotes-title > span { color: var(--secondary); font-size: 12px; white-space: nowrap; }
+
+.recent-quotes-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.recent-quotes-summary dt { color: var(--secondary); font-size: 11px; line-height: 16px; }
+.recent-quotes-summary dd { font-size: 15px; font-weight: 600; line-height: 20px; }
+.recent-quotes-summary dd > span { color: var(--secondary); font-size: 12px; font-weight: 400; }
+
+.recent-quotes-picker.arc-workbench-theme {
+  --surface: var(--well);
+  --surface-muted: var(--hover);
+  --foreground: var(--text);
+  --text-muted: var(--muted);
+  --border: var(--edge);
+  --border-strong: var(--control-outline);
+  --radius-control: 8px;
+  --control-height-md: 28px;
+  --space-2: 2px;
+  --space-3: 8px;
+  --text-sm: 12px;
+  flex: 0 0 112px;
+  color: var(--control-text);
+}
+
+/* The Select popover is mounted by Radix outside the card's theme scope. */
+:root:has(#recent-quotes-chart) [data-radix-popper-content-wrapper] > [role="listbox"] {
+  --surface-raised: var(--raised);
+  --surface-muted: var(--hover);
+  --foreground: var(--text);
+  --text-muted: var(--muted);
+  --border: var(--edge);
+  --radius-control: 9px;
+  --text-sm: 13px;
+  --shadow-floating: 0 12px 32px rgb(var(--shadow-rgb) / .18);
+  --duration-standard: 200ms;
+  --duration-instant: 100ms;
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);
+  --ease-standard: cubic-bezier(.22, 1, .36, 1);
+}
+
+.recent-quotes-plot.arc-workbench-theme {
+  --surface: var(--detail-surface);
+  --surface-raised: var(--raised);
+  --surface-muted: var(--well);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--line);
+  --border-strong: var(--edge);
+  --accent: var(--green-ink);
+  --series-1: var(--green-ink);
+  --series-2: var(--blue-ink);
+  --series-3: var(--amber-ink);
+  --series-4: var(--lavender-ink);
+  --series-5: var(--muted);
+  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-display: var(--font-body);
+  --text-base: 13px;
+  --text-sm: 12px;
+  --text-xs: 11px;
+  --text-3xl: 21px;
+  --space-5: 7px;
+  --space-6: 12px;
+  display: grid;
+  min-width: 0;
+  min-height: 216px;
+  align-content: center;
+  padding: 7px 16px 4px;
+}
+
+.recent-quotes-empty {
+  padding-block: 10px;
+  color: var(--secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.recent-quotes-plot[data-chart="waffle"] [aria-roledescription="waffle chart"] { max-width: 168px; }
+
+/* Slope draws one SVG group per customer in input order. Apply the same inks
+   used by the interactive legend in the customer composition charts. */
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(1) { --ink: var(--series-1); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(2) { --ink: var(--series-2); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(3) { --ink: var(--series-3); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(4) { --ink: var(--series-4); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(5) { --ink: var(--series-5); }
+
+.recent-quotes-footer {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  padding: 5px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.recent-quotes-footer > span { margin-inline-end: auto; }
+.recent-quotes-details {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+.recent-quotes-details:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 620px) {
+  .recent-quotes-heading, .recent-quotes-plot.arc-workbench-theme, .recent-quotes-footer { padding-inline: 12px; }
+  .recent-quotes-title { flex-basis: 100%; }
+  .recent-quotes-summary { flex: 1; }
+}

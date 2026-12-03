@@ -8,6 +8,9 @@ const approvedQuoteExample = {
 
 const salesQuoteSteps = ["选型", "核算", "批准", "发出"];
 const completedQuoteSteps = { selection: 0, costing: 1, approval: 2, approved: 3, sent: 4 };
+const issuedQuoteDateFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
 
 function getSalesQuoteFlow(stage) {
   const completed = completedQuoteSteps[stage];
@@ -119,6 +122,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const filters = [...page.querySelectorAll("[data-sales-filter]")];
   const rows = page.querySelector("#sales-rows");
   const count = page.querySelector("#sales-count");
+  const queueTitle = page.querySelector("#sales-queue-title");
+  const dateColumn = page.querySelector("#sales-date-column");
+  const sentRangePanel = page.querySelector("#sales-sent-range");
+  const sentRangeText = page.querySelector("#sales-sent-range-text");
   const empty = page.querySelector("#sales-empty");
   const detail = page.querySelector("#sales-quote-detail");
   const announcement = page.querySelector("#sales-selection-status");
@@ -136,17 +143,20 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const customerInput = createForm.elements.namedItem("customer");
   const subjectInput = createForm.elements.namedItem("subject");
   let filter = "all";
+  let sentRange = null;
   let selected;
   let nextQuoteNumber = 44;
 
-  function makeRow(quote) {
+  function makeRow(quote, showSentDate) {
     const row = rowTemplate.firstElementChild.cloneNode(true);
     const stage = stages[quote.stage];
     row.dataset.quote = quote.id;
     fillQueueFields(row, {
       id: quote.id, customer: quote.customer, subject: quote.subject,
       version: quote.version ?? "草稿", processor: stage.processor,
-      date: formatQueueDate(quote.updated)
+      date: showSentDate
+        ? issuedQuoteDateFormat.format(new Date(quote.updated)).replaceAll("/", "-")
+        : formatQueueDate(quote.updated)
     });
     row.querySelector("time").dateTime = quote.updated;
     row.querySelector(".queue-row-trigger").title = quote.customer + " · " + quote.subject;
@@ -210,16 +220,28 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
 
   function renderQueue(preferred = selected, refresh = false) {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const range = filter === "followup" ? sentRange : null;
     const visible = quotes.filter(quote => {
       const stage = stages[quote.stage];
       if (filter !== "all" && stage.group !== filter) return false;
+      if (range) {
+        const issuedAt = Date.parse(quote.updated);
+        if (quote.unitPrice === null || !(issuedAt >= range.start && issuedAt < range.end)) return false;
+      }
       const searchable = [quote.customer, quote.subject, quote.id, stage.label, "AE-202"].join(" ").toLowerCase();
       return terms.every(term => searchable.includes(term));
     });
-    rows.replaceChildren(...visible.map(makeRow));
+    if (range) visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+    rows.replaceChildren(...visible.map(quote => makeRow(quote, Boolean(range))));
     count.textContent = visible.length + " 条";
+    queueTitle.textContent = range ? "已发出报价" : "我的待办";
+    dateColumn.textContent = range ? "发出时间" : "最近更新";
+    sentRangePanel.hidden = !range;
+    if (range) sentRangeText.textContent = "发出时间 · " + range.from + " 至 " + range.through;
     empty.hidden = visible.length > 0;
-    empty.textContent = filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的待办";
+    empty.textContent = range
+      ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
+      : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的待办");
     selectQuote(visible.includes(preferred) ? preferred : visible[0] ?? null, refresh);
   }
 
@@ -360,7 +382,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     get homeQuotes() { return quotes.filter(quote => quote === trackedQuote || recordedIds.has(quote.id)); },
     get sentQuotes() {
       return quotes.filter(quote => quote.stage === "sent" && quote.unitPrice !== null)
-        .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+        .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
+        .map(quote => ({ ...quote, issuedAt: quote.updated }));
     },
     navigation: {
       filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
@@ -387,10 +410,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       taskSheet.render(quote);
       body.append(taskSheet.element);
     },
-    openRoute(id, requestedFilter) {
-      if (filters.some(button => button.dataset.salesFilter === requestedFilter)) {
+    openRoute(id, requestedFilter, range = null) {
+      const hadRange = Boolean(sentRange);
+      sentRange = range;
+      const routeFilter = range ? "followup" : requestedFilter;
+      const validFilter = filters.some(button => button.dataset.salesFilter === routeFilter);
+      if (validFilter || hadRange) {
         search.value = "";
-        applyFilter(requestedFilter);
+        applyFilter(validFilter ? routeFilter : "all");
         renderQueue();
       }
       const quote = quotes.find(item => item.id === id);
@@ -399,6 +426,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       if (rows.querySelector(position)) {
         selectQuote(quote);
       } else {
+        if (sentRange) return false;
         search.value = "";
         applyFilter("all");
         renderQueue(quote);

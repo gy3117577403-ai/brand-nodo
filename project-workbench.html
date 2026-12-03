@@ -1033,8 +1033,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
-  <link rel="stylesheet" href="./workbench-sales.css?v=3">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=35">
+  <link rel="stylesheet" href="./workbench-sales.css?v=4">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=36">
 </head>
 <body>
   <div class="workspace">
@@ -1097,6 +1097,10 @@
               <button type="button" data-sales-filter="followup" aria-pressed="false" aria-controls="sales-rows">客户跟进</button>
             </div>
           </header>
+          <div class="sales-sent-range" id="sales-sent-range" hidden>
+            <span class="tabular" id="sales-sent-range-text"></span>
+            <a id="clear-sales-sent-range" href="?role=sales&amp;queue=followup">清除日期</a>
+          </div>
           <div class="queue-table-scroll">
             <table class="queue-table" aria-labelledby="sales-queue-title">
               <colgroup>
@@ -1108,7 +1112,7 @@
                   <th scope="col">报价与版本</th>
                   <th scope="col">当前环节</th>
                   <th scope="col">当前处理</th>
-                  <th scope="col">最近更新</th>
+                  <th scope="col" id="sales-date-column">最近更新</th>
                 </tr>
               </thead>
               <tbody id="sales-rows"></tbody>
@@ -1228,7 +1232,10 @@
           <div id="home-create-inquiry"></div>
         </div>
         <div class="home-task-layout">
-          <div id="home-workbench-todos"></div>
+          <div class="home-workbench-primary">
+            <div id="home-workbench-todos"></div>
+            <div id="home-recent-quotes"></div>
+          </div>
           <div id="home-task-desktop">
             <div id="home-quote-followup"></div>
           </div>
@@ -1449,9 +1456,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=35"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=36"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=8"></script>
+  <script src="./workbench-sales.js?v=9"></script>
   <script src="./workbench-home.js?v=10"></script>
   <script>
     "use strict";
@@ -1999,6 +2006,7 @@
     let renderHomeKpis;
     let renderHomeTodos;
     let renderHomeQuoteFollowup;
+    let renderHomeRecentQuotes;
     let salesWorkbench;
     function refreshHomeTodos() {
       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id);
@@ -2023,7 +2031,9 @@
         homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
         if (homeTaskPanel.id) renderHomeTask(resolveHomeTask(new URLSearchParams(location.search)));
         refreshHomeTodos();
-        renderHomeQuoteFollowup?.(salesWorkbench.sentQuotes);
+        const sentQuotes = salesWorkbench.sentQuotes;
+        renderHomeQuoteFollowup?.(sentQuotes);
+        renderHomeRecentQuotes?.(sentQuotes);
         syncWorkspaceNavigation();
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
@@ -2040,7 +2050,13 @@
         quoteHref: quote => workspaceDestination({ role: "sales", quote }),
         formatAmount
       });
-      renderHomeQuoteFollowup?.(salesWorkbench.sentQuotes);
+      renderHomeRecentQuotes = window.WorkbenchArcScope?.mountHomeRecentQuotes?.(byId("home-recent-quotes"), {
+        detailsHref: (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo }),
+        formatAmount
+      });
+      const sentQuotes = salesWorkbench.sentQuotes;
+      renderHomeQuoteFollowup?.(sentQuotes);
+      renderHomeRecentQuotes?.(sentQuotes);
       document.addEventListener("visibilitychange", refreshHomeTodos);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
@@ -2364,7 +2380,8 @@
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
       } else if (onSales) {
         document.title = "销售工作台 · NODO";
-        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"));
+        const sentRange = window.WorkbenchArcScope?.parseQuoteSentRange?.(route.get("sentFrom"), route.get("sentTo"));
+        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), sentRange);
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
@@ -2418,6 +2435,7 @@
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);
+    byId("clear-sales-sent-range").addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>

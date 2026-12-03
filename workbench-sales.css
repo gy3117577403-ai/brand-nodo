@@ -21,6 +21,19 @@
   font-weight: 600;
 }
 
+.sales-sent-range {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+  color: var(--secondary);
+  font-size: 12px;
+}
+.sales-sent-range a { color: var(--accent); text-underline-offset: 2px; }
+
 .sales-col-code { width: 16%; }
 .sales-col-stage { width: 17%; }
 .sales-col-owner { width: 13%; }
