@@ -131,6 +131,13 @@
   --edge: #dce5e0;
   --line: #edf1ef;
   --selected: #eaf3ee;
+  --text: #15221c;
+  --secondary: #4e5d55;
+  --muted: #596962;
+  --control-text: #3f5047;
+  --accent: #18533e;
+  --green-ink: var(--accent);
+  --amber-ink: #824817;
   --home-todo-outline: #cedad3;
   --workbench-floating-shadow: 0 10px 24px rgb(var(--shadow-rgb) / .12);
 }

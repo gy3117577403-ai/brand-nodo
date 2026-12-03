@@ -132,7 +132,10 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
           }))}
           value={stage} onValueChange={value => setStage(value as PipelineStage)} />
         <div className="pipeline-results">
-          <span role="status">{activeStage?.label ?? "全部单据"} <span className="tabular">{visible.length}</span> 条</span>
+          <span role="status">
+            <span className="sr-only">{activeStage?.label ?? "全部单据"} </span>
+            <span className="tabular">{visible.length}</span> 条
+          </span>
           {stage && <Button variant="secondary" size="sm" onClick={clearStage}>
             <X size={13} aria-hidden="true" />清除筛选
           </Button>}

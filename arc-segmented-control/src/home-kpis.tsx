@@ -40,7 +40,7 @@ function MetricSummary({ metric }: { metric: HomeMetric }) {
     <div className="home-kpi-context">
       {badge && <Badge size="sm" tone={badge.tone} dot={badge.dot}>{badge.text}</Badge>}
       {metric.id === "engineering" && <Clock3 size={13} strokeWidth={1.8} aria-hidden="true" />}
-      <span className="home-kpi-note tabular">{metric.note}</span>
+      {metric.note && <span className="home-kpi-note tabular">{metric.note}</span>}
     </div>
     {progress && <>
       <div className="home-kpi-gauge">

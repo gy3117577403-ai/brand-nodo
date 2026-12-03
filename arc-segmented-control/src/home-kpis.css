@@ -50,7 +50,7 @@
   --radius-surface: 20px;
   --space-5: 10px;
   --space-6: 24px;
-  --text-lg: 12.5px;
+  --text-lg: 13px;
   --text-xl: 19px;
   --kpi-display-font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
@@ -67,7 +67,7 @@
 .home-kpi-card:has(button:focus-visible) { --border-strong: var(--focus); }
 .home-kpi-card[data-hover] { background: var(--well); }
 
-.home-kpi-card h3 { max-width: calc(100% - 18px); color: var(--control-text); font-weight: 600; }
+.home-kpi-card h3 { max-width: calc(100% - 18px); color: var(--foreground); font-weight: 650; line-height: 16px; }
 .home-kpi-card .home-kpi-summary { pointer-events: none; }
 
 .home-kpi-open-mark {
@@ -93,8 +93,8 @@
   gap: 5px;
   color: var(--foreground);
   font-family: var(--kpi-display-font);
-  font-size: 25px;
-  font-weight: 600;
+  font-size: 27px;
+  font-weight: 700;
   letter-spacing: -.035em;
   line-height: 28px;
   white-space: nowrap;
@@ -122,18 +122,19 @@
 
 .home-kpi-context svg { flex: none; }
 .home-kpi-note { min-width: 0; }
+.home-kpi-card[data-metric="delivery"] .home-kpi-note { color: var(--warning); font-weight: 600; }
 
 .home-kpi-gauge {
   --text-3xl: 16px;
   --text-sm: 10px;
   --font-display: var(--kpi-display-font);
   position: absolute;
-  inset-block-end: 0;
+  inset-block-end: 6px;
   inset-inline-end: 11px;
   width: 46px;
 }
 
-.home-kpi-gauge figure { gap: 2px; }
+.home-kpi-gauge figcaption { display: none; }
 .home-kpi-progress { display: none; }
 
 .home-kpi-dialog:not([data-returning]) { width: min(540px, calc(100vw - 32px)); }

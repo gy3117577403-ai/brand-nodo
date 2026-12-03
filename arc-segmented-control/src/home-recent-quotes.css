@@ -21,7 +21,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 12px;
   padding: 7px var(--home-card-inset);
   border-bottom: 1px solid var(--line);
 }
@@ -34,19 +34,23 @@
   gap: 2px 9px;
 }
 
-.recent-quotes-title h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.recent-quotes-title h2 { font-size: 17px; line-height: 22px; font-weight: 700; }
 .recent-quotes-title > span { color: var(--secondary); font-size: 12px; white-space: nowrap; }
 
 .recent-quotes-summary {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+  white-space: nowrap;
 }
 
-.recent-quotes-summary dt { color: var(--secondary); font-size: 11px; line-height: 16px; }
-.recent-quotes-summary dd { font-size: 15px; font-weight: 600; line-height: 20px; }
-.recent-quotes-summary dd > span { color: var(--secondary); font-size: 12px; font-weight: 400; }
+.recent-quotes-summary > div + div {
+  margin-inline-start: 9px;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--edge);
+}
+
+.recent-quotes-summary dd { font-size: 15px; font-weight: 700; line-height: 20px; }
+.recent-quotes-summary dd > span { color: var(--secondary); font-size: 12px; font-weight: 500; }
 
 .recent-quotes-picker.arc-workbench-theme {
   --surface: var(--detail-surface);
@@ -95,7 +99,7 @@
   --font-display: var(--font-body);
   --text-base: 13px;
   --text-sm: 12px;
-  --text-xs: 11px;
+  --text-xs: 12px;
   --text-3xl: 18px;
   --space-5: 6px;
   --space-6: 12px;
@@ -107,6 +111,11 @@
 }
 
 .recent-quotes-plot:has(.recent-quotes-empty) { min-height: 96px; }
+
+/* The chart header already reports the average. Keep the reference line visible. */
+.recent-quotes-plot[data-chart="bar"] [class*="_meanLabel_"] { visibility: hidden; }
+/* Arc fades the neighboring tick to clear the average label's space. */
+.recent-quotes-plot[data-chart="bar"] [class*="_tick_"] > [class*="_tickText_"] { opacity: 1 !important; }
 
 /* Keep Arc's average, value and day readout on one line in the shorter chart. */
 .recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] {
@@ -156,7 +165,7 @@
   align-items: center;
   gap: 5px;
   color: var(--accent);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .recent-quotes-details:hover { text-decoration: underline; text-underline-offset: 3px; }

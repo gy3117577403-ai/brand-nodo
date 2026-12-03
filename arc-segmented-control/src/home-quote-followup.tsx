@@ -28,6 +28,7 @@ interface QuoteLinks {
 }
 
 const reminderDays = 3;
+const reminderWindow = `未来 ${reminderDays * 24} 小时内到期`;
 const dayMs = 86_400_000;
 const chinaDay = (timestamp: number) => Math.floor((timestamp + 8 * 3_600_000) / dayMs);
 const expiryTime = new Intl.DateTimeFormat("zh-CN", {
@@ -66,11 +67,11 @@ function QuoteReminder({
     <div className="quote-reminder-overview">
       <dl className="quote-reminder-facts">
         <div className="quote-reminder-deadline" data-urgent={urgent || undefined}>
-          <dt>报价截止</dt>
+          <dt className="sr-only">报价截止</dt>
           <dd><time dateTime={validUntil} className="tabular">{expiry}</time></dd>
         </div>
         <div>
-          <dt>报价金额</dt>
+          <dt className="sr-only">报价金额</dt>
           <dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd>
         </div>
       </dl>
@@ -181,11 +182,11 @@ function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[]
   </div>;
 }
 
-const salesTools = [
-  { id: "estimate", label: "估重算料", description: "估算单重和材料费", icon: <Scale aria-hidden="true" /> },
-  { id: "history", label: "同款查价", description: "按材质和工艺查价", icon: <History aria-hidden="true" /> }
+const salesToolActions: FloatingButtonGroupItem[] = [
+  { id: "estimate", label: "估重算料", icon: <Scale aria-hidden="true" /> },
+  { type: "separator" },
+  { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
 ];
-const salesToolActions: FloatingButtonGroupItem[] = [salesTools[0], { type: "separator" }, salesTools[1]];
 
 function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & QuoteLinks) {
   const [now, setNow] = useState(Date.now);
@@ -211,13 +212,11 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
 
   return <>
     <div className="home-quote-stack">
-      <section className="home-quote-card home-quote-followup" aria-labelledby="home-quote-followup-title">
+      <section className="home-quote-card home-quote-followup" aria-labelledby="home-quote-followup-title" aria-describedby="home-quote-window">
+        <span id="home-quote-window" className="sr-only">{reminderWindow}</span>
         <header className="home-quote-heading">
           <h2 id="home-quote-followup-title"><Clock3 size={16} className="home-quote-clock" aria-hidden="true" />报价到期提醒</h2>
-          <div className="home-quote-summary">
-            <span>{reminderDays * 24} 小时内</span>
-            {expiring.length > 0 && <span className="home-quote-count tabular">{expiring.length} 份临期</span>}
-          </div>
+          {expiring.length > 0 && <span className="home-quote-count tabular" title={reminderWindow}>{expiring.length} 份</span>}
         </header>
         <div className="home-quote-reminders arc-workbench-theme">
           {expiring.length > 0 ? <Accordion
@@ -241,12 +240,6 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
           size="md"
           onAction={openTool}
         />
-        <dl className="home-quote-tool-captions">
-          {salesTools.map(tool => <div key={tool.id}>
-            <dt className="sr-only">{tool.label}</dt>
-            <dd>{tool.description}</dd>
-          </div>)}
-        </dl>
       </section>
     </div>
     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>

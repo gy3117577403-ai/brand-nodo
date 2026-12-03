@@ -42,9 +42,11 @@ async page => {
       Math.abs(railBounds.x - todoBounds.x - todoBounds.width - 20) < 1, "到期提醒与待办顶部对齐，右栏收至 360 px");
     assert(toolsBounds.x === railBounds.x && toolsBounds.width === railBounds.width &&
       toolsBounds.y > railBounds.y + railBounds.height, "销售工具是独立且对齐的卡片");
-    await rail.getByText("2 份临期", { exact: true }).waitFor();
-    await toolCard.getByText("估算单重和材料费", { exact: true }).waitFor();
-    await toolCard.getByText("按材质和工艺查价", { exact: true }).waitFor();
+    const count = rail.getByText("2 份", { exact: true });
+    await count.waitFor();
+    assert(await count.getAttribute("title") === "未来 72 小时内到期", "临期数量保留时间范围提示");
+    await toolCard.getByRole("button", { name: "估重算料", exact: true }).waitFor();
+    await toolCard.getByRole("button", { name: "同款查价", exact: true }).waitFor();
     assert(await first.getAttribute("aria-expanded") === "true" && await second.getAttribute("aria-expanded") === "false", "最近到期的报价默认置顶展开");
     await rail.getByText("¥86,400.00", { exact: true }).waitFor();
     await rail.getByText("12月4日 18:00", { exact: true }).waitFor();

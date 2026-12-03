@@ -96,7 +96,7 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
         </motion.li>;
       })}
     </ol>
-    <span className="home-todo-caption tabular">第 {flow.current + 1} 步 / 共 {flow.steps.length} 步
+    <span className="home-todo-caption tabular">第 {flow.current + 1}/{flow.steps.length} 步
       <span className="home-todo-middot" aria-hidden="true">·</span>完成 <b>{Math.round(flow.completed / flow.steps.length * 100)}%</b>
     </span>
   </div>;
@@ -286,7 +286,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
   ];
   if (showOwnerColumn) {
     columns.splice(2, 0, {
-      key: "owner", label: "当前处理", width: ownerColumnWidth, sortable: false,
+      key: "owner", label: "处理人", width: ownerColumnWidth, sortable: false,
       render: (_, task) => <span className="home-todo-owner">{task.owner || "—"}</span>
     });
   }

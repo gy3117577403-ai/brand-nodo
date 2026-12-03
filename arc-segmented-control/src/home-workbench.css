@@ -66,7 +66,7 @@
 .home-task-heading { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .home-task-reference { order: -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 5px; }
 .home-task-code { font: 600 13px/20px "Cascadia Mono", Consolas, ui-monospace, monospace; }
-.home-task-heading h2 { font-size: 19px; line-height: 26px; font-weight: 600; }
+.home-task-heading h2 { font-size: 19px; line-height: 26px; font-weight: 700; }
 .home-task-heading h2:focus { outline: none; }
 .home-task-body { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--scroll-thumb) var(--surface); }
 .home-task-panel[data-resizing] .home-task-body { overflow: hidden; }
@@ -241,7 +241,7 @@
   margin: 0;
   color: var(--foreground);
   font-size: 21px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.3;
 }
 
@@ -294,7 +294,7 @@
 }
 
 .home-todo-table table { letter-spacing: normal; }
-.home-todo-table th { --text-sm: 12px; --cell-fill: var(--well); color: var(--text-secondary); }
+.home-todo-table th { --text-sm: 12px; --cell-fill: var(--well); color: var(--control-text); font-weight: 600; }
 .home-todo-table th[data-sorted] { --foreground: var(--accent); }
 .home-todo-table tbody tr:has(.home-todo-note-trigger[data-active]) {
   --row-fill: var(--home-todo-active-row);
@@ -319,12 +319,12 @@
   color: var(--foreground);
 }
 .home-todo-number {
-  font: 600 15px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 700 15px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
 
 .home-todo-context, .home-todo-caption { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
-.home-todo-owner { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
+.home-todo-owner { color: var(--foreground); font-size: 13px; line-height: 18px; }
 .home-todo-row-end { display: grid; justify-items: end; gap: 3px; }
 
 .home-todo-open {
@@ -346,7 +346,7 @@
 .home-todo-open[data-actionable] { color: var(--green-ink); background: var(--green-surface); }
 .home-todo-open:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--green-ink); background: var(--selected); }
 .home-todo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.home-todo-date { color: var(--text-secondary); font-size: 11px; line-height: 15px; white-space: nowrap; }
+.home-todo-date { color: var(--text-secondary); font-size: 12px; line-height: 15px; white-space: nowrap; }
 .home-todo-type {
   flex: none;
   padding: 1px 5px;
@@ -360,7 +360,7 @@
 .home-todo-type[data-type="审批"] { color: var(--lavender-ink); background: var(--lavender-surface); }
 .home-todo-type[data-type="回款"] { color: var(--green-ink); background: var(--green-surface); }
 .home-todo-type[data-type="补件"] { color: var(--amber-ink); background: var(--amber-surface); }
-.home-todo-caption b { color: var(--foreground); font-weight: 500; }
+.home-todo-caption b { color: var(--foreground); font-weight: 700; }
 .home-todo-middot { padding-inline: 5px; }
 .home-todo-stages, .home-todo-current {
   display: flex; align-items: center; min-height: 21px; margin: 0; padding: 0; list-style: none;
@@ -369,7 +369,7 @@
 .home-todo-stages li { flex: none; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
 .home-todo-stages li + li::before { width: 12px; height: 1px; margin-inline: 6px 2px; background: var(--control-outline); content: ""; }
 .home-todo-current, .home-todo-stages :is([aria-current="step"], [data-state="finished"]) {
-  color: var(--green-ink); font-size: 14px; font-weight: 600;
+  color: var(--green-ink); font-size: 14px; font-weight: 700;
 }
 .home-todo-mark {
   box-sizing: border-box; display: inline-grid; place-items: center; flex: none;

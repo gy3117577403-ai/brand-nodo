@@ -124,8 +124,8 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
         {kind !== "bar" && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
       </div>
       <dl className="recent-quotes-summary">
-        <div><dt>发出份数</dt><dd className="tabular">{integer.format(week.quantity)} <span>份</span></dd></div>
-        <div><dt>报价合计</dt><dd className="tabular">{formatAmount(week.amount)}</dd></div>
+        <div><dt className="sr-only">发出份数</dt><dd className="tabular">{integer.format(week.quantity)} <span>份</span></dd></div>
+        <div><dt className="sr-only">报价合计</dt><dd className="tabular">{formatAmount(week.amount)}</dd></div>
       </dl>
       <div className="recent-quotes-picker arc-workbench-theme">
         <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}

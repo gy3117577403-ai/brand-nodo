@@ -52,6 +52,7 @@
 }
 
 .pipeline-tab-list { --text-sm: 14px; max-width: 100%; }
+.pipeline-tab-list [aria-selected="true"] { color: var(--accent); font-weight: 700; }
 .pipeline-tab-caption { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .pipeline-total {
@@ -62,7 +63,7 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.pipeline-total strong { color: var(--text); font-size: 15px; font-weight: 600; }
+.pipeline-total strong { color: var(--text); font-size: 16px; font-weight: 700; }
 
 .pipeline-content {
   display: grid;
@@ -85,7 +86,9 @@
 .pipeline-stages [role="radio"][data-checked] { background: var(--selected); }
 .pipeline-stages span:has(> .pipeline-stage-label) { flex: 1; }
 .pipeline-stage-label { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
-.pipeline-stage-label strong { color: var(--green-ink); font-size: 15px; font-weight: 600; }
+.pipeline-stage-label > span { color: var(--text); font-weight: 600; }
+.pipeline-stage-label strong { color: var(--text); font-size: 15px; font-weight: 700; }
+.pipeline-stages [data-checked] .pipeline-stage-label > * { color: var(--accent); }
 
 .pipeline-results {
   display: flex;
@@ -123,7 +126,7 @@
   align-items: center;
   gap: 6px;
   color: var(--green-ink);
-  font: 500 12px/18px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 600 13px/18px "Cascadia Mono", Consolas, ui-monospace, monospace;
   text-decoration: none;
 }
 .pipeline-source:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -131,7 +134,7 @@
 .pipeline-project { line-height: 1.5; }
 .pipeline-customer { font-weight: 600; }
 .pipeline-project-divider, .pipeline-process { color: var(--secondary); }
-.pipeline-money { font-weight: 600; white-space: nowrap; }
+.pipeline-money { color: var(--text); font-weight: 700; white-space: nowrap; }
 .pipeline-progress { min-width: 82px; }
 
 .pipeline-order-dialog.arc-workbench-theme {

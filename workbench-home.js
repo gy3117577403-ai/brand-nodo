@@ -187,8 +187,7 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
     },
     {
       id: "delivery", title: "临期/异常交付", value: String(deliveryRows.length), unit: "单",
-      note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "请核对交付计划",
-      badge: { text: "需介入", tone: "warning", dot: true },
+      note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
       detailLabel: "临期及异常交付清单", rows: deliveryRows
     }
   ];
