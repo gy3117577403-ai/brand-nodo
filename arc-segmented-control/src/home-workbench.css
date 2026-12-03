@@ -3,6 +3,11 @@
   padding: 18px var(--workspace-gutter) 24px;
 }
 
+#home-create-inquiry {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .home-task-list {
   --home-list-surface: var(--surface);
   width: min(100%, 336px);
