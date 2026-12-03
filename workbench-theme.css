@@ -134,14 +134,7 @@
 }
 
 :root[data-theme="light"] #home-workbench {
-  --edge: #cfcbc2;
-  --line: #e3dfd8;
-  --controls: #eeefed;
-  --selected: #eaf1ec;
-  --selected-strong: #dce9e0;
-  --detail-surface: #fffdfa;
-  --home-detail-frame: #eae5dd;
-  --home-detail-sheet-border: #d9d3ca;
-  --home-detail-shadow-rgb: 53 44 33;
-  --home-task-next-bg: #f3f1ec;
+  --edge: #d0ddd5;
+  --line: #e3ebe6;
+  --selected: #edf4ef;
 }
