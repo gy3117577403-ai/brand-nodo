@@ -2094,7 +2094,6 @@
     }
 
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationPanels, workspaceSearchEntries);
-    window.WorkbenchArcScope?.mountHomeWorkbench?.(homeView.page, homeTasks);
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
