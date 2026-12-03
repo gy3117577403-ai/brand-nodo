@@ -13,9 +13,23 @@ interface NavigationItem {
   href: string;
 }
 
+interface NavigationLink {
+  label: string;
+  href: string;
+  description?: string;
+}
+
+interface NavigationGroup {
+  label: string;
+  links: NavigationLink[];
+}
+
+export type WorkspaceNavigationGroups = Record<string, NavigationGroup[]>;
+
 interface WorkspaceNavigationProps {
   items: NavigationItem[];
   current: string;
+  groups: WorkspaceNavigationGroups;
 }
 
 interface Preview {
@@ -23,13 +37,7 @@ interface Preview {
   direction: number;
 }
 
-const previewCopy: Record<string, { heading: string; description: string; width: number }> = {
-  dashboard: { heading: "待办与状态", description: "查看待办事项、负责人和更新时间。", width: 440 },
-  all: { heading: "项目记录", description: "搜索项目，查看办理状态、交接记录与附件。", width: 484 },
-  sales: { heading: "报价进度", description: "查看待选型、待批准及已批准待发出的报价。", width: 512 },
-  eng: { heading: "图纸与交接", description: "查看技术任务、图纸接收及交接记录。", width: 472 },
-  buy: { heading: "采购进度", description: "查看采购任务及材料、交付与到货安排。", width: 496 }
-};
+const previewWidths: Record<string, number> = { dashboard: 522, all: 548, sales: 568, eng: 552, buy: 528 };
 
 const previewMotion = {
   enter: (direction: number) => ({ opacity: 0, x: direction * 24 }),
@@ -42,7 +50,7 @@ const previewFade = {
   exit: { opacity: 0 }
 };
 
-function moveFocus(event: KeyboardEvent<HTMLUListElement>, previousKey: string, nextKey: string) {
+function moveFocus(event: KeyboardEvent<HTMLElement>, previousKey: string, nextKey: string) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 
   const links = Array.from(event.currentTarget.querySelectorAll("a"));
@@ -63,33 +71,61 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, previousKey: string, 
   return links[next];
 }
 
-function PreviewDestination({ item, onNavigate, onReturn }: {
+function GroupedLinks({ item, groups, onNavigate, onReturn }: {
   item: NavigationItem;
+  groups: NavigationGroup[];
   onNavigate: () => void;
-  onReturn: () => void;
+  onReturn?: () => void;
 }) {
+  const id = useId();
   const present = useIsPresent();
 
   return (
-    <a
-      className="workspace-nav-destination"
-      href={item.href}
-      data-preview-destination={item.value}
+    <div
+      className="workspace-nav-groups"
       inert={!present}
-      onClick={onNavigate}
       onKeyDown={event => {
-        if (event.key !== "ArrowUp") return;
-        event.preventDefault();
-        onReturn();
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key === "ArrowUp" && onReturn && event.currentTarget.querySelector("a") === event.target) {
+          event.preventDefault();
+          event.stopPropagation();
+          onReturn();
+          return;
+        }
+        if (moveFocus(event, "ArrowUp", "ArrowDown")) event.stopPropagation();
       }}
     >
-      进入{item.label}
-      <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
-    </a>
+      {groups.map((group, index) => {
+        const labelId = id + "-group-" + index;
+        return (
+          <section className="workspace-nav-group" aria-labelledby={labelId} key={group.label}>
+            <h2 id={labelId}>{group.label}</h2>
+            <ul>
+              {group.links.map(link => (
+                <li key={link.href}>
+                  <a
+                    className="workspace-nav-destination"
+                    href={link.href}
+                    data-preview-destination={item.value}
+                    onClick={onNavigate}
+                  >
+                    <span className="workspace-nav-destination-label">
+                      <span>{link.label}</span>
+                      {link.description && <small>{link.description}</small>}
+                    </span>
+                    <ArrowRight size={14} strokeWidth={1.65} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
-export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps) {
+export function WorkspaceNavigation({ items, current, groups }: WorkspaceNavigationProps) {
   const id = useId();
   const panelId = id + "-module-preview";
   const reduced = useReducedMotion();
@@ -102,10 +138,15 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
   const [panel, setPanel] = useState<Preview>();
   const [panelHeight, setPanelHeight] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [narrowGroup, setNarrowGroup] = useState<string>();
   const expandedItem = panel && items.find(item => item.value === panel.value);
-  const copy = expandedItem ? previewCopy[expandedItem.value] : undefined;
   const previewed = focused ?? hovered ?? panel?.value ?? current;
   const currentLabel = items.find(item => item.value === current)?.label ?? "工作台";
+
+  function changeMobileMenu(open: boolean) {
+    setMenuOpen(open);
+    if (!open) setNarrowGroup(undefined);
+  }
 
   const clearTimers = useCallback(() => {
     window.clearTimeout(timers.current.open);
@@ -122,7 +163,7 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
   function showPanel(value: string, focus = false) {
     clearTimers();
     const destination = panelRef.current?.querySelector<HTMLAnchorElement>(`[data-preview-destination="${value}"]`);
-    if (panel?.value === value && focus && destination && !destination.inert) {
+    if (panel?.value === value && focus && destination && !destination.closest("[inert]")) {
       destination.focus({ preventScroll: true });
       return;
     }
@@ -161,7 +202,10 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
     const viewport = window.matchMedia("(max-width: 540px)");
     const onResize = () => {
       closePanel();
-      if (!viewport.matches) setMenuOpen(false);
+      if (!viewport.matches) {
+        setMenuOpen(false);
+        setNarrowGroup(undefined);
+      }
     };
 
     viewport.addEventListener("change", onResize);
@@ -274,7 +318,7 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
             data-expanded={expandedItem ? "" : undefined}
             style={{
               "--workspace-nav-panel-height": panelHeight + "px",
-              "--workspace-nav-panel-width": (copy?.width ?? 452) + "px"
+              "--workspace-nav-panel-width": (expandedItem ? previewWidths[expandedItem.value] ?? 528 : 528) + "px"
             } as CSSProperties}
           >
             <div
@@ -299,12 +343,11 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
                     exit="exit"
                     transition={reduced ? { duration: .1 } : { duration: .22, ease: [...motionTokens.ease.enter] }}
                   >
-                    <div className="workspace-nav-summary">
-                      <strong>{copy?.heading ?? expandedItem.label}</strong>
-                      {copy && <p>{copy.description}</p>}
-                    </div>
-                    <PreviewDestination
+                    <GroupedLinks
                       item={expandedItem}
+                      groups={groups[expandedItem.value] ?? [
+                        { label: expandedItem.label, links: [{ label: "进入" + expandedItem.label, href: expandedItem.href }] }
+                      ]}
                       onNavigate={() => { focusTrigger(expandedItem.value); closePanel(); }}
                       onReturn={() => focusTrigger(expandedItem.value)}
                     />
@@ -315,7 +358,7 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
           </div>
         </div>
       </LayoutGroup>
-      <Popover.Root open={menuOpen} onOpenChange={setMenuOpen}>
+      <Popover.Root open={menuOpen} onOpenChange={changeMobileMenu}>
         <Popover.Trigger
           className="workspace-nav-disclosure"
           aria-label={"切换模块，当前为" + currentLabel}
@@ -324,18 +367,37 @@ export function WorkspaceNavigation({ items, current }: WorkspaceNavigationProps
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
         </Popover.Trigger>
         <Popover.Content className="workspace-nav-menu" aria-label="切换工作台模块" collisionPadding={12}>
-          <ul onKeyDown={event => moveFocus(event, "ArrowUp", "ArrowDown")}>
+          <ul className="workspace-nav-menu-main" onKeyDown={event => moveFocus(event, "ArrowUp", "ArrowDown")}>
             {items.map(item => (
               <li key={item.value}>
-                <Popover.Close asChild>
-                  <a
-                    href={item.href}
-                    data-workspace-view={item.value}
-                    aria-current={current === item.value ? "page" : undefined}
-                  >
-                    <span className="workspace-nav-label">{item.label}</span>
-                  </a>
-                </Popover.Close>
+                <div className="workspace-nav-mobile-item">
+                  <Popover.Close asChild>
+                    <a
+                      href={item.href}
+                      data-workspace-view={item.value}
+                      aria-current={current === item.value ? "page" : undefined}
+                    >
+                      <span className="workspace-nav-label">{item.label}</span>
+                    </a>
+                  </Popover.Close>
+                  {groups[item.value]?.length > 0 && (
+                    <button
+                      type="button"
+                      className="workspace-nav-group-toggle"
+                      aria-label={"查看" + item.label + "的分组入口"}
+                      aria-expanded={narrowGroup === item.value}
+                      aria-controls={id + "-mobile-" + item.value}
+                      onClick={() => setNarrowGroup(previous => previous === item.value ? undefined : item.value)}
+                    >
+                      <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {narrowGroup === item.value && (
+                  <div id={id + "-mobile-" + item.value} className="workspace-nav-mobile-groups">
+                    <GroupedLinks item={item} groups={groups[item.value]} onNavigate={() => changeMobileMenu(false)} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

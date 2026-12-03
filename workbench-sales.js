@@ -195,18 +195,33 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
   });
 
   renderQueue(approvedQuoteExample);
-  return id => {
-    const quote = quotes.find(item => item.id === id);
-    if (!quote) return false;
-    const position = '[data-quote="' + quote.id + '"] .queue-row-trigger';
-    if (rows.querySelector(position)) {
-      selectQuote(quote);
-    } else {
-      search.value = "";
-      applyFilter("all");
-      renderQueue(quote);
+  return {
+    navigation: {
+      filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
+      quotes: quotes.map(quote => ({
+        id: quote.id,
+        label: stages[quote.stage].label,
+        description: quote.customer + " · " + quote.id
+      }))
+    },
+    openRoute(id, requestedFilter) {
+      if (filters.some(button => button.dataset.salesFilter === requestedFilter)) {
+        search.value = "";
+        applyFilter(requestedFilter);
+        renderQueue();
+      }
+      const quote = quotes.find(item => item.id === id);
+      if (!quote) return false;
+      const position = '[data-quote="' + quote.id + '"] .queue-row-trigger';
+      if (rows.querySelector(position)) {
+        selectQuote(quote);
+      } else {
+        search.value = "";
+        applyFilter("all");
+        renderQueue(quote);
+      }
+      rows.querySelector(position).focus({ preventScroll: true });
+      return true;
     }
-    rows.querySelector(position).focus({ preventScroll: true });
-    return true;
   };
 }

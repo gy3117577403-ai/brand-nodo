@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { WorkspaceNavigation } from "./workspace-navigation";
+import { WorkspaceNavigation, type WorkspaceNavigationGroups } from "./workspace-navigation";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
@@ -35,7 +35,7 @@ export function mount(host: HTMLElement, onValueChange: (value: string) => void)
   };
 }
 
-export function mountWorkspaceNav(host: HTMLElement) {
+export function mountWorkspaceNav(host: HTMLElement, groups: WorkspaceNavigationGroups = {}) {
   const links = Array.from(host.querySelectorAll<HTMLAnchorElement>("[data-workspace-view]"), link => ({
     value: link.dataset.workspaceView!,
     label: (link.textContent ?? "").trim(),
@@ -60,6 +60,6 @@ export function mountWorkspaceNav(host: HTMLElement) {
   return (current: string, dashboardHref: string) => {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
     syncCompact();
-    flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} />));
+    flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} groups={groups} />));
   };
 }
