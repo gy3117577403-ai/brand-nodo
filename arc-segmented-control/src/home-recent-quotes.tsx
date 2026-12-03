@@ -1,11 +1,11 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, ChartColumn, ChartLine, Donut, Grid3X3, ScanLine, TrendingUp, Waves } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BarChart } from "./arc/bar-chart/bar-chart";
 import { BrushChart } from "./arc/brush-chart/brush-chart";
 import { DonutChart } from "./arc/donut-chart/donut-chart";
 import { LineChart } from "./arc/line-chart/line-chart";
-import { Select } from "./arc/select/select";
+import { MorphSelect } from "./arc/morph-select/morph-select";
 import { SlopeChart } from "./arc/slope-chart/slope-chart";
 import { Streamgraph } from "./arc/streamgraph/streamgraph";
 import { WaffleChart } from "./arc/waffle-chart/waffle-chart";
@@ -15,17 +15,19 @@ import {
 } from "./recent-quote-data";
 import "./home-recent-quotes.css";
 
-const chartLabels = {
-  line: "折线图",
-  bar: "条形图",
-  donut: "环形图",
-  stream: "流图",
-  brush: "画笔图表",
-  waffle: "华夫饼图",
-  slope: "斜率图"
+const charts = {
+  line: { label: "折线图", icon: ChartLine },
+  bar: { label: "条形图", icon: ChartColumn },
+  donut: { label: "环形图", icon: Donut },
+  stream: { label: "流图", icon: Waves },
+  brush: { label: "画笔图表", icon: ScanLine },
+  waffle: { label: "华夫饼图", icon: Grid3X3 },
+  slope: { label: "斜率图", icon: TrendingUp }
 };
-type ChartKind = keyof typeof chartLabels;
-const options = Object.entries(chartLabels).map(([value, label]) => ({ value, label }));
+type ChartKind = keyof typeof charts;
+const options = Object.entries(charts).map(([value, { label, icon: Icon }]) => ({
+  value, label, icon: <Icon strokeWidth={1.75} />
+}));
 const integer = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const barPrecision = 100;
 const barNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
@@ -126,8 +128,9 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
         <div><dt>报价合计</dt><dd className="tabular">{formatAmount(week.amount)}</dd></div>
       </dl>
       <div className="recent-quotes-picker arc-workbench-theme">
-        <Select id="recent-quotes-chart" label="图表" options={options} value={kind}
-          onValueChange={next => { if (Object.hasOwn(chartLabels, next)) setKind(next as ChartKind); }} />
+        <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}
+          items={options} value={kind}
+          onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
       </div>
     </header>
     <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}>

@@ -47,35 +47,31 @@
 .recent-quotes-summary dd > span { color: var(--secondary); font-size: 12px; font-weight: 400; }
 
 .recent-quotes-picker.arc-workbench-theme {
-  --surface: var(--well);
+  --surface: var(--detail-surface);
   --surface-muted: var(--hover);
+  --surface-raised: var(--raised);
   --foreground: var(--text);
+  --text-secondary: var(--control-text);
   --text-muted: var(--muted);
   --border: var(--edge);
+  --border-subtle: var(--line);
   --border-strong: var(--control-outline);
-  --radius-control: 8px;
-  --control-height-md: 28px;
-  --space-2: 2px;
-  --space-3: 8px;
+  --control-height-md: 32px;
+  --space-2: 5px;
   --text-sm: 12px;
-  flex: 0 0 112px;
-  color: var(--control-text);
+  --shadow-resting: none;
+  --shadow-floating: var(--workbench-floating-shadow);
+  margin-inline-start: auto;
 }
 
-/* The Select popover is mounted by Radix outside the card's theme scope. */
-:root:has(#recent-quotes-chart) [data-radix-popper-content-wrapper] > [role="listbox"] {
-  --surface-raised: var(--raised);
-  --surface-muted: var(--hover);
-  --foreground: var(--text);
-  --text-muted: var(--muted);
-  --border: var(--edge);
-  --radius-control: 9px;
-  --text-sm: 13px;
-  --shadow-floating: 0 12px 32px rgb(var(--shadow-rgb) / .18);
-  --duration-standard: 200ms;
-  --duration-instant: 100ms;
-  --ease-enter: cubic-bezier(.16, 1, .3, 1);
-  --ease-standard: cubic-bezier(.22, 1, .36, 1);
+.recent-quotes-picker [role="combobox"]:focus-visible {
+  border-radius: 16px;
+  outline-offset: -2px;
+}
+
+.recent-quotes-picker [role="option"][aria-selected="true"] {
+  background: var(--selected);
+  color: var(--accent);
 }
 
 .recent-quotes-plot.arc-workbench-theme {

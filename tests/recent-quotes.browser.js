@@ -14,8 +14,9 @@ async page => {
     await tab.goto(new URL("?view=dashboard", page.url()).href);
     const card = tab.getByRole("region", { name: "近 7 天已发出报价" });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
-    const select = card.getByRole("combobox", { name: "图表" });
-    const menu = tab.getByRole("listbox");
+    const select = card.getByRole("combobox", { name: "切换图表", exact: true });
+    const menu = card.getByRole("listbox", { name: "切换图表", exact: true });
+    const surface = select.locator("xpath=../..");
     const plot = card.locator(".recent-quotes-plot");
     const details = card.getByRole("link", { name: "查看报价明细" });
     const sentFrom = async () => new URL(await details.getAttribute("href"), tab.url()).searchParams.get("sentFrom");
@@ -23,6 +24,7 @@ async page => {
     const choose = async (name, kind) => {
       await select.click();
       await menu.getByRole("option", { name, exact: true }).click();
+      await menu.waitFor({ state: "hidden" });
       await card.locator('[data-chart="' + kind + '"] figure').waitFor();
     };
 
@@ -41,18 +43,60 @@ async page => {
     assert((await barSlider.getAttribute("aria-valuetext")).includes("11月27日: 1 份"), "条形图键盘读出首日真实份数");
     passed.push("默认条形图、七个日期、对齐、北京时间及键盘读数");
 
+    const closed = await select.boundingBox();
+    assert(closed.height === 32 && await select.locator("xpath=..").locator("svg").count() === 2, "单行按钮为 32px，包含当前图标和箭头");
+    const header = card.locator(".recent-quotes-heading");
+    const headerBounds = await header.boundingBox();
+    const barOption = menu.getByRole("option", { name: "条形图", exact: true });
+    const lineOption = menu.getByRole("option", { name: "折线图", exact: true });
+    const slopeOption = menu.getByRole("option", { name: "斜率图", exact: true });
+    const activeOption = () => select.getAttribute("aria-activedescendant");
+
     await select.press("Enter");
-    assert(await menu.getByRole("option").count() === 7, "七种图表均在官方切换菜单内");
-    assert(await menu.getByRole("option", { name: "条形图" }).getAttribute("aria-selected") === "true", "菜单标明当前图");
-    assert(await menu.evaluate(element => getComputedStyle(element).backgroundColor !== "rgba(0, 0, 0, 0)"), "弹层有可辨认的背景");
+    assert(await menu.getByRole("option").count() === 7 && await menu.locator('[data-part="value"] svg').count() === 7,
+      "七种图表各有图标和名称");
+    assert(await barOption.getAttribute("aria-selected") === "true" && await activeOption() === await barOption.getAttribute("id"),
+      "打开时从当前图表开始，按键焦点留在选择器");
+    await tab.waitForFunction(() => {
+      const picker = document.querySelector(".recent-quotes-picker");
+      const trigger = picker.querySelector('[role="combobox"]');
+      const shape = trigger.parentElement.parentElement.getBoundingClientRect();
+      const last = picker.querySelector('[role="option"]:last-child').getBoundingClientRect();
+      return shape.width >= 219 && shape.bottom > last.bottom;
+    });
+    const expanded = await surface.boundingBox();
+    assert(Math.abs(expanded.x + expanded.width - closed.x - closed.width) <= 1 &&
+      expanded.x < closed.x && expanded.height > closed.height && (await header.boundingBox()).height === headerBounds.height,
+      "从右边缘向左下展开，卡片标题和数字不被挤动");
+    await slopeOption.hover();
+    assert(await activeOption() === await slopeOption.getAttribute("id") && await plot.getAttribute("data-chart") === "bar",
+      "悬停跟随高亮，确认前图表不变");
     await tab.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
-    await tab.waitForFunction(() => document.activeElement?.id === "recent-quotes-chart");
+    await select.and(tab.locator(":focus")).waitFor();
+    assert(await plot.getAttribute("data-chart") === "bar", "Esc 收回并保留原图");
+
+    await select.click();
+    await menu.waitFor();
+    await card.getByRole("heading", { name: "近 7 天已发出报价" }).click();
+    await menu.waitFor({ state: "hidden" });
     await select.press("Space");
-    await menu.getByRole("option", { name: "条形图" }).and(tab.locator(":focus")).waitFor();
+    await menu.waitFor();
+    await tab.keyboard.press("Tab");
+    await menu.waitFor({ state: "hidden" });
+    assert(await plot.getAttribute("data-chart") === "bar", "点外部和 Tab 均可关闭，不触发换图");
+
+    await select.press("Space");
+    await menu.waitFor();
+    await tab.keyboard.press("End");
+    assert(await activeOption() === await slopeOption.getAttribute("id"), "End 定位到最后一项");
+    await tab.keyboard.press("Home");
+    assert(await activeOption() === await lineOption.getAttribute("id"), "Home 定位到第一项");
+    await tab.keyboard.press("ArrowDown");
+    assert(await activeOption() === await barOption.getAttribute("id"), "方向键浏览图表");
     await tab.keyboard.press("ArrowUp");
-    await menu.getByRole("option", { name: "折线图" }).and(tab.locator(":focus")).waitFor();
     await tab.keyboard.press("Enter");
+    await menu.waitFor({ state: "hidden" });
     await plot.getByRole("figure", { name: "每日发出趋势" }).waitFor();
     const lineSlider = plot.getByRole("slider");
     await lineSlider.press("Home");
@@ -79,7 +123,7 @@ async page => {
     await plot.getByText("11/27–11/29", { exact: true }).first().waitFor();
     await plot.getByText("11/30–12/02", { exact: true }).first().waitFor();
     await plot.locator('[aria-roledescription="slope chart"]').press("ArrowDown");
-    passed.push("菜单键鼠切换与关闭焦点，折线、环形、流图、华夫饼、斜率的原生操作");
+    passed.push("七项带图标的形变选单，右侧锚定、悬停、键盘、外部关闭和原生图表交互");
 
     await choose("画笔图表", "brush");
     const start = plot.getByRole("slider", { name: "Window start" });
@@ -134,8 +178,14 @@ async page => {
       assert(await card.evaluate(element => element.scrollWidth <= element.clientWidth + 1), name + "在窄屏不应撑出卡片");
     }
     await select.click();
-    assert(await menu.evaluate(element => document.documentElement.dataset.theme === "dark" &&
-      getComputedStyle(element).backgroundColor === "rgb(37, 50, 43)"), "深色下选择弹层跟随抬升背景");
+    await menu.waitFor();
+    await tab.waitForFunction(() => {
+      const trigger = document.querySelector('.recent-quotes-picker [role="combobox"]');
+      const shape = trigger.parentElement.parentElement;
+      return document.documentElement.dataset.theme === "dark" && getComputedStyle(shape).backgroundColor === "rgb(37, 50, 43)";
+    });
+    const narrowMenu = await menu.boundingBox();
+    assert(narrowMenu.x >= 0 && narrowMenu.x + narrowMenu.width <= 320, "深色窄屏菜单完整落在视口内");
     await tab.keyboard.press("Escape");
     await tab.clock.setFixedTime(new Date("2026-12-11T14:00:00+08:00"));
     await tab.reload();
