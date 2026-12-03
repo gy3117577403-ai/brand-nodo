@@ -513,15 +513,19 @@
     .account-profile-details dd { margin-top: 4px; font-weight: 600; }
 
     .workspace-topbar {
+      --workspace-header-font: 12px;
+      display: grid;
+      min-height: 52px;
+      border-bottom: 1px solid var(--edge);
+      background: color-mix(in srgb, var(--surface) 52%, transparent);
+    }
+    .workspace-topbar-inner {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 16px;
-      min-height: 60px;
-      padding: 0 var(--page-gutter);
-      border-bottom: 1px solid var(--edge);
-      background: color-mix(in srgb, var(--surface) 66%, transparent);
-      backdrop-filter: blur(16px);
+      width: min(1240px, calc(100% - 48px));
+      margin-inline: auto;
     }
     .workspace-brand, .workspace-account {
       display: flex;
@@ -538,8 +542,8 @@
       text-decoration: none;
     }
     .workspace-brand-name {
-      font: 700 22px/1 "Space Grotesk", "Segoe UI", sans-serif;
-      letter-spacing: -.8px;
+      font: 700 20px/1 "Space Grotesk", "Segoe UI", sans-serif;
+      letter-spacing: -.65px;
     }
     @supports (background-clip: text) {
       @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -562,17 +566,20 @@
         }
       }
     }
-    .workspace-account { justify-self: end; gap: 7px; font-size: 13px; font-weight: 600; }
-    .workspace-nav { min-width: 0; width: 432px; max-width: 100%; }
+    .workspace-account { justify-self: end; gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
+    .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
+    .workspace-nav { justify-self: center; min-width: 0; width: 360px; max-width: 100%; }
     /* Centered navigation styles adapted from Arc UI SiteHeader (MIT). */
     .workspace-nav-list {
       display: flex;
       align-items: center;
       gap: 2px;
-      padding: 3px;
+      height: 36px;
+      padding: 1px 3px;
       border: 1px solid var(--edge);
       border-radius: 9999px;
-      background: var(--controls);
+      background: color-mix(in srgb, var(--controls) 84%, transparent);
+      backdrop-filter: blur(12px);
       list-style: none;
     }
     .workspace-nav-cell { display: flex; flex: 1; min-width: 0; }
@@ -585,10 +592,10 @@
       justify-content: center;
       min-width: 0;
       height: 32px;
-      padding: 0 5px;
+      padding: 0 2px;
       border-radius: 9999px;
       color: var(--secondary);
-      font-size: 13px;
+      font-size: var(--workspace-header-font);
       font-weight: 500;
       text-decoration: none;
       white-space: nowrap;
@@ -597,19 +604,18 @@
     .workspace-nav-item:hover { color: var(--accent); }
     .workspace-nav-item[aria-current="page"] { color: var(--accent); font-weight: 600; }
     .workspace-nav-label { position: relative; }
-    .workspace-nav-indicator {
+    .workspace-nav-indicator,
+    .workspace-nav-item[aria-current="page"]:not(:has(.workspace-nav-indicator))::before {
       position: absolute;
       z-index: -1;
-      inset: 0;
+      inset: 2px 0;
       border-radius: inherit;
-      pointer-events: none;
-    }
-    .workspace-nav-indicator,
-    .workspace-nav-item[aria-current="page"]:not(:has(.workspace-nav-indicator)) {
       border: 1px solid var(--edge);
       background: var(--raised);
       box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .1);
+      pointer-events: none;
     }
+    .workspace-nav-item[aria-current="page"]:not(:has(.workspace-nav-indicator))::before { content: ""; }
     [data-preview="frame"] :is(.workspace, #project-dialog) * {
       -webkit-text-fill-color: transparent;
       text-shadow: none;
@@ -683,8 +689,13 @@
       .detail-tabs { gap: 9px; }
       .detail-facts { grid-template-columns: 1fr; }
     }
-    @media (max-width: 860px) {
-      .workspace-topbar { grid-template-columns: 1fr auto; gap: 9px; padding-block: 10px; }
+    @media (width < 768px) {
+      .workspace-topbar-inner {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 3px 12px;
+        width: calc(100% - 32px);
+        padding-block: 2px 7px;
+      }
       .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -694,34 +705,36 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=7">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=8">
 </head>
 <body>
   <div class="workspace">
     <header class="workspace-topbar" id="workspace-topbar">
-      <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回工作台">
-        <span class="workspace-brand-name">NODO</span>
-      </a>
-      <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
-        <ul class="workspace-nav-list">
-          <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">工作台</span></a>
-          </li>
-          <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">项目列表</span></a>
-          </li>
-          <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
-          </li>
-          <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
-          </li>
-          <li class="workspace-nav-cell">
-            <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
-          </li>
-        </ul>
-      </nav>
-      <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+      <div class="workspace-topbar-inner">
+        <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回工作台">
+          <span class="workspace-brand-name">NODO</span>
+        </a>
+        <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
+          <ul class="workspace-nav-list">
+            <li class="workspace-nav-cell">
+              <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">工作台</span></a>
+            </li>
+            <li class="workspace-nav-cell">
+              <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">项目列表</span></a>
+            </li>
+            <li class="workspace-nav-cell">
+              <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
+            </li>
+            <li class="workspace-nav-cell">
+              <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
+            </li>
+            <li class="workspace-nav-cell">
+              <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
+            </li>
+          </ul>
+        </nav>
+        <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+      </div>
     </header>
 
     <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
@@ -1064,7 +1077,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=7"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=8"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js"></script>
   <script src="./workbench-home.js"></script>

@@ -58,6 +58,7 @@ interface WorkbenchAppearance {
 export function mountUserMenu(host: HTMLElement, name: string, onProfile: () => void, appearance: WorkbenchAppearance) {
   createRoot(host).render(
     <UserMenu
+      className="workspace-account-trigger"
       user={{ name, caption: "当前账号" }}
       showName
       defaultTheme={appearance.preference}
