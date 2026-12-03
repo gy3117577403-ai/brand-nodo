@@ -24,8 +24,8 @@ async page => {
     const rail = tab.getByRole("region", { name: "报价到期提醒", exact: true });
     const toolCard = tab.getByRole("region", { name: "销售快捷工具", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办" });
-    const firstQuote = "临湾成套 · 机架钣金件 · 明天到期";
-    const secondQuote = "森浦工控 · 变频器散热罩 · 剩 2 天";
+    const firstQuote = "明天到期 · 临湾成套 · 机架钣金件";
+    const secondQuote = "剩 2 天 · 森浦工控 · 变频器散热罩";
     const first = rail.getByRole("button", { name: firstQuote });
     const second = rail.getByRole("button", { name: secondQuote });
     const firstDetails = rail.getByRole("region", { name: firstQuote });
@@ -38,7 +38,7 @@ async page => {
     const railBounds = await rail.boundingBox();
     const todoBounds = await todo.boundingBox();
     const toolsBounds = await toolCard.boundingBox();
-    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && railBounds.width >= 440 && railBounds.width <= 480, "到期提醒与待办顶部对齐");
+    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && railBounds.width >= 368 && railBounds.width <= 424, "到期提醒与待办顶部对齐");
     assert(toolsBounds.x === railBounds.x && toolsBounds.width === railBounds.width &&
       toolsBounds.y > railBounds.y + railBounds.height, "销售工具是独立且对齐的卡片");
     await rail.getByText("2 份临期", { exact: true }).waitFor();

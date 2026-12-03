@@ -1,5 +1,5 @@
 .home-next-followup .home-quote-heading {
-  min-height: 43px;
+  min-height: 46px;
   padding-block: 7px;
 }
 
@@ -29,7 +29,7 @@
 .quote-followup-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px;
-  min-height: 47px;
+  min-height: 45px;
   align-items: center;
   gap: 10px;
   border-top: 1px solid var(--line);
@@ -59,8 +59,8 @@
   display: flex;
   gap: 7px;
   color: var(--secondary);
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -93,7 +93,7 @@
 
 .quote-followup-date button[aria-haspopup="dialog"] > svg { width: 13px; height: 13px; }
 .quote-followup-date button[data-planned] { background: var(--well); }
-.quote-followup-date button[data-today] { color: var(--green-ink); background: var(--green-surface); }
+.quote-followup-date button[data-today] { color: var(--green-ink); background: var(--green-surface); font-weight: 600; }
 
 .quote-followup-date [role="dialog"] {
   inset-inline: auto 0;

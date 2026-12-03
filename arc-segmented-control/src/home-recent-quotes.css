@@ -1,6 +1,8 @@
 .home-workbench-primary {
   display: grid;
   min-width: 0;
+  /* Fixed table columns can retain their previous width until ResizeObserver runs. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -9,10 +11,10 @@
 .home-recent-quotes {
   min-width: 0;
   border: 1px solid var(--edge);
-  border-radius: 14px;
+  border-radius: var(--home-card-radius);
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06);
+  box-shadow: var(--home-card-shadow);
 }
 
 .recent-quotes-heading {
@@ -20,7 +22,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 7px 16px;
+  padding: 7px var(--home-card-inset);
   border-bottom: 1px solid var(--line);
 }
 
@@ -94,14 +96,28 @@
   --text-base: 13px;
   --text-sm: 12px;
   --text-xs: 11px;
-  --text-3xl: 21px;
-  --space-5: 7px;
+  --text-3xl: 18px;
+  --space-5: 6px;
   --space-6: 12px;
   display: grid;
   min-width: 0;
-  min-height: 216px;
+  min-height: 160px;
   align-content: center;
-  padding: 7px 16px 4px;
+  padding: 9px var(--home-card-inset) 4px;
+}
+
+.recent-quotes-plot:has(.recent-quotes-empty) { min-height: 96px; }
+
+/* Keep Arc's average, value and day readout on one line in the shorter chart. */
+.recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] > :last-child {
+  margin-inline-start: auto;
 }
 
 .recent-quotes-empty {
@@ -111,7 +127,7 @@
   text-align: center;
 }
 
-.recent-quotes-plot[data-chart="waffle"] [aria-roledescription="waffle chart"] { max-width: 168px; }
+.recent-quotes-plot[data-chart="waffle"] [aria-roledescription="waffle chart"] { max-width: 148px; }
 
 /* Slope draws one SVG group per customer in input order. Apply the same inks
    used by the interactive legend in the customer composition charts. */
@@ -128,7 +144,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px 12px;
-  padding: 5px 16px;
+  padding: 5px var(--home-card-inset);
   border-top: 1px solid var(--line);
   color: var(--secondary);
   font-size: 12px;
@@ -146,7 +162,6 @@
 .recent-quotes-details:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 620px) {
-  .recent-quotes-heading, .recent-quotes-plot.arc-workbench-theme, .recent-quotes-footer { padding-inline: 12px; }
   .recent-quotes-title { flex-basis: 100%; }
   .recent-quotes-summary { flex: 1; }
 }

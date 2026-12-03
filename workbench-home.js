@@ -162,7 +162,7 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
   return [
     {
       id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
-      note: "今日新增 " + newCount + " 笔",
+      note: inquiryDay.replace("-", "/") + " 新增 " + newCount + " 笔",
       badge: { text: flaggedInquiries.length + " 笔 SLA 预警", tone: "danger", dot: true },
       detailLabel: "待响应询价记录",
       rows: orderedInquiries.map(item => ({

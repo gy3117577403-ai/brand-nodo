@@ -1,4 +1,4 @@
-import { Check, Columns2, StickyNote } from "lucide-react";
+import { ArrowRight, Check, Columns2, ListTodo, StickyNote } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +16,7 @@ type WorkbenchTask = {
   flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
   assignee: string;
+  owner?: string;
   updated: string;
   updatedAt: number;
   date: string;
@@ -25,6 +26,7 @@ type WorkbenchTask = {
 
 const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
 const dateColumnWidth = 126;
+const ownerColumnWidth = 112;
 const minFlowWidth = 238;
 const completionTiming = { check: 160, hold: 600, collapse: 200 };
 
@@ -127,8 +129,11 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
     return () => observer.disconnect();
   }, []);
 
-  const titleWidth = Math.min(208, Math.max(164, Math.round(tableWidth * .28)));
-  const maximumNoteWidth = Math.min(noteWidths.maximum, tableWidth - titleWidth - minFlowWidth - dateColumnWidth);
+  const titleWidth = Math.min(244, Math.max(164, Math.round(tableWidth * .27)));
+  const extraSpace = tableWidth - titleWidth - minFlowWidth - dateColumnWidth;
+  const showOwnerColumn = extraSpace >= ownerColumnWidth + (notesOpen ? noteWidths.minimum : 0);
+  const trailingColumnsWidth = dateColumnWidth + (showOwnerColumn ? ownerColumnWidth : 0);
+  const maximumNoteWidth = Math.min(noteWidths.maximum, tableWidth - titleWidth - minFlowWidth - trailingColumnsWidth);
   const showNoteColumn = notesOpen && tableWidth > 620 && maximumNoteWidth >= noteWidths.minimum;
   const visibleNoteWidth = Math.min(noteWidth, maximumNoteWidth);
 
@@ -162,7 +167,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
       if (!active) return;
       if (row.contains(document.activeElement)) {
         const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-        (neighbor?.querySelector<HTMLAnchorElement>(".home-todo-title")
+        (neighbor?.querySelector<HTMLAnchorElement>("a[data-task-id]")
           ?? frame.closest("section")?.querySelector<HTMLButtonElement>(".home-todo-notes-toggle"))?.focus({ preventScroll: true });
       }
       dismiss();
@@ -227,16 +232,13 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
       render: (_, task) => (
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
-            <a className="home-todo-title" href={task.stageHref} data-task-id={task.id} data-finished={isFinished(task) || undefined}
-              aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
-              onKeyDown={focusAdjacentTask}
-              title={task.label + " · " + task.context} aria-label={task.id + "，进入" + task.label + "环节"}>
+            <div className="home-todo-identity">
               <span className="home-todo-order-line">
                 <span className="home-todo-number">{task.id}</span>
                 <span className="home-todo-type" data-type={task.category}>{task.category}</span>
               </span>
               <span className="home-todo-context">{task.customer || "客户待补录"}</span>
-            </a>
+            </div>
             <Button
               className="home-todo-note-trigger"
               variant="ghost"
@@ -257,14 +259,37 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
       )
     },
     {
-      key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - dateColumnWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
+      key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - trailingColumnsWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
       render: (_, task) => <TaskFlow task={task} />
     },
     {
       key: "updatedAt", label: "最近更新", width: dateColumnWidth,
-      render: (_, task) => <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
+      render: (_, task) => {
+        const finished = isFinished(task);
+        const actionable = task.assignee === currentOwner && !finished;
+        const action = finished ? "查看回执" : actionable ? "去办理" : "看进度";
+        return <div className="home-todo-row-end">
+          <a
+            className="home-todo-open" href={task.stageHref} data-task-id={task.id}
+            data-finished={finished || undefined} data-actionable={actionable || undefined}
+            aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
+            aria-label={task.id + "，" + action + "，" + task.label}
+            title={task.label + " · " + task.context}
+            onKeyDown={focusAdjacentTask}
+          >
+            {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
+          </a>
+          <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
+        </div>;
+      }
     }
   ];
+  if (showOwnerColumn) {
+    columns.splice(2, 0, {
+      key: "owner", label: "当前处理", width: ownerColumnWidth, sortable: false,
+      render: (_, task) => <span className="home-todo-owner">{task.owner || "—"}</span>
+    });
+  }
   if (showNoteColumn) {
     columns.splice(1, 0, { key: "next", label: "备注", width: visibleNoteWidth, sortable: false, render: (_, task) => note(task) });
   }
@@ -276,7 +301,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
   return (
     <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
       <header className="home-todo-heading">
-        <h2 id="home-todo-title">我的待办</h2>
+        <h2 id="home-todo-title"><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
         <div className="home-todo-controls">
           <SegmentedControl
             className="home-todo-filters"

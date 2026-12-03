@@ -34,7 +34,10 @@ async page => {
     assert(await board.locator("tbody tr").count() === 3, "初始待办条数");
     assert((await stages("S00043")).join("/") === "批准/待发出", "末步相邻节点");
     assert(await row("S00043").getByText("75%").isVisible(), "待发出进度");
+    assert(await row("S00043").getByRole("link", { name: /去办理/ }).isVisible() &&
+      await row("PRJ-0025").getByRole("link", { name: /看进度/ }).isVisible(), "我的任务和协作任务显示各自的入口");
     assert(await row("PRJ-0025").getByText("客户待补录").isVisible(), "待补录的客户");
+    assert(await row("PRJ-0025").getByText("周临", { exact: true }).isVisible(), "桌面待办展示实际处理人");
     assert(await row("PRJ-0012").getByText("雾汀机电").isVisible(), "补件原客户");
     assert(await row("PRJ-0012").locator(".home-todo-stages").count() === 0, "项目不生成虚构进度");
     checked.push("三条原单、客户、末步及无流程项目");
@@ -54,7 +57,7 @@ async page => {
     const detailBounds = await panel.boundingBox();
     assert(JSON.stringify(boardAfter) === JSON.stringify(boardBefore), "打开环节时列表位置及尺寸固定");
     assert(detailBounds.y === boardAfter.y && Math.abs(detailBounds.x - boardAfter.x - boardAfter.width - 16) < 1
-      && detailBounds.width >= 440 && detailBounds.width <= 480, "右栏顶部对齐、16 px 间距和宽度");
+      && detailBounds.width >= 368 && detailBounds.width <= 424, "右栏顶部对齐、16 px 间距和宽度");
     assert(await tab.getByRole("region", { name: "业务指标" }).isVisible(), "展开时业务指标留在工作台");
     await tab.keyboard.press("Escape");
     await hiddenPanel();
@@ -131,6 +134,9 @@ async page => {
 
     await row("S00043").locator("time").click();
     await panel.getByRole("heading", { name: "报价发出登记" }).waitFor();
+    const returnBounds = await panel.getByRole("button", { name: "返回工作台", exact: true }).boundingBox();
+    const dispatchBounds = await panel.getByRole("button", { name: "登记已发出", exact: true }).boundingBox();
+    assert(Math.abs(returnBounds.y - dispatchBounds.y) < 1, "办理面板的返回和登记按钮同排");
     const historyLength = await tab.evaluate(() => history.length);
     const stageShell = await panel.elementHandle();
     await tab.evaluate(() => {

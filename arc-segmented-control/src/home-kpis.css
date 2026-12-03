@@ -1,18 +1,18 @@
 .home-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 16px;
+  align-items: center;
+  gap: var(--panel-gap);
 }
 
 #home-workbench-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 5px;
+  --home-metrics-surface: color-mix(in srgb, var(--raised) 76%, var(--canvas));
+  padding: 3px;
   border: 1px solid var(--edge);
-  border-radius: 18px;
-  background: var(--raised);
-  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06);
+  border-radius: var(--home-card-radius);
+  background: var(--home-metrics-surface);
 }
 
 #home-workbench-kpis:empty { display: none; }
@@ -21,7 +21,7 @@
 
 .home-kpi-cell::after {
   position: absolute;
-  inset-block: 14px;
+  inset-block: 11px;
   inset-inline-end: 0;
   width: 1px;
   background: var(--line);
@@ -47,29 +47,30 @@
   --success: var(--green-ink);
   --radius-panel: 11px;
   --radius-surface: 20px;
-  --space-5: 13px;
+  --space-5: 10px;
   --space-6: 24px;
-  --text-lg: 13.5px;
+  --text-lg: 12.5px;
   --text-xl: 19px;
   --kpi-display-font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
 
 :root[data-theme="dark"] :is(.home-kpi-card, .home-kpi-dialog) { --danger: #ffa2b4; }
 
-.home-kpi-card {
-  min-block-size: 110px;
+.arc-workbench-theme.home-kpi-card {
+  --surface: var(--home-metrics-surface);
+  min-block-size: 86px;
 }
 
 .home-kpi-card:where(:not([data-hover]):not(:has(button:focus-visible))) { border-color: transparent; }
 .home-kpi-card:has(button:focus-visible) { --border-strong: var(--focus); }
 .home-kpi-card[data-hover] { background: var(--well); }
 
-.home-kpi-card h3 { max-width: calc(100% - 20px); color: var(--text); font-weight: 550; }
+.home-kpi-card h3 { max-width: calc(100% - 18px); color: var(--control-text); font-weight: 600; }
 .home-kpi-card .home-kpi-summary { pointer-events: none; }
 
 .home-kpi-open-mark {
   position: absolute;
-  inset-block-start: 15px;
+  inset-block-start: 11px;
   inset-inline-end: 12px;
   color: var(--muted);
   pointer-events: none;
@@ -79,10 +80,10 @@
 
 .home-kpi-summary {
   position: relative;
-  margin-block-start: 8px;
+  margin-block-start: 5px;
 }
 
-.home-kpi-summary[data-goal] { padding-inline-end: 74px; }
+.home-kpi-summary[data-goal] { padding-inline-end: 62px; }
 
 .home-kpi-value {
   display: flex;
@@ -90,14 +91,14 @@
   gap: 5px;
   color: var(--foreground);
   font-family: var(--kpi-display-font);
-  font-size: 31px;
-  font-weight: 500;
-  letter-spacing: -.045em;
-  line-height: 34px;
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -.035em;
+  line-height: 28px;
   white-space: nowrap;
 }
 
-.home-kpi-currency { font-size: 20px; line-height: 1; }
+.home-kpi-currency { font-size: 16px; line-height: 1; }
 
 .home-kpi-unit {
   color: var(--text-secondary);
@@ -111,7 +112,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  margin-block-start: 7px;
+  margin-block-start: 4px;
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
@@ -126,8 +127,8 @@
   --font-display: var(--kpi-display-font);
   position: absolute;
   inset-block-end: 0;
-  inset-inline-end: 0;
-  width: 60px;
+  inset-inline-end: 11px;
+  width: 46px;
 }
 
 .home-kpi-gauge figure { gap: 2px; }
@@ -167,7 +168,7 @@ a.home-kpi-detail-row:focus-visible { outline-offset: -2px; }
 .home-kpi-row-text > span { font-size: 12px; }
 .home-kpi-row-value { color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap; }
 
-@media (width < 1130px) {
+@media (width < 1010px) {
   #home-workbench-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-kpi-cell:nth-child(even)::after { display: none; }
   .home-kpi-cell:nth-child(n + 3) { border-block-start: 1px solid var(--line); }
@@ -181,7 +182,7 @@ a.home-kpi-detail-row:focus-visible { outline-offset: -2px; }
   #home-create-inquiry { grid-row: 1; }
 }
 
-@media (width < 520px) {
+@media (width < 360px) {
   #home-workbench-kpis { grid-template-columns: minmax(0, 1fr); }
   .home-kpi-cell::after { display: none; }
   .home-kpi-cell + .home-kpi-cell { border-block-start: 1px solid var(--line); }

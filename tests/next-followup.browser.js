@@ -24,6 +24,7 @@ async page => {
     tab.on("pageerror", error => errors.push(error.message));
     const card = tab.getByRole("region", { name: "下次跟进", exact: true });
     const tools = tab.getByRole("region", { name: "销售快捷工具", exact: true });
+    const reminder = tab.getByRole("region", { name: "报价到期提醒", exact: true });
     const field = id => card.getByRole("button", { name: new RegExp("^(?:安排|修改) " + id + " 跟进") });
     const original = id => card.getByRole("link", { name: new RegExp("^查看原报价 " + id) });
     const calendar = id => card.getByRole("dialog", { name: id + " 跟进日期 calendar" });
@@ -61,8 +62,10 @@ async page => {
     await card.waitFor();
     const cardRect = await card.boundingBox();
     const toolRect = await tools.boundingBox();
+    const reminderRect = await reminder.boundingBox();
     assert(cardRect.x === toolRect.x && cardRect.width === toolRect.width &&
-      cardRect.y > toolRect.y + toolRect.height, "跟进卡紧接在快捷工具下方");
+      cardRect.y > reminderRect.y + reminderRect.height && toolRect.y > cardRect.y + cardRect.height,
+      "右栏先看到期提醒和跟进日期，再显示快捷工具");
     assert(cardRect.height >= 130 && cardRect.height <= 155 && await rowCount() === 2,
       "桌面默认卡片紧凑并展示两条");
     assert(await card.getByText(/今日 \d+/).count() === 0 && await card.getByRole("button", { name: /^安排 S\d+ 跟进$/ }).count() === 2,
@@ -72,6 +75,19 @@ async page => {
     passed.push("右栏位置、紧凑双行、未安排状态");
     await tab.setViewportSize({ width: 1361, height: 881 });
     await checkPipelineBoundary("#home-quote-followup", "默认右栏");
+    await tab.setViewportSize({ width: 1279, height: 881 });
+    await tab.waitForFunction(() => {
+      const todo = document.getElementById("home-workbench-todos").getBoundingClientRect();
+      const rail = document.getElementById("home-quote-followup").getBoundingClientRect();
+      return Math.abs(todo.width - rail.width) < 1 && rail.top > todo.bottom;
+    });
+    await tab.setViewportSize({ width: 1361, height: 881 });
+    await tab.waitForFunction(() => {
+      const todo = document.getElementById("home-workbench-todos").getBoundingClientRect();
+      const chart = document.getElementById("home-recent-quotes").getBoundingClientRect();
+      const rail = document.getElementById("home-quote-followup").getBoundingClientRect();
+      return Math.abs(todo.top - rail.top) < 1 && rail.left > Math.max(todo.right, chart.right);
+    });
     await tab.setViewportSize({ width: 1536, height: 960 });
 
     await field("S00039").press("ArrowDown");
@@ -162,7 +178,7 @@ async page => {
     await expand.click();
     assert(await rowCount() === 3, "完整列表包含全部已发出报价");
     await checkPipelineBoundary("#home-quote-followup", "展开后的右栏");
-    passed.push("默认右栏、展开跟进及待办详情的滚动边界");
+    passed.push("单双栏切换、默认右栏、展开跟进及待办详情的滚动边界");
     await original("S00043").waitFor();
     await choose("S00039", today);
     await card.getByRole("button", { name: "收起", exact: true }).click();

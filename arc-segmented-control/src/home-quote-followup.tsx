@@ -224,12 +224,13 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
             key={expiring.map(({ quote }) => quote.id).join(",")}
             defaultOpen={0}
             items={expiring.map(item => ({
-              title: [item.quote.customer, item.quote.subject, item.relative].join(" · "),
+              title: [item.relative, item.quote.customer, item.quote.subject].join(" · "),
               content: <QuoteReminder {...item} {...links} />
             }))}
           /> : <p className="home-quote-empty">暂无即将到期的报价</p>}
         </div>
       </section>
+      <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
       <section className="home-quote-card home-quote-tools" aria-labelledby="home-quote-tools-title">
         <h2 id="home-quote-tools-title">销售快捷工具</h2>
         <FloatingButtonGroup
@@ -247,7 +248,6 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
           </div>)}
         </dl>
       </section>
-      <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
     </div>
     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
     <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>

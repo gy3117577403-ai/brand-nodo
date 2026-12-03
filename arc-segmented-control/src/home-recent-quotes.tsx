@@ -60,31 +60,31 @@ function RecentQuoteChart({ kind, week, range, onRangeChange }: ChartProps) {
       return <BarChart data={days.map(day => ({ ...day, value: day.value * barPrecision }))}
         label="每日发出份数" period={formatQuotePeriod(days[0].key, days[6].key)}
         unit="份" averageLabel="日均发出" valueLabel="当日发出" categoryLabel="日期"
-        height={126} formatValue={value => barNumber.format(value / barPrecision)} />;
+        height={106} formatValue={value => barNumber.format(value / barPrecision)} />;
     case "line":
       return <LineChart
         data={days.map(day => ({ ...day, values: { issued: day.value } }))}
-        series={dailySeries} label="每日发出趋势" unit="份" categoryLabel="日期" height={174} emptyLabel={emptyLabel}
+        series={dailySeries} label="每日发出趋势" unit="份" categoryLabel="日期" height={144} emptyLabel={emptyLabel}
       />;
     case "donut":
       return <DonutChart data={customerSeries} label="客户报价份数占比"
-        unit="份" totalLabel="本期发出" size={158} thickness={21} groupBelow={0} maxSegments={5}
+        unit="份" totalLabel="本期发出" size={144} thickness={20} groupBelow={0} maxSegments={5}
         otherLabel="其他客户" legendAction="select" emptyLabel={emptyLabel} />;
     case "stream":
-      return <Streamgraph label="各客户每日发出构成" categoryLabel="日期" unit="份" height={150} emptyLabel={emptyLabel}
+      return <Streamgraph label="各客户每日发出构成" categoryLabel="日期" unit="份" height={130} emptyLabel={emptyLabel}
         data={days.map((day, index) => ({
           ...day, values: Object.fromEntries(customerSeries.map(group => [group.key, group.byDay[index]]))
         }))}
         series={customerSeries} />;
     case "brush":
       return <BrushChart data={days} label="选取日期查看发出份数" unit="份"
-        formatDate={date => brushDate.format(date)} height={120} overviewHeight={34}
+        formatDate={date => brushDate.format(date)} height={104} overviewHeight={34}
         minSpan={quoteDayMs} range={range} onRangeChange={onRangeChange} emptyLabel={emptyLabel} />;
     case "waffle":
       return <WaffleChart data={customerSeries} label="客户报价份数占比"
         unit="份" rows={10} columns={10} emptyLabel={emptyLabel} />;
     case "slope":
-      return <SlopeChart label="两个完整三日区间的客户报价份数" height={174}
+      return <SlopeChart label="两个完整三日区间的客户报价份数" height={148}
         data={groups.map(group => ({
           key: group.key, label: group.label,
           start: group.byDay.slice(0, 3).reduce((total, count) => total + count, 0),
@@ -121,7 +121,7 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
     <header className="recent-quotes-heading">
       <div className="recent-quotes-title">
         <h2 id="recent-quotes-title">近 7 天已发出报价</h2>
-        <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>
+        {kind !== "bar" && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
       </div>
       <dl className="recent-quotes-summary">
         <div><dt>发出份数</dt><dd className="tabular">{integer.format(week.quantity)} <span>份</span></dd></div>

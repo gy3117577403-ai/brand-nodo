@@ -1,8 +1,8 @@
 .home-quote-stack {
-  --quote-panel-padding: 16px;
+  --quote-panel-padding: var(--home-card-inset);
   display: grid;
   min-width: 0;
-  gap: 10px;
+  gap: 12px;
 }
 
 .home-quote-card {
@@ -10,18 +10,18 @@
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--edge);
-  border-radius: 14px;
-  box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .06);
+  border-radius: var(--home-card-radius);
+  box-shadow: var(--home-card-shadow);
 }
 
 .home-quote-heading {
   display: flex;
-  min-height: 53px;
+  min-height: 47px;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 10px;
-  padding: 10px var(--quote-panel-padding);
+  padding: 8px var(--quote-panel-padding);
 }
 
 .home-quote-heading h2 {
@@ -63,7 +63,7 @@
 }
 
 .home-quote-followup .home-quote-reminders {
-  --control-height-lg: 38px;
+  --control-height-lg: 35px;
   --space-2: 6px;
   --space-8: 0px;
   --space-5: 8px;
@@ -155,11 +155,14 @@
   border-radius: 8px;
 }
 
-.home-quote-tools { padding: 10px var(--quote-panel-padding) 8px; }
-.home-quote-tools h2 { margin-bottom: 6px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.home-quote-tools {
+  padding: 10px var(--quote-panel-padding) 8px;
+  background: color-mix(in srgb, var(--surface) 72%, var(--canvas));
+}
+.home-quote-tools h2 { margin-bottom: 5px; color: var(--control-text); font-size: 14px; line-height: 20px; font-weight: 600; }
 
 .home-quote-tools .home-quote-tool-group {
-  --fbg-h: 32px;
+  --fbg-h: 30px;
   --fbg-pad: 3px;
   --fbg-pad-x: 8px;
   --fbg-tray: var(--well);
@@ -222,7 +225,6 @@
 .quote-history-row svg { flex: none; color: var(--muted); }
 
 @media (max-width: 420px) {
-  .home-quote-stack { --quote-panel-padding: 12px; }
   .quote-reminder-overview { grid-template-columns: minmax(0, 1fr); }
   .quote-reminder-actions {
     flex-direction: row;
