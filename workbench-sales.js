@@ -112,11 +112,11 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const announcement = page.querySelector("#sales-selection-status");
   const rowTemplate = page.querySelector("#sales-row-template").content;
   const detailTemplate = page.querySelector("#sales-detail-template").content;
+  const quoteSheetTemplate = page.querySelector("#sales-quote-sheet-template").content;
   const quoteDialog = page.querySelector("#sales-quote-dialog");
-  const dispatchButton = quoteDialog.querySelector("[data-sales-dispatch]");
-  const dispatchStatus = quoteDialog.querySelector("[data-sales-dispatch-status]");
-  let dialogQuote;
-  let dialogAtTask = false;
+  const dialogSheet = createQuoteSheet(false);
+  const taskSheet = createQuoteSheet(true);
+  quoteDialog.querySelector("form").append(dialogSheet.element);
   const createDialog = page.ownerDocument.getElementById("sales-create-dialog");
   const createTitle = createDialog.querySelector("h2");
   const createClose = createDialog.querySelector(".form-heading button");
@@ -228,22 +228,46 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   search.addEventListener("input", () => renderQueue());
   bindQueueRows(rows, row => selectQuote(quotes.find(quote => quote.id === row.dataset.quote)));
 
-  function updateQuoteDialog(quote) {
-    const stage = stages[quote.stage];
-    quoteDialog.querySelector("h2").textContent = dialogAtTask ? stage.taskTitle : stage.action;
-    fillQueueFields(quoteDialog, { ...quoteFields(quote), id: quote.id, stageLabel: stage.label });
-    dispatchButton.hidden = quote.stage !== "approved";
-    quoteDialog.querySelector("[data-sales-return-home]").textContent = dialogAtTask || quote.stage === "sent" ? "返回工作台" : "返回待办";
-    dispatchStatus.textContent = quote.stage === "sent" ? "已登记发出 · " + formatQueueDate(quote.updated) :
-      quote.stage === "approved" ? "向客户发送批准版报价后，在这里登记。" : dialogAtTask ? stage.next : "";
+  function createQuoteSheet(inWorkbench) {
+    const element = quoteSheetTemplate.firstElementChild.cloneNode(true);
+    const dispatch = element.querySelector("[data-sales-dispatch]");
+    const message = element.querySelector("[data-sales-dispatch-status]");
+    const returnButton = element.querySelector("[data-sales-return-home]");
+    let quote;
+    if (inWorkbench) {
+      returnButton.type = "button";
+      returnButton.dataset.returnToTodos = "";
+    }
+
+    function render(nextQuote) {
+      quote = nextQuote;
+      const stage = stages[quote.stage];
+      fillQueueFields(element, { ...quoteFields(quote), id: quote.id, stageLabel: stage.label });
+      if (!inWorkbench) quoteDialog.querySelector("h2").textContent = stage.action;
+      dispatch.hidden = quote.stage !== "approved";
+      returnButton.textContent = inWorkbench || quote.stage === "sent" ? "返回工作台" : "返回待办";
+      message.textContent = quote.stage === "sent" ? "已登记发出 · " + formatQueueDate(quote.updated) :
+        quote.stage === "approved" ? "向客户发送批准版报价后，在这里登记。" : inWorkbench ? stage.next : "";
+    }
+
+    dispatch.addEventListener("click", () => {
+      if (quote?.stage !== "approved" || !element.isConnected) return;
+      if (inWorkbench ? element.closest("[inert]") : !quoteDialog.open) return;
+      try {
+        if (!receiveQuoteResult({ id: quote.id, version: quote.version, stage: "sent", updated: new Date().toISOString() })) return;
+      } catch {
+        message.textContent = "未能保存发出记录，请检查浏览器存储后重试。";
+        return;
+      }
+      returnButton.focus();
+    });
+
+    return { element, render, get quote() { return quote; } };
   }
 
-  function openQuoteDialog(quote, atTask = false) {
-    dialogQuote = quote;
-    dialogAtTask = atTask;
-    updateQuoteDialog(quote);
+  function openQuoteDialog(quote) {
+    dialogSheet.render(quote);
     if (!quoteDialog.open) quoteDialog.showModal();
-    if (atTask) quoteDialog.querySelector("h2").focus({ preventScroll: true });
   }
 
   detail.addEventListener("click", event => {
@@ -253,7 +277,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   function refreshQuote(quote) {
     if (!syncQuoteResult(quote)) return;
     renderQueue(selected, true);
-    if (quoteDialog.open && dialogQuote === quote) updateQuoteDialog(quote);
+    if (quoteDialog.open && dialogSheet.quote === quote) dialogSheet.render(quote);
+    if (taskSheet.element.isConnected && taskSheet.quote === quote) taskSheet.render(quote);
     onQuoteChanged();
   }
   // An upstream approval result and the local dispatch receipt share this read-model update.
@@ -263,28 +288,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     refreshQuote(quote);
     return true;
   }
-  dispatchButton.addEventListener("click", () => {
-    if (!quoteDialog.open || dialogQuote?.stage !== "approved") return;
-    try {
-      if (!receiveQuoteResult({ id: dialogQuote.id, version: dialogQuote.version, stage: "sent", updated: new Date().toISOString() })) return;
-    } catch {
-      dispatchStatus.textContent = "未能保存发出记录，请检查浏览器存储后重试。";
-      return;
-    }
-    quoteDialog.querySelector("[data-sales-return-home]").focus();
-  });
-  quoteDialog.addEventListener("cancel", event => {
-    if (!dialogAtTask) return;
-    event.preventDefault();
-    returnFromTodoStage();
-  });
   quoteDialog.addEventListener("submit", event => {
-    if (dialogAtTask) {
-      event.preventDefault();
-      returnFromTodoStage();
-      return;
-    }
-    if (!event.submitter?.hasAttribute("data-sales-return-home") || dialogQuote?.stage !== "sent") return;
+    if (!event.submitter?.hasAttribute("data-sales-return-home") || dialogSheet.quote?.stage !== "sent") return;
     event.preventDefault();
     quoteDialog.close();
     openWorkspaceDestination(new URL(workspaceDestination({ view: "dashboard" })));
@@ -354,8 +359,19 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
           status: stages[trackedQuote.stage].label, tone: stages[trackedQuote.stage].tone };
       }
     },
-    openRoute(id, requestedFilter, atTask = false) {
-      if (dialogAtTask && quoteDialog.open && (!atTask || dialogQuote?.id !== id)) quoteDialog.close();
+    taskStage(id) {
+      const quote = quotes.find(item => item.id === id);
+      if (!quote) return null;
+      const stage = stages[quote.stage];
+      return { id, title: stage.taskTitle, label: quote.stage === "approved" ? "待发出" : stage.label, tone: stage.tone };
+    },
+    renderTask(id, body) {
+      const quote = quotes.find(item => item.id === id);
+      if (!quote) return;
+      taskSheet.render(quote);
+      body.append(taskSheet.element);
+    },
+    openRoute(id, requestedFilter) {
       if (filters.some(button => button.dataset.salesFilter === requestedFilter)) {
         search.value = "";
         applyFilter(requestedFilter);
@@ -371,8 +387,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         applyFilter("all");
         renderQueue(quote);
       }
-      if (atTask) openQuoteDialog(quote, true);
-      else rows.querySelector(position).focus({ preventScroll: true });
+      rows.querySelector(position).focus({ preventScroll: true });
       return true;
     }
   };

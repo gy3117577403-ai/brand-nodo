@@ -89,7 +89,12 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   </div>;
 }
 
-function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[]; currentOwner: string; visible: boolean }) {
+function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
+  tasks: WorkbenchTask[];
+  currentOwner: string;
+  visible: boolean;
+  activeTaskId: string | null;
+}) {
   const [scope, setScope] = useState<TodoScope>("all");
   const [notesOpen, setNotesOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<string | null>(null);
@@ -123,7 +128,7 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
     waiting: pending.filter(task => task.assignee !== currentOwner)
   };
 
-  const finished = pending.find(isFinished);
+  const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
   const finishedKey = finished && completionKey(finished);
   const [announcement, setAnnouncement] = useState("");
   useLayoutEffect(() => {
@@ -212,6 +217,7 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
             <a className="home-todo-title" href={task.stageHref} data-task-id={task.id} data-finished={isFinished(task) || undefined}
+              aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
               title={task.label + " · " + task.context} aria-label={task.id + "，进入" + task.label + "环节"}>
               <span className="home-todo-order-line">
                 <span className="home-todo-number">{task.id}</span>
@@ -326,8 +332,8 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
 
 export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string) {
   const root = createRoot(host);
-  const render = (items: WorkbenchTask[], visible: boolean) =>
-    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} />);
+  const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null) =>
+    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId} />);
   render(tasks, false);
   return render;
 }

@@ -34,9 +34,9 @@
 .sales-figures .sales-detail-amount { color: var(--accent); font-size: 22px; }
 .sales-figures .sales-detail-amount[data-unpriced] { color: var(--secondary); font-size: 16px; }
 .sales-quote-sheet dd { margin-top: 3px; overflow-wrap: anywhere; }
-#sales-quote-dialog .form-actions { align-items: center; flex-wrap: wrap; }
-#sales-quote-dialog [data-sales-dispatch-status] { margin-inline-end: auto; white-space: normal; }
-#sales-quote-dialog [data-sales-dispatch-status]:empty { display: none; }
+.sales-quote-actions { align-items: center; flex-wrap: wrap; }
+.sales-quote-actions [data-sales-dispatch-status] { margin-inline-end: auto; white-space: normal; }
+.sales-quote-actions [data-sales-dispatch-status]:empty { display: none; }
 
 .sales-progress {
   display: grid;

@@ -1014,11 +1014,6 @@
       .detail-body, .detail-header, .detail-tabs { padding-inline: 11px; }
       .detail-tabs { gap: 9px; }
       .detail-facts { grid-template-columns: 1fr; }
-      .page:has(.has-detail.is-task-destination) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-      .page:has(.has-detail.is-task-destination) > :is(.page-heading, .toolbar),
-      .has-detail.is-task-destination > .table-panel { display: none; }
-      .workarea.has-detail.is-task-destination { grid-template-columns: minmax(0, 1fr); gap: 0; }
-      .is-task-destination .detail-panel { width: 100%; }
     }
     @media (width < 768px) {
       :root { --workspace-gutter: 16px; }
@@ -1038,8 +1033,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
-  <link rel="stylesheet" href="./workbench-sales.css?v=2">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=30">
+  <link rel="stylesheet" href="./workbench-sales.css?v=3">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=31">
 </head>
 <body>
   <div class="workspace">
@@ -1200,9 +1195,13 @@
               <span class="icon icon-close" aria-hidden="true"></span>
             </button>
           </div>
+        </form>
+      </dialog>
+      <template id="sales-quote-sheet-template">
+        <div class="sales-quote-document">
           <dl class="form-body form-grid sales-quote-sheet">
-            <div><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
-            <div><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
+            <div data-quote-identity><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
+            <div data-quote-identity><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
             <div><dt>客户</dt><dd data-field="customer"></dd></div>
             <div><dt>商机</dt><dd data-field="subject"></dd></div>
             <div><dt>产品</dt><dd>AE-202 双门柜</dd></div>
@@ -1212,22 +1211,45 @@
             <div><dt>含税单价</dt><dd class="tabular" data-field="unitPrice"></dd></div>
             <div><dt data-field="amountLabel"></dt><dd class="tabular" data-field="amount"></dd></div>
           </dl>
-          <div class="form-actions">
+          <div class="form-actions sales-quote-actions">
             <span class="queue-time" role="status" data-sales-dispatch-status></span>
             <button type="submit" class="button" data-sales-return-home>返回待办</button>
             <button type="button" class="button primary" data-sales-dispatch hidden>登记已发出</button>
           </div>
-        </form>
-      </dialog>
+        </div>
+      </template>
 
     </main>
 
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
-      <div class="home-overview">
-        <section id="home-workbench-kpis" aria-label="业务指标"></section>
-        <div id="home-create-inquiry"></div>
+      <div id="home-workbench-scroll" class="home-workbench-scroll">
+        <div class="home-overview">
+          <section id="home-workbench-kpis" aria-label="业务指标"></section>
+          <div id="home-create-inquiry"></div>
+        </div>
+        <div class="home-task-layout">
+          <div id="home-workbench-todos"></div>
+          <div id="home-task-desktop"></div>
+        </div>
       </div>
-      <div id="home-workbench-todos"></div>
+      <section id="home-task-panel" class="home-task-panel" aria-labelledby="home-task-title" hidden inert>
+        <div class="home-task-view">
+          <header class="home-task-header">
+            <div class="home-task-heading">
+              <p class="home-task-reference">
+                <span id="home-task-code" class="home-task-code"></span>
+                <span id="home-task-status" class="status"></span>
+              </p>
+              <h2 id="home-task-title" aria-describedby="home-task-code home-task-status" tabindex="-1"></h2>
+              <p id="home-task-context" class="home-task-context" hidden></p>
+            </div>
+            <button type="button" class="button ghost icon-button" data-return-to-todos aria-label="关闭当前环节">
+              <span class="icon icon-close" aria-hidden="true"></span>
+            </button>
+          </header>
+          <div id="home-task-body" class="home-task-body"></div>
+        </div>
+      </section>
     </main>
 
     <main class="projects-page" id="project-workbench">
@@ -1421,10 +1443,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=30"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=31"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=6"></script>
-  <script src="./workbench-home.js?v=7"></script>
+  <script src="./workbench-sales.js?v=7"></script>
+  <script src="./workbench-home.js?v=8"></script>
   <script>
     "use strict";
 
@@ -1504,6 +1526,7 @@
     const listView = { page: byId("project-workbench") };
     const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
+    const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
     const salesCreateDialog = byId("sales-create-dialog");
     let activeView = null;
     const scopeHost = byId("project-scope");
@@ -1716,7 +1739,7 @@
     function projectTaskMarkup(project, task) {
       return `
         <dl class="detail-facts">
-          <div><dt>当前环节</dt><dd><span class="status ${textValue(task.tone)}">${textValue(task.label)}</span></dd></div>
+          <div data-task-identity><dt>当前环节</dt><dd><span class="status ${textValue(task.tone)}">${textValue(task.label)}</span></dd></div>
           <div><dt>当前处理</dt><dd>${ownerMarkup(task.assignee)}</dd></div>
           <div><dt>最近更新</dt><dd class="tabular">${textValue(task.date)}</dd></div>
         </dl>
@@ -1731,23 +1754,21 @@
         </section>
         <section class="detail-section">
           <h3>项目资料</h3><div>${fileMarkup(project)}</div>
-        </section>
-        <button type="button" class="button ghost" data-return-to-todos>返回工作台</button>`;
+        </section>`;
     }
 
     const detailViews = { overview: overviewMarkup, activity: activityMarkup, files: fileMarkup };
 
     function renderDetail(project) {
       const task = !framePreview && homeTasks.find(item => item.id === project.id && item.taskStage);
-      const route = new URLSearchParams(location.search);
-      ui.workarea.classList.toggle("is-task-destination", Boolean(task && route.get("task") === "current" && route.get("project") === project.id));
       const taskTab = byId("tab-task");
       taskTab.hidden = !task;
       if (task) taskTab.firstElementChild.textContent = task.taskStage.title;
       else if (state.tab === "task") state.tab = "overview";
       ui.title.textContent = project.name;
       ui.code.textContent = project.id;
-      const content = state.tab === "task" ? projectTaskMarkup(project, task) : detailViews[state.tab](project);
+      const content = state.tab === "task" ? projectTaskMarkup(project, task) +
+        '<button type="button" class="button ghost" data-return-to-todos>返回工作台</button>' : detailViews[state.tab](project);
       ui.detailBody.innerHTML = '<div class="detail-content">' + content + "</div>";
       ui.detailBody.scrollTop = 0;
       ui.detailBody.setAttribute("aria-labelledby", "tab-" + state.tab);
@@ -1826,12 +1847,7 @@
       if (state.selected) selectProject(target.dataset.project);
     });
 
-    function dismissProjectDetail() {
-      const route = new URLSearchParams(location.search);
-      if (route.get("task") === "current" && route.get("project") === state.selected) returnFromTodoStage();
-      else closeDetail();
-    }
-    byId("close-detail").addEventListener("click", dismissProjectDetail);
+    byId("close-detail").addEventListener("click", () => closeDetail());
     ui.detailBody.addEventListener("click", event => {
       if (event.target.closest("[data-return-to-todos]")) returnFromTodoStage();
     });
@@ -1889,14 +1905,17 @@
       if (!ui.filter.hidden && !ui.filterAnchor.contains(event.target)) setFilterOpen(false);
     });
     document.addEventListener("keydown", event => {
-      if (event.defaultPrevented || ui.dialog.open || accountProfileDialog.open || salesCreateDialog.open) return;
+      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (event.key === "Escape") {
         if (!ui.filter.hidden) {
           event.preventDefault();
           setFilterOpen(false, true);
+        } else if (homeTaskPanel.id) {
+          event.preventDefault();
+          returnFromTodoStage();
         } else if (state.selected) {
           event.preventDefault();
-          dismissProjectDetail();
+          closeDetail();
         }
       }
       if (activeView === listView && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -1967,7 +1986,7 @@
     let renderHomeTodos;
     let salesWorkbench;
     function refreshHomeTodos() {
-      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden);
+      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id);
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -1987,6 +2006,7 @@
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
       }, () => {
         homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
+        if (homeTaskPanel.id) renderHomeTask(resolveHomeTask(new URLSearchParams(location.search)));
         refreshHomeTodos();
         syncWorkspaceNavigation();
       });
@@ -2189,7 +2209,7 @@
 
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationPanels, workspaceSearchEntries);
 
-    function openLinkedProject(id, role, atTask) {
+    function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
       if (!project || (role !== "all" && project.role !== role)) return;
       const selector = '[data-project="' + project.id + '"] .project-trigger';
@@ -2200,36 +2220,65 @@
         ui.search.value = "";
         renderTable({ resetScroll: true });
       }
-      const task = atTask && homeTasks.some(item => item.id === id && item.taskStage);
-      selectProject(project.id, task ? "task" : state.tab === "task" ? "overview" : undefined);
-      if (task) byId("tab-task").focus({ preventScroll: true });
-      else ui.rows.querySelector(selector)?.focus();
+      selectProject(project.id, state.tab === "task" ? "overview" : undefined);
+      ui.rows.querySelector(selector)?.focus();
+    }
+
+    function resolveHomeTask(route) {
+      if (framePreview || route.get("task") !== "current") return null;
+      const role = route.get("role");
+      if (role === "sales" && !route.has("project")) return salesWorkbench.taskStage(route.get("quote"));
+      const id = route.get("project");
+      const task = homeTasks.find(item => item.id === id && item.taskStage);
+      if (!task) return null;
+      const project = projects.find(item => item.id === id);
+      if (!project || (Object.hasOwn(roleNames, role) && role !== "all" && role !== project.role)) return null;
+      return { id, title: task.taskStage.title, label: task.label, tone: task.tone, context: project.name, project, task };
+    }
+
+    function renderHomeTask(stage, options) {
+      if (!stage) return;
+      homeTaskPanel.show(stage, body => {
+        if (!stage.project) {
+          salesWorkbench.renderTask(stage.id, body);
+          return;
+        }
+        body.innerHTML = '<div class="home-task-project">' + projectTaskMarkup(stage.project, stage.task) + '</div>' +
+          '<div class="form-actions"><a class="button ghost" href="' + textValue(stage.task.href) + '">' +
+          textValue(stage.task.action) + '</a><button type="button" class="button" data-return-to-todos>返回工作台</button></div>';
+      }, options);
+    }
+
+    function restoreTodoFocus(id) {
+      if (activeView !== homeView || homeTaskPanel.id) return;
+      const row = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
+      (row ?? byId("home-workbench-todos").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
 
     let returningFromTask = false;
     function returnFromTodoStage() {
       if (returningFromTask) return;
-      const route = new URLSearchParams(location.search);
-      if (route.get("task") === "current" && history.state?.fromTodoList) {
+      if (homeTaskPanel.id && history.state?.fromTodoList) {
         returningFromTask = true;
         history.back();
         return;
       }
       const dashboard = workspaceDestination({ view: "dashboard" });
-      if (route.get("task") !== "current") {
+      if (!homeTaskPanel.id) {
         openWorkspaceDestination(new URL(dashboard));
         return;
       }
       // A bookmarked stage or a new tab has no previous workbench entry.
-      history.replaceState({ todoFocus: route.get("quote") ?? route.get("project") }, "", dashboard);
+      history.replaceState(null, "", dashboard);
       applyWorkspaceLocation();
     }
 
     function applyWorkspaceLocation() {
       returningFromTask = false;
       const route = new URLSearchParams(location.search);
-      const atTask = !framePreview && route.get("task") === "current";
-      const onHome = route.get("view") === "dashboard";
+      const stage = resolveHomeTask(route);
+      const previousTask = homeTaskPanel.id;
+      const onHome = route.get("view") === "dashboard" || Boolean(stage);
       const requestedRole = route.get("role");
       const onSales = !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
       let nextView = listView;
@@ -2248,15 +2297,18 @@
         salesView.page.hidden = activeView !== salesView;
         listView.page.hidden = activeView !== listView;
         renderHomeKpis?.(onHome);
-        refreshHomeTodos();
       }
+
+      if (stage) renderHomeTask(stage, { animate: !viewChanged });
+      else if (onHome && previousTask) homeTaskPanel.close({ afterClose: () => restoreTodoFocus(previousTask) });
+      else if (viewChanged) homeTaskPanel.close({ animate: false });
 
       let openedQuote = false;
       if (onHome) {
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
       } else if (onSales) {
         document.title = "销售工作台 · NODO";
-        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), atTask);
+        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"));
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
@@ -2273,17 +2325,11 @@
         }
         if (viewChanged || state.role !== role) changeRole(role);
         else if (useScope || useStatus) renderTable({ resetScroll: true });
-        openLinkedProject(route.get("project"), role, atTask);
+        openLinkedProject(route.get("project"), role);
       }
+      refreshHomeTodos();
       syncWorkspaceNavigation();
-      if (onHome && viewChanged && history.state?.todoFocus) {
-        const taskId = history.state.todoFocus;
-        requestAnimationFrame(() => {
-          if (activeView !== homeView) return;
-          const source = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(taskId)}"]`);
-          (source ?? byId("home-workbench-todos").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
-        });
-      } else if (restoreNavigationFocus && !state.selected && !openedQuote) {
+      if (restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
         const visibleCurrentLink = [...workspaceNav.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
         (visibleCurrentLink ?? workspaceNav.querySelector(".workspace-nav-disclosure"))?.focus({ preventScroll: true });
       }
@@ -2299,13 +2345,14 @@
 
     function openWorkspaceDestination(next) {
       if (next.href !== location.href) {
+        if (homeTaskPanel.id && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
+          returnFromTodoStage();
+          return true;
+        }
         try {
-          const fromTodoList = activeView === homeView && next.searchParams.get("task") === "current";
-          if (fromTodoList) {
-            const todoFocus = next.searchParams.get("quote") ?? next.searchParams.get("project");
-            history.replaceState({ ...history.state, todoFocus }, "");
-          }
-          history.pushState(fromTodoList ? { fromTodoList: true } : null, "", next);
+          const fromTodoList = activeView === homeView && resolveHomeTask(next.searchParams);
+          if (fromTodoList && homeTaskPanel.id) history.replaceState(history.state, "", next);
+          else history.pushState(fromTodoList ? { fromTodoList: true } : null, "", next);
         } catch {
           return false;
         }

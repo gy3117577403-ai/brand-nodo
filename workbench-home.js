@@ -193,3 +193,146 @@ function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }
     }
   ];
 }
+
+function mountHomeTaskPanel(page, onClose) {
+  const panel = page.querySelector("#home-task-panel");
+  const scroll = page.querySelector("#home-workbench-scroll");
+  const desktopSlot = page.querySelector("#home-task-desktop");
+  const view = panel.querySelector(".home-task-view");
+  const title = panel.querySelector("#home-task-title");
+  const code = panel.querySelector("#home-task-code");
+  const status = panel.querySelector("#home-task-status");
+  const context = panel.querySelector("#home-task-context");
+  const body = panel.querySelector("#home-task-body");
+  const wide = window.matchMedia("(min-width: 1280px)");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const easing = "cubic-bezier(.22,.61,.36,1)";
+  let taskId = null;
+  let panelMotion;
+  let viewMotion;
+  let sizeMotion;
+
+  function stopResize() {
+    sizeMotion?.cancel();
+    sizeMotion = undefined;
+    delete panel.dataset.resizing;
+  }
+
+  function placePanel() {
+    const host = wide.matches ? desktopSlot : page;
+    if (panel.parentElement !== host) {
+      stopResize();
+      const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+      host.append(panel);
+      focused?.focus({ preventScroll: true });
+    }
+    scroll.inert = !wide.matches && !panel.hidden;
+  }
+
+  function flyoutPose() {
+    return { opacity: 0, transform: wide.matches ? "translateX(-12px)" : "translateY(12px)" };
+  }
+
+  function currentPose() {
+    const { opacity, transform } = getComputedStyle(panel);
+    return { opacity, transform };
+  }
+
+  function animatePanel(frames, duration, finished) {
+    panelMotion?.cancel();
+    panelMotion = undefined;
+    if (reduced.matches || typeof panel.animate !== "function") {
+      finished?.();
+      return;
+    }
+    const motion = panel.animate(frames, { duration, easing, fill: "both" });
+    panelMotion = motion;
+    motion.onfinish = () => {
+      if (panelMotion !== motion) return;
+      panelMotion = undefined;
+      finished?.();
+      motion.cancel();
+    };
+  }
+
+  const shownPose = { opacity: 1, transform: "none" };
+
+  function show(stage, render, { animate = true } = {}) {
+    const changed = taskId !== stage.id;
+    const opening = taskId === null;
+    const motionEnabled = animate && !reduced.matches && typeof panel.animate === "function";
+    const previousHeight = changed && !opening && wide.matches && motionEnabled ? panel.offsetHeight : 0;
+    code.textContent = stage.id;
+    status.textContent = stage.label;
+    status.className = "status " + stage.tone;
+    title.textContent = stage.title;
+    context.textContent = stage.context ?? "";
+    context.hidden = !stage.context;
+    if (!changed) return;
+
+    const start = opening && !panel.hidden ? currentPose() : flyoutPose();
+    stopResize();
+    taskId = stage.id;
+    panel.hidden = false;
+    panel.inert = false;
+    placePanel();
+    body.replaceChildren();
+    render(body);
+    body.scrollTop = 0;
+    viewMotion?.cancel();
+    if (motionEnabled && opening) {
+      animatePanel([start, shownPose], 230);
+      viewMotion = body.animate([{ opacity: .45 }, { opacity: 1 }], { duration: 190, delay: 35, easing, fill: "backwards" });
+    } else if (motionEnabled) {
+      viewMotion = view.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 120, easing });
+      const height = panel.offsetHeight;
+      if (previousHeight && previousHeight !== height) {
+        panel.dataset.resizing = "";
+        const motion = panel.animate([{ height: previousHeight + "px" }, { height: height + "px" }], { duration: 120, easing });
+        sizeMotion = motion;
+        motion.onfinish = () => { if (sizeMotion === motion) stopResize(); };
+      }
+    } else if (opening) {
+      panelMotion?.cancel();
+      panelMotion = undefined;
+    }
+    title.focus({ preventScroll: true });
+  }
+
+  function close({ animate = true, afterClose } = {}) {
+    taskId = null;
+    const finish = () => {
+      panel.hidden = true;
+      panel.inert = true;
+      body.replaceChildren();
+      scroll.inert = false;
+      afterClose?.();
+    };
+    viewMotion?.cancel();
+    viewMotion = undefined;
+    panel.inert = true;
+    const size = sizeMotion ? { height: panel.offsetHeight + "px" } : {};
+    stopResize();
+    if (animate && !panel.hidden) {
+      animatePanel([{ ...size, ...currentPose() }, { ...size, ...flyoutPose() }], 170, finish);
+    } else {
+      panelMotion?.cancel();
+      panelMotion = undefined;
+      finish();
+    }
+  }
+
+  panel.addEventListener("click", event => {
+    if (event.target.closest("[data-return-to-todos]")) onClose();
+  });
+  wide.addEventListener("change", placePanel);
+  reduced.addEventListener("change", event => {
+    if (!event.matches) return;
+    panelMotion?.finish();
+    viewMotion?.cancel();
+    stopResize();
+  });
+  placePanel();
+
+  return { get id() { return taskId; }, show, close };
+}

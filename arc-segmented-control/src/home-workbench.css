@@ -1,6 +1,81 @@
 #home-workbench.queue-page {
+  position: relative;
   max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.home-workbench-scroll {
+  height: 100%;
   padding: 18px var(--workspace-gutter) 24px;
+  overflow: auto;
+  scrollbar-color: var(--scroll-thumb) var(--canvas);
+  scrollbar-gutter: stable;
+}
+
+.home-task-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 860px);
+  gap: var(--panel-gap);
+  margin-top: 12px;
+}
+
+.home-task-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / .07), 0 1px 2px rgb(var(--shadow-rgb) / .05);
+}
+
+.home-task-view {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+}
+
+.home-task-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 16px 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.home-task-heading { min-width: 0; overflow-wrap: anywhere; }
+.home-task-reference { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.home-task-code { font: 600 13px/20px "Cascadia Mono", Consolas, ui-monospace, monospace; }
+.home-task-heading h2 { font-size: 19px; line-height: 26px; font-weight: 600; }
+.home-task-heading h2:focus { outline: none; }
+.home-task-context { margin-top: 3px; color: var(--secondary); font-size: 13px; }
+.home-task-body { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--scroll-thumb) var(--surface); }
+.home-task-panel[data-resizing] .home-task-body { overflow: hidden; }
+.home-task-project { padding: 16px 16px 0; }
+.home-task-project .detail-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-inline: 10px; }
+.home-task-panel :is([data-task-identity], [data-quote-identity]) { display: none; }
+.home-task-panel .form-actions > a { text-decoration: none; }
+
+@media (min-width: 1280px) {
+  .home-task-layout { grid-template-columns: minmax(0, 860px) clamp(440px, 32vw, 480px); }
+  #home-task-desktop { position: sticky; inset-block-start: 0; }
+  .home-task-view { max-height: max(310px, calc(100dvh - 196px)); }
+}
+
+@media (width < 1280px) {
+  #home-task-desktop { display: none; }
+  .home-task-panel {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
 }
 
 #home-create-inquiry {
@@ -27,7 +102,6 @@
   --text-sm: 13px;
   --text-xs: 12px;
   width: min(100%, 860px);
-  margin-top: 12px;
   overflow: hidden;
   border: 1px solid var(--edge);
   border-radius: 14px;
@@ -211,6 +285,13 @@
 .home-todo-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 .home-todo-table tbody tr:has(.home-todo-title) { cursor: pointer; }
 .home-todo-table tbody tr:has(.home-todo-title:focus-visible) td { --cell-base: var(--home-todo-active-row); }
+.home-todo-table tbody tr:has(.home-todo-title[aria-current="true"]) td {
+  --cell-base: var(--selected);
+  --cell-fill: var(--selected);
+}
+.home-todo-table td[data-primary]:has(.home-todo-title[aria-current="true"]) {
+  box-shadow: inset 2px 0 var(--selected-line);
+}
 @media (hover: hover) and (pointer: fine) {
   .home-todo-table tbody tr:has(.home-todo-title):hover { --row-fill: var(--home-todo-active-row); }
   .home-todo-table tbody tr:has(.home-todo-title):hover td { --cell-fill: var(--home-todo-active-row); }
@@ -277,5 +358,5 @@
 }
 
 @media (max-width: 760px) {
-  #home-workbench.queue-page { padding-block: 12px; }
+  .home-workbench-scroll { padding-block: 12px; }
 }
