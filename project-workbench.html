@@ -568,7 +568,7 @@
     .workspace-account { gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
     .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
     .workspace-nav {
-      --workspace-nav-width: 352px;
+      --workspace-nav-width: 416px;
       --workspace-nav-height: 34px;
       justify-self: center;
       width: var(--workspace-nav-width);
@@ -577,10 +577,10 @@
       transition: width 240ms cubic-bezier(.22, 1, .36, 1);
     }
     .workspace-nav[data-compact] {
-      --workspace-nav-width: 324px;
+      --workspace-nav-width: 406px;
       --workspace-nav-height: 30px;
     }
-    .workspace-nav-desktop {
+    .workspace-nav-frame {
       position: relative;
       z-index: 45;
       height: var(--workspace-nav-height);
@@ -590,24 +590,34 @@
       inset-block-start: 0;
       inset-inline-start: 50%;
       width: 100%;
+      max-width: calc(100vw - 32px);
       height: var(--workspace-nav-height);
       overflow: clip;
       border: 1px solid var(--edge);
       border-radius: 11px;
       background: color-mix(in srgb, var(--surface) 55%, var(--controls));
       transform: translateX(-50%);
-      transition:
-        width 240ms cubic-bezier(.22, 1, .36, 1),
-        height 240ms cubic-bezier(.22, 1, .36, 1),
-        border-radius 200ms ease-out,
-        box-shadow 200ms ease-out;
+      transition: border-radius 230ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out;
     }
     .workspace-nav-shell[data-expanded] {
-      width: min(var(--workspace-nav-panel-width), calc(100vw - 32px));
-      height: calc(var(--workspace-nav-height) + var(--workspace-nav-panel-height));
-      border-radius: 14px;
+      border-radius: 17px;
       background: var(--raised);
-      box-shadow: 0 12px 32px rgb(var(--shadow-rgb) / .13), 0 2px 5px rgb(var(--shadow-rgb) / .05);
+      box-shadow: 0 16px 42px rgb(var(--shadow-rgb) / .14), 0 2px 6px rgb(var(--shadow-rgb) / .05);
+    }
+    .workspace-nav-top, .workspace-nav-mobile-bar {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      height: 100%;
+      padding: 3px 4px;
+      transition: opacity 150ms ease-out, filter 150ms ease-out;
+    }
+    .workspace-nav-frame[data-search] :is(.workspace-nav-top, .workspace-nav-mobile-bar) {
+      opacity: 0;
+      filter: blur(3px);
+      pointer-events: none;
     }
     .workspace-nav-list {
       display: flex;
@@ -619,26 +629,34 @@
       border-radius: 11px;
       background: color-mix(in srgb, var(--surface) 55%, var(--controls));
       list-style: none;
-      transition: height 240ms cubic-bezier(.22, 1, .36, 1);
     }
-    .workspace-nav-desktop > .workspace-nav-list {
-      position: relative;
-      z-index: 1;
+    .workspace-nav-top > .workspace-nav-list {
+      flex: 1;
+      min-width: 0;
       height: 100%;
-      padding: 3px 4px;
+      padding: 0;
       border: 0;
       background: transparent;
     }
-    .workspace-nav-cell { display: flex; flex: 1; min-width: 0; height: 100%; }
-    .workspace-nav-item {
+    .workspace-nav-cell {
       position: relative;
       isolation: isolate;
+      display: flex;
+      flex: 1;
+      align-items: stretch;
+      justify-content: center;
+      min-width: 0;
+      height: 100%;
+      border-radius: 7px;
+    }
+    .workspace-nav-item {
+      position: relative;
       display: inline-flex;
       flex: 1;
       align-items: center;
       justify-content: center;
       min-width: 0;
-      padding-inline: 2px;
+      padding-inline: 3px 0;
       border-radius: 7px;
       color: var(--secondary);
       font-size: var(--workspace-header-font);
@@ -647,11 +665,11 @@
       white-space: nowrap;
       transition: color var(--feedback-duration) ease-out;
     }
-    .workspace-nav-item:is(:hover, :focus-visible) { color: var(--text); }
+    .workspace-nav-cell:is(:hover, :focus-within) .workspace-nav-item { color: var(--text); }
     .workspace-nav-item[aria-current="page"] { color: var(--accent); font-weight: 650; }
     .workspace-nav-item[aria-current="page"]::after {
       position: absolute;
-      inset: auto calc(50% - 6px) 2px;
+      inset: auto calc(50% - 5px) 2px;
       height: 2px;
       border-radius: 2px;
       background: var(--focus);
@@ -664,103 +682,225 @@
       z-index: -1;
       inset: 0;
       border-radius: inherit;
-      background: linear-gradient(155deg, var(--selected), color-mix(in srgb, var(--selected-strong) 68%, var(--raised)));
+      background: linear-gradient(149deg, var(--selected), color-mix(in srgb, var(--selected-strong) 72%, var(--raised)));
       pointer-events: none;
     }
-    .workspace-nav-desktop a:focus-visible { outline-offset: -2px; }
+    .workspace-nav-toggle, .workspace-nav-search-trigger, .workspace-nav-search-close {
+      display: grid;
+      flex: none;
+      place-items: center;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--secondary);
+    }
+    .workspace-nav-toggle { width: 19px; }
+    .workspace-nav-toggle svg, .workspace-nav-disclosure svg { transition: transform 190ms cubic-bezier(.22, 1, .36, 1); }
+    .workspace-nav-toggle[aria-expanded="true"] { color: var(--accent); }
+    .workspace-nav-toggle[aria-expanded="true"] svg, .workspace-nav-disclosure[data-state="open"] svg { transform: rotate(180deg); }
+    .workspace-nav-search-trigger { width: 29px; height: 100%; }
+    .workspace-nav-search-close { width: 32px; height: 32px; }
+    :is(.workspace-nav-search-trigger, .workspace-nav-search-close):is(:hover, :focus-visible) {
+      background: var(--selected);
+      color: var(--accent);
+    }
+    .workspace-nav-frame :is(a, button):focus-visible { outline-offset: -2px; }
     .workspace-nav-panel {
       position: relative;
-      margin-block-start: calc(var(--workspace-nav-height) - 2px);
-      margin-inline: 13px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
     }
-    .workspace-nav-preview {
-      width: 100%;
-      padding: 12px 3px 14px;
+    .workspace-nav-layer { width: min(var(--workspace-nav-layer-width), calc(100vw - 32px)); }
+    .workspace-nav-preview { padding: calc(var(--workspace-nav-height) - 1px) 15px 0; }
+    .workspace-nav-preview-scroll {
+      max-height: max(140px, calc(100dvh - var(--workspace-nav-height) - 65px));
+      padding-block: 11px 14px;
+      overflow-y: auto;
       border-top: 1px solid var(--line);
     }
-    .workspace-nav-groups {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 13px;
-    }
+    .workspace-nav-module-layout { display: grid; align-items: start; gap: 18px; }
+    .workspace-nav-module-layout[data-featured] { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
+    .workspace-nav-groups { display: grid; gap: 8px; min-width: 0; }
     .workspace-nav-group { min-width: 0; }
-    .workspace-nav-group + .workspace-nav-group {
-      padding-inline-start: 12px;
-      border-inline-start: 1px solid var(--line);
-    }
     .workspace-nav-group h2 {
-      margin: 0 7px 5px;
-      color: var(--secondary);
+      margin: 0 7px 3px;
+      color: var(--muted);
       font-size: 11px;
-      font-weight: 650;
-      line-height: 16px;
+      font-weight: 600;
+      line-height: 15px;
     }
-    .workspace-nav-group ul { display: grid; gap: 2px; padding: 0; list-style: none; }
+    .workspace-nav-group ul, .workspace-nav-search-results { padding: 0; list-style: none; }
     .workspace-nav-destination {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      min-height: 35px;
-      padding: 6px 7px;
-      border-radius: 7px;
+      gap: 9px;
+      min-height: 41px;
+      padding: 4px 7px;
+      border-radius: 8px;
       color: var(--text);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 620;
+      line-height: 17px;
       text-decoration: none;
     }
-    .workspace-nav-destination-label { display: grid; min-width: 0; gap: 2px; }
-    .workspace-nav-destination-label > * {
+    .workspace-nav-destination-icon {
+      display: grid;
+      flex: none;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 7px;
+      background: var(--controls);
+      color: var(--accent);
+    }
+    .workspace-nav-destination-label { display: grid; flex: 1; min-width: 0; gap: 1px; }
+    .workspace-nav-destination-label > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .workspace-nav-destination-label small { color: var(--secondary); font-size: 11px; line-height: 14px; font-weight: 400; }
+    .workspace-nav-destination:is(:hover, :focus-visible, [aria-selected="true"]) {
+      background: var(--selected);
+      color: var(--accent);
+    }
+    .workspace-nav-feature {
+      display: block;
+      min-width: 0;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      border: 1px solid var(--edge);
+      border-radius: 13px;
+      background: var(--well);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color var(--feedback-duration) ease-out, box-shadow var(--feedback-duration) ease-out;
     }
-    .workspace-nav-destination-label small {
-      color: var(--secondary);
+    .workspace-nav-feature:is(:hover, :focus-visible) {
+      border-color: var(--selected-outline);
+      box-shadow: 0 5px 15px rgb(var(--shadow-rgb) / .08);
+    }
+    .workspace-nav-feature-main {
+      padding: 13px 14px 15px;
+      background: linear-gradient(145deg, var(--selected-strong) 0%, var(--selected) 52%, var(--well) 100%);
+    }
+    .workspace-nav-feature-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+    .workspace-nav-feature-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--green-surface);
+      color: var(--green-ink);
       font-size: 11px;
-      line-height: 14px;
-      font-weight: 400;
+      font-weight: 600;
+      line-height: 17px;
     }
-    .workspace-nav-destination > svg { flex: none; color: var(--muted); }
-    .workspace-nav-destination:is(:hover, :focus-visible) { background: var(--selected); color: var(--accent); }
-    .workspace-nav-destination:is(:hover, :focus-visible) > svg { color: var(--accent); }
-    .workspace-nav-disclosure, .workspace-nav-menu { display: none; }
+    .workspace-nav-feature-status::before {
+      width: 5px;
+      height: 5px;
+      flex: none;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+    .workspace-nav-feature-status[data-tone="blue"] { background: var(--blue-surface); color: var(--blue-ink); }
+    .workspace-nav-feature-status[data-tone="amber"] { background: var(--amber-surface); color: var(--amber-ink); }
+    .workspace-nav-feature-status[data-tone="gray"] { background: var(--gray-surface); color: var(--gray-ink); }
+    .workspace-nav-feature-icon {
+      display: grid;
+      flex: none;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border: 1px solid var(--edge);
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--raised) 64%, transparent);
+      color: var(--accent);
+    }
+    .workspace-nav-feature-main h2 { color: var(--text); font-size: 18px; font-weight: 680; line-height: 24px; overflow-wrap: anywhere; }
+    .workspace-nav-feature-main p { margin-top: 5px; color: var(--secondary); font-size: 12px; line-height: 17px; }
+    .workspace-nav-feature-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; margin: 0; padding: 10px 14px; }
+    .workspace-nav-feature-facts dt { color: var(--secondary); font-size: 11px; line-height: 15px; }
+    .workspace-nav-feature-facts dd { margin: 3px 0 0; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .workspace-nav-feature-action {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+      min-height: 38px;
+      padding: 7px 14px;
+      border-top: 1px solid var(--line);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .workspace-nav-feature:is(:hover, :focus-visible) .workspace-nav-feature-action { background: var(--selected); }
+    .workspace-nav-search { padding: 0 9px 9px; }
+    .workspace-nav-search-field {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 49px;
+      margin-inline: 6px;
+      padding-inline: 4px 0;
+      border-bottom: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .workspace-nav-search-field > svg { flex: none; }
+    .workspace-nav-search-field input {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 15px;
+      outline: 0;
+    }
+    .workspace-nav-search-field:focus-within { border-color: var(--selected-outline); }
+    .workspace-nav-search-field input::placeholder { color: var(--muted); }
+    .workspace-nav-search-label { margin: 9px 9px 3px; color: var(--secondary); font-size: 11px; }
+    .workspace-nav-search-results {
+      max-height: min(320px, max(114px, calc(100dvh - 147px)));
+      overflow-y: auto;
+    }
+    .workspace-nav-search-result { min-height: 46px; padding: 5px 9px; }
+    .workspace-nav-search-group { flex: none; color: var(--secondary); font-size: 11px; font-weight: 500; }
+    .workspace-nav-search-enter { visibility: hidden; flex: none; color: var(--accent); }
+    .workspace-nav-search-result[aria-selected="true"] .workspace-nav-search-enter { visibility: visible; }
+    .workspace-nav-search-empty { padding: 15px 9px 13px; color: var(--secondary); font-size: 13px; }
+    .workspace-nav-mobile-bar, .workspace-nav-menu { display: none; }
     @media (max-width: 540px) {
-      .workspace-nav:has(.workspace-nav-disclosure) { width: 188px; height: auto; }
-      .workspace-nav-desktop { display: none; }
+      .workspace-nav:has(.workspace-nav-mobile-bar) { --workspace-nav-width: 188px; --workspace-nav-height: 34px; }
+      .workspace-nav-top { display: none; }
+      .workspace-nav-mobile-bar { display: flex; }
       .workspace-nav-disclosure {
-        display: flex;
+        display: inline-flex;
+        flex: 1;
+        min-width: 0;
+        height: 100%;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        width: 100%;
-        min-height: 34px;
-        padding: 0 10px 0 12px;
-        border: 1px solid var(--control-outline);
-        border-radius: 10px;
-        background: var(--raised);
+        gap: 6px;
+        padding-inline: 9px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
         color: var(--accent);
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 650;
       }
-      .workspace-nav-disclosure[aria-expanded="true"] {
-        border-end-start-radius: 3px;
-        border-end-end-radius: 3px;
-      }
-      .workspace-nav-disclosure svg { transition: transform var(--feedback-duration) ease-out; }
-      .workspace-nav-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
+      .workspace-nav-disclosure:is(:hover, [data-state="open"]) { background: var(--selected); }
       .workspace-nav-menu {
-        z-index: 70;
+        z-index: 50;
         display: block;
-        width: var(--radix-popover-trigger-width);
-        max-width: var(--radix-popover-content-available-width);
+        width: min(304px, var(--radix-popover-content-available-width));
         max-height: var(--radix-popover-content-available-height);
         overflow-y: auto;
-        padding: 4px;
+        padding: 5px;
         border: 1px solid var(--control-outline);
-        border-radius: 3px 3px 10px 10px;
+        border-radius: 11px;
         background: var(--raised);
-        box-shadow: 0 8px 22px rgb(var(--shadow-rgb) / .16);
+        box-shadow: 0 9px 26px rgb(var(--shadow-rgb) / .12);
         transform-origin: var(--radix-popover-content-transform-origin);
       }
       .workspace-nav-menu[data-state="open"] { animation: workspace-nav-open 190ms cubic-bezier(.22, 1, .36, 1) both; }
@@ -793,14 +933,10 @@
       }
       .workspace-nav-group-toggle:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--accent); }
       .workspace-nav-group-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-      .workspace-nav-mobile-groups { padding: 6px 4px 7px; }
-      .workspace-nav-mobile-groups .workspace-nav-groups { grid-template-columns: 1fr; gap: 9px; }
-      .workspace-nav-mobile-groups .workspace-nav-group + .workspace-nav-group {
-        padding: 7px 0 0;
-        border: 0;
-        border-top: 1px solid var(--line);
-      }
+      .workspace-nav-mobile-groups { padding: 6px 4px 9px; }
+      .workspace-nav-mobile-groups .workspace-nav-module-layout { grid-template-columns: 1fr; gap: 9px; }
       .workspace-nav-mobile-groups .workspace-nav-destination { font-size: 12px; }
+      .workspace-nav-search-enter { display: none; }
       @keyframes workspace-nav-open { from { opacity: 0; transform: translateY(-3px) scaleY(.94); } }
     }
     [data-preview="frame"] :is(.workspace, #project-dialog) * {
@@ -886,7 +1022,8 @@
       .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .workspace-nav, .workspace-nav-shell, .workspace-nav-list, .workspace-nav-item, .workspace-nav-disclosure svg,
+      .workspace-nav, .workspace-nav-shell, .workspace-nav-top, .workspace-nav-mobile-bar, .workspace-nav-item,
+      .workspace-nav-toggle svg, .workspace-nav-disclosure svg, .workspace-nav-feature,
       .scope-button, .workarea, .detail-panel { transition: none; }
       .workspace-nav-menu[data-state="open"] { animation: none; }
       .detail-content { animation: none; }
@@ -894,7 +1031,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=20">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=21">
 </head>
 <body>
   <div class="workspace">
@@ -1268,9 +1405,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=20"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=21"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=2"></script>
+  <script src="./workbench-sales.js?v=3"></script>
   <script src="./workbench-home.js?v=3"></script>
   <script>
     "use strict";
@@ -1804,66 +1941,159 @@
       return url.href;
     }
 
+    const stageNavigation = {
+      quote: { icon: "quote", description: "查看需要报价的项目" },
+      review: { icon: "waiting", description: "查看报价待确认的项目" },
+      claim: { icon: "inbox", description: "查看可领取的技术任务" },
+      technical: { icon: "technical", description: "查看正在复核图纸或方案的项目" },
+      closed: { icon: "complete", description: "查阅已完成的技术记录" },
+      order: { icon: "purchase", description: "查看规格已确认、等待下单的项目" },
+      follow: { icon: "delivery", description: "查看需要跟进交期的项目" }
+    };
+
     function stageDestination(status, role) {
       return {
         label: stages[status].label,
+        ...stageNavigation[status],
         href: workspaceDestination(role ? { role, status } : { status })
       };
     }
 
-    function projectDestination(id) {
-      const project = projects.find(entry => entry.id === id);
+    function projectDestination(project) {
       return {
-        label: project.name,
+        label: project.name, icon: "project",
         description: project.id + " · " + stages[project.stage].label,
         href: workspaceDestination({ role: project.role, project: project.id })
       };
     }
 
-    const navigationGroups = {
-      dashboard: [
-        { label: "个人工作", links: [
-          { label: "待办工作台", description: "查看待办的处理状态", href: workspaceBrand.href },
-          { label: "我的项目", description: "查看我负责的未完成项目", href: workspaceDestination({ scope: "mine" }) }
-        ] },
-        { label: "待办原单", links: homeTasks.map(task => ({ label: task.title, description: task.label, href: task.href })) }
-      ],
-      all: [
-        { label: "项目视图", links: [
-          { label: "全部项目", description: "浏览所有岗位的项目", href: workspaceDestination({ scope: "all" }) },
-          { label: "我的项目", description: "查看我负责的未完成项目", href: workspaceDestination({ scope: "mine" }) },
-          { label: "需要关注", description: "查看逾期和待确认报价的项目", href: workspaceDestination({ scope: "attention" }) }
-        ] },
-        { label: "项目状态", links: ["quote", "technical", "follow"].map(status => stageDestination(status)) }
-      ],
-      sales: salesWorkbench ? [
-        { label: "报价视图", links: salesWorkbench.navigation.filters.map(filter => ({
-          label: filter.value === "all" ? "全部报价" : filter.label,
-          href: workspaceDestination({ role: "sales", queue: filter.value })
-        })) },
-        { label: "报价单据", links: salesWorkbench.navigation.quotes.map(quote => ({
-          label: quote.label, description: quote.description,
-          href: workspaceDestination({ role: "sales", quote: quote.id })
-        })) }
-      ] : [{ label: "报价项目", links: ["quote", "review"].map(status => stageDestination(status, "sales")) }],
-      eng: [
-        { label: "技术状态", links: ["claim", "technical", "closed"].map(status => stageDestination(status, "eng")) },
-        { label: "技术记录", links: [
-          { label: "技术任务总览", href: workspaceDestination({ role: "eng", scope: "all" }) },
-          projectDestination("PRJ-0025"),
-          projectDestination("PRJ-0014")
-        ] }
-      ],
-      buy: [
-        { label: "采购状态", links: ["order", "follow"].map(status => stageDestination(status, "buy")) },
-        { label: "采购项目", links: [
-          { label: "采购跟进总览", href: workspaceDestination({ role: "buy", scope: "all" }) },
-          projectDestination("PRJ-0020"),
-          projectDestination("PRJ-0017")
-        ] }
-      ]
+    function projectFeature(project, icon, action) {
+      const status = stages[project.stage];
+      return {
+        ...projectDestination(project), icon, action,
+        description: project.summary,
+        status: status.label, tone: status.color,
+        facts: [
+          { label: "负责人", value: people[project.owner].name },
+          { label: "计划日期", value: project.due },
+          { label: "项目编号", value: project.id }
+        ]
+      };
+    }
+
+    const quoteFilterNavigation = {
+      all: { icon: "overview", description: "查看报价队列中的所有单据" },
+      mine: { icon: "personal", description: "查看需要继续选型或发出的报价" },
+      internal: { icon: "waiting", description: "查看等待内部核算或批准的报价" },
+      followup: { icon: "delivery", description: "查看等待客户跟进的报价" }
     };
-    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationGroups);
+    const quoteIcons = { selection: "technical", approval: "waiting", approved: "approved" };
+    const taskIcons = { S00043: "quote", "PRJ-0025": "technical", "PRJ-0012": "return" };
+    const returnedTask = homeTasks.find(task => task.id === "PRJ-0012");
+    const getProject = id => projects.find(project => project.id === id);
+    const featuredProject = getProject("PRJ-0016");
+    const engineeringProject = getProject("PRJ-0025");
+    const purchasingProject = getProject("PRJ-0020");
+    const featuredQuote = salesWorkbench?.navigation.featuredQuote;
+
+    const navigationPanels = {
+      dashboard: {
+        width: 624,
+        groups: [
+          { label: "个人工作", links: [
+            { label: "待办工作台", description: "查看待办的处理状态", icon: "inbox", href: workspaceBrand.href },
+            { label: "我的项目", description: "查看我负责的未完成项目", icon: "personal", href: workspaceDestination({ scope: "mine" }) }
+          ] },
+          { label: "待办原单", links: homeTasks.map(task => ({
+            label: task.title, description: task.label + " · " + task.owner, icon: taskIcons[task.id], href: task.href
+          })) }
+        ],
+        feature: {
+          label: returnedTask.title, description: returnedTask.context + "。 " + returnedTask.next,
+          status: returnedTask.label, tone: returnedTask.tone, icon: "return",
+          facts: [
+            { label: "当前处理", value: returnedTask.owner },
+            { label: "项目编号", value: returnedTask.source }
+          ],
+          href: returnedTask.href, action: "查看待补件项目"
+        }
+      },
+      all: {
+        width: 656,
+        groups: [
+          { label: "项目视图", links: [
+            { label: "全部项目", description: "浏览所有岗位的项目", icon: "projects", href: workspaceDestination({ scope: "all" }) },
+            { label: "我的项目", description: "查看我负责的未完成项目", icon: "personal", href: workspaceDestination({ scope: "mine" }) },
+            { label: "需要关注", description: "查看逾期或待确认报价的项目", icon: "attention", href: workspaceDestination({ scope: "attention" }) }
+          ] },
+          { label: "项目状态", links: ["quote", "technical", "follow"].map(status => stageDestination(status)) }
+        ],
+        feature: projectFeature(featuredProject, "projects", "打开项目详情")
+      },
+      sales: {
+        width: 676,
+        groups: salesWorkbench ? [
+          { label: "报价视图", links: salesWorkbench.navigation.filters.map(filter => ({
+            label: filter.value === "all" ? "全部报价" : filter.label,
+            ...quoteFilterNavigation[filter.value],
+            href: workspaceDestination({ role: "sales", queue: filter.value })
+          })) },
+          { label: "报价单据", links: salesWorkbench.navigation.quotes.map(quote => ({
+            label: quote.label, description: quote.description, icon: quoteIcons[quote.stage],
+            href: workspaceDestination({ role: "sales", quote: quote.id })
+          })) }
+        ] : [{ label: "报价项目", links: ["quote", "review"].map(status => stageDestination(status, "sales")) }],
+        feature: featuredQuote ? {
+          label: featuredQuote.subject, description: featuredQuote.customer + " · " + featuredQuote.id,
+          status: featuredQuote.status, tone: featuredQuote.tone, icon: "approved",
+          facts: [
+            { label: "报价版本", value: featuredQuote.version },
+            { label: "含税报价", value: featuredQuote.amount },
+            { label: "柜体规格", value: featuredQuote.specification.replaceAll(" × ", "×") },
+            { label: "原图", value: featuredQuote.drawing }
+          ],
+          href: workspaceDestination({ role: "sales", quote: featuredQuote.id }), action: "打开报价"
+        } : projectFeature(featuredProject, "quote", "查看报价项目")
+      },
+      eng: {
+        width: 642,
+        groups: [
+          { label: "技术状态", links: ["claim", "technical", "closed"].map(status => stageDestination(status, "eng")) },
+          { label: "技术记录", links: [
+            { label: "技术任务总览", description: "浏览全部技术任务和项目记录", icon: "overview", href: workspaceDestination({ role: "eng", scope: "all" }) },
+            projectDestination(engineeringProject), projectDestination(getProject("PRJ-0014"))
+          ] }
+        ],
+        feature: projectFeature(engineeringProject, "technical", "打开技术任务")
+      },
+      buy: {
+        width: 628,
+        groups: [
+          { label: "采购状态", links: ["order", "follow"].map(status => stageDestination(status, "buy")) },
+          { label: "采购项目", links: [
+            { label: "采购跟进总览", description: "查看各采购项目的进度和交期", icon: "overview", href: workspaceDestination({ role: "buy", scope: "all" }) },
+            projectDestination(purchasingProject), projectDestination(getProject("PRJ-0017"))
+          ] }
+        ],
+        feature: projectFeature(purchasingProject, "delivery", "查看采购进度")
+      }
+    };
+
+    function workspaceSearchEntries() {
+      return [
+        ...projects.map(project => ({
+          ...projectDestination(project), group: roleNames[project.role],
+          keywords: project.summary + " " + people[project.owner].name
+        })),
+        ...(salesWorkbench?.navigation.quotes ?? []).map(quote => ({
+          label: quote.subject, description: quote.label + " · " + quote.description,
+          icon: quoteIcons[quote.stage], group: roleNames.sales,
+          href: workspaceDestination({ role: "sales", quote: quote.id })
+        }))
+      ];
+    }
+
+    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationPanels, workspaceSearchEntries);
     window.WorkbenchArcScope?.mountHomeWorkbench?.(homeView.page, homeTasks);
 
     function openLinkedProject(id, role) {

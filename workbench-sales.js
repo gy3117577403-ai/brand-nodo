@@ -198,11 +198,16 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
   return {
     navigation: {
       filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
-      quotes: quotes.map(quote => ({
-        id: quote.id,
-        label: stages[quote.stage].label,
-        description: quote.customer + " · " + quote.id
-      }))
+      get quotes() {
+        return quotes.map(quote => ({
+          id: quote.id, subject: quote.subject, stage: quote.stage,
+          label: stages[quote.stage].label, description: quote.customer + " · " + quote.id
+        }));
+      },
+      featuredQuote: {
+        ...quoteFields(approvedQuoteExample), id: approvedQuoteExample.id,
+        status: stages[approvedQuoteExample.stage].label, tone: stages[approvedQuoteExample.stage].tone
+      }
     },
     openRoute(id, requestedFilter) {
       if (filters.some(button => button.dataset.salesFilter === requestedFilter)) {
