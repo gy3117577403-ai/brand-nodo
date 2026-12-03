@@ -6,7 +6,7 @@ const approvedQuoteExample = {
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
-function mountSalesWorkbench(page, salesperson, formatAmount) {
+function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated) {
   const stages = {
     selection: {
       label: "待选型", group: "mine", tone: "amber", step: 0,
@@ -49,8 +49,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
   const rowTemplate = page.querySelector("#sales-row-template").content;
   const detailTemplate = page.querySelector("#sales-detail-template").content;
   const quoteDialog = page.querySelector("#sales-quote-dialog");
-  const createDialog = page.querySelector("#sales-create-dialog");
-  const createForm = page.querySelector("#sales-create-form");
+  const createDialog = page.ownerDocument.getElementById("sales-create-dialog");
+  const createTitle = createDialog.querySelector("h2");
+  const createClose = createDialog.querySelector(".form-heading button");
+  const createForm = createDialog.querySelector("form");
   const customerInput = createForm.elements.namedItem("customer");
   const subjectInput = createForm.elements.namedItem("subject");
   let filter = "all";
@@ -161,11 +163,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
     quoteDialog.showModal();
   });
 
-  page.querySelector("#sales-create-quote").addEventListener("click", () => {
+  function openCreate(title = "新建报价") {
+    createTitle.textContent = title;
+    createClose.setAttribute("aria-label", "关闭" + title);
     createForm.reset();
     for (const input of [customerInput, subjectInput]) input.setCustomValidity("");
     createDialog.showModal();
-  });
+  }
+  page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
   for (const button of createDialog.querySelectorAll("[data-sales-close-form]")) {
     button.addEventListener("click", () => createDialog.close());
   }
@@ -191,11 +196,13 @@ function mountSalesWorkbench(page, salesperson, formatAmount) {
     search.value = "";
     applyFilter("all");
     renderQueue(quote);
-    rows.firstElementChild.querySelector(".queue-row-trigger").focus();
+    if (page.hidden) onDraftCreated(quote.id);
+    else rows.firstElementChild.querySelector(".queue-row-trigger").focus();
   });
 
   renderQueue(approvedQuoteExample);
   return {
+    openCreate,
     navigation: {
       filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
       get quotes() {

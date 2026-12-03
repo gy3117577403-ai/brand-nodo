@@ -1,3 +1,10 @@
+.arc-workbench-theme.workspace-inquiry-button {
+  --control-height-md: 40px;
+  --text-sm: 13px;
+  --foreground: var(--action-bottom);
+  --background: var(--action-ink);
+}
+
 .arc-project-scope {
   --control-height-sm: 26px;
   --radius-control: 12px;

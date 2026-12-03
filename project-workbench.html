@@ -41,6 +41,7 @@
     :root {
       --detail-width: 420px;
       --page-gutter: clamp(20px, 2.2vw, 36px);
+      --workspace-gutter: var(--page-gutter);
       --panel-gap: 16px;
       --row-height: 48px;
       --feedback-duration: 130ms;
@@ -523,7 +524,7 @@
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 16px;
-      margin-inline: var(--page-gutter);
+      margin-inline: var(--workspace-gutter);
     }
     .workspace-brand, .workspace-account {
       display: flex;
@@ -1013,10 +1014,10 @@
       .detail-facts { grid-template-columns: 1fr; }
     }
     @media (width < 768px) {
+      :root { --workspace-gutter: 16px; }
       .workspace-topbar-inner {
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 3px 12px;
-        margin-inline: 16px;
         padding-block: 2px 7px;
       }
       .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
@@ -1031,7 +1032,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=21">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=22">
 </head>
 <body>
   <div class="workspace">
@@ -1211,31 +1212,11 @@
         </form>
       </dialog>
 
-      <dialog id="sales-create-dialog" aria-labelledby="sales-create-title">
-        <form id="sales-create-form">
-          <div class="form-heading">
-            <h2 id="sales-create-title">新建报价</h2>
-            <button type="button" class="button ghost icon-button" aria-label="关闭新建报价" data-sales-close-form>
-              <span class="icon icon-close" aria-hidden="true"></span>
-            </button>
-          </div>
-          <div class="form-body">
-            <label class="field"><span>客户名称</span><input name="customer" required maxlength="60" autofocus></label>
-            <label class="field"><span>商机名称</span><input name="subject" required maxlength="100"></label>
-            <div class="form-grid">
-              <label class="field"><span>产品型号</span><input value="AE-202" readonly></label>
-              <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
-            </div>
-          </div>
-          <div class="form-actions">
-            <button type="button" class="button" data-sales-close-form>取消</button>
-            <button type="submit" class="button primary">创建草稿</button>
-          </div>
-        </form>
-      </dialog>
     </main>
 
-    <main class="queue-page" id="home-workbench" aria-label="工作台" hidden></main>
+    <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
+      <div id="home-create-inquiry"></div>
+    </main>
 
     <main class="projects-page" id="project-workbench">
       <section class="page" aria-labelledby="page-title">
@@ -1349,6 +1330,28 @@
     <p id="selection-status" class="sr-only" role="status"></p>
   </div>
 
+  <dialog id="sales-create-dialog" aria-labelledby="sales-create-title">
+    <form id="sales-create-form">
+      <div class="form-heading">
+        <h2 id="sales-create-title">新建报价</h2>
+        <button type="button" class="button ghost icon-button" aria-label="关闭新建报价" data-sales-close-form>
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="form-body">
+        <label class="field"><span>客户名称</span><input name="customer" required maxlength="60" autofocus></label>
+        <label class="field"><span>商机名称</span><input name="subject" required maxlength="100"></label>
+        <div class="form-grid">
+          <label class="field"><span>产品型号</span><input value="AE-202" readonly></label>
+          <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="button" data-sales-close-form>取消</button>
+        <button type="submit" class="button primary">创建草稿</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="project-dialog" aria-labelledby="form-title">
     <form id="project-form">
       <div class="form-heading">
@@ -1405,9 +1408,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=21"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=22"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=3"></script>
+  <script src="./workbench-sales.js?v=4"></script>
   <script src="./workbench-home.js?v=3"></script>
   <script>
     "use strict";
@@ -1488,6 +1491,7 @@
     const listView = { page: byId("project-workbench") };
     const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
+    const salesCreateDialog = byId("sales-create-dialog");
     let activeView = null;
     const scopeHost = byId("project-scope");
     const scopeButtons = [...scopeHost.querySelectorAll("[data-scope]")];
@@ -1832,7 +1836,7 @@
       if (!ui.filter.hidden && !ui.filterAnchor.contains(event.target)) setFilterOpen(false);
     });
     document.addEventListener("keydown", event => {
-      if (event.defaultPrevented || ui.dialog.open || accountProfileDialog.open) return;
+      if (event.defaultPrevented || ui.dialog.open || accountProfileDialog.open || salesCreateDialog.open) return;
       if (event.key === "Escape") {
         if (!ui.filter.hidden) {
           event.preventDefault();
@@ -1919,7 +1923,12 @@
       }
       byId("close-detail").removeAttribute("title");
     } else {
-      salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount);
+      salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount, quoteId => {
+        openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
+      });
+      window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
+        salesWorkbench.openCreate("新建询价");
+      });
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
         name: people.lin.name,
@@ -2125,6 +2134,7 @@
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
         for (const dialog of salesView.page.querySelectorAll("dialog[open]")) dialog.close();
+        if (salesCreateDialog.open) salesCreateDialog.close();
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
@@ -2167,15 +2177,19 @@
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);
       if (next.origin !== location.origin || next.pathname !== location.pathname) return;
+      if (openWorkspaceDestination(next)) event.preventDefault();
+    }
+
+    function openWorkspaceDestination(next) {
       if (next.href !== location.href) {
         try {
           history.pushState(null, "", next);
         } catch {
-          return;
+          return false;
         }
       }
-      event.preventDefault();
       applyWorkspaceLocation();
+      return true;
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);

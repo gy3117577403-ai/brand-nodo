@@ -1,5 +1,7 @@
+import { Plus } from "lucide-react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { WorkspaceNavigation, type WorkspaceNavigationPanels, type WorkspaceNavigationSearchEntries } from "./workspace-navigation";
 import "./arc/foundation.css";
@@ -7,6 +9,23 @@ import "./project-scope.css";
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountWorkspaceHeader } from "./workspace-header";
+
+export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void) {
+  createRoot(host).render(
+    <Button
+      className="arc-workbench-theme workspace-inquiry-button"
+      variant="primary"
+      size="md"
+      type="button"
+      aria-haspopup="dialog"
+      aria-controls="sales-create-dialog"
+      onClick={onOpen}
+    >
+      <Plus size={16} aria-hidden="true" />
+      新建询价
+    </Button>
+  );
+}
 
 interface ScopeOption {
   value: string;
