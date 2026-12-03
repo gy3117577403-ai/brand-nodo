@@ -1,4 +1,4 @@
-import { ArrowUpRight, History, Scale, X } from "lucide-react";
+import { ArrowUpRight, Clock3, History, Scale, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -61,13 +61,21 @@ function QuoteReminder({
     "。请问目前是否需要补充资料，或者方便告知预计确认时间？";
 
   return <div className="quote-reminder">
-    <p className="quote-reminder-reference">{quote.customer}<span aria-hidden="true"> · </span><span className="tabular">{quote.id}</span></p>
     <dl className="quote-reminder-facts">
-      <div><dt>报价金额</dt><dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd></div>
-      <div><dt>有效至</dt><dd><time dateTime={validUntil} className="tabular" data-urgent={urgent || undefined}>{expiry}</time></dd></div>
+      <div className="quote-reminder-deadline" data-urgent={urgent || undefined}>
+        <dt>报价截止</dt>
+        <dd><time dateTime={validUntil} className="tabular">{expiry}</time></dd>
+      </div>
+      <div className="quote-reminder-amount">
+        <dt>报价金额</dt>
+        <dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd>
+      </div>
     </dl>
     <div className="quote-reminder-actions">
-      <a href={quoteHref(quote.id)} className="quote-reminder-link">查看原报价 <ArrowUpRight size={14} aria-hidden="true" /></a>
+      <div className="quote-reminder-source">
+        <span className="quote-reminder-reference tabular">{quote.id}</span>
+        <a href={quoteHref(quote.id)} className="quote-reminder-link">查看原报价 <ArrowUpRight size={14} aria-hidden="true" /></a>
+      </div>
       <ActionButton
         className="quote-reminder-copy"
         label="复制催单话术"
@@ -169,11 +177,11 @@ function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[]
   </div>;
 }
 
-const tools: FloatingButtonGroupItem[] = [
-  { id: "estimate", label: "估重算料", icon: <Scale aria-hidden="true" /> },
-  { type: "separator" },
-  { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
+const salesTools = [
+  { id: "estimate", label: "估重算料", description: "估算单重和材料费", icon: <Scale aria-hidden="true" /> },
+  { id: "history", label: "同款查价", description: "按材质和工艺查价", icon: <History aria-hidden="true" /> }
 ];
+const salesToolActions: FloatingButtonGroupItem[] = [salesTools[0], { type: "separator" }, salesTools[1]];
 
 function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & QuoteLinks) {
   const [now, setNow] = useState(Date.now);
@@ -198,33 +206,45 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
   }
 
   return <>
-    <section className="home-quote-followup" aria-labelledby="home-quote-followup-title">
-      <header className="home-quote-heading">
-        <h2 id="home-quote-followup-title">报价跟进</h2>
-        {expiring.length > 0 && <span className="tabular">{expiring.length} 份即将到期</span>}
-      </header>
-      <div className="home-quote-reminders arc-workbench-theme">
-        {expiring.length > 0 ? <Accordion
-          key={expiring.map(({ quote }) => quote.id).join(",")}
-          defaultOpen={0}
-          items={expiring.map(item => ({
-            title: item.quote.subject + " · " + item.relative,
-            content: <QuoteReminder {...item} {...links} />
-          }))}
-        /> : <p className="home-quote-empty">未来 {reminderDays} 天暂无临期报价</p>}
-      </div>
-      <footer className="home-quote-tools">
-        <h3>销售快捷工具</h3>
+    <div className="home-quote-stack">
+      <section className="home-quote-card home-quote-followup" aria-labelledby="home-quote-followup-title">
+        <header className="home-quote-heading">
+          <span className="home-quote-clock"><Clock3 size={19} aria-hidden="true" /></span>
+          <div>
+            <h2 id="home-quote-followup-title">报价到期提醒</h2>
+            <p>未来 {reminderDays * 24} 小时内到期的已发出报价</p>
+          </div>
+          {expiring.length > 0 && <span className="home-quote-count tabular">{expiring.length} 份临期</span>}
+        </header>
+        <div className="home-quote-reminders arc-workbench-theme">
+          {expiring.length > 0 ? <Accordion
+            key={expiring.map(({ quote }) => quote.id).join(",")}
+            defaultOpen={0}
+            items={expiring.map(item => ({
+              title: [item.quote.customer, item.quote.subject, item.relative].join(" · "),
+              content: <QuoteReminder {...item} {...links} />
+            }))}
+          /> : <p className="home-quote-empty">暂无即将到期的报价</p>}
+        </div>
+      </section>
+      <section className="home-quote-card home-quote-tools" aria-labelledby="home-quote-tools-title">
+        <h2 id="home-quote-tools-title">销售快捷工具</h2>
         <FloatingButtonGroup
           className="home-quote-tool-group arc-workbench-theme"
-          items={tools}
+          items={salesToolActions}
           label="销售快捷工具"
           variant="muted"
-          size="sm"
+          size="md"
           onAction={openTool}
         />
-      </footer>
-    </section>
+        <dl className="home-quote-tool-captions">
+          {salesTools.map(tool => <div key={tool.id}>
+            <dt className="sr-only">{tool.label}</dt>
+            <dd>{tool.description}</dd>
+          </div>)}
+        </dl>
+      </section>
+    </div>
     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
     <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>
   </>;

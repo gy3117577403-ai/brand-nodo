@@ -21,10 +21,12 @@ async page => {
         }
       });
     });
-    const rail = tab.getByRole("region", { name: "报价跟进", exact: true });
+    const rail = tab.getByRole("region", { name: "报价到期提醒", exact: true });
+    const toolCard = tab.getByRole("region", { name: "销售快捷工具", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办" });
-    const first = rail.getByRole("button", { name: "机架钣金件 · 明天到期" });
-    const second = rail.getByRole("button", { name: "变频器散热罩 · 剩 2 天" });
+    const firstQuote = "临湾成套 · 机架钣金件 · 明天到期";
+    const first = rail.getByRole("button", { name: firstQuote });
+    const second = rail.getByRole("button", { name: "森浦工控 · 变频器散热罩 · 剩 2 天" });
     const taskPanel = tab.locator("#home-task-panel");
     const task = id => todo.locator('[data-task-id="' + id + '"]');
 
@@ -32,7 +34,13 @@ async page => {
     await first.waitFor();
     const railBounds = await rail.boundingBox();
     const todoBounds = await todo.boundingBox();
-    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && railBounds.width >= 440 && railBounds.width <= 480, "报价跟进需与待办顶部对齐");
+    const toolsBounds = await toolCard.boundingBox();
+    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && railBounds.width >= 440 && railBounds.width <= 480, "到期提醒与待办顶部对齐");
+    assert(toolsBounds.x === railBounds.x && toolsBounds.width === railBounds.width &&
+      toolsBounds.y > railBounds.y + railBounds.height, "销售工具是独立且对齐的卡片");
+    await rail.getByText("2 份临期", { exact: true }).waitFor();
+    await toolCard.getByText("估算单重和材料费", { exact: true }).waitFor();
+    await toolCard.getByText("按材质和工艺查价", { exact: true }).waitFor();
     assert(await first.getAttribute("aria-expanded") === "true" && await second.getAttribute("aria-expanded") === "false", "最近到期的报价默认置顶展开");
     await rail.getByText("¥86,400.00", { exact: true }).waitFor();
     await rail.getByText("12月4日 18:00", { exact: true }).waitFor();
@@ -44,9 +52,9 @@ async page => {
     await second.press("Space");
     assert(await second.getAttribute("aria-expanded") === "false", "已展开报价支持原位收起");
     await first.click();
-    passed.push("桌面位置、按到期排序、键盘切换和收起");
+    passed.push("桌面两张功能卡、临期提示、按到期排序和键盘切换");
 
-    const firstDetails = rail.getByRole("region", { name: "机架钣金件 · 明天到期" });
+    const firstDetails = rail.getByRole("region", { name: firstQuote });
     const copy = firstDetails.getByRole("button", { name: /^复制催单话术/ });
     await copy.click();
     assert(await copy.getAttribute("aria-busy") === "true", "复制等待期间保持 pending");
@@ -69,6 +77,7 @@ async page => {
     await task("PRJ-0025").click();
     await taskPanel.getByRole("heading", { name: "空压站控制箱迁移" }).waitFor();
     await rail.waitFor({ state: "hidden" });
+    await toolCard.waitFor({ state: "hidden" });
     await task("PRJ-0012").click();
     await taskPanel.getByRole("heading", { name: "东区配电柜扩容" }).waitFor();
     await tab.keyboard.press("Escape");
@@ -76,7 +85,7 @@ async page => {
     assert(await second.getAttribute("aria-expanded") === "true", "返回工作台保留原来展开的报价");
     passed.push("右栏替换、换单、Esc 恢复报价展开状态");
 
-    const toolbar = rail.getByRole("toolbar", { name: "销售快捷工具" });
+    const toolbar = toolCard.getByRole("toolbar", { name: "销售快捷工具" });
     const estimate = toolbar.getByRole("button", { name: "估重算料" });
     const history = toolbar.getByRole("button", { name: "同款查价" });
     await estimate.press("Enter");
@@ -130,7 +139,9 @@ async page => {
     await tab.setViewportSize({ width: 390, height: 844 });
     const stackedRail = await rail.boundingBox();
     const stackedTodo = await todo.boundingBox();
-    assert(stackedRail.y >= stackedTodo.y + stackedTodo.height && stackedRail.x + stackedRail.width <= 390, "窄屏依次排列且右栏无横向溢出");
+    const stackedTools = await toolCard.boundingBox();
+    assert(stackedRail.y >= stackedTodo.y + stackedTodo.height && stackedRail.x + stackedRail.width <= 390 &&
+      stackedTools.y > stackedRail.y + stackedRail.height && stackedTools.x + stackedTools.width <= 390, "窄屏两张卡片依次排列且无横向溢出");
     await task("PRJ-0025").click();
     await taskPanel.getByRole("heading", { name: "空压站控制箱迁移" }).waitFor();
     assert(await tab.locator("#home-workbench-scroll").evaluate(element => element.inert), "窄屏办理时后台不可交互");
@@ -141,7 +152,7 @@ async page => {
 
     await tab.clock.setFixedTime(new Date("2026-12-05T18:00:01+08:00"));
     await tab.reload();
-    await rail.getByText("未来 3 天暂无临期报价").waitFor();
+    await rail.getByText("暂无即将到期的报价").waitFor();
     await toolbar.waitFor();
     assert(errors.length === 0, errors.join("\n"));
     passed.push("过期报价移出提醒、快捷工具仍可用且没有运行时异常");
