@@ -1032,7 +1032,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=25">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=26">
 </head>
 <body>
   <div class="workspace">
@@ -1219,6 +1219,7 @@
         <section id="home-workbench-kpis" aria-label="业务指标"></section>
         <div id="home-create-inquiry"></div>
       </div>
+      <div id="home-workbench-todos"></div>
     </main>
 
     <main class="projects-page" id="project-workbench">
@@ -1411,7 +1412,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=25"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=26"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=4"></script>
   <script src="./workbench-home.js?v=5"></script>
@@ -1910,7 +1911,8 @@
       }
     }
 
-    const homeTasks = getHomeWorkbenchTasks({ projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
+    const homeOwnerId = "lin";
+    const homeTasks = getHomeWorkbenchTasks({ projects, people, currentOwner: homeOwnerId, quote: approvedQuoteExample, framePreview });
     let renderHomeKpis;
     let salesWorkbench;
     if (framePreview) {
@@ -1938,6 +1940,7 @@
         getHomeWorkbenchMetrics({ projects, people, destination: workspaceDestination, formatAmount }),
         navigateWorkspace
       );
+      window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
         name: people.lin.name,

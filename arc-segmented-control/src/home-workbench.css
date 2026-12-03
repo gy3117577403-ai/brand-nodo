@@ -8,155 +8,95 @@
   justify-content: flex-end;
 }
 
-.home-task-list {
-  --home-list-surface: var(--surface);
-  width: min(100%, 336px);
-}
-
-.home-task-list-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 2px 8px;
-}
-
-.home-task-list-header h1 {
-  color: var(--text);
-  font-size: 15px;
-  line-height: 24px;
-  font-weight: 650;
-}
-.home-task-list-header span { color: var(--secondary); font-size: 12px; }
-
-.home-task-swipe.arc-workbench-theme {
-  --surface: var(--home-list-surface);
-  --surface-muted: var(--hover);
+.home-todo-panel.arc-workbench-theme {
+  --surface: var(--raised);
+  --surface-muted: var(--controls);
   --foreground: var(--text);
-  --text-muted: var(--secondary);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
   --border: var(--line);
-  --accent: var(--action-bottom);
-  --accent-foreground: var(--action-ink);
-  --danger: var(--overdue);
-  --radius-panel: 12px;
-  --radius-control: 12px;
-  --space-2: 4px;
-  --space-3: 0px;
-  --space-4: 10px;
-  --swipe-actions-inset: 45px;
-  border-color: var(--edge);
-  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .04);
+  --border-subtle: var(--line);
+  --accent: var(--green-ink);
+  --success: var(--green-ink);
+  --info: var(--blue-ink);
+  --warning: var(--amber-ink);
+  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --space-4: 16px;
+  --text-sm: 13px;
+  --text-xs: 12px;
+  width: min(100%, 1024px);
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06);
 }
 
-.home-task-swipe li > div:has(> [data-swipe-more]) { min-height: 56px; }
-.home-task-swipe-selected > div:has(> [data-swipe-more]) { background: var(--selected); }
-.home-task-swipe [data-swipe-more] { width: 28px; height: 28px; }
-
-.home-task {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+.home-todo-heading {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 0;
-  border: 0;
-  background: transparent;
-  cursor: inherit;
-  text-align: start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
 }
 
-.home-task:focus-visible,
-.home-task-swipe [data-swipe-more]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+.home-todo-heading h2 {
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
 }
 
-.home-task-avatar {
-  --avatar-light: #cfe3d7;
-  --avatar-mid: #8fb8a6;
-  --avatar-deep: #61917e;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 70% 22%, var(--avatar-light), transparent 68%),
-    linear-gradient(140deg, var(--avatar-mid), var(--avatar-deep));
-}
-.home-task-avatar[data-tone="blue"] {
-  --avatar-light: #d9e5f1;
-  --avatar-mid: #a0b6d2;
-  --avatar-deep: #768fad;
-}
-.home-task-avatar[data-tone="amber"] {
-  --avatar-light: #eee3ca;
-  --avatar-mid: #d0b98f;
-  --avatar-deep: #b09468;
+.home-todo-filters {
+  --control-height-sm: 25px;
+  --radius-control: 9px;
+  --text-sm: 12px;
 }
 
-.home-task-copy {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
-}
+.home-todo-count { color: var(--text-muted); font-size: 11px; }
 
-.home-task-title,
-.home-task-context {
+.home-todo-table > div { border-width: 1px 0 0; border-radius: 0; }
+.home-todo-table table { letter-spacing: normal; }
+.home-todo-table th { --text-sm: 12px; }
+
+.home-todo-item { display: grid; min-width: 0; gap: 2px; }
+.home-todo-title, .home-todo-context {
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-}
-.home-task-title { color: var(--text); font-size: 14px; line-height: 19px; font-weight: 650; }
-.home-task-summary {
-  display: flex;
-  gap: 5px;
-  min-width: 0;
-  color: var(--secondary);
-  font-size: 12px;
-  line-height: 17px;
-}
-.home-task-owner { flex: none; white-space: nowrap; }
-.home-task-owner::before { content: "·"; margin-right: 5px; }
-.home-task-copy time {
-  justify-self: end;
-  color: var(--secondary);
-  font-size: 11px;
-  line-height: 17px;
   white-space: nowrap;
 }
-.home-task-copy .status {
-  justify-self: end;
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-  font-size: 11px;
-  line-height: 17px;
-}
-.home-task-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--well);
-  color: var(--secondary);
-  font-size: 12px;
-}
-.home-task-notice button {
-  min-height: 26px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--accent);
+
+.home-todo-title {
+  justify-self: start;
+  max-width: 100%;
+  color: var(--foreground);
   font-weight: 600;
+  line-height: 18px;
+  text-decoration: none;
+}
+
+.home-todo-context { color: var(--text-secondary); font-size: 12px; line-height: 16px; }
+.home-todo-date { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.home-todo-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
   white-space: nowrap;
 }
-.home-task-notice button:hover { background: var(--selected); }
+
+.home-todo-title:hover, .home-todo-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.home-todo-open svg { flex: none; }
+
+@media (width > 620px) {
+  .home-todo-table table { min-width: 620px; }
+  .home-todo-table thead th { height: 36px; }
+}
 
 /* Radix mounts the Arc menu outside the left panel. */
 :root [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
@@ -167,10 +107,6 @@
   --border: var(--edge);
   --danger: var(--overdue);
   --radius-panel: 12px;
-}
-
-[data-preview="frame"] #home-workbench :is(h1, .home-task-title, .home-task-context, .home-task-owner) {
-  background: linear-gradient(var(--frame-mark), var(--frame-mark)) left center / min(72px, 85%) 5px no-repeat;
 }
 
 @media (max-width: 760px) {
