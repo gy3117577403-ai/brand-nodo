@@ -20,6 +20,8 @@
   --success: var(--green-ink);
   --info: var(--blue-ink);
   --warning: var(--amber-ink);
+  --home-todo-head-height: 36px;
+  --home-todo-active-row: color-mix(in oklab, var(--accent) 8%, var(--surface));
   --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --space-4: 16px;
   --text-sm: 13px;
@@ -28,7 +30,7 @@
   margin-top: 12px;
   overflow: hidden;
   border: 1px solid var(--edge);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .06);
 }
@@ -43,6 +45,7 @@
 }
 
 .home-todo-heading h2 {
+  margin: 0;
   color: var(--foreground);
   font-size: 16px;
   font-weight: 600;
@@ -57,11 +60,44 @@
 
 .home-todo-count { color: var(--text-muted); font-size: 11px; }
 
-.home-todo-table > div { border-width: 1px 0 0; border-radius: 0; }
+.home-todo-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-todo-notes-toggle {
+  --control-height-sm: 29px;
+  --radius-control: 8px;
+  --space-2: 5px;
+  --space-3: 8px;
+  --text-sm: 12px;
+  color: var(--text-secondary);
+}
+
+.home-todo-notes-toggle[aria-expanded="true"],
+.home-todo-note-trigger[data-active] {
+  color: var(--accent);
+  background: var(--green-surface);
+}
+
+.home-todo-table { position: relative; }
+.home-todo-table > div:first-child {
+  --column-tint: var(--surface);
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
 .home-todo-table table { letter-spacing: normal; }
 .home-todo-table th { --text-sm: 12px; }
+.home-todo-table th[data-sorted] { --foreground: var(--accent); }
+.home-todo-table tbody tr:has(.home-todo-note-trigger[data-active]) {
+  --row-fill: var(--home-todo-active-row);
+}
 
 .home-todo-item { display: grid; min-width: 0; gap: 2px; }
+.home-todo-item-heading { display: flex; min-width: 0; align-items: center; gap: 4px; }
 .home-todo-title, .home-todo-context {
   min-width: 0;
   overflow: hidden;
@@ -70,9 +106,8 @@
 }
 
 .home-todo-title {
-  justify-self: start;
-  max-width: 100%;
   color: var(--foreground);
+  font-size: 14px;
   font-weight: 600;
   line-height: 18px;
   text-decoration: none;
@@ -80,6 +115,64 @@
 
 .home-todo-context { color: var(--text-secondary); font-size: 12px; line-height: 16px; }
 .home-todo-date { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.home-todo-note-trigger {
+  --control-height-sm: 23px;
+  flex: none;
+  width: 23px;
+  padding: 0;
+}
+
+.home-todo-note {
+  padding-block: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  animation: home-todo-note-in var(--duration-fast) var(--ease-standard) both;
+}
+
+.home-todo-note-inline {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--selected-outline);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface-muted);
+}
+
+.home-todo-note-resizer {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 1px;
+  display: grid;
+  width: 22px;
+  height: var(--home-todo-head-height);
+  place-items: center;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.home-todo-note-resizer::before {
+  box-sizing: border-box;
+  width: 6px;
+  height: 12px;
+  border-inline: 1px solid currentColor;
+  background: var(--surface);
+  content: "";
+}
+
+.home-todo-note-resizer:hover, .home-todo-note-resizer:focus-visible { color: var(--accent); }
+.home-todo-note-resizer:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.home-todo-panel .home-todo-status {
+  --badge-background: transparent;
+  --badge-gap: 6px;
+  --badge-dot: 6px;
+  padding: 0;
+  font-size: 12px;
+}
+
 .home-todo-open {
   display: inline-flex;
   align-items: center;
@@ -94,8 +187,28 @@
 .home-todo-open svg { flex: none; }
 
 @media (width > 620px) {
-  .home-todo-table table { min-width: 620px; }
-  .home-todo-table thead th { height: 36px; }
+  .home-todo-table table { min-width: 0; }
+  .home-todo-table thead th,
+  .home-todo-table thead button { height: var(--home-todo-head-height); }
+  .home-todo-table tbody td { height: 56px; }
+  .home-todo-table :is(th[data-key="href"], td[data-label="原单"]) { text-align: right; }
+  .home-todo-table :is(th[data-key="next"], td[data-label="备注"]) { border-inline-end: 1px solid var(--line); }
+  .home-todo-table tbody tr:has(.home-todo-note-trigger[data-active]) td {
+    --cell-base: var(--home-todo-active-row);
+  }
+}
+
+@media (pointer: coarse) {
+  .home-todo-note-resizer { width: 44px; }
+}
+
+@keyframes home-todo-note-in {
+  from { opacity: 0; transform: translateX(-3px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-todo-note { animation: none; }
 }
 
 /* Radix mounts the Arc menu outside the left panel. */
