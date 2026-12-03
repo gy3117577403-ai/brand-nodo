@@ -1,4 +1,4 @@
-import { Check, ExternalLink, X } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
@@ -31,6 +31,8 @@ interface OrderRow extends ProductionOrder, Record<string, unknown> {
   progress: number;
 }
 
+const dueFormatter = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "UTC" });
+
 function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
   return <span className="pipeline-project">
     {customer && <><span className="pipeline-customer">{customer}</span>{" · "}</>}
@@ -40,6 +42,22 @@ function CustomerProject({ customer, subject }: { customer?: string; subject: st
 
 function OrderProgress({ order, label }: { order: ProductionOrder; label: string }) {
   return <Progress className="pipeline-progress" label={label} value={order.completed} max={order.steps.length} showValue />;
+}
+
+function ProductionStepWindow({ order }: { order: OrderRow }) {
+  const previous = order.steps[order.completed - 1];
+  const next = order.steps[order.completed + 1];
+  return <ol className="pipeline-neighbor-steps" aria-label="相邻工序" role="list">
+    {previous && <li><span className="sr-only">上一道 </span>{previous}</li>}
+    <li aria-current="step">
+      {previous && <ChevronRight size={13} aria-hidden="true" />}
+      <Badge className="pipeline-step" size="sm" tone="info">{order.step}</Badge>
+    </li>
+    {next && <li>
+      <ChevronRight size={13} aria-hidden="true" />
+      <span className="sr-only">下一道 </span>{next}
+    </li>}
+  </ol>;
 }
 
 function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; formatAmount: PipelineLinks["formatAmount"] }) {
@@ -95,6 +113,8 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
   const orderRows: OrderRow[] = openOrders.map(item => ({
     ...item, step: currentProductionStep(item), progress: item.completed / item.steps.length
   }));
+  const earliestDue = openOrders.reduce((earliest, item) =>
+    !earliest || item.due < earliest ? item.due : earliest, "");
 
   function originalLink(id: string, source: PipelineSource) {
     return <a className="pipeline-source" href={originalHref(source, id)}
@@ -114,11 +134,18 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
       <Badge className={row.source === "production" ? "pipeline-step" : undefined} size="sm" tone={row.tone}>{row.status}</Badge> }
   ];
   const orderColumns: DataColumn<OrderRow>[] = [
-    { key: "id", label: "生产单号", width: "17%", render: (_, row) => originalLink(row.id, "production") },
-    { key: "subject", label: "客户 / 项目", width: "29%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
-    { key: "step", label: "当前工序", width: "16%", sortable: false, render: (_, row) => <Badge className="pipeline-step" size="sm" tone="info">{row.step}</Badge> },
-    { key: "due", label: "计划交期", width: "15%", render: (_, row) => <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> },
-    { key: "progress", label: "已完成工序", width: "23%", render: (_, row) => <OrderProgress order={row} label={row.completed + " / " + row.steps.length} /> }
+    { key: "id", label: "生产单 / 项目", width: "26%", render: (_, row) =>
+      <div className="pipeline-order-identity">
+        {originalLink(row.id, "production")}
+        <CustomerProject {...row} />
+      </div> },
+    { key: "step", label: "工序", width: "29%", sortable: false, render: (_, row) => <ProductionStepWindow order={row} /> },
+    { key: "due", label: "计划交期", width: "13%", render: (_, row) =>
+      <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> },
+    { key: "amount", label: "订单金额", width: "14%", numeric: true, render: (_, row) =>
+      <span className="pipeline-money">{formatAmount(row.amount)}</span> },
+    { key: "progress", label: "完成进度", width: "18%", render: (_, row) =>
+      <OrderProgress order={row} label={`已完成 ${row.completed}/${row.steps.length} 道`} /> }
   ];
 
   function clearStage() {
@@ -136,8 +163,12 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
             <span className="pipeline-tab-caption">在制订单进度 <Badge tone="neutral" size="sm">{openOrders.length}</Badge></span>
           </TabsTrigger>
         </TabsList>
-        {view === "pipeline" && <p className="pipeline-total">
-          <span>总管线额</span><strong className="tabular">{formatAmount(total)}</strong>
+        {view === "pipeline" && <p className="pipeline-summary">
+          <span>总管线额</span><strong>{formatAmount(total)}</strong>
+        </p>}
+        {view === "production" && earliestDue && <p className="pipeline-summary">
+          <span>最近计划交期</span>
+          <strong><time dateTime={earliestDue} title={earliestDue}>{dueFormatter.format(new Date(earliestDue))}</time></strong>
         </p>}
       </header>
       <TabsContent value="pipeline" className="pipeline-content">

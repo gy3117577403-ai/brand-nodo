@@ -20,7 +20,7 @@ async page => {
     const orderTable = card.getByRole("table", { name: "在制订单明细" });
     const stages = card.getByRole("radiogroup", { name: "筛选商机阶段" });
     const results = card.locator(".pipeline-results").getByRole("status");
-    const total = card.locator(".pipeline-total strong");
+    const total = card.locator(".pipeline-summary strong");
     const ship = stages.getByRole("radio", { name: /已报价跟进/ });
     const clear = card.getByRole("button", { name: "清除筛选" });
     const frame = tab.locator("#home-workbench-scroll");
@@ -150,11 +150,38 @@ async page => {
     assert(await production.getAttribute("aria-selected") === "true" && await orderTable.locator("tbody tr").count() === 4,
       "方向键打开在制订单页签");
     await checkCardSize(cardBounds, "切换到在制订单");
+    const layout = await orderTable.evaluate(element => {
+      const rows = [...element.tBodies[0].rows].map(row => row.getBoundingClientRect());
+      return { heights: rows.map(row => row.height), remaining: element.parentElement.getBoundingClientRect().bottom - rows.at(-1).bottom };
+    });
+    assert(layout.heights.every(height => Math.abs(height - 84) < 1) && layout.remaining >= 0 && layout.remaining < 60,
+      "四条 84 px 订单行完整放进固定高度");
+    const earliest = card.locator(".pipeline-summary time");
+    assert(await earliest.getAttribute("datetime") === "2026-12-05" && await earliest.innerText() === "12月5日",
+      "页签右侧显示最早计划交期");
     const entry = orderTable.getByRole("link", { name: "MO-261203-001", exact: true });
     const firstOrder = orderTable.getByRole("row").filter({
       has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
     });
-    assert(await firstOrder.getByRole("progressbar").getAttribute("aria-valuetext") === "40%", "工序进度为原单 2/5");
+    const orderProgress = firstOrder.getByRole("progressbar", { name: "已完成 2/5 道" });
+    assert(await orderProgress.getAttribute("aria-valuetext") === "40%", "工序进度为原单 2/5");
+    const flow = firstOrder.getByRole("list", { name: "相邻工序" });
+    const steps = await flow.getByRole("listitem").allTextContents();
+    assert(steps.length === 3 && steps[0].includes("激光切割") && steps[1].includes("折弯") && steps[2].includes("焊接") &&
+      await flow.locator('[aria-current="step"]').count() === 1, "工序按上一步、当前、下一步展示");
+    const finalOrder = orderTable.getByRole("row").filter({
+      has: tab.getByRole("link", { name: "MO-261201-004", exact: true })
+    });
+    assert(await finalOrder.getByRole("list", { name: "相邻工序" }).getByRole("listitem").count() === 2 &&
+      (await finalOrder.locator('[aria-current="step"]').innerText()).includes("终检"), "末道工序只显示已有节点");
+    assert((await firstOrder.locator(".pipeline-order-identity").innerText()).includes("储能汇流箱体") &&
+      await firstOrder.locator("time[datetime]").getAttribute("datetime") === "2026-12-08" &&
+      await firstOrder.locator(".pipeline-money").innerText() === "¥86,400.00", "同一行核对客户项目、交期和金额");
+    const productionMoney = orderTable.getByRole("button", { name: /订单金额/ });
+    await productionMoney.click();
+    assert(await orderTable.locator("tbody tr").first().locator(".pipeline-money").innerText() === "¥12,400.00",
+      "在制订单支持按金额排序");
+    checks.push("84 px 双层行、相邻工序、最近交期、订单金额与进度");
     assert(await hasKeyTypography(entry) && await hasKeyTypography(firstOrder.locator(".pipeline-step")),
       "生产单号与当前工序采用同一主文字样式");
     await entry.click();
@@ -220,8 +247,18 @@ async page => {
       "卡片在 320px 下完整落在屏内并跟随深色");
     await production.click();
     await orderTable.waitFor();
-    assert(await orderTable.evaluate(element => element.getBoundingClientRect().right <= innerWidth),
-      "在制表格适应窄屏");
+    assert(await orderTable.evaluate(element => {
+      const scroller = element.parentElement;
+      scroller.scrollTop = scroller.scrollHeight;
+      const last = element.tBodies[0].lastElementChild.getBoundingClientRect();
+      const cellsFit = [...element.tBodies[0].rows].every(row => {
+        const frame = row.getBoundingClientRect();
+        return [...row.querySelectorAll(".pipeline-source, .pipeline-money, .pipeline-neighbor-steps, .pipeline-progress")]
+          .every(field => field.getBoundingClientRect().right <= frame.right + 1);
+      });
+      return element.getBoundingClientRect().right <= innerWidth && cellsFit && scroller.scrollTop > 0 &&
+        last.bottom <= scroller.getBoundingClientRect().bottom + 1;
+    }), "窄屏两层信息完整，固定卡片内可以滚到最后一单");
     await checkCardSize(narrowBounds, "窄屏切换在制订单");
     assert(errors.length === 0, errors.join("\n"));
     checks.push("深色、320px 两个页签和运行时检查");

@@ -66,7 +66,7 @@
 .pipeline-tab-list [aria-selected="true"] { color: var(--accent); font-weight: 700; }
 .pipeline-tab-caption { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
-.pipeline-total {
+.pipeline-summary {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -149,7 +149,7 @@
 .pipeline-customer { font-weight: 500; }
 .pipeline-project, .pipeline-process, .pipeline-due { color: var(--muted); }
 
-.pipeline-money, .pipeline-total strong {
+.pipeline-money, .pipeline-summary strong {
   color: var(--text);
   font-size: var(--pipeline-key-size);
   font-weight: 700;
@@ -169,6 +169,53 @@
 
 .pipeline-progress { min-width: 82px; }
 .pipeline-table .pipeline-progress { --text-secondary: var(--muted); }
+
+.pipeline-order-identity {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 5px;
+}
+
+.pipeline-neighbor-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.pipeline-neighbor-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.pipeline-neighbor-steps svg { flex: none; }
+
+.pipeline-content-production .pipeline-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* Place Arc's value beside the track, with the completion count below. */
+.pipeline-content-production .pipeline-progress > :first-child { display: contents; }
+.pipeline-content-production .pipeline-progress > :first-child > :first-child {
+  grid-area: 2 / 1 / 3 / -1;
+  font-size: 12px;
+  line-height: 16px;
+}
+.pipeline-content-production .pipeline-progress > :first-child > :last-child {
+  grid-area: 1 / 2;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 18px;
+}
+.pipeline-content-production .pipeline-progress > :last-child { grid-area: 1 / 1; }
+
+@media (width > 620px) {
+  .pipeline-content-production .pipeline-table td { height: 84px; }
+}
 
 .pipeline-order-dialog.arc-workbench-theme {
   width: min(508px, calc(100vw - 28px));
@@ -197,4 +244,35 @@
   .pipeline-table th button { min-height: 32px; }
   .pipeline-table tbody td[data-primary] { flex: 1 0 auto; }
   .pipeline-progress { min-width: 70px; }
+  .pipeline-content-production .pipeline-table thead tr { flex-wrap: wrap; }
+  .pipeline-content-production .pipeline-table th button { padding-inline: 6px; }
+  .pipeline-content-production .pipeline-order-identity { gap: 3px; }
+  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
+    display: grid;
+    grid-template-areas:
+      "identity amount"
+      "steps steps"
+      "due progress";
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-block-size: 84px;
+    padding-block: 8px;
+    gap: 5px 8px;
+  }
+  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity)::after { content: none; }
+  .pipeline-content-production td[data-primary] { grid-area: identity; }
+  .pipeline-content-production td[data-label="工序"] { grid-area: steps; }
+  .pipeline-content-production td[data-label="计划交期"] { grid-area: due; }
+  .pipeline-content-production td[data-label="订单金额"] { grid-area: amount; }
+  .pipeline-content-production td[data-label="完成进度"] { grid-area: progress; }
+  .pipeline-content-production td[data-label="订单金额"] { padding-inline-start: 0; }
+}
+
+@media (max-width: 360px) {
+  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
+    grid-template-areas:
+      "identity identity"
+      "steps steps"
+      "due amount"
+      "progress progress";
+  }
 }
