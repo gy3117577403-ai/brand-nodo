@@ -2,7 +2,7 @@
   --quote-panel-padding: var(--home-card-inset);
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: var(--home-section-gap);
 }
 
 .home-quote-card {

@@ -56,8 +56,8 @@ async page => {
     const boardAfter = await board.boundingBox();
     const detailBounds = await panel.boundingBox();
     assert(JSON.stringify(boardAfter) === JSON.stringify(boardBefore), "打开环节时列表位置及尺寸固定");
-    assert(detailBounds.y === boardAfter.y && Math.abs(detailBounds.x - boardAfter.x - boardAfter.width - 16) < 1
-      && detailBounds.width >= 368 && detailBounds.width <= 424, "右栏顶部对齐、16 px 间距和宽度");
+    assert(detailBounds.y === boardAfter.y && Math.abs(detailBounds.x - boardAfter.x - boardAfter.width - 20) < 1
+      && Math.abs(detailBounds.width - 360) < 1, "右栏顶部对齐、20 px 间距与 360 px 宽度");
     assert(await tab.getByRole("region", { name: "业务指标" }).isVisible(), "展开时业务指标留在工作台");
     await tab.keyboard.press("Escape");
     await hiddenPanel();

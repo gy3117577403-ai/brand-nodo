@@ -37,11 +37,11 @@ async page => {
     const overview = await tab.locator(".home-overview").boundingBox();
     const metrics = await tab.getByRole("region", { name: "业务指标" }).boundingBox();
     const pipeline = await tab.getByRole("region", { name: "商机管线与在制订单" }).boundingBox();
-    assert(metrics.height <= 105 && Math.abs(overview.x - pipeline.x) < 1 &&
+    assert(Math.abs(Math.round(metrics.height) - 96) <= 2 && Math.abs(overview.x - pipeline.x) < 1 &&
       Math.abs(overview.width - pipeline.width) < 1 && pipeline.y < 780, "指标带、主栏与管线共用栅格边缘");
     assert(bounds.x === todoBounds.x && bounds.width === todoBounds.width &&
-      Math.abs(bounds.y - todoBounds.y - todoBounds.height - 12) <= 1 && bounds.height <= 260,
-      "待办下方同宽，间隔 12px，首屏高度紧凑");
+      Math.abs(bounds.y - todoBounds.y - todoBounds.height - 16) <= 1 && bounds.height <= 260,
+      "待办下方同宽，间隔 16 px，首屏高度紧凑");
     assert(await sentFrom() === "2026-11-27" && await sentTo() === "2026-12-03", "非北京时间的浏览器仍按北京时间统计");
     const barSlider = plot.getByRole("slider");
     await barSlider.press("Home");

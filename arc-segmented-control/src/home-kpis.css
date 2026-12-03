@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--panel-gap);
+  gap: var(--home-column-gap);
 }
 
 #home-workbench-kpis {
@@ -13,6 +13,7 @@
   border: 1px solid var(--edge);
   border-radius: var(--home-card-radius);
   background: var(--home-metrics-surface);
+  box-shadow: var(--home-card-shadow);
 }
 
 #home-workbench-kpis:empty { display: none; }
@@ -58,7 +59,8 @@
 
 .arc-workbench-theme.home-kpi-card {
   --surface: var(--home-metrics-surface);
-  min-block-size: 86px;
+  --space-5: 8px;
+  min-block-size: 82px;
 }
 
 .home-kpi-card:where(:not([data-hover]):not(:has(button:focus-visible))) { border-color: transparent; }
@@ -70,7 +72,7 @@
 
 .home-kpi-open-mark {
   position: absolute;
-  inset-block-start: 11px;
+  inset-block-start: 9px;
   inset-inline-end: 12px;
   color: var(--muted);
   pointer-events: none;
@@ -80,7 +82,7 @@
 
 .home-kpi-summary {
   position: relative;
-  margin-block-start: 5px;
+  margin-block-start: 4px;
 }
 
 .home-kpi-summary[data-goal] { padding-inline-end: 62px; }
@@ -108,7 +110,7 @@
 
 .home-kpi-context {
   display: flex;
-  min-height: 20px;
+  min-height: 18px;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;

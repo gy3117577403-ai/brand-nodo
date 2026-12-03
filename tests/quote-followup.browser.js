@@ -38,7 +38,8 @@ async page => {
     const railBounds = await rail.boundingBox();
     const todoBounds = await todo.boundingBox();
     const toolsBounds = await toolCard.boundingBox();
-    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && railBounds.width >= 368 && railBounds.width <= 424, "到期提醒与待办顶部对齐");
+    assert(Math.abs(railBounds.y - todoBounds.y) < 1 && Math.abs(railBounds.width - 360) < 1 &&
+      Math.abs(railBounds.x - todoBounds.x - todoBounds.width - 20) < 1, "到期提醒与待办顶部对齐，右栏收至 360 px");
     assert(toolsBounds.x === railBounds.x && toolsBounds.width === railBounds.width &&
       toolsBounds.y > railBounds.y + railBounds.height, "销售工具是独立且对齐的卡片");
     await rail.getByText("2 份临期", { exact: true }).waitFor();

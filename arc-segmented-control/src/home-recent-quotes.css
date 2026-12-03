@@ -3,7 +3,7 @@
   min-width: 0;
   /* Fixed table columns can retain their previous width until ResizeObserver runs. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--home-section-gap);
 }
 
 #home-recent-quotes:empty { display: none; }

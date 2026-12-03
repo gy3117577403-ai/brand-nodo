@@ -124,6 +124,25 @@
 
 }
 
+:root[data-theme="light"]:has(#home-workbench:not([hidden])) {
+  --canvas: #fff;
+  --canvas-glow: var(--canvas);
+  --well: #f7f9f8;
+  --edge: #dce5e0;
+  --line: #edf1ef;
+  --selected: #eaf3ee;
+  --home-todo-outline: #cedad3;
+  --workbench-floating-shadow: 0 10px 24px rgb(var(--shadow-rgb) / .12);
+}
+
+:root[data-theme="light"]:has(#home-workbench:not([hidden])) :is(.workspace, .workspace-topbar) {
+  background: var(--canvas);
+}
+
+:root[data-theme="light"]:has(#home-workbench:not([hidden])) .workspace-topbar {
+  box-shadow: inset 0 -1px var(--line);
+}
+
 /* NODO's light surfaces share one canvas across the workbench views. */
 :root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list, .workspace-nav-feature) {
   background: var(--surface);
