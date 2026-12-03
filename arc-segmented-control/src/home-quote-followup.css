@@ -72,21 +72,24 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px 5px 10px;
+  padding: 5px 6px 5px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--well);
 }
 
 .quote-reminder-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
+  min-width: 0;
 }
 
+.quote-reminder-facts > div { min-width: 0; }
+
 .quote-estimate-result dt { color: var(--secondary); font-size: 12px; }
-.quote-reminder-facts dd, .quote-estimate-result dd {
+.quote-estimate-result dd {
   margin-top: 4px;
   color: var(--text);
   font-size: 15px;
@@ -95,8 +98,14 @@
   overflow-wrap: anywhere;
 }
 
-.quote-reminder-facts dd { margin: 0; font-size: 14px; font-weight: 700; }
-.quote-reminder-deadline time { font-size: 14px; }
+.quote-reminder-facts dd {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 19.6px;
+  overflow-wrap: anywhere;
+}
+.quote-reminder-deadline time { white-space: nowrap; }
 .quote-reminder-deadline[data-urgent] time { color: var(--amber-ink); }
 
 .quote-reminder-actions {
@@ -107,7 +116,7 @@
 }
 
 .quote-reminder-reference {
-  color: var(--secondary);
+  color: var(--muted);
   font: 500 11px/16px "Cascadia Mono", Consolas, ui-monospace, monospace;
 }
 
@@ -116,7 +125,7 @@
   align-items: center;
   gap: 4px;
   min-height: 20px;
-  color: var(--green-ink);
+  color: var(--secondary);
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
@@ -125,10 +134,12 @@
 
 .quote-reminder .quote-reminder-copy {
   --control-height-md: 28px;
+  --space-2: 5px;
+  --space-5: 6px;
   --text-sm: 12px;
   --foreground: var(--selected);
   --background: var(--green-ink);
-  min-width: 112px;
+  min-width: 94px;
   border-color: var(--selected-outline);
 }
 @media (hover: hover) and (pointer: fine) {

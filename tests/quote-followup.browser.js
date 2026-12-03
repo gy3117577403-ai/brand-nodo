@@ -32,6 +32,15 @@ async page => {
     const secondDetails = rail.getByRole("region", { name: secondQuote });
     const taskPanel = tab.locator("#home-task-panel");
     const task = id => todo.locator('[data-task-id="' + id + '"]');
+    async function checkReminderFigures(details) {
+      const [deadline, amount] = await details.locator(".quote-reminder-facts dd").evaluateAll(fields =>
+        fields.map(field => {
+          const box = field.getBoundingClientRect();
+          return { size: getComputedStyle(field).fontSize, x: box.left, y: box.top, end: box.right };
+        }));
+      assert(deadline.size === "16px" && amount.size === "16px" &&
+        Math.abs(deadline.y - amount.y) < 1 && deadline.end < amount.x, "截止时间和金额放大后仍同排");
+    }
 
     await tab.goto(dashboard);
     await first.waitFor();
@@ -50,7 +59,9 @@ async page => {
     assert(await first.getAttribute("aria-expanded") === "true" && await second.getAttribute("aria-expanded") === "false", "最近到期的报价默认置顶展开");
     await rail.getByText("¥86,400.00", { exact: true }).waitFor();
     await rail.getByText("12月4日 18:00", { exact: true }).waitFor();
+    assert(Math.abs(railBounds.height - 196) < 1, "放大价格和截止时间后保持提醒卡片高度");
     const desktopFacts = await firstDetails.locator(".quote-reminder-facts").boundingBox();
+    await checkReminderFigures(firstDetails);
     const desktopActions = await firstDetails.locator(".quote-reminder-actions").boundingBox();
     assert(desktopFacts.x + desktopFacts.width <= desktopActions.x &&
       desktopFacts.y + desktopFacts.height > desktopActions.y &&
@@ -59,13 +70,14 @@ async page => {
     await tab.waitForFunction(() => document.activeElement?.textContent?.includes("变频器散热罩"));
     await tab.keyboard.press("Enter");
     await rail.getByText("¥112,000.00", { exact: true }).waitFor();
+    await checkReminderFigures(secondDetails);
     assert(await first.getAttribute("aria-expanded") === "false", "展开下一份报价时关闭上一份");
     await second.press("Space");
     assert(await second.getAttribute("aria-expanded") === "false", "已展开报价支持原位收起");
     await first.click();
     passed.push("桌面紧凑信息带、两张功能卡、按到期排序和键盘切换");
 
-    const copy = firstDetails.getByRole("button", { name: /^复制催单话术/ });
+    const copy = firstDetails.getByRole("button", { name: "复制话术", exact: true });
     await copy.click();
     assert(await copy.getAttribute("aria-busy") === "true", "复制等待期间保持 pending");
     const copied = await tab.evaluate(() => {

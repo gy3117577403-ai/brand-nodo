@@ -24,6 +24,7 @@
 }
 
 .home-pipeline {
+  position: relative;
   min-width: 0;
   block-size: 484px;
   overflow: clip;
@@ -32,6 +33,15 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--home-card-shadow);
+}
+
+.pipeline-scroll-boundary {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  pointer-events: none;
 }
 
 .pipeline-tabs {
@@ -115,6 +125,8 @@
   scrollbar-gutter: stable;
   scrollbar-color: var(--scroll-thumb) var(--surface);
 }
+/* Keep wheel and touch scrolling on the page until the card's bottom is visible. */
+.home-pipeline[data-table-scroll-deferred] .pipeline-table > div > div:has(> table) { overflow-y: hidden; }
 .pipeline-table thead { position: sticky; z-index: 2; inset-block-start: 0; }
 .pipeline-table th, .pipeline-table th button { height: 37px; }
 :root[data-theme="light"] .pipeline-table th { --cell-fill: var(--well); }

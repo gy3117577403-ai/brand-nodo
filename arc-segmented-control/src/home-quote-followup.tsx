@@ -78,7 +78,8 @@ function QuoteReminder({
       <div className="quote-reminder-actions">
         <ActionButton
           className="quote-reminder-copy"
-          label="复制催单话术"
+          label="复制话术"
+          title="复制催单话术"
           pendingLabel="复制中"
           successLabel="已复制"
           onAction={async () => {

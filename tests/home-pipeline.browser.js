@@ -44,6 +44,41 @@ async page => {
     assert(firstStage.y === lastStage.y, "宽屏五张阶段卡同排");
     checks.push("跨两栏位置、默认视图与阶段卡数量");
     assert(cardBounds.height === 484, "桌面使用满数据时的卡片高度");
+
+    const partial = await table.evaluate(element => {
+      const viewport = element.closest(".home-workbench-scroll");
+      const tableFrame = element.parentElement;
+      const bottom = viewport.getBoundingClientRect().bottom;
+      viewport.scrollTop += tableFrame.getBoundingClientRect().top - bottom + 108;
+      return {
+        top: viewport.scrollTop,
+        x: tableFrame.getBoundingClientRect().left + 150, y: bottom - 30
+      };
+    });
+    await tab.waitForFunction(() => document.querySelector(".home-pipeline").hasAttribute("data-table-scroll-deferred"));
+    await tab.mouse.move(partial.x, partial.y);
+    await tab.mouse.wheel(0, 120);
+    await tab.waitForFunction(top => document.querySelector("#home-workbench-scroll").scrollTop > top, partial.top);
+    assert(await table.evaluate(element => element.parentElement.scrollTop) === 0, "管线只露出一部分时先滚动页面");
+
+    await frame.evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await tab.waitForFunction(() => !document.querySelector(".home-pipeline").hasAttribute("data-table-scroll-deferred"));
+    const visibleTable = await table.evaluate(element => {
+      const box = element.parentElement.getBoundingClientRect();
+      return { x: box.left + 140, y: box.top + 44 };
+    });
+    const pageBottom = await frame.evaluate(scroll => scroll.scrollTop);
+    await tab.mouse.move(visibleTable.x, visibleTable.y);
+    await tab.mouse.wheel(0, 120);
+    await tab.waitForFunction(() => document.querySelector(".pipeline-table table").parentElement.scrollTop > 0);
+    assert(await frame.evaluate(scroll => scroll.scrollTop) === pageBottom, "到底后在固定卡片内滚动表格");
+
+    await table.evaluate(element => { element.parentElement.scrollTop = 0; });
+    await tab.mouse.move(visibleTable.x, visibleTable.y + 10);
+    await tab.mouse.wheel(0, -120);
+    await tab.waitForFunction(top => document.querySelector("#home-workbench-scroll").scrollTop < top, pageBottom);
+    checks.push("滚轮先滚页面，管线出现后翻行，反向滚动可回到页面");
+
     await frame.evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     const scrolledTop = await frame.evaluate(scroll => scroll.scrollTop);
     const scrollsInside = await table.evaluate(element => {

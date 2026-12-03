@@ -319,12 +319,12 @@
   color: var(--foreground);
 }
 .home-todo-number {
-  font: 700 15px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 700 17px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
 
-.home-todo-context, .home-todo-caption { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
-.home-todo-owner { color: var(--foreground); font-size: 13px; line-height: 18px; }
+.home-todo-context, .home-todo-caption { color: var(--muted); font-size: 12px; line-height: 17px; }
+.home-todo-owner { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
 .home-todo-row-end { display: grid; justify-items: end; gap: 3px; }
 
 .home-todo-open {
@@ -346,7 +346,7 @@
 .home-todo-open[data-actionable] { color: var(--green-ink); background: var(--green-surface); }
 .home-todo-open:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--green-ink); background: var(--selected); }
 .home-todo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.home-todo-date { color: var(--text-secondary); font-size: 12px; line-height: 15px; white-space: nowrap; }
+.home-todo-date { color: var(--muted); font-size: 12px; line-height: 15px; white-space: nowrap; }
 .home-todo-type {
   flex: none;
   padding: 1px 5px;
@@ -366,10 +366,10 @@
   display: flex; align-items: center; min-height: 21px; margin: 0; padding: 0; list-style: none;
 }
 .home-todo-stages li, .home-todo-current { display: inline-flex; align-items: center; gap: 5px; }
-.home-todo-stages li { flex: none; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.home-todo-stages li { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .home-todo-stages li + li::before { width: 12px; height: 1px; margin-inline: 6px 2px; background: var(--control-outline); content: ""; }
 .home-todo-current, .home-todo-stages :is([aria-current="step"], [data-state="finished"]) {
-  color: var(--green-ink); font-size: 14px; font-weight: 700;
+  color: var(--green-ink); font-size: 16px; font-weight: 700; line-height: 21px;
 }
 .home-todo-mark {
   box-sizing: border-box; display: inline-grid; place-items: center; flex: none;

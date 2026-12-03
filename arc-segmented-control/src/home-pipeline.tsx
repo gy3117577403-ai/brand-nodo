@@ -1,5 +1,5 @@
 import { Check, ExternalLink, X } from "lucide-react";
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
 import Button from "./arc/button/button";
@@ -74,6 +74,20 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
   const [stage, setStage] = useState<PipelineStage | null>(null);
   const stageCards = useRef<HTMLDivElement>(null);
   const orderLink = useRef<HTMLAnchorElement | null>(null);
+  const scrollBoundary = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const boundary = scrollBoundary.current;
+    const card = boundary?.parentElement;
+    const viewport = card?.closest(".home-workbench-scroll");
+    if (!boundary || !card || !viewport || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      card.toggleAttribute("data-table-scroll-deferred", !entry.isIntersecting);
+    }, { root: viewport });
+    observer.observe(boundary);
+    return () => observer.disconnect();
+  }, []);
 
   const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes), [projects, quotes]);
   const activeStage = pipelineStages.find(item => item.value === stage);
@@ -111,6 +125,7 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
   }
 
   return <section className="home-pipeline arc-workbench-theme" aria-label="商机管线与在制订单">
+    <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
     <Tabs className="pipeline-tabs" value={view} onValueChange={setView}>
       <header className="pipeline-heading">
         <TabsList className="pipeline-tab-list" aria-label="管线视图">
