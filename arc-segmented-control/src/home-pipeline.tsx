@@ -111,7 +111,7 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
   }
 
   return <section className="home-pipeline arc-workbench-theme" aria-label="商机管线与在制订单">
-    <Tabs value={view} onValueChange={setView}>
+    <Tabs className="pipeline-tabs" value={view} onValueChange={setView}>
       <header className="pipeline-heading">
         <TabsList className="pipeline-tab-list" aria-label="管线视图">
           <TabsTrigger value="pipeline">商机管线</TabsTrigger>

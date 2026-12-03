@@ -23,6 +23,12 @@ async page => {
     const total = card.locator(".pipeline-total strong");
     const ship = stages.getByRole("radio", { name: /已报价跟进/ });
     const clear = card.getByRole("button", { name: "清除筛选" });
+    const frame = tab.locator("#home-workbench-scroll");
+    async function checkCardSize(expected, state) {
+      const bounds = await card.boundingBox();
+      assert(Math.abs(bounds.height - expected.height) < 1 && Math.abs(bounds.width - expected.width) < 1,
+        state + "后卡片尺寸变化");
+    }
 
     await table.waitFor();
     const quoteBounds = await tab.getByRole("region", { name: "近 7 天已发出报价" }).boundingBox();
@@ -37,6 +43,20 @@ async page => {
     const lastStage = await stages.getByRole("radio").last().boundingBox();
     assert(firstStage.y === lastStage.y, "宽屏五张阶段卡同排");
     checks.push("跨两栏位置、默认视图与阶段卡数量");
+    assert(cardBounds.height === 484, "桌面使用满数据时的卡片高度");
+    await frame.evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    const scrolledTop = await frame.evaluate(scroll => scroll.scrollTop);
+    const scrollsInside = await table.evaluate(element => {
+      const scroll = element.parentElement;
+      const headerTop = element.tHead.getBoundingClientRect().top;
+      scroll.scrollTop = scroll.scrollHeight;
+      const last = element.tBodies[0].lastElementChild.getBoundingClientRect();
+      const good = scroll.scrollTop > 0 && last.bottom <= scroll.getBoundingClientRect().bottom + 1 &&
+        Math.abs(element.tHead.getBoundingClientRect().top - headerTop) < 1;
+      scroll.scrollTop = 0;
+      return good;
+    });
+    assert(scrollsInside, "长表能在卡片内滚到末行，表头保持可见");
 
     const wholeAmount = await total.innerText();
     for (const [stage, count] of [
@@ -49,10 +69,13 @@ async page => {
       assert(await total.innerText() === wholeAmount, "筛选不改变全口径金额");
       if (count === 0) await table.getByText("此阶段暂无单据").waitFor();
       else assert(await table.locator("tbody tr").count() === count, stage + "只显示对应单据");
+      await checkCardSize(cardBounds, stage);
     }
     await clear.click();
     await clear.waitFor({ state: "hidden" });
     assert(await table.locator("tbody tr").count() === 20, "取消筛选恢复全部单据");
+    await checkCardSize(cardBounds, "清除筛选");
+    assert(await frame.evaluate(scroll => scroll.scrollTop) === scrolledTop, "筛选和清除时外层滚动位置稳定");
     const amountSort = table.getByRole("button", { name: /预估金额/ });
     await amountSort.click();
     await amountSort.click();
@@ -84,6 +107,7 @@ async page => {
     await orderTable.waitFor();
     assert(await production.getAttribute("aria-selected") === "true" && await orderTable.locator("tbody tr").count() === 4,
       "方向键打开在制订单页签");
+    await checkCardSize(cardBounds, "切换到在制订单");
     const entry = orderTable.getByRole("link", { name: "MO-261203-001", exact: true });
     const firstOrder = orderTable.getByRole("row").filter({
       has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
@@ -123,6 +147,19 @@ async page => {
 
     await tab.evaluate(() => workbenchAppearance.select("dark"));
     await tab.setViewportSize({ width: 320, height: 844 });
+    const narrowBounds = await card.boundingBox();
+    await stages.getByRole("radio", { name: /待回款/ }).click();
+    await table.getByText("此阶段暂无单据").waitFor();
+    await checkCardSize(narrowBounds, "窄屏空结果");
+    await clear.click();
+    await table.getByRole("link").last().waitFor();
+    await checkCardSize(narrowBounds, "窄屏恢复全部");
+    assert(await table.evaluate(element => {
+      const scroll = element.parentElement;
+      scroll.scrollTop = scroll.scrollHeight;
+      return scroll.scrollTop > 0 && element.tBodies[0].lastElementChild.getBoundingClientRect().bottom <=
+        scroll.getBoundingClientRect().bottom + 1;
+    }), "窄屏长表也能滚到末行");
     assert(await card.evaluate(element => element.getBoundingClientRect().right <= innerWidth &&
       document.documentElement.dataset.theme === "dark" && getComputedStyle(element).backgroundColor === "rgb(27, 38, 33)"),
       "卡片在 320px 下完整落在屏内并跟随深色");
@@ -130,8 +167,10 @@ async page => {
     await orderTable.waitFor();
     assert(await orderTable.evaluate(element => element.getBoundingClientRect().right <= innerWidth),
       "在制表格适应窄屏");
+    await checkCardSize(narrowBounds, "窄屏切换在制订单");
     assert(errors.length === 0, errors.join("\n"));
     checks.push("深色、320px 两个页签和运行时检查");
+    checks.push("桌面和窄屏的长列表、少量、空状态及切换页签等高，长表内部滚动");
     return checks;
   } finally {
     await context.close();
