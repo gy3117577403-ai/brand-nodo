@@ -130,8 +130,6 @@
 .pipeline-table thead { position: sticky; z-index: 2; inset-block-start: 0; }
 .pipeline-table th, .pipeline-table th button { height: 37px; }
 :root[data-theme="light"] .pipeline-table th { --cell-fill: var(--well); }
-.pipeline-table td { height: 44px; }
-.pipeline-content:not(.pipeline-content-production) .pipeline-table :is(th[data-key="status"], td:last-child) { text-align: right; }
 
 .pipeline-source {
   display: inline-flex;
@@ -177,6 +175,37 @@
   gap: 5px;
 }
 
+.pipeline-content-opportunity .pipeline-table table { table-layout: fixed; }
+.pipeline-content-opportunity .pipeline-order-identity { gap: 3px; }
+.pipeline-content-opportunity :is(.pipeline-order-identity .pipeline-project, .pipeline-process) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pipeline-row-stage {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 3px;
+}
+
+.pipeline-row-stage .pipeline-state-badge {
+  --badge-height: 22px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pipeline-stage-context {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .pipeline-neighbor-steps {
   display: flex;
   flex-wrap: wrap;
@@ -214,6 +243,7 @@
 .pipeline-content-production .pipeline-progress > :last-child { grid-area: 1 / 1; }
 
 @media (width > 620px) {
+  .pipeline-content-opportunity .pipeline-table td { height: 56px; }
   .pipeline-content-production .pipeline-table td { height: 84px; }
 }
 
@@ -244,7 +274,41 @@
   .pipeline-table th button { min-height: 32px; }
   .pipeline-table tbody td[data-primary] { flex: 1 0 auto; }
   .pipeline-progress { min-width: 70px; }
-  .pipeline-content-production .pipeline-table thead tr { flex-wrap: wrap; }
+  .pipeline-content-opportunity .pipeline-table thead {
+    position: sticky;
+    background: var(--well);
+  }
+  .pipeline-content .pipeline-table thead tr { flex-wrap: wrap; }
+  .pipeline-content-opportunity .pipeline-table thead tr { justify-content: space-between; }
+  .pipeline-content-opportunity th:not([data-sortable]) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pipeline-content-opportunity .pipeline-table th button { padding-inline: 6px; }
+  .pipeline-content-opportunity .pipeline-table tbody tr:has(.pipeline-order-identity) {
+    display: grid;
+    grid-template-areas:
+      "identity amount"
+      "stage process";
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 38%);
+    min-block-size: 56px;
+    align-items: center;
+    padding-block: 7px;
+    gap: 5px 8px;
+  }
+  .pipeline-content-opportunity .pipeline-table tbody tr:has(.pipeline-order-identity)::after { content: none; }
+  .pipeline-content-opportunity td[data-primary] { grid-area: identity; }
+  .pipeline-content-opportunity td[data-label="当前阶段"] { grid-area: stage; }
+  .pipeline-content-opportunity td[data-label="核心工艺"] { grid-area: process; }
+  .pipeline-content-opportunity .pipeline-table td[data-numeric]:not([data-primary]) {
+    grid-area: amount;
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    text-align: right;
+  }
   .pipeline-content-production .pipeline-table th button { padding-inline: 6px; }
   .pipeline-content-production .pipeline-order-identity { gap: 3px; }
   .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
@@ -268,6 +332,26 @@
 }
 
 @media (max-width: 360px) {
+  .pipeline-content-opportunity .pipeline-stages {
+    --text-sm: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+  }
+  .pipeline-content-opportunity .pipeline-stages [role="radio"] {
+    gap: 0 4px;
+    padding-inline: 7px;
+  }
+  .pipeline-content-opportunity .pipeline-stages [role="radio"] > [aria-hidden="true"] {
+    width: 14px;
+    height: 14px;
+  }
+  .pipeline-content-opportunity .pipeline-stage-label { gap: 4px; }
+  .pipeline-content-opportunity .pipeline-table tbody tr:has(.pipeline-order-identity) {
+    grid-template-areas:
+      "identity identity"
+      "stage amount"
+      "process process";
+  }
   .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
     grid-template-areas:
       "identity identity"

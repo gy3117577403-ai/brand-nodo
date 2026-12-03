@@ -34,7 +34,7 @@ interface OrderRow extends ProductionOrder, Record<string, unknown> {
 const dueFormatter = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "UTC" });
 
 function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
-  return <span className="pipeline-project">
+  return <span className="pipeline-project" title={customer ? `${customer} · ${subject}` : subject}>
     {customer && <><span className="pipeline-customer">{customer}</span>{" · "}</>}
     {subject}
   </span>;
@@ -125,13 +125,22 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
   }
 
   const pipelineColumns: DataColumn<PipelineRow>[] = [
-    { key: "id", label: "单号", width: "17%", render: (_, row) => originalLink(row.id, row.source) },
-    { key: "subject", label: "客户 / 项目", width: "27%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
-    { key: "process", label: "核心工艺", width: "27%", sortable: false, render: (_, row) => <span className="pipeline-process">{row.process}</span> },
-    { key: "amount", label: "预估金额", width: "15%", numeric: true, render: (_, row) =>
-      <span className="pipeline-money" data-missing={row.amount === null || undefined}>{formatAmount(row.amount)}</span> },
-    { key: "status", label: "跟进状态", width: "14%", sortable: false, render: (_, row) =>
-      <Badge className={row.source === "production" ? "pipeline-step" : undefined} size="sm" tone={row.tone}>{row.status}</Badge> }
+    { key: "id", label: "单号 / 项目", width: "33%", render: (_, row) =>
+      <div className="pipeline-order-identity">
+        {originalLink(row.id, row.source)}
+        <CustomerProject {...row} />
+      </div> },
+    { key: "status", label: "当前阶段", width: "22%", sortable: false, render: (_, row) => {
+      const group = stage === null ? pipelineStages.find(item => item.value === row.stage)?.label : undefined;
+      return <div className="pipeline-row-stage">
+        <Badge className={row.source === "production" ? "pipeline-step" : "pipeline-state-badge"} size="sm" tone={row.tone}>{row.status}</Badge>
+        {group && group !== row.status && <span className="pipeline-stage-context">{group}</span>}
+      </div>;
+    } },
+    { key: "process", label: "核心工艺", width: "25%", sortable: false, render: (_, row) =>
+      <span className="pipeline-process" title={row.process === "—" ? undefined : row.process}>{row.process}</span> },
+    { key: "amount", label: "预估金额", width: "20%", numeric: true, render: (_, row) =>
+      <span className="pipeline-money" data-missing={row.amount === null || undefined}>{formatAmount(row.amount)}</span> }
   ];
   const orderColumns: DataColumn<OrderRow>[] = [
     { key: "id", label: "生产单 / 项目", width: "26%", render: (_, row) =>
@@ -171,7 +180,7 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
           <strong><time dateTime={earliestDue} title={earliestDue}>{dueFormatter.format(new Date(earliestDue))}</time></strong>
         </p>}
       </header>
-      <TabsContent value="pipeline" className="pipeline-content">
+      <TabsContent value="pipeline" className="pipeline-content pipeline-content-opportunity">
         <RadioCards className="pipeline-stages" aria-label="筛选商机阶段" ref={stageCards}
           style={{ "--min-column": "max(136px, calc((100% - 40px) / 5))" } as CSSProperties}
           options={pipelineStages.map(item => ({

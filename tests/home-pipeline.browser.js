@@ -51,6 +51,31 @@ async page => {
     assert(firstStage.y === lastStage.y, "宽屏五张阶段卡同排");
     checks.push("跨两栏位置、默认视图与阶段卡数量");
     assert(cardBounds.height === 484, "桌面使用满数据时的卡片高度");
+    const rowLayout = await table.evaluate(element => {
+      const bottom = element.parentElement.getBoundingClientRect().bottom;
+      const rows = [...element.tBodies[0].rows].map(row => row.getBoundingClientRect());
+      return { heights: rows.map(row => row.height), fullyVisible: rows.filter(row => row.bottom <= bottom + 1).length };
+    });
+    assert(rowLayout.heights.every(height => Math.abs(height - 56) < 1) && rowLayout.fullyVisible >= 5,
+      "56 px 双层商机行，宽屏内可整行看到至少五条");
+    const manufacturing = table.getByRole("row").filter({
+      has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
+    });
+    const identity = manufacturing.locator(".pipeline-order-identity");
+    assert(await identity.evaluate(element => {
+      const link = element.querySelector(".pipeline-source").getBoundingClientRect();
+      const context = element.querySelector(".pipeline-project");
+      return context.textContent.includes("泊汀成套 · 储能汇流箱体") &&
+        context.getBoundingClientRect().top >= link.bottom;
+    }), "客户和项目排在同一单号下方");
+    assert((await manufacturing.locator(".pipeline-step").innerText()).includes("折弯") &&
+      await manufacturing.locator(".pipeline-stage-context").innerText() === "打样 / 量产" &&
+      await manufacturing.locator(".pipeline-money").innerText() === "¥86,400.00", "当前状态、所属阶段和金额匹配原单");
+    const process = manufacturing.locator(".pipeline-process");
+    assert(await process.getAttribute("title") === "SUS304 · 2.0 mm · 激光切割 / 折弯 / 焊接" &&
+      await process.evaluate(element => getComputedStyle(element).textOverflow === "ellipsis"),
+      "核心工艺一行收尾并提供完整提示");
+    checks.push("56 px 商机双层行、单号下的项目、当前阶段与金额");
 
     const partial = await table.evaluate(element => {
       const viewport = element.closest(".home-workbench-scroll");
@@ -111,11 +136,13 @@ async page => {
       assert(await total.innerText() === wholeAmount, "筛选不改变全口径金额");
       if (count === 0) await table.getByText("此阶段暂无单据").waitFor();
       else assert(await table.locator("tbody tr").count() === count, stage + "只显示对应单据");
+      assert(await table.locator(".pipeline-stage-context").count() === 0, "筛选后聚焦每单的具体状态");
       await checkCardSize(cardBounds, stage);
     }
     await clear.click();
     await clear.waitFor({ state: "hidden" });
-    assert(await table.locator("tbody tr").count() === 20, "取消筛选恢复全部单据");
+    assert(await table.locator("tbody tr").count() === 20 && await table.locator(".pipeline-stage-context").count() > 0,
+      "取消筛选恢复全部单据和阶段上下文");
     await checkCardSize(cardBounds, "清除筛选");
     assert(await frame.evaluate(scroll => scroll.scrollTop) === scrolledTop, "筛选和清除时外层滚动位置稳定");
     const amountSort = table.getByRole("button", { name: /预估金额/ });
@@ -238,10 +265,12 @@ async page => {
     })), "窄屏上加大的单号和金额完整且不重叠");
     assert(await table.evaluate(element => {
       const scroll = element.parentElement;
+      scroll.scrollTop = 0;
+      const headTop = element.tHead.getBoundingClientRect().top;
       scroll.scrollTop = scroll.scrollHeight;
       return scroll.scrollTop > 0 && element.tBodies[0].lastElementChild.getBoundingClientRect().bottom <=
-        scroll.getBoundingClientRect().bottom + 1;
-    }), "窄屏长表也能滚到末行");
+        scroll.getBoundingClientRect().bottom + 1 && Math.abs(element.tHead.getBoundingClientRect().top - headTop) < 1;
+    }), "窄屏长表滚到末行时表头仍固定");
     assert(await card.evaluate(element => element.getBoundingClientRect().right <= innerWidth &&
       document.documentElement.dataset.theme === "dark" && getComputedStyle(element).backgroundColor === "rgb(27, 38, 33)"),
       "卡片在 320px 下完整落在屏内并跟随深色");
