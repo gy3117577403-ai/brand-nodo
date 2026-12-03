@@ -29,10 +29,17 @@ async page => {
     assert(await board.locator("tbody tr").count() === 2, "待我处理范围");
     await filter("等待协作").click();
     assert(await board.locator("tbody tr").count() === 1, "等待协作范围");
+    await row("PRJ-0025").locator("time").click();
+    await tab.getByRole("tabpanel", { name: "技术接收" }).getByRole("heading", { name: "接收要求" }).waitFor();
+    await tab.keyboard.press("Escape");
+    await row("PRJ-0025").waitFor();
+    assert(await filter("等待协作").getAttribute("aria-pressed") === "true", "返回保留筛选");
+    await tab.waitForFunction(() => document.activeElement?.dataset.taskId === "PRJ-0025");
     await filter("全部").click();
     await board.getByRole("columnheader", { name: /单号/ }).getByRole("button").click();
     assert(await board.locator("thead [data-key=id]").getAttribute("aria-sort") === "ascending", "单号升序");
     await row("PRJ-0012").getByRole("button", { name: /备注/ }).click();
+    assert(tab.url() === dashboard, "备注不能触发行导航");
     const separator = board.getByRole("separator");
     await separator.focus();
     const initial = Number(await separator.getAttribute("aria-valuenow"));
@@ -45,14 +52,27 @@ async page => {
     await tab.mouse.up();
     assert(Number(await separator.getAttribute("aria-valuenow")) > initial + 12, "拖宽备注");
     await board.getByRole("button", { name: "收起备注" }).click();
-    for (const [id, role] of [["PRJ-0025", "eng"], ["PRJ-0012", null]]) {
-      await row(id).getByRole("link").click();
+    for (const [id, role, stage, section] of [["PRJ-0025", "eng", "技术接收", "上次交接"], ["PRJ-0012", null, "退回补件", "退回原因"]]) {
+      // The middle cell has plenty of empty space to the right of its stage name.
+      const cell = row(id).locator('td[data-label="当前环节"]');
+      const size = await cell.boundingBox();
+      await cell.click({ position: { x: size.width - 12, y: size.height / 2 } });
       const query = new URL(tab.url()).searchParams;
-      assert(query.get("project") === id && query.get("role") === role, "项目原单跳转 " + id);
+      assert(query.get("project") === id && query.get("role") === role && query.get("task") === "current", "项目环节地址 " + id);
+      const panel = tab.getByRole("tabpanel", { name: stage });
+      await panel.getByRole("heading", { name: section }).waitFor();
+      assert(await tab.getByRole("tab", { name: stage }).getAttribute("aria-selected") === "true", "选中项目当前环节");
+      await panel.getByText("项目需求摘要.txt").click();
+      assert(await panel.locator("details[open]").count() === 1, "可展开当前项目资料");
       await tab.goBack();
       await row(id).waitFor();
     }
-    checked.push("筛选、排序、备注键盘与拖拽、项目原单和返回");
+    await tab.goForward();
+    await tab.reload();
+    await tab.getByRole("tabpanel", { name: "退回补件" }).getByRole("heading", { name: "需补资料" }).waitFor();
+    await tab.getByRole("button", { name: "返回工作台" }).click();
+    await row("PRJ-0012").waitFor();
+    checked.push("整行空白与时间进入原项目环节，筛选、备注、键盘焦点、前进后退及刷新");
 
     await tab.setViewportSize({ width: 320, height: 760 });
     await board.getByRole("button", { name: "展开备注" }).click();
@@ -65,8 +85,34 @@ async page => {
     });
     assert(compact, "窄屏布局溢出或流程没有换行");
     await board.getByRole("button", { name: "收起备注" }).click();
+    await row("PRJ-0012").getByText("雾汀机电").click();
+    await tab.getByRole("tabpanel", { name: "退回补件" }).waitFor();
+    const mobileDetail = tab.locator("#project-detail");
+    await mobileDetail.evaluate(panel => Promise.all(panel.getAnimations().map(animation => animation.finished)));
+    assert(await mobileDetail.evaluate(panel => {
+      const width = document.documentElement.clientWidth;
+      const bounds = panel.getBoundingClientRect();
+      const tabs = panel.querySelector("[role=tablist]");
+      return bounds.width >= width - 32 && bounds.left >= 0 && bounds.right <= width
+        && tabs.scrollWidth <= tabs.clientWidth + 1 && document.documentElement.scrollWidth === width;
+    }), "窄屏直接展示完整环节和全部页签");
+    await tab.goBack();
+    await row("PRJ-0012").waitFor();
     await tab.setViewportSize({ width: 1655, height: 881 });
-    checked.push("320 px 换行及行内备注");
+    const touch = await page.context().browser().newContext({ viewport: { width: 390, height: 820 }, isMobile: true, hasTouch: true });
+    try {
+      const phone = await touch.newPage();
+      await phone.goto(dashboard);
+      const phoneBoard = phone.getByRole("region", { name: "我的待办" });
+      await phoneBoard.getByText("雾汀机电", { exact: true }).tap();
+      await phone.getByRole("tabpanel", { name: "退回补件" }).waitFor();
+      await phone.getByRole("button", { name: "返回工作台" }).tap();
+      await phoneBoard.getByRole("button", { name: /交接退回补件的备注/ }).tap();
+      assert(phone.url() === dashboard && await phoneBoard.getByText("收起备注").isVisible(), "触屏区分客户链接和备注按钮");
+    } finally {
+      await touch.close();
+    }
+    checked.push("320 px 完整环节及行内备注，390 px 触摸客户、返回和独立便签");
 
     // The sales account receives the approved snapshot. It never approves from the inbox.
     const receive = stage => tab.evaluate(value => salesWorkbench.receiveQuoteResult({
@@ -76,6 +122,12 @@ async page => {
     await row("S00042").waitFor();
     assert((await stages("S00042")).join("/") === "核算/待批准/发出", "中间三个节点");
     assert(await row("S00042").getByText("50%").isVisible(), "待审批完成率");
+    await row("S00042").getByRole("link").press("Enter");
+    const approval = tab.getByRole("dialog", { name: "报价审批进度" });
+    await approval.getByText("S00042", { exact: true }).waitFor();
+    assert(!await approval.getByRole("button", { name: "登记已发出" }).isVisible(), "审批阶段不可登记发出");
+    await tab.keyboard.press("Escape");
+    await row("S00042").waitFor();
     const existing = await row("S00042").elementHandle();
     assert(await receive("approved"), "接收批准结果");
     await row("S00042").getByText("75%").waitFor();
@@ -88,11 +140,13 @@ async page => {
     await other.goto(dashboard);
     await other.locator('[data-task-id="S00043"]').waitFor();
     await tab.bringToFront();
-    await row("S00043").getByRole("link").click();
-    await tab.getByRole("button", { name: "查看批准版" }).click();
+    await row("S00043").getByText("待发出", { exact: true }).click();
     const dialog = tab.getByRole("dialog");
-    await dialog.getByRole("button", { name: "返回待办" }).click();
-    await tab.getByRole("button", { name: "查看批准版" }).click();
+    await dialog.getByRole("heading", { name: "报价发出登记" }).waitFor();
+    assert(await dialog.getByText("S00043", { exact: true }).isVisible(), "发出登记的原单编号");
+    await dialog.getByRole("button", { name: "返回工作台" }).click();
+    await row("S00043").waitFor();
+    await row("S00043").getByRole("link").press("Enter");
     await tab.evaluate(() => {
       window.originalStorageWrite = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -122,7 +176,6 @@ async page => {
     await tab.emulateMedia({ reducedMotion: "reduce" });
     await tab.reload();
     await row("S00042").getByRole("link").click();
-    await tab.getByRole("button", { name: "查看批准版" }).click();
     await dialog.getByRole("button", { name: "登记已发出" }).click();
     await dialog.getByRole("button", { name: "返回工作台" }).click();
     await row("S00042").getByText("100%").waitFor();

@@ -35,6 +35,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
     {
       id: claimProject.id, title: "柜体图纸待技术接收", context: claimProject.name,
       customer: claimProject.customer, category: "技术",
+      taskStage: { title: "技术接收", instructions: "接收要求", handoff: "上次交接" },
       module: "技术任务", label: "待技术接收", tone: "blue",
       assignee: claimProject.owner, updated: "2026-12-03T10:26:00",
       next: "等待技术岗接收柜体图纸，并核对安装空间和接线要求。",
@@ -45,6 +46,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
     {
       id: returnedProject.id, title: "交接退回补件", context: returnedProject.name,
       customer: returnedProject.customer, category: "补件",
+      taskStage: { title: "退回补件", instructions: "需补资料", handoff: "退回原因" },
       module: "销售报价", label: "待补件", tone: "amber",
       assignee: returnedProject.owner, updated: "2026-12-03T10:08:00",
       next: "补齐最新版柜体原图和现场接线说明，再交给技术复核。",
@@ -57,13 +59,15 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
   return items.map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
+    const stageTarget = new URL(target);
+    stageTarget.searchParams.set("task", "current");
     return {
       ...item,
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
       updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated),
       owner: people[item.assignee]?.name ?? ({ approval: "批准岗", costing: "核算岗" })[item.assignee],
       date: formatQueueDate(item.updated),
-      href: target.href
+      href: target.href, stageHref: stageTarget.href
     };
   });
 }

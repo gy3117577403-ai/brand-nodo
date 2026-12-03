@@ -87,3 +87,21 @@ test("完成行按上次待办时间原位收起，显示时间使用发出记�
   assert.equal(items[0].updated, dispatchedAt);
   for (const projectTask of items.slice(1)) assert.equal(projectTask.updatedAt, Date.parse(projectTask.updated));
 });
+
+test("三条待办各自保留原单地址，并能直接打开同一原单的当前环节", () => {
+  const { api, quote } = setup();
+  const tasks = api.getHomeWorkbenchTasks({
+    projects: [{ id: "PRJ-0025", owner: "zhou" }, { id: "PRJ-0012", owner: "lin" }],
+    people: { zhou: { name: "周临" }, lin: { name: "林予安" }, xu: { name: "许棠" } },
+    quotes: [quote], currentOwner: "lin", framePreview: false
+  });
+  assert.equal(tasks.length, 3);
+  for (const task of tasks) {
+    const source = new URL(task.href);
+    const stage = new URL(task.stageHref);
+    assert.equal(stage.searchParams.get("quote") ?? stage.searchParams.get("project"), task.id);
+    assert.equal(stage.searchParams.get("task"), "current");
+    stage.searchParams.delete("task");
+    assert.equal(stage.href, source.href);
+  }
+});

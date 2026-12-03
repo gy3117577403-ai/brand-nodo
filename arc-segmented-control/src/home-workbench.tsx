@@ -1,6 +1,6 @@
 import { Check, Columns2, StickyNote } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -20,8 +20,7 @@ type WorkbenchTask = {
   updatedAt: number;
   date: string;
   next: string;
-  href: string;
-  action: string;
+  stageHref: string;
 };
 
 const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
@@ -43,6 +42,21 @@ function isFinished(task: WorkbenchTask) {
 
 function completionKey(task: WorkbenchTask) {
   return task.id + ":" + task.updated;
+}
+
+function openTaskFromRow(event: MouseEvent<HTMLDivElement>) {
+  const target = event.target;
+  if (!(target instanceof Element) || event.defaultPrevented || event.button > 1 || event.altKey ||
+      target.closest("a, button, input, select, textarea, summary, [role=separator], [contenteditable=true]") ||
+      window.getSelection()?.isCollapsed === false) return;
+  const link = target.closest("tbody tr")?.querySelector<HTMLAnchorElement>("a[data-task-id]");
+  if (!link) return;
+  if (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey) {
+    event.preventDefault();
+    window.open(link.href, "_blank", "noopener");
+  } else {
+    link.click();
+  }
 }
 
 function TaskFlow({ task }: { task: WorkbenchTask }) {
@@ -197,9 +211,14 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
       render: (_, task) => (
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
-            <a className="home-todo-title" href={task.href} data-task-id={task.id} data-finished={isFinished(task) || undefined}
-              title={task.action + " · " + task.context} aria-label={task.id + "，" + task.action}>{task.id}</a>
-            <span className="home-todo-type" data-type={task.category}>{task.category}</span>
+            <a className="home-todo-title" href={task.stageHref} data-task-id={task.id} data-finished={isFinished(task) || undefined}
+              title={task.label + " · " + task.context} aria-label={task.id + "，进入" + task.label + "环节"}>
+              <span className="home-todo-order-line">
+                <span className="home-todo-number">{task.id}</span>
+                <span className="home-todo-type" data-type={task.category}>{task.category}</span>
+              </span>
+              <span className="home-todo-context">{task.customer || "客户待补录"}</span>
+            </a>
             <Button
               className="home-todo-note-trigger"
               variant="ghost"
@@ -215,7 +234,6 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
               <StickyNote size={14} aria-hidden="true" />
             </Button>
           </div>
-          <span className="home-todo-context" title={task.context}>{task.customer || "客户待补录"}</span>
           {notesOpen && !showNoteColumn && note(task, true)}
         </div>
       )
@@ -269,7 +287,7 @@ function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[
           </Button>
         </div>
       </header>
-      <div className="home-todo-table" id="home-todo-table" ref={tableFrame}>
+      <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
         <SortableDataTable
           rows={groups[scope]}
           rowKey="id"

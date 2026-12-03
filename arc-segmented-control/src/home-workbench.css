@@ -98,8 +98,9 @@
 
 .home-todo-cell { display: grid; align-content: center; min-width: 0; overflow: clip; }
 .home-todo-item, .home-todo-flow { display: grid; min-width: 0; gap: 3px; }
-.home-todo-item-heading { display: flex; min-width: 0; align-items: center; gap: 7px; }
-.home-todo-title, .home-todo-context {
+.home-todo-item-heading { display: flex; min-width: 0; align-items: flex-start; gap: 7px; }
+.home-todo-order-line { display: flex; min-width: 0; align-items: center; gap: 7px; }
+.home-todo-number, .home-todo-context {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,10 +108,16 @@
 }
 
 .home-todo-title {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  gap: 3px;
   color: var(--foreground);
+  text-decoration: none;
+}
+.home-todo-number {
   font: 600 15px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
-  text-decoration: none;
 }
 
 .home-todo-context, .home-todo-caption { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
@@ -200,8 +207,15 @@
 
 .home-todo-note-resizer:hover, .home-todo-note-resizer:focus-visible { color: var(--accent); }
 .home-todo-note-resizer:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-.home-todo-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.home-todo-title:hover .home-todo-number { text-decoration: underline; text-underline-offset: 3px; }
 .home-todo-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.home-todo-table tbody tr:has(.home-todo-title) { cursor: pointer; }
+.home-todo-table tbody tr:has(.home-todo-title:focus-visible) td { --cell-base: var(--home-todo-active-row); }
+@media (hover: hover) and (pointer: fine) {
+  .home-todo-table tbody tr:has(.home-todo-title):hover { --row-fill: var(--home-todo-active-row); }
+  .home-todo-table tbody tr:has(.home-todo-title):hover td { --cell-fill: var(--home-todo-active-row); }
+  .home-todo-table tbody tr:hover .home-todo-title { color: var(--accent); }
+}
 .home-todo-table tbody tr:has([data-finished]) { --row-fill: var(--green-surface); }
 .home-todo-table tbody tr:has([data-finished]) td { --cell-base: var(--green-surface); }
 

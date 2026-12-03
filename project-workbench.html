@@ -452,6 +452,7 @@
     .detail-facts dd { line-height: 23px; white-space: nowrap; }
     .detail-section { display: grid; gap: 9px; padding: 17px 0; border-bottom: 1px solid var(--line); }
     .detail-section:last-child { border-bottom: 0; }
+    .detail-content > [data-return-to-todos] { margin-top: 14px; }
     .detail-section h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
     .summary-text { color: var(--secondary); line-height: 22px; }
     .amount-detail { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -506,6 +507,7 @@
     dialog::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
     .form-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
     .form-heading h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
+    #sales-quote-title:focus { outline: none; }
     .form-body { display: grid; gap: 13px; padding: 16px; }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
@@ -1012,6 +1014,11 @@
       .detail-body, .detail-header, .detail-tabs { padding-inline: 11px; }
       .detail-tabs { gap: 9px; }
       .detail-facts { grid-template-columns: 1fr; }
+      .page:has(.has-detail.is-task-destination) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+      .page:has(.has-detail.is-task-destination) > :is(.page-heading, .toolbar),
+      .has-detail.is-task-destination > .table-panel { display: none; }
+      .workarea.has-detail.is-task-destination { grid-template-columns: minmax(0, 1fr); gap: 0; }
+      .is-task-destination .detail-panel { width: 100%; }
     }
     @media (width < 768px) {
       :root { --workspace-gutter: 16px; }
@@ -1032,7 +1039,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=2">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=28">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=30">
 </head>
 <body>
   <div class="workspace">
@@ -1188,12 +1195,14 @@
       <dialog id="sales-quote-dialog" aria-labelledby="sales-quote-title">
         <form method="dialog">
           <div class="form-heading">
-            <h2 id="sales-quote-title"></h2>
+            <h2 id="sales-quote-title" tabindex="-1"></h2>
             <button type="submit" class="button ghost icon-button" aria-label="关闭报价资料">
               <span class="icon icon-close" aria-hidden="true"></span>
             </button>
           </div>
           <dl class="form-body form-grid sales-quote-sheet">
+            <div><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
+            <div><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
             <div><dt>客户</dt><dd data-field="customer"></dd></div>
             <div><dt>商机</dt><dd data-field="subject"></dd></div>
             <div><dt>产品</dt><dd>AE-202 双门柜</dd></div>
@@ -1319,6 +1328,7 @@
                 </button>
               </header>
               <div class="detail-tabs" role="tablist" aria-label="项目详情">
+                <button type="button" class="detail-tab" id="tab-task" data-detail-tab="task" role="tab" aria-selected="false" aria-controls="detail-body" tabindex="-1" hidden><span></span></button>
                 <button type="button" class="detail-tab" id="tab-overview" data-detail-tab="overview" role="tab" aria-selected="true" aria-controls="detail-body"><span>概览</span></button>
                 <button type="button" class="detail-tab" id="tab-activity" data-detail-tab="activity" role="tab" aria-selected="false" aria-controls="detail-body" tabindex="-1"><span>活动</span></button>
                 <button type="button" class="detail-tab" id="tab-files" data-detail-tab="files" role="tab" aria-selected="false" aria-controls="detail-body" tabindex="-1"><span>附件</span></button>
@@ -1411,10 +1421,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=28"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=30"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=5"></script>
-  <script src="./workbench-home.js?v=6"></script>
+  <script src="./workbench-sales.js?v=6"></script>
+  <script src="./workbench-home.js?v=7"></script>
   <script>
     "use strict";
 
@@ -1703,12 +1713,42 @@
         </details>`;
     }
 
+    function projectTaskMarkup(project, task) {
+      return `
+        <dl class="detail-facts">
+          <div><dt>当前环节</dt><dd><span class="status ${textValue(task.tone)}">${textValue(task.label)}</span></dd></div>
+          <div><dt>当前处理</dt><dd>${ownerMarkup(task.assignee)}</dd></div>
+          <div><dt>最近更新</dt><dd class="tabular">${textValue(task.date)}</dd></div>
+        </dl>
+        <section class="detail-section">
+          <h3>${textValue(task.taskStage.handoff)}</h3>
+          <p class="summary-text">${textValue(task.handoff)}</p>
+          <p class="detail-meta">${textValue(task.from)}</p>
+        </section>
+        <section class="detail-section">
+          <h3>${textValue(task.taskStage.instructions)}</h3>
+          <p class="summary-text">${textValue(task.next)}</p>
+        </section>
+        <section class="detail-section">
+          <h3>项目资料</h3><div>${fileMarkup(project)}</div>
+        </section>
+        <button type="button" class="button ghost" data-return-to-todos>返回工作台</button>`;
+    }
+
     const detailViews = { overview: overviewMarkup, activity: activityMarkup, files: fileMarkup };
 
     function renderDetail(project) {
+      const task = !framePreview && homeTasks.find(item => item.id === project.id && item.taskStage);
+      const route = new URLSearchParams(location.search);
+      ui.workarea.classList.toggle("is-task-destination", Boolean(task && route.get("task") === "current" && route.get("project") === project.id));
+      const taskTab = byId("tab-task");
+      taskTab.hidden = !task;
+      if (task) taskTab.firstElementChild.textContent = task.taskStage.title;
+      else if (state.tab === "task") state.tab = "overview";
       ui.title.textContent = project.name;
       ui.code.textContent = project.id;
-      ui.detailBody.innerHTML = '<div class="detail-content">' + detailViews[state.tab](project) + "</div>";
+      const content = state.tab === "task" ? projectTaskMarkup(project, task) : detailViews[state.tab](project);
+      ui.detailBody.innerHTML = '<div class="detail-content">' + content + "</div>";
       ui.detailBody.scrollTop = 0;
       ui.detailBody.setAttribute("aria-labelledby", "tab-" + state.tab);
       for (const tab of detailTabs) {
@@ -1732,10 +1772,11 @@
       ui.detail.setAttribute("aria-hidden", String(!open));
     }
 
-    function selectProject(id) {
+    function selectProject(id, requestedTab) {
       const project = projects.find(item => item.id === id);
-      if (!project || state.selected === id) return;
-      if (!state.selected) state.tab = "overview";
+      const tab = requestedTab ?? (state.selected ? state.tab : "overview");
+      if (!project || (state.selected === id && state.tab === tab)) return;
+      state.tab = tab;
       state.selected = id;
       renderDetail(project);
       updateSelectedRow();
@@ -1785,7 +1826,15 @@
       if (state.selected) selectProject(target.dataset.project);
     });
 
-    byId("close-detail").addEventListener("click", () => closeDetail());
+    function dismissProjectDetail() {
+      const route = new URLSearchParams(location.search);
+      if (route.get("task") === "current" && route.get("project") === state.selected) returnFromTodoStage();
+      else closeDetail();
+    }
+    byId("close-detail").addEventListener("click", dismissProjectDetail);
+    ui.detailBody.addEventListener("click", event => {
+      if (event.target.closest("[data-return-to-todos]")) returnFromTodoStage();
+    });
     for (const tab of detailTabs) {
       tab.addEventListener("click", () => {
         const project = projects.find(item => item.id === state.selected);
@@ -1797,9 +1846,10 @@
     byId("project-detail").querySelector(".detail-tabs").addEventListener("keydown", event => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
-      const index = detailTabs.indexOf(event.target);
+      const visibleTabs = detailTabs.filter(tab => !tab.hidden);
+      const index = visibleTabs.indexOf(event.target);
       const step = event.key === "ArrowLeft" ? -1 : 1;
-      const nextTab = detailTabs[(index + step + detailTabs.length) % detailTabs.length];
+      const nextTab = visibleTabs[(index + step + visibleTabs.length) % visibleTabs.length];
       nextTab.focus();
       nextTab.click();
     });
@@ -1846,7 +1896,7 @@
           setFilterOpen(false, true);
         } else if (state.selected) {
           event.preventDefault();
-          closeDetail();
+          dismissProjectDetail();
         }
       }
       if (activeView === listView && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -2139,7 +2189,7 @@
 
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationPanels, workspaceSearchEntries);
 
-    function openLinkedProject(id, role) {
+    function openLinkedProject(id, role, atTask) {
       const project = projects.find(item => item.id === id);
       if (!project || (role !== "all" && project.role !== role)) return;
       const selector = '[data-project="' + project.id + '"] .project-trigger';
@@ -2150,12 +2200,35 @@
         ui.search.value = "";
         renderTable({ resetScroll: true });
       }
-      selectProject(project.id);
-      ui.rows.querySelector(selector)?.focus();
+      const task = atTask && homeTasks.some(item => item.id === id && item.taskStage);
+      selectProject(project.id, task ? "task" : state.tab === "task" ? "overview" : undefined);
+      if (task) byId("tab-task").focus({ preventScroll: true });
+      else ui.rows.querySelector(selector)?.focus();
+    }
+
+    let returningFromTask = false;
+    function returnFromTodoStage() {
+      if (returningFromTask) return;
+      const route = new URLSearchParams(location.search);
+      if (route.get("task") === "current" && history.state?.fromTodoList) {
+        returningFromTask = true;
+        history.back();
+        return;
+      }
+      const dashboard = workspaceDestination({ view: "dashboard" });
+      if (route.get("task") !== "current") {
+        openWorkspaceDestination(new URL(dashboard));
+        return;
+      }
+      // A bookmarked stage or a new tab has no previous workbench entry.
+      history.replaceState({ todoFocus: route.get("quote") ?? route.get("project") }, "", dashboard);
+      applyWorkspaceLocation();
     }
 
     function applyWorkspaceLocation() {
+      returningFromTask = false;
       const route = new URLSearchParams(location.search);
+      const atTask = !framePreview && route.get("task") === "current";
       const onHome = route.get("view") === "dashboard";
       const requestedRole = route.get("role");
       const onSales = !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
@@ -2183,7 +2256,7 @@
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
       } else if (onSales) {
         document.title = "销售工作台 · NODO";
-        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"));
+        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), atTask);
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
@@ -2200,10 +2273,17 @@
         }
         if (viewChanged || state.role !== role) changeRole(role);
         else if (useScope || useStatus) renderTable({ resetScroll: true });
-        openLinkedProject(route.get("project"), role);
+        openLinkedProject(route.get("project"), role, atTask);
       }
       syncWorkspaceNavigation();
-      if (restoreNavigationFocus && !state.selected && !openedQuote) {
+      if (onHome && viewChanged && history.state?.todoFocus) {
+        const taskId = history.state.todoFocus;
+        requestAnimationFrame(() => {
+          if (activeView !== homeView) return;
+          const source = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(taskId)}"]`);
+          (source ?? byId("home-workbench-todos").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+        });
+      } else if (restoreNavigationFocus && !state.selected && !openedQuote) {
         const visibleCurrentLink = [...workspaceNav.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
         (visibleCurrentLink ?? workspaceNav.querySelector(".workspace-nav-disclosure"))?.focus({ preventScroll: true });
       }
@@ -2220,7 +2300,12 @@
     function openWorkspaceDestination(next) {
       if (next.href !== location.href) {
         try {
-          history.pushState(null, "", next);
+          const fromTodoList = activeView === homeView && next.searchParams.get("task") === "current";
+          if (fromTodoList) {
+            const todoFocus = next.searchParams.get("quote") ?? next.searchParams.get("project");
+            history.replaceState({ ...history.state, todoFocus }, "");
+          }
+          history.pushState(fromTodoList ? { fromTodoList: true } : null, "", next);
         } catch {
           return false;
         }
