@@ -516,16 +516,13 @@
       --workspace-header-font: 12px;
       display: grid;
       min-height: 52px;
-      border-bottom: 1px solid var(--edge);
-      background: color-mix(in srgb, var(--surface) 52%, transparent);
     }
     .workspace-topbar-inner {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 16px;
-      width: min(1240px, calc(100% - 48px));
-      margin-inline: auto;
+      margin-inline: var(--page-gutter);
     }
     .workspace-brand, .workspace-account {
       display: flex;
@@ -693,7 +690,7 @@
       .workspace-topbar-inner {
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 3px 12px;
-        width: calc(100% - 32px);
+        margin-inline: 16px;
         padding-block: 2px 7px;
       }
       .workspace-nav { grid-column: 1 / -1; grid-row: 2; }
