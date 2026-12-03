@@ -25,8 +25,11 @@ async page => {
     const toolCard = tab.getByRole("region", { name: "销售快捷工具", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办" });
     const firstQuote = "临湾成套 · 机架钣金件 · 明天到期";
+    const secondQuote = "森浦工控 · 变频器散热罩 · 剩 2 天";
     const first = rail.getByRole("button", { name: firstQuote });
-    const second = rail.getByRole("button", { name: "森浦工控 · 变频器散热罩 · 剩 2 天" });
+    const second = rail.getByRole("button", { name: secondQuote });
+    const firstDetails = rail.getByRole("region", { name: firstQuote });
+    const secondDetails = rail.getByRole("region", { name: secondQuote });
     const taskPanel = tab.locator("#home-task-panel");
     const task = id => todo.locator('[data-task-id="' + id + '"]');
 
@@ -44,6 +47,11 @@ async page => {
     assert(await first.getAttribute("aria-expanded") === "true" && await second.getAttribute("aria-expanded") === "false", "最近到期的报价默认置顶展开");
     await rail.getByText("¥86,400.00", { exact: true }).waitFor();
     await rail.getByText("12月4日 18:00", { exact: true }).waitFor();
+    const desktopFacts = await firstDetails.locator(".quote-reminder-facts").boundingBox();
+    const desktopActions = await firstDetails.locator(".quote-reminder-actions").boundingBox();
+    assert(desktopFacts.x + desktopFacts.width <= desktopActions.x &&
+      desktopFacts.y + desktopFacts.height > desktopActions.y &&
+      desktopActions.y + desktopActions.height > desktopFacts.y, "桌面截止、金额和操作在同一条信息带并排");
     await first.press("ArrowDown");
     await tab.waitForFunction(() => document.activeElement?.textContent?.includes("变频器散热罩"));
     await tab.keyboard.press("Enter");
@@ -52,9 +60,8 @@ async page => {
     await second.press("Space");
     assert(await second.getAttribute("aria-expanded") === "false", "已展开报价支持原位收起");
     await first.click();
-    passed.push("桌面两张功能卡、临期提示、按到期排序和键盘切换");
+    passed.push("桌面紧凑信息带、两张功能卡、按到期排序和键盘切换");
 
-    const firstDetails = rail.getByRole("region", { name: firstQuote });
     const copy = firstDetails.getByRole("button", { name: /^复制催单话术/ });
     await copy.click();
     assert(await copy.getAttribute("aria-busy") === "true", "复制等待期间保持 pending");
@@ -136,12 +143,17 @@ async page => {
       theme: document.documentElement.dataset.theme, background: getComputedStyle(element).backgroundColor
     }));
     assert(darkStyle.theme === "dark" && darkStyle.background === "rgb(27, 37, 32)", "右栏跟随深色主题");
-    await tab.setViewportSize({ width: 390, height: 844 });
+    const narrowWidth = 320;
+    await tab.setViewportSize({ width: narrowWidth, height: 844 });
     const stackedRail = await rail.boundingBox();
     const stackedTodo = await todo.boundingBox();
     const stackedTools = await toolCard.boundingBox();
-    assert(stackedRail.y >= stackedTodo.y + stackedTodo.height && stackedRail.x + stackedRail.width <= 390 &&
-      stackedTools.y > stackedRail.y + stackedRail.height && stackedTools.x + stackedTools.width <= 390, "窄屏两张卡片依次排列且无横向溢出");
+    assert(stackedRail.y >= stackedTodo.y + stackedTodo.height && stackedRail.x + stackedRail.width <= narrowWidth &&
+      stackedTools.y > stackedRail.y + stackedRail.height && stackedTools.x + stackedTools.width <= narrowWidth, "窄屏两张卡片依次排列且无横向溢出");
+    const narrowFacts = await secondDetails.locator(".quote-reminder-facts").boundingBox();
+    const narrowActions = await secondDetails.locator(".quote-reminder-actions").boundingBox();
+    assert(narrowActions.y >= narrowFacts.y + narrowFacts.height &&
+      narrowActions.x + narrowActions.width <= narrowWidth, "窄屏操作在报价信息下方换行");
     await task("PRJ-0025").click();
     await taskPanel.getByRole("heading", { name: "空压站控制箱迁移" }).waitFor();
     assert(await tab.locator("#home-workbench-scroll").evaluate(element => element.inert), "窄屏办理时后台不可交互");

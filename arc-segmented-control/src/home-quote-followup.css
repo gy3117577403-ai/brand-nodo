@@ -2,7 +2,7 @@
   --quote-panel-padding: 16px;
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 10px;
 }
 
 .home-quote-card {
@@ -15,28 +15,36 @@
 }
 
 .home-quote-heading {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  display: flex;
+  min-height: 53px;
   align-items: center;
-  gap: 10px;
-  padding: 14px var(--quote-panel-padding) 13px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 10px var(--quote-panel-padding);
 }
 
-.home-quote-clock {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  color: var(--amber-ink);
-  background: var(--amber-surface);
+.home-quote-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
 }
+.home-quote-clock { flex: none; color: var(--amber-ink); }
 
-.home-quote-heading h2 { font-size: 17px; line-height: 24px; font-weight: 650; }
-.home-quote-heading p { margin-top: 2px; color: var(--secondary); font-size: 12px; line-height: 18px; }
+.home-quote-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
 
 .home-quote-count {
-  padding: 4px 8px;
+  padding: 2px 6px;
   border-radius: 6px;
   color: var(--amber-ink);
   background: var(--amber-surface);
@@ -55,23 +63,34 @@
 }
 
 .home-quote-followup .home-quote-reminders {
-  --control-height-lg: 46px;
+  --control-height-lg: 38px;
+  --space-2: 6px;
   --space-8: 0px;
-  --space-5: 14px;
-  padding: 0 var(--quote-panel-padding) 8px;
+  --space-5: 8px;
+  padding: 0 var(--quote-panel-padding) 4px;
 }
 
-.home-quote-reminders button[aria-expanded] { font-size: 14px; font-weight: 600; }
+.home-quote-reminders button[aria-expanded] { font-size: 13px; font-weight: 600; }
 .home-quote-reminders button[aria-expanded="true"] { color: var(--green-ink); }
 .home-quote-reminders button[aria-expanded]:focus-visible { outline-offset: -2px; }
-.home-quote-empty { padding-block: 14px 16px; color: var(--secondary); font-size: 13px; border-top: 1px solid var(--line); }
+.home-quote-empty { padding-block: 10px 12px; color: var(--secondary); font-size: 13px; border-top: 1px solid var(--line); }
+
+.quote-reminder-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+}
 
 .quote-reminder-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  margin: 2px 0 12px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
 }
 
 .quote-reminder-facts dt, .quote-estimate-result dt { color: var(--secondary); font-size: 12px; }
@@ -84,50 +103,40 @@
   overflow-wrap: anywhere;
 }
 
-.quote-reminder-deadline {
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--well);
-}
-.quote-reminder-deadline[data-urgent] {
-  border-color: color-mix(in srgb, var(--amber-ink) 18%, var(--amber-surface));
-  background: var(--amber-surface);
-}
-.quote-reminder-deadline time { font-size: 20px; }
-.quote-reminder-deadline[data-urgent] :is(dt, dd) { color: var(--amber-ink); }
-.quote-reminder-amount { padding-inline-end: 2px; text-align: end; }
-.quote-reminder-amount dd { font-size: 16px; }
+.quote-reminder-facts dd { margin-top: 2px; font-size: 14px; }
+.quote-reminder-deadline time { font-size: 15px; }
+.quote-reminder-deadline[data-urgent] time { color: var(--amber-ink); }
 
-.quote-reminder-actions,
-.quote-reminder-source {
+.quote-reminder-actions {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
 
-.quote-reminder-actions { justify-content: space-between; }
 .quote-reminder-reference {
   color: var(--secondary);
-  font: 500 12px/18px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 500 11px/16px "Cascadia Mono", Consolas, ui-monospace, monospace;
 }
 
 .quote-reminder-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 20px;
   color: var(--green-ink);
+  font-size: 12px;
   font-weight: 500;
   text-decoration: none;
 }
 .quote-reminder-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .quote-reminder .quote-reminder-copy {
-  --control-height-md: 34px;
+  --control-height-md: 28px;
+  --text-sm: 12px;
   --foreground: var(--selected);
   --background: var(--green-ink);
-  min-width: 114px;
+  min-width: 112px;
   border-color: var(--selected-outline);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -146,18 +155,19 @@
   border-radius: 8px;
 }
 
-.home-quote-tools { padding: 14px var(--quote-panel-padding) 12px; }
-.home-quote-tools h2 { margin-bottom: 10px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.home-quote-tools { padding: 10px var(--quote-panel-padding) 8px; }
+.home-quote-tools h2 { margin-bottom: 6px; font-size: 16px; line-height: 22px; font-weight: 600; }
 
 .home-quote-tools .home-quote-tool-group {
-  --fbg-h: 44px;
+  --fbg-h: 32px;
+  --fbg-pad: 3px;
   --fbg-pad-x: 8px;
   --fbg-tray: var(--well);
   --fbg-tray-edge: var(--line);
   --fbg-highlight: var(--selected);
   --fbg-highlight-press: var(--selected-strong);
   --text-secondary: var(--text);
-  --text-sm: 14px;
+  --text-sm: 13px;
   width: 100%;
   font-family: inherit;
 }
@@ -169,10 +179,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 7px;
+  margin-top: 4px;
   color: var(--secondary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
 }
 
@@ -213,9 +223,19 @@
 
 @media (max-width: 420px) {
   .home-quote-stack { --quote-panel-padding: 12px; }
-  .home-quote-heading { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; }
-  .home-quote-clock { width: 32px; height: 32px; }
-  .quote-reminder-deadline time { font-size: 17px; }
-  .quote-reminder-amount dd { font-size: 14px; }
+  .quote-reminder-overview { grid-template-columns: minmax(0, 1fr); }
+  .quote-reminder-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
   .quote-estimate-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+  .home-quote-tools .home-quote-tool-group { --fbg-h: 44px; }
+  .quote-reminder .quote-reminder-copy { --control-height-md: 36px; }
+  .quote-reminder-link { min-height: 32px; }
 }

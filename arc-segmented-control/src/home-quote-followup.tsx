@@ -61,32 +61,34 @@ function QuoteReminder({
     "。请问目前是否需要补充资料，或者方便告知预计确认时间？";
 
   return <div className="quote-reminder">
-    <dl className="quote-reminder-facts">
-      <div className="quote-reminder-deadline" data-urgent={urgent || undefined}>
-        <dt>报价截止</dt>
-        <dd><time dateTime={validUntil} className="tabular">{expiry}</time></dd>
+    <div className="quote-reminder-overview">
+      <dl className="quote-reminder-facts">
+        <div className="quote-reminder-deadline" data-urgent={urgent || undefined}>
+          <dt>报价截止</dt>
+          <dd><time dateTime={validUntil} className="tabular">{expiry}</time></dd>
+        </div>
+        <div>
+          <dt>报价金额</dt>
+          <dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd>
+        </div>
+      </dl>
+      <div className="quote-reminder-actions">
+        <ActionButton
+          className="quote-reminder-copy"
+          label="复制催单话术"
+          pendingLabel="复制中"
+          successLabel="已复制"
+          onAction={async () => {
+            await navigator.clipboard.writeText(message);
+            setCopyFailed(false);
+          }}
+          onActionError={() => setCopyFailed(true)}
+        />
+        <a href={quoteHref(quote.id)} className="quote-reminder-link" aria-label={"查看原报价 " + quote.id}>
+          原报价 <span className="quote-reminder-reference tabular">{quote.id}</span>
+          <ArrowUpRight size={12} aria-hidden="true" />
+        </a>
       </div>
-      <div className="quote-reminder-amount">
-        <dt>报价金额</dt>
-        <dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd>
-      </div>
-    </dl>
-    <div className="quote-reminder-actions">
-      <div className="quote-reminder-source">
-        <span className="quote-reminder-reference tabular">{quote.id}</span>
-        <a href={quoteHref(quote.id)} className="quote-reminder-link">查看原报价 <ArrowUpRight size={14} aria-hidden="true" /></a>
-      </div>
-      <ActionButton
-        className="quote-reminder-copy"
-        label="复制催单话术"
-        pendingLabel="复制中"
-        successLabel="已复制"
-        onAction={async () => {
-          await navigator.clipboard.writeText(message);
-          setCopyFailed(false);
-        }}
-        onActionError={() => setCopyFailed(true)}
-      />
     </div>
     {copyFailed && <div className="quote-copy-fallback">
       <p role="alert">复制失败，可选中下方话术手动复制。</p>
@@ -209,12 +211,11 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
     <div className="home-quote-stack">
       <section className="home-quote-card home-quote-followup" aria-labelledby="home-quote-followup-title">
         <header className="home-quote-heading">
-          <span className="home-quote-clock"><Clock3 size={19} aria-hidden="true" /></span>
-          <div>
-            <h2 id="home-quote-followup-title">报价到期提醒</h2>
-            <p>未来 {reminderDays * 24} 小时内到期的已发出报价</p>
+          <h2 id="home-quote-followup-title"><Clock3 size={16} className="home-quote-clock" aria-hidden="true" />报价到期提醒</h2>
+          <div className="home-quote-summary">
+            <span>{reminderDays * 24} 小时内</span>
+            {expiring.length > 0 && <span className="home-quote-count tabular">{expiring.length} 份临期</span>}
           </div>
-          {expiring.length > 0 && <span className="home-quote-count tabular">{expiring.length} 份临期</span>}
         </header>
         <div className="home-quote-reminders arc-workbench-theme">
           {expiring.length > 0 ? <Accordion
