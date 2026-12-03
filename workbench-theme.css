@@ -122,3 +122,17 @@
   --gray-ink: #c3d0c6;
 
 }
+
+:root[data-theme="light"] .workspace:has(> #home-workbench:not([hidden])) {
+  --home-canvas: #eef1f0;
+  background: radial-gradient(
+    ellipse 72% 310px at 84% 0%,
+    #e0ebe5,
+    #eaf0ed 52%,
+    var(--home-canvas)
+  ) var(--home-canvas);
+}
+
+:root[data-theme="light"] #home-workbench .home-task-detail {
+  background: transparent;
+}
