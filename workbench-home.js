@@ -45,13 +45,24 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quote, framePre
   });
 }
 
+function formatNotificationTime(updated, absoluteTime, now) {
+  const minutes = Math.floor((now - Date.parse(updated)) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes >= 1440) return absoluteTime;
+  if (minutes === 0) return "刚刚";
+  if (minutes < 60) return minutes + " 分钟前";
+  return Math.floor(minutes / 60) + " 小时前";
+}
+
 function getWorkspaceNotifications(tasks) {
+  const now = Date.now();
+  const tones = { green: "success", blue: "info", amber: "warning" };
   return tasks.map(task => ({
     id: task.id + ":" + task.updated,
     title: task.notificationTitle ?? task.title,
     description: task.context,
-    date: task.date,
+    time: formatNotificationTime(task.updated, task.date, now),
     updated: task.updated,
+    tone: tones[task.tone],
     detail: task.next,
     href: task.href
   }));

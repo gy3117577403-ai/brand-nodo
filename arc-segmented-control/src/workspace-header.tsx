@@ -21,16 +21,16 @@ type HeaderSurface = "account" | "notifications";
 function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
   const [surface, setSurface] = useState<HeaderSurface | null>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
-  const [readIds, setReadIds] = useState(() => {
-    const initial = new Set(notifications.filter(item => item.read).map(item => item.id));
+  const [initialNotifications] = useState(() => {
     try {
-      for (const item of notifications) {
-        if (localStorage.getItem(storagePrefix + item.id) === "1") initial.add(item.id);
-      }
+      return notifications.flatMap(item => {
+        const saved = localStorage.getItem(storagePrefix + item.id);
+        if (saved === "dismissed") return [];
+        return [{ ...item, read: saved === null ? item.read : saved === "1" }];
+      });
     } catch {
-      // Notifications remain usable when local storage is unavailable.
+      return notifications;
     }
-    return initial;
   });
 
   useEffect(() => {
@@ -44,21 +44,21 @@ function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, 
     else setSurface(current => current === next ? null : current);
   }
 
-  function markRead(ids: string[]) {
-    setReadIds(current => new Set([...current, ...ids]));
+  function rememberNotification(id: string, status: "0" | "1" | "dismissed") {
     try {
-      for (const id of ids) localStorage.setItem(storagePrefix + id, "1");
+      localStorage.setItem(storagePrefix + id, status);
     } catch {
-      // Keep the read state in the current page.
+      // Arc still retains the notification state for this page.
     }
   }
 
   return (
     <NotificationCenter
-      notifications={notifications.map(item => ({ ...item, read: readIds.has(item.id) }))}
+      notifications={initialNotifications}
       open={surface === "notifications"}
       onOpenChange={open => changeSurface("notifications", open)}
-      onRead={markRead}
+      onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+      onDismiss={item => rememberNotification(item.id, "dismissed")}
       onNavigate={onNavigate}
     >
       <div className="workspace-account" id="workspace-account">
