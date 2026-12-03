@@ -1,24 +1,27 @@
 #home-workbench.queue-page {
   max-width: none;
-  padding: 0;
+  padding: 18px 24px 24px;
 }
 
 .home-task-layout {
   display: grid;
   grid-template-columns: clamp(332px, 31vw, 416px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
   height: 100%;
 }
 
 .home-task-list, .home-task-detail {
   min-width: 0;
   min-height: 0;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
   overflow: auto;
   scrollbar-color: var(--scroll-thumb) var(--detail-surface);
 }
 
 .home-task-list {
-  --home-list-gutter: clamp(16px, 1.5vw, 24px);
+  --home-list-gutter: 18px;
   background: var(--surface);
 }
 
@@ -26,7 +29,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 22px var(--home-list-gutter) 17px;
+  padding: 16px var(--home-list-gutter);
   border-bottom: 1px solid var(--line);
 }
 
@@ -47,7 +50,7 @@
   transition: background-color var(--feedback-duration) ease-out;
 }
 
-.home-task[data-size="sm"] { min-height: 76px; padding: 12px var(--home-list-gutter); }
+.home-task[data-size="sm"] { min-height: 68px; padding: 10px var(--home-list-gutter); }
 .home-task:hover { background: var(--hover); }
 .home-task[data-variant="muted"] {
   background: var(--selected);
@@ -91,17 +94,23 @@
 }
 
 .home-task-detail {
-  border-inline-start: 1px solid var(--edge);
-  background:
-    radial-gradient(ellipse 600px 280px at 12% 0%,
-      color-mix(in srgb, var(--canvas-glow) 58%, transparent), transparent 82%),
-    var(--detail-surface);
+  padding: 18px;
+  background: var(--home-detail-frame, var(--well));
+}
+
+.home-task-detail-sheet {
+  min-height: 100%;
+  border: 1px solid var(--home-detail-sheet-border, var(--edge));
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--detail-surface);
+  box-shadow: 0 1px 3px rgb(var(--home-detail-shadow-rgb, var(--shadow-rgb)) / 6%);
 }
 
 .home-task-detail-content {
   width: 100%;
   max-width: 880px;
-  padding: 29px clamp(26px, 3.5vw, 52px) 26px;
+  padding: 24px 28px;
   animation: queue-detail-in var(--feedback-duration) ease-out both;
 }
 
@@ -138,7 +147,7 @@
   padding: 12px 15px 13px;
   border-inline-start: 2px solid var(--selected-line);
   border-radius: 0 7px 7px 0;
-  background: color-mix(in srgb, var(--selected) 52%, var(--detail-surface));
+  background: var(--home-task-next-bg, color-mix(in srgb, var(--selected) 52%, var(--detail-surface)));
 }
 .home-task-detail-sections h3 { margin-bottom: 4px; font-size: 14px; line-height: 20px; font-weight: 650; }
 .home-task-detail-sections p { color: var(--control-text); font-size: 14px; line-height: 23px; overflow-wrap: anywhere; }
@@ -181,10 +190,12 @@
 }
 
 @media (max-width: 760px) {
-  .home-task-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+  #home-workbench.queue-page { padding: 12px; }
+  .home-task-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; height: auto; min-height: 100%; }
   .home-task-list, .home-task-detail { overflow: visible; }
   .home-task-list-header { padding-top: 16px; padding-bottom: 13px; }
-  .home-task-detail { border-inline-start: 0; }
+  .home-task-detail { padding: 12px; }
+  .home-task-detail-content { padding: 18px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

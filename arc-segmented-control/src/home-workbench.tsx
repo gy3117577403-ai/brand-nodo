@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowRight, DraftingCompass, FileText } from "lucide-react";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "./shadcn/item";
@@ -24,48 +24,56 @@ interface WorkbenchTask {
 }
 
 function TaskDetail({ task }: { task: WorkbenchTask }) {
+  const detailPane = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    detailPane.current?.scrollTo(0, 0);
+  }, [task.id]);
+
   return (
-    <article id="home-task-detail" className="home-task-detail" aria-labelledby="home-task-detail-title">
-      <div className="home-task-detail-content">
-        <header className="home-task-detail-header">
-          <div className="home-task-detail-meta">
-            <span>{task.module}</span>
-            <span className={"status " + task.tone}>{task.label}</span>
+    <article ref={detailPane} id="home-task-detail" className="home-task-detail" aria-labelledby="home-task-detail-title">
+      <div className="home-task-detail-sheet">
+        <div className="home-task-detail-content" key={task.id}>
+          <header className="home-task-detail-header">
+            <div className="home-task-detail-meta">
+              <span>{task.module}</span>
+              <span className={"status " + task.tone}>{task.label}</span>
+            </div>
+            <h2 id="home-task-detail-title">{task.title}</h2>
+            <p>{task.context}</p>
+          </header>
+          <dl className="home-task-facts">
+            <div>
+              <dt>当前处理</dt>
+              <dd>{task.owner}</dd>
+            </div>
+            <div>
+              <dt>最近更新</dt>
+              <dd><time className="tabular" dateTime={task.updated}>{task.date}</time></dd>
+            </div>
+          </dl>
+          <div className="home-task-detail-sections">
+            <section className="home-task-next">
+              <h3>下一步</h3>
+              <p>{task.next}</p>
+            </section>
+            <section>
+              <h3>最近交接</h3>
+              <p>{task.handoff}<span className="home-task-handoff-from">{task.from}</span></p>
+            </section>
           </div>
-          <h2 id="home-task-detail-title">{task.title}</h2>
-          <p>{task.context}</p>
-        </header>
-        <dl className="home-task-facts">
-          <div>
-            <dt>当前处理</dt>
-            <dd>{task.owner}</dd>
-          </div>
-          <div>
-            <dt>最近更新</dt>
-            <dd><time className="tabular" dateTime={task.updated}>{task.date}</time></dd>
-          </div>
-        </dl>
-        <div className="home-task-detail-sections">
-          <section className="home-task-next">
-            <h3>下一步</h3>
-            <p>{task.next}</p>
-          </section>
-          <section>
-            <h3>最近交接</h3>
-            <p>{task.handoff}<span className="home-task-handoff-from">{task.from}</span></p>
-          </section>
+          <footer className="home-task-source">
+            <div>
+              <span>原单</span>
+              <strong className="tabular">{task.source}</strong>
+              {task.sourceContext && <span>{task.sourceContext}</span>}
+            </div>
+            <a href={task.href}>
+              {task.action}
+              <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          </footer>
         </div>
-        <footer className="home-task-source">
-          <div>
-            <span>原单</span>
-            <strong className="tabular">{task.source}</strong>
-            {task.sourceContext && <span>{task.sourceContext}</span>}
-          </div>
-          <a href={task.href}>
-            {task.action}
-            <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
-          </a>
-        </footer>
       </div>
     </article>
   );
@@ -122,7 +130,7 @@ function HomeWorkbench({ tasks }: { tasks: WorkbenchTask[] }) {
           })}
         </ItemGroup>
       </section>
-      <TaskDetail key={selected.id} task={selected} />
+      <TaskDetail task={selected} />
       <p className="sr-only" role="status">当前详情：{selected.title}</p>
     </div>
   );
