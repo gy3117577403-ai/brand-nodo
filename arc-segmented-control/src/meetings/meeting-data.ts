@@ -13,6 +13,8 @@ export const meetingReplies = {
 
 export type MeetingTeam = keyof typeof meetingTeams;
 export type MeetingReply = keyof typeof meetingReplies;
+export const meetingTeamIds = Object.keys(meetingTeams) as MeetingTeam[];
+export const meetingReplyOptions = ["accepted", "tentative", "declined"] as const;
 
 export interface MeetingInterval {
   start: number;
@@ -59,6 +61,15 @@ export function formatDay(day: string) {
 
 export function formatWeekday(day: string) {
   return meetingWeekdayFormat.format(new Date(day + "T12:00:00"));
+}
+
+export function guestNames(value: string) {
+  return Array.from(new Set(value.split(/[、,，;；\n]+/).map(name => name.trim()).filter(Boolean)));
+}
+
+export function shiftMeeting(meeting: Meeting, days: number): Meeting {
+  const shift = (value: string) => offsetDay(value.slice(0, 10), days) + value.slice(10);
+  return { ...meeting, start: shift(meeting.start), end: shift(meeting.end) };
 }
 
 export function overlapsDays(meeting: Meeting, from: string, through: string) {

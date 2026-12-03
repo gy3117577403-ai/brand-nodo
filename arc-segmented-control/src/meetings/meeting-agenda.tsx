@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { ChevronRight, FileText, MapPin, Package, Plus, Ruler, Timer, Video } from "lucide-react";
 import {
   allDayDates, durationLabel, formatDay, formatWeekday, getMeetingVideo, meetingDayAvailability,
@@ -13,18 +12,16 @@ interface MeetingDayAgendaProps {
   today: string;
   meetings: Meeting[];
   availability: ReturnType<typeof meetingDayAvailability>;
-  selectedId?: string;
   filtered: boolean;
-  onSelect: (id: string) => void;
-  onReserve: (slot: MeetingInterval) => void;
-  detail: ReactNode;
+  onSelect: (meeting: Meeting, trigger: HTMLButtonElement) => void;
+  onReserve?: (slot: MeetingInterval, trigger: HTMLButtonElement) => void;
 }
 
 type AgendaEntry = (MeetingInterval & { type: "meeting"; meeting: Meeting })
   | (MeetingInterval & { type: "free" });
 
 export function MeetingDayAgenda({
-  day, today, meetings, availability, selectedId, filtered, onSelect, onReserve, detail,
+  day, today, meetings, availability, filtered, onSelect, onReserve,
 }: MeetingDayAgendaProps) {
   const allDay = meetings.filter(meeting => meeting.allDay);
   const timeline: AgendaEntry[] = availability.free.filter(slot => slot.end - slot.start >= 45)
@@ -73,12 +70,11 @@ export function MeetingDayAgenda({
             {allDay.map(meeting => (
               <li key={meeting.id}>
                 <button type="button" className="meeting-row meeting-all-day-row" data-team={meeting.team}
-                  aria-pressed={meeting.id === selectedId} onClick={() => onSelect(meeting.id)}>
+                  data-meeting-id={meeting.id} onClick={event => onSelect(meeting, event.currentTarget)}>
                   <span className="meeting-entry-icon"><MeetingKindIcon meeting={meeting} /></span>
                   <span><strong>{meeting.title}</strong><small>{allDayDates(meeting)}</small></span>
                   <ChevronRight size={13} aria-hidden="true" />
                 </button>
-                {meeting.id === selectedId && detail}
               </li>
             ))}
           </ul>
@@ -94,18 +90,17 @@ export function MeetingDayAgenda({
               return (
                 <li className="meeting-free-slot" key={"free-" + item.start}>
                   <div><span>可安排</span><strong>{minuteLabel(item.start)}–{minuteLabel(item.end)}</strong></div>
-                  <button className="meeting-control" type="button" onClick={() => onReserve(item)}
+                  {onReserve && <button className="meeting-control" type="button" onClick={event => onReserve(item, event.currentTarget)}
                     aria-label={"留作专注 " + minuteLabel(item.start) + " 至 " + minuteLabel(item.end)}>
                     <Plus size={12} aria-hidden="true" />留作专注
-                  </button>
+                  </button>}
                 </li>
               );
             }
             const { meeting } = item;
             return (
               <li key={meeting.id}>
-                <TimedMeetingRow meeting={meeting} slot={item} active={meeting.id === selectedId} onSelect={() => onSelect(meeting.id)} />
-                {meeting.id === selectedId && detail}
+                <TimedMeetingRow meeting={meeting} slot={item} onSelect={onSelect} />
               </li>
             );
           })}
@@ -120,15 +115,15 @@ function MeetingKindIcon({ meeting }: { meeting: Meeting }) {
   return <Icon size={14} strokeWidth={1.7} aria-hidden="true" />;
 }
 
-function TimedMeetingRow({ meeting, slot, active, onSelect }: {
+function TimedMeetingRow({ meeting, slot, onSelect }: {
   meeting: Meeting;
   slot: MeetingInterval;
-  active: boolean;
-  onSelect: () => void;
+  onSelect: MeetingDayAgendaProps["onSelect"];
 }) {
   const video = getMeetingVideo(meeting.videoUrl);
   return (
-    <button type="button" className="meeting-row meeting-timed-row" data-team={meeting.team} aria-pressed={active} onClick={onSelect}>
+    <button type="button" className="meeting-row meeting-timed-row" data-team={meeting.team}
+      data-meeting-id={meeting.id} onClick={event => onSelect(meeting, event.currentTarget)}>
       <span className="meeting-agenda-time"><strong>{minuteLabel(slot.start)}</strong><small>{durationLabel(slot.end - slot.start, true)}</small></span>
       <span className="meeting-entry-info">
         <span className="meeting-entry-title"><MeetingKindIcon meeting={meeting} /><strong>{meeting.title}</strong></span>

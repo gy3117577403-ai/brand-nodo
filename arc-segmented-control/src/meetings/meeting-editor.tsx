@@ -1,16 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { CalendarDays, Check, Video, X } from "lucide-react";
 import { Avatar } from "../arc/avatar/avatar";
 import {
-  formatDay, formatWeekday, getMeetingVideo, meetingTeams, minuteLabel, offsetDay,
-  type Meeting, type MeetingInterval, type MeetingTeam,
+  formatDay, formatWeekday, getMeetingVideo, guestNames, meetingTeams, offsetDay,
+  type Meeting, type MeetingTeam,
 } from "./meeting-data";
 
 export interface MeetingEditorRequest {
   meeting?: Meeting;
   day: string;
   through?: string;
-  timing?: MeetingInterval;
   team?: MeetingTeam;
 }
 
@@ -21,13 +20,8 @@ interface MeetingEditorProps {
   onSave: (meeting: Meeting) => void;
 }
 
-function guestNames(value: string) {
-  return Array.from(new Set(value.split(/[、,，;；\n]+/).map(name => name.trim()).filter(Boolean)));
-}
-
 export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEditorProps) {
   const meeting = request.meeting;
-  const kind = meeting?.kind ?? (request.timing ? "focus" : undefined);
   const [allDay, setAllDay] = useState(meeting?.allDay ?? Boolean(request.through));
   const [error, setError] = useState("");
   const [startDay, setStartDay] = useState(meeting?.start.slice(0, 10) ?? request.day);
@@ -35,14 +29,15 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
     if (!meeting) return request.through ?? request.day;
     return meeting.allDay ? offsetDay(meeting.end, -1) : meeting.end.slice(0, 10);
   });
-  const [startTime, setStartTime] = useState(meeting?.start.slice(11) || (request.timing ? minuteLabel(request.timing.start) : "09:00"));
-  const [endTime, setEndTime] = useState(meeting?.end.slice(11) || (request.timing ? minuteLabel(request.timing.end) : "09:45"));
+  const [startTime, setStartTime] = useState(meeting?.start.slice(11) || "10:00");
+  const [endTime, setEndTime] = useState(meeting?.end.slice(11) || "11:00");
   const [attendees, setAttendees] = useState(meeting?.attendees ?? "");
   const [videoEnabled, setVideoEnabled] = useState(Boolean(meeting?.videoUrl));
   const [videoUrl, setVideoUrl] = useState(meeting?.videoUrl ?? "");
   const confirmedGuests = guestNames(attendees);
   const video = videoEnabled ? getMeetingVideo(videoUrl.trim()) : null;
-  const heading = meeting ? "编辑会议" : kind === "focus" ? "留作专注" : "新建会议";
+  const titleInput = useRef<HTMLInputElement>(null);
+  const heading = meeting ? "编辑会议" : "新建会议";
 
   function changeStartDay(day: string) {
     if (day && (endDay === startDay || endDay < day)) setEndDay(day);
@@ -61,10 +56,19 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
     const fields = new FormData(event.currentTarget);
     const read = (key: string) => String(fields.get(key) ?? "").trim();
     const title = read("title");
+    if (!title) {
+      setError("请输入会议名称。");
+      titleInput.current?.focus();
+      return;
+    }
+    if (!startDay || !endDay || (!allDay && (!startTime || !endTime))) {
+      setError("请填写完整的开始和结束日期及时间。");
+      return;
+    }
     const start = allDay ? startDay : startDay + "T" + startTime;
     const end = allDay ? offsetDay(endDay, 1) : endDay + "T" + endTime;
-    if (!title || end <= start) {
-      setError(!title ? "请输入会议名称。" : "结束时间须晚于开始时间。");
+    if (end <= start) {
+      setError("结束时间须晚于开始时间。");
       return;
     }
     if (videoEnabled && !video) {
@@ -83,12 +87,13 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
       notes: read("notes"),
       reply: meeting?.reply,
       videoUrl: video?.url,
-      kind,
+      kind: meeting?.kind,
     });
   }
 
   return (
-    <form className="meeting-editor meeting-swap" onSubmit={save} onChange={() => error && setError("")}>
+    <form className="meeting-editor meeting-swap" aria-label={heading} noValidate
+      onSubmit={save} onChange={() => error && setError("")}>
       <header className="meeting-editor-heading">
         <h3>{heading}</h3>
         <button className="meeting-editor-close" type="button" aria-label="关闭编辑" onClick={onCancel}>
@@ -97,8 +102,9 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
       </header>
       <div className="meeting-editor-fields">
         <label className="meeting-form-title">会议名称
-          <input name="title" required maxLength={64} defaultValue={meeting?.title ?? (kind === "focus" ? "专注时段" : "")}
-            placeholder="输入会议名称" autoFocus />
+          <input ref={titleInput} name="title" required maxLength={64} defaultValue={meeting?.title ?? ""}
+            placeholder="输入会议名称" aria-invalid={error === "请输入会议名称。" || undefined}
+            aria-describedby={error === "请输入会议名称。" ? "meeting-editor-error" : undefined} autoFocus />
         </label>
         <fieldset className="meeting-editor-dates">
           <legend><CalendarDays size={14} aria-hidden="true" />{startDay ? formatDay(startDay) + " · " + formatWeekday(startDay) : "会议日期"}</legend>
@@ -108,11 +114,13 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
           <div className="meeting-editor-pair">
             <label>开始
               <input type="date" aria-label="开始日期" required value={startDay} onInput={event => changeStartDay(event.currentTarget.value)} />
-              {!allDay && <input type="time" aria-label="开始时间" required value={startTime} onInput={event => setStartTime(event.currentTarget.value)} />}
+              <input type="time" aria-label="开始时间" required={!allDay} disabled={allDay}
+                value={startTime} onInput={event => setStartTime(event.currentTarget.value)} />
             </label>
             <label>结束
               <input type="date" aria-label="结束日期" required min={startDay || undefined} value={endDay} onInput={event => setEndDay(event.currentTarget.value)} />
-              {!allDay && <input type="time" aria-label="结束时间" required value={endTime} onInput={event => setEndTime(event.currentTarget.value)} />}
+              <input type="time" aria-label="结束时间" required={!allDay} disabled={allDay}
+                value={endTime} onInput={event => setEndTime(event.currentTarget.value)} />
             </label>
           </div>
         </fieldset>
@@ -150,10 +158,10 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
         <label>备注<textarea name="notes" rows={2} maxLength={300} defaultValue={meeting?.notes} /></label>
       </div>
       <footer className="meeting-editor-footer">
-        {error && <p className="meeting-error" role="alert">{error}</p>}
+        {error && <p id="meeting-editor-error" className="meeting-error" role="alert">{error}</p>}
         <div className="meeting-editor-actions">
           <button className="meeting-control" type="button" onClick={onCancel}>取消</button>
-          <button className="meeting-control meeting-primary" type="submit">{kind === "focus" ? "保存专注时段" : "保存会议"}</button>
+          <button className="meeting-control meeting-primary" type="submit">保存会议</button>
         </div>
       </footer>
     </form>
