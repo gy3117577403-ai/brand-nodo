@@ -8,6 +8,7 @@ import { WorkspaceMeetings } from "./meetings/workspace-meetings";
 interface WorkspaceHeaderOptions {
   ownerId: string;
   name: string;
+  meetingPeople?: readonly string[];
   notifications: NotificationItem[];
   appearance: {
     preference: ThemePreference;
@@ -19,7 +20,7 @@ interface WorkspaceHeaderOptions {
 
 type HeaderSurface = "account" | "notifications" | "meetings";
 
-function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
+function WorkspaceHeader({ ownerId, name, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
   const [surface, setSurface] = useState<HeaderSurface | null>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
   const [initialNotifications] = useState(() => {
@@ -58,6 +59,7 @@ function WorkspaceHeader({ ownerId, name, notifications, appearance, onProfile, 
       <WorkspaceMeetings
         ownerId={ownerId}
         ownerName={name}
+        people={meetingPeople}
         open={surface === "meetings"}
         onOpenChange={open => changeSurface("meetings", open)}
       />

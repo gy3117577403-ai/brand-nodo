@@ -4,13 +4,14 @@ import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import zhLocale from "@fullcalendar/react/locales/zh-cn";
 import monarchTheme from "@fullcalendar/react/themes/monarch";
-import { CalendarDays, ChevronRight, Clock3, MapPin, Plus, Search, UsersRound } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock3, MapPin, Plus, Search, UsersRound, Video } from "lucide-react";
 import { Dialog, DialogContent, DialogTrigger } from "../arc/dialog/dialog";
+import { MeetingDayAgenda } from "./meeting-agenda";
 import { MeetingEditor, type MeetingEditorRequest } from "./meeting-editor";
 import {
-  formatDay, formatWeekday, loadMeetings, localDay, meetingDateAndTime,
-  meetingReplies, meetingTeams, meetingTime, offsetDay, overlapsDays,
-  type Meeting, type MeetingReply, type MeetingTeam,
+  formatDay, getMeetingVideo, loadMeetings, localDay, meetingDateAndTime, meetingDayAvailability,
+  meetingReplies, meetingTeams, offsetDay, overlapsDays,
+  type Meeting, type MeetingInterval, type MeetingReply, type MeetingTeam,
 } from "./meeting-data";
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/monarch/theme.css";
@@ -33,6 +34,7 @@ interface WorkspaceMeetingsProps {
   onOpenChange: (open: boolean) => void;
   ownerId: string;
   ownerName: string;
+  people: readonly string[];
 }
 
 interface MeetingFeedback {
@@ -55,7 +57,7 @@ function clickedCalendarDay({ el, jsEvent }: EventClickInfo) {
   })?.dataset.date;
 }
 
-export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: WorkspaceMeetingsProps) {
+export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, people }: WorkspaceMeetingsProps) {
   const today = localDay(new Date());
   const storageKey = "brand-nodo.meetings." + ownerId;
   const [meetings, setMeetings] = useState(() => loadMeetings(storageKey, today, ownerName));
@@ -68,6 +70,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
   const [feedback, setFeedback] = useState<MeetingFeedback | null>(null);
   const calendar = useRef<CalendarRef>(null);
   const newMeetingButton = useRef<HTMLButtonElement>(null);
+  const dayCreateButton = useRef<HTMLButtonElement>(null);
   const editorReturnFocus = useRef<HTMLElement | null>(null);
   const scheduleScroll = useRef<HTMLDivElement>(null);
 
@@ -100,7 +103,20 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
       ? visibleMeetings.filter(meeting => overlapsDays(meeting, today, offsetDay(today, 13)))
       : invitations;
   const selected = list.find(meeting => meeting.id === selectedId);
-  const showDetail = selected && !editor;
+  const availability = useMemo(() => meetingDayAvailability(meetings, selectedDay), [meetings, selectedDay]);
+
+  useEffect(() => {
+    const scroll = scheduleScroll.current;
+    const detail = scroll?.querySelector(".meeting-details");
+    if (!open || !scroll || !detail) return;
+    const panel = scroll.getBoundingClientRect();
+    const card = detail.getBoundingClientRect();
+    if (card.top < panel.top || card.height >= panel.height) {
+      scroll.scrollTop += card.top - panel.top - 12;
+    } else if (card.bottom > panel.bottom) {
+      scroll.scrollTop += card.bottom - panel.bottom + 12;
+    }
+  }, [open, editor, selected?.id]);
 
   useEffect(() => {
     if (!feedback) return;
@@ -146,8 +162,13 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
     setEditor(null);
     requestAnimationFrame(() => {
       const trigger = editorReturnFocus.current;
-      (trigger?.isConnected ? trigger : newMeetingButton.current)?.focus({ preventScroll: true });
+      const selectedRow = scheduleScroll.current?.querySelector<HTMLButtonElement>('.meeting-row[aria-pressed="true"]');
+      (trigger?.isConnected ? trigger : selectedRow ?? dayCreateButton.current ?? newMeetingButton.current)?.focus({ preventScroll: true });
     });
+  }
+
+  function createOnSelectedDay(timing?: MeetingInterval) {
+    openEditor({ day: selectedDay, timing, team: team === "all" ? undefined : team });
   }
 
   function persist(next: Meeting[], notice: MeetingFeedback) {
@@ -163,7 +184,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
   function saveMeeting(meeting: Meeting) {
     const previous = meetings.find(item => item.id === meeting.id);
     persist(replaceMeeting(meetings, meeting.id, meeting), {
-      message: previous ? "会议已更新" : "会议已创建",
+      message: previous ? "会议已更新" : meeting.kind === "focus" ? "专注时段已创建" : "会议已创建",
       undo: { id: meeting.id, previous },
     });
     const day = meeting.start.slice(0, 10);
@@ -225,6 +246,14 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
     }
   }
 
+  const detail = selected && !editor && <MeetingDetails
+    key={selected.id}
+    meeting={selected}
+    onEdit={() => openEditor({ day: selectedDay, meeting: selected })}
+    onDelete={() => removeMeeting(selected)}
+    onReply={reply => replyToMeeting(selected, reply)}
+  />;
+
   return (
     <Dialog open={open} onOpenChange={changeDialog}>
       <DialogTrigger asChild>
@@ -266,7 +295,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
                 <Search size={14} aria-hidden="true" />
                 <input type="search" aria-label="搜索会议" placeholder="搜索会议" value={filter} onChange={event => setFilter(event.target.value)} />
               </label>
-              <button ref={newMeetingButton} className="meeting-control meeting-primary" type="button" disabled={Boolean(editor)} onClick={() => openEditor({ day: selectedDay })}>
+              <button ref={newMeetingButton} className="meeting-control meeting-primary" type="button" disabled={Boolean(editor)} onClick={() => createOnSelectedDay()}>
                 <Plus size={15} aria-hidden="true" />新建会议
               </button>
             </div>
@@ -287,6 +316,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
                 dayCellClass={info => localDay(info.date) === selectedDay ? "meeting-calendar-day-selected" : undefined}
                 eventClass={info => [
                   info.event.extendedProps.spansDays ? "meeting-calendar-range-event" : "",
+                  info.event.allDay ? "" : "meeting-calendar-timed-event",
                   info.event.id === selected?.id ? "meeting-calendar-event-selected" : "",
                 ].filter(Boolean).join(" ")}
                 eventContent={info => {
@@ -347,41 +377,56 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
               />
             </section>
             <aside className="meeting-schedule" aria-label="日程和会议详情">
-              <div className="meeting-schedule-views" role="group" aria-label="日程范围">
-                {Object.entries(views).map(([id, label]) => (
-                  <button key={id} className="meeting-view" type="button" aria-pressed={view === id} disabled={Boolean(editor)} onClick={() => changeView(id as MeetingView)}>
-                    {label}{id === "invitations" && invitations.length > 0 && <span>{invitations.length}</span>}
-                  </button>
-                ))}
-              </div>
-              <div className="meeting-schedule-scroll" ref={scheduleScroll}>
-                {editor ? <MeetingEditor request={editor} onCancel={cancelEditor} onSave={saveMeeting} /> : <>
-                  <header className="meeting-schedule-heading">
-                    <h3>{view === "day" ? formatDay(selectedDay) : view === "upcoming" ? "未来 14 天" : "会议邀请"}</h3>
-                    <p>{view === "day" && formatWeekday(selectedDay) + " · "}{list.length} 场会议</p>
-                  </header>
-                  {list.length ? (
-                    <ul className="meeting-list" aria-label={views[view] + "会议"}>
-                      {list.map(meeting => (
-                        <li key={meeting.id}>
-                          <button className="meeting-row" type="button" data-team={meeting.team} aria-pressed={selected?.id === meeting.id} onClick={() => setSelectedId(meeting.id)}>
-                            <i aria-hidden="true" />
-                            <span><strong>{meeting.title}</strong><small>{view === "day" ? meetingTime(meeting) : meetingDateAndTime(meeting)}</small></span>
-                            <ChevronRight size={14} aria-hidden="true" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <p className="meeting-empty">{filter.trim() ? "没有匹配的会议" : view === "invitations" ? "暂无待回复邀请" : "暂无会议"}</p>}
-                  {showDetail && <MeetingDetails
-                    key={selected.id}
-                    meeting={selected}
-                    onEdit={() => openEditor({ day: selectedDay, meeting: selected })}
-                    onDelete={() => removeMeeting(selected)}
-                    onReply={reply => replyToMeeting(selected, reply)}
-                  />}
-                </>}
-              </div>
+              {editor ? <MeetingEditor request={editor} people={people} onCancel={cancelEditor} onSave={saveMeeting} /> : <>
+                <div className="meeting-schedule-views" role="group" aria-label="日程范围">
+                  {Object.entries(views).map(([id, label]) => (
+                    <button key={id} className="meeting-view" type="button" aria-pressed={view === id} onClick={() => changeView(id as MeetingView)}>
+                      {label}{id === "invitations" && invitations.length > 0 && <span>{invitations.length}</span>}
+                    </button>
+                  ))}
+                </div>
+                <div className="meeting-schedule-scroll" ref={scheduleScroll}>
+                  {view === "day" ? (
+                    <MeetingDayAgenda
+                      day={selectedDay}
+                      today={today}
+                      meetings={list}
+                      availability={availability}
+                      selectedId={selected?.id}
+                      filtered={team !== "all" || Boolean(filter.trim())}
+                      onSelect={setSelectedId}
+                      onReserve={createOnSelectedDay}
+                      detail={detail}
+                    />
+                  ) : <>
+                    <header className="meeting-schedule-heading">
+                      <h3>{view === "upcoming" ? "未来 14 天" : "会议邀请"}</h3>
+                      <p>{list.length} 场会议</p>
+                    </header>
+                    {list.length ? (
+                      <ul className="meeting-list" aria-label={views[view] + "会议"}>
+                        {list.map(meeting => (
+                          <li key={meeting.id}>
+                            <button className="meeting-row" type="button" data-team={meeting.team} aria-pressed={selected?.id === meeting.id} onClick={() => setSelectedId(meeting.id)}>
+                              <i aria-hidden="true" />
+                              <span><strong>{meeting.title}</strong><small>{meetingDateAndTime(meeting)}</small></span>
+                              <ChevronRight size={14} aria-hidden="true" />
+                            </button>
+                            {selected?.id === meeting.id && detail}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="meeting-empty">{filter.trim() ? "没有匹配的会议" : view === "invitations" ? "暂无待回复邀请" : "暂无会议"}</p>}
+                  </>}
+                </div>
+                {view === "day" && (
+                  <footer className="meeting-agenda-footer">
+                    <button ref={dayCreateButton} type="button" className="meeting-control meeting-day-create" onClick={() => createOnSelectedDay()}>
+                      <Plus size={15} aria-hidden="true" />在 {formatDay(selectedDay)} 新建会议
+                    </button>
+                  </footer>
+                )}
+              </>}
             </aside>
           </div>
           {feedback && (
@@ -404,6 +449,7 @@ interface MeetingDetailsProps {
 }
 
 function MeetingDetails({ meeting, onEdit, onDelete, onReply }: MeetingDetailsProps) {
+  const video = getMeetingVideo(meeting.videoUrl);
   return (
     <article className="meeting-details meeting-swap" aria-label="会议详情">
       <div className="meeting-detail-top">
@@ -414,6 +460,10 @@ function MeetingDetails({ meeting, onEdit, onDelete, onReply }: MeetingDetailsPr
       <dl>
         <div><dt><Clock3 size={14} aria-hidden="true" /><span className="sr-meeting-label">时间</span></dt><dd>{meetingDateAndTime(meeting)}</dd></div>
         {meeting.room && <div><dt><MapPin size={14} aria-hidden="true" /><span className="sr-meeting-label">地点</span></dt><dd>{meeting.room}</dd></div>}
+        {video && <div>
+          <dt><Video size={14} aria-hidden="true" /><span className="sr-meeting-label">视频会议</span></dt>
+          <dd><a className="meeting-video-link" href={video.url} target="_blank" rel="noopener noreferrer">打开 {video.label} 链接</a></dd>
+        </div>}
         {meeting.attendees && <div><dt><UsersRound size={14} aria-hidden="true" /><span className="sr-meeting-label">与会人</span></dt><dd>{meeting.attendees}</dd></div>}
       </dl>
       {meeting.notes && <p className="meeting-notes">{meeting.notes}</p>}
