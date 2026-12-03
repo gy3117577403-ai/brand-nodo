@@ -1,0 +1,236 @@
+import { ArrowUpRight, History, Scale, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode, RefObject } from "react";
+import { createRoot } from "react-dom/client";
+import Accordion from "./arc/accordion/accordion";
+import ActionButton from "./arc/action-button/action-button";
+import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
+import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floating-button-group";
+import "./home-quote-followup.css";
+
+interface SentQuote {
+  id: string;
+  customer: string;
+  subject: string;
+  specification: string;
+  quantity: number;
+  unitPrice: number;
+  material?: string;
+  process?: string;
+  validUntil?: string;
+}
+
+interface QuoteLinks {
+  quoteHref: (id: string) => string;
+  formatAmount: (amount: number) => string;
+}
+
+const reminderDays = 3;
+const dayMs = 86_400_000;
+const chinaDay = (timestamp: number) => Math.floor((timestamp + 8 * 3_600_000) / dayMs);
+const expiryTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+const materialCost = new Intl.NumberFormat("zh-CN", {
+  style: "currency", currency: "CNY"
+});
+const kg = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
+
+function expiringQuotes(quotes: SentQuote[], now: number) {
+  return quotes.flatMap(quote => {
+    const validUntil = quote.validUntil;
+    const timestamp = Date.parse(validUntil ?? "");
+    if (!validUntil || !(timestamp > now && timestamp <= now + reminderDays * dayMs)) return [];
+    const days = chinaDay(timestamp) - chinaDay(now);
+    const relative = days === 0 ? "今天到期" : days === 1 ? "明天到期" : "剩 " + days + " 天";
+    return [{ quote, validUntil, timestamp, relative, urgent: days <= 1 }];
+  }).sort((a, b) => a.timestamp - b.timestamp);
+}
+
+function QuoteReminder({
+  quote, validUntil, timestamp, urgent, quoteHref, formatAmount
+}: ReturnType<typeof expiringQuotes>[number] & QuoteLinks) {
+  const [copyFailed, setCopyFailed] = useState(false);
+  const expiry = expiryTime.format(timestamp);
+  const message = "您好，" + quote.subject + "的报价 " + quote.id + " 有效至 " + expiry +
+    "。请问目前是否需要补充资料，或者方便告知预计确认时间？";
+
+  return <div className="quote-reminder">
+    <p className="quote-reminder-reference">{quote.customer}<span aria-hidden="true"> · </span><span className="tabular">{quote.id}</span></p>
+    <dl className="quote-reminder-facts">
+      <div><dt>报价金额</dt><dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd></div>
+      <div><dt>有效至</dt><dd><time dateTime={validUntil} className="tabular" data-urgent={urgent || undefined}>{expiry}</time></dd></div>
+    </dl>
+    <div className="quote-reminder-actions">
+      <a href={quoteHref(quote.id)} className="quote-reminder-link">查看原报价 <ArrowUpRight size={14} aria-hidden="true" /></a>
+      <ActionButton
+        className="quote-reminder-copy"
+        label="复制催单话术"
+        pendingLabel="复制中"
+        successLabel="已复制"
+        onAction={async () => {
+          await navigator.clipboard.writeText(message);
+          setCopyFailed(false);
+        }}
+        onActionError={() => setCopyFailed(true)}
+      />
+    </div>
+    {copyFailed && <div className="quote-copy-fallback">
+      <p role="alert">复制失败，可选中下方话术手动复制。</p>
+      <textarea aria-label="催单话术" className="quote-tool-input" readOnly value={message} rows={3} />
+    </div>}
+  </div>;
+}
+
+function ToolDialog({ id, title, dialogRef, children }: {
+  id: string;
+  title: string;
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  children: ReactNode;
+}) {
+  return <dialog ref={dialogRef} className="quote-tool-dialog" aria-labelledby={id + "-title"}>
+    <header className="form-heading">
+      <h2 id={id + "-title"}>{title}</h2>
+      <button type="button" className="button ghost icon-button" aria-label={"关闭" + title} onClick={() => dialogRef.current?.close()}>
+        <X size={17} aria-hidden="true" />
+      </button>
+    </header>
+    {children}
+  </dialog>;
+}
+
+function EstimateForm() {
+  const [result, setResult] = useState<{ weight: number; cost: number | null } | null>(null);
+  const [invalid, setInvalid] = useState(false);
+
+  function calculate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const weight = Number(fields.get("length")) * Number(fields.get("width")) *
+      Number(fields.get("thickness")) * Number(fields.get("density")) / 1_000_000_000;
+    const price = fields.get("price");
+    const cost = price === "" ? null : weight * Number(price);
+    if (!Number.isFinite(weight) || weight <= 0 || (cost !== null && !Number.isFinite(cost))) {
+      setResult(null);
+      setInvalid(true);
+      return;
+    }
+    setResult({ weight, cost });
+  }
+
+  return <form onSubmit={calculate} onInput={() => { setResult(null); setInvalid(false); }}>
+    <div className="form-body">
+      <p className="quote-tool-description">按矩形毛坯估算理论单重，加工损耗另计。</p>
+      <div className="quote-estimate-dimensions">
+        <label className="field"><span>长度（mm）</span><input name="length" type="number" min="0.001" step="any" placeholder="1000" required /></label>
+        <label className="field"><span>宽度（mm）</span><input name="width" type="number" min="0.001" step="any" placeholder="500" required /></label>
+        <label className="field"><span>厚度（mm）</span><input name="thickness" type="number" min="0.001" step="any" placeholder="2" required /></label>
+      </div>
+      <div className="form-grid">
+        <label className="field"><span>密度（kg/m³）</span><input name="density" type="number" min="0.001" step="any" defaultValue="7850" required /></label>
+        <label className="field"><span>材料单价（元/kg）</span><input name="price" type="number" min="0" step="any" placeholder="可选" /></label>
+      </div>
+      {invalid && <p role="alert" className="quote-tool-description">请核对输入范围和单位。</p>}
+      {result && <dl className="quote-estimate-result" aria-live="polite">
+        <div><dt>理论单重</dt><dd className="tabular">{result.weight < .001 ? "< 0.001" : kg.format(result.weight)} kg</dd></div>
+        <div><dt>材料费 / 件</dt><dd className="tabular">{result.cost === null ? "—" : materialCost.format(result.cost)}</dd></div>
+      </dl>}
+    </div>
+    <div className="form-actions"><button type="submit" className="button primary">计算</button></div>
+  </form>;
+}
+
+function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[] } & QuoteLinks) {
+  const [query, setQuery] = useState("");
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = quotes.filter(quote => {
+    const text = [quote.material, quote.process, quote.specification, quote.subject, quote.customer, quote.id].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  return <div className="form-body">
+    <label className="field">
+      <span>搜索已发出报价</span>
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索材质、工艺、型号或单号" />
+    </label>
+    {matches.length > 0 ? <ul className="quote-history-results" aria-label="历史报价">
+      {matches.map(quote => <li key={quote.id}>
+        <a href={quoteHref(quote.id)} className="quote-history-row">
+          <div><strong>{quote.subject}</strong><span>{[quote.id, quote.material, quote.process].filter(Boolean).join(" · ")}</span></div>
+          <span className="quote-history-price tabular">{formatAmount(quote.unitPrice)} / 件</span>
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </li>)}
+    </ul> : <p className="quote-tool-description" role="status">{query.trim() ? "没有匹配的报价" : "暂无已发出报价"}</p>}
+  </div>;
+}
+
+const tools: FloatingButtonGroupItem[] = [
+  { id: "estimate", label: "估重算料", icon: <Scale aria-hidden="true" /> },
+  { type: "separator" },
+  { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
+];
+
+function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & QuoteLinks) {
+  const [now, setNow] = useState(Date.now);
+  const estimateDialog = useRef<HTMLDialogElement>(null);
+  const historyDialog = useRef<HTMLDialogElement>(null);
+  const expiring = expiringQuotes(quotes, now);
+
+  useEffect(() => {
+    const syncTime = () => setNow(Date.now());
+    const timer = window.setInterval(syncTime, 60_000);
+    document.addEventListener("visibilitychange", syncTime);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncTime);
+    };
+  }, []);
+
+  function openTool(id: string) {
+    const dialog = id === "estimate" ? estimateDialog.current : historyDialog.current;
+    dialog?.showModal();
+    dialog?.querySelector("input")?.focus();
+  }
+
+  return <>
+    <section className="home-quote-followup" aria-labelledby="home-quote-followup-title">
+      <header className="home-quote-heading">
+        <h2 id="home-quote-followup-title">报价跟进</h2>
+        {expiring.length > 0 && <span className="tabular">{expiring.length} 份即将到期</span>}
+      </header>
+      <div className="home-quote-reminders arc-workbench-theme">
+        {expiring.length > 0 ? <Accordion
+          key={expiring.map(({ quote }) => quote.id).join(",")}
+          defaultOpen={0}
+          items={expiring.map(item => ({
+            title: item.quote.subject + " · " + item.relative,
+            content: <QuoteReminder {...item} {...links} />
+          }))}
+        /> : <p className="home-quote-empty">未来 {reminderDays} 天暂无临期报价</p>}
+      </div>
+      <footer className="home-quote-tools">
+        <h3>销售快捷工具</h3>
+        <FloatingButtonGroup
+          className="home-quote-tool-group arc-workbench-theme"
+          items={tools}
+          label="销售快捷工具"
+          variant="muted"
+          size="sm"
+          onAction={openTool}
+        />
+      </footer>
+    </section>
+    <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
+    <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>
+  </>;
+}
+
+export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks) {
+  const root = createRoot(host);
+  return (quotes: SentQuote[]) => root.render(<HomeQuoteFollowup quotes={quotes} {...links} />);
+}

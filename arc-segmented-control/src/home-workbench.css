@@ -159,7 +159,6 @@
 }
 
 @media (width < 1280px) {
-  #home-task-desktop { display: none; }
   .home-task-panel {
     position: absolute;
     z-index: 1;

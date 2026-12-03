@@ -198,6 +198,7 @@ function mountHomeTaskPanel(page, onClose) {
   const panel = page.querySelector("#home-task-panel");
   const scroll = page.querySelector("#home-workbench-scroll");
   const desktopSlot = page.querySelector("#home-task-desktop");
+  const quoteFollowup = page.querySelector("#home-quote-followup");
   const view = panel.querySelector(".home-task-view");
   const title = panel.querySelector("#home-task-title");
   const code = panel.querySelector("#home-task-code");
@@ -228,6 +229,10 @@ function mountHomeTaskPanel(page, onClose) {
       host.append(panel);
       focused?.focus({ preventScroll: true });
     }
+    if (!panel.hidden) {
+      for (const dialog of quoteFollowup.querySelectorAll("dialog[open]")) dialog.close();
+    }
+    quoteFollowup.hidden = wide.matches && !panel.hidden;
     scroll.inert = !wide.matches && !panel.hidden;
   }
 
@@ -312,7 +317,7 @@ function mountHomeTaskPanel(page, onClose) {
       panel.hidden = true;
       panel.inert = true;
       body.replaceChildren();
-      scroll.inert = false;
+      placePanel();
       afterClose?.();
     };
     viewMotion?.cancel();

@@ -83,7 +83,19 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T10:16:00"
     },
-    trackedQuote
+    trackedQuote,
+    {
+      id: "S00039", customer: "临湾成套", subject: "机架钣金件", stage: "sent",
+      version: "V1", quantity: 32, unitPrice: 2700, specification: "M-240 · 2.0 mm",
+      material: "Q235B 碳钢", process: "激光切割、折弯、喷粉",
+      updated: "2026-11-27T15:30:00+08:00", validUntil: "2026-12-04T18:00:00+08:00"
+    },
+    {
+      id: "S00040", customer: "森浦工控", subject: "变频器散热罩", stage: "sent",
+      version: "V1", quantity: 40, unitPrice: 2800, specification: "VF-180 · 1.5 mm",
+      material: "5052 铝板", process: "冲孔、折弯、阳极氧化",
+      updated: "2026-11-28T16:10:00+08:00", validUntil: "2026-12-05T18:00:00+08:00"
+    }
   ];
   const initialStages = new Map(quotes.map(quote => [quote.id, { stage: quote.stage, updated: quote.updated }]));
   const recordedIds = new Set();
@@ -346,6 +358,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     openCreate,
     receiveQuoteResult,
     get homeQuotes() { return quotes.filter(quote => quote === trackedQuote || recordedIds.has(quote.id)); },
+    get sentQuotes() {
+      return quotes.filter(quote => quote.stage === "sent" && quote.unitPrice !== null)
+        .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+    },
     navigation: {
       filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
       get quotes() {

@@ -1034,7 +1034,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=3">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=32">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=33">
 </head>
 <body>
   <div class="workspace">
@@ -1229,7 +1229,9 @@
         </div>
         <div class="home-task-layout">
           <div id="home-workbench-todos"></div>
-          <div id="home-task-desktop"></div>
+          <div id="home-task-desktop">
+            <div id="home-quote-followup"></div>
+          </div>
         </div>
       </div>
       <section id="home-task-panel" class="home-task-panel" aria-labelledby="home-task-title" hidden inert>
@@ -1447,10 +1449,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=32"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=33"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=7"></script>
-  <script src="./workbench-home.js?v=9"></script>
+  <script src="./workbench-sales.js?v=8"></script>
+  <script src="./workbench-home.js?v=10"></script>
   <script>
     "use strict";
 
@@ -1996,6 +1998,7 @@
     let homeTasks = tasksForQuotes([approvedQuoteExample]);
     let renderHomeKpis;
     let renderHomeTodos;
+    let renderHomeQuoteFollowup;
     let salesWorkbench;
     function refreshHomeTodos() {
       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id);
@@ -2020,6 +2023,7 @@
         homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
         if (homeTaskPanel.id) renderHomeTask(resolveHomeTask(new URLSearchParams(location.search)));
         refreshHomeTodos();
+        renderHomeQuoteFollowup?.(salesWorkbench.sentQuotes);
         syncWorkspaceNavigation();
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
@@ -2032,6 +2036,11 @@
         navigateWorkspace
       );
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
+      renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
+        quoteHref: quote => workspaceDestination({ role: "sales", quote }),
+        formatAmount
+      });
+      renderHomeQuoteFollowup?.(salesWorkbench.sentQuotes);
       document.addEventListener("visibilitychange", refreshHomeTodos);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
@@ -2335,7 +2344,9 @@
       if (viewChanged) {
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
-        for (const dialog of salesView.page.querySelectorAll("dialog[open]")) dialog.close();
+        for (const { page } of [salesView, homeView]) {
+          for (const dialog of page.querySelectorAll("dialog[open]")) dialog.close();
+        }
         if (salesCreateDialog.open) salesCreateDialog.close();
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;

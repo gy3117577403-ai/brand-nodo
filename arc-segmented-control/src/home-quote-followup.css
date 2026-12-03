@@ -1,0 +1,144 @@
+.home-quote-followup {
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .06);
+}
+
+.home-quote-heading,
+.home-quote-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.home-quote-heading { min-height: 50px; }
+.home-quote-heading h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.home-quote-heading > span { color: var(--secondary); font-size: 12px; }
+
+.home-quote-followup .arc-workbench-theme {
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--line);
+  --font-body: inherit;
+  --radius-control: 10px;
+  --focus-outline: var(--focus);
+}
+
+.home-quote-followup .home-quote-reminders {
+  --control-height-lg: 44px;
+  --space-8: 0px;
+  --space-5: 14px;
+  padding-inline: 16px;
+}
+
+.home-quote-reminders button[aria-expanded] { font-size: 14px; }
+.home-quote-reminders button[aria-expanded="true"] { color: var(--accent); }
+.home-quote-reminders button[aria-expanded]:focus-visible { outline-offset: -2px; }
+.home-quote-empty { padding-block: 13px 18px; color: var(--secondary); font-size: 13px; border-block: 1px solid var(--line); }
+
+.quote-reminder-reference { color: var(--secondary); font-size: 12px; line-height: 18px; }
+.quote-reminder-facts,
+.quote-estimate-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px 12px;
+  margin-block: 10px;
+  padding: 11px 12px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.quote-reminder-facts dt, .quote-estimate-result dt { color: var(--secondary); font-size: 12px; }
+.quote-reminder-facts dd, .quote-estimate-result dd {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.quote-reminder-facts time { font-size: 13px; }
+.quote-reminder-facts time[data-urgent] { color: var(--amber-ink); }
+
+.quote-reminder-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.quote-reminder-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+.quote-reminder-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.quote-reminder .quote-reminder-copy {
+  --control-height-md: 32px;
+  --foreground: var(--action-bottom);
+  --background: var(--action-ink);
+  min-width: 114px;
+}
+.quote-copy-fallback { display: grid; gap: 6px; margin-top: 10px; }
+.quote-copy-fallback p { color: var(--overdue); }
+.quote-tool-input {
+  width: 100%;
+  padding: 8px;
+  resize: vertical;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+.home-quote-tools { flex-wrap: wrap; }
+.home-quote-tools h3 { font-size: 13px; line-height: 20px; font-weight: 600; }
+.home-quote-tools .home-quote-tool-group {
+  --fbg-tray: var(--well);
+  --fbg-tray-edge: var(--line);
+  --fbg-highlight: var(--selected);
+  --fbg-highlight-press: var(--selected-strong);
+}
+
+.quote-tool-dialog { border-radius: 14px; }
+.quote-tool-description { color: var(--secondary); font-size: 13px; line-height: 1.5; }
+.quote-estimate-dimensions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.quote-tool-dialog .field, .quote-tool-dialog input { min-width: 0; }
+.quote-estimate-result { margin-block: 0; }
+.quote-estimate-result dd { overflow-wrap: anywhere; }
+
+.quote-history-results { padding: 0; list-style: none; }
+.quote-history-results li + li { border-top: 1px solid var(--line); }
+.quote-history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+.quote-history-row:hover { background: var(--hover); }
+.quote-history-row > div { flex: 1; min-width: 0; }
+.quote-history-row > div > :is(strong, span) { display: block; }
+.quote-history-row strong { font-size: 14px; font-weight: 600; }
+.quote-history-row > div > span { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+.quote-history-price { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.quote-history-row svg { flex: none; color: var(--muted); }
+
+@media (max-width: 420px) {
+  .home-quote-heading, .home-quote-tools { padding-inline: 12px; }
+  .home-quote-followup .home-quote-reminders { padding-inline: 12px; }
+  .quote-estimate-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

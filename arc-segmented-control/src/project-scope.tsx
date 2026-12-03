@@ -9,6 +9,7 @@ import "./project-scope.css";
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountHomeKpis } from "./home-kpis";
+export { mountHomeQuoteFollowup } from "./home-quote-followup";
 export { mountWorkspaceHeader } from "./workspace-header";
 
 export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void) {
