@@ -228,7 +228,7 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   const [hovered, setHovered] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const [panel, setPanel] = useState<Preview>();
-  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0, openLimit: 0 });
   const [panelHeight, setPanelHeight] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrowGroup, setNarrowGroup] = useState<string>();
@@ -237,7 +237,8 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   const expandedValue = expandedItem?.value;
   const modulePanel = expandedItem && panels[expandedItem.value];
   const activePanel = searchOpen ? "search" : expandedValue;
-  const activeWidth = searchOpen ? 586 : modulePanel?.width ?? 540;
+  const requestedWidth = searchOpen ? 586 : modulePanel?.width ?? 540;
+  const activeWidth = Math.min(requestedWidth, frameSize.openLimit || requestedWidth);
   const width = useSurfaceDimension(activePanel ? activeWidth : frameSize.width, reduced);
   const height = useSurfaceDimension(activePanel ? Math.max(frameSize.height, panelHeight) : frameSize.height, reduced);
   const previewed = focused ?? hovered ?? panel?.value ?? current;
@@ -295,10 +296,31 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    const measure = () => setFrameSize({ width: frame.offsetWidth, height: frame.offsetHeight });
+    const topbar = frame.closest(".workspace-topbar-inner");
+    const brand = topbar?.querySelector(".workspace-brand");
+    const actions = topbar?.querySelector(".workspace-header-actions");
+    const measure = () => {
+      let openLimit = window.innerWidth - 32;
+      if (brand && actions) {
+        const navigationBox = frame.getBoundingClientRect();
+        const actionsBox = actions.getBoundingClientRect();
+        if (navigationBox.top < actionsBox.bottom && actionsBox.top < navigationBox.bottom) {
+          const midpoint = navigationBox.left + navigationBox.width / 2;
+          const sideRoom = Math.min(midpoint - brand.getBoundingClientRect().right, actionsBox.left - midpoint);
+          openLimit = Math.min(openLimit, (sideRoom - 8) * 2);
+        }
+      }
+      setFrameSize({
+        width: frame.offsetWidth,
+        height: frame.offsetHeight,
+        openLimit: Math.max(frame.offsetWidth, Math.floor(openLimit))
+      });
+    };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(frame);
+    for (const element of [frame, topbar, brand, actions]) {
+      if (element) observer.observe(element);
+    }
     return () => observer.disconnect();
   }, []);
 
@@ -326,7 +348,7 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   }, [searchOpen]);
 
   useEffect(() => {
-    const viewport = window.matchMedia("(max-width: 540px)");
+    const viewport = window.matchMedia("(max-width: 920px)");
     const onResize = () => {
       closePanel();
       if (!viewport.matches) {
@@ -544,7 +566,7 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
         <motion.div
           className="workspace-nav-shell"
           data-expanded={activePanel ? "" : undefined}
-          style={frameSize.width ? { width, height } : undefined}
+          style={frameSize.width ? { width, height, maxWidth: frameSize.openLimit } : undefined}
         >
           <div
             id={panelId}
