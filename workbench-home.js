@@ -202,7 +202,9 @@ function mountHomeTaskPanel(page, onClose) {
   const title = panel.querySelector("#home-task-title");
   const code = panel.querySelector("#home-task-code");
   const status = panel.querySelector("#home-task-status");
-  const context = panel.querySelector("#home-task-context");
+  const meta = panel.querySelector("#home-task-meta");
+  const owner = panel.querySelector("#home-task-owner");
+  const updated = panel.querySelector("#home-task-updated");
   const body = panel.querySelector("#home-task-body");
   const wide = window.matchMedia("(min-width: 1280px)");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -266,8 +268,13 @@ function mountHomeTaskPanel(page, onClose) {
     status.textContent = stage.label;
     status.className = "status " + stage.tone;
     title.textContent = stage.title;
-    context.textContent = stage.context ?? "";
-    context.hidden = !stage.context;
+    panel.toggleAttribute("data-project", Boolean(stage.project));
+    meta.hidden = !stage.project;
+    if (stage.project) {
+      owner.textContent = stage.task.owner;
+      updated.textContent = stage.task.date;
+      updated.dateTime = stage.task.updated;
+    }
     if (!changed) return;
 
     const start = opening && !panel.hidden ? currentPose() : flyoutPose();

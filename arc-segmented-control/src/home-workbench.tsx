@@ -59,6 +59,17 @@ function openTaskFromRow(event: MouseEvent<HTMLDivElement>) {
   }
 }
 
+function focusAdjacentTask(event: KeyboardEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  const row = event.currentTarget.closest("tr");
+  const adjacent = event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling;
+  const link = adjacent?.querySelector<HTMLAnchorElement>("a[data-task-id]");
+  if (!link) return;
+  event.preventDefault();
+  link.focus();
+}
+
 function TaskFlow({ task }: { task: WorkbenchTask }) {
   const reduced = useReducedMotion();
   const { flow } = task;
@@ -218,6 +229,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
           <div className="home-todo-item-heading">
             <a className="home-todo-title" href={task.stageHref} data-task-id={task.id} data-finished={isFinished(task) || undefined}
               aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
+              onKeyDown={focusAdjacentTask}
               title={task.label + " · " + task.context} aria-label={task.id + "，进入" + task.label + "环节"}>
               <span className="home-todo-order-line">
                 <span className="home-todo-number">{task.id}</span>

@@ -63,6 +63,13 @@ async page => {
     await filter("全部").click();
     await board.getByRole("columnheader", { name: /单号/ }).getByRole("button").click();
     assert(await board.locator("thead [data-key=id]").getAttribute("aria-sort") === "ascending", "单号升序");
+    await row("PRJ-0012").getByRole("link").press("ArrowDown");
+    await tab.waitForFunction(() => document.activeElement?.dataset.taskId === "PRJ-0025");
+    await tab.keyboard.press("Enter");
+    await panel.getByRole("heading", { name: "空压站控制箱迁移", exact: true }).waitFor();
+    await panel.getByRole("button", { name: "关闭当前环节" }).press("Enter");
+    await hiddenPanel();
+    await tab.waitForFunction(() => document.activeElement?.dataset.taskId === "PRJ-0025");
     await row("PRJ-0012").getByRole("button", { name: /备注/ }).click();
     assert(tab.url() === dashboard, "备注不能触发行导航");
     const separator = board.getByRole("separator");
@@ -77,18 +84,35 @@ async page => {
     await tab.mouse.up();
     assert(Number(await separator.getAttribute("aria-valuenow")) > initial + 12, "拖宽备注");
     await board.getByRole("button", { name: "收起备注" }).click();
-    for (const [id, role, stage, section] of [["PRJ-0025", "eng", "技术接收", "上次交接"], ["PRJ-0012", null, "退回补件", "退回原因"]]) {
+    for (const [id, role, project, instruction, handoff] of [
+      ["PRJ-0025", "eng", "空压站控制箱迁移", "接收要求", "上次交接"],
+      ["PRJ-0012", null, "东区配电柜扩容", "需补资料", "退回原因"]
+    ]) {
       // The middle cell has plenty of empty space to the right of its stage name.
       const cell = row(id).locator('td[data-label="当前环节"]');
       const size = await cell.boundingBox();
       await cell.click({ position: { x: size.width - 12, y: size.height / 2 } });
       const query = new URL(tab.url()).searchParams;
       assert(query.get("project") === id && query.get("role") === role && query.get("task") === "current", "项目环节地址 " + id);
-      await panel.getByRole("heading", { name: stage, exact: true }).waitFor();
-      await panel.getByRole("heading", { name: section }).waitFor();
+      await panel.getByRole("heading", { name: project, exact: true }).waitFor();
+      const requirement = panel.getByRole("heading", { name: instruction, exact: true });
+      await requirement.waitFor();
       assert(await highlighted() === id, "选中项目当前环节");
-      await panel.getByText("项目需求摘要.txt").click();
-      assert(await panel.locator("details[open]").count() === 1, "可展开当前项目资料");
+      const summary = panel.locator("summary").filter({ hasText: handoff });
+      assert((await requirement.boundingBox()).y < (await summary.boundingBox()).y, "办理要求排在历史交接前面");
+      assert(await panel.locator(".home-task-disclosure[open]").count() === 0, "交接和项目资料默认收起");
+      await summary.press("Enter");
+      await panel.locator(".home-task-disclosure[open] .home-task-handoff-author").waitFor();
+      await summary.press("Space");
+      assert(await panel.locator(".home-task-disclosure[open]").count() === 0, "键盘可收起交接");
+
+      const materials = panel.locator("summary").filter({ hasText: "项目资料" });
+      assert((await materials.innerText()).includes("2"), "项目资料数量来自实际附件");
+      await materials.click();
+      const document = panel.getByText("项目需求摘要.txt", { exact: true });
+      await document.press("Enter");
+      await panel.locator(".attachment[open] p").waitFor();
+      assert(await panel.locator(".attachment[open]").count() === 1, "可查看对应项目的资料正文");
       await tab.goBack();
       await hiddenPanel();
     }
@@ -96,9 +120,14 @@ async page => {
     await tab.reload();
     await panel.getByRole("heading", { name: "需补资料" }).waitFor();
     assert(await highlighted() === "PRJ-0012", "刷新恢复当前面板和选中行");
-    await panel.getByRole("button", { name: "返回工作台" }).click();
+    await panel.getByRole("link", { name: "打开原项目" }).click();
+    await tab.locator("#project-detail").getByRole("tabpanel", { name: "概览" }).waitFor();
+    assert(await tab.locator("#detail-code").innerText() === "PRJ-0012", "底部主按钮进入对应原项目");
+    await tab.goBack();
+    await panel.getByRole("heading", { name: "需补资料" }).waitFor();
+    await panel.getByRole("button", { name: "关闭当前环节" }).click();
     await hiddenPanel();
-    checked.push("整行打开对应项目环节，宽屏工作台不跳切，筛选、备注、键盘焦点、前进后退及刷新");
+    checked.push("项目要求优先、交接和资料按需展开、入口直达原单，筛选、键盘开关及刷新");
 
     await row("S00043").locator("time").click();
     await panel.getByRole("heading", { name: "报价发出登记" }).waitFor();
@@ -107,7 +136,7 @@ async page => {
     await tab.evaluate(() => {
       for (const id of ["PRJ-0025", "S00043", "PRJ-0012"]) document.querySelector('[data-task-id="' + id + '"]').click();
     });
-    await panel.getByRole("heading", { name: "退回补件" }).waitFor();
+    await panel.getByRole("heading", { name: "东区配电柜扩容", exact: true }).waitFor();
     assert((await stageCode.innerText()) === "PRJ-0012" && await highlighted() === "PRJ-0012", "连点时只显示最后选中的环节");
     assert(await stageShell.evaluate(element => element.isConnected), "换单时保留右侧面板");
     assert(await panel.getByRole("button", { name: "登记已发出" }).count() === 0, "换单后不会留下旧单操作");
@@ -134,7 +163,7 @@ async page => {
     assert(compact, "窄屏布局溢出或流程没有换行");
     await board.getByRole("button", { name: "收起备注" }).click();
     await row("PRJ-0012").getByText("雾汀机电").click();
-    await panel.getByRole("heading", { name: "退回补件" }).waitFor();
+    await panel.getByRole("heading", { name: "东区配电柜扩容", exact: true }).waitFor();
     await panel.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
     assert(await panel.evaluate(element => {
       const width = document.documentElement.clientWidth;
@@ -154,8 +183,11 @@ async page => {
       await phone.goto(dashboard);
       const phoneBoard = phone.getByRole("region", { name: "我的待办" });
       await phoneBoard.getByText("雾汀机电", { exact: true }).tap();
-      await phone.getByRole("region", { name: "退回补件" }).waitFor();
-      await phone.getByRole("button", { name: "返回工作台" }).tap();
+      const phonePanel = phone.getByRole("region", { name: "东区配电柜扩容", exact: true });
+      await phonePanel.getByRole("heading", { name: "需补资料", exact: true }).waitFor();
+      await phonePanel.locator("summary").filter({ hasText: "项目资料" }).tap();
+      await phonePanel.getByText("项目需求摘要.txt", { exact: true }).waitFor();
+      await phonePanel.getByRole("button", { name: "关闭当前环节" }).tap();
       await phone.locator("#home-task-panel").waitFor({ state: "hidden" });
       await phoneBoard.getByRole("button", { name: /交接退回补件的备注/ }).tap();
       assert(phone.url() === dashboard && await phoneBoard.getByText("收起备注").isVisible(), "触屏区分客户链接和备注按钮");

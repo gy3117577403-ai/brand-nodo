@@ -1034,7 +1034,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=3">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=31">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=32">
 </head>
 <body>
   <div class="workspace">
@@ -1236,12 +1236,16 @@
         <div class="home-task-view">
           <header class="home-task-header">
             <div class="home-task-heading">
+              <h2 id="home-task-title" aria-describedby="home-task-code home-task-status" tabindex="-1"></h2>
               <p class="home-task-reference">
                 <span id="home-task-code" class="home-task-code"></span>
                 <span id="home-task-status" class="status"></span>
               </p>
-              <h2 id="home-task-title" aria-describedby="home-task-code home-task-status" tabindex="-1"></h2>
-              <p id="home-task-context" class="home-task-context" hidden></p>
+              <p id="home-task-meta" class="home-task-meta" hidden>
+                <span><span class="sr-only">当前处理：</span><span id="home-task-owner"></span></span>
+                <span aria-hidden="true">·</span>
+                <span><span class="sr-only">最近更新：</span><time id="home-task-updated" class="tabular"></time></span>
+              </p>
             </div>
             <button type="button" class="button ghost icon-button" data-return-to-todos aria-label="关闭当前环节">
               <span class="icon icon-close" aria-hidden="true"></span>
@@ -1443,10 +1447,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=31"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=32"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=7"></script>
-  <script src="./workbench-home.js?v=8"></script>
+  <script src="./workbench-home.js?v=9"></script>
   <script>
     "use strict";
 
@@ -1723,23 +1727,27 @@
         </ul>`;
     }
 
-    function fileMarkup(project) {
-      if (!project.hasFiles) return '<p class="empty-detail">暂无附件</p>';
-      return `
+    function projectAttachments(project) {
+      if (!project.hasFiles) return [];
+      return [
+        { name: "项目需求摘要.txt", text: project.summary },
+        { name: "项目跟进记录.txt", text: `当前下一步是「${stages[project.stage].label}」，负责人为${people[project.owner].name}。截止日期 ${project.due}。` }
+      ];
+    }
+
+    function attachmentsMarkup(attachments) {
+      if (!attachments.length) return '<p class="empty-detail">暂无附件</p>';
+      return attachments.map(attachment => `
         <details class="attachment">
-          <summary>项目需求摘要.txt</summary>
-          <p>${textValue(project.summary)}</p>
-        </details>
-        <details class="attachment">
-          <summary>项目跟进记录.txt</summary>
-          <p>当前下一步是「${stages[project.stage].label}」，负责人为${people[project.owner].name}。截止日期 ${textValue(project.due)}。</p>
-        </details>`;
+          <summary>${textValue(attachment.name)}</summary>
+          <p>${textValue(attachment.text)}</p>
+        </details>`).join("");
     }
 
     function projectTaskMarkup(project, task) {
       return `
         <dl class="detail-facts">
-          <div data-task-identity><dt>当前环节</dt><dd><span class="status ${textValue(task.tone)}">${textValue(task.label)}</span></dd></div>
+          <div><dt>当前环节</dt><dd><span class="status ${textValue(task.tone)}">${textValue(task.label)}</span></dd></div>
           <div><dt>当前处理</dt><dd>${ownerMarkup(task.assignee)}</dd></div>
           <div><dt>最近更新</dt><dd class="tabular">${textValue(task.date)}</dd></div>
         </dl>
@@ -1753,11 +1761,15 @@
           <p class="summary-text">${textValue(task.next)}</p>
         </section>
         <section class="detail-section">
-          <h3>项目资料</h3><div>${fileMarkup(project)}</div>
+          <h3>项目资料</h3><div>${attachmentsMarkup(projectAttachments(project))}</div>
         </section>`;
     }
 
-    const detailViews = { overview: overviewMarkup, activity: activityMarkup, files: fileMarkup };
+    const detailViews = {
+      overview: overviewMarkup,
+      activity: activityMarkup,
+      files: project => attachmentsMarkup(projectAttachments(project))
+    };
 
     function renderDetail(project) {
       const task = !framePreview && homeTasks.find(item => item.id === project.id && item.taskStage);
@@ -2233,7 +2245,42 @@
       if (!task) return null;
       const project = projects.find(item => item.id === id);
       if (!project || (Object.hasOwn(roleNames, role) && role !== "all" && role !== project.role)) return null;
-      return { id, title: task.taskStage.title, label: task.label, tone: task.tone, context: project.name, project, task };
+      return { id, title: project.name, label: task.label, tone: task.tone, project, task };
+    }
+
+    function homeProjectTaskMarkup(project, task) {
+      const attachments = projectAttachments(project);
+      return `
+        <div class="home-task-project">
+          <section class="home-task-instructions" aria-labelledby="home-task-requirements">
+            <h3 id="home-task-requirements">${textValue(task.taskStage.instructions)}</h3>
+            <p>${textValue(task.next)}</p>
+          </section>
+          <details class="home-task-disclosure">
+            <summary>
+              <span class="home-task-disclosure-line">
+                <span class="home-task-disclosure-label">${textValue(task.taskStage.handoff)}</span>
+                <span class="home-task-handoff-preview">${textValue(task.handoff)}</span>
+              </span>
+            </summary>
+            <div class="home-task-handoff">
+              <p>${textValue(task.handoff)}</p>
+              <p class="home-task-handoff-author">${textValue(task.from)}</p>
+            </div>
+          </details>
+          <details class="home-task-disclosure">
+            <summary>
+              <span class="home-task-disclosure-line">
+                <span class="home-task-disclosure-label">项目资料</span>
+                <span class="home-task-file-count">${attachments.length}</span><span class="sr-only">份</span>
+              </span>
+            </summary>
+            <div class="home-task-files">${attachmentsMarkup(attachments)}</div>
+          </details>
+        </div>
+        <footer class="home-task-project-footer">
+          <a class="button primary" href="${textValue(task.href)}">${textValue(task.action)}</a>
+        </footer>`;
     }
 
     function renderHomeTask(stage, options) {
@@ -2243,9 +2290,7 @@
           salesWorkbench.renderTask(stage.id, body);
           return;
         }
-        body.innerHTML = '<div class="home-task-project">' + projectTaskMarkup(stage.project, stage.task) + '</div>' +
-          '<div class="form-actions"><a class="button ghost" href="' + textValue(stage.task.href) + '">' +
-          textValue(stage.task.action) + '</a><button type="button" class="button" data-return-to-todos>返回工作台</button></div>';
+        body.innerHTML = homeProjectTaskMarkup(stage.project, stage.task);
       }, options);
     }
 
