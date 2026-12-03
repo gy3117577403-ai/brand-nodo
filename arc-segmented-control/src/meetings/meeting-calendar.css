@@ -187,6 +187,35 @@
 .meeting-calendar .meeting-event-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .meeting-calendar .meeting-event-time { font-variant-numeric: tabular-nums; }
 
+.meeting-month-grid [role="rowgroup"] { container-type: inline-size; }
+.meeting-calendar .meeting-calendar-range-event {
+  margin-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.meeting-calendar-range-labels {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.meeting-calendar-range-day { flex: 0 0 calc(100cqw / 7); min-width: 0; padding-inline: 3px; }
+.meeting-calendar-range-chip {
+  display: block;
+  padding-inline: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fc-event-color);
+  color: var(--fc-event-contrast-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meeting-calendar-event-selected .meeting-calendar-range-chip { box-shadow: inset 0 0 0 1px var(--selected-line); }
+
 .meeting-schedule {
   display: flex;
   flex-direction: column;

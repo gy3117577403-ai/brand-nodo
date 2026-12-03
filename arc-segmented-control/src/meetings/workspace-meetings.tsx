@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import FullCalendar, { type CalendarRef, type DatesSetInfo, type EventApi } from "@fullcalendar/react";
+import FullCalendar, { type CalendarRef, type DatesSetInfo, type EventApi, type EventClickInfo } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import zhLocale from "@fullcalendar/react/locales/zh-cn";
@@ -17,6 +17,7 @@ import "@fullcalendar/react/themes/monarch/theme.css";
 import "./meeting-calendar.css";
 
 const calendarPlugins = [monarchTheme, dayGridPlugin, interactionPlugin];
+const weekDays = [0, 1, 2, 3, 4, 5, 6];
 const calendarToolbar = { start: "title", end: "prev,today,next" };
 const categories: Record<MeetingTeam, { background: string; text: string }> = {
   sales: { background: "var(--green-surface)", text: "var(--green-ink)" },
@@ -44,6 +45,16 @@ function replaceMeeting(meetings: Meeting[], id: string, updated?: Meeting) {
   return updated ? [...remaining, updated] : remaining;
 }
 
+function clickedCalendarDay({ el, jsEvent }: EventClickInfo) {
+  if (!jsEvent.detail) return el.closest<HTMLElement>("[data-date]")?.dataset.date;
+  const row = el.closest('[role="row"]');
+  const cells = row?.querySelectorAll<HTMLElement>('[role="cell"][data-date]');
+  return Array.from(cells ?? []).find(cell => {
+    const { left, right } = cell.getBoundingClientRect();
+    return jsEvent.clientX >= left && jsEvent.clientX < right;
+  })?.dataset.date;
+}
+
 export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: WorkspaceMeetingsProps) {
   const today = localDay(new Date());
   const storageKey = "brand-nodo.meetings." + ownerId;
@@ -68,15 +79,19 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
       ))).sort((left, right) => left.start.localeCompare(right.start) || left.title.localeCompare(right.title, "zh-CN"));
   }, [meetings, team, filter]);
 
-  const calendarEvents = useMemo(() => visibleMeetings.map(meeting => ({
-    id: meeting.id,
-    title: meeting.title,
-    start: meeting.start,
-    end: meeting.end,
-    allDay: meeting.allDay,
-    color: categories[meeting.team].background,
-    contrastColor: categories[meeting.team].text,
-  })), [visibleMeetings]);
+  const calendarEvents = useMemo(() => visibleMeetings.map(meeting => {
+    const nextDay = offsetDay(meeting.start.slice(0, 10), 1);
+    return {
+      id: meeting.id,
+      title: meeting.title,
+      start: meeting.start,
+      end: meeting.end,
+      allDay: meeting.allDay,
+      color: categories[meeting.team].background,
+      contrastColor: categories[meeting.team].text,
+      extendedProps: { spansDays: overlapsDays(meeting, nextDay, nextDay) },
+    };
+  }), [visibleMeetings]);
 
   const invitations = visibleMeetings.filter(meeting => meeting.reply === "pending");
   const list = view === "day"
@@ -270,7 +285,27 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
                 headerToolbar={calendarToolbar}
                 toolbarTitleClass="meeting-month-title"
                 dayCellClass={info => localDay(info.date) === selectedDay ? "meeting-calendar-day-selected" : undefined}
-                eventClass={info => info.event.id === selected?.id ? "meeting-calendar-event-selected" : undefined}
+                eventClass={info => [
+                  info.event.extendedProps.spansDays ? "meeting-calendar-range-event" : "",
+                  info.event.id === selected?.id ? "meeting-calendar-event-selected" : "",
+                ].filter(Boolean).join(" ")}
+                eventContent={info => {
+                  if (!info.event.extendedProps.spansDays) return true;
+                  return (
+                    <span className="meeting-calendar-range-labels">
+                      {weekDays.map(day => (
+                        <span key={day} className="meeting-calendar-range-day" aria-hidden={day > 0 || undefined}>
+                          <span className="meeting-calendar-range-chip">
+                            {day === 0 && info.isStart && info.timeText && (
+                              <strong className="meeting-event-time">{info.timeText} </strong>
+                            )}
+                            {info.event.title}
+                          </span>
+                        </span>
+                      ))}
+                    </span>
+                  );
+                }}
                 eventTitleClass="meeting-event-title"
                 eventTimeClass="meeting-event-time"
                 dateClick={info => selectDay(info.dateStr.slice(0, 10))}
@@ -279,10 +314,17 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName }: Wo
                 datesSet={syncMonth}
                 events={calendarEvents}
                 eventDisplay="block"
+                nextDayThreshold="00:00:00"
                 eventTimeFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-                eventClick={({ event }) => {
-                  const meeting = visibleMeetings.find(item => item.id === event.id);
-                  if (meeting) selectDay(overlapsDays(meeting, selectedDay, selectedDay) ? selectedDay : meeting.start.slice(0, 10), meeting.id);
+                eventClick={info => {
+                  const meeting = visibleMeetings.find(item => item.id === info.event.id);
+                  if (meeting) {
+                    const clickedDay = clickedCalendarDay(info);
+                    const day = clickedDay && overlapsDays(meeting, clickedDay, clickedDay)
+                      ? clickedDay
+                      : meeting.start.slice(0, 10);
+                    selectDay(day, meeting.id);
+                  }
                 }}
                 eventDrop={moveMeeting}
                 eventResize={moveMeeting}
