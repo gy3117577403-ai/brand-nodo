@@ -1,0 +1,170 @@
+import { Check, ExternalLink, X } from "lucide-react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { createRoot } from "react-dom/client";
+import Badge from "./arc/badge/badge";
+import Button from "./arc/button/button";
+import { Dialog, DialogClose, DialogContent } from "./arc/dialog/dialog";
+import { Progress } from "./arc/progress/progress";
+import { RadioCards } from "./arc/radio-cards/radio-cards";
+import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
+import {
+  collectPipeline, currentProductionStep, pipelineStages, productionOrders,
+  type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
+} from "./home-pipeline-data";
+import "./home-pipeline.css";
+
+interface PipelineInput {
+  projects: PipelineProject[];
+  quotes: PipelineQuote[];
+  orderId: string | null;
+}
+
+interface PipelineLinks {
+  originalHref: (source: PipelineSource, id: string) => string;
+  formatAmount: (amount: number | null) => string;
+  closeOrder: () => void;
+}
+
+interface OrderRow extends ProductionOrder, Record<string, unknown> {
+  step: string;
+  progress: number;
+}
+
+function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
+  return <span className="pipeline-project">
+    {customer && <><span className="pipeline-customer">{customer}</span><span className="pipeline-project-divider"> · </span></>}
+    {subject}
+  </span>;
+}
+
+function OrderProgress({ order, label }: { order: ProductionOrder; label: string }) {
+  return <Progress className="pipeline-progress" label={label} value={order.completed} max={order.steps.length} showValue />;
+}
+
+function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; formatAmount: PipelineLinks["formatAmount"] }) {
+  return <>
+    <dl className="pipeline-order-facts">
+      <div><dt>当前工序</dt><dd><Badge tone="info" size="sm">{currentProductionStep(order)}</Badge></dd></div>
+      <div><dt>计划交期</dt><dd className="tabular">{order.due}</dd></div>
+      <div><dt>计划数量</dt><dd className="tabular">{order.quantity} 件</dd></div>
+      <div><dt>订单金额</dt><dd className="tabular">{formatAmount(order.amount)}</dd></div>
+      <div className="pipeline-order-wide"><dt>材料与核心工艺</dt><dd>{order.material} · {order.process}</dd></div>
+    </dl>
+    <div className="pipeline-order-progress">
+      <OrderProgress order={order} label="工序进度" />
+      <ol className="pipeline-order-steps" aria-label="工序列表">
+        {order.steps.map((step, index) => <li key={step}
+          data-done={index < order.completed || undefined}
+          aria-current={index === order.completed ? "step" : undefined}>
+          {index < order.completed ? <Check size={13} aria-hidden="true" /> : <span aria-hidden="true">{index + 1}</span>}
+          <span>{step}</span>
+        </li>)}
+      </ol>
+    </div>
+    <footer className="pipeline-order-footer">
+      <DialogClose asChild><Button variant="secondary" size="sm">返回列表</Button></DialogClose>
+    </footer>
+  </>;
+}
+
+function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, closeOrder }: PipelineInput & PipelineLinks) {
+  const order = productionOrders.find(item => item.id === orderId);
+  const [view, setView] = useState(order ? "production" : "pipeline");
+  const [stage, setStage] = useState<PipelineStage | null>(null);
+  const stageCards = useRef<HTMLDivElement>(null);
+  const orderLink = useRef<HTMLAnchorElement | null>(null);
+
+  const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes), [projects, quotes]);
+  const activeStage = pipelineStages.find(item => item.value === stage);
+  const visible = stage ? rows.filter(row => row.stage === stage) : rows;
+  const orderRows: OrderRow[] = openOrders.map(item => ({
+    ...item, step: currentProductionStep(item), progress: item.completed / item.steps.length
+  }));
+
+  function originalLink(id: string, source: PipelineSource) {
+    return <a className="pipeline-source" href={originalHref(source, id)}
+      aria-haspopup={source === "production" ? "dialog" : undefined}
+      onClick={source === "production" ? event => { orderLink.current = event.currentTarget; } : undefined}>
+      {id}<ExternalLink size={12} aria-hidden="true" />
+    </a>;
+  }
+
+  const pipelineColumns: DataColumn<PipelineRow>[] = [
+    { key: "id", label: "单号", width: "17%", render: (_, row) => originalLink(row.id, row.source) },
+    { key: "subject", label: "客户 / 项目", width: "27%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
+    { key: "process", label: "核心工艺", width: "27%", sortable: false, render: (_, row) => <span className="pipeline-process">{row.process}</span> },
+    { key: "amount", label: "预估金额", width: "15%", numeric: true, render: (_, row) => <strong className="pipeline-money">{formatAmount(row.amount)}</strong> },
+    { key: "status", label: "跟进状态", width: "14%", sortable: false, render: (_, row) => <Badge size="sm" tone={row.tone}>{row.status}</Badge> }
+  ];
+  const orderColumns: DataColumn<OrderRow>[] = [
+    { key: "id", label: "生产单号", width: "17%", render: (_, row) => originalLink(row.id, "production") },
+    { key: "subject", label: "客户 / 项目", width: "29%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
+    { key: "step", label: "当前工序", width: "16%", sortable: false, render: (_, row) => <Badge size="sm" tone="info">{row.step}</Badge> },
+    { key: "due", label: "计划交期", width: "15%", render: (_, row) => <time dateTime={row.due} className="tabular">{row.due}</time> },
+    { key: "progress", label: "已完成工序", width: "23%", render: (_, row) => <OrderProgress order={row} label={row.completed + " / " + row.steps.length} /> }
+  ];
+
+  function clearStage() {
+    stageCards.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    setStage(null);
+  }
+
+  return <section className="home-pipeline arc-workbench-theme" aria-label="商机管线与在制订单">
+    <Tabs value={view} onValueChange={setView}>
+      <header className="pipeline-heading">
+        <TabsList className="pipeline-tab-list" aria-label="管线视图">
+          <TabsTrigger value="pipeline">商机管线</TabsTrigger>
+          <TabsTrigger value="production">
+            <span className="pipeline-tab-caption">在制订单进度 <Badge tone="neutral" size="sm">{openOrders.length}</Badge></span>
+          </TabsTrigger>
+        </TabsList>
+        {view === "pipeline" && <p className="pipeline-total">
+          <span>总管线额</span><strong className="tabular">{formatAmount(total)}</strong>
+        </p>}
+      </header>
+      <TabsContent value="pipeline" className="pipeline-content">
+        <RadioCards className="pipeline-stages" aria-label="筛选商机阶段" ref={stageCards}
+          style={{ "--min-column": "max(136px, calc((100% - 40px) / 5))" } as CSSProperties}
+          options={pipelineStages.map(item => ({
+            value: item.value,
+            label: <span className="pipeline-stage-label"><span>{item.label}</span><strong className="tabular">{counts[item.value]}</strong></span>
+          }))}
+          value={stage} onValueChange={value => setStage(value as PipelineStage)} />
+        <div className="pipeline-results">
+          <span role="status">{activeStage?.label ?? "全部单据"} <span className="tabular">{visible.length}</span> 条</span>
+          {stage && <Button variant="secondary" size="sm" onClick={clearStage}>
+            <X size={13} aria-hidden="true" />清除筛选
+          </Button>}
+        </div>
+        <div className="pipeline-table">
+          <SortableDataTable rows={visible} rowKey="id" columns={pipelineColumns}
+            caption="商机明细" emptyMessage={activeStage ? "此阶段暂无单据" : "暂无商机记录"} />
+        </div>
+      </TabsContent>
+      <TabsContent value="production" className="pipeline-content pipeline-content-production">
+        <div className="pipeline-table">
+          <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns}
+            caption="在制订单明细" emptyMessage="暂无在制订单" />
+        </div>
+      </TabsContent>
+    </Tabs>
+    <Dialog open={Boolean(order)} onOpenChange={open => { if (!open) closeOrder(); }}>
+      <DialogContent className="arc-workbench-theme pipeline-order-dialog"
+        title={order ? "生产单 " + order.id : "生产单"}
+        description={order && order.customer + " · " + order.subject}
+        onCloseAutoFocus={event => {
+          if (!orderLink.current?.isConnected) return;
+          event.preventDefault();
+          orderLink.current.focus({ preventScroll: true });
+        }}>
+        {order && <ProductionRecord order={order} formatAmount={formatAmount} />}
+      </DialogContent>
+    </Dialog>
+  </section>;
+}
+
+export function mountHomePipeline(host: HTMLElement, links: PipelineLinks) {
+  const root = createRoot(host);
+  return (input: PipelineInput) => root.render(<HomePipeline {...input} {...links} />);
+}

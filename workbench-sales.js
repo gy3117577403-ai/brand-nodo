@@ -380,6 +380,11 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     openCreate,
     receiveQuoteResult,
     get homeQuotes() { return quotes.filter(quote => quote === trackedQuote || recordedIds.has(quote.id)); },
+    get pipelineQuotes() {
+      return quotes.map(quote => ({
+        ...quote, statusLabel: stages[quote.stage].label, statusTone: stages[quote.stage].tone
+      }));
+    },
     get sentQuotes() {
       return quotes.filter(quote => quote.stage === "sent" && quote.unitPrice !== null)
         .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))

@@ -1034,7 +1034,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=4">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=37">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=38">
 </head>
 <body>
   <div class="workspace">
@@ -1239,6 +1239,7 @@
           <div id="home-task-desktop">
             <div id="home-quote-followup"></div>
           </div>
+          <div id="home-pipeline"></div>
         </div>
       </div>
       <section id="home-task-panel" class="home-task-panel" aria-labelledby="home-task-title" hidden inert>
@@ -1456,9 +1457,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=37"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=38"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=9"></script>
+  <script src="./workbench-sales.js?v=10"></script>
   <script src="./workbench-home.js?v=10"></script>
   <script>
     "use strict";
@@ -2007,6 +2008,7 @@
     let renderHomeTodos;
     let renderHomeQuoteFollowup;
     let renderHomeRecentQuotes;
+    let renderHomePipeline;
     let salesWorkbench;
     function refreshHomeTodos() {
       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id);
@@ -2034,6 +2036,7 @@
         const sentQuotes = salesWorkbench.sentQuotes;
         renderHomeQuoteFollowup?.(sentQuotes);
         renderHomeRecentQuotes?.(sentQuotes);
+        refreshHomePipeline();
         syncWorkspaceNavigation();
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
@@ -2054,6 +2057,15 @@
         detailsHref: (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo }),
         formatAmount
       });
+      renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
+        originalHref(source, id) {
+          if (source === "production") return workspaceDestination({ view: "dashboard", productionOrder: id });
+          if (source === "quote") return workspaceDestination({ role: "sales", quote: id });
+          return workspaceDestination({ project: id });
+        },
+        formatAmount,
+        closeOrder: closeProductionOrder
+      });
       const sentQuotes = salesWorkbench.sentQuotes;
       renderHomeQuoteFollowup?.(sentQuotes);
       renderHomeRecentQuotes?.(sentQuotes);
@@ -2070,6 +2082,32 @@
         },
         onNavigate: navigateWorkspace
       });
+    }
+
+    function refreshHomePipeline() {
+      if (!renderHomePipeline) return;
+      const orderId = activeView === homeView
+        ? new URLSearchParams(location.search).get("productionOrder") : null;
+      renderHomePipeline({
+        projects: projects.map(project => ({ ...project, statusLabel: stages[project.stage].label })),
+        quotes: salesWorkbench.pipelineQuotes,
+        orderId
+      });
+    }
+
+    let returningFromProductionOrder = false;
+    function closeProductionOrder() {
+      if (returningFromProductionOrder) return;
+      const current = new URL(location.href);
+      if (!current.searchParams.has("productionOrder")) return;
+      if (history.state?.fromPipeline) {
+        returningFromProductionOrder = true;
+        history.back();
+        return;
+      }
+      current.searchParams.delete("productionOrder");
+      history.replaceState(history.state, "", current);
+      applyWorkspaceLocation();
     }
 
     function workspaceDestination(params) {
@@ -2345,6 +2383,7 @@
 
     function applyWorkspaceLocation() {
       returningFromTask = false;
+      returningFromProductionOrder = false;
       const route = new URLSearchParams(location.search);
       const stage = resolveHomeTask(route);
       const previousTask = homeTaskPanel.id;
@@ -2401,6 +2440,7 @@
         openLinkedProject(route.get("project"), role);
       }
       refreshHomeTodos();
+      refreshHomePipeline();
       syncWorkspaceNavigation();
       if (restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
         const visibleCurrentLink = [...workspaceNav.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
@@ -2424,8 +2464,10 @@
         }
         try {
           const fromTodoList = activeView === homeView && resolveHomeTask(next.searchParams);
+          const fromPipeline = activeView === homeView && next.searchParams.get("view") === "dashboard"
+            && next.searchParams.has("productionOrder");
           if (fromTodoList && homeTaskPanel.id) history.replaceState(history.state, "", next);
-          else history.pushState(fromTodoList ? { fromTodoList: true } : null, "", next);
+          else history.pushState(fromTodoList ? { fromTodoList: true } : fromPipeline ? { fromPipeline: true } : null, "", next);
         } catch {
           return false;
         }

@@ -1,0 +1,139 @@
+// Run from a Playwright CLI workbench tab.
+async page => {
+  const context = await page.context().browser().newContext({
+    viewport: { width: 1536, height: 960 }, locale: "zh-CN", timezoneId: "Asia/Shanghai"
+  });
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const checks = [];
+  const errors = [];
+  try {
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(5500);
+    tab.on("pageerror", error => errors.push(error.message));
+    await tab.clock.setFixedTime(new Date("2026-12-03T14:00:00+08:00"));
+    const dashboard = new URL("?view=dashboard", page.url()).href;
+    await tab.goto(dashboard);
+    const card = tab.getByRole("region", { name: "商机管线与在制订单" });
+    const pipeline = card.getByRole("tab", { name: "商机管线", exact: true });
+    const production = card.getByRole("tab", { name: /在制订单进度/ });
+    const table = card.getByRole("table", { name: "商机明细" });
+    const orderTable = card.getByRole("table", { name: "在制订单明细" });
+    const stages = card.getByRole("radiogroup", { name: "筛选商机阶段" });
+    const results = card.locator(".pipeline-results").getByRole("status");
+    const total = card.locator(".pipeline-total strong");
+    const ship = stages.getByRole("radio", { name: /已报价跟进/ });
+    const clear = card.getByRole("button", { name: "清除筛选" });
+
+    await table.waitFor();
+    const quoteBounds = await tab.getByRole("region", { name: "近 7 天已发出报价" }).boundingBox();
+    const railBounds = await tab.getByRole("region", { name: "报价到期提醒", exact: true }).boundingBox();
+    const cardBounds = await card.boundingBox();
+    assert(cardBounds.x === quoteBounds.x && Math.abs(cardBounds.x + cardBounds.width - railBounds.x - railBounds.width) < 1
+      && cardBounds.y > quoteBounds.y + quoteBounds.height, "卡片位于报价下方并跨越两栏");
+    assert(await pipeline.getAttribute("aria-selected") === "true", "默认商机管线");
+    assert(await stages.getByRole("radio").count() === 5, "五张阶段卡");
+    assert(await table.locator("tbody tr").count() === 20, "默认可查看全部单据");
+    const firstStage = await stages.getByRole("radio").first().boundingBox();
+    const lastStage = await stages.getByRole("radio").last().boundingBox();
+    assert(firstStage.y === lastStage.y, "宽屏五张阶段卡同排");
+    checks.push("跨两栏位置、默认视图与阶段卡数量");
+
+    const wholeAmount = await total.innerText();
+    for (const [stage, count] of [
+      ["新询价", 8], ["工程评审", 6], ["已报价跟进", 2], ["打样 / 量产", 4], ["待回款", 0]
+    ]) {
+      const option = stages.getByRole("radio", { name: new RegExp(stage) });
+      await option.click();
+      await results.getByText(String(count), { exact: true }).waitFor();
+      assert(await option.getAttribute("aria-checked") === "true", stage + "有选中状态");
+      assert(await total.innerText() === wholeAmount, "筛选不改变全口径金额");
+      if (count === 0) await table.getByText("此阶段暂无单据").waitFor();
+      else assert(await table.locator("tbody tr").count() === count, stage + "只显示对应单据");
+    }
+    await clear.click();
+    await clear.waitFor({ state: "hidden" });
+    assert(await table.locator("tbody tr").count() === 20, "取消筛选恢复全部单据");
+    const amountSort = table.getByRole("button", { name: /预估金额/ });
+    await amountSort.click();
+    await amountSort.click();
+    assert(await table.locator("tbody tr").first().getByRole("link", { name: "PRJ-0016" }).count() === 1,
+      "金额按数值降序排序");
+    checks.push("五阶段筛选、空状态、清除和金额排序");
+
+    const engineering = stages.getByRole("radio", { name: /工程评审/ });
+    await engineering.click();
+    await table.getByRole("link", { name: "PRJ-0025", exact: true }).click();
+    await tab.locator("#project-detail").getByRole("heading", { name: "空压站控制箱迁移" }).waitFor();
+    assert(new URL(tab.url()).searchParams.get("project") === "PRJ-0025", "打开原项目单");
+    await tab.goBack();
+    await table.waitFor();
+    assert(await engineering.getAttribute("aria-checked") === "true", "后退保留工程筛选");
+    await engineering.press("ArrowRight");
+    assert(await ship.getAttribute("aria-checked") === "true", "方向键切换阶段");
+    await table.getByRole("link", { name: "S00040", exact: true }).press("Enter");
+    const quoteRow = tab.locator('#sales-rows [data-quote="S00040"] .queue-row-trigger');
+    await quoteRow.waitFor();
+    assert(await quoteRow.getAttribute("aria-pressed") === "true" && new URL(tab.url()).searchParams.get("quote") === "S00040",
+      "键盘打开原始报价单");
+    await tab.goBack();
+    await table.waitFor();
+    assert(await ship.getAttribute("aria-checked") === "true", "后退保留报价筛选");
+    checks.push("原项目、原报价、键盘链接和返回筛选");
+
+    await pipeline.press("ArrowRight");
+    await orderTable.waitFor();
+    assert(await production.getAttribute("aria-selected") === "true" && await orderTable.locator("tbody tr").count() === 4,
+      "方向键打开在制订单页签");
+    const entry = orderTable.getByRole("link", { name: "MO-261203-001", exact: true });
+    const firstOrder = orderTable.getByRole("row").filter({
+      has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
+    });
+    assert(await firstOrder.getByRole("progressbar").getAttribute("aria-valuetext") === "40%", "工序进度为原单 2/5");
+    await entry.click();
+    const detail = tab.getByRole("dialog", { name: "生产单 MO-261203-001", exact: true });
+    await detail.waitFor();
+    await detail.getByText("18 件", { exact: true }).waitFor();
+    assert((await detail.locator('[aria-current="step"]').innerText()).includes("折弯"), "原单显示对应的当前工序");
+    assert(new URL(tab.url()).searchParams.get("productionOrder") === "MO-261203-001", "生产单有可复制地址");
+    await detail.getByRole("button", { name: "返回列表" }).click();
+    await detail.waitFor({ state: "hidden" });
+    await entry.and(tab.locator(":focus")).waitFor();
+    assert(new URL(tab.url()).searchParams.get("productionOrder") === null &&
+      await production.getAttribute("aria-selected") === "true", "返回在制订单，焦点恢复到原单号");
+    await tab.goto(new URL("?view=dashboard&productionOrder=MO-261203-001", dashboard).href);
+    await detail.waitFor();
+    await tab.keyboard.press("Escape");
+    await detail.waitFor({ state: "hidden" });
+    await orderTable.waitFor();
+    assert(new URL(tab.url()).searchParams.get("productionOrder") === null, "直接打开生产单也能退回表格");
+    checks.push("在制订单、工序百分比、生产原单、链接直达和关闭焦点");
+
+    await pipeline.click();
+    await table.waitFor();
+    await ship.click();
+    const todo = tab.getByRole("region", { name: "我的待办", exact: true });
+    await todo.locator('[data-task-id="S00043"]').click();
+    const task = tab.locator("#home-task-panel");
+    await task.getByRole("button", { name: "登记已发出" }).click();
+    await task.getByText(/已登记发出/).waitFor();
+    await task.getByRole("button", { name: "返回工作台" }).click();
+    await table.getByRole("link", { name: "S00043", exact: true }).waitFor();
+    assert(await table.locator("tbody tr").count() === 3, "发出登记后立即进入已报价跟进");
+    checks.push("报价状态更新同步到阶段计数和表格");
+
+    await tab.evaluate(() => workbenchAppearance.select("dark"));
+    await tab.setViewportSize({ width: 320, height: 844 });
+    assert(await card.evaluate(element => element.getBoundingClientRect().right <= innerWidth &&
+      document.documentElement.dataset.theme === "dark" && getComputedStyle(element).backgroundColor === "rgb(27, 38, 33)"),
+      "卡片在 320px 下完整落在屏内并跟随深色");
+    await production.click();
+    await orderTable.waitFor();
+    assert(await orderTable.evaluate(element => element.getBoundingClientRect().right <= innerWidth),
+      "在制表格适应窄屏");
+    assert(errors.length === 0, errors.join("\n"));
+    checks.push("深色、320px 两个页签和运行时检查");
+    return checks;
+  } finally {
+    await context.close();
+  }
+}
