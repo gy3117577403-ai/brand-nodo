@@ -1031,8 +1031,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
-  <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=27">
+  <link rel="stylesheet" href="./workbench-sales.css?v=2">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=28">
 </head>
 <body>
   <div class="workspace">
@@ -1167,12 +1167,7 @@
                 <dd class="tabular" data-field="quantity"></dd>
               </div>
             </dl>
-            <ol class="sales-progress" aria-label="报价进度">
-              <li>选型</li>
-              <li>核算</li>
-              <li>批准</li>
-              <li>发出</li>
-            </ol>
+            <ol class="sales-progress" aria-label="报价进度"></ol>
             <section class="queue-document-section">
               <h3>原图与版本</h3>
               <div class="queue-document">
@@ -1208,7 +1203,11 @@
             <div><dt>含税单价</dt><dd class="tabular" data-field="unitPrice"></dd></div>
             <div><dt data-field="amountLabel"></dt><dd class="tabular" data-field="amount"></dd></div>
           </dl>
-          <div class="form-actions"><button type="submit" class="button">返回待办</button></div>
+          <div class="form-actions">
+            <span class="queue-time" role="status" data-sales-dispatch-status></span>
+            <button type="submit" class="button" data-sales-return-home>返回待办</button>
+            <button type="button" class="button primary" data-sales-dispatch hidden>登记已发出</button>
+          </div>
         </form>
       </dialog>
 
@@ -1412,10 +1411,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=27"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=28"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=4"></script>
-  <script src="./workbench-home.js?v=5"></script>
+  <script src="./workbench-sales.js?v=5"></script>
+  <script src="./workbench-home.js?v=6"></script>
   <script>
     "use strict";
 
@@ -1440,7 +1439,7 @@
     };
     const demoDate = "2026-12-02";
     const sampleProjects = [
-      [12, "东区配电柜扩容", "quote", "lin", "2026-12-08", 186400, "东区新增两组生产设备，需要扩充原有低压配电柜。报价应包含柜体、断路器、现场安装和调试。"],
+      [12, "东区配电柜扩容", "quote", "lin", "2026-12-08", 186400, "东区新增两组生产设备，需要扩充原有低压配电柜。报价应包含柜体、断路器、现场安装和调试。", "雾汀机电"],
       [13, "研发楼弱电改造", "claim", "zhou", "2026-12-10", null, "研发楼重新划分网络与门禁点位。接手后先核对现场点位表和机柜余量，再整理布线路径。"],
       [14, "装配线控制柜升级", "technical", "xu", "2026-12-09", 268000, "更新装配线的控制柜和安全回路。技术正在复核端子表，确认现有设备接口与本次升级一致。"],
       [15, "二号厂房照明改造", "follow", "song", "2026-12-08", 78200, "厂房更换高位照明及分区控制。灯具规格已确认，采购需跟进两批到货日期，便于安排停线窗口。"],
@@ -1459,9 +1458,9 @@
       [28, "立库提升机安全回路", "technical", "xu", "2026-12-19", 194000, "提升机补充限位和安全继电器，已排定停机时段并开始复核原理图。"],
       [29, "原料区照明备件补采", "order", "cheng", "2026-12-23", 18860, "按年度备件计划补采购照明模块及电源，型号与库存表已核对。"]
     ];
-    const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary]) => ({
+    const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary, customer]) => ({
       id: "PRJ-" + String(number).padStart(4, "0"),
-      name, stage, owner, due, amount, summary,
+      name, stage, owner, due, amount, summary, customer,
       role: stages[stage].role,
       updated: demoDate,
       hasFiles: true
@@ -1912,9 +1911,14 @@
     }
 
     const homeOwnerId = "lin";
-    const homeTasks = getHomeWorkbenchTasks({ projects, people, currentOwner: homeOwnerId, quote: approvedQuoteExample, framePreview });
+    const tasksForQuotes = quotes => getHomeWorkbenchTasks({ projects, people, currentOwner: homeOwnerId, quotes, framePreview });
+    let homeTasks = tasksForQuotes([approvedQuoteExample]);
     let renderHomeKpis;
+    let renderHomeTodos;
     let salesWorkbench;
+    function refreshHomeTodos() {
+      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden);
+    }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
       for (const link of workspaceTopbar.querySelectorAll("a")) {
@@ -1931,7 +1935,12 @@
     } else {
       salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount, quoteId => {
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
+      }, () => {
+        homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
+        refreshHomeTodos();
+        syncWorkspaceNavigation();
       });
+      homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
         salesWorkbench.openCreate("新建询价");
       });
@@ -1940,7 +1949,8 @@
         getHomeWorkbenchMetrics({ projects, people, destination: workspaceDestination, formatAmount }),
         navigateWorkspace
       );
-      window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
+      renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
+      document.addEventListener("visibilitychange", refreshHomeTodos);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
         name: people.lin.name,
@@ -2008,14 +2018,13 @@
       internal: { icon: "waiting", description: "查看等待内部核算或批准的报价" },
       followup: { icon: "delivery", description: "查看等待客户跟进的报价" }
     };
-    const quoteIcons = { selection: "technical", approval: "waiting", approved: "approved" };
+    const quoteIcons = { selection: "technical", costing: "waiting", approval: "waiting", approved: "approved", sent: "complete" };
     const taskIcons = { S00043: "quote", "PRJ-0025": "technical", "PRJ-0012": "return" };
     const returnedTask = homeTasks.find(task => task.id === "PRJ-0012");
     const getProject = id => projects.find(project => project.id === id);
     const featuredProject = getProject("PRJ-0016");
     const engineeringProject = getProject("PRJ-0025");
     const purchasingProject = getProject("PRJ-0020");
-    const featuredQuote = salesWorkbench?.navigation.featuredQuote;
 
     const navigationPanels = {
       dashboard: {
@@ -2025,9 +2034,14 @@
             { label: "待办工作台", description: "查看待办的处理状态", icon: "inbox", href: workspaceBrand.href },
             { label: "我的项目", description: "查看我负责的未完成项目", icon: "personal", href: workspaceDestination({ scope: "mine" }) }
           ] },
-          { label: "待办原单", links: homeTasks.map(task => ({
-            label: task.title, description: task.label + " · " + task.owner, icon: taskIcons[task.id], href: task.href
-          })) }
+          {
+            label: "待办原单",
+            get links() {
+              return homeTasks.filter(task => !task.flow || task.flow.completed < task.flow.steps.length).map(task => ({
+                label: task.title, description: task.label + " · " + task.owner, icon: taskIcons[task.id] ?? "quote", href: task.href
+              }));
+            }
+          }
         ],
         feature: {
           label: returnedTask.title, description: returnedTask.context + "。 " + returnedTask.next,
@@ -2059,22 +2073,31 @@
             ...quoteFilterNavigation[filter.value],
             href: workspaceDestination({ role: "sales", queue: filter.value })
           })) },
-          { label: "报价单据", links: salesWorkbench.navigation.quotes.map(quote => ({
-            label: quote.label, description: quote.description, icon: quoteIcons[quote.stage],
-            href: workspaceDestination({ role: "sales", quote: quote.id })
-          })) }
+          {
+            label: "报价单据",
+            get links() {
+              return salesWorkbench.navigation.quotes.map(quote => ({
+                label: quote.label, description: quote.description, icon: quoteIcons[quote.stage],
+                href: workspaceDestination({ role: "sales", quote: quote.id })
+              }));
+            }
+          }
         ] : [{ label: "报价项目", links: ["quote", "review"].map(status => stageDestination(status, "sales")) }],
-        feature: featuredQuote ? {
-          label: featuredQuote.subject, description: featuredQuote.customer + " · " + featuredQuote.id,
-          status: featuredQuote.status, tone: featuredQuote.tone, icon: "approved",
-          facts: [
-            { label: "报价版本", value: featuredQuote.version },
-            { label: "含税报价", value: featuredQuote.amount },
-            { label: "柜体规格", value: featuredQuote.specification.replaceAll(" × ", "×") },
-            { label: "原图", value: featuredQuote.drawing }
-          ],
-          href: workspaceDestination({ role: "sales", quote: featuredQuote.id }), action: "打开报价"
-        } : projectFeature(featuredProject, "quote", "查看报价项目")
+        get feature() {
+          const featuredQuote = salesWorkbench?.navigation.featuredQuote;
+          if (!featuredQuote) return projectFeature(featuredProject, "quote", "查看报价项目");
+          return {
+            label: featuredQuote.subject, description: featuredQuote.customer + " · " + featuredQuote.id,
+            status: featuredQuote.status, tone: featuredQuote.tone, icon: "approved",
+            facts: [
+              { label: "报价版本", value: featuredQuote.version },
+              { label: "含税报价", value: featuredQuote.amount },
+              { label: "柜体规格", value: featuredQuote.specification.replaceAll(" × ", "×") },
+              { label: "原图", value: featuredQuote.drawing }
+            ],
+            href: workspaceDestination({ role: "sales", quote: featuredQuote.id }), action: "打开报价"
+          };
+        }
       },
       eng: {
         width: 642,
@@ -2152,6 +2175,7 @@
         salesView.page.hidden = activeView !== salesView;
         listView.page.hidden = activeView !== listView;
         renderHomeKpis?.(onHome);
+        refreshHomeTodos();
       }
 
       let openedQuote = false;

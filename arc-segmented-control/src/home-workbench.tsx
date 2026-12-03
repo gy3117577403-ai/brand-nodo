@@ -1,7 +1,7 @@
-import { ChevronRight, Columns2, StickyNote } from "lucide-react";
+import { Check, Columns2, StickyNote } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Badge } from "./arc/badge/badge";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
@@ -11,22 +11,23 @@ type WorkbenchTask = {
   id: string;
   title: string;
   context: string;
+  customer?: string;
+  category: "报价" | "审批" | "回款" | "技术" | "补件";
+  flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
-  tone: "green" | "blue" | "amber";
   assignee: string;
   updated: string;
+  updatedAt: number;
   date: string;
   next: string;
   href: string;
   action: string;
 };
 
-const tones = { green: "success", blue: "info", amber: "warning" } as const;
-
 const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
-const statusColumnWidth = 120;
 const dateColumnWidth = 126;
-const sourceColumnMinWidth = 108;
+const minFlowWidth = 238;
+const completionTiming = { check: 160, hold: 600, collapse: 200 };
 
 const filters = [
   { value: "all", label: "全部" },
@@ -36,7 +37,45 @@ const filters = [
 
 type TodoScope = typeof filters[number]["value"];
 
-function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; currentOwner: string }) {
+function isFinished(task: WorkbenchTask) {
+  return !!task.flow && task.flow.completed === task.flow.steps.length;
+}
+
+function completionKey(task: WorkbenchTask) {
+  return task.id + ":" + task.updated;
+}
+
+function TaskFlow({ task }: { task: WorkbenchTask }) {
+  const reduced = useReducedMotion();
+  const { flow } = task;
+  if (!flow) return <div className="home-todo-flow">
+    <strong className="home-todo-current"><span className="home-todo-mark" aria-hidden="true" />{task.label}</strong>
+    <span className="home-todo-caption">{task.context}</span>
+  </div>;
+
+  const start = Math.max(0, flow.current - 1);
+  return <div className="home-todo-flow">
+    <ol className="home-todo-stages" aria-label="相邻流程节点">
+      {flow.steps.slice(start, flow.current + 2).map((name, offset) => {
+        const index = start + offset;
+        const current = index === flow.current;
+        const done = index < flow.completed;
+        const state = current ? (done ? "finished" : "current") : (done ? "done" : "next");
+        return <motion.li key={name} layout={reduced ? false : "position"} transition={{ duration: .18 }}
+          data-state={state} aria-label={name + (done ? "，已完成" : current ? "，当前" : "，下一步")}
+          aria-current={current && !done ? "step" : undefined}>
+          <span className="home-todo-mark" aria-hidden="true">{done && <Check size={12} strokeWidth={2.25} />}</span>
+          <span>{current ? (done ? "已" : "待") + name : name}</span>
+        </motion.li>;
+      })}
+    </ol>
+    <span className="home-todo-caption tabular">第 {flow.current + 1} 步 / 共 {flow.steps.length} 步
+      <span className="home-todo-middot" aria-hidden="true">·</span>完成 <b>{Math.round(flow.completed / flow.steps.length * 100)}%</b>
+    </span>
+  </div>;
+}
+
+function HomeWorkbench({ tasks, currentOwner, visible }: { tasks: WorkbenchTask[]; currentOwner: string; visible: boolean }) {
   const [scope, setScope] = useState<TodoScope>("all");
   const [notesOpen, setNotesOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<string | null>(null);
@@ -44,6 +83,9 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
   const [tableWidth, setTableWidth] = useState(0);
   const tableFrame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; startX: number; width: number } | null>(null);
+  // Previously dispatched versions are already outside the inbox on a fresh visit.
+  const [acknowledged, setAcknowledged] = useState(() => new Set(tasks.filter(isFinished).map(completionKey)));
+  const reduced = useReducedMotion();
 
   useLayoutEffect(() => {
     const frame = tableFrame.current;
@@ -55,17 +97,52 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
     return () => observer.disconnect();
   }, []);
 
-  const titleWidth = Math.min(310, Math.round(tableWidth * .32));
-  const remainingWidth = tableWidth - titleWidth - statusColumnWidth - dateColumnWidth;
-  const maximumNoteWidth = Math.min(noteWidths.maximum, remainingWidth - sourceColumnMinWidth);
-  const showNoteColumn = notesOpen && maximumNoteWidth >= noteWidths.minimum;
+  const titleWidth = Math.min(208, Math.max(164, Math.round(tableWidth * .28)));
+  const maximumNoteWidth = Math.min(noteWidths.maximum, tableWidth - titleWidth - minFlowWidth - dateColumnWidth);
+  const showNoteColumn = notesOpen && tableWidth > 620 && maximumNoteWidth >= noteWidths.minimum;
   const visibleNoteWidth = Math.min(noteWidth, maximumNoteWidth);
 
+  const pending = tasks.filter(task => !isFinished(task) || !acknowledged.has(completionKey(task)));
   const groups = {
-    all: tasks,
-    mine: tasks.filter(task => task.assignee === currentOwner),
-    waiting: tasks.filter(task => task.assignee !== currentOwner)
+    all: pending,
+    mine: pending.filter(task => task.assignee === currentOwner),
+    waiting: pending.filter(task => task.assignee !== currentOwner)
   };
+
+  const finished = pending.find(isFinished);
+  const finishedKey = finished && completionKey(finished);
+  const [announcement, setAnnouncement] = useState("");
+  useLayoutEffect(() => {
+    const frame = tableFrame.current;
+    if (!visible || !finished || !finishedKey || !frame) return;
+    const row = frame.querySelector('[data-task-id="' + CSS.escape(finished.id) + '"]')?.closest("tr");
+    const dismiss = () => setAcknowledged(previous => new Set([...previous, finishedKey]));
+    if (!row) { dismiss(); return; }
+    setAnnouncement(finished.id + " 已发出");
+    let active = true;
+    const animations: Animation[] = [];
+    const timer = window.setTimeout(async () => {
+      if (!reduced) {
+        for (const cell of row.querySelectorAll<HTMLElement>(".home-todo-cell")) {
+          animations.push(cell.animate([{ height: cell.offsetHeight + "px", opacity: 1 }, { height: "0px", opacity: 0 }],
+            { duration: completionTiming.collapse, easing: "cubic-bezier(.32,0,.2,1)", fill: "both" }));
+        }
+        await Promise.allSettled(animations.map(animation => animation.finished));
+      }
+      if (!active) return;
+      if (row.contains(document.activeElement)) {
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+        (neighbor?.querySelector<HTMLAnchorElement>(".home-todo-title")
+          ?? frame.closest("section")?.querySelector<HTMLButtonElement>(".home-todo-notes-toggle"))?.focus({ preventScroll: true });
+      }
+      dismiss();
+    }, completionTiming.hold + (reduced ? 0 : completionTiming.check));
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      animations.forEach(animation => animation.cancel());
+    };
+  }, [visible, finishedKey, finished, scope, reduced]);
 
   function toggleNotes() {
     setNotesOpen(open => !open);
@@ -116,11 +193,13 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
 
   const columns: DataColumn<WorkbenchTask>[] = [
     {
-      key: "title", label: "事项", width: showNoteColumn ? titleWidth : "42%",
+      key: "id", label: "单号 / 客户", width: titleWidth,
       render: (_, task) => (
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
-            <a className="home-todo-title" href={task.href} title={task.title}>{task.title}</a>
+            <a className="home-todo-title" href={task.href} data-task-id={task.id} data-finished={isFinished(task) || undefined}
+              title={task.action + " · " + task.context} aria-label={task.id + "，" + task.action}>{task.id}</a>
+            <span className="home-todo-type" data-type={task.category}>{task.category}</span>
             <Button
               className="home-todo-note-trigger"
               variant="ghost"
@@ -136,32 +215,27 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
               <StickyNote size={14} aria-hidden="true" />
             </Button>
           </div>
-          <span className="home-todo-context" title={task.context}>{task.context}</span>
+          <span className="home-todo-context" title={task.context}>{task.customer || "客户待补录"}</span>
           {notesOpen && !showNoteColumn && note(task, true)}
         </div>
       )
     },
     {
-      key: "label", label: "当前环节", width: showNoteColumn ? statusColumnWidth : "21%", sortable: false,
-      render: (_, task) => <Badge className="home-todo-status" size="sm" tone={tones[task.tone]} dot>{task.label}</Badge>
+      key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - dateColumnWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
+      render: (_, task) => <TaskFlow task={task} />
     },
     {
-      key: "updated", label: "最近更新", width: showNoteColumn ? dateColumnWidth : "19%",
+      key: "updatedAt", label: "最近更新", width: dateColumnWidth,
       render: (_, task) => <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
-    },
-    {
-      key: "href", label: "原单", width: showNoteColumn ? remainingWidth - visibleNoteWidth : "18%", sortable: false,
-      render: (_, task) => (
-        <a className="home-todo-open tabular" href={task.href} title={task.action} aria-label={task.action + " " + task.title}>
-          {task.id}
-          <ChevronRight size={13} aria-hidden="true" />
-        </a>
-      )
     }
   ];
   if (showNoteColumn) {
     columns.splice(1, 0, { key: "next", label: "备注", width: visibleNoteWidth, sortable: false, render: (_, task) => note(task) });
   }
+  const cells = columns.map(column => ({
+    ...column,
+    render: (value: unknown, task: WorkbenchTask) => <div className="home-todo-cell">{column.render!(value, task)}</div>
+  }));
 
   return (
     <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
@@ -199,10 +273,10 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
         <SortableDataTable
           rows={groups[scope]}
           rowKey="id"
-          columns={columns}
+          columns={cells}
           caption="待办事项"
           emptyMessage="暂无待办"
-          defaultSort={{ key: "updated", direction: "desc" }}
+          defaultSort={{ key: "updatedAt", direction: "desc" }}
         />
         {showNoteColumn && (
           <div
@@ -227,10 +301,15 @@ function HomeWorkbench({ tasks, currentOwner }: { tasks: WorkbenchTask[]; curren
           />
         )}
       </div>
+      <p className="sr-only" role="status">{announcement}</p>
     </section>
   );
 }
 
 export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string) {
-  createRoot(host).render(<HomeWorkbench tasks={tasks} currentOwner={currentOwner} />);
+  const root = createRoot(host);
+  const render = (items: WorkbenchTask[], visible: boolean) =>
+    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} />);
+  render(tasks, false);
+  return render;
 }

@@ -1,20 +1,40 @@
 "use strict";
 
-function getHomeWorkbenchTasks({ projects, people, currentOwner, quote, framePreview }) {
+function getQuoteTask(quote, currentOwner) {
+  const flow = getSalesQuoteFlow(quote.stage);
+  const sent = quote.stage === "sent";
+  const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
+  const quoteLabel = quote.stage === "approved" ? "已批准待发出" : quoteAction;
+  const internal = quote.stage === "approval" || quote.stage === "costing";
+  const notes = {
+    selection: "核对柜体规格和原图，确认选型。",
+    costing: "等待核算岗核对成本和拟报价。",
+    approval: "等待批准岗核对本版报价。",
+    approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
+    sent: "跟进客户对本版报价的反馈。"
+  };
+  return {
+    id: quote.id, title: "AE-202 报价" + quoteAction, context: quote.customer + " · " + quote.subject,
+    notificationTitle: "AE-202 报价" + (quote.stage === "approved" ? "已批准" : quoteAction),
+    customer: quote.customer, category: quote.stage === "approval" ? "审批" : "报价", flow,
+    module: "销售报价", label: quoteLabel, tone: internal ? "blue" : "green",
+    assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
+    lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
+    handoff: quote.stage === "approved" || sent ? "已批准对客报价 " + quote.version : quoteLabel,
+    from: quote.stage === "approved" || sent ? "批准岗" : "销售",
+    source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
+    href: "?role=sales&quote=" + quote.id, action: "打开原报价"
+  };
+}
+
+function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePreview }) {
   const claimProject = projects.find(project => project.id === "PRJ-0025");
   const returnedProject = projects.find(project => project.id === "PRJ-0012");
   const items = [
-    {
-      id: quote.id, title: "AE-202 报价待发出", context: quote.customer + " · " + quote.subject,
-      notificationTitle: "AE-202 报价已批准",
-      module: "销售报价", label: "已批准待发出", tone: "green", assignee: currentOwner, updated: quote.updated,
-      next: "核对 " + quote.version + " 报价和 " + quote.drawing.revision + " 原图。发送后在原报价登记发出。",
-      handoff: "已批准对客报价 " + quote.version, from: "批准岗",
-      source: quote.id + " / " + quote.version, sourceContext: quote.drawing.file,
-      href: "?role=sales&quote=" + quote.id, action: "打开原报价"
-    },
+    ...quotes.map(quote => getQuoteTask(quote, currentOwner)),
     {
       id: claimProject.id, title: "柜体图纸待技术接收", context: claimProject.name,
+      customer: claimProject.customer, category: "技术",
       module: "技术任务", label: "待技术接收", tone: "blue",
       assignee: claimProject.owner, updated: "2026-12-03T10:26:00",
       next: "等待技术岗接收柜体图纸，并核对安装空间和接线要求。",
@@ -24,6 +44,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quote, framePre
     },
     {
       id: returnedProject.id, title: "交接退回补件", context: returnedProject.name,
+      customer: returnedProject.customer, category: "补件",
       module: "销售报价", label: "待补件", tone: "amber",
       assignee: returnedProject.owner, updated: "2026-12-03T10:08:00",
       next: "补齐最新版柜体原图和现场接线说明，再交给技术复核。",
@@ -38,7 +59,9 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quote, framePre
     if (framePreview) target.searchParams.set("layout", "frame");
     return {
       ...item,
-      owner: people[item.assignee].name,
+      // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
+      updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated),
+      owner: people[item.assignee]?.name ?? ({ approval: "批准岗", costing: "核算岗" })[item.assignee],
       date: formatQueueDate(item.updated),
       href: target.href
     };
@@ -70,11 +93,12 @@ function getWorkspaceNotifications(tasks) {
 
 function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }) {
   const inquiryDay = "12-03";
+  const returnedInquiry = projects.find(project => project.id === "PRJ-0012");
   const inquiries = [
     { id: "S00041", title: "AE-202 园区配电柜询价", customer: "栖岚集成", received: "12-02", warning: true,
       href: destination({ role: "sales", quote: "S00041" }) },
-    { id: "PRJ-0012", title: "东区配电柜扩容", customer: "雾汀机电", received: inquiryDay, warning: true,
-      href: destination({ role: "sales", project: "PRJ-0012" }) },
+    ...(returnedInquiry ? [{ id: returnedInquiry.id, title: returnedInquiry.name, customer: returnedInquiry.customer,
+      received: inquiryDay, warning: true, href: destination({ role: "sales", project: returnedInquiry.id }) }] : []),
     { id: "INQ-1203", title: "储能柜低压接线询价", customer: "苇湾成套", received: inquiryDay },
     { id: "INQ-1204", title: "出线柜增补询价", customer: "沅汀设备", received: inquiryDay },
     { id: "INQ-1205", title: "动力箱配套询价", customer: "砚屿机电", received: "12-02" }

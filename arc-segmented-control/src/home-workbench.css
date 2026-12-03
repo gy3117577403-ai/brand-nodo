@@ -20,13 +20,13 @@
   --success: var(--green-ink);
   --info: var(--blue-ink);
   --warning: var(--amber-ink);
-  --home-todo-head-height: 36px;
+  --home-todo-head-height: 32px;
   --home-todo-active-row: color-mix(in oklab, var(--accent) 8%, var(--surface));
   --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --space-4: 16px;
   --text-sm: 13px;
   --text-xs: 12px;
-  width: min(100%, 1024px);
+  width: min(100%, 860px);
   margin-top: 12px;
   overflow: hidden;
   border: 1px solid var(--edge);
@@ -96,8 +96,9 @@
   --row-fill: var(--home-todo-active-row);
 }
 
-.home-todo-item { display: grid; min-width: 0; gap: 2px; }
-.home-todo-item-heading { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.home-todo-cell { display: grid; align-content: center; min-width: 0; overflow: clip; }
+.home-todo-item, .home-todo-flow { display: grid; min-width: 0; gap: 3px; }
+.home-todo-item-heading { display: flex; min-width: 0; align-items: center; gap: 7px; }
 .home-todo-title, .home-todo-context {
   min-width: 0;
   overflow: hidden;
@@ -107,19 +108,53 @@
 
 .home-todo-title {
   color: var(--foreground);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 18px;
+  font: 600 15px/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
   text-decoration: none;
 }
 
-.home-todo-context { color: var(--text-secondary); font-size: 12px; line-height: 16px; }
+.home-todo-context, .home-todo-caption { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
 .home-todo-date { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.home-todo-type {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--gray-ink);
+  background: var(--gray-surface);
+  font: 600 12px/16px "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  letter-spacing: .04em;
+}
+.home-todo-type[data-type="报价"] { color: var(--blue-ink); background: var(--blue-surface); }
+.home-todo-type[data-type="审批"] { color: var(--lavender-ink); background: var(--lavender-surface); }
+.home-todo-type[data-type="回款"] { color: var(--green-ink); background: var(--green-surface); }
+.home-todo-type[data-type="补件"] { color: var(--amber-ink); background: var(--amber-surface); }
+.home-todo-caption b { color: var(--foreground); font-weight: 500; }
+.home-todo-middot { padding-inline: 5px; }
+.home-todo-stages, .home-todo-current {
+  display: flex; align-items: center; min-height: 21px; margin: 0; padding: 0; list-style: none;
+}
+.home-todo-stages li, .home-todo-current { display: inline-flex; align-items: center; gap: 5px; }
+.home-todo-stages li { flex: none; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.home-todo-stages li + li::before { width: 12px; height: 1px; margin-inline: 6px 2px; background: var(--control-outline); content: ""; }
+.home-todo-current, .home-todo-stages :is([aria-current="step"], [data-state="finished"]) {
+  color: var(--green-ink); font-size: 14px; font-weight: 600;
+}
+.home-todo-mark {
+  box-sizing: border-box; display: inline-grid; place-items: center; flex: none;
+  width: 12px; height: 12px; border: 1px solid var(--control-outline); border-radius: 50%;
+}
+.home-todo-current .home-todo-mark, .home-todo-stages [aria-current] .home-todo-mark {
+  border-color: currentColor; background: radial-gradient(circle, currentColor 0 2.5px, transparent 2.9px);
+}
+.home-todo-stages [data-state="done"] .home-todo-mark { border: 0; color: var(--text-secondary); }
+.home-todo-stages [data-state="finished"] .home-todo-mark { border: 0; color: var(--surface); background: var(--green-ink); }
+.home-todo-stages [data-state="finished"] svg { animation: home-todo-check 160ms ease-out both; }
 .home-todo-note-trigger {
   --control-height-sm: 23px;
   flex: none;
   width: 23px;
   padding: 0;
+  color: var(--text-secondary);
 }
 
 .home-todo-note {
@@ -165,37 +200,38 @@
 
 .home-todo-note-resizer:hover, .home-todo-note-resizer:focus-visible { color: var(--accent); }
 .home-todo-note-resizer:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-.home-todo-panel .home-todo-status {
-  --badge-background: transparent;
-  --badge-gap: 6px;
-  --badge-dot: 6px;
-  padding: 0;
-  font-size: 12px;
-}
-
-.home-todo-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--accent);
-  font-size: 12px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.home-todo-title:hover, .home-todo-open:hover { text-decoration: underline; text-underline-offset: 3px; }
-.home-todo-open svg { flex: none; }
+.home-todo-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.home-todo-title:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.home-todo-table tbody tr:has([data-finished]) { --row-fill: var(--green-surface); }
+.home-todo-table tbody tr:has([data-finished]) td { --cell-base: var(--green-surface); }
 
 @media (width > 620px) {
   .home-todo-table table { min-width: 0; }
   .home-todo-table thead th,
   .home-todo-table thead button { height: var(--home-todo-head-height); }
-  .home-todo-table tbody td { height: 56px; }
-  .home-todo-table :is(th[data-key="href"], td[data-label="原单"]) { text-align: right; }
+  .home-todo-table tbody td:not([colspan]) { height: auto; padding-block: 0; }
+  .home-todo-cell { height: auto; }
+  .home-todo-cell::before, .home-todo-cell::after { content: ""; height: 8px; }
+  .home-todo-table td[data-primary] .home-todo-item { min-height: 47px; align-content: center; }
+  .home-todo-table :is(th[data-key="updatedAt"] button, td[data-label="最近更新"]) { justify-content: end; text-align: right; }
   .home-todo-table :is(th[data-key="next"], td[data-label="备注"]) { border-inline-end: 1px solid var(--line); }
   .home-todo-table tbody tr:has(.home-todo-note-trigger[data-active]) td {
     --cell-base: var(--home-todo-active-row);
   }
+}
+
+@media (max-width: 620px) {
+  .home-todo-table tbody tr:has(.home-todo-item) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 0;
+    min-height: 0; padding: 0 12px;
+  }
+  .home-todo-table tbody tr:has(.home-todo-item)::after { content: none; }
+  .home-todo-table tbody td:not([colspan]) { display: block; min-width: 0; margin: 0; padding: 0; }
+  .home-todo-table td[data-primary] { grid-area: 1 / 1; }
+  .home-todo-table td[data-label="最近更新"] { grid-area: 1 / 2; text-align: end; }
+  .home-todo-table td[data-label="当前环节"] { grid-area: 2 / 1 / auto / -1; }
+  .home-todo-table td[data-primary] .home-todo-item, .home-todo-date { padding-top: 9px; }
+  .home-todo-flow { padding-block: 6px 9px; }
 }
 
 @media (pointer: coarse) {
@@ -206,9 +242,13 @@
   from { opacity: 0; transform: translateX(-3px); }
   to { opacity: 1; transform: translateX(0); }
 }
+@keyframes home-todo-check {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .home-todo-note { animation: none; }
+  .home-todo-note, .home-todo-stages [data-state="finished"] svg { animation: none; }
 }
 
 /* Radix mounts the Arc menu outside the left panel. */
