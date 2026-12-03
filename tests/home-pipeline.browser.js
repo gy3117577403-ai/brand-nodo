@@ -24,6 +24,11 @@ async page => {
     const ship = stages.getByRole("radio", { name: /已报价跟进/ });
     const clear = card.getByRole("button", { name: "清除筛选" });
     const frame = tab.locator("#home-workbench-scroll");
+    const hasKeyTypography = locator => locator.first().evaluate(element => {
+      const style = getComputedStyle(element);
+      return style.fontSize === "16px" && style.fontWeight === "700";
+    });
+
     async function checkCardSize(expected, state) {
       const bounds = await card.boundingBox();
       assert(Math.abs(bounds.height - expected.height) < 1 && Math.abs(bounds.width - expected.width) < 1,
@@ -39,6 +44,8 @@ async page => {
     assert(await pipeline.getAttribute("aria-selected") === "true", "默认商机管线");
     assert(await stages.getByRole("radio").count() === 5, "五张阶段卡");
     assert(await table.locator("tbody tr").count() === 20, "默认可查看全部单据");
+    assert(await hasKeyTypography(table.locator(".pipeline-source")) &&
+      await hasKeyTypography(table.locator(".pipeline-money:not([data-missing])")), "商机单号和真实金额采用主文字样式");
     const firstStage = await stages.getByRole("radio").first().boundingBox();
     const lastStage = await stages.getByRole("radio").last().boundingBox();
     assert(firstStage.y === lastStage.y, "宽屏五张阶段卡同排");
@@ -148,11 +155,16 @@ async page => {
       has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
     });
     assert(await firstOrder.getByRole("progressbar").getAttribute("aria-valuetext") === "40%", "工序进度为原单 2/5");
+    assert(await hasKeyTypography(entry) && await hasKeyTypography(firstOrder.locator(".pipeline-step")),
+      "生产单号与当前工序采用同一主文字样式");
     await entry.click();
     const detail = tab.getByRole("dialog", { name: "生产单 MO-261203-001", exact: true });
     await detail.waitFor();
     await detail.getByText("18 件", { exact: true }).waitFor();
     assert((await detail.locator('[aria-current="step"]').innerText()).includes("折弯"), "原单显示对应的当前工序");
+    assert(await hasKeyTypography(detail.locator(".pipeline-money")) &&
+      await hasKeyTypography(detail.locator('[aria-current="step"]')), "生产原单沿用金额和当前工序的层级");
+    checks.push("两个页签及生产原单的单号、金额与当前工序字号");
     assert(new URL(tab.url()).searchParams.get("productionOrder") === "MO-261203-001", "生产单有可复制地址");
     await detail.getByRole("button", { name: "返回列表" }).click();
     await detail.waitFor({ state: "hidden" });
@@ -189,6 +201,14 @@ async page => {
     await clear.click();
     await table.getByRole("link").last().waitFor();
     await checkCardSize(narrowBounds, "窄屏恢复全部");
+    assert(await table.evaluate(element => [...element.tBodies[0].rows].every(row => {
+      const link = row.querySelector(".pipeline-source")?.getBoundingClientRect();
+      const amount = row.querySelector(".pipeline-money:not([data-missing])")?.getBoundingClientRect();
+      const frame = row.getBoundingClientRect();
+      if (!link || !amount) return true;
+      const sameLine = link.top < amount.bottom && amount.top < link.bottom;
+      return link.right <= frame.right && amount.right <= frame.right && (!sameLine || link.right <= amount.left);
+    })), "窄屏上加大的单号和金额完整且不重叠");
     assert(await table.evaluate(element => {
       const scroll = element.parentElement;
       scroll.scrollTop = scroll.scrollHeight;

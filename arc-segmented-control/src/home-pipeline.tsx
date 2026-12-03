@@ -33,7 +33,7 @@ interface OrderRow extends ProductionOrder, Record<string, unknown> {
 
 function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
   return <span className="pipeline-project">
-    {customer && <><span className="pipeline-customer">{customer}</span><span className="pipeline-project-divider"> · </span></>}
+    {customer && <><span className="pipeline-customer">{customer}</span>{" · "}</>}
     {subject}
   </span>;
 }
@@ -45,10 +45,10 @@ function OrderProgress({ order, label }: { order: ProductionOrder; label: string
 function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; formatAmount: PipelineLinks["formatAmount"] }) {
   return <>
     <dl className="pipeline-order-facts">
-      <div><dt>当前工序</dt><dd><Badge tone="info" size="sm">{currentProductionStep(order)}</Badge></dd></div>
+      <div><dt>当前工序</dt><dd><Badge className="pipeline-step" tone="info" size="sm">{currentProductionStep(order)}</Badge></dd></div>
       <div><dt>计划交期</dt><dd className="tabular">{order.due}</dd></div>
       <div><dt>计划数量</dt><dd className="tabular">{order.quantity} 件</dd></div>
-      <div><dt>订单金额</dt><dd className="tabular">{formatAmount(order.amount)}</dd></div>
+      <div><dt>订单金额</dt><dd className="pipeline-money">{formatAmount(order.amount)}</dd></div>
       <div className="pipeline-order-wide"><dt>材料与核心工艺</dt><dd>{order.material} · {order.process}</dd></div>
     </dl>
     <div className="pipeline-order-progress">
@@ -108,14 +108,16 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
     { key: "id", label: "单号", width: "17%", render: (_, row) => originalLink(row.id, row.source) },
     { key: "subject", label: "客户 / 项目", width: "27%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
     { key: "process", label: "核心工艺", width: "27%", sortable: false, render: (_, row) => <span className="pipeline-process">{row.process}</span> },
-    { key: "amount", label: "预估金额", width: "15%", numeric: true, render: (_, row) => <strong className="pipeline-money">{formatAmount(row.amount)}</strong> },
-    { key: "status", label: "跟进状态", width: "14%", sortable: false, render: (_, row) => <Badge size="sm" tone={row.tone}>{row.status}</Badge> }
+    { key: "amount", label: "预估金额", width: "15%", numeric: true, render: (_, row) =>
+      <span className="pipeline-money" data-missing={row.amount === null || undefined}>{formatAmount(row.amount)}</span> },
+    { key: "status", label: "跟进状态", width: "14%", sortable: false, render: (_, row) =>
+      <Badge className={row.source === "production" ? "pipeline-step" : undefined} size="sm" tone={row.tone}>{row.status}</Badge> }
   ];
   const orderColumns: DataColumn<OrderRow>[] = [
     { key: "id", label: "生产单号", width: "17%", render: (_, row) => originalLink(row.id, "production") },
     { key: "subject", label: "客户 / 项目", width: "29%", sortable: false, render: (_, row) => <CustomerProject {...row} /> },
-    { key: "step", label: "当前工序", width: "16%", sortable: false, render: (_, row) => <Badge size="sm" tone="info">{row.step}</Badge> },
-    { key: "due", label: "计划交期", width: "15%", render: (_, row) => <time dateTime={row.due} className="tabular">{row.due}</time> },
+    { key: "step", label: "当前工序", width: "16%", sortable: false, render: (_, row) => <Badge className="pipeline-step" size="sm" tone="info">{row.step}</Badge> },
+    { key: "due", label: "计划交期", width: "15%", render: (_, row) => <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> },
     { key: "progress", label: "已完成工序", width: "23%", render: (_, row) => <OrderProgress order={row} label={row.completed + " / " + row.steps.length} /> }
   ];
 
