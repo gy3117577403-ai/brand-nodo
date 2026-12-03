@@ -9,17 +9,17 @@
 
 :root {
   color-scheme: light;
-  --background: #f4f6f5;
-  --canvas: #f3f5f4;
-  --canvas-glow: #e3eee7;
+  --background: var(--canvas);
+  --canvas: #e7ecea;
+  --canvas-glow: #e2eae6;
   --surface: #fff;
-  --raised: #fff;
-  --detail-surface: #fcfdfc;
-  --well: #f8faf8;
-  --controls: #edf2ef;
+  --raised: var(--surface);
+  --detail-surface: var(--surface);
+  --well: #f5f7f6;
+  --controls: var(--well);
   --hover: #f3f7f4;
-  --selected: #eaf4f0;
-  --selected-strong: #deefe6;
+  --selected: #ddeee6;
+  --selected-strong: #d5e9df;
 
   --text: #202a26;
   --secondary: #606e67;
@@ -31,14 +31,15 @@
   --focus: #30856c;
   --overdue: #9a503b;
 
-  --line: #e5eae7;
-  --edge: #dce6e0;
+  --line: #e8eeeb;
+  --edge: #d3ddd8;
   --control-outline: #cdd9d1;
   --scope-border: #b7c7bd;
   --selected-outline: #a1c3b3;
   --selected-line: #54947e;
   --scroll-thumb: #c7d4cd;
   --shadow-rgb: 32 57 42;
+  --workbench-floating-shadow: 0 12px 34px rgb(var(--shadow-rgb) / .13);
   --scrim: #213d353c;
   --frame-mark: #8fa69ba3;
 
@@ -123,18 +124,34 @@
 
 }
 
-:root[data-theme="light"] .workspace:has(> #home-workbench:not([hidden])) {
-  --home-canvas: #eef1f0;
-  background: radial-gradient(
-    ellipse 72% 310px at 84% 0%,
-    #e0ebe5,
-    #eaf0ed 52%,
-    var(--home-canvas)
-  ) var(--home-canvas);
+/* NODO's light surfaces share one canvas across the workbench views. */
+:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list, .workspace-nav-feature) {
+  background: var(--surface);
 }
 
-:root[data-theme="light"] #home-workbench {
-  --edge: #d0ddd5;
-  --line: #e3ebe6;
-  --selected: #edf4ef;
+:root[data-theme="light"] .workspace-nav-feature-main {
+  background: color-mix(in srgb, var(--selected) 75%, var(--surface));
+}
+
+:root[data-theme="light"] :is(.table-panel, .detail-panel) {
+  border-color: var(--edge);
+}
+
+:root[data-theme="light"] .detail-header {
+  background: var(--surface);
+  backdrop-filter: none;
+}
+
+:root[data-theme="light"] .arc-project-scope {
+  --surface: var(--selected);
+}
+
+:root[data-theme="light"] :is(.workspace-nav-shell[data-expanded], .workspace-nav-menu, .filter-popup, dialog) {
+  border-color: var(--edge);
+  box-shadow: var(--workbench-floating-shadow);
+}
+
+:root[data-theme="light"] :is(.arc-workbench-theme, [data-radix-menu-content]:has(> [role="menuitem"][data-tone])) {
+  --surface-raised: var(--raised);
+  --shadow-floating: var(--workbench-floating-shadow);
 }
