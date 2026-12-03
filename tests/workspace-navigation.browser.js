@@ -61,7 +61,36 @@ async page => {
     checks.push("500×42 导航、52 顶栏、15 px 字体与独立搜索");
 
     await sales.hover();
-    await nav.getByRole("region", { name: "销售报价", exact: true }).waitFor();
+    const salesPanel = nav.getByRole("region", { name: "销售报价", exact: true });
+    await salesPanel.waitFor();
+    const salesContent = salesPanel.locator('[data-module-preview="sales"]');
+    const salesEntries = salesContent.locator(".workspace-nav-group .workspace-nav-destination");
+    const feature = salesContent.locator(".workspace-nav-feature");
+    assert(await salesContent.locator(".workspace-nav-group").count() === 2 &&
+      await salesEntries.evaluateAll(links => links.length > 0 && links.every(link => {
+        const description = link.querySelector("small");
+        return getComputedStyle(link).fontSize === "15px" && Math.abs(link.getBoundingClientRect().height - 48) < 1 &&
+          (!description || getComputedStyle(description).fontSize === "13px") &&
+          link.querySelector("svg").getBoundingClientRect().width === 18;
+      })), "销售展开入口的 15 / 13 px 字体和 48 px 行高");
+    assert(await salesContent.locator(".workspace-nav-module-layout").evaluate(element => {
+      const left = element.querySelector(".workspace-nav-groups").getBoundingClientRect();
+      const right = element.querySelector(".workspace-nav-feature").getBoundingClientRect();
+      return Math.abs(right.left - left.right - 16) < 1 && Math.abs(right.top - left.top) < 1;
+    }), "展开的分组与重点卡片顶部对齐并间隔 16 px");
+    assert(await feature.evaluate(element => {
+      const heading = element.querySelector("h2");
+      const amount = element.querySelector(".workspace-nav-feature-facts > [data-primary]");
+      const value = amount.querySelector("dd");
+      const style = getComputedStyle(amount);
+      return heading.textContent.includes("AE-202") && getComputedStyle(heading).fontSize === "20px" &&
+        getComputedStyle(heading).fontWeight === "700" && value.textContent === "¥42,880.00" &&
+        getComputedStyle(value).fontSize === "20px" && getComputedStyle(value).fontWeight === "700" &&
+        style.gridColumnStart === "1" && style.gridColumnEnd === "-1";
+    }), "AE-202 标题和单独一行的金额均为 20 px 加粗");
+    assert(new URL(await feature.getAttribute("href"), dashboard).searchParams.get("quote") === "S00043", "重点卡片指向对应报价原单");
+    checks.push("展开两栏、左侧分组字号与 AE-202 独立金额");
+
     assert(await sales.evaluate(link => getComputedStyle(link.parentElement.querySelector(".workspace-nav-indicator")).backgroundColor === "rgb(241, 243, 242)") &&
       await home.evaluate(link => link.getAttribute("aria-current") === "page" &&
         getComputedStyle(link).color === "rgb(24, 83, 62)" &&
@@ -91,10 +120,32 @@ async page => {
     await sales.click();
     await tab.waitForURL(/role=sales/);
     await sales.and(desktop.locator('[aria-current="page"]')).waitFor();
-    checks.push("键盘展开与焦点返回、搜索结果、模块页面跳转");
+    await sales.press("ArrowDown");
+    await feature.waitFor();
+    await feature.click();
+    await tab.waitForURL(url => url.searchParams.get("quote") === "S00043");
+    checks.push("键盘展开与焦点返回、搜索结果、模块页面及报价原单跳转");
 
     await tab.goto(dashboard);
     await search.waitFor();
+    await tab.setViewportSize({ width: 1440, height: 460 });
+    await sales.press("ArrowDown");
+    await salesEntries.first().and(tab.locator(":focus")).waitFor();
+    const entryCount = await salesEntries.count();
+    for (let index = 1; index < entryCount; index++) await tab.keyboard.press("ArrowDown");
+    const lastEntry = salesEntries.last();
+    await lastEntry.and(tab.locator(":focus")).waitFor();
+    assert(await lastEntry.evaluate(element => {
+      const scroller = element.closest(".workspace-nav-preview-scroll");
+      const entry = element.getBoundingClientRect();
+      const frame = scroller.getBoundingClientRect();
+      return scroller.scrollTop > 0 && entry.top >= frame.top - 1 && entry.bottom <= frame.bottom + 1 &&
+        frame.bottom <= innerHeight;
+    }), "短窗口下方向键能在展开面板内滚到最后一个入口");
+    await tab.keyboard.press("Escape");
+    await sales.and(tab.locator(":focus")).waitFor();
+    checks.push("短窗口内滚动与键盘最后一条可见");
+
     for (const width of [320,540,767,768,900,920,921,1024,1280,1655]) {
       await tab.setViewportSize({ width, height: 900 });
       const expectedWidth = width > 920 ? 500 : 188;

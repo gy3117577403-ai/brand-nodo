@@ -40,7 +40,7 @@ interface NavigationGroup {
 interface NavigationFeature extends NavigationLink {
   status: string;
   tone: "green" | "blue" | "amber" | "gray";
-  facts: { label: string; value: string }[];
+  facts: { label: string; value: string; primary?: boolean }[];
   action: string;
 }
 
@@ -140,7 +140,12 @@ function FeaturedDestination({ item, feature, onNavigate }: {
         {feature.description && <p>{feature.description}</p>}
       </div>
       <dl className="workspace-nav-feature-facts">
-        {feature.facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+        {feature.facts.map(fact => (
+          <div key={fact.label} data-primary={fact.primary || undefined}>
+            <dt>{fact.label}</dt>
+            <dd>{fact.value}</dd>
+          </div>
+        ))}
       </dl>
       <span id={id + "-action"} className="workspace-nav-feature-action">
         {feature.action}
@@ -173,7 +178,11 @@ function ModuleLinks({ item, data, onNavigate, onReturn }: {
           onReturn();
           return;
         }
-        if (moveFocus(event, "ArrowUp", "ArrowDown")) event.stopPropagation();
+        const next = moveFocus(event, "ArrowUp", "ArrowDown");
+        if (next) {
+          next.scrollIntoView({ block: "nearest", inline: "nearest" });
+          event.stopPropagation();
+        }
       }}
     >
       <div className="workspace-nav-groups">
@@ -196,7 +205,7 @@ function ModuleLinks({ item, data, onNavigate, onReturn }: {
                         <span className="workspace-nav-destination-icon"><Icon size={17} strokeWidth={1.65} aria-hidden="true" /></span>
                         <span className="workspace-nav-destination-label">
                           <span>{link.label}</span>
-                          {link.description && <small>{link.description}</small>}
+                          {link.description && <small title={link.description}>{link.description}</small>}
                         </span>
                       </a>
                     </li>
