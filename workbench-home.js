@@ -1,11 +1,12 @@
 "use strict";
 
-function mountHomeWorkbench(page, { projects, people, currentOwner, quote, framePreview }) {
+function getHomeWorkbenchTasks({ projects, people, currentOwner, quote, framePreview }) {
   const claimProject = projects.find(project => project.id === "PRJ-0025");
   const returnedProject = projects.find(project => project.id === "PRJ-0012");
   const items = [
     {
       id: quote.id, title: "AE-202 报价待发出", context: quote.customer + " · " + quote.subject,
+      notificationTitle: "AE-202 报价已批准",
       module: "销售报价", label: "已批准待发出", tone: "green", assignee: currentOwner, updated: quote.updated,
       next: "核对 " + quote.version + " 报价和 " + quote.drawing.revision + " 原图。发送后在原报价登记发出。",
       handoff: "已批准对客报价 " + quote.version, from: "批准岗",
@@ -32,7 +33,7 @@ function mountHomeWorkbench(page, { projects, people, currentOwner, quote, frame
     }
   ];
 
-  const tasks = items.map(item => {
+  return items.map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
     return {
@@ -42,6 +43,16 @@ function mountHomeWorkbench(page, { projects, people, currentOwner, quote, frame
       href: target.href
     };
   });
+}
 
-  window.WorkbenchArcScope?.mountHomeWorkbench?.(page, tasks);
+function getWorkspaceNotifications(tasks) {
+  return tasks.map(task => ({
+    id: task.id + ":" + task.updated,
+    title: task.notificationTitle ?? task.title,
+    description: task.context,
+    date: task.date,
+    updated: task.updated,
+    detail: task.next,
+    href: task.href
+  }));
 }

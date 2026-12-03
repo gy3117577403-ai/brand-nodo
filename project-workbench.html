@@ -518,6 +518,7 @@
       min-height: 52px;
     }
     .workspace-topbar-inner {
+      position: relative;
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
@@ -563,7 +564,8 @@
         }
       }
     }
-    .workspace-account { justify-self: end; gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
+    .workspace-header-actions { display: flex; align-items: center; justify-self: end; gap: 8px; }
+    .workspace-account { gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
     .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
     .workspace-nav { justify-self: center; min-width: 0; width: 360px; max-width: 100%; }
     /* Centered navigation styles adapted from Arc UI SiteHeader (MIT). */
@@ -702,7 +704,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=8">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=9">
 </head>
 <body>
   <div class="workspace">
@@ -730,7 +732,9 @@
             </li>
           </ul>
         </nav>
-        <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+        <div class="workspace-header-actions" id="workspace-header-actions">
+          <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
+        </div>
       </div>
     </header>
 
@@ -1074,10 +1078,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=8"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=9"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js"></script>
-  <script src="./workbench-home.js"></script>
+  <script src="./workbench-home.js?v=2"></script>
   <script>
     "use strict";
 
@@ -1572,6 +1576,7 @@
       }
     }
 
+    const homeTasks = getHomeWorkbenchTasks({ projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
     let selectSalesQuote;
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -1588,14 +1593,21 @@
       byId("close-detail").removeAttribute("title");
     } else {
       selectSalesQuote = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount);
-      window.WorkbenchArcScope?.mountUserMenu?.(byId("workspace-account"), people.lin.name, () => {
-        byId("account-profile-name").textContent = people.lin.name;
-        accountProfileDialog.showModal();
-      }, workbenchAppearance);
+      window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
+        ownerId: "lin",
+        name: people.lin.name,
+        notifications: getWorkspaceNotifications(homeTasks),
+        appearance: workbenchAppearance,
+        onProfile() {
+          byId("account-profile-name").textContent = people.lin.name;
+          accountProfileDialog.showModal();
+        },
+        onNavigate: navigateWorkspace
+      });
     }
 
     const renderCenteredNav = window.WorkbenchArcScope?.mountCenteredNav?.(workspaceNav);
-    mountHomeWorkbench(homeView.page, { projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
+    window.WorkbenchArcScope?.mountHomeWorkbench?.(homeView.page, homeTasks);
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
