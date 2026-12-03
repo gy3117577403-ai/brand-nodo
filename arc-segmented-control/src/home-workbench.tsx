@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowRight, DraftingCompass, FileText } from "lucide-react";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "./shadcn/item";
+import { Archive, ArrowRight, Clock3, Trash2 } from "lucide-react";
+// Official Arc registry source. Workbench content and callbacks use the public row API.
+import { SwipeActions, SwipeActionsRow, type SwipeAction } from "./arc/swipe-actions/swipe-actions";
 import "./home-workbench.css";
 
 interface WorkbenchTask {
@@ -21,6 +22,17 @@ interface WorkbenchTask {
   sourceContext?: string;
   href: string;
   action: string;
+}
+
+const inboxActions = {
+  archive: { label: "归档", past: "已归档", icon: Archive, tone: "accent" },
+  snooze: { label: "稍后处理", past: "已推迟处理", icon: Clock3, tone: "neutral" },
+  remove: { label: "移出待办", past: "已移出待办", icon: Trash2, tone: "danger" }
+} as const;
+
+interface InboxState {
+  hiddenIds: ReadonlySet<string>;
+  lastAction?: { id: string; message: string };
 }
 
 function TaskDetail({ task }: { task: WorkbenchTask }) {
@@ -81,57 +93,98 @@ function TaskDetail({ task }: { task: WorkbenchTask }) {
 
 function HomeWorkbench({ tasks }: { tasks: WorkbenchTask[] }) {
   const [selectedId, setSelectedId] = useState(tasks[0]?.id);
-  const selected = tasks.find(task => task.id === selectedId) ?? tasks[0];
+  const [inbox, setInbox] = useState<InboxState>(() => ({ hiddenIds: new Set() }));
+  const isVisible = (task: WorkbenchTask) => !inbox.hiddenIds.has(task.id);
+  const visibleTasks = tasks.filter(isVisible);
+  const selectedIndex = Math.max(0, tasks.findIndex(task => task.id === selectedId));
+  const selected = tasks.slice(selectedIndex).find(isVisible) ?? visibleTasks.at(-1);
 
-  if (!selected) return <p className="queue-empty">暂无待办</p>;
+  function actionFor(task: WorkbenchTask, kind: keyof typeof inboxActions): SwipeAction {
+    const { label, past, icon: Icon, tone } = inboxActions[kind];
+    return {
+      label,
+      tone,
+      icon: <Icon strokeWidth={1.75} />,
+      onSelect: () => setInbox(current => ({
+        hiddenIds: new Set(current.hiddenIds).add(task.id),
+        lastAction: { id: task.id, message: past + "「" + task.title + "」" }
+      }))
+    };
+  }
+
+  function undoInboxAction() {
+    setInbox(current => {
+      if (!current.lastAction) return current;
+      const hiddenIds = new Set(current.hiddenIds);
+      hiddenIds.delete(current.lastAction.id);
+      return { hiddenIds };
+    });
+  }
 
   return (
     <div className="home-task-layout">
       <section className="home-task-list" aria-labelledby="home-task-list-title">
         <header className="home-task-list-header">
           <h1 id="home-task-list-title">待办</h1>
-          <span className="tabular">{tasks.length} 条</span>
+          <span className="tabular">{visibleTasks.length} 条</span>
         </header>
-        <ItemGroup className="home-task-rows" aria-label="待办事项">
-          {tasks.map(task => {
-            const isSelected = task.id === selected.id;
-            const TaskIcon = task.module === "技术任务" ? DraftingCompass : FileText;
+        <SwipeActions className="home-task-swipe arc-workbench-theme" label="待办事项">
+          {visibleTasks.map(task => {
+            const isSelected = task.id === selected?.id;
             const titleId = "home-task-title-" + task.id;
             const contextId = "home-task-context-" + task.id;
             const labelId = "home-task-status-" + task.id;
 
             return (
-              <div role="listitem" key={task.id}>
-                <Item
+              <SwipeActionsRow
+                key={task.id}
+                label={task.title}
+                className={isSelected ? "home-task-swipe-selected" : undefined}
+                leading={[actionFor(task, "archive")]}
+                trailing={[actionFor(task, "snooze"), actionFor(task, "remove")]}
+              >
+                <button
                   className="home-task"
-                  render={<button type="button" />}
-                  size="sm"
-                  variant={isSelected ? "muted" : "default"}
+                  type="button"
                   aria-labelledby={titleId}
                   aria-describedby={contextId + " " + labelId}
                   aria-pressed={isSelected}
                   aria-controls="home-task-detail"
                   onClick={() => setSelectedId(task.id)}
                 >
-                  <ItemMedia aria-hidden="true">
-                    <TaskIcon size={16} strokeWidth={1.65} />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle id={titleId}>{task.title}</ItemTitle>
-                    <ItemDescription id={contextId}>{task.context}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <time className="tabular" dateTime={task.updated}>{task.date}</time>
-                    <span id={labelId} className={"status " + task.tone}>{task.label}</span>
-                  </ItemActions>
-                </Item>
-              </div>
+                  <span className="home-task-avatar" data-tone={task.tone} aria-hidden="true" />
+                  <span className="home-task-copy">
+                    <span className="home-task-meta">
+                      <span className="home-task-owner">{task.owner}</span>
+                      <span id={labelId} className={"status " + task.tone}>{task.label}</span>
+                      <time className="tabular" dateTime={task.updated}>{task.date}</time>
+                    </span>
+                    <strong className="home-task-title" id={titleId}>{task.title}</strong>
+                    <span className="home-task-context" id={contextId}>{task.context}</span>
+                  </span>
+                </button>
+              </SwipeActionsRow>
             );
           })}
-        </ItemGroup>
+        </SwipeActions>
+        {visibleTasks.length === 0 && <p className="queue-empty">暂无待办</p>}
+        {inbox.lastAction && (
+          <div className="home-task-notice">
+            <span role="status">{inbox.lastAction.message}</span>
+            <button type="button" onClick={undoInboxAction}>撤销</button>
+          </div>
+        )}
       </section>
-      <TaskDetail task={selected} />
-      <p className="sr-only" role="status">当前详情：{selected.title}</p>
+      {selected ? (
+        <>
+          <TaskDetail task={selected} />
+          <p className="sr-only" role="status">当前详情：{selected.title}</p>
+        </>
+      ) : (
+        <article id="home-task-detail" className="home-task-detail" aria-label="待办详情">
+          <div className="home-task-detail-sheet"><p className="queue-empty">暂无待办详情</p></div>
+        </article>
+      )}
     </div>
   );
 }

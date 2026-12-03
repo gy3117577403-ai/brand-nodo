@@ -1,5 +1,6 @@
 /* Arc UI Foundation tokens scoped to workbench components. */
-.arc-workbench-theme {
+.arc-workbench-theme,
+[data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
   color-scheme: inherit;
   --neutral-0: oklch(100% 0 0);
   --neutral-1: oklch(99% 0 0);
@@ -95,7 +96,8 @@
   --duration-instant: 100ms; --duration-fast: 150ms; --duration-standard: 200ms; --duration-considered: 360ms; --duration-spring: 440ms;
 }
 
-:where([data-theme="dark"]) .arc-workbench-theme {
+:where([data-theme="dark"]) .arc-workbench-theme,
+:where([data-theme="dark"]) [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
   --background: var(--canvas);
   --surface: var(--raised);
   --surface-raised: var(--raised);
