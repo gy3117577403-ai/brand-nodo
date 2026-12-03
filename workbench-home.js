@@ -67,3 +67,101 @@ function getWorkspaceNotifications(tasks) {
     href: task.href
   }));
 }
+
+function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }) {
+  const inquiryDay = "12-03";
+  const inquiries = [
+    { id: "S00041", title: "AE-202 园区配电柜询价", customer: "栖岚集成", received: "12-02", warning: true,
+      href: destination({ role: "sales", quote: "S00041" }) },
+    { id: "PRJ-0012", title: "东区配电柜扩容", customer: "雾汀机电", received: inquiryDay, warning: true,
+      href: destination({ role: "sales", project: "PRJ-0012" }) },
+    { id: "INQ-1203", title: "储能柜低压接线询价", customer: "苇湾成套", received: inquiryDay },
+    { id: "INQ-1204", title: "出线柜增补询价", customer: "沅汀设备", received: inquiryDay },
+    { id: "INQ-1205", title: "动力箱配套询价", customer: "砚屿机电", received: "12-02" }
+  ];
+  const flaggedInquiries = inquiries.filter(item => item.warning);
+  const orderedInquiries = flaggedInquiries.concat(inquiries.filter(item => !item.warning));
+  const newCount = inquiries.filter(item => item.received === inquiryDay).length;
+
+  const contracts = [
+    { id: "HT-1203", title: "光伏汇流配电成套", customer: "青汀成套", signed: "12-03", amount: 218000 },
+    { id: "HT-1202", title: "园区动力柜供货", customer: "桐岚电气", signed: "12-02", amount: 166000 },
+    { id: "HT-1201", title: "工位控制柜成套", customer: "云泊设备", signed: "12-01", amount: 102000 }
+  ];
+  const signedAmount = contracts.reduce((total, item) => total + item.amount, 0);
+  const signingGoal = 600000;
+  const formatTenThousands = amount => "¥" + (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+
+  function projectRows(plans, role, describe) {
+    return plans.flatMap(plan => {
+      const project = projects.find(item => item.id === plan.id && item.role === role);
+      if (!project) return [];
+      return [{
+        ...describe(project, plan),
+        id: project.id,
+        title: project.name,
+        href: destination({ role, project: project.id })
+      }];
+    });
+  }
+
+  const reviews = [
+    { id: "PRJ-0025", minutes: 120 },
+    { id: "PRJ-0013", minutes: 84 },
+    { id: "PRJ-0018", minutes: 48 }
+  ];
+  const reviewRows = projectRows(reviews, "eng", (project, plan) => ({
+    description: people[project.owner].name + " · 等待 " + plan.minutes + " 分钟",
+    value: "待评审",
+    tone: "info",
+    minutes: plan.minutes
+  }));
+  const averageHours = reviewRows.length
+    ? reviewRows.reduce((total, item) => total + item.minutes, 0) / reviewRows.length / 60
+    : 0;
+
+  const deliveryRows = projectRows([
+    { id: "PRJ-0020", coatingDelay: true },
+    { id: "PRJ-0026", coatingDelay: false }
+  ], "buy", (project, plan) => ({
+    description: (plan.coatingDelay ? "安装件外协喷涂延期" : "按计划日期确认到货") + " · " + project.due.slice(5),
+    value: plan.coatingDelay ? "延期" : "临期",
+    tone: plan.coatingDelay ? "danger" : "warning",
+    coatingDelay: plan.coatingDelay
+  }));
+  const coatingDelays = deliveryRows.filter(item => item.coatingDelay).length;
+
+  return [
+    {
+      id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
+      note: "今日新增 +" + newCount,
+      badge: { text: flaggedInquiries.length + " 笔 SLA 预警", tone: "danger", dot: true },
+      detailLabel: "待响应询价记录",
+      rows: orderedInquiries.map(item => ({
+        id: item.id, title: item.title, description: item.customer + " · " + item.received + " 收到",
+        value: item.warning ? "SLA 预警" : "待响应", tone: item.warning ? "danger" : "neutral", href: item.href
+      }))
+    },
+    {
+      id: "signing", title: "本月签单额", value: formatTenThousands(signedAmount), unit: "万",
+      note: "目标 " + formatTenThousands(signingGoal) + " 万",
+      progress: { value: signedAmount, target: signingGoal },
+      detailLabel: "本月签单明细",
+      rows: contracts.map(item => ({
+        id: item.id, title: item.title, description: item.customer + " · " + item.signed + " 签署",
+        value: formatAmount(item.amount)
+      }))
+    },
+    {
+      id: "engineering", title: "待工程 DFM 评审", value: String(reviewRows.length), unit: "笔",
+      note: "平均等待 " + averageHours.toFixed(1) + " 小时",
+      detailLabel: "待工程评审任务", rows: reviewRows
+    },
+    {
+      id: "delivery", title: "临期/异常交付", value: String(deliveryRows.length), unit: "单",
+      note: coatingDelays ? "含 " + coatingDelays + " 单外协喷涂延期" : "请核对交付计划",
+      badge: { text: "需介入", tone: "warning" },
+      detailLabel: "临期及异常交付清单", rows: deliveryRows
+    }
+  ];
+}

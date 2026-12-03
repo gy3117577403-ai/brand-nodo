@@ -1032,7 +1032,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=23">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=24">
 </head>
 <body>
   <div class="workspace">
@@ -1215,7 +1215,10 @@
     </main>
 
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
-      <div id="home-create-inquiry"></div>
+      <div class="home-overview">
+        <section id="home-workbench-kpis" aria-label="业务指标"></section>
+        <div id="home-create-inquiry"></div>
+      </div>
     </main>
 
     <main class="projects-page" id="project-workbench">
@@ -1408,10 +1411,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=22"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=24"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=4"></script>
-  <script src="./workbench-home.js?v=3"></script>
+  <script src="./workbench-home.js?v=4"></script>
   <script>
     "use strict";
 
@@ -1908,6 +1911,7 @@
     }
 
     const homeTasks = getHomeWorkbenchTasks({ projects, people, currentOwner: "lin", quote: approvedQuoteExample, framePreview });
+    let renderHomeKpis;
     let salesWorkbench;
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -1929,6 +1933,11 @@
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
         salesWorkbench.openCreate("新建询价");
       });
+      renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
+        byId("home-workbench-kpis"),
+        getHomeWorkbenchMetrics({ projects, people, destination: workspaceDestination, formatAmount }),
+        navigateWorkspace
+      );
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
         name: people.lin.name,
@@ -2139,6 +2148,7 @@
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
         listView.page.hidden = activeView !== listView;
+        renderHomeKpis?.(onHome);
       }
 
       let openedQuote = false;
