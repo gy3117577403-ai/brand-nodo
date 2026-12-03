@@ -1,0 +1,122 @@
+.home-next-followup .home-quote-heading {
+  min-height: 43px;
+  padding-block: 7px;
+}
+
+.home-next-followup .home-quote-heading svg { color: var(--green-ink); }
+
+.quote-followup-controls {
+  --control-height-sm: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quote-followup-controls .quote-followup-count {
+  --success: var(--green-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-followup-controls > button { padding-inline: 6px; color: var(--green-ink); }
+
+.quote-followup-list {
+  display: grid;
+  margin: 0 var(--quote-panel-padding) 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.quote-followup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  min-height: 47px;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.quote-followup-original {
+  display: grid;
+  min-width: 0;
+  padding-block: 5px;
+  gap: 2px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.quote-followup-original strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quote-followup-original:hover strong { color: var(--green-ink); }
+
+.quote-followup-reference {
+  display: flex;
+  gap: 7px;
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.quote-followup-reference > :last-child { overflow: hidden; text-overflow: ellipsis; }
+.quote-followup-reference > :first-child { flex: none; }
+
+.home-next-followup .quote-followup-date {
+  --control-height-md: 28px;
+  --text-sm: 12px;
+  --border-strong: var(--control-outline);
+  --accent: var(--green-ink);
+  --accent-foreground: var(--canvas);
+  --accent-subtle: var(--green-surface);
+  gap: 0;
+}
+
+.quote-followup-date > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.quote-followup-date button[aria-haspopup="dialog"] {
+  gap: 5px;
+  padding-inline: 7px;
+}
+
+.quote-followup-date button[aria-haspopup="dialog"] > svg { width: 13px; height: 13px; }
+.quote-followup-date button[data-planned] { background: var(--well); }
+.quote-followup-date button[data-today] { color: var(--green-ink); background: var(--green-surface); }
+
+.quote-followup-date [role="dialog"] {
+  inset-inline: auto 0;
+  width: min(320px, calc(100vw - 72px));
+  max-height: var(--quote-calendar-height, none);
+  overflow: auto;
+  overscroll-behavior: contain;
+  transform-origin: calc(100% - 96px) -8px;
+}
+
+.quote-followup-date[data-calendar-side="above"] [role="dialog"] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: calc(100% - 96px) calc(100% + 8px);
+}
+
+#home-task-desktop:has(.quote-followup-date [role="dialog"]) { z-index: 2; }
+
+.quote-followup-empty, .quote-followup-error {
+  margin: 0 var(--quote-panel-padding) 10px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.quote-followup-error { color: var(--amber-ink); }

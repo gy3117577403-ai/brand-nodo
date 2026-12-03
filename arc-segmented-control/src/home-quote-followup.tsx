@@ -6,10 +6,12 @@ import Accordion from "./arc/accordion/accordion";
 import ActionButton from "./arc/action-button/action-button";
 import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
 import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floating-button-group";
+import { HomeNextFollowup } from "./home-next-followup";
 import "./home-quote-followup.css";
 
 interface SentQuote {
   id: string;
+  version: string | null;
   customer: string;
   subject: string;
   specification: string;
@@ -245,6 +247,7 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
           </div>)}
         </dl>
       </section>
+      <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
     </div>
     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
     <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>
