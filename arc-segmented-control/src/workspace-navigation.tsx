@@ -446,7 +446,9 @@ export function WorkspaceNavigation({ items, current, views, currentViewHref }: 
               className="workspace-nav-menu"
               aria-label="切换工作台模块"
               collisionPadding={12}
-              onCloseAutoFocus={event => { if (searchOpen) event.preventDefault(); }}
+              onCloseAutoFocus={event => {
+                if (searchOpen || document.activeElement?.closest("main:not([hidden])")) event.preventDefault();
+              }}
             >
               <ul className="workspace-nav-menu-main" onKeyDown={event => moveFocus(event, "ArrowUp", "ArrowDown")}>
                 {items.map(item => (

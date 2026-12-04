@@ -751,6 +751,7 @@
       padding: 0;
       list-style: none;
     }
+    .workspace-nav-module-layout > li:only-child { grid-column: 1 / -1; }
     .workspace-nav-destination {
       display: flex;
       align-items: center;
@@ -1400,7 +1401,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=52"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=53"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=11"></script>
   <script src="./workbench-home.js?v=13"></script>
@@ -2065,15 +2066,11 @@
     }
 
     const todoAnchor = "#home-workbench-todos";
-    const myProjectsView = viewLink("我的项目", "personal", { scope: "mine" });
     const navigationViews = {
-      dashboard: [
-        viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
-        myProjectsView
-      ],
+      dashboard: [viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor)],
       all: [
         viewLink("全部项目", "projects", { scope: "all" }),
-        myProjectsView,
+        viewLink("我的项目", "personal", { scope: "mine" }),
         viewLink("需要关注", "attention", { scope: "attention" })
       ],
       sales: [

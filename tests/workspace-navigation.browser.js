@@ -61,7 +61,7 @@ async page => {
 
     const modules = [
       ["工作台", "dashboard", [
-        ["我的待办", "?view=dashboard#home-workbench-todos"], ["我的项目", "?scope=mine"]
+        ["我的待办", "?view=dashboard#home-workbench-todos"]
       ]],
       ["项目列表", "all", [
         ["全部项目", "?scope=all"], ["我的项目", "?scope=mine"], ["需要关注", "?scope=attention"]
@@ -118,15 +118,18 @@ async page => {
       const panel = panelFor(label).locator('[data-module-preview="' + key + '"]');
       await checkEntries(panel, entries);
       await tab.waitForFunction(goal => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().height - goal) < 1,
-        entries.length === 2 ? 100 : 144);
+        entries.length <= 2 ? 100 : 144);
       assert((await geometry()).shell.width === 500 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
       assert(await panel.getByRole("link").evaluateAll(links => {
         const boxes = links.map(link => link.getBoundingClientRect());
-        return Math.abs(boxes[0].top - boxes[1].top) < .25 && boxes[0].right < boxes[1].left &&
+        const aligned = boxes.length === 1
+          ? Math.abs(boxes[0].width - links[0].closest("ul").getBoundingClientRect().width) < .25
+          : Math.abs(boxes[0].top - boxes[1].top) < .25 && boxes[0].right < boxes[1].left;
+        return aligned &&
           links.every((link, i) => Math.abs(boxes[i].height - 40) < .25 && getComputedStyle(link).fontSize === "15px" &&
             Math.abs(link.querySelector("svg").getBoundingClientRect().width - 16) < .25) &&
           (boxes.length < 3 || Math.abs(boxes[2].top - boxes[0].top - 44) < .25);
-      }), "双列单行排版 " + label);
+      }), "视图入口宽度与行高 " + label);
     }
     await tab.mouse.move(10, 73);
     await shell.locator("xpath=self::*[not(@data-expanded)]").waitFor();
@@ -145,7 +148,7 @@ async page => {
     }
     await tab.goBack();
     await verifyDestination("?role=buy&status=order");
-    checks.push("16 个入口的真实页面、实际筛选、选中态和历史后退");
+    checks.push("全部视图的真实页面、实际筛选、选中态和历史后退");
 
     await sales.press("ArrowDown");
     const focused = name => panelFor("销售报价").getByRole("link", exact(name)).and(tab.locator(":focus")).waitFor();
@@ -172,6 +175,8 @@ async page => {
       await nav.getByText("未找到匹配的视图", { exact: true }).waitFor();
       assert(await results.count() === 0, "业务数据不进入导航搜索");
     }
+    await searchInput.fill("我的项目");
+    assert(await results.count() === 1 && await results.locator(".workspace-nav-search-group").textContent() === "项目列表", "我的项目仅归属项目列表");
     await searchInput.fill("项目");
     assert(await results.count() === 2, "按视图名称匹配");
     await searchInput.fill("待内部");
@@ -226,6 +231,11 @@ async page => {
     await tab.setViewportSize({ width: 390, height: 754 });
     await nav.getByRole("button", { name: /切换模块/ }).click();
     const mobile = nav.locator(".workspace-nav-menu");
+    await mobile.getByRole("button", exact("查看工作台视图")).click();
+    await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules[0][2]);
+    await mobile.getByRole("link", exact("我的待办")).click();
+    await verifyDestination("?view=dashboard#home-workbench-todos");
+    await nav.getByRole("button", { name: /切换模块/ }).click();
     await mobile.getByRole("button", exact("查看采购跟进视图")).click();
     await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules[4][2]);
     await mobile.getByRole("link", exact("待下单")).click();
