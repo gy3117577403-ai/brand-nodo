@@ -1,0 +1,203 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/brand/space-grotesk-nodo-700.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0044, U+004E-004F;
+}
+
+:root {
+  color-scheme: light;
+  --workbench-font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --workbench-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --font-body: var(--workbench-font-text);
+  --background: var(--canvas);
+  --canvas: #eeedf3;
+  --canvas-glow: #e8e4f0;
+  --surface: #fff;
+  --raised: var(--surface);
+  --detail-surface: var(--surface);
+  --well: #f7f8fa;
+  --controls: var(--well);
+  --hover: #f0ecf7;
+  --selected: #f0ecf7;
+  --selected-strong: #e5ddf0;
+
+  --text: #202a26;
+  --secondary: #606e67;
+  --muted: #6d7a73;
+  --control-text: #55645d;
+  --accent: #655389;
+  --brand-glint-tint: #655389;
+  --brand-glint: #8973ad;
+  --focus: #655389;
+  --overdue: #9a503b;
+
+  --line: #edf0f3;
+  --edge: #d8cee5;
+  --control-outline: #d8cee5;
+  --scope-border: #d8cee5;
+  --selected-outline: #c2b1d7;
+  --selected-line: #9a8baf;
+  --scroll-thumb: #d8cee5;
+  --shadow-rgb: 35 44 58;
+  --workbench-floating-shadow: 0 12px 34px rgb(var(--shadow-rgb) / .13);
+  --scrim: #30233d3c;
+  --frame-mark: #9a8bafa3;
+
+  --action-top: #246a72;
+  --action-bottom: #246a72;
+  --action-outline: #1c565e;
+  --action-hover: #1c565e;
+  --action-ink: #fff;
+  --operation-ink: #246a72;
+  --operation-surface: #e8f3f3;
+
+  --avatar-surface: #f0ecf7;
+  --avatar-ink: #655389;
+  --lavender-surface: #eee9f6;
+  --lavender-ink: #6c5686;
+  --rose-surface: #f5e8e7;
+  --rose-ink: #865858;
+  --green-surface: #e8f3ec;
+  --green-ink: #2b6552;
+  --blue-surface: #eaf0f8;
+  --blue-ink: #415f85;
+  --amber-surface: #f7efe1;
+  --amber-ink: #795529;
+  --gray-surface: #eef1ef;
+  --gray-ink: #58645e;
+
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #19171f;
+  --canvas: #17151c;
+  --canvas-glow: #30283d;
+  --surface: #231f2b;
+  --raised: #2d2738;
+  --detail-surface: #231f2b;
+  --well: #292430;
+  --controls: #292430;
+  --hover: #342c42;
+  --selected: #393047;
+  --selected-strong: #453856;
+
+  --text: #eeebf3;
+  --secondary: #c4bdcf;
+  --muted: #aaa0b7;
+  --control-text: #c0b5cd;
+  --accent: #c8b8e7;
+  --brand-glint-tint: #c8b8e7;
+  --brand-glint: #f4efff;
+  --focus: #c8b8e7;
+  --overdue: #eba78e;
+
+  --line: #393140;
+  --edge: #493e56;
+  --control-outline: #574967;
+  --scope-border: #574967;
+  --selected-outline: #8b77a6;
+  --selected-line: #aa93c8;
+  --scroll-thumb: #62536f;
+  --shadow-rgb: 0 0 0;
+  --scrim: #100d16c2;
+  --frame-mark: #b4a0cba3;
+
+  --action-top: #246a72;
+  --action-bottom: #246a72;
+  --action-outline: #51858b;
+  --action-hover: #2c7078;
+  --action-ink: #fff;
+  --operation-ink: #9ad1d7;
+  --operation-surface: #233e43;
+
+  --avatar-surface: #3a3048;
+  --avatar-ink: #dacbed;
+  --lavender-surface: #42364e;
+  --lavender-ink: #d7c3ed;
+  --rose-surface: #473237;
+  --rose-ink: #edbcc2;
+  --green-surface: #2b463a;
+  --green-ink: #b2dec9;
+  --blue-surface: #2a3c50;
+  --blue-ink: #bbd3ef;
+  --amber-surface: #44392a;
+  --amber-ink: #eed5ac;
+  --gray-surface: #323d36;
+  --gray-ink: #c3d0c6;
+
+}
+
+:root[data-theme="light"]:has(#home-workbench:not([hidden])) {
+  --canvas: #fff;
+  --canvas-glow: var(--canvas);
+  --well: #f7f8fa;
+  --edge: #d8cee5;
+  --line: #edf0f3;
+  --selected: #f0ecf7;
+  --text: #15221c;
+  --secondary: #4e5d55;
+  --muted: #596962;
+  --control-text: #3f5047;
+  --accent: #655389;
+  --green-ink: var(--accent);
+  --amber-ink: #824817;
+  --home-todo-outline: #d8cee5;
+  --workbench-floating-shadow: 0 10px 24px rgb(var(--shadow-rgb) / .12);
+}
+
+:root[data-theme="light"]:has(#home-workbench:not([hidden])) :is(.workspace, .workspace-topbar) {
+  background: var(--canvas);
+}
+
+/* NODO's light surfaces share one canvas across the workbench views. */
+:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list, .workspace-nav-feature) {
+  background: var(--surface);
+}
+
+:root[data-theme="light"] .workspace-nav-feature-main {
+  background: color-mix(in srgb, var(--selected) 75%, var(--surface));
+}
+
+:root[data-theme="light"] :is(.table-panel, .detail-panel) {
+  border-color: var(--edge);
+}
+
+:root[data-theme="light"] .detail-header {
+  background: var(--surface);
+  backdrop-filter: none;
+}
+
+:root[data-theme="light"] .arc-project-scope {
+  --surface: var(--selected);
+}
+
+:root[data-theme="light"] :is(.workspace-nav-shell[data-expanded], .workspace-nav-menu, .filter-popup, dialog) {
+  border-color: var(--edge);
+  box-shadow: var(--workbench-floating-shadow);
+}
+
+:root[data-theme="light"] :is(.arc-workbench-theme, [data-radix-menu-content]:has(> [role="menuitem"][data-tone])) {
+  --surface-raised: var(--raised);
+  --shadow-floating: var(--workbench-floating-shadow);
+}
+
+/* Violet carries information; teal identifies primary operations. */
+:root[data-theme="dark"]:has(#home-workbench:not([hidden])) {
+  --green-ink: var(--accent);
+  --green-surface: var(--selected);
+}
+.home-todo-open[data-actionable] {
+  --green-ink: var(--operation-ink);
+  --green-surface: var(--operation-surface);
+  --selected: var(--operation-surface);
+}
+:root .recent-quotes-plot.arc-workbench-theme {
+  --series-1: var(--accent);
+  --series-2: var(--operation-ink);
+}

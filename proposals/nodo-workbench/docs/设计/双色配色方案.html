@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NODO · 双色配色方案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f3f5;color:#20252d;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+header{max-width:1450px;margin:auto;padding:34px 32px 24px}.eyebrow{font-size:12px;letter-spacing:.16em;color:#717985}h1{font-size:30px;margin:10px 0}header p{color:#626b78;font-size:14px;line-height:1.8;margin:0}
+.grid{max-width:1450px;margin:auto;padding:0 32px 32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.card{background:white;border:1px solid #dce0e5;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #18243305}.card-head{padding:20px 22px 16px;display:flex;align-items:start;justify-content:space-between;gap:10px}
+h2{font-size:20px;margin:0 0 6px}.description{font-size:12px;color:#667080;margin:0;line-height:1.6}.number{font-size:12px;color:#88919d;margin-right:8px}.open{color:#4e5b6e;font-size:12px;white-space:nowrap;text-underline-offset:4px}
+.viewport{overflow:hidden;background:white;border-top:1px solid #edf0f3;border-bottom:1px solid #edf0f3;position:relative}iframe{display:block;width:1440px;height:950px;border:0;transform-origin:top left;pointer-events:none}
+.swatches{display:flex;gap:12px;padding:16px 22px}.swatch{flex:1;min-width:0}.chip{height:23px;border-radius:5px;border:1px solid #0000000a}.swatch small{display:block;color:#697383;font-size:10px;margin-top:5px;line-height:1.6}.swatch code{display:block;color:#343c48;font-size:11px}
+footer{max-width:1450px;margin:auto;padding:0 32px 28px;color:#6c7480;font-size:12px;line-height:1.8}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.filters a{border:1px solid #d8dee6;border-radius:9px;padding:8px 14px;color:#566171;font-size:13px;text-decoration:none;background:#fff}.filters a[aria-current="page"]{color:#fff;background:#34485f;border-color:#34485f}
+body.single .grid{grid-template-columns:1fr;max-width:1640px}body.single iframe{pointer-events:auto}body.single header{padding-top:20px}
+@media(max-width:850px){.grid{grid-template-columns:1fr;padding-inline:16px}header{padding-inline:16px}h1{font-size:25px}}
+</style></head>
+<body><header><div class="eyebrow">NODO / COLOR STUDY · DUAL COLOR · 3 OPTIONS</div><h1>三组双色工作台方案</h1><p>业务主色负责导航与信息，操作主色负责按钮与办理入口。保留现有布局、功能、内容与警示色。<br>配色仅在本预览页生效，正式工作台使用已选定的灰紫与青岩双色主题。</p><nav class="filters" aria-label="配色分类"></nav></header>
+<main class="grid"></main><footer>配色职责固定：导航、单据与信息使用业务主色；新建报价、提交与办理入口使用操作主色。图表分别使用两种色系区分数据；临期橙、逾期红继续保留。本页为局部预览，不改变正式工作台的主题。</footer>
+<script>
+const schemes=[
+{id:"navy-jade",group:"dual",name:"深海蓝 × 玉绿",description:"01 · 推荐：蓝色建立信息层级，绿色突出新建与办理",main:"#283F66",hover:"#285846",soft:"#EBEFF6",strong:"#DCE4F0",line:"#CAD3E2",muted:"#7B8EAE",action:"#34705B",actionSoft:"#ECF4EF"},
+{id:"blue-clay",group:"dual",name:"雾蓝 × 陶土",description:"02 · 冷暖对比：蓝色保持秩序，陶土色集中突出主操作",main:"#31577D",hover:"#774431",soft:"#EAF0F7",strong:"#DDE7F2",line:"#CBD6E2",muted:"#7B93AD",action:"#93563E",actionSoft:"#F8EEE8"},
+{id:"violet-teal",group:"dual",name:"灰紫 × 青岩",description:"03 · 柔和现代：灰紫构建层级，蓝青承载操作反馈",main:"#655389",hover:"#1C565E",soft:"#F0ECF7",strong:"#E5DDF0",line:"#D8CEE5",muted:"#9A8BAF",action:"#246A72",actionSoft:"#E8F3F3"}
+];
+const requested=new URLSearchParams(location.search).get("scheme");
+const group=new URLSearchParams(location.search).get("group");
+const visible=schemes.filter(s=>(!requested||s.id===requested)&&(!group||s.group===group));
+const filters=document.querySelector(".filters");
+for(const [id,label] of [["","三组对比"],...schemes.map(s=>[s.id,s.name])]){
+ const link=document.createElement("a");link.href=id?"?scheme="+id:"?";link.textContent=label;
+ if((requested||"")===id)link.setAttribute("aria-current","page");filters.append(link);
+}
+if(requested)document.body.classList.add("single");
+const grid=document.querySelector(".grid");
+for(const [i,s] of visible.entries()){
+ const card=document.createElement("section");card.className="card";
+ card.innerHTML='<div class="card-head"><div><h2><span class="number">'+String(schemes.indexOf(s)+1).padStart(2,"0")+'</span>'+s.name+'</h2><p class="description">'+s.description+'</p></div><a class="open" target="_blank" rel="noopener" href="?scheme='+s.id+'">单独预览 ↗</a></div><div class="viewport"><iframe title="'+s.name+'工作台预览"></iframe></div><div class="swatches"></div>';
+ const swatches=card.querySelector(".swatches");
+ for(const [label,color] of [["业务主色 / 导航与信息",s.main],["操作主色 / 新建与办理",s.action],["导航选中 / 浅底",s.soft],["操作提示 / 浅底",s.actionSoft]]){
+ const swatch=document.createElement("div");swatch.className="swatch";swatch.innerHTML='<div class="chip" style="background:'+color+'"></div><small>'+label+'</small><code>'+color+'</code>';swatches.append(swatch);
+ }
+ const frame=card.querySelector("iframe");
+ frame.addEventListener("load",()=>{
+ const doc=frame.contentDocument;doc.documentElement.dataset.theme="light";
+ const tokens={accent:s.main,"action-top":s.action,"action-bottom":s.action,"action-outline":s.hover,"action-hover":s.hover,focus:s.main,selected:s.soft,"selected-strong":s.strong,"selected-outline":s.line,"selected-line":s.muted,"green-ink":s.main,"green-surface":s.soft,"avatar-ink":s.main,"avatar-surface":s.soft,"brand-glint":s.main,"brand-glint-tint":s.main,edge:s.line,line:"#EDF0F3",well:"#F7F8FA",controls:"#F7F8FA",hover:s.soft,"control-outline":s.line,"scope-border":s.line,"scroll-thumb":s.line,"home-todo-outline":s.line,"shadow-rgb":"35 44 58"};
+ const style=doc.createElement("style");
+ style.textContent=":root {"+Object.entries(tokens).map(([k,v])=>"--"+k+":"+v+" !important;").join("")+"} .workspace-nav {--workspace-nav-current-fill:"+s.soft+" !important;--workspace-nav-hover-fill:#F1F3F5 !important;} .home-todo-open[data-actionable] {--green-ink:"+s.action+";--green-surface:"+s.actionSoft+";--selected:"+s.actionSoft+";} .recent-quotes-plot {--series-1:"+s.main+" !important;--series-2:"+s.action+" !important;}";
+ doc.head.append(style);frame.dataset.paletteReady="true";
+ });
+ frame.src="../../project-workbench.html?view=dashboard";
+ grid.append(card);
+ new ResizeObserver(()=>{const scale=card.querySelector(".viewport").clientWidth/1440;frame.style.transform="scale("+scale+")";card.querySelector(".viewport").style.height=(950*scale)+"px";}).observe(card);
+}
+</script></body></html>
+

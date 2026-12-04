@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { CreditCard, Settings, UserRound } from "lucide-react";
+import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
+import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
+import { WorkspaceMeetings } from "./meetings/workspace-meetings";
+
+interface WorkspaceHeaderOptions {
+  ownerId: string;
+  name: string;
+  meetingPeople?: readonly string[];
+  notifications: NotificationItem[];
+  appearance: {
+    preference: ThemePreference;
+    select: (preference: ThemePreference) => void;
+  };
+  onProfile: () => void;
+  onNavigate: (event: MouseEvent) => void;
+}
+
+type HeaderSurface = "account" | "notifications" | "meetings";
+
+function WorkspaceHeader({ ownerId, name, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
+  const [surface, setSurface] = useState<HeaderSurface | null>(null);
+  const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
+  const [initialNotifications] = useState(() => {
+    try {
+      return notifications.flatMap(item => {
+        const saved = localStorage.getItem(storagePrefix + item.id);
+        if (saved === "dismissed") return [];
+        return [{ ...item, read: saved === null ? item.read : saved === "1" }];
+      });
+    } catch {
+      return notifications;
+    }
+  });
+
+  useEffect(() => {
+    const close = () => setSurface(null);
+    window.addEventListener("popstate", close);
+    return () => window.removeEventListener("popstate", close);
+  }, []);
+
+  function changeSurface(next: HeaderSurface, open: boolean) {
+    if (open) setSurface(next);
+    else setSurface(current => current === next ? null : current);
+  }
+
+  function rememberNotification(id: string, status: "0" | "1" | "dismissed") {
+    try {
+      localStorage.setItem(storagePrefix + id, status);
+    } catch {
+      // Arc still retains the notification state for this page.
+    }
+  }
+
+  return (
+    <>
+      <WorkspaceMeetings
+        ownerId={ownerId}
+        ownerName={name}
+        people={meetingPeople}
+        open={surface === "meetings"}
+        onOpenChange={open => changeSurface("meetings", open)}
+      />
+      <NotificationCenter
+        notifications={initialNotifications}
+        open={surface === "notifications"}
+        onOpenChange={open => changeSurface("notifications", open)}
+        onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+        onDismiss={item => rememberNotification(item.id, "dismissed")}
+        onNavigate={onNavigate}
+      >
+        <div className="workspace-account" id="workspace-account">
+          <UserMenu
+            className="workspace-account-trigger"
+            user={{ name, caption: "当前账号" }}
+            showName
+            hideAvatar
+            open={surface === "account"}
+            onOpenChange={open => changeSurface("account", open)}
+            defaultTheme={appearance.preference}
+            onThemeChange={appearance.select}
+            showSignOut
+            items={[
+              { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
+              { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
+              { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
+            ]}
+          />
+        </div>
+      </NotificationCenter>
+    </>
+  );
+}
+
+export function mountWorkspaceHeader(host: HTMLElement, options: WorkspaceHeaderOptions) {
+  createRoot(host).render(<WorkspaceHeader {...options} />);
+}

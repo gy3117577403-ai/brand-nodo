@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NODO · 主色方案对比</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f3f5;color:#20252d;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+header{max-width:1450px;margin:auto;padding:34px 32px 24px}.eyebrow{font-size:12px;letter-spacing:.16em;color:#717985}h1{font-size:30px;margin:10px 0}header p{color:#626b78;font-size:14px;line-height:1.8;margin:0}
+.grid{max-width:1450px;margin:auto;padding:0 32px 32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.card{background:white;border:1px solid #dce0e5;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px #18243305}.card-head{padding:20px 22px 16px;display:flex;align-items:start;justify-content:space-between;gap:10px}
+h2{font-size:20px;margin:0 0 6px}.description{font-size:12px;color:#667080;margin:0;line-height:1.6}.number{font-size:12px;color:#88919d;margin-right:8px}.open{color:#4e5b6e;font-size:12px;white-space:nowrap;text-underline-offset:4px}
+.viewport{overflow:hidden;background:white;border-top:1px solid #edf0f3;border-bottom:1px solid #edf0f3;position:relative}iframe{display:block;width:1440px;height:950px;border:0;transform-origin:top left;pointer-events:none}
+.swatches{display:flex;gap:12px;padding:16px 22px}.swatch{flex:1;min-width:0}.chip{height:23px;border-radius:5px;border:1px solid #0000000a}.swatch small{display:block;color:#697383;font-size:10px;margin-top:5px;line-height:1.6}.swatch code{display:block;color:#343c48;font-size:11px}
+footer{max-width:1450px;margin:auto;padding:0 32px 28px;color:#6c7480;font-size:12px;line-height:1.8}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.filters a{border:1px solid #d8dee6;border-radius:9px;padding:8px 14px;color:#566171;font-size:13px;text-decoration:none;background:#fff}.filters a[aria-current="page"]{color:#fff;background:#34485f;border-color:#34485f}
+body.single .grid{grid-template-columns:1fr;max-width:1640px}body.single iframe{pointer-events:auto}body.single header{padding-top:20px}
+@media(max-width:850px){.grid{grid-template-columns:1fr;padding-inline:16px}header{padding-inline:16px}h1{font-size:25px}}
+</style></head>
+<body><header><div class="eyebrow">NODO / COLOR STUDY · 12 OPTIONS</div><h1>同一个工作台，十二种主色方向</h1><p>替换主按钮、导航选中态、重点文字、图表与浅色底。保留现有布局、内容和警示色。<br>配色仅在本预览页生效，正式工作台使用已选定的灰紫与青岩双色主题。</p><nav class="filters" aria-label="配色分类"></nav></header>
+<main class="grid"></main><footer>优先推荐：工程业务选「雾蓝」，简洁中性选「石墨」，自然柔和选「玉绿」，温暖沉稳选「可可」。主按钮保留白字，警示色独立于品牌主色。打开单独预览可在相同界面内操作。</footer>
+<script>
+const schemes=[
+{id:"blue",group:"cool",name:"雾蓝",description:"推荐 · 沉稳、专业，适合工程与报价工作台",main:"#31577D",hover:"#284967",soft:"#EAF0F7",strong:"#DDE7F2",line:"#CBD6E2",muted:"#7B93AD"},
+{id:"teal",group:"cool",name:"青岩",description:"清晰、轻盈，在现有绿色基础上转向蓝青",main:"#246A72",hover:"#1C565E",soft:"#E8F3F3",strong:"#D6EBEC",line:"#C5DDDF",muted:"#6D9EA3"},
+{id:"violet",group:"cool",name:"灰紫",description:"柔和、有辨识度，让密集信息更舒缓",main:"#655389",hover:"#51416F",soft:"#F0ECF7",strong:"#E5DDF0",line:"#D8CEE5",muted:"#9A8BAF"},
+{id:"navy",group:"cool",name:"深海",description:"新增 · 更深的海军蓝，强调秩序和决策感",main:"#283F66",hover:"#1E3050",soft:"#EBEFF6",strong:"#DCE4F0",line:"#CAD3E2",muted:"#7B8EAE"},
+{id:"jade",group:"natural",name:"玉绿",description:"新增 · 比原绿色更柔和，保留自然与信任感",main:"#34705B",hover:"#285846",soft:"#ECF4EF",strong:"#DCEBE1",line:"#CBDDD2",muted:"#7FA18F"},
+{id:"olive",group:"natural",name:"橄榄",description:"新增 · 带灰的草木色，安静、耐看、低刺激",main:"#5D693E",hover:"#495430",soft:"#F0F3E9",strong:"#E4EAD8",line:"#D4DCC5",muted:"#98A47C"},
+{id:"graphite",group:"natural",name:"石墨",description:"克制、中性，让业务状态与数字更突出",main:"#46505C",hover:"#343D48",soft:"#EDF0F3",strong:"#E0E5EB",line:"#CFD6DF",muted:"#89939F"},
+{id:"taupe",group:"natural",name:"岩灰",description:"新增 · 温灰与米白搭配，比石墨更柔和",main:"#665E53",hover:"#514A41",soft:"#F3F0EB",strong:"#E9E3DA",line:"#DBD3C8",muted:"#A29889"},
+{id:"amber",group:"warm",name:"琥珀",description:"新增 · 深金棕与浅奶油色，温暖而有质感",main:"#805B25",hover:"#65471D",soft:"#F8F1E6",strong:"#EEE1C9",line:"#E1D2B6",muted:"#B1966D"},
+{id:"clay",group:"warm",name:"陶土",description:"新增 · 低饱和赤陶色，让主操作更有辨识度",main:"#93563E",hover:"#774431",soft:"#F8EEE8",strong:"#F0DDD2",line:"#E5CDBF",muted:"#BC927E"},
+{id:"rose",group:"warm",name:"烟玫瑰",description:"新增 · 带灰的玫瑰色，细腻、柔和、偏设计感",main:"#89576B",hover:"#704456",soft:"#F7EDF1",strong:"#EEDDE5",line:"#DEC8D2",muted:"#B48C9D"},
+{id:"cocoa",group:"warm",name:"可可",description:"新增 · 深咖与暖白搭配，稳重且不过于冷峻",main:"#695047",hover:"#533E37",soft:"#F4EEEB",strong:"#E9DDD6",line:"#DCCBC2",muted:"#A38A7F"}
+];
+const requested=new URLSearchParams(location.search).get("scheme");
+const group=new URLSearchParams(location.search).get("group");
+const visible=schemes.filter(s=>(!requested||s.id===requested)&&(!group||s.group===group));
+const filters=document.querySelector(".filters");
+for(const [id,label] of [["","全部 12 组"],["cool","冷色 · 4 组"],["natural","自然与中性 · 4 组"],["warm","暖色 · 4 组"]]){
+ const link=document.createElement("a");link.href=id?"?group="+id:"?";link.textContent=label;
+ if(!requested&&(group||"")===id)link.setAttribute("aria-current","page");filters.append(link);
+}
+if(requested)document.body.classList.add("single");
+const grid=document.querySelector(".grid");
+for(const [i,s] of visible.entries()){
+ const card=document.createElement("section");card.className="card";
+ card.innerHTML='<div class="card-head"><div><h2><span class="number">'+String(schemes.indexOf(s)+1).padStart(2,"0")+'</span>'+s.name+'</h2><p class="description">'+s.description+'</p></div><a class="open" target="_blank" rel="noopener" href="?scheme='+s.id+'">单独预览 ↗</a></div><div class="viewport"><iframe title="'+s.name+'工作台预览"></iframe></div><div class="swatches"></div>';
+ const swatches=card.querySelector(".swatches");
+ for(const [label,color] of [["主色 / 按钮",s.main],["选中 / 浅底",s.soft],["边框 / 分隔",s.line],["正文", "#202A26"]]){
+ const swatch=document.createElement("div");swatch.className="swatch";swatch.innerHTML='<div class="chip" style="background:'+color+'"></div><small>'+label+'</small><code>'+color+'</code>';swatches.append(swatch);
+ }
+ const frame=card.querySelector("iframe");
+ frame.addEventListener("load",()=>{
+ const doc=frame.contentDocument;doc.documentElement.dataset.theme="light";
+ const tokens={"operation-ink":s.main,"operation-surface":s.soft,accent:s.main,"action-top":s.main,"action-bottom":s.main,"action-outline":s.hover,"action-hover":s.hover,focus:s.main,selected:s.soft,"selected-strong":s.strong,"selected-outline":s.line,"selected-line":s.muted,"green-ink":s.main,"green-surface":s.soft,"avatar-ink":s.main,"avatar-surface":s.soft,"brand-glint":s.main,"brand-glint-tint":s.main,edge:s.line,line:"#EDF0F3",well:"#F7F8FA",controls:"#F7F8FA",hover:s.soft,"control-outline":s.line,"scope-border":s.line,"scroll-thumb":s.line,"home-todo-outline":s.line,"shadow-rgb":"35 44 58"};
+ const style=doc.createElement("style");
+ style.textContent=":root {"+Object.entries(tokens).map(([k,v])=>"--"+k+":"+v+" !important;").join("")+"} .workspace-nav {--workspace-nav-current-fill:"+s.soft+" !important;--workspace-nav-hover-fill:#F1F3F5 !important;}";
+ doc.head.append(style);frame.dataset.paletteReady="true";
+ });
+ frame.src="../../project-workbench.html?view=dashboard";
+ grid.append(card);
+ new ResizeObserver(()=>{const scale=card.querySelector(".viewport").clientWidth/1440;frame.style.transform="scale("+scale+")";card.querySelector(".viewport").style.height=(950*scale)+"px";}).observe(card);
+}
+</script></body></html>
+

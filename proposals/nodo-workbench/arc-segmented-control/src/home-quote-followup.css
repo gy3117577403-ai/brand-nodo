@@ -1,0 +1,87 @@
+.home-quote-stack {
+  --quote-panel-padding: var(--home-card-inset);
+  display: grid;
+  min-width: 0;
+  gap: var(--home-section-gap);
+}
+
+.home-quote-card {
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--home-card-radius);
+  box-shadow: var(--home-card-shadow);
+}
+
+.home-quote-heading {
+  display: flex;
+  min-height: 47px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px var(--quote-panel-padding);
+}
+
+.home-quote-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 700;
+}
+.home-quote-card .arc-workbench-theme {
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--line);
+  --radius-control: 10px;
+  --focus-outline: var(--focus);
+}
+
+.home-quick-entries .home-quote-heading { border-bottom: 1px solid var(--line); }
+.home-quick-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding: 10px var(--quote-panel-padding);
+}
+.home-quick-entry {
+  --quick-entry-surface: var(--selected);
+  --quick-entry-ink: var(--accent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 82px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 3px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  text-align: center;
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 16px;
+}
+.home-quick-entry[data-tone="operation"] { --quick-entry-surface: var(--operation-surface); --quick-entry-ink: var(--operation-ink); }
+.home-quick-entry[data-tone="info"] { --quick-entry-surface: var(--blue-surface); --quick-entry-ink: var(--blue-ink); }
+.home-quick-entry[data-primary] { background: color-mix(in srgb, var(--selected) 55%, var(--surface)); color: var(--accent); }
+.home-quick-entry:where(:not(:disabled)):hover { background: var(--hover); }
+.home-quick-entry:disabled small { color: var(--secondary); font-size: 10px; }
+.home-quick-icon {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 8px;
+  background: var(--quick-entry-surface);
+  color: var(--quick-entry-ink);
+}
+.home-quick-icon svg { width: 16px; height: 16px; stroke-width: 1.8; }
+

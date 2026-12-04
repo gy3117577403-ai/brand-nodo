@@ -1,0 +1,46 @@
+.arc-workbench-theme.workspace-inquiry-button {
+  --control-height-md: 40px;
+  --text-sm: 13px;
+  --foreground: var(--action-bottom);
+  --background: var(--action-ink);
+}
+
+.arc-project-scope {
+  --control-height-sm: 26px;
+  --radius-control: 12px;
+  --text-sm: 13px;
+  --surface-muted: var(--controls);
+  --text-muted: var(--control-text);
+  --border: var(--control-outline);
+  border-color: var(--scope-border);
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  line-height: 18px;
+}
+
+.arc-project-scope > div { padding: var(--scope-inset); }
+.arc-project-scope [data-value] { padding-inline: 6px; }
+.arc-project-scope [data-value] > span:last-child { gap: 4px; }
+.arc-project-scope [data-value]:focus-visible { outline-offset: -2px; }
+
+.arc-project-scope .arc-scope-count {
+  min-width: 2ch;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+[data-preview="frame"] .arc-project-scope [data-value] > span:last-child {
+  background: linear-gradient(var(--frame-mark), var(--frame-mark)) center / 36px 5px no-repeat;
+}
+
+.workspace-account .workspace-account-trigger {
+  height: 34px;
+  gap: 6px;
+  padding-inline: 4px 6px;
+  font-size: var(--workspace-header-font);
+}
+
+.workspace-account-trigger > [data-size="sm"] { --face-size: 22px; }
+.workspace-account-trigger > svg { width: 12px; height: 12px; }

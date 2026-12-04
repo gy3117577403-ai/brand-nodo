@@ -1,0 +1,78 @@
+/* Workbench placement and styling for the original Arc notification center. */
+.anchor {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 9px;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.trigger {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-color: transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--control-text);
+}
+.trigger:is(:hover, [data-state="open"], :active) {
+  border-color: transparent;
+  background: var(--selected);
+  color: var(--text);
+}
+
+.badge {
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 3px;
+  border-width: 1px;
+  background: var(--action-bottom);
+  color: var(--action-ink);
+  font-size: 10px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.panel {
+  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --text-xl: 16px;
+  --text-sm: 13px;
+  --text-xs: 12px;
+  --border: var(--edge);
+  --border-subtle: var(--line);
+  --surface-muted: var(--controls);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --foreground: var(--text);
+  z-index: 65;
+  width: min(368px, calc(100vw - 32px));
+  max-width: var(--radix-popover-content-available-width, 368px);
+  max-height: min(420px, var(--radix-popover-content-available-height, 420px));
+  border-radius: 14px;
+}
+.panel[data-side="bottom"] { --panel-y: -4px; }
+.panel[data-side="top"] { --panel-y: 4px; }
+.panel[data-state="open"] { animation-duration: 180ms; }
+.panel[data-state="closed"] { animation-duration: 120ms; pointer-events: none; }
+
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding-inline: 7px;
+  border-radius: 7px;
+  color: var(--accent-strong);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sourceLink:hover { background: var(--surface); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (width < 768px) {
+  .anchor { inset-block-end: 2px; }
+}
