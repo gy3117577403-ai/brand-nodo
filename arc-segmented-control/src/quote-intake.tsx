@@ -6,7 +6,8 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import FileDropzone from "./arc/file-dropzone/file-dropzone";
 import { Input } from "./arc/input/input";
 import { Textarea } from "./arc/textarea/textarea";
-import { asSalesDraft, loadIntake, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
+import { openSelection, type SelectionDoc } from "./selection-api";
+import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
 import "./quote-intake.css";
 
 interface IntakeOptions {
@@ -16,7 +17,7 @@ interface IntakeOptions {
   companyId: string;
   getInquiries: () => SalesDraft[];
   getProjects: () => IntakeSource[];
-  onCreated: (draft: SalesDraft) => void;
+  onCreated: (draft: SalesDraft, selection?: SelectionDoc) => void;
 }
 interface Session {
   id: string;
@@ -146,6 +147,7 @@ function QuoteIntake({ open, session, options, close }: {
     setSaving(true);
     setErrors({});
     let draft: SalesDraft;
+    let selection: SelectionDoc | undefined;
     try {
       const saved = await saveIntake({
         requestId: session.id, kind: session.kind, originInquiryId: originId || undefined,
@@ -155,6 +157,14 @@ function QuoteIntake({ open, session, options, close }: {
           requirements: item.requirements.trim(), revision: item.revision.trim() }))
       });
       draft = asSalesDraft(saved);
+      if (saved.kind === "quote") {
+        try { selection = await openSelection(draft); }
+        catch { /* The original stays in IndexedDB and registration retries when the line is opened. */ }
+        if (selection) {
+          draft.id = selection.code;
+          await rememberQuoteCode(saved, selection.code).catch(() => {});
+        }
+      }
     } catch {
       setErrors({ save: "未能保存到此浏览器。请检查可用存储空间后重试，已填内容仍在。" });
       return;
@@ -164,7 +174,7 @@ function QuoteIntake({ open, session, options, close }: {
     }
     didSave.current = true;
     close();
-    options.onCreated(draft);
+    options.onCreated(draft, selection);
   }
 
   return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current) close(); }}>

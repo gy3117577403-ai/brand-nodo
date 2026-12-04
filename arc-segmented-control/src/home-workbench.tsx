@@ -9,6 +9,8 @@ import "./home-workbench.css";
 
 type WorkbenchTask = {
   id: string;
+  docCode?: string;
+  lineName?: string;
   title: string;
   context: string;
   customer?: string;
@@ -92,11 +94,11 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
           data-state={state} aria-label={name + (done ? "，已完成" : current ? "，当前" : "，下一步")}
           aria-current={current && !done ? "step" : undefined}>
           <span className="home-todo-mark" aria-hidden="true">{done && <Check size={12} strokeWidth={2.25} />}</span>
-          <span>{current ? (done ? "已" : "待") + name : name}</span>
+          <span>{current ? (task.lineName ? task.label : (done ? "已" : "待") + name) : name}</span>
         </motion.li>;
       })}
     </ol>
-    <span className="home-todo-caption tabular">第 {flow.current + 1}/{flow.steps.length} 步
+    <span className="home-todo-caption tabular">{task.lineName ? <>{task.lineName} · </> : null}第 {flow.current + 1}/{flow.steps.length} 步
       <span className="home-todo-middot" aria-hidden="true">·</span>完成 <b>{Math.round(flow.completed / flow.steps.length * 100)}%</b>
     </span>
   </div>;
@@ -234,7 +236,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
           <div className="home-todo-item-heading">
             <div className="home-todo-identity">
               <span className="home-todo-order-line">
-                <span className="home-todo-number">{task.id}</span>
+                <span className="home-todo-number">{task.docCode ?? task.id}</span>
                 <span className="home-todo-type" data-type={task.category}>{task.category}</span>
               </span>
               <span className="home-todo-context">{task.customer || "客户待补录"}</span>
@@ -273,7 +275,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
             data-finished={finished || undefined} data-actionable={actionable || undefined}
             aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
-            aria-label={task.id + "，" + action + "，" + task.label}
+            aria-label={(task.docCode ?? task.id) + "，" + (task.lineName ? task.lineName + "，" : "") + action + "，" + task.label}
             title={task.label + " · " + task.context}
             onKeyDown={focusAdjacentTask}
           >

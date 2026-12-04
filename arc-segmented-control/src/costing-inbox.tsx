@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { RefreshCw } from "lucide-react";
+import Button from "./arc/button/button";
+import {
+  costingReceipts,
+  explain,
+  kindNames,
+  selectionFileUrl,
+  type Receipt,
+  type SpecKey,
+} from "./selection-api";
+import { labels } from "./selection-specs";
+
+function Inbox() {
+  const [rows, setRows] = useState<Receipt[]>([]),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true);
+  const target = new URLSearchParams(location.search).get("receipt");
+  async function refresh() {
+    setLoading(true);
+    setError("");
+    try {
+      setRows(await costingReceipts());
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, []);
+  return (
+    <main className="cost-inbox arc-workbench-theme">
+      <div className="cost-brand">
+        <strong>NODO</strong>
+        <span>核算岗</span>
+      </div>
+      <section className="cost-content">
+        <header>
+          <h1>核算收件</h1>
+          <Button variant="secondary" size="sm" loading={loading} onClick={refresh}>
+            <RefreshCw size={14} />
+            刷新
+          </Button>
+        </header>
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : loading ? (
+          <p role="status">正在载入收件…</p>
+        ) : !rows.length ? (
+          <p>暂无已交核算的明细</p>
+        ) : null}
+        {rows.map((r) => (
+          <details className="cost-record" key={r.receipt} open={target === r.receipt || undefined}>
+            <summary>
+              {r.code} · {r.line.name}
+              <span>{r.customer}</span>
+            </summary>
+            <p>
+              {r.receiver}已收件 · {new Date(r.received).toLocaleString("zh-CN", { hour12: false })}
+            </p>
+            {(Number(r.line.quantity) !== Number(r.line.fields.quantity) || r.line.unit !== r.line.fields.unit) && (
+              <p>原需求 {r.line.quantity} {r.line.unit}，选型数量 {r.line.fields.quantity} {r.line.fields.unit}</p>
+            )}
+            <dl>
+              {(Object.keys(labels) as SpecKey[])
+                .filter((k) => r.line.fields[k])
+                .map((k) => (
+                  <div key={k}>
+                    <dt>{labels[k]}</dt>
+                    <dd>{k === "kind" ? kindNames[r.line.fields.kind] : r.line.fields[k]}</dd>
+                  </div>
+                ))}
+            </dl>
+            {[...(r.standardParts ?? []), ...r.line.fields.extras].length > 0 && (
+              <>
+                <h3>附件与辅料</h3>
+                <ul>
+                  {[...(r.standardParts ?? []), ...r.line.fields.extras].map((p, i) => (
+                    <li key={i}>
+                      {p.name} · 每件 {p.perUnit}，合计 {p.perUnit * Number(r.line.fields.quantity)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <h3>随单原图</h3>
+            {r.line.files.length ? (
+              <ul>
+                {r.line.files.map((f) => (
+                  <li key={f.id}>
+                    <a href={selectionFileUrl(f.id)} download={f.name}>
+                      {f.name}
+                    </a>
+                    　{f.revisionLabel ?? r.line.revisionLabel}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>此项未附原图</p>
+            )}
+            <small>回执 {r.receipt}</small>
+          </details>
+        ))}
+      </section>
+    </main>
+  );
+}
+export function mountCostingInbox(host: HTMLElement) {
+  createRoot(host).render(<Inbox />);
+}

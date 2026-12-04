@@ -135,11 +135,14 @@ async page => {
     const quoteId = new URL(tab.url()).searchParams.get("quote");
     assert(quoteId?.startsWith("S") && quoteId !== inquiryId, "另立报价号");
     await detail.getByRole("button", { name: "查看选型资料" }).click();
-    await tab.locator("#sales-quote-dialog").getByRole("button", { name: "下载 " + step.name }).waitFor();
-    assert(await tab.locator("#sales-quote-dialog").getByText("待选型", { exact: true }).isVisible(), "新单进入待选型");
+    const selection = tab.locator(".sel-page");
+    await selection.getByRole("heading", { name: quoteId, exact: true }).waitFor();
+    await selection.getByRole("button", { name:"下一项明细" }).click();
+    await selection.getByRole("link", { name:"下载 " + step.name }).waitFor();
+    assert(new URL(tab.url()).searchParams.get("task")==="current","新单进入待选型");
     checks.push("从已有询价建立独立报价，保留来源、交期、稳定明细及原图，原单可核对");
 
-    await tab.keyboard.press("Escape");
+    await tab.goto(url("?role=sales"));
     await tab.setViewportSize({ width: 390, height: 700 });
     await tab.emulateMedia({ colorScheme: "dark" });
     await tab.evaluate(() => workbenchAppearance.select("system"));

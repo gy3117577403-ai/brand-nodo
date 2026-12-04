@@ -978,7 +978,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=4">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=49">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=50">
 </head>
 <body>
   <div class="workspace">
@@ -1382,10 +1382,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=55"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=56"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=13"></script>
-  <script src="./workbench-home.js?v=15"></script>
+  <script src="./workbench-sales.js?v=14"></script>
+  <script src="./workbench-home.js?v=16"></script>
   <script>
     "use strict";
 
@@ -1967,7 +1967,8 @@
         company: "NODO", companyId: "nodo", ownerId: homeOwnerId,
         getProjects: () => workbenchRecords(projects).filter(project => project.stage !== "closed")
           .map(({ id, name, customer }) => ({ id, name, customer })),
-        onRestored: () => applyWorkspaceLocation()
+        onRestored: () => applyWorkspaceLocation(),
+        trackLine: id => homeTaskPanel.track(id)
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
@@ -2108,7 +2109,9 @@
       const role = route.get("role");
       if (role === "sales" && !route.has("project")) {
         const quoteId = route.get("quote");
-        return homeTasks.some(task => task.id === quoteId) ? salesWorkbench.taskStage(quoteId) : null;
+        const tasks = homeTasks.filter(task => (route.get("rid") ? route.get("rid") === task.requestId : (task.quoteId ?? task.id) === quoteId));
+        const task = route.has("line") ? tasks.find(item => item.lineKey === route.get("line")) : tasks.find(item => item.assignee === homeOwnerId) ?? tasks[0];
+        return task ? salesWorkbench.taskStage(quoteId, task) : null;
       }
       const id = route.get("project");
       const task = homeTasks.find(item => item.id === id && item.taskStage);
@@ -2157,8 +2160,7 @@
       if (!stage) return;
       homeTaskPanel.show(stage, body => {
         if (!stage.project) {
-          salesWorkbench.renderTask(stage.id, body);
-          return;
+          return salesWorkbench.renderTask(stage, body);
         }
         body.innerHTML = homeProjectTaskMarkup(stage.project, stage.task);
       }, options);

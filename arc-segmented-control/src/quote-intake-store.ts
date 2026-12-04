@@ -27,7 +27,7 @@ export interface DraftInput {
   due: string;
   lines: IntakeLine[];
 }
-interface DraftRecord extends DraftInput { key: number; createdAt: string }
+interface DraftRecord extends DraftInput { key: number; createdAt: string; officialCode?: string }
 const storeName = "drafts";
 
 type Workspace = Pick<DraftInput, "company" | "owner" | "companyId" | "ownerId">;
@@ -96,13 +96,34 @@ export async function loadIntake(workspace: Workspace): Promise<DraftRecord[]> {
   } finally { db.close(); }
 }
 
+export async function rememberQuoteCode(record: DraftRecord, code: string) {
+  if (record.kind !== "quote" || record.officialCode === code || !record.key) return;
+  if (!record.officialCode && asSalesDraft(record).id === code) return;
+  const db = await openDatabase(record);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      const request = store.get(record.key);
+      request.onsuccess = () => {
+        const existing: DraftRecord | undefined = request.result;
+        if (existing?.requestId === record.requestId && existing.officialCode !== code) {
+          store.put({ ...existing, officialCode: code });
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
 export function asSalesDraft(record: DraftRecord) {
   const first = record.lines[0];
   const attachments = record.lines.flatMap(line => line.files.map(file => ({ file: file.name, revision: line.revision })));
   const sameUnit = record.lines.every(line => line.unit === first.unit);
   const quantity = sameUnit ? record.lines.reduce((sum, line) => sum + Number(line.quantity), 0) : null;
   return {
-    id: (record.kind === "quote" ? "S" : "XJ-") + String(record.key + (record.kind === "quote" ? 43 : 0)).padStart(5, "0"),
+    id: record.officialCode ?? ((record.kind === "quote" ? "S" : "XJ-") + String(record.key + (record.kind === "quote" ? 43 : 0)).padStart(5, "0")),
     isTask: true, stage: "selection", version: null, unitPrice: null,
     inquiryReceivedAt: record.kind === "inquiry" ? record.createdAt : null,
     customer: record.customer || "客户待补录",

@@ -1,0 +1,54 @@
+{
+  "version": "AE-AUX-01",
+  "doors": {
+    "AE-101": "single",
+    "AE-202": "double"
+  },
+  "parts": [
+    {
+      "code": "30209000001",
+      "name": "AE 箱铰链配件",
+      "single": 3,
+      "double": 6
+    },
+    {
+      "code": "30215000004",
+      "name": "双门密封胶",
+      "double": 2
+    },
+    {
+      "code": "30102000002",
+      "name": "MS813 小方锁",
+      "maxHeight": 800,
+      "single": 1,
+      "double": 1
+    },
+    {
+      "code": "30104000002",
+      "name": "MS821 大锁",
+      "above": 800,
+      "single": 1,
+      "double": 1
+    },
+    {
+      "code": "30199000155",
+      "name": "配套锁杆（155）",
+      "above": 800,
+      "single": 1,
+      "double": 1
+    },
+    {
+      "code": "30199000156",
+      "name": "配套锁杆（156）",
+      "above": 800,
+      "single": 1,
+      "double": 1
+    },
+    {
+      "code": "30315000020",
+      "name": "吊环",
+      "above": 1000,
+      "single": 2
+    }
+  ]
+}

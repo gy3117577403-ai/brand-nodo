@@ -199,10 +199,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         download.textContent = "下载 " + file.name;
         download.addEventListener("click", () => {
           const link = document.createElement("a");
-          link.href = URL.createObjectURL(file);
+          link.href = file.remoteFileId ? window.WorkbenchArcScope.selectionFileUrl(file.remoteFileId) : URL.createObjectURL(file);
           link.download = file.name;
           link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+          if (!file.remoteFileId) setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         });
         row.append(download);
       }
@@ -349,6 +349,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   }
 
   function openQuoteDialog(quote) {
+    if (quote.intake?.kind === "quote" && ["selection","costing"].includes(quote.stage)) {
+      const line=(quote.selection?.lines ?? quote.intake.lines).find(l=>l.status!=="submitted") ?? quote.intake.lines[0];
+      const dest=new URL(location.href);
+      dest.search=new URLSearchParams({role:"sales",quote:quote.id,rid:quote.intake.requestId,line:line.key,task:"current"}).toString();
+      dest.hash="";
+      openWorkspaceDestination(dest);
+      return;
+    }
     dialogSheet.render(quote);
     if (!quoteDialog.open) quoteDialog.showModal();
   }
@@ -387,37 +395,70 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   });
 
   function rememberDraft(draft) {
-    if (quotes.some(item => item.id === draft.id)) return false;
+    if (quotes.some(item => item.intake?.requestId === draft.intake.requestId)) return false;
     quotes.unshift(draft);
     initialStages.set(draft.id, { stage: draft.stage, updated: draft.updated });
     return true;
   }
 
+  function acceptSelection(doc) {
+    let quote = quotes.find(item => item.intake?.requestId === doc.id);
+    const lines = doc.lines.map(line => ({ ...line, revision:line.revisionLabel,
+      files:line.files.map(file=>({ ...file, remoteFileId:file.id })) }));
+    if (!quote) {
+      const first = lines[0];
+      const sameUnit = lines.every(l=>l.unit===first.unit);
+      const quantity = sameUnit ? lines.reduce((n,l)=>n+Number(l.quantity),0) : null;
+      quote = { id:doc.code,isTask:true,customer:doc.customer,subject:doc.subject,product:first.name,version:null,unitPrice:null,
+        quantity, quantityLabel:sameUnit?quantity+" "+first.unit:lines.length+" 项明细",
+        drawing:first.files[0]?{file:first.files[0].name,revision:first.revision}:null, specification:[first.material,first.thickness&&first.thickness+" mm"].filter(Boolean).join(" · ") || "待确认",
+        intake:{ ...doc,requestId:doc.id,kind:"quote" }, stage:"selection",updated:doc.createdAt };
+      rememberDraft(quote);
+    }
+    if (quote.id !== doc.code && quote.intake.key) {
+      void window.WorkbenchArcScope.rememberQuoteCode(quote.intake, doc.code).catch(() => {});
+    }
+    quote.id = doc.code;
+    quote.intake.lines = lines;
+    quote.selection = doc;
+    quote.stage = doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection";
+    quote.updated = doc.lines.reduce((time,l)=>Date.parse(l.updated)>Date.parse(time)?l.updated:time,doc.createdAt);
+    initialStages.set(quote.id,{stage:quote.stage,updated:quote.updated});
+    return quote;
+  }
   const draftSignal = "brand-nodo.intake.changed";
   const intake = window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
     company: intakeOptions.company, companyId: intakeOptions.companyId,
     owner: salesperson, ownerId: intakeOptions.ownerId,
     getInquiries: () => quotes.filter(item => item.intake?.kind === "inquiry"),
     getProjects: intakeOptions.getProjects,
-    onCreated(draft) {
+    onCreated(draft, selection) {
       rememberDraft(draft);
+      const created = selection ? acceptSelection(selection) : draft;
       search.value = "";
       applyFilter("all");
-      renderQueue(draft);
+      renderQueue(created);
       onQuoteChanged();
-      onDraftCreated(draft.id);
+      onDraftCreated(created.id);
       try { localStorage.setItem(draftSignal, draft.intake.requestId); }
       catch { /* The IndexedDB transaction already committed. */ }
     }
   });
 
+  const selectionSignal = "brand-nodo.selection.changed";
+  let restoreRun = 0;
   async function restoreDrafts() {
-    let drafts;
-    try { drafts = await intake.load(); }
-    catch { announcement.textContent = "无法读取此浏览器保存的报价草稿"; return; }
+    const run = ++restoreRun;
+    const [local, shared] = await Promise.allSettled([intake.load(), window.WorkbenchArcScope.selectionQuotes()]);
+    if (run !== restoreRun) return;
     let added = false;
-    for (const draft of drafts.reverse()) {
-      if (rememberDraft(draft)) added = true;
+    if (local.status === "fulfilled") {
+      for (const draft of local.value.reverse()) if (rememberDraft(draft)) added = true;
+    } else {
+      announcement.textContent = "无法读取此浏览器保存的报价草稿";
+    }
+    if (shared.status === "fulfilled") {
+      for (const doc of shared.value) { acceptSelection(doc); added = true; }
     }
     if (!added) return;
     renderQueue(selected, true);
@@ -428,7 +469,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   function openCreate({ inquiry = false } = {}) { intake.open(inquiry ? "inquiry" : "quote"); }
   page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
   window.addEventListener("storage", event => {
-    if (event.key === draftSignal) void restoreDrafts();
+    if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
   });
   void restoreDrafts();
 
@@ -449,14 +490,34 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         .map(quote => ({ ...quote, issuedAt: quote.updated }));
     },
     get currentFilter() { return filter; },
-    taskStage(id) {
-      const quote = quotes.find(item => item.id === id);
+    taskStage(id, task) {
+      const quote = quotes.find(item => task?.requestId ? item.intake?.requestId === task.requestId : item.id === id);
+      if (quote && task?.lineKey) return {id:task.id,quote,task,selection:true,title:"报价选型",label:task.label,tone:task.tone};
       if (!quote) return null;
       const stage = stages[quote.stage];
       return { id, title: quote.intake?.kind === "inquiry" ? "询价选型" : stage.taskTitle, label: quote.stage === "approved" ? "待发出" : stage.label, tone: stage.tone };
     },
-    renderTask(id, body) {
-      const quote = quotes.find(item => item.id === id);
+    renderTask(stage, body) {
+      if (stage.selection) return window.WorkbenchArcScope.mountQuoteSelection(body,{
+        quote:stage.quote, initialLine:stage.task.lineKey,
+        onChanged(doc, notifyOtherTabs) {
+          const updated = acceptSelection(doc);
+          const url = new URL(location.href);
+          if (url.searchParams.get("rid")===doc.id && url.searchParams.get("quote")!==doc.code) {
+            url.searchParams.set("quote",doc.code); history.replaceState(history.state,"",url);
+          }
+          renderQueue(selected || updated,true); onQuoteChanged();
+          if (notifyOtherTabs) {
+            try { localStorage.setItem(selectionSignal,crypto.randomUUID()); }
+            catch { /* Other tabs can refresh from the service. */ }
+          }
+        },
+        onLine(key) {
+          const address=new URL(location.href);address.searchParams.set("line",key);
+          history.replaceState(history.state,"",address);intakeOptions.trackLine(stage.quote.intake.requestId+"."+key);
+        }
+      });
+      const quote = quotes.find(item => item.id === stage.id);
       if (!quote) return;
       taskSheet.render(quote);
       body.append(taskSheet.element);
