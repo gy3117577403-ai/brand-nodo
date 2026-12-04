@@ -27,7 +27,7 @@ export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void) {
       onClick={onOpen}
     >
       <Plus size={16} aria-hidden="true" />
-      新建询价
+      新建报价
     </Button>
   );
 }
