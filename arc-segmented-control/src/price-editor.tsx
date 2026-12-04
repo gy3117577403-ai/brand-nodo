@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Pencil, Trash2 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { ActionButton } from "./arc/action-button/action-button";
 import Button from "./arc/button/button";
 import { ConfirmMorph, type ConfirmMorphState } from "./arc/confirm-morph/confirm-morph";
 import { DatePicker } from "./arc/date-picker/date-picker";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
+import { UnitPrice } from "./price-catalog";
 import {
   archivePrice, isModelKind, PriceRequestError, savePrice, type PriceChange, type PriceKind, type PriceRecord,
 } from "./price-library-api";
 
 type Draft = Omit<PriceChange, "details"> & Required<PriceChange["details"]>;
 type Outcome = { saved: PriceRecord } | { archived: string };
+type EditIssue = { message: string; field?: "price" | "note" };
+type ModelPriceView = { editing: boolean; onEdit: () => void; recent: ReactNode };
 
 const categories = ["冷轧板", "不锈钢板", "镀锌板"];
 const finishes = ["平光", "橘纹"];
@@ -39,9 +43,10 @@ function initialDraft(kind: PriceKind, item?: PriceRecord): Draft {
   };
 }
 
-export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, onArchived, onCancel }: {
+export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict, onSaved, onArchived, onCancel }: {
   kind: PriceKind;
   item?: PriceRecord;
+  modelView?: ModelPriceView;
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
   onConflict: () => void;
@@ -49,30 +54,60 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
   onArchived?: (id: string) => void;
   onCancel: () => void;
 }) {
-  const [initial] = useState(() => initialDraft(kind, item));
+  const [initial, setInitial] = useState(() => initialDraft(kind, item));
   const [draft, setDraft] = useState(initial);
-  const [error, setError] = useState("");
+  const [issue, setIssue] = useState<EditIssue>();
   const [pending, setPending] = useState<"save" | "archive">();
   const [confirmation, setConfirmation] = useState<ConfirmMorphState>("idle");
-  const basisDetails = useRef<HTMLDetailsElement>(null);
+  const priceInput = useRef<HTMLInputElement>(null);
+  const sourceInput = useRef<HTMLInputElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const lastEditing = useRef(false);
   const sent = useRef(false);
   const feedback = useRef<number>(undefined);
   const model = isModelKind(kind);
+  const editing = modelView?.editing ?? true;
+  const reduced = useReducedMotion() ?? false;
+  const position = reduced ? false : "position";
+  const enter = {
+    initial: { opacity: 0, y: reduced ? 0 : 4 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: reduced ? .08 : .18, ease: "easeOut" as const },
+  };
   const changed = draft !== initial;
 
   useEffect(() => () => window.clearTimeout(feedback.current), []);
+
+  useLayoutEffect(() => {
+    if (!model || lastEditing.current === editing) return;
+    lastEditing.current = editing;
+    (editing ? priceInput.current : editButton.current)?.focus({ preventScroll: true });
+  }, [model, editing]);
+
+  useEffect(() => {
+    if (pending || !issue?.field) return;
+    (issue.field === "note" ? sourceInput.current : priceInput.current)?.focus();
+  }, [issue, pending]);
+
+  function beginEdit() {
+    const beginning = initialDraft(kind, item);
+    setInitial(beginning);
+    setDraft(beginning);
+    setIssue(undefined);
+    modelView?.onEdit();
+  }
 
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     const next = { ...draft, [key]: value };
     const dirty = (Object.keys(initial) as (keyof Draft)[]).some((field) => initial[field] !== next[field]);
     setDraft(dirty ? next : initial);
     onDirty(dirty);
-    setError("");
+    if (!issue?.field || issue.field === key) setIssue(undefined);
   }
 
   async function run(action: "save" | "archive", commit: () => Promise<Outcome>) {
     if (sent.current) return;
-    setError("");
+    setIssue(undefined);
     sent.current = true;
     setPending(action);
     onBusy(true);
@@ -87,7 +122,10 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
       }, 620);
     } catch (failure) {
       if (failure instanceof PriceRequestError && failure.status === 409) onConflict();
-      setError(failure instanceof Error ? failure.message : "价格档案暂未更新，请重试。");
+      const message = failure instanceof Error ? failure.message : "价格档案暂未更新，请重试。";
+      const field = message === "请填写取价依据。" ? "note"
+        : message.startsWith("请填写大于零的单价") ? "price" : undefined;
+      setIssue({ message, field });
       sent.current = false;
       setPending(undefined);
       onBusy(false);
@@ -98,10 +136,7 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
   function save() {
     return run("save", async () => {
       const { price, basis, note, ...details } = draft;
-      if ((price.trim() || !model) && !note.trim()) {
-        if (basisDetails.current) basisDetails.current.open = true;
-        throw new Error("请填写取价依据。");
-      }
+      if ((price.trim() || !model) && !note.trim()) throw new Error("请填写取价依据。");
       return { saved: await savePrice(kind, { price: price.trim(), basis, note, details }, item) };
     });
   }
@@ -109,6 +144,10 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
   const field = (key: keyof Omit<Draft, "basis">, label: string, limit: number, decimal = false) =>
     <Input label={label} value={draft[key]} maxLength={limit} autoComplete="off"
       disabled={Boolean(pending)} inputMode={decimal ? "decimal" : undefined}
+      ref={key === "price" ? priceInput : key === "note" ? sourceInput : undefined}
+      error={issue?.field === key ? issue?.message : undefined}
+      placeholder={key === "note" ? "供应商报价单号或调价说明" : undefined}
+      required={key === "note" && Boolean(draft.price.trim() || !model)}
       onChange={(event) => change(key, event.currentTarget.value)} />;
   const choice = (key: "category" | "specification" | "basis", label: string, choices: string[]) =>
     <Select label={label} value={draft[key]} options={options(choices)} placeholder={"请选择" + label}
@@ -116,41 +155,14 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
   const unit = model ? item?.unit : rateUnit;
   const priceLabel = (kind === "coating" ? "原料单价" : "单价") + (unit ? "（元/" + unit + "）" : "（元）");
+  const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
-
-  return <form className="price-editor" noValidate onSubmit={(event) => event.preventDefault()}>
-    <div className="price-editor-fields" data-model={model || undefined}>
-      {model && field("specification", "规格", 240)}
-      {kind === "sheet" && <>
-        {choice("category", "板材类别", categories)}
-        {field("code", "牌号", 120)}
-        {field("supplyCondition", "来料状态或镀层", 120)}
-        {field("thicknessMm", "板厚（mm）", 12, true)}
-      </>}
-      {kind === "coating" && <>
-        {field("code", "色号", 40)}
-        {field("name", "颜色名称", 60)}
-        {choice("specification", "纹理", finishes)}
-      </>}
-      {kind === "packaging" && <>
-        {field("name", "包装名称", 80)}
-        {field("specification", "规格或材质", 160)}
-        {field("unit", "计价单位", 16)}
-      </>}
-      {field("price", priceLabel, 15, true)}
-      {(kind === "coating" || kind === "packaging") && <DatePicker className="price-field-date"
-        aria-label="生效日期" label="生效日期" locale="zh-CN" placeholder="选择日期"
-        value={date && !Number.isNaN(date.getTime()) ? date : undefined} disabled={Boolean(pending)}
-        onChange={(value) => change("effectiveFrom", value ? dateText(value) : "")} />}
+  const terms = <>
+    <div className="price-editor-basis-fields">
+      {choice("basis", "价格性质", kind === "coating" ? bases.slice(0, 2) : bases)}
+      {field("note", "取价依据", 240)}
     </div>
-    <details ref={basisDetails} className="price-editor-basis">
-      <summary>价格依据</summary>
-      <div className="price-editor-basis-fields">
-        {choice("basis", "价格性质", kind === "coating" ? bases.slice(0, 2) : bases)}
-        {field("note", "取价依据", 240)}
-      </div>
-    </details>
-    {error && <p className="price-error" role="alert">{error}</p>}
+    {issue && !issue.field && <p className="price-error" role="alert">{issue.message}</p>}
     <div className="price-editor-footer">
       {item && onArchived && <ConfirmMorph className="price-delete" label="删除"
         icon={<Trash2 size={14} aria-hidden="true" />} prompt="移出可用价格？"
@@ -165,5 +177,57 @@ export function PriceEditor({ kind, item, onDirty, onBusy, onConflict, onSaved, 
           onAction={save} />
       </div>
     </div>
+  </>;
+
+  return <form className={"price-editor" + (modelView ? " price-editor-model" : "")}
+    data-editing={editing || undefined} noValidate onSubmit={(event) => event.preventDefault()}>
+    {modelView && item ? <>
+      <div className="price-model-price">
+        <motion.div key={editing ? "edit-amount" : "amount-" + item.revision} className="price-amount-slot"
+          {...enter}>
+          {editing ? priceField : <><span className="price-facts-label">核算单价</span><UnitPrice item={item} /></>}
+        </motion.div>
+        {!editing && item.editable && <Button ref={editButton} type="button" size="sm" variant="secondary" onClick={beginEdit}>
+          <Pencil size={14} aria-hidden="true" />编辑
+        </Button>}
+      </div>
+      <motion.div className="price-model-spec" layout={position}>
+        <motion.div key={editing ? "edit-spec" : "spec"} {...enter}>
+          {editing ? field("specification", "规格", 240) : <>
+            <span className="price-spec-label">规格</span><div className="price-spec-value">{item.specification || "—"}</div>
+          </>}
+        </motion.div>
+        <div><span className="price-spec-label">模型版次</span>
+          <div className="price-spec-value">{item.version ? "V" + String(item.version).padStart(2, "0") : "—"}</div>
+        </div>
+      </motion.div>
+      {editing && <motion.div className="price-inline-terms" {...enter}>{terms}</motion.div>}
+      <motion.div className="price-history-slot" layout={position}>{modelView.recent}</motion.div>
+    </> : <>
+      <div className="price-editor-fields">
+        {kind === "sheet" && <>
+          {choice("category", "板材类别", categories)}
+          {field("code", "牌号", 120)}
+          {field("supplyCondition", "来料状态或镀层", 120)}
+          {field("thicknessMm", "板厚（mm）", 12, true)}
+        </>}
+        {kind === "coating" && <>
+          {field("code", "色号", 40)}
+          {field("name", "颜色名称", 60)}
+          {choice("specification", "纹理", finishes)}
+        </>}
+        {kind === "packaging" && <>
+          {field("name", "包装名称", 80)}
+          {field("specification", "规格或材质", 160)}
+          {field("unit", "计价单位", 16)}
+        </>}
+        {priceField}
+        {(kind === "coating" || kind === "packaging") && <DatePicker className="price-field-date"
+          aria-label="生效日期" label="生效日期" locale="zh-CN" placeholder="选择日期"
+          value={date && !Number.isNaN(date.getTime()) ? date : undefined} disabled={Boolean(pending)}
+          onChange={(value) => change("effectiveFrom", value ? dateText(value) : "")} />}
+      </div>
+      {terms}
+    </>}
   </form>;
 }

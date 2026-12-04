@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, Pencil } from "lucide-react";
-import { useIsPresent } from "motion/react";
+import { ArrowUpRight } from "lucide-react";
+import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceEditor } from "./price-editor";
 import { ModelViewer } from "./price-model-viewer";
 import {
-  amount, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels,
+  amount, assetUrl, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels,
   type PriceKind, type PriceRecord, type QuoteUse,
 } from "./price-library-api";
 import "./price-library.css";
@@ -75,25 +76,6 @@ function RecentQuoteUses({ id, allowed }: { id: string; allowed: boolean }) {
   </section>;
 }
 
-function ModelOverview({ item, canReadHistory, onEdit }: {
-  item: PriceRecord; canReadHistory: boolean; onEdit: () => void;
-}) {
-  const revision = item.version ? "V" + String(item.version).padStart(2, "0") : "—";
-  return <>
-    <div className="price-model-price">
-      <div><span className="price-facts-label">核算单价</span><UnitPrice item={item} /></div>
-      {item.editable && <Button size="sm" variant="secondary" onClick={onEdit}>
-        <Pencil size={14} aria-hidden="true" />编辑
-      </Button>}
-    </div>
-    <dl className="price-model-spec">
-      <div><dt>规格</dt><dd>{item.specification || "—"}</dd></div>
-      <div><dt>模型版次</dt><dd>{revision}</dd></div>
-    </dl>
-    <RecentQuoteUses key={item.id} id={item.id} allowed={canReadHistory} />
-  </>;
-}
-
 function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLDivElement | null }) {
   const catalog = usePriceCatalog(kind);
   const present = useIsPresent();
@@ -106,11 +88,32 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   const [discard, setDiscard] = useState<"edit" | "close">();
   const [order, setOrder] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
+  const [traveling, setTraveling] = useState(false);
   const trigger = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const source = useRef<{ card: NonNullable<ReturnType<typeof readPriceCover>>; itemId: string; waiting: boolean }>(undefined);
+  const flight = useRef<ReturnType<typeof flyPriceCover>>(undefined);
+  const reduced = useReducedMotion();
   const model = isModelKind(kind);
   const index = item ? order.indexOf(item.id) : -1;
 
+  useEffect(() => () => flight.current?.cancel(), []);
+
+  const setStage = useCallback((node: HTMLDivElement | null) => {
+    stage.current = node;
+    const entrance = source.current;
+    if (!node || !entrance?.card || !entrance.waiting) return;
+    entrance.waiting = false;
+    flight.current = flyPriceCover(entrance.card.url, entrance.card.bounds, viewportAtRest(node), "open",
+      () => setTraveling(false));
+  }, []);
+
   function open(from: HTMLElement, row?: PriceRecord, ids: string[] = []) {
+    flight.current?.cancel();
+    const card = model && row ? readPriceCover(from) : undefined;
+    const waiting = Boolean(card && !reduced);
+    source.current = card && row ? { card, itemId: row.id, waiting } : undefined;
+    setTraveling(waiting);
     trigger.current = from;
     setItem(row);
     setOrder(ids);
@@ -128,6 +131,16 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
     if (intent === "edit") {
       setEditing(false);
     } else {
+      if (!opened) return;
+      const from = flight.current?.currentBounds() ?? stage.current?.getBoundingClientRect();
+      flight.current?.cancel();
+      const origin = source.current;
+      if (origin) origin.waiting = false;
+      const card = origin?.itemId === item?.id ? origin?.card : undefined;
+      const destination = !reduced && card?.image.isConnected ? visibleCoverBounds(card.image) : undefined;
+      if (from && card && destination) {
+        flight.current = flyPriceCover(card.url, from, destination, "return");
+      }
       setOpened(false);
     }
   }
@@ -148,11 +161,12 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
     end("close");
   }
 
-  const editor = <PriceEditor key={session} kind={kind} item={item}
-    onDirty={setDirty} onBusy={setBusy} onConflict={catalog.refresh} onSaved={saved}
-    onArchived={model ? undefined : archived} onCancel={() => requestEnd(model ? "edit" : "close")} />;
+  const editorProps = { kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
   const title = item?.name ?? ("新建" + priceLabels[kind]);
   const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
+  const thumbnail = item?.image2x || item?.imageUrl;
+  const originalCover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
+  const poster = originalCover || (thumbnail ? assetUrl(thumbnail) : undefined);
 
   return <Dialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}>
     <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
@@ -173,17 +187,25 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
       {model && item ? <>
         <ModelNavigation index={index} length={order.length} disabled={editing} step={(delta) => {
           const record = catalog.items.find((row) => row.id === order[index + delta]);
-          if (record) setItem(record);
+          if (record) {
+            flight.current?.cancel();
+            if (source.current) source.current.waiting = false;
+            setTraveling(false);
+            setItem(record);
+          }
         }} />
         <div className="price-detail-columns">
-          <ModelViewer key={item.meshUrl ?? item.id} item={item} />
-          <section className="price-detail-info" aria-label={editing ? "编辑价档" : "型号与报价"}>
-            {editing ? editor : <ModelOverview item={item} canReadHistory={Boolean(catalog.canReadHistory)}
-              onEdit={() => setEditing(true)} />}
+          <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={setStage} poster={poster} traveling={traveling} />
+          <section className="price-detail-info" aria-label="型号与报价">
+            <PriceEditor key={session + ":" + item.id} {...editorProps}
+              modelView={{ editing, onEdit: () => setEditing(true),
+                recent: <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} /> }}
+              onCancel={() => requestEnd("edit")} />
           </section>
         </div>
       </> : item && !item.editable ?
-        <div className="price-rate-overview"><PriceFacts item={item} /></div> : editor}
+        <div className="price-rate-overview"><PriceFacts item={item} /></div> :
+        <PriceEditor key={session} {...editorProps} onArchived={archived} onCancel={() => requestEnd("close")} />}
       {discard && <div className="price-discard" role="alert">
         <span>放弃未保存的修改？</span>
         <div className="price-form-actions">

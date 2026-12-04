@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { assetUrl, modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
@@ -40,12 +40,18 @@ function loadViewer(): Promise<AEViewer> {
   return engine;
 }
 
-export function ModelViewer({ item }: { item: PriceRecord }) {
+export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
+  item: PriceRecord;
+  viewportRef?: Ref<HTMLDivElement>;
+  poster?: string;
+  traveling?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{ viewer: ActiveViewer; mesh: Mesh; reset: number } | null>(null);
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(item.meshUrl) });
   const url = item.meshUrl;
+  const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
     if (!url || !host.current) return;
@@ -83,22 +89,25 @@ export function ModelViewer({ item }: { item: PriceRecord }) {
   }, [url, retry]);
 
   return <div className="price-model-block">
-    <div className="price-viewport" aria-label={item.name + " 三维视口"}>
+    <div className="price-viewport" ref={viewportRef} aria-label={item.name + " 三维视口"}>
+      {poster && <img className="price-model-poster" src={poster} alt=""
+        data-visible={covering || undefined} data-flying={traveling || undefined} aria-hidden="true" />}
       {url ? <>
-        <div className="price-viewport-host" ref={host} />
-        {state.busy && <div className="price-viewport-overlay" role="status">正在加载三维模型</div>}
-        {state.error && <div className="price-viewport-overlay" role="alert">
+        <div className="price-viewport-host" ref={host} data-covered={covering || undefined} />
+        {state.busy && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}
+          role="status">正在加载三维模型</div>}
+        {state.error && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined} role="alert">
           <span>{state.error}</span>
           <Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>
         </div>}
-      </> : <div className="price-viewport-overlay">
+      </> : <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}>
         <Box size={28} aria-hidden="true" />
         <span>{modelStatus[item.modelStatus] || "暂无三维"}</span>
       </div>}
     </div>
     {url && <div className="price-viewport-actions">
       <span>拖动旋转 · 滚轮缩放</span>
-      <Button size="sm" variant="secondary" disabled={state.busy || Boolean(state.error)} onClick={() => {
+      <Button size="sm" variant="secondary" disabled={traveling || state.busy || Boolean(state.error)} onClick={() => {
         const model = live.current;
         if (model) model.viewer.update(model.mesh, false, false, ++model.reset, { catalogPreview: true });
       }}><RotateCcw size={14} aria-hidden="true" />复位视角</Button>

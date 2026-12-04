@@ -27,6 +27,69 @@ async (page) => {
   const search = (within) => within.getByRole("searchbox", exact("搜索名称、型号或规格"));
   const from = async (url) => (await (await context.request.get(url)).json());
 
+  async function menuSurface(browserPage, dark = false) {
+    const menu = browserPage.getByRole("listbox");
+    await menu.waitFor();
+    const style = await menu.evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return { background: computed.backgroundColor, shadow: computed.boxShadow, border: computed.borderTopWidth,
+        timing: computed.animationDuration, animation: computed.animationName };
+    });
+    assert(style.background !== "rgba(0, 0, 0, 0)" && style.shadow !== "none" && style.border === "1px" &&
+      Number.parseFloat(style.timing) > 0 && style.animation !== "none", "下拉浮层有实底、边线、阴影和 Arc 动效");
+    if (dark) assert(style.background === "rgb(37, 50, 43)", "下拉浮层跟随深色主题");
+    return menu;
+  }
+
+  async function coverMotion() {
+    const animated = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+    let release;
+    const heldMesh = new Promise((resolve) => { release = resolve; });
+    const visual = await animated.newPage();
+    try {
+      await visual.route("**/api/price-library/asset/*/mesh", async (route) => {
+        await heldMesh;
+        await route.continue();
+      });
+      await visual.goto(endpoint.origin + uri + "?view=prices");
+      const tile = card(visual, /^查看 A3 资料盒/);
+      await tile.waitFor();
+      await tile.evaluate((element) => element.closest(".price-card").querySelector("img").decode());
+      // Observe the first and last transforms when the flight enters the DOM.
+      await visual.evaluate(() => {
+        window.priceFlights = [];
+        new MutationObserver((records) => {
+          for (const node of records.flatMap((record) => [...record.addedNodes])) {
+            if (!(node instanceof HTMLElement) || !node.matches("[data-price-flight]")) continue;
+            const frames = node.getAnimations()[0]?.effect.getKeyframes();
+            window.priceFlights.push([node.dataset.priceFlight, frames?.[0].transform, frames?.at(-1).transform]);
+          }
+        }).observe(document.body, { childList: true });
+      });
+      await tile.click();
+      await visual.waitForFunction(() => window.priceFlights.length === 1);
+      const travel = await visual.evaluate(() => window.priceFlights[0]);
+      assert(travel[0] === "open" && travel[1] && travel[2] && travel[1] !== travel[2], "封面从点击卡片移动到三维窗口");
+      await visual.locator(".price-cover-flight").waitFor({ state: "detached" });
+      const view = visual.locator(".price-modal-model");
+      await view.locator(".price-model-poster[data-visible]:not([data-flying])").waitFor();
+      assert(await view.getByText("正在加载三维模型", exact("正在加载三维模型")).isVisible(), "网格延迟时保持落位后的封面");
+      release();
+      await view.locator(".price-viewport-host:not([data-covered]) canvas").waitFor();
+      await view.locator(".price-model-poster[data-visible]").waitFor({ state: "detached" });
+      await view.getByRole("button", exact("关闭弹窗")).click();
+      await visual.waitForFunction(() => window.priceFlights.length === 2);
+      const returning = await visual.evaluate(() => window.priceFlights[1]);
+      assert(returning[0] === "return" && returning[1] !== returning[2], "关闭时回到原卡片位置");
+      await visual.locator(".price-cover-flight").waitFor({ state: "detached" });
+      await view.waitFor({ state: "detached" });
+      assert(await tile.evaluate((element) => element === document.activeElement), "封面返回后焦点还给原卡片");
+    } finally {
+      release();
+      await animated.close();
+    }
+  }
+
   async function difference(first, second) {
     return app.evaluate(async ([a, b]) => {
       async function image(base64) {
@@ -87,6 +150,8 @@ async (page) => {
   }
 
   try {
+    await coverMotion();
+    results.push("正常动效下封面进入、慢网格接续、退出回原卡片");
     await app.goto(endpoint.origin + uri + "?view=dashboard");
     await app.locator(".workspace-nav-top").getByRole("link", exact("价格库")).click();
     const a4 = card(library, /^查看 A4 资料盒/);
@@ -102,6 +167,7 @@ async (page) => {
     assert((await reference.getAttribute("srcset"))?.includes("scale=2"), "真实网格生成的双倍分辨率封面");
     await search(library).fill("资料盒");
     await a4.click();
+    assert(!(await app.locator(".price-cover-flight").count()), "减少动态效果时直接进入模型详情");
     await exerciseViewer();
     await checkCentered(1040);
     await modal().getByRole("button", exact("上一款")).click();
@@ -156,10 +222,11 @@ async (page) => {
     const pickedDate = await day.getAttribute("data-date");
     await day.click();
     await calendar.waitFor({ state: "detached" });
-    await modal().getByText("价格依据", { exact: true }).click();
     await modal().getByLabel("取价依据", { exact: true }).fill("近期供应价");
     await modal().getByRole("button", exact("保存")).click();
     await modal().getByRole("alert").filter({ hasText: "大于零的单价" }).waitFor();
+    assert(await modal().getByLabel("单价（元/套）", { exact: true }).getAttribute("aria-invalid") === "true",
+      "错误标在单价字段");
     assert(await modal().getByLabel("包装名称", { exact: true }).inputValue() === "防撞护角", "保存失败保留输入");
     await close();
     await modal().getByRole("button", exact("继续编辑")).click();
@@ -191,7 +258,14 @@ async (page) => {
     await coating.getByRole("cell").nth(1).click();
     const coatingType = modal().getByRole("combobox", exact("纹理"));
     const currentFinish = await coatingType.innerText();
+    await app.evaluate(() => workbenchAppearance.select("dark"));
     await coatingType.click();
+    await menuSurface(app, true);
+    await app.keyboard.press("Escape");
+    assert(await coatingType.getAttribute("aria-expanded") === "false", "Esc 收起下拉并保留维护窗");
+    await app.evaluate(() => workbenchAppearance.select("light"));
+    await coatingType.click();
+    await menuSurface(app);
     await app.getByRole("option", exact(currentFinish.includes("橘纹") ? "平光" : "橘纹")).click();
     await modal().getByLabel("原料单价（元/㎡）", { exact: true }).fill("1.5432");
     await modal().getByRole("button", exact("保存")).click();
@@ -251,14 +325,30 @@ async (page) => {
     assert((await originalLink.getAttribute("href")).includes("line=" + line) &&
       (await history.innerText()).includes("用量 2 件"), "真实报价明细列出原单与使用量");
     const viewer = await canvas().elementHandle();
+    const historyElement = await history.elementHandle();
+    const viewAmountBox = await modal().locator(".price-amount-slot").boundingBox();
     await modal().getByRole("button", exact("编辑")).click();
+    const editAmountBox = await modal().locator(".price-amount-slot").boundingBox();
+    assert(Math.abs(viewAmountBox.x - editAmountBox.x) < 2 && Math.abs(viewAmountBox.y - editAmountBox.y) < 6 &&
+      await historyElement.evaluate((element) => element.isConnected), "金额在原位置进入编辑，历史明细保持已挂载");
+    const basis = modal().getByRole("combobox", exact("价格性质"));
+    await basis.press("ArrowDown");
+    const basisMenu = await menuSurface(app);
+    await basisMenu.getByRole("option", exact("业务价")).click();
+    assert((await basis.innerText()).includes("业务价"), "在大窗打开并选用价格性质");
     await modal().getByLabel("规格", { exact: true }).fill("A3 · 碳钢 · 资料盒");
     await modal().getByLabel(/单价（元/).fill("19.875");
-    await modal().getByText("价格依据", { exact: true }).click();
-    await modal().getByLabel("取价依据", { exact: true }).fill("隔离验收价格");
+    const source = modal().getByLabel("取价依据", { exact: true });
+    await source.fill("");
+    await modal().getByRole("button", exact("保存")).click();
+    await modal().getByRole("alert").filter({ hasText: "请填写取价依据" }).waitFor();
+    assert(await source.getAttribute("aria-invalid") === "true" &&
+      await source.evaluate((element) => element === document.activeElement), "来源缺失只在对应字段提示并定位焦点");
+    await source.fill("隔离验收价格");
     await modal().getByRole("button", exact("保存")).click();
     await modal().getByText("¥19.875", { exact: true }).waitFor();
     assert(await viewer.evaluate((element) => element.isConnected), "编辑保存复用原三维画布");
+    assert(await historyElement.evaluate((element) => element.isConnected), "保存后保持同一报价明细");
     await history.getByRole("link", exact(quote.code)).waitFor();
     assert((await history.innerText()).includes(Number(saved.accessory[0].price).toFixed(2)), "近期明细继续显示旧采用价");
     const currentUse = (await from(selectionUrl)).lines[0].fields.catalogParts.accessory[0];
