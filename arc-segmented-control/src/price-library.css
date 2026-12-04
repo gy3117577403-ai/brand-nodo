@@ -3,18 +3,35 @@
   overflow: auto;
   background: var(--surface);
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 .price-library {
   width: min(100%, 1380px);
   margin-inline: auto;
-  padding: 26px var(--page-gutter, 28px) 44px;
+  padding: 20px var(--page-gutter, 28px) 44px;
   color: var(--foreground);
 }
 
-.price-library h1 { margin: 0 0 17px; font-size: 29px; line-height: 1.2; letter-spacing: -.035em; }
-.price-library-tabs { gap: 0; }
-.price-library-tabs [role="tablist"] { flex-wrap: wrap; }
+.price-library-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.price-tabs-slot { min-width: 0; max-width: 100%; }
+.price-tabs-slot [role="tab"] { min-width: 0; min-height: 30px; padding-inline: 11px; }
+.price-tabs-slot [role="tab"][data-state="active"] { --surface: var(--selected); color: var(--green-ink); }
+.price-library-tools { flex: 1 1 505px; min-width: 0; }
+.price-library-tools .price-toolbar { justify-content: flex-end; gap: 8px; margin: 0; }
+.price-library-tools .price-search { width: min(224px, 100%); }
+.price-library-tools .price-sort { margin-left: 0; }
+.price-library-tools [aria-label="目录筛选"] {
+  --control-height-sm: 30px;
+  --control-height-lg: 39px;
+  padding: 3px 4px;
+}
 
 .price-toolbar {
   display: flex;
@@ -155,6 +172,8 @@
 .price-table th { background: var(--surface-muted); color: var(--text-secondary); font-size: 13px; font-weight: 550; }
 .price-table td > small { display: block; color: var(--text-secondary); margin-top: 2px; }
 .price-table td .price-value strong { font-size: 15px; }
+.price-table-row { cursor: pointer; }
+.price-table-row:is(:hover, :focus-within) { background: var(--hover); }
 .price-table-link, .price-quantity-link, .price-remove { margin: 0; padding: 2px 0; color: var(--accent); border: 0; background: transparent; }
 .price-table-link:hover, .price-quantity-link:hover { text-decoration: underline; }
 
@@ -163,7 +182,6 @@
   --space-6: 20px;
   --text-lg: 19px;
 }
-.price-drawer[data-side="right"].price-drawer-rate { --drawer-size: min(470px, 96vw); }
 .price-detail-nav { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .price-detail-nav span { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .price-detail-columns {
@@ -179,7 +197,66 @@
   border: 1px solid var(--border);
   border-radius: 12px;
 }
-.price-detail-single { margin-top: 12px; }
+.price-modal {
+  --radius-surface: 16px;
+  --space-6: 18px;
+  --text-lg: 20px;
+  --border: var(--edge);
+  --surface-raised: var(--raised);
+  color: var(--text);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.price-modal.price-modal-model {
+  --price-model-height: clamp(290px, 50dvh, 470px);
+  width: min(1040px, calc(100vw - 40px));
+}
+.price-modal.price-modal-rate { width: min(460px, calc(100vw - 32px)); }
+.price-modal-rate:has(.price-field-date [aria-expanded="true"]) {
+  min-height: min(640px, calc(100dvh - var(--space-8)));
+}
+.price-modal .price-detail-columns { grid-template-columns: minmax(0, 1fr) minmax(285px, 32%); gap: 16px; }
+.price-modal .price-viewport { height: var(--price-model-height); }
+.price-modal .price-detail-info {
+  align-self: stretch;
+  min-width: 0;
+  max-height: calc(var(--price-model-height) + 42px);
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--surface-raised);
+  padding: 15px;
+}
+.price-model-price { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.price-model-price .price-value strong { font-size: 27px; }
+.price-model-price .price-value[data-missing] strong { font-size: 18px; }
+.price-model-spec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 14px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.price-model-spec dt, .price-quote-history small { font-size: 12px; color: var(--text-secondary); }
+.price-model-spec dd { margin: 3px 0 0; color: var(--foreground); overflow-wrap: anywhere; }
+.price-quote-history { margin-top: 14px; }
+.price-quote-history h3 { margin: 0 0 7px; font-size: 14px; font-weight: 650; }
+.price-quote-history p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.price-quote-history ul { list-style: none; padding: 0; margin: 0; }
+.price-quote-history li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.price-quote-history li:last-child { border-bottom: 0; }
+.price-quote-history li > div:last-child { text-align: right; }
+.price-quote-history a { display: inline-flex; align-items: center; gap: 4px; color: var(--green-ink); font-weight: 650; }
+.price-quote-history small { display: block; margin-top: 3px; }
 .price-viewport {
   position: relative;
   height: clamp(295px, 54vh, 560px);
@@ -220,9 +297,44 @@
 .price-facts dl div { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .price-facts dt { color: var(--text-secondary); font-size: 12px; }
 .price-facts dd { margin: 0; overflow-wrap: anywhere; }
-.price-edit { display: grid; gap: 10px; }
-.price-edit label { display: grid; gap: 4px; color: var(--text-secondary); }
-.price-edit :is(input, textarea, select), .price-pick-footer input {
+.price-editor { display: grid; gap: 12px; }
+.price-editor-fields, .price-editor-basis-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.price-editor-fields[data-model], .price-modal-model .price-editor-basis-fields { grid-template-columns: minmax(0, 1fr); }
+.price-editor-fields > :last-child { grid-column: 1 / -1; }
+.price-editor-fields > *, .price-editor-basis-fields > * { min-width: 0; }
+.price-editor-basis {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+}
+.price-editor-basis summary { cursor: pointer; font-size: 13px; }
+.price-editor-basis-fields { padding-top: 10px; }
+.price-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.price-editor-footer .price-form-actions { margin-left: auto; }
+.price-modal .price-save { --control-height-md: 34px; }
+.price-discard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.price-pick-footer input {
   width: 100%;
   min-width: 0;
   padding: 7px;
@@ -232,7 +344,7 @@
   border-radius: 7px;
 }
 .price-form-actions { display: flex; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
-.price-error { color: var(--danger, #bc3654); }
+.price-error { margin: 0; color: var(--danger, #bc3654); }
 .price-sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 
 .price-pick-results { max-height: 66vh; padding: 0 3px 8px; overflow: auto; scrollbar-width: thin; }
@@ -280,14 +392,18 @@
 .price-material-total strong { color: var(--foreground); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1150px) { .price-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1040px) { .price-library-tools .price-toolbar { justify-content: flex-start; } }
 @media (max-width: 760px) {
   .price-grid, .price-pick-results .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
-  .price-detail-columns { grid-template-columns: minmax(0, 1fr); }
+  .price-detail-columns, .price-modal .price-detail-columns { grid-template-columns: minmax(0, 1fr); }
   .price-drawer[data-side="right"] { --space-6: 12px; }
   .price-viewport { height: clamp(220px, 44vh, 420px); }
+  .price-modal.price-modal-model { --price-model-height: clamp(220px, 40dvh, 385px); }
+  .price-modal .price-detail-info { max-height: none; }
 }
 @media (max-width: 435px) {
   .price-grid, .price-pick-results .price-grid { grid-template-columns: minmax(0, 1fr); }
   .price-mode { margin-left: 0; }
-  .price-search { width: 100%; }
+  .price-search, .price-library-tools .price-search { width: 100%; }
+  .price-modal { --space-6: 12px; }
 }

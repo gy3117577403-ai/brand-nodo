@@ -94,6 +94,9 @@ def init(path):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            price_library.ensure_schema(db)
     finally:
         db.close()
 
@@ -480,9 +483,13 @@ class Handler(BaseHTTPRequestHandler):
                 need(db.execute("SELECT 1 FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone(),
                      "找不到此报价明细。", 404)
             root, covers = self.server.price_assets, self.server.price_covers
+            history = re.fullmatch(re.escape(base) + r"/([^/]+)/history", path)
             if read and path == base:
                 result = price_library.directory(db, COMPANY, query.get("kind", ["accessory"])[0],
                                                  role, root, covers, qid, lid)
+            elif read and history:
+                need(not scoped, "报价选料不能读取其他报价明细。", 403)
+                result = price_library.quote_history(db, COMPANY, OWNER, history[1], role)
             elif read:
                 match = re.fullmatch(re.escape(base) + r"/asset/([^/]+)/(thumbnail|mesh)", path)
                 need(match is not None, "价格资源不存在。", 404)
@@ -500,8 +507,12 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
             else:
                 match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)
-                need(self.command == "PUT" and match, "价格接口不存在。", 404)
-                need(role in price_library.EDITOR_ROLES, "当前岗位无权维护单价。", 403)
+                archive = re.fullmatch(re.escape(base) + r"/([^/]+)/archive", path)
+                creating = self.command == "POST" and path == base
+                updating = self.command == "PUT" and match
+                archiving = self.command == "POST" and archive
+                need(creating or updating or archiving, "价格接口不存在。", 404)
+                need(role in price_library.EDITOR_ROLES, "当前岗位无权维护价格档案。", 403)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
@@ -510,11 +521,14 @@ class Handler(BaseHTTPRequestHandler):
                 need(isinstance(data, dict), "价格档案格式无效。")
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    price_library.update_price(db, COMPANY, match[1], data)
-                    row = price_library.find(db, COMPANY, match[1])
-                    result = price_library.public_record(row, root=root, covers=covers,
-                                                         view=role in price_library.VIEWER_ROLES, editable=True)
-            return self.reply(200, encoded(result).encode())
+                    if archiving:
+                        result = price_library.archive_price(db, COMPANY, archive[1], data)
+                    else:
+                        row = (price_library.create_price(db, COMPANY, data) if creating else
+                               price_library.update_price(db, COMPANY, match[1], data))
+                        result = price_library.public_record(row, root=root, covers=covers,
+                                                             view=role in price_library.VIEWER_ROLES, editable=True)
+            return self.reply(201 if self.command == "POST" and path == base else 200, encoded(result).encode())
         finally:
             db.close()
 

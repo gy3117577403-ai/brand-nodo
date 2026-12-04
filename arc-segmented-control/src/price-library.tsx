@@ -1,13 +1,16 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ArrowUpRight, Pencil } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import Button from "./arc/button/button";
-import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { PriceEditor } from "./price-editor";
 import { ModelViewer } from "./price-model-viewer";
 import {
-  modelKinds, modelStatus, priceKinds, priceLabels, savePrice,
-  type ModelKind, type PriceBasis, type PriceKind, type PriceRecord,
+  amount, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels,
+  type PriceKind, type PriceRecord, type QuoteUse,
 } from "./price-library-api";
 import "./price-library.css";
 
@@ -27,104 +30,186 @@ export function PriceFacts({ item }: { item: PriceRecord }) {
   </div>;
 }
 
-function PriceEditor({ item, onSave }: { item: PriceRecord; onSave: (value: PriceRecord) => void }) {
-  const [open, setOpen] = useState(false);
-  const [price, setPrice] = useState(item.price ?? "");
-  const [basis, setBasis] = useState<PriceBasis>(item.basis);
-  const [note, setNote] = useState(item.note);
-  const [busy, setBusy] = useState(false);
+const historyDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+const quoteStates: Record<string, string> = {
+  draft: "草稿", missing: "待补件", confirmed: "已确认", submitted: "已交核算",
+};
+
+function RecentQuoteUses({ id, allowed }: { id: string; allowed: boolean }) {
+  const [items, setItems] = useState<QuoteUse[]>();
   const [error, setError] = useState("");
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      onSave(await savePrice(item, price.trim(), basis, note));
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "价格暂未保存。");
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!open) return <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>维护单价</Button>;
-  return <form className="price-edit" onSubmit={submit}>
-    <label>单价（元 / {item.unit}）
-      <input aria-label={"单价（元 / " + item.unit + "）"} type="text" inputMode="decimal"
-        value={price} onChange={(e) => setPrice(e.target.value)} />
-    </label>
-    <label>价格性质
-      <select aria-label="价格性质" value={basis} onChange={(e) => setBasis(e.target.value as PriceBasis)}>
-        <option>参考价</option><option>业务价</option><option>试算参考价</option>
-      </select>
-    </label>
-    <label>取价依据
-      <textarea aria-label="取价依据" value={note} maxLength={240} rows={2} onChange={(e) => setNote(e.target.value)} />
-    </label>
-    {error && <p className="price-error" role="alert">{error}</p>}
-    <div className="price-form-actions">
-      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
-      <Button type="submit" size="sm" disabled={busy}>{busy ? "正在保存…" : "保存单价"}</Button>
-    </div>
-  </form>;
+  const [attempt, retry] = useState(0);
+
+  useEffect(() => {
+    if (!allowed) return;
+    const request = new AbortController();
+    loadPriceHistory(id, request.signal).then(
+      (data) => { if (!request.signal.aborted) setItems(data.items); },
+      (failure) => { if (!request.signal.aborted) setError(failure.message); },
+    );
+    return () => request.abort();
+  }, [id, allowed, attempt]);
+
+  return <section className="price-quote-history" aria-label="最近报价明细">
+    <h3>最近报价明细</h3>
+    {!allowed ? <p>当前岗位无权查看报价明细。</p>
+      : error ? <p role="status">{error} <Button size="sm" variant="ghost" onClick={() => {
+        setError("");
+        retry((value) => value + 1);
+      }}>重试</Button></p>
+      : !items ? <p role="status">正在读取报价明细…</p>
+      : !items.length ? <p>暂无报价记录</p>
+      : <ul>{items.map((row) => {
+        const date = new Date(row.updated);
+        const href = row.quoteId && "?" + new URLSearchParams({
+          role: "sales", quote: row.code, rid: row.quoteId, line: row.lineId, task: "current",
+        });
+        return <li key={(row.quoteId ?? row.code) + ":" + row.lineId}>
+          <div>
+            {href ? <a href={href}>{row.code}<ArrowUpRight size={13} aria-hidden="true" /></a> : <strong>{row.code}</strong>}
+            <small>{[Number.isNaN(date.getTime()) ? "" : historyDate.format(date), quoteStates[row.status]].filter(Boolean).join(" · ")}</small>
+          </div>
+          <div><strong>{amount(row.price)}{row.price !== null && " / " + row.unit}</strong><small>用量 {row.perUnit} {row.unit}</small></div>
+        </li>;
+      })}</ul>}
+  </section>;
 }
 
-function CatalogDetails({ item, order, onSelect, afterClose, onSave }: {
-  item?: PriceRecord;
-  order: string[];
-  onSelect: (id: string) => void;
-  afterClose: () => void;
-  onSave: (value: PriceRecord) => void;
+function ModelOverview({ item, canReadHistory, onEdit }: {
+  item: PriceRecord; canReadHistory: boolean; onEdit: () => void;
 }) {
-  const retained = useDrawerItem(item);
-  if (!retained) return null;
-  const index = order.indexOf(retained.id);
-  const model = modelKinds.includes(retained.kind as ModelKind);
-  return <DrawerContent side="right" className={"arc-workbench-theme price-drawer" + (model ? "" : " price-drawer-rate")}
-    title={retained.name} description={[retained.code, retained.specification].filter(Boolean).join(" · ")}
-    onCloseAutoFocus={(event) => { event.preventDefault(); afterClose(); }}>
-    <ModelNavigation index={index} length={order.length} step={(delta) => onSelect(order[index + delta])} />
-    <div className={model ? "price-detail-columns" : "price-detail-single"} key={retained.id}>
-      {model && (item ? <ModelViewer key={item.meshUrl ?? item.id} item={retained} /> : <div className="price-viewport" />)}
-      <section className="price-detail-info" aria-label="价档">
-        <PriceFacts item={retained} />
-        {retained.editable && <PriceEditor key={retained.id + ":" + retained.revision} item={retained} onSave={onSave} />}
-      </section>
+  const revision = item.version ? "V" + String(item.version).padStart(2, "0") : "—";
+  return <>
+    <div className="price-model-price">
+      <div><span className="price-facts-label">核算单价</span><UnitPrice item={item} /></div>
+      {item.editable && <Button size="sm" variant="secondary" onClick={onEdit}>
+        <Pencil size={14} aria-hidden="true" />编辑
+      </Button>}
     </div>
-  </DrawerContent>;
+    <dl className="price-model-spec">
+      <div><dt>规格</dt><dd>{item.specification || "—"}</dd></div>
+      <div><dt>模型版次</dt><dd>{revision}</dd></div>
+    </dl>
+    <RecentQuoteUses key={item.id} id={item.id} allowed={canReadHistory} />
+  </>;
 }
 
-function LibraryTab({ kind }: { kind: PriceKind }) {
+function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLDivElement | null }) {
   const catalog = usePriceCatalog(kind);
-  const [selected, setSelected] = useState<string>();
+  const present = useIsPresent();
+  const [item, setItem] = useState<PriceRecord>();
+  const [opened, setOpened] = useState(false);
+  const [session, setSession] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [discard, setDiscard] = useState<"edit" | "close">();
   const [order, setOrder] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const trigger = useRef<HTMLElement>(null);
-  const item = catalog.items.find((entry) => entry.id === selected);
-  return <Drawer open={Boolean(item)} onOpenChange={(open) => { if (!open) setSelected(undefined); }}>
-    <PriceCatalog kind={kind} data={catalog} onOpen={(row, ids, from) => {
-      trigger.current = from;
-      setOrder(ids);
-      setSelected(row.id);
-      setNotice("");
-    }} />
-    <CatalogDetails item={item} order={order} onSelect={setSelected}
-      afterClose={() => trigger.current?.focus({ preventScroll: true })}
-      onSave={(row) => { catalog.replace(row); setNotice("已保存 " + row.name + " 的单价。"); }} />
+  const model = isModelKind(kind);
+  const index = item ? order.indexOf(item.id) : -1;
+
+  function open(from: HTMLElement, row?: PriceRecord, ids: string[] = []) {
+    trigger.current = from;
+    setItem(row);
+    setOrder(ids);
+    setSession((value) => value + 1);
+    setNotice("");
+    setDirty(false);
+    setBusy(false);
+    setDiscard(undefined);
+    setEditing(false);
+    setOpened(true);
+  }
+  function end(intent: "edit" | "close") {
+    setDiscard(undefined);
+    setDirty(false);
+    if (intent === "edit") {
+      setEditing(false);
+    } else {
+      setOpened(false);
+    }
+  }
+  function requestEnd(intent: "edit" | "close") {
+    if (busy) return;
+    if (dirty) setDiscard(intent);
+    else end(intent);
+  }
+  function saved(row: PriceRecord) {
+    catalog.store(row);
+    setNotice("已保存 " + row.name + "。");
+    if (model) setItem(row);
+    end(model ? "edit" : "close");
+  }
+  function archived(id: string) {
+    catalog.remove(id);
+    setNotice("已将 " + item?.name + " 移出可用价格。");
+    end("close");
+  }
+
+  const editor = <PriceEditor key={session} kind={kind} item={item}
+    onDirty={setDirty} onBusy={setBusy} onConflict={catalog.refresh} onSaved={saved}
+    onArchived={model ? undefined : archived} onCancel={() => requestEnd(model ? "edit" : "close")} />;
+  const title = item?.name ?? ("新建" + priceLabels[kind]);
+  const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
+
+  return <Dialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}>
+    <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
+      onOpen={(row, ids, from) => open(from, row, ids)} onCreate={(from) => open(from)} />
+    <DialogContent className={"arc-workbench-theme price-modal " + (model ? "price-modal-model" : "price-modal-rate")}
+      title={title} description={description} {...(description ? {} : { "aria-describedby": undefined })}
+      onEscapeKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest(
+          ".price-field-date:has([aria-expanded=true]), .price-delete[data-state=confirming]",
+        )) event.preventDefault();
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        const element = trigger.current?.isConnected ? trigger.current :
+          document.querySelector<HTMLElement>("#price-library .price-toolbar input");
+        element?.focus({ preventScroll: true });
+      }}>
+      {model && item ? <>
+        <ModelNavigation index={index} length={order.length} disabled={editing} step={(delta) => {
+          const record = catalog.items.find((row) => row.id === order[index + delta]);
+          if (record) setItem(record);
+        }} />
+        <div className="price-detail-columns">
+          <ModelViewer key={item.meshUrl ?? item.id} item={item} />
+          <section className="price-detail-info" aria-label={editing ? "编辑价档" : "型号与报价"}>
+            {editing ? editor : <ModelOverview item={item} canReadHistory={Boolean(catalog.canReadHistory)}
+              onEdit={() => setEditing(true)} />}
+          </section>
+        </div>
+      </> : item && !item.editable ?
+        <div className="price-rate-overview"><PriceFacts item={item} /></div> : editor}
+      {discard && <div className="price-discard" role="alert">
+        <span>放弃未保存的修改？</span>
+        <div className="price-form-actions">
+          <Button size="sm" variant="secondary" onClick={() => setDiscard(undefined)}>继续编辑</Button>
+          <Button size="sm" variant="danger" onClick={() => end(discard)}>放弃修改</Button>
+        </div>
+      </div>}
+    </DialogContent>
     <div role="status" className="price-sr">{notice}</div>
-  </Drawer>;
+  </Dialog>;
 }
 
 function PriceLibrary({ kind, select }: { kind: PriceKind; select: (kind: PriceKind) => void }) {
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return <div className="arc-workbench-theme price-library">
-    <h1 id="price-library-title">价格库</h1>
     <Tabs value={kind} onValueChange={(value) => select(value as PriceKind)} className="price-library-tabs">
-      <TabsList aria-label="价格资料分类">
-        {priceKinds.map((type) => <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
-      </TabsList>
+      <div className="price-library-bar">
+        <div className="price-tabs-slot">
+          <TabsList aria-label="价格资料分类">
+            {priceKinds.map((type) => <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
+          </TabsList>
+        </div>
+        <div className="price-library-tools" ref={setToolbarHost} />
+      </div>
       {priceKinds.map((type) => <TabsContent key={type} value={type}>
-        <LibraryTab kind={type} />
+        <LibraryTab kind={type} toolbarHost={toolbarHost} />
       </TabsContent>)}
     </Tabs>
   </div>;

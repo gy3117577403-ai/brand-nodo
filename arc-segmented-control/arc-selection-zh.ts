@@ -3,6 +3,18 @@ import type { Plugin } from "vite";
 // Localize the registry's fixed screen-reader copy without editing the vendored components.
 const copy: Record<string, [string, string][]> = {
   drawer: [['"Close drawer"', '"关闭详情"']],
+  dialog: [['"Close dialog"', '"关闭弹窗"']],
+  "date-picker": [
+    ['`${label} calendar`', '`${label}日历`'],
+    ['>Clear<', '>清除<'],
+    ['`Selected ${formatter.format(value)}`', '`已选 ${formatter.format(value)}`'],
+    ['"Choose a day"', '"请选择日期"'],
+  ],
+  calendar: [
+    ['"Previous month"', '"上个月"'],
+    ['"Next month"', '"下个月"'],
+  ],
+  "confirm-morph": [['"Cancelled"', '"已取消"']],
   "filter-toolbar": [
     ['"Back to fields"', '"返回筛选项目"'],
     ['"Active filters"', '"目录筛选"'],

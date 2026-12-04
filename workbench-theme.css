@@ -10,8 +10,8 @@
 :root {
   color-scheme: light;
   --background: var(--canvas);
-  --canvas: #e7ecea;
-  --canvas-glow: #e2eae6;
+  --canvas: #fff;
+  --canvas-glow: transparent;
   --surface: #fff;
   --raised: var(--surface);
   --detail-surface: var(--surface);
@@ -32,7 +32,7 @@
   --overdue: #9a503b;
 
   --line: #e8eeeb;
-  --edge: #d3ddd8;
+  --edge: #e1e7e3;
   --control-outline: #cdd9d1;
   --scope-border: #b7c7bd;
   --selected-outline: #a1c3b3;
@@ -125,8 +125,6 @@
 }
 
 :root[data-theme="light"]:has(#home-workbench:not([hidden])) {
-  --canvas: #fff;
-  --canvas-glow: var(--canvas);
   --well: #f7f9f8;
   --edge: #dce5e0;
   --line: #edf1ef;
@@ -142,12 +140,12 @@
   --workbench-floating-shadow: 0 10px 24px rgb(var(--shadow-rgb) / .12);
 }
 
-:root[data-theme="light"]:has(#home-workbench:not([hidden])) :is(.workspace, .workspace-topbar) {
+:root:not([data-theme="dark"]) :is(.workspace, .workspace-topbar) {
   background: var(--canvas);
 }
 
-:root[data-theme="light"]:has(#home-workbench:not([hidden])) .workspace-topbar {
-  box-shadow: inset 0 -1px var(--line);
+:root:not([data-theme="dark"]) .workspace-topbar {
+  box-shadow: inset 0 -1px var(--edge);
 }
 
 /* NODO's light surfaces share one canvas across the workbench views. */

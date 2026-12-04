@@ -1,11 +1,12 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Search } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
 import { Card } from "./arc/card/card";
 import { FilterToolbar, type FilterChip } from "./arc/filter-toolbar/filter-toolbar";
 import {
-  amount, assetUrl, loadPrices, modelKinds, modelStatus, priceLabels,
-  type ModelContext, type ModelKind, type PriceKind, type PriceRecord,
+  amount, assetUrl, isModelKind, loadPrices, modelStatus, priceLabels,
+  type ModelContext, type PriceKind, type PriceList, type PriceRecord,
 } from "./price-library-api";
 
 export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
@@ -13,7 +14,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
   const line = context?.line;
   const key = [kind, quote, line].join("/");
   const [version, refresh] = useState(0);
-  const [data, setData] = useState<{ key: string; items: PriceRecord[]; configured: boolean; error?: string }>();
+  const [data, setData] = useState<PriceList & { key: string; error?: string }>();
 
   useEffect(() => {
     const request = new AbortController();
@@ -21,7 +22,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
     loadPrices(kind, scope, request.signal).then(
       (value) => { if (!request.signal.aborted) setData({ key, ...value }); },
       (error) => {
-        if (!request.signal.aborted) setData({ key, items: [], configured: true,
+        if (!request.signal.aborted) setData({ key, items: [], configured: true, canMaintain: false, canReadHistory: false,
           error: error instanceof Error ? error.message : "价格库暂不可用。" });
       },
     );
@@ -33,10 +34,18 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
     items: current?.items ?? [],
     busy: !current,
     configured: current?.configured,
+    canMaintain: current?.canMaintain,
+    canReadHistory: current?.canReadHistory,
     error: current?.error,
     reload: () => { setData(undefined); refresh((value) => value + 1); },
-    replace: (item: PriceRecord) => setData((prev) => prev && {
-      ...prev, items: prev.items.map((row) => row.id === item.id ? item : row),
+    refresh: () => refresh((value) => value + 1),
+    store: (item: PriceRecord) => setData((prev) => prev && {
+      ...prev, configured: true, items: prev.items.some((row) => row.id === item.id)
+        ? prev.items.map((row) => row.id === item.id ? item : row)
+        : [...prev.items, item],
+    }),
+    remove: (id: string) => setData((prev) => prev && {
+      ...prev, items: prev.items.filter((row) => row.id !== id),
     }),
   };
 }
@@ -45,6 +54,8 @@ type CatalogProps = {
   kind: PriceKind;
   data: ReturnType<typeof usePriceCatalog>;
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
+  onCreate?: (element: HTMLElement) => void;
+  toolbarHost?: HTMLDivElement | null;
 };
 
 const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "已定价";
@@ -61,12 +72,13 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
   </span>;
 }
 
-export function PriceCatalog({ kind, data, onOpen }: CatalogProps) {
+export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
   const [mode, setMode] = useState<"grid" | "list">("grid");
   const [sort, setSort] = useState("priced");
-  const models = modelKinds.includes(kind as ModelKind);
+  const models = isModelKind(kind);
+  const canCreate = !models && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const rows = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification].join(" "));
@@ -82,11 +94,11 @@ export function PriceCatalog({ kind, data, onOpen }: CatalogProps) {
       { id: "mesh", label: "模型状态", options: ["有三维", "暂无三维"] },
     ] : []),
   ].filter((field) => field.options.length > 0);
-  const open = (item: PriceRecord, event: MouseEvent<HTMLButtonElement>) =>
-    onOpen(item, rows.map((row) => row.id), event.currentTarget);
+  const open = (item: PriceRecord, trigger: HTMLElement) =>
+    onOpen(item, rows.map((row) => row.id), trigger);
+  const create = (event: MouseEvent<HTMLButtonElement>) => canCreate && canCreate(event.currentTarget);
 
-  return <div className="price-catalog">
-    <div className="price-toolbar">
+  const toolbar = <div className="price-toolbar">
       <label className="price-search">
         <Search size={17} aria-hidden="true" />
         <input type="search" aria-label="搜索名称、型号或规格" placeholder="搜索名称、型号或规格"
@@ -113,12 +125,17 @@ export function PriceCatalog({ kind, data, onOpen }: CatalogProps) {
           <List size={17} aria-hidden="true" />
         </button>
       </div>}
-    </div>
+      {canCreate && data.items.length > 0 && <Button size="sm" onClick={create}><Plus size={15} aria-hidden="true" />新建价格</Button>}
+    </div>;
+
+  return <div className="price-catalog">
+    {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar}
     {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
       : data.error ? <div className="price-empty" role="alert"><p>{data.error}</p>
         <Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button></div>
-        : !rows.length ? <div className="price-empty" role="status">
-          {data.items.length ? "没有符合当前搜索和筛选的档案。" : data.configured ? "暂无价格档案。" : "请先配置本机价格目录。"}
+        : !rows.length ? <div className="price-empty">
+          <span role="status">{data.items.length ? "没有符合当前搜索和筛选的档案。" : canCreate || data.configured ? "暂无价格档案。" : "请先配置本机价格目录。"}</span>
+          {canCreate && !data.items.length && <Button size="sm" onClick={create}><Plus size={15} aria-hidden="true" />新建{priceLabels[kind]}</Button>}
         </div>
           : models && mode === "grid" ? <div className="price-grid" aria-label={priceLabels[kind]}>
             {rows.map((item) => <Card key={item.id} className="price-card"
@@ -131,30 +148,35 @@ export function PriceCatalog({ kind, data, onOpen }: CatalogProps) {
               </div>}>
               <UnitPrice item={item} />
               <button type="button" className="price-card-target" aria-label={"查看 " + item.name + " " + item.code}
-                onClick={(event) => open(item, event)} />
+                onClick={(event) => open(item, event.currentTarget)} />
             </Card>)}
           </div>
             : <div className="price-table-wrap"><table className="price-table">
-              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : "价格依据"}</th></tr></thead>
-              <tbody>{rows.map((item) => <tr key={item.id}>
-                <td><button className="price-table-link" type="button" onClick={(event) => open(item, event)}>{item.name}</button>
+              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th></tr></thead>
+              <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
+                const trigger = event.currentTarget.querySelector("button");
+                if (trigger) open(item, trigger);
+              }}>
+                <td><button className="price-table-link" type="button">{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
                 <td>{item.specification || "—"}</td>
                 <td><UnitPrice item={item} /></td>
                 <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
-                  : [item.basis, item.effectiveFrom].filter(Boolean).join(" · ")}</td>
+                  : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
               </tr>)}</tbody>
             </table></div>}
   </div>;
 }
 
-export function ModelNavigation({ index, length, step }: { index: number; length: number; step: (by: number) => void }) {
+export function ModelNavigation({ index, length, step, disabled = false }: {
+  index: number; length: number; step: (by: number) => void; disabled?: boolean;
+}) {
   return <div className="price-detail-nav" role="group" aria-label="浏览当前筛选结果">
-    <Button size="sm" variant="secondary" disabled={index <= 0} onClick={() => step(-1)}>
+    <Button size="sm" variant="secondary" disabled={disabled || index <= 0} onClick={() => step(-1)}>
       <ChevronLeft size={15} aria-hidden="true" />上一款
     </Button>
     {index >= 0 && <span>{index + 1} / {length}</span>}
-    <Button size="sm" variant="secondary" disabled={index < 0 || index >= length - 1} onClick={() => step(1)}>
+    <Button size="sm" variant="secondary" disabled={disabled || index < 0 || index >= length - 1} onClick={() => step(1)}>
       下一款<ChevronRight size={15} aria-hidden="true" />
     </Button>
   </div>;

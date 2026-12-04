@@ -18,9 +18,11 @@ async (page) => {
   const exact = (name) => ({ name, exact: true });
   const library = app.locator("#price-library");
   const activeTab = () => library.locator("[role='tabpanel'][data-state='active']");
-  const modal = () => app.locator(".price-drawer[data-state='open']");
+  const modalSelector = ":is(.price-modal, .price-drawer)";
+  const modal = () => app.locator(modalSelector + "[data-state='open']");
   const canvas = () => modal().locator(".price-viewport canvas");
-  const close = () => modal().getByRole("button", exact("关闭详情")).click();
+  const close = () => modal().getByRole("button", { name: /^(关闭弹窗|关闭详情)$/ }).click();
+  const closed = () => app.locator(modalSelector).waitFor({ state: "detached" });
   const card = (within, name) => within.getByRole("button", { name });
   const search = (within) => within.getByRole("searchbox", exact("搜索名称、型号或规格"));
   const from = async (url) => (await (await context.request.get(url)).json());
@@ -47,6 +49,8 @@ async (page) => {
   async function exerciseViewer() {
     const model = canvas();
     await model.waitFor();
+    await modal().locator(".price-viewport-overlay").waitFor({ state: "detached" });
+    await model.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const rect = await model.boundingBox();
     const x = rect.x + rect.width * .53, y = rect.y + rect.height * .48;
     const before = await model.screenshot();
@@ -67,9 +71,19 @@ async (page) => {
     assert(zoomed > .006, "滚轮改变画布中的模型比例");
     await modal().getByRole("button", exact("复位视角")).click();
     let restored = 1;
-    for (let i = 0; i < 8 && restored >= .003; i++)
+    for (let i = 0; i < 8 && restored >= .003; i++) {
+      await app.waitForTimeout(55);
       restored = await difference(before, await model.screenshot());
-    assert(restored < .003, "复位恢复原取景");
+    }
+    assert(restored < .003, "复位恢复原取景，像素差 " + restored);
+  }
+
+  async function checkCentered(width) {
+    const panel = await modal().boundingBox();
+    const viewport = app.viewportSize();
+    assert(Math.abs(panel.width - width) < 2 &&
+      Math.abs(panel.x + panel.width / 2 - viewport.width / 2) < 2 &&
+      Math.abs(panel.y + panel.height / 2 - viewport.height / 2) < 2, "弹窗按指定宽度居中");
   }
 
   try {
@@ -77,19 +91,26 @@ async (page) => {
     await app.locator(".workspace-nav-top").getByRole("link", exact("价格库")).click();
     const a4 = card(library, /^查看 A4 资料盒/);
     await a4.waitFor();
+    assert(!(await library.getByRole("heading", exact("价格库")).count()), "价格库正文无重复标题");
+    assert(await library.locator(".price-library-bar").evaluate((element) => {
+      const top = element.querySelector("[role=tablist]").getBoundingClientRect().top;
+      const toolbarTop = element.querySelector(".price-toolbar").getBoundingClientRect().top;
+      return Math.abs(top - toolbarTop) < 10;
+    }), "宽屏页签与工具同排");
     assert(meshRequests.length === 0, "目录初始只加载展示图");
     const reference = library.locator(".price-card").filter({ has: app.getByRole("button", { name: /^查看 A4 资料盒/ }) }).locator("img");
     assert((await reference.getAttribute("srcset"))?.includes("scale=2"), "真实网格生成的双倍分辨率封面");
     await search(library).fill("资料盒");
     await a4.click();
     await exerciseViewer();
+    await checkCentered(1040);
     await modal().getByRole("button", exact("上一款")).click();
     await modal().getByRole("heading", exact("A3 资料盒")).waitFor();
     await modal().getByRole("button", exact("下一款")).click();
     await canvas().waitFor();
     assert(await canvas().count() === 1, "切换后只有当前型号的画布");
     await close();
-    await app.locator(".price-drawer").waitFor({ state: "detached" });
+    await closed();
     assert(await a4.evaluate((node) => document.activeElement === node) &&
       await search(library).inputValue() === "资料盒", "关闭恢复当前搜索和原卡片焦点");
     await library.getByRole("button", exact("列表")).click();
@@ -102,11 +123,11 @@ async (page) => {
     results.push("附件宫格、高清封面、官方筛选和列表，A4 旋转/缩放/复位和切换返回");
 
     await library.getByRole("tab", exact("辅料库")).click();
-    await search(activeTab()).fill("JN-MS821-STAINLESS");
+    await search(library).fill("JN-MS821-STAINLESS");
     await card(activeTab(), /^查看 MS821 大锁/).click();
     await exerciseViewer();
     await close();
-    await app.locator(".price-drawer").waitFor({ state: "detached" });
+    await closed();
     for (const tab of ["板料价格", "喷涂价格"]) {
       await library.getByRole("tab", exact(tab)).click();
       await activeTab().getByRole("table").waitFor();
@@ -115,6 +136,68 @@ async (page) => {
     await library.getByRole("tab", exact("包装价格")).click();
     await library.getByText("暂无价格档案。", exact("暂无价格档案。")).waitFor();
     results.push("辅料 MS821 旋转/缩放/复位，板料和喷涂表格，包装真实空态");
+
+    await library.getByRole("button", exact("新建包装价格")).click();
+    await modal().getByRole("heading", exact("新建包装价格")).waitFor();
+    await checkCentered(460);
+    await modal().getByLabel("包装名称", { exact: true }).fill("防撞护角");
+    await modal().getByLabel("规格或材质", { exact: true }).fill("纸质");
+    await modal().getByLabel("计价单位", { exact: true }).fill("套");
+    await modal().getByLabel("单价（元/套）", { exact: true }).fill("0");
+    const dateField = modal().getByRole("button", exact("生效日期"));
+    await dateField.click();
+    let calendar = modal().getByRole("dialog", exact("生效日期日历"));
+    await calendar.getByRole("button", exact("下个月")).click();
+    await app.keyboard.press("Escape");
+    await calendar.waitFor({ state: "detached" });
+    assert(await modal().count() === 1, "日期面板的 Esc 保留外层弹窗");
+    await dateField.click();
+    const day = calendar.locator("[data-present] [data-date]:not([aria-disabled=true])").nth(10);
+    const pickedDate = await day.getAttribute("data-date");
+    await day.click();
+    await calendar.waitFor({ state: "detached" });
+    await modal().getByText("价格依据", { exact: true }).click();
+    await modal().getByLabel("取价依据", { exact: true }).fill("近期供应价");
+    await modal().getByRole("button", exact("保存")).click();
+    await modal().getByRole("alert").filter({ hasText: "大于零的单价" }).waitFor();
+    assert(await modal().getByLabel("包装名称", { exact: true }).inputValue() === "防撞护角", "保存失败保留输入");
+    await close();
+    await modal().getByRole("button", exact("继续编辑")).click();
+    await modal().getByLabel("单价（元/套）", { exact: true }).fill("0.0137");
+    await modal().getByRole("button", exact("保存")).click();
+    await closed();
+    const packing = library.getByRole("row", { name: /防撞护角/ });
+    await packing.getByText("¥0.0137").waitFor();
+    assert((await packing.innerText()).includes(pickedDate), "包装档案保存所选生效日与四位小数");
+    await packing.getByText("纸质", exact("纸质")).click();
+    await modal().getByLabel("单价（元/套）", { exact: true }).fill("0.0249");
+    await modal().getByRole("button", exact("保存")).click();
+    await closed();
+    await packing.getByText("¥0.0249").waitFor();
+    await packing.getByText("纸质", exact("纸质")).click();
+    await modal().getByRole("button", exact("删除")).click();
+    await modal().getByRole("button", exact("返回")).click();
+    assert(await modal().count() === 1, "取消删除保留档案");
+    await modal().getByRole("button", exact("删除")).click();
+    // Arc arms the confirmation after 280 ms to block click-through.
+    await app.waitForTimeout(320);
+    await modal().getByRole("button", exact("确认删除")).click();
+    await closed();
+    await library.getByText("暂无价格档案。", exact("暂无价格档案。")).waitFor();
+    results.push("包装新建、日期键鼠交互、拒绝零价、放弃确认、四位小数、编辑和二次确认归档");
+
+    await library.getByRole("tab", exact("喷涂价格")).click();
+    const coating = activeTab().getByRole("row").nth(1);
+    await coating.getByRole("cell").nth(1).click();
+    const coatingType = modal().getByRole("combobox", exact("纹理"));
+    const currentFinish = await coatingType.innerText();
+    await coatingType.click();
+    await app.getByRole("option", exact(currentFinish.includes("橘纹") ? "平光" : "橘纹")).click();
+    await modal().getByLabel("原料单价（元/㎡）", { exact: true }).fill("1.5432");
+    await modal().getByRole("button", exact("保存")).click();
+    await closed();
+    await activeTab().getByText("¥1.5432", exact("¥1.5432")).waitFor();
+    results.push("喷涂整行打开维护、Arc 纹理选择和原料价保存");
 
     const qid = "ebba9d04-7156-44cf-9cf7-4f57222b63af";
     const selectionUrl = sales + "/api/selection/quotes/" + qid;
@@ -125,6 +208,10 @@ async (page) => {
     assert(denied.status() === 403, "销售的模型访问必须绑定报价明细");
     const deniedAsset = await context.request.get(costing + "/api/price-library/asset/accessory-rate-2/mesh");
     assert(deniedAsset.status() === 403, "核算员从原单外只读价档，不访问网格");
+    const deniedWrite = await context.request.post(libraryUrl, {
+      headers: { Origin: sales, "X-NODO-Request": "prices" }, data: { kind: "packaging" },
+    });
+    assert(deniedWrite.status() === 403, "销售无法从服务端维护价格");
     const query = new URLSearchParams({ role: "sales", quote: quote.code, rid: qid, line });
     await app.goto(sales + uri + "?" + query);
     const quoteUI = app.locator(".sel-page");
@@ -158,20 +245,45 @@ async (page) => {
     await app.goto(endpoint.origin + uri + "?view=prices");
     await search(library).fill("A3");
     await card(library, /^查看 A3 资料盒/).click();
-    await modal().getByRole("button", exact("维护单价")).click();
+    const history = modal().getByRole("region", exact("最近报价明细"));
+    const originalLink = history.getByRole("link", exact(quote.code));
+    await originalLink.waitFor();
+    assert((await originalLink.getAttribute("href")).includes("line=" + line) &&
+      (await history.innerText()).includes("用量 2 件"), "真实报价明细列出原单与使用量");
+    const viewer = await canvas().elementHandle();
+    await modal().getByRole("button", exact("编辑")).click();
+    await modal().getByLabel("规格", { exact: true }).fill("A3 · 碳钢 · 资料盒");
     await modal().getByLabel(/单价（元/).fill("19.875");
+    await modal().getByText("价格依据", { exact: true }).click();
     await modal().getByLabel("取价依据", { exact: true }).fill("隔离验收价格");
-    await modal().getByRole("button", exact("保存单价")).click();
+    await modal().getByRole("button", exact("保存")).click();
     await modal().getByText("¥19.875", { exact: true }).waitFor();
+    assert(await viewer.evaluate((element) => element.isConnected), "编辑保存复用原三维画布");
+    await history.getByRole("link", exact(quote.code)).waitFor();
+    assert((await history.innerText()).includes(Number(saved.accessory[0].price).toFixed(2)), "近期明细继续显示旧采用价");
     const currentUse = (await from(selectionUrl)).lines[0].fields.catalogParts.accessory[0];
     assert(currentUse.price === saved.accessory[0].price && currentUse.revision === saved.accessory[0].revision,
       "新单价只在价格库生效，保存过的报价保留原版本");
-    await close();
-    await app.locator(".price-drawer").waitFor({ state: "detached" });
+    await originalLink.click();
+    await app.locator(".sel-page").getByRole("heading", exact(quote.code)).waitFor();
+    assert(new URL(app.url()).searchParams.get("line") === line, "报价历史单号打开相同原单明细");
+    await app.goBack();
+    await library.getByRole("tab", exact("附件库")).waitFor();
     await app.setViewportSize({ width: 390, height: 800 });
     assert(await library.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "390px 目录适配");
+    await app.setViewportSize({ width: 1440, height: 900 });
+    const top = app.locator("#workspace-topbar .workspace-nav-top");
+    for (const name of ["工作台", "项目列表", "销售报价", "价格库", "技术任务", "采购跟进"]) {
+      await top.getByRole("link", exact(name)).click();
+      assert(await app.locator(".workspace").evaluate((element) => [element, element.querySelector("#workspace-topbar")]
+        .every((node) => getComputedStyle(node).backgroundColor === "rgb(255, 255, 255)" &&
+          getComputedStyle(node).backgroundImage === "none")), name + " 浅色纯白");
+    }
+    await app.evaluate(() => workbenchAppearance.select("dark"));
+    assert(await app.locator(".workspace").evaluate((element) =>
+      getComputedStyle(element).backgroundColor !== "rgb(255, 255, 255)"), "深色主题仍可用");
     assert(!errors.length, errors.join("\n"));
-    results.push("授权维护单价，旧报价快照保持，手机宽度无横向溢出");
+    results.push("模型改价和规格，原三维视角与历史报价快照，窄屏、六模块纯白及深色切换");
     return results;
   } finally {
     await context.close();

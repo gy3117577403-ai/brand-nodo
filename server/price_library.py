@@ -2,6 +2,8 @@
 
 import json
 import re
+import uuid
+from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
@@ -10,23 +12,38 @@ from workspace_common import encoded, need, string
 
 BASE = "/api/price-library"
 MODEL_KINDS = ("accessory", "auxiliary")
-KINDS = (*MODEL_KINDS, "sheet", "coating", "packaging")
+RATE_KINDS = ("sheet", "coating", "packaging")
+KINDS = (*MODEL_KINDS, *RATE_KINDS)
 BASIS = ("参考价", "业务价", "试算参考价")
+SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板")
+COATING_FINISHES = ("平光", "橘纹")
 LIBRARY_ROLES = {"admin", "engineering", "costing"}
 VIEWER_ROLES = {"admin", "engineering"}
 EDITOR_ROLES = {"admin", "costing"}
+HISTORY_ROLES = {"admin", "costing"}
 ASSET_KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,100}-v[1-9][0-9]*")
 ITEM_KEY = re.compile(r"(?:accessory|auxiliary|sheet|coating|packaging)-(?:rate-|model-)?[1-9][0-9]*")
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?")
 QUANTITY = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
+SHEET_SIZE = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
+SHEET_SPEC = re.compile(r"(?:(.*) · )?(\d+(?:\.\d+)?) mm")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+COLOR_CODE = re.compile(r"[A-Z0-9][A-Z0-9 ./_\-]{0,39}")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS price_catalog(
  company TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, metadata TEXT NOT NULL,
  price TEXT, basis TEXT NOT NULL, note TEXT NOT NULL, revision INTEGER NOT NULL,
+ archived INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
 """
+
+
+def ensure_schema(db):
+    columns = {column["name"] for column in db.execute("PRAGMA table_info(price_catalog)")}
+    if "archived" not in columns:
+        db.execute("ALTER TABLE price_catalog ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
 
 
 def normalized_price(value, may_be_empty):
@@ -61,13 +78,26 @@ def import_snapshot(db, company, path):
         need(basis in BASIS, "价格性质无效。")
         records.append((company, key, kind, encoded(metadata), price, basis, string(item.get("note"), 240), 1))
     with db:
-        db.executemany("INSERT OR IGNORE INTO price_catalog VALUES(?,?,?,?,?,?,?,?)", records)
+        db.executemany(
+            "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
+            records,
+        )
 
 
 def find(db, company, key):
-    row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=?", (company, key)).fetchone()
+    row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=? AND archived=0", (company, key)).fetchone()
     need(row, "价格档案不存在。", 404)
     return row
+
+
+def metadata_for(row):
+    meta = json.loads(row["metadata"])
+    if row["kind"] == "sheet" and "thicknessMm" not in meta:
+        specification = meta["specification"]
+        match = SHEET_SPEC.fullmatch(specification)
+        meta["supplyCondition"] = (match[1] or "") if match else specification
+        meta["thicknessMm"] = match[2] if match else ""
+    return meta
 
 
 def asset_path(root, asset, kind):
@@ -84,7 +114,7 @@ def preview_url(key, kind, scope="", scale=None):
 
 
 def public_record(row, *, root, covers, view, editable, scope=""):
-    meta = json.loads(row["metadata"])
+    meta = metadata_for(row)
     asset = meta.pop("asset")
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
     has_thumb = meta.pop("thumbnail") and asset_path(root, asset, "thumbnail")
@@ -109,31 +139,169 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None):
         need(role in LIBRARY_ROLES, "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     records = db.execute(
-        "SELECT * FROM price_catalog WHERE company=? AND kind=? ORDER BY id", (company, kind)
+        "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
     )
     rows = [
         public_record(row, root=root, covers=covers, view=scoped or role in VIEWER_ROLES,
                       editable=not scoped and role in EDITOR_ROLES, scope=scope)
         for row in records if not scoped or json.loads(row["metadata"])["selectable"]
     ]
-    return {"items": rows, "configured": bool(db.execute(
-        "SELECT 1 FROM price_catalog WHERE company=? LIMIT 1", (company,)
-    ).fetchone())}
+    return {
+        "items": rows,
+        "configured": bool(db.execute("SELECT 1 FROM price_catalog WHERE company=? LIMIT 1", (company,)).fetchone()),
+        "canMaintain": not scoped and role in EDITOR_ROLES,
+        "canReadHistory": not scoped and role in HISTORY_ROLES,
+    }
+
+
+def check_revision(row, data):
+    need(type(data.get("revision")) is int and data["revision"] == row["revision"],
+         "价格档案已更新，请重新打开后再修改。", 409)
+
+
+def price_terms(kind, data):
+    amount = normalized_price(data.get("price"), kind in MODEL_KINDS)
+    basis = data.get("basis")
+    allowed = BASIS if kind != "coating" else BASIS[:2]
+    need(basis in allowed, "请选择价格性质。")
+    note = string(data.get("note"), 240)
+    need(amount is None or note, "请填写取价依据。")
+    return amount, basis, note
+
+
+def effective_date(value):
+    value = string(value, 10)
+    need(DATE.fullmatch(value), "请选择有效的生效日期。")
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        need(False, "请选择有效的生效日期。")
+
+
+def rate_details(kind, details):
+    need(isinstance(details, dict), "请填写价格档案详情。")
+    if kind == "sheet":
+        category = string(details.get("category"), 40)
+        need(category in SHEET_CATEGORIES, "请选择板材类别。")
+        code = string(details.get("code"), 120)
+        condition = string(details.get("supplyCondition"), 120)
+        thickness = string(details.get("thicknessMm"), 12)
+        need(SHEET_SIZE.fullmatch(thickness) and Decimal(thickness) > 0, "板厚必须大于零，最多三位小数。")
+        thickness = format(Decimal(thickness).normalize(), "f")
+        specification = " · ".join(filter(None, (condition, thickness + " mm")))
+        return dict(category=category, code=code, name=code or category, supplyCondition=condition,
+                    thicknessMm=thickness, specification=specification, unit="kg")
+    effective_from = effective_date(details.get("effectiveFrom"))
+    if kind == "coating":
+        code = re.sub(r"^RAL\s+(?=\d)", "RAL", string(details.get("code"), 40).upper())
+        need(COLOR_CODE.fullmatch(code), "请填写有效色号，例如 RAL7035。")
+        name = string(details.get("name"), 60)
+        finish = string(details.get("specification"), 40)
+        need(name, "请填写颜色名称。")
+        need(finish in COATING_FINISHES, "请选择喷涂纹理。")
+        return dict(category="自喷原料", code=code, name=name, specification=finish, unit="㎡", effectiveFrom=effective_from)
+    name = string(details.get("name"), 80)
+    unit = string(details.get("unit"), 16)
+    need(name and unit, "请填写包装名称和计价单位。")
+    return dict(category="包装", code="", name=name, specification=string(details.get("specification"), 160),
+                unit=unit, effectiveFrom=effective_from)
+
+
+def rate_identity(kind, meta):
+    if kind == "sheet":
+        thickness = meta["thicknessMm"]
+        if not SHEET_SIZE.fullmatch(thickness):
+            return None
+        return (meta["category"], meta["code"].casefold(), meta["supplyCondition"].casefold(), Decimal(thickness))
+    return (meta["code"].upper(), meta["specification"], meta["effectiveFrom"])
+
+
+def check_rate_duplicate(db, company, kind, key, meta):
+    if kind == "packaging":
+        return
+    identity = rate_identity(kind, meta)
+    existing = db.execute(
+        "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 AND id<>?",
+        (company, kind, key),
+    )
+    need(all(rate_identity(kind, metadata_for(row)) != identity for row in existing),
+         "已有相同规格和适用条件的价格，请编辑原档案。", 409)
+
+
+def create_price(db, company, data):
+    kind = data.get("kind")
+    need(kind in RATE_KINDS, "请选择可新建的价格分类。")
+    key = f"{kind}-local-{uuid.uuid4().hex}"
+    meta = dict(measure="", modelCode="", modelStatus="", version=None, asset=None,
+                thumbnail=False, mesh=False, selectable=False, effectiveFrom="")
+    meta.update(rate_details(kind, data.get("details")))
+    check_rate_duplicate(db, company, kind, key, meta)
+    amount, basis, note = price_terms(kind, data)
+    db.execute(
+        "INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,1)",
+        (company, key, kind, encoded(meta), amount, basis, note),
+    )
+    return find(db, company, key)
 
 
 def update_price(db, company, key, data):
     row = find(db, company, key)
-    need(type(data.get("revision")) is int and data["revision"] == row["revision"],
-         "价格档案已更新，请重新打开后再修改。", 409)
-    amount = normalized_price(data.get("price"), row["kind"] in MODEL_KINDS)
-    basis = data.get("basis")
-    need(basis in BASIS, "请选择价格性质。")
-    note = string(data.get("note"), 240)
-    need(amount is None or note, "请填写取价依据。")
+    check_revision(row, data)
+    kind = row["kind"]
+    amount, basis, note = price_terms(kind, data)
+    meta = metadata_for(row)
+    if "details" in data:
+        details = data["details"]
+        need(isinstance(details, dict), "价格档案详情无效。")
+        if kind in MODEL_KINDS:
+            meta["specification"] = string(details.get("specification"), 240)
+        else:
+            meta.update(rate_details(kind, details))
+            check_rate_duplicate(db, company, kind, key, meta)
     db.execute(
-        "UPDATE price_catalog SET price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
-        (amount, basis, note, company, key),
+        "UPDATE price_catalog SET metadata=?,price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
+        (encoded(meta), amount, basis, note, company, key),
     )
+    return find(db, company, key)
+
+
+def archive_price(db, company, key, data):
+    row = find(db, company, key)
+    need(row["kind"] in RATE_KINDS, "该型号档案不能在这里删除。", 403)
+    check_revision(row, data)
+    db.execute("UPDATE price_catalog SET archived=1,revision=revision+1 WHERE company=? AND id=?", (company, key))
+    return {"id": key}
+
+
+def quote_history(db, company, owner, key, role):
+    need(role in HISTORY_ROLES, "当前岗位无权读取报价明细。", 403)
+    row = find(db, company, key)
+    need(row["kind"] in MODEL_KINDS, "当前档案暂无关联报价。", 404)
+    group_path = "$.catalogParts." + row["kind"]
+    if role == "admin":
+        records = db.execute(
+            """SELECT q.code, q.id AS quote_id, l.id AS line_id, l.updated, l.status, part.value
+               FROM quotes q JOIN lines l ON l.quote_id=q.id
+               JOIN json_each(l.fields, ?) AS part ON json_extract(part.value, '$.id')=?
+               WHERE q.company=? AND q.owner=?
+               ORDER BY l.updated DESC,l.rowid DESC LIMIT 3""",
+            (group_path, key, company, owner),
+        )
+    else:
+        records = db.execute(
+            """SELECT q.code, NULL AS quote_id, c.line_id, c.received AS updated, 'submitted' AS status, part.value
+               FROM costing c JOIN quotes q ON q.id=c.quote_id
+               JOIN json_each(c.snapshot, ?) AS part ON json_extract(part.value, '$.id')=?
+               WHERE q.company=? ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
+            ("$.line.fields" + group_path[1:], key, company),
+        )
+    result = []
+    for entry in records:
+        pick = json.loads(entry["value"])
+        result.append(dict(code=entry["code"], quoteId=entry["quote_id"], lineId=entry["line_id"],
+                           updated=entry["updated"], status=entry["status"], price=pick["price"],
+                           perUnit=pick["perUnit"], unit=pick["unit"]))
+    return {"items": result}
 
 
 def quote_picks(db, company, raw, saved):
