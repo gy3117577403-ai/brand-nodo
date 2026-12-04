@@ -68,7 +68,8 @@ async page => {
       ]],
       ["销售报价", "sales", [
         ["全部报价", "?role=sales&queue=all"], ["需我处理", "?role=sales&queue=mine"],
-        ["待内部处理", "?role=sales&queue=internal"], ["客户跟进", "?role=sales&queue=followup"]
+        ["待内部处理", "?role=sales&queue=internal"], ["客户跟进", "?role=sales&queue=followup"],
+        ["客户管理", "?role=sales&view=customers"]
       ]],
       ["技术任务", "eng", [
         ["全部任务", "?role=eng&scope=all"], ["可领取", "?role=eng&status=claim"],
@@ -102,6 +103,8 @@ async page => {
           const offset = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
           return scroller.scrollTop > 0 && offset >= 0 && offset < 24;
         }), "我的待办锚点与实际滚动位置");
+      } else if (query.get("view") === "customers") {
+        await tab.getByRole("main", exact("客户管理")).getByRole("heading", exact("客户管理")).waitFor();
       } else if (query.has("queue")) {
         await tab.locator('#sales-workbench:not([hidden]) [data-sales-filter="' + query.get("queue") + '"][aria-pressed="true"]').waitFor();
       } else {
@@ -118,7 +121,7 @@ async page => {
       const panel = panelFor(label).locator('[data-module-preview="' + key + '"]');
       await checkEntries(panel, entries);
       await tab.waitForFunction(goal => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().height - goal) < 1,
-        entries.length <= 2 ? 100 : 144);
+        56 + 44 * Math.ceil(entries.length / 2));
       assert((await geometry()).shell.width === 500 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
       assert(await panel.getByRole("link").evaluateAll(links => {
         const boxes = links.map(link => link.getBoundingClientRect());
@@ -159,7 +162,7 @@ async page => {
     await focused("客户跟进");
     await tab.keyboard.press("ArrowLeft");
     await tab.keyboard.press("ArrowDown");
-    await focused("待内部处理");
+    await focused("客户管理");
     await tab.keyboard.press("Home");
     await focused("全部报价");
     await tab.keyboard.press("ArrowUp");
@@ -200,7 +203,10 @@ async page => {
     await tab.keyboard.press("Escape");
     await tab.locator("#sales-create-quote").click();
     const form = tab.locator("#sales-create-dialog");
-    await form.getByLabel("客户名称").fill("青屿器件");
+    await form.getByRole("button", exact("新建客户")).click();
+    await form.getByLabel("客户全称").fill("青屿器件" + Date.now().toString().slice(-6));
+    await form.getByRole("button", exact("建档并选用")).click();
+    await form.getByRole("button", exact("建档并选用")).waitFor({state:"detached"});
     await form.getByLabel("产品或零件名称").fill("装配支架询价");
     await form.getByRole("button", exact("创建草稿")).click();
     await tab.locator('#sales-rows [data-quote="S00044"]').waitFor();

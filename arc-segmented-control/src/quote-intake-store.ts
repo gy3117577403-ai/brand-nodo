@@ -1,3 +1,5 @@
+import type { PartySnapshot } from "./customers-api";
+
 export type IntakeKind = "quote" | "inquiry";
 export interface IntakeLine {
   key: string;
@@ -22,6 +24,9 @@ export interface DraftInput {
   company: string;
   owner: string;
   customer: string;
+  customerId?: string | null;
+  contactId?: string | null;
+  customerSnapshot?: PartySnapshot;
   source: string;
   project: IntakeSource | null;
   due: string;

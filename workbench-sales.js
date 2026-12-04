@@ -203,7 +203,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const title = document.createElement("h3");
     title.textContent = "需求明细与原图";
     const context = document.createElement("p");
-    context.textContent = [record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
+    const customerContact = record.customerSnapshot?.contact;
+    context.textContent = [customerContact && "本单联系人 " + [customerContact.name, customerContact.phone].filter(Boolean).join(" · "),
+      record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
       record.source && "来源 " + record.source, record.due && "期望交期 " + record.due].filter(Boolean).join("　/　");
     const list = document.createElement("ul");
     for (const line of record.lines) {
@@ -243,6 +245,12 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       list.append(row);
     }
     panel.append(title);
+    if (record.customerId) {
+      const masterLink = document.createElement("a");
+      masterLink.href = workspaceDestination({ role:"sales", view:"customers", customer:record.customerId });
+      masterLink.textContent = "查看客户档案";
+      panel.append(masterLink);
+    }
     if (context.textContent) panel.append(context);
     panel.append(list);
   }
@@ -435,6 +443,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       void window.WorkbenchArcScope.rememberQuoteCode(quote.intake, doc.code).catch(() => {});
     }
     quote.id = doc.code;
+    quote.customer = doc.customer;
+    if (doc.customerId) Object.assign(quote.intake, { customer:doc.customer, customerId:doc.customerId,
+      contactId:doc.contactId, customerSnapshot:doc.customerSnapshot });
     quote.intake.lines = lines;
     quote.selection = doc;
     quote.stage = doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection";
@@ -558,7 +569,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     });
   }
 
-  function openCreate({ inquiry = false } = {}) { intake.open(inquiry ? "inquiry" : "quote"); }
+  function openCreate({ inquiry = false, customer } = {}) { intake.open(inquiry ? "inquiry" : "quote", customer); }
   page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();

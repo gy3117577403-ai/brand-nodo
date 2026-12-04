@@ -9,6 +9,11 @@ async page => {
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const url = query => new URL(query, page.url()).href;
   const form = tab.locator("#sales-create-dialog");
+  const customerName = "岫砾器件组" + Date.now().toString().slice(-6);
+  const chooseCustomer = async editor => {
+    await editor.getByRole("combobox",{name:"客户名称"}).fill(customerName);
+    await editor.getByRole("option",{name:new RegExp(customerName)}).click();
+  };
   const submit = () => form.getByRole("button", { name: "创建草稿", exact: true }).click();
   async function addFiles(files) {
     await form.locator('input[type="file"]').evaluate((input, payload) => {
@@ -25,9 +30,12 @@ async page => {
     await tab.goto(url("?role=sales"));
     await tab.locator("#sales-create-quote").click();
     await submit();
-    await form.getByText("请填写客户名称", { exact: true }).first().waitFor();
-    assert(await form.getByLabel("客户名称").evaluate(node => node === document.activeElement), "焦点回到客户");
-    await form.getByLabel("客户名称").fill("岫砾器件组");
+    await form.getByText("请选择客户档案或新建客户", { exact: true }).first().waitFor();
+    assert(await form.getByRole("combobox",{name:"客户名称",exact:true}).evaluate(node => node === document.activeElement), "焦点回到客户");
+    await form.getByRole("combobox",{name:"客户名称",exact:true}).fill(customerName);
+    await form.getByRole("button",{name:"新建客户",exact:true}).click();
+    await form.getByRole("button",{name:"建档并选用"}).click();
+    await form.getByRole("button",{name:"建档并选用"}).waitFor({state:"detached"});
     await submit();
     await form.getByText("请填写产品或零件名称", { exact: true }).first().waitFor();
     await form.getByLabel("产品或零件名称").fill("控制柜");
@@ -41,7 +49,7 @@ async page => {
 
     await tab.goto(url("?view=dashboard"));
     await tab.getByRole("button", { name: "新建询价", exact: true }).click();
-    assert(await form.getByLabel("客户名称").inputValue() === "", "新开的窗口干净");
+    assert(await form.getByRole("combobox",{name:"客户名称",exact:true}).inputValue() === "", "新开的窗口干净");
     await form.getByLabel("需求来源").selectOption("客户来图");
     await form.getByLabel("期望交期").fill("2027-01-20");
     await form.getByLabel("产品或零件名称").fill("进线柜");
@@ -122,13 +130,13 @@ async page => {
     await tab.goto(url("?role=sales&quote=" + inquiryId));
     await detail.getByRole("button", { name: "下载 " + pdf.name }).waitFor();
     await tab.locator("#sales-create-quote").click();
-    await form.getByLabel("客户名称").fill("旧输入");
+    await form.getByLabel("产品或零件名称").fill("旧输入");
     await form.getByLabel("从已有询价带入").selectOption(inquiryId);
     await form.getByRole("button", { name: "保留已填内容" }).click();
-    assert(await form.getByLabel("客户名称").inputValue() === "旧输入", "替换前可保留");
+    assert(await form.getByLabel("产品或零件名称").inputValue() === "旧输入", "替换前可保留");
     await form.getByLabel("从已有询价带入").selectOption(inquiryId);
     await form.getByRole("button", { name: "确认带入" }).click();
-    await form.getByLabel("客户名称").fill("岫砾器件组");
+    await chooseCustomer(form);
     assert(await form.getByLabel("本组图纸版次").inputValue() === "A2", "带入逐行图版");
     await submit();
     await detail.getByText(new RegExp("来源询价 " + inquiryId)).waitFor();
@@ -160,7 +168,7 @@ async page => {
     async function createSeparate(browserTab, name) {
       await browserTab.locator("#sales-create-quote").click();
       const editor = browserTab.locator("#sales-create-dialog");
-      await editor.getByLabel("客户名称").fill("岫砾器件组");
+      await chooseCustomer(editor);
       await editor.getByLabel("产品或零件名称").fill(name);
       await editor.getByRole("button", { name: "创建草稿", exact: true }).click();
       await browserTab.locator('#sales-quote-detail h2').getByText(name, { exact: true }).waitFor();

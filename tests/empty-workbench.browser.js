@@ -96,7 +96,10 @@ async page => {
     await home.getByRole("button", { name: "新建询价" }).click();
     const form = tab.locator("#sales-create-dialog");
     assert(await form.locator('input[value="AE-202"]').count() === 0, "新建表单无示例型号");
-    await form.getByLabel("客户名称").fill("澄岫样件核对组");
+    await form.getByRole("button", { name: "新建客户", exact: true }).click();
+    await form.getByLabel("客户全称").fill("澄岫样件核对组");
+    await form.getByRole("button", { name: "建档并选用" }).click();
+    await form.getByRole("button", { name: "建档并选用" }).waitFor({state:"detached"});
     await form.getByLabel("产品或零件名称").fill("业务录入核对");
     await form.getByRole("button", { name: "创建草稿" }).click();
     const created = tab.locator('#sales-rows tr').filter({ hasText: "业务录入核对" });
@@ -112,19 +115,10 @@ async page => {
     checks.push("手工新建询价进入待办、管线和待响应指标，点待办打开同一张原单");
     await tab.keyboard.press("Escape");
     await tab.getByRole("link", { name: "项目列表", exact: true }).click();
-    await tab.getByRole("button", { name: "新建项目", exact: true }).click();
-    const projectForm = tab.getByRole("dialog", { name: "新建项目" });
-    await projectForm.getByLabel("项目名称").fill("手工管线核对");
-    await projectForm.getByLabel("岗位").selectOption("sales");
-    await projectForm.getByLabel("截止日期").fill("2026-12-10");
-    await projectForm.getByLabel("金额（元）").fill("100");
-    await projectForm.getByRole("button", { name: "创建项目" }).click();
-    await projectForm.waitFor({ state: "hidden" });
+    assert(await tab.locator("#create-project,#project-dialog").count() === 0, "查阅页应移除旧版项目表单");
     await tab.getByRole("link", { name: "NODO，返回工作台" }).click();
-    await pipeline.getByText("手工管线核对", { exact: true }).waitFor();
-    assert(await pipeline.getByRole("table", { name: "商机明细" }).getByRole("link").count() === 2, "管线只计新建的两张单");
-    await pipeline.locator(".pipeline-summary").getByText("¥100.00", { exact: true }).waitFor();
-    checks.push("手工项目进入管线，新增金额按原单汇总，原模块的示例继续排除");
+    assert(await pipeline.getByRole("table", { name: "商机明细" }).getByRole("link").count() === 1, "管线只计新建的询价");
+    checks.push("项目列表只供查阅，查看后管线仍仅有同一张询价");
     assert(errors.length === 0, errors.join("\n"));
     return checks;
   } finally {

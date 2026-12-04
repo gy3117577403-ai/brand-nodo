@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { CSSProperties, KeyboardEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  BookUser, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
   Hourglass, Inbox, Layers3, Package, Search, Truck, UserRound
 } from "lucide-react";
 import { animate, AnimatePresence, LayoutGroup, motion, useIsPresent, useMotionValue, useReducedMotion } from "motion/react";
@@ -12,7 +12,7 @@ import { motionTokens } from "./arc/lib/motion-tokens";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 
 const icons = {
-  inbox: Inbox, personal: UserRound, projects: Layers3,
+  inbox: Inbox, personal: UserRound, projects: Layers3, contacts: BookUser,
   attention: CircleAlert, quote: FileText, waiting: Hourglass,
   technical: DraftingCompass, complete: CircleCheck, purchase: Package,
   delivery: Truck, overview: ClipboardList

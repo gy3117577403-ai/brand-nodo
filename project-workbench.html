@@ -508,7 +508,6 @@
     .form-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
     .form-heading h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
     .form-body { display: grid; gap: 13px; padding: 16px; }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
     #account-profile-dialog { width: min(344px, calc(100vw - 32px)); }
     .account-profile-details dt { color: var(--secondary); font-size: 12px; }
@@ -885,7 +884,7 @@
       .workspace-nav-search-enter { display: none; }
       @keyframes workspace-nav-open { from { opacity: 0; transform: translateY(-3px) scaleY(.94); } }
     }
-    [data-preview="frame"] :is(.workspace, #project-dialog) * {
+    [data-preview="frame"] .workspace * {
       -webkit-text-fill-color: transparent;
       text-shadow: none;
       text-decoration: none;
@@ -977,7 +976,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=51">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=58">
 </head>
 <body>
   <div class="workspace">
@@ -1170,6 +1169,7 @@
       <div id="sales-record-body"></div>
     </main>
 
+    <main class="customer-page" id="customer-directory" aria-label="客户管理" hidden></main>
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
@@ -1230,9 +1230,6 @@
               </div>
             </div>
           </div>
-          <button type="button" class="button primary" id="create-project">
-            <span class="icon icon-plus" aria-hidden="true"></span>新建项目
-          </button>
         </div>
 
         <div class="toolbar">
@@ -1325,48 +1322,6 @@
   </div>
 
   <div id="quote-intake-root"></div>
-  <dialog id="project-dialog" aria-labelledby="form-title">
-    <form id="project-form">
-      <div class="form-heading">
-        <h2 id="form-title">新建项目</h2>
-        <button type="button" class="button ghost icon-button" data-dismiss-form aria-label="关闭新建项目">
-          <span class="icon icon-close" aria-hidden="true"></span>
-        </button>
-      </div>
-      <div class="form-body">
-        <label class="field">
-          <span>项目名称</span>
-          <input name="name" required maxlength="80" placeholder="输入项目名称" autofocus>
-        </label>
-        <div class="form-grid">
-          <label class="field">
-            <span>岗位</span>
-            <select name="role">
-              <option value="sales">销售</option>
-              <option value="eng">技术</option>
-              <option value="buy">采购</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>负责人</span>
-            <select id="project-owner" name="owner" required></select>
-          </label>
-          <label class="field">
-            <span>截止日期</span>
-            <input name="due" type="date" required>
-          </label>
-          <label class="field">
-            <span>金额（元）</span>
-            <input name="amount" type="number" min="0" max="99999999.99" step="0.01" placeholder="选填">
-          </label>
-        </div>
-      </div>
-      <div class="form-actions">
-        <button type="button" class="button" data-dismiss-form>取消</button>
-        <button type="submit" class="button primary">创建项目</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="account-profile-dialog" aria-labelledby="account-profile-title">
     <form method="dialog">
       <div class="form-heading">
@@ -1381,9 +1336,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=57"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=58"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=15"></script>
+  <script src="./workbench-sales.js?v=16"></script>
   <script src="./workbench-home.js?v=17"></script>
   <script>
     "use strict";
@@ -1456,15 +1411,14 @@
       title: byId("detail-title"),
       code: byId("detail-code"),
       detailBody: byId("detail-body"),
-      announcement: byId("selection-status"),
-      dialog: byId("project-dialog"),
-      form: byId("project-form"),
-      createButton: byId("create-project")
+      announcement: byId("selection-status")
     };
     const listView = { page: byId("project-workbench") };
     const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
     const salesRecordView = { page: byId("sales-record") };
+    const customerView = { page: byId("customer-directory") };
+    let renderCustomers;
     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
     let activeView = null;
     const scopeHost = byId("project-scope");
@@ -1491,7 +1445,6 @@
     };
     const state = { scope: "all", role: "all", status: "all", query: "", selected: null, tab: "overview", sort: null };
     const renderArcScope = window.WorkbenchArcScope?.mount(scopeHost, changeProjectScope);
-    let nextProjectNumber = 30;
 
     function projectsMatchingFilters() {
       const query = state.query.trim().toLowerCase();
@@ -1875,50 +1828,10 @@
       }
     });
 
-    const defaultStages = { sales: "quote", eng: "claim", buy: "order" };
-    const formName = ui.form.elements.namedItem("name");
-    for (const [value, person] of Object.entries(people)) {
-      byId("project-owner").add(new Option(person.name, value));
-    }
-    ui.createButton.addEventListener("click", () => {
-      ui.form.reset();
-      formName.setCustomValidity("");
-      ui.form.elements.namedItem("role").value = state.role === "all" ? "sales" : state.role;
-      ui.form.elements.namedItem("due").value = "2026-12-09";
-      ui.dialog.showModal();
-    });
-    for (const button of ui.dialog.querySelectorAll("[data-dismiss-form]")) {
-      button.addEventListener("click", () => ui.dialog.close());
-    }
-    formName.addEventListener("input", () => formName.setCustomValidity(""));
-    ui.form.addEventListener("submit", event => {
-      event.preventDefault();
-      const data = new FormData(ui.form);
-      const name = String(data.get("name")).trim();
-      if (!name) {
-        formName.setCustomValidity("请输入项目名称");
-        formName.reportValidity();
-        return;
-      }
-      const role = String(data.get("role"));
-      const amount = data.get("amount");
-      const id = "PRJ-" + String(nextProjectNumber++).padStart(4, "0");
-      projects.unshift({
-        id, name, role, stage: defaultStages[role], owner: String(data.get("owner")),
-        due: String(data.get("due")), amount: amount === "" ? null : Number(amount),
-        summary: "", updated: workbenchDay.format(new Date()), hasFiles: false
-      });
-      ui.dialog.close();
-      clearFilters({ includeSearch: true });
-      selectProject(id);
-      const trigger = ui.rows.querySelector(`[data-project="${id}"] .project-trigger`);
-      trigger?.focus();
-    });
-
     function syncWorkspaceNavigation() {
       let current = state.role;
       if (activeView === homeView) current = "dashboard";
-      if (activeView === salesView || activeView === salesRecordView) current = "sales";
+      if ([salesView, salesRecordView, customerView].includes(activeView)) current = "sales";
       if (renderWorkspaceNav) {
         renderWorkspaceNav(current, workspaceBrand.href);
         return;
@@ -1953,7 +1866,7 @@
         link.href = url.href;
       }
       for (const control of document.querySelectorAll(
-        '#project-search, #filter-popup select, #project-form input, #project-form select, #project-form button[type="submit"]'
+        '#project-search, #filter-popup select'
       )) {
         control.inert = true;
       }
@@ -2072,7 +1985,8 @@
         viewLink("全部报价", "quote", { role: "sales", queue: "all" }),
         viewLink("需我处理", "personal", { role: "sales", queue: "mine" }),
         viewLink("待内部处理", "waiting", { role: "sales", queue: "internal" }),
-        viewLink("客户跟进", "delivery", { role: "sales", queue: "followup" })
+        viewLink("客户跟进", "delivery", { role: "sales", queue: "followup" }),
+        viewLink("客户管理", "contacts", { role: "sales", view: "customers" })
       ],
       eng: [
         viewLink("全部任务", "overview", { role: "eng", scope: "all" }),
@@ -2089,6 +2003,7 @@
 
     function currentViewHref() {
       if (activeView === homeView) return navigationViews.dashboard[0].href;
+      if (activeView === customerView) return workspaceDestination({ role:"sales", view:"customers" });
       if (activeView === salesView || activeView === salesRecordView) return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
       if (state.role === "all") return workspaceDestination({ scope: state.scope });
       if (state.status !== "all") return workspaceDestination({ role: state.role, status: state.status });
@@ -2239,11 +2154,13 @@
       const onRecord = isSalesRecord(route);
       const onHome = !onRecord && (route.get("view") === "dashboard" || Boolean(stage));
       const requestedRole = route.get("role");
-      const onSales = !onRecord && !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
+      const onCustomers = !framePreview && requestedRole === "sales" && route.get("view") === "customers" && !onRecord;
+      const onSales = !onRecord && !onHome && !onCustomers && !framePreview && requestedRole === "sales" && !route.has("project");
       let nextView = listView;
       if (onHome) nextView = homeView;
       if (onSales) nextView = salesView;
       if (onRecord) nextView = salesRecordView;
+      if (onCustomers) nextView = customerView;
       const viewChanged = activeView !== nextView;
       const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
 
@@ -2262,6 +2179,7 @@
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
         salesRecordView.page.hidden = activeView !== salesRecordView;
+        customerView.page.hidden = !onCustomers;
         listView.page.hidden = activeView !== listView;
         renderHomeKpis?.(onHome);
       }
@@ -2277,9 +2195,16 @@
       let openedQuote = false;
       if (onHome) {
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
+      } else if (onCustomers) {
+        document.title = "客户管理 · 销售报价 · NODO";
+        renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
+          ownerId: homeOwnerId, ownerName: people.lin.name,
+          openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
+          select: customer => openWorkspaceDestination(new URL(workspaceDestination({ role:"sales", view:"customers", ...(customer ? { customer } : {}) })))
+        });
       } else if (onRecord) {
         const fromTodos = history.state?.salesOrigin === "todo" || history.state?.fromTodoList;
-        byId("sales-record-return-label").textContent = fromTodos ? "返回我的待办" : "返回报价列表";
+        byId("sales-record-return-label").textContent = fromTodos ? "返回我的待办" : history.state?.salesOrigin === "customer" ? "返回客户档案" : "返回报价列表";
         salesWorkbench.openRecord(route);
       } else if (onSales) {
         document.title = "销售报价 · NODO";
@@ -2310,6 +2235,10 @@
       }
       refreshHomeTodos();
       refreshHomePipeline();
+      renderCustomers?.(onCustomers, route.get("customer"), onCustomers ? salesWorkbench.pipelineQuotes
+        .filter(q => q.intake?.customerId)
+        .map(q => ({ key:q.intake.requestId, customerId:q.intake.customerId, code:q.id,
+          kind:q.intake.kind === "inquiry" ? "询价" : "报价", subject:q.subject, href:salesRecordUrl(q).href })) : []);
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
@@ -2342,6 +2271,8 @@
             const todoPosition = { scope: todoScope, taskId, top: byId("home-workbench-scroll").scrollTop,
               left: todoTableScroller()?.scrollLeft ?? 0 };
             history.replaceState({ ...history.state, todoPosition }, "");
+          } else if (openingRecord && activeView === customerView) {
+            salesOrigin = "customer";
           } else if (openingRecord && activeView === salesView) {
             salesOrigin = "list";
             history.replaceState({ ...history.state, salesListPosition: salesWorkbench.listPosition() }, "");
@@ -2361,6 +2292,8 @@
     workspaceTopbar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);
     salesView.page.addEventListener("click", navigateWorkspace);
+    customerView.page.addEventListener("click", navigateWorkspace);
+    salesRecordView.page.addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>

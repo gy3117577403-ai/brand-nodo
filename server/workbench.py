@@ -15,8 +15,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import customers
+from workspace_common import Problem, encoded, need, string, uid
+
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "/api/selection"
+CUSTOMERS = "/api/customers"
 COMPANY, OWNER = "nodo", "lin"
 MAX_BODY = 128 * 1024 * 1024
 SCHEMA = """
@@ -68,34 +72,6 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def encoded(value):
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-class Problem(Exception):
-    def __init__(self, status, message):
-        self.status, self.message = status, message
-
-
-def need(condition, message, status=422):
-    if not condition:
-        raise Problem(status, message)
-
-
-def uid(value):
-    try:
-        return str(uuid.UUID(str(value)))
-    except (TypeError, ValueError):
-        raise Problem(422, "单据或明细标识无效。")
-
-
-def string(value, limit=4096):
-    need(value is None or isinstance(value, str), "字段内容格式无效。")
-    out = (value or "").strip()
-    need(len(out) <= limit, "字段内容超长。")
-    return out
-
-
 def positive(value):
     try:
         number = float(value)
@@ -116,7 +92,7 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + customers.SCHEMA)
     finally:
         db.close()
 
@@ -191,7 +167,10 @@ def register(db, header, parts):
         k: string(header.get(k), 500)
         for k in ("code", "customer", "subject", "due", "source", "owner", "company", "createdAt")
     }
-    need(re.fullmatch(r"S[0-9]{1,15}", info["code"]) and info["customer"], "需要有效的报价单号与客户。")
+    if "customerId" in header:
+        need(header["customerId"], "请从客户档案选择报价客户。")
+        info.update(customers.quotation_party(db, COMPANY, header["customerId"], header.get("contactId")))
+    need(re.fullmatch(r"S[0-9]{1,15}", info["code"]) and info["customer"] not in ("", "客户待补录"), "需要有效的报价单号与客户。")
     info["originInquiryId"] = string(header.get("originInquiryId"), 100)
     project = header.get("project")
     info["project"] = (
@@ -425,6 +404,8 @@ def submit(db, qid, data):
                 "id",
                 "code",
                 "customer",
+                "customerId",
+                "contactId",
                 "subject",
                 "owner",
                 "company",
@@ -507,7 +488,8 @@ class Handler(BaseHTTPRequestHandler):
                 ".mjs": "text/javascript",
             }.get(asset.suffix, "application/octet-stream")
             return self.reply(200, asset.read_bytes(), mime)
-        if self.command in ("GET", "HEAD") and not path.startswith(BASE + "/"):
+        customer_api = path == CUSTOMERS or path.startswith(CUSTOMERS + "/")
+        if self.command in ("GET", "HEAD") and not path.startswith(BASE + "/") and not customer_api:
             if path in ("/", "/costing"):
                 path = (
                     "/costing-inbox.html"
@@ -519,7 +501,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, file.read_bytes(), MIMES[file.suffix])
         db = connect(self.server.db_path)
         try:
-            if path == BASE + "/inbox" and self.command == "GET":
+            if customer_api:
+                need(self.server.role == "sales", "当前岗位无权访问客户档案。", 403)
+                key = path[len(CUSTOMERS):].lstrip("/")
+                if self.command == "GET":
+                    result = customers.get(db, COMPANY, key) if key else customers.directory(db, COMPANY)
+                else:
+                    updating = self.command == "PUT" and bool(key)
+                    need(updating or (self.command == "POST" and not key), "客户接口不存在。", 404)
+                    need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "customers", "请求来源无效。", 403)
+                    length = int(self.headers.get("Content-Length", 0))
+                    need(0 < length <= 512 * 1024, "客户资料过大。", 413)
+                    data = json.loads(self.rfile.read(length))
+                    need(isinstance(data, dict) and (not key or key == data.get("id")), "客户标识无效。", 400)
+                    db.execute("BEGIN IMMEDIATE")
+                    result = customers.save(db, COMPANY, OWNER, data, updating=updating)
+                    db.commit()
+            elif path == BASE + "/inbox" and self.command == "GET":
                 result = [
                     json.loads(row[0])
                     for row in db.execute(
