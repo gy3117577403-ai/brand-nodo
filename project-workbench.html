@@ -978,7 +978,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=4">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=48">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=49">
 </head>
 <body>
   <div class="workspace">
@@ -1113,11 +1113,12 @@
                 <dd class="sales-detail-amount tabular" data-field="amount"></dd>
               </div>
               <div>
-                <dt>柜体数量</dt>
+                <dt data-field="quantityTitle">柜体数量</dt>
                 <dd class="tabular" data-field="quantity"></dd>
               </div>
             </dl>
             <ol class="sales-progress" aria-label="报价进度"></ol>
+            <section class="sales-intake-summary" data-intake-summary hidden></section>
             <section class="queue-document-section">
               <h3>原图与版本</h3>
               <div class="queue-document">
@@ -1159,6 +1160,7 @@
             <div><dt>含税单价</dt><dd class="tabular" data-field="unitPrice"></dd></div>
             <div><dt data-field="amountLabel"></dt><dd class="tabular" data-field="amount"></dd></div>
           </dl>
+          <section class="sales-intake-summary" data-intake-summary hidden></section>
           <div class="form-actions sales-quote-actions">
             <span class="queue-time" role="status" data-sales-dispatch-status></span>
             <button type="submit" class="button" data-sales-return-home>返回待办</button>
@@ -1323,25 +1325,7 @@
     <p id="selection-status" class="sr-only" role="status"></p>
   </div>
 
-  <dialog id="sales-create-dialog" aria-labelledby="sales-create-title">
-    <form id="sales-create-form">
-      <div class="form-heading">
-        <h2 id="sales-create-title">新建报价</h2>
-        <button type="button" class="button ghost icon-button" aria-label="关闭新建报价" data-sales-close-form>
-          <span class="icon icon-close" aria-hidden="true"></span>
-        </button>
-      </div>
-      <div class="form-body">
-        <label class="field"><span>客户名称</span><input name="customer" required maxlength="60" autofocus></label>
-        <label class="field"><span>商机名称</span><input name="subject" required maxlength="100"></label>
-        <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
-      </div>
-      <div class="form-actions">
-        <button type="button" class="button" data-sales-close-form>取消</button>
-        <button type="submit" class="button primary">创建草稿</button>
-      </div>
-    </form>
-  </dialog>
+  <div id="quote-intake-root"></div>
   <dialog id="project-dialog" aria-labelledby="form-title">
     <form id="project-form">
       <div class="form-heading">
@@ -1398,10 +1382,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=54"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=55"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=12"></script>
-  <script src="./workbench-home.js?v=14"></script>
+  <script src="./workbench-sales.js?v=13"></script>
+  <script src="./workbench-home.js?v=15"></script>
   <script>
     "use strict";
 
@@ -1482,7 +1466,6 @@
     const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
-    const salesCreateDialog = byId("sales-create-dialog");
     let activeView = null;
     const scopeHost = byId("project-scope");
     const scopeButtons = [...scopeHost.querySelectorAll("[data-scope]")];
@@ -1980,6 +1963,11 @@
         renderHomeRecentQuotes?.(sentQuotes);
         refreshHomePipeline();
         syncWorkspaceNavigation();
+      }, {
+        company: "NODO", companyId: "nodo", ownerId: homeOwnerId,
+        getProjects: () => workbenchRecords(projects).filter(project => project.stage !== "closed")
+          .map(({ id, name, customer }) => ({ id, name, customer })),
+        onRestored: () => applyWorkspaceLocation()
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
@@ -2228,7 +2216,7 @@
         for (const { page } of [salesView, homeView]) {
           for (const dialog of page.querySelectorAll("dialog[open]")) dialog.close();
         }
-        if (salesCreateDialog.open) salesCreateDialog.close();
+        salesWorkbench?.closeCreate();
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;

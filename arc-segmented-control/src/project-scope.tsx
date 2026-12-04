@@ -14,6 +14,7 @@ export { mountHomeRecentQuotes } from "./home-recent-quotes";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
 export { mountWorkspaceHeader } from "./workspace-header";
+export { mountQuoteIntake } from "./quote-intake";
 
 export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void) {
   createRoot(host).render(

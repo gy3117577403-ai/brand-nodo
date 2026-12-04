@@ -201,7 +201,7 @@ async page => {
     await tab.locator("#sales-create-quote").click();
     const form = tab.locator("#sales-create-dialog");
     await form.getByLabel("客户名称").fill("青屿器件");
-    await form.getByLabel("商机名称").fill("装配支架询价");
+    await form.getByLabel("产品或零件名称").fill("装配支架询价");
     await form.getByRole("button", exact("创建草稿")).click();
     await tab.locator('#sales-rows [data-quote="S00044"]').waitFor();
     await sales.press("ArrowDown");

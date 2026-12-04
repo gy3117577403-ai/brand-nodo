@@ -1,0 +1,104 @@
+/* Arc's dialog, fields and dropzone own their interactions. This shell sets the sales form layout. */
+#sales-create-dialog.intake-dialog {
+  --surface: var(--raised);
+  --surface-raised: var(--raised);
+  --surface-muted: var(--controls);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--secondary);
+  --border: var(--edge);
+  --border-strong: var(--control-outline);
+  --accent: var(--green-ink);
+  --radius-surface: 16px;
+  --radius-control: 8px;
+  --font-body: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --text-lg: 22px;
+  --text-sm: 13px;
+  --text-field: 14px;
+  --control-height-md: 38px;
+  --space-2: 5px;
+  --space-3: 11px;
+  --space-5: 18px;
+  --space-6: 22px;
+  width: min(850px, calc(100vw - 40px));
+  max-width: none;
+  max-height: min(90dvh, 840px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-body), system-ui, sans-serif;
+  background: var(--raised);
+  color: var(--text);
+}
+.intake-dialog *, .intake-dialog *::before, .intake-dialog *::after { box-sizing: border-box; }
+.intake-dialog > div:first-child { padding: 20px 25px 16px; flex: none; }
+.intake-dialog h2 { font-size: 22px; font-weight: 680; }
+.intake-dialog > div:nth-child(2) { display: flex; padding: 0; min-height: 0; overflow: hidden; }
+.intake-form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.intake-scroll { min-inline-size: 0; margin: 0; border: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr); min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.intake-main, .intake-drawings { min-width: 0; padding: 20px 25px 23px; }
+.intake-drawings { border-left: 1px solid var(--edge); background: color-mix(in srgb, var(--controls) 65%, var(--raised)); }
+.intake-section { display: grid; gap: 12px; }
+.intake-section + .intake-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.intake-dialog h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font: 650 15px/1.35 var(--font-body); }
+.intake-drawings h3 svg { color: var(--green-ink); }
+.intake-section-head { display: flex; min-height: 26px; align-items: center; justify-content: space-between; gap: 10px; }
+.intake-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.intake-customer-fields { grid-template-columns: minmax(0, 1.35fr) minmax(128px, 1fr); }
+.intake-source-fields:has(> :only-child) { grid-template-columns: 1fr; }
+.intake-dialog label { color: var(--secondary); font: 500 13px/1.45 var(--font-body); }
+.intake-dialog label:has(+ input[required])::after { content: " *"; color: var(--green-ink); }
+.intake-dialog .intake-import { width: auto; max-width: 55%; height: 28px; font-size: 12px; color: var(--green-ink); }
+.intake-import-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 9px; border: 1px solid var(--edge); border-radius: 8px; font-size: 12px; }
+.intake-import-confirm span { flex-basis: 100%; }
+.intake-import-confirm button { padding: 3px 6px; border: 1px solid var(--control-outline); background: var(--raised); color: var(--green-ink); border-radius: 5px; cursor: pointer; }
+.intake-local { padding-left: 9px; border-left: 1px solid var(--edge); }
+.intake-dialog label:has(> select) { display: grid; min-width: 0; gap: 5px; }
+.intake-dialog input:not([type=file]), .intake-dialog select, .intake-dialog textarea { margin: 0; font-family: inherit; font-size: 14px; }
+.intake-dialog select { display: block; width: 100%; min-width: 0; height: 38px; padding: 0 10px; background: var(--raised); border: 1px solid var(--control-outline); border-radius: 8px; color: var(--text); }
+.intake-dialog select:focus-visible { outline: 1px solid var(--green-ink); outline-offset: -1px; }
+.intake-dialog .intake-add { height: 28px; min-height: 28px; padding: 0 5px; color: var(--green-ink); font-size: 13px; }
+.intake-quantity { grid-template-columns: minmax(0, 1.3fr) minmax(74px, .8fr) auto; align-items: end; }
+.intake-quantity:has(> :last-child:nth-child(2)) { grid-template-columns: 1.35fr 1fr; }
+.intake-chip, .intake-line-switch button { border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.intake-chip { padding: 3px 8px; color: var(--green-ink); background: var(--selected); font-weight: 600; }
+.intake-line-switch { display: flex; flex-wrap: wrap; gap: 5px; }
+.intake-line-switch button { padding: 5px 9px; color: var(--secondary); background: var(--controls); border: 1px solid transparent; cursor: pointer; }
+.intake-line-switch button[aria-pressed=true] { color: var(--green-ink); background: var(--selected); border-color: var(--control-outline); }
+.intake-remove, .intake-specs summary { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); cursor: pointer; font: 500 13px/1.5 var(--font-body); }
+.intake-remove { align-self: end; height: 38px; padding: 0; border: 0; background: transparent; }
+.intake-specs summary { list-style: none; min-height: 29px; color: var(--green-ink); }
+.intake-specs summary::-webkit-details-marker { display: none; }
+.intake-specs summary svg { transition: transform .16s ease; transform: rotate(-90deg); }
+.intake-specs[open] summary svg { transform: none; }
+.intake-specs[open] > div { margin-top: 10px; }
+.intake-dialog textarea { min-height: 60px; resize: vertical; }
+.intake-drop { margin: 13px 0 18px; --radius-surface: 11px; --radius-panel: 8px; }
+.intake-footer { flex: none; min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 15px; border-top: 1px solid var(--edge); padding: 12px 25px; background: var(--raised); }
+.intake-totals, .intake-submit { display: flex; align-items: center; gap: 9px; }
+.intake-totals { font-size: 12px; color: var(--secondary); }
+.intake-totals strong { color: var(--text); font-weight: 600; }
+.intake-footer button { min-height: 34px; padding-inline: 15px; }
+.intake-footer .intake-primary { background: var(--green-ink); color: var(--raised); }
+.intake-error { max-width: 260px; font-size: 12px; color: var(--danger); }
+.sales-intake-summary { display: grid; gap: 12px; min-width: 0; }
+.sales-quote-document > .sales-intake-summary { padding: 0 20px 16px; }
+.sales-intake-summary h3, .sales-intake-summary p { margin: 0; }
+.sales-intake-summary ul { list-style: none; padding: 0; margin: 0; }
+.sales-intake-summary li { display: grid; gap: 5px; padding: 8px 0; overflow-wrap: anywhere; }
+.sales-intake-summary li + li { border-top: 1px solid var(--edge); }
+.sales-intake-summary small, .sales-intake-summary p { color: var(--secondary); font-size: 13px; }
+.sales-intake-summary button { align-self: start; justify-self: start; padding: 2px 0; border: 0; background: transparent; color: var(--green-ink); text-align: left; font: inherit; cursor: pointer; }
+.sales-intake-summary[hidden] { display: none; }
+@media (max-width: 650px) {
+  #sales-create-dialog.intake-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 13px; }
+  .intake-scroll { display: block; }
+  .intake-dialog > div:first-child, .intake-main, .intake-drawings { padding: 15px 17px; }
+  .intake-drawings { border-left: 0; border-top: 1px solid var(--edge); }
+  .intake-footer { padding: 10px 15px; gap: 6px; flex-wrap: wrap; }
+  .intake-footer button { padding-inline: 11px; }
+  .intake-submit { margin-left: auto; }
+  .intake-quantity { grid-template-columns: 1fr 1fr; }
+  .intake-remove { grid-column: 1 / -1; height: 24px; }
+}

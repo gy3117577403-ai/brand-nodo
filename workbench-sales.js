@@ -45,7 +45,7 @@ function recordQuoteResult(quote, result) {
   return true;
 }
 
-function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, onQuoteChanged) {
+function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, onQuoteChanged, intakeOptions) {
   const stages = {
     selection: {
       label: "待选型", taskTitle: "报价选型", group: "mine", tone: "amber",
@@ -137,16 +137,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const dialogSheet = createQuoteSheet(false);
   const taskSheet = createQuoteSheet(true);
   quoteDialog.querySelector("form").append(dialogSheet.element);
-  const createDialog = page.ownerDocument.getElementById("sales-create-dialog");
-  const createTitle = createDialog.querySelector("h2");
-  const createClose = createDialog.querySelector(".form-heading button");
-  const createForm = createDialog.querySelector("form");
-  const customerInput = createForm.elements.namedItem("customer");
-  const subjectInput = createForm.elements.namedItem("subject");
   let filter = "all";
   let sentRange = null;
   let selected;
-  let nextQuoteNumber = 44;
 
   function makeRow(quote, showSentDate) {
     const row = rowTemplate.firstElementChild.cloneNode(true);
@@ -178,6 +171,48 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     };
   }
 
+  function addIntakeDetails(panel, record) {
+    panel.hidden = !record;
+    panel.replaceChildren();
+    if (!record) return;
+    const title = document.createElement("h3");
+    title.textContent = "需求明细与原图";
+    const context = document.createElement("p");
+    context.textContent = [record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
+      record.source && "来源 " + record.source, record.due && "期望交期 " + record.due].filter(Boolean).join("　/　");
+    const list = document.createElement("ul");
+    for (const line of record.lines) {
+      const row = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = String(line.number).padStart(2, "0") + "　" + line.name + "　·　" + line.quantity + " " + line.unit;
+      row.append(name);
+      const specs = [line.material, line.thickness && line.thickness + " mm", line.requirements,
+        line.revision && "图版 " + line.revision].filter(Boolean);
+      if (specs.length) {
+        const note = document.createElement("small");
+        note.textContent = specs.join(" · ");
+        row.append(note);
+      }
+      for (const file of line.files) {
+        const download = document.createElement("button");
+        download.type = "button";
+        download.textContent = "下载 " + file.name;
+        download.addEventListener("click", () => {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(file);
+          link.download = file.name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        });
+        row.append(download);
+      }
+      list.append(row);
+    }
+    panel.append(title);
+    if (context.textContent) panel.append(context);
+    panel.append(list);
+  }
+
   function selectQuote(quote, refresh = false) {
     if (quote === selected && !refresh) return;
     selected = quote;
@@ -195,15 +230,15 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const content = detailTemplate.cloneNode(true);
     let revision = "等待补齐图纸资料";
     if (quote.drawing) {
-      revision = "图版 " + quote.drawing.revision;
+      revision = quote.drawing.revision ? "图版 " + quote.drawing.revision : "图版待确认";
       if (quote.version) revision += " · 对应报价 " + quote.version;
     }
     fillQueueFields(content, {
       ...quoteFields(quote),
       reference: quote.id + " / " + (quote.version ?? "草稿"),
       customer: quote.customer + " · 销售 " + salesperson,
-      quantity: quote.quantity + " 台",
-      revision, processor: stage.processor, action: stage.action, next: stage.next
+      quantityTitle: quote.intake ? "需求数量" : "柜体数量", quantity: quote.quantityLabel ?? quote.quantity + " 台",
+      revision, processor: stage.processor, action: stage.action, next: quote.intake ? "核对各项需求的数量、规格和客户原图，再进入核算。" : stage.next
     });
     setQueueStatus(content, stage);
     content.querySelector('[data-field="amount"]').toggleAttribute("data-unpriced", quote.unitPrice === null);
@@ -215,6 +250,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       else if (index === flow.current) step.setAttribute("aria-current", "step");
       return step;
     }));
+    addIntakeDetails(content.querySelector("[data-intake-summary]"), quote.intake);
+    content.querySelector(".queue-document-section").hidden = Boolean(quote.intake);
     detail.replaceChildren(content);
     announcement.textContent = "已打开 " + quote.id + "，" + stage.label;
   }
@@ -279,11 +316,21 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       quote = nextQuote;
       const stage = stages[quote.stage];
       fillQueueFields(element, { ...quoteFields(quote), id: quote.id, stageLabel: stage.label });
+      addIntakeDetails(element.querySelector("[data-intake-summary]"), quote.intake);
+      for (const field of ["product", "specification", "drawing"]) {
+        const value = element.querySelector('[data-field="' + field + '"]');
+        value.parentElement.hidden = Boolean(quote.intake);
+        if (quote.intake) value.textContent = "";
+      }
+      const isInquiry = quote.intake?.kind === "inquiry";
+      element.querySelector('[data-field="id"]').previousElementSibling.textContent = isInquiry ? "询价单号" : "报价单号";
+      element.querySelector('[data-field="version"]').parentElement.hidden = isInquiry;
+      element.querySelector('[data-field="subject"]').previousElementSibling.textContent = quote.intake ? "需求主题" : "商机";
       if (!inWorkbench) quoteDialog.querySelector("h2").textContent = stage.action;
       dispatch.hidden = quote.stage !== "approved";
       returnButton.textContent = inWorkbench || quote.stage === "sent" ? "返回工作台" : "返回待办";
       message.textContent = quote.stage === "sent" ? "已登记发出 · " + formatQueueDate(quote.updated) :
-        quote.stage === "approved" ? "向客户发送批准版报价后，在这里登记。" : inWorkbench ? stage.next : "";
+        quote.stage === "approved" ? "向客户发送批准版报价后，在这里登记。" : inWorkbench ? (quote.intake ? "核对各项需求的数量、规格和客户原图，再进入核算。" : stage.next) : "";
     }
 
     dispatch.addEventListener("click", () => {
@@ -339,53 +386,56 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     catch { /* Keep the last confirmed version until the store can be read. */ }
   });
 
-  let creatingInquiry = false;
-  function openCreate({ inquiry = false } = {}) {
-    creatingInquiry = inquiry;
-    const title = inquiry ? "新建询价" : "新建报价";
-    createTitle.textContent = title;
-    createClose.setAttribute("aria-label", "关闭" + title);
-    createForm.reset();
-    for (const input of [customerInput, subjectInput]) input.setCustomValidity("");
-    createDialog.showModal();
+  function rememberDraft(draft) {
+    if (quotes.some(item => item.id === draft.id)) return false;
+    quotes.unshift(draft);
+    initialStages.set(draft.id, { stage: draft.stage, updated: draft.updated });
+    return true;
   }
-  page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
-  for (const button of createDialog.querySelectorAll("[data-sales-close-form]")) {
-    button.addEventListener("click", () => createDialog.close());
-  }
-  for (const input of [customerInput, subjectInput]) {
-    input.addEventListener("input", () => input.setCustomValidity(""));
-  }
-  createForm.addEventListener("submit", event => {
-    event.preventDefault();
-    for (const input of [customerInput, subjectInput]) {
-      if (input.value.trim()) continue;
-      input.setCustomValidity("请填写有效内容");
-      input.reportValidity();
-      return;
+
+  const draftSignal = "brand-nodo.intake.changed";
+  const intake = window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
+    company: intakeOptions.company, companyId: intakeOptions.companyId,
+    owner: salesperson, ownerId: intakeOptions.ownerId,
+    getInquiries: () => quotes.filter(item => item.intake?.kind === "inquiry"),
+    getProjects: intakeOptions.getProjects,
+    onCreated(draft) {
+      rememberDraft(draft);
+      search.value = "";
+      applyFilter("all");
+      renderQueue(draft);
+      onQuoteChanged();
+      onDraftCreated(draft.id);
+      try { localStorage.setItem(draftSignal, draft.intake.requestId); }
+      catch { /* The IndexedDB transaction already committed. */ }
     }
-    const now = new Date().toISOString();
-    const quote = {
-      id: "S" + String(nextQuoteNumber++).padStart(5, "0"), isTask: true,
-      inquiryReceivedAt: creatingInquiry ? now : null,
-      customer: customerInput.value.trim(), subject: subjectInput.value.trim(), stage: "selection",
-      version: null, unitPrice: null, drawing: null, specification: "待选型",
-      quantity: createForm.elements.namedItem("quantity").valueAsNumber, updated: now
-    };
-    quotes.unshift(quote);
-    initialStages.set(quote.id, { stage: quote.stage, updated: quote.updated });
-    createDialog.close();
-    search.value = "";
-    applyFilter("all");
-    renderQueue(quote);
-    onQuoteChanged();
-    if (page.hidden) onDraftCreated(quote.id);
-    else rows.firstElementChild.querySelector(".queue-row-trigger").focus();
   });
+
+  async function restoreDrafts() {
+    let drafts;
+    try { drafts = await intake.load(); }
+    catch { announcement.textContent = "无法读取此浏览器保存的报价草稿"; return; }
+    let added = false;
+    for (const draft of drafts.reverse()) {
+      if (rememberDraft(draft)) added = true;
+    }
+    if (!added) return;
+    renderQueue(selected, true);
+    onQuoteChanged();
+    intakeOptions.onRestored();
+  }
+
+  function openCreate({ inquiry = false } = {}) { intake.open(inquiry ? "inquiry" : "quote"); }
+  page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
+  window.addEventListener("storage", event => {
+    if (event.key === draftSignal) void restoreDrafts();
+  });
+  void restoreDrafts();
 
   renderQueue(trackedQuote);
   return {
     openCreate,
+    closeCreate: intake.close,
     receiveQuoteResult,
     get homeQuotes() { return workbenchRecords(quotes).filter(quote => quote.isTask || recordedIds.has(quote.id)); },
     get pipelineQuotes() {
@@ -403,7 +453,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       const quote = quotes.find(item => item.id === id);
       if (!quote) return null;
       const stage = stages[quote.stage];
-      return { id, title: stage.taskTitle, label: quote.stage === "approved" ? "待发出" : stage.label, tone: stage.tone };
+      return { id, title: quote.intake?.kind === "inquiry" ? "询价选型" : stage.taskTitle, label: quote.stage === "approved" ? "待发出" : stage.label, tone: stage.tone };
     },
     renderTask(id, body) {
       const quote = quotes.find(item => item.id === id);

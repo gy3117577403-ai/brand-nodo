@@ -17,27 +17,28 @@ function workbenchRecords(records) {
 function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage);
   const sent = quote.stage === "sent";
+  const documentType = quote.intake?.kind === "inquiry" ? "询价" : "报价";
   const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
   const quoteLabel = quote.stage === "approved" ? "已批准待发出" : quoteAction;
   const internal = quote.stage === "approval" || quote.stage === "costing";
   const notes = {
-    selection: "核对柜体规格和原图，确认选型。",
+    selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
     costing: "等待核算岗核对成本和拟报价。",
     approval: "等待批准岗核对本版报价。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
-    id: quote.id, title: quote.subject + " · 报价" + quoteAction, context: quote.customer + " · " + quote.subject,
-    notificationTitle: quote.subject + " · 报价" + (quote.stage === "approved" ? "已批准" : quoteAction),
-    customer: quote.customer, category: quote.stage === "approval" ? "审批" : "报价", flow,
+    id: quote.id, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
+    notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? "已批准" : quoteAction),
+    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, flow,
     module: "销售报价", label: quoteLabel, tone: internal ? "blue" : "green",
     assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
     handoff: quote.stage === "approved" || sent ? "已批准对客报价 " + quote.version : quoteLabel,
     from: quote.stage === "approved" || sent ? "批准岗" : "销售",
     source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
-    href: "?role=sales&quote=" + quote.id, action: "打开原报价"
+    href: "?role=sales&quote=" + quote.id, action: "打开原" + documentType
   };
 }
 
