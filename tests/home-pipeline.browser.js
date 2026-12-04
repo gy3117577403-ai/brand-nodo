@@ -3,6 +3,7 @@ async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1536, height: 960 }, locale: "zh-CN", timezoneId: "Asia/Shanghai"
   });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const checks = [];
   const errors = [];

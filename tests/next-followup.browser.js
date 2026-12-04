@@ -3,6 +3,7 @@ async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1536, height: 960 }, locale: "zh-CN", timezoneId: "Asia/Shanghai"
   });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const dashboard = new URL("?view=dashboard", page.url()).href;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", dateStyle: "short" }).format(new Date());
   const dayOffset = days => new Date(Date.parse(today + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);

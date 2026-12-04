@@ -1152,7 +1152,7 @@
             <div data-quote-identity><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
             <div><dt>客户</dt><dd data-field="customer"></dd></div>
             <div><dt>商机</dt><dd data-field="subject"></dd></div>
-            <div><dt>产品</dt><dd>AE-202 双门柜</dd></div>
+            <div><dt>产品</dt><dd data-field="product"></dd></div>
             <div><dt>规格</dt><dd class="tabular" data-field="specification"></dd></div>
             <div><dt>报价版本</dt><dd class="tabular" data-field="version"></dd></div>
             <div><dt>原图</dt><dd data-field="drawing"></dd></div>
@@ -1334,10 +1334,7 @@
       <div class="form-body">
         <label class="field"><span>客户名称</span><input name="customer" required maxlength="60" autofocus></label>
         <label class="field"><span>商机名称</span><input name="subject" required maxlength="100"></label>
-        <div class="form-grid">
-          <label class="field"><span>产品型号</span><input value="AE-202" readonly></label>
-          <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
-        </div>
+        <label class="field"><span>数量（台）</span><input name="quantity" type="number" required min="1" step="1" value="1"></label>
       </div>
       <div class="form-actions">
         <button type="button" class="button" data-sales-close-form>取消</button>
@@ -1401,10 +1398,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=53"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=54"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=11"></script>
-  <script src="./workbench-home.js?v=13"></script>
+  <script src="./workbench-sales.js?v=12"></script>
+  <script src="./workbench-home.js?v=14"></script>
   <script>
     "use strict";
 
@@ -1450,7 +1447,7 @@
     ];
     const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary, customer]) => ({
       id: "PRJ-" + String(number).padStart(4, "0"),
-      name, stage, owner, due, amount, summary, customer,
+      name, stage, owner, due, amount, summary, customer, isExample: true,
       role: stages[stage].role,
       updated: demoDate,
       hasFiles: true
@@ -1921,7 +1918,7 @@
       projects.unshift({
         id, name, role, stage: defaultStages[role], owner: String(data.get("owner")),
         due: String(data.get("due")), amount: amount === "" ? null : Number(amount),
-        summary: "", updated: demoDate, hasFiles: false
+        summary: "", updated: workbenchDay.format(new Date()), hasFiles: false
       });
       ui.dialog.close();
       clearFilters({ includeSearch: true });
@@ -1946,8 +1943,8 @@
     }
 
     const homeOwnerId = "lin";
-    const tasksForQuotes = quotes => getHomeWorkbenchTasks({ projects, people, currentOwner: homeOwnerId, quotes, framePreview });
-    let homeTasks = tasksForQuotes([approvedQuoteExample]);
+    const tasksForQuotes = quotes => getHomeWorkbenchTasks({ projects: workbenchRecords(projects), people, currentOwner: homeOwnerId, quotes, framePreview });
+    let homeTasks = [];
     let renderHomeKpis;
     let renderHomeTodos;
     let renderHomeQuoteFollowup;
@@ -1977,6 +1974,7 @@
         homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
         if (homeTaskPanel.id) renderHomeTask(resolveHomeTask(new URLSearchParams(location.search)));
         refreshHomeTodos();
+        renderHomeKpis?.(activeView === homeView);
         const sentQuotes = salesWorkbench.sentQuotes;
         renderHomeQuoteFollowup?.(sentQuotes);
         renderHomeRecentQuotes?.(sentQuotes);
@@ -1985,11 +1983,11 @@
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
-        salesWorkbench.openCreate("新建询价");
+        salesWorkbench.openCreate({ inquiry: true });
       });
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
-        getHomeWorkbenchMetrics({ projects, people, destination: workspaceDestination, formatAmount }),
+        () => getHomeWorkbenchMetrics({ quotes: salesWorkbench.homeQuotes, destination: workspaceDestination, formatAmount }),
         navigateWorkspace
       );
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
@@ -2033,9 +2031,9 @@
       const orderId = activeView === homeView
         ? new URLSearchParams(location.search).get("productionOrder") : null;
       renderHomePipeline({
-        projects: projects.map(project => ({ ...project, statusLabel: stages[project.stage].label })),
+        projects: workbenchRecords(projects).map(project => ({ ...project, statusLabel: stages[project.stage].label })),
         quotes: salesWorkbench.pipelineQuotes,
-        orderId
+        orders: workbenchData.productionOrders, orderId
       });
     }
 
@@ -2120,7 +2118,10 @@
     function resolveHomeTask(route) {
       if (framePreview || route.get("task") !== "current") return null;
       const role = route.get("role");
-      if (role === "sales" && !route.has("project")) return salesWorkbench.taskStage(route.get("quote"));
+      if (role === "sales" && !route.has("project")) {
+        const quoteId = route.get("quote");
+        return homeTasks.some(task => task.id === quoteId) ? salesWorkbench.taskStage(quoteId) : null;
+      }
       const id = route.get("project");
       const task = homeTasks.find(item => item.id === id && item.taskStage);
       if (!task) return null;

@@ -39,7 +39,7 @@ function MetricSummary({ metric }: { metric: HomeMetric }) {
     </div>
     <div className="home-kpi-context">
       {badge && <Badge size="sm" tone={badge.tone} dot={badge.dot}>{badge.text}</Badge>}
-      {metric.id === "engineering" && <Clock3 size={13} strokeWidth={1.8} aria-hidden="true" />}
+      {metric.id === "engineering" && metric.note && <Clock3 size={13} strokeWidth={1.8} aria-hidden="true" />}
       {metric.note && <span className="home-kpi-note tabular">{metric.note}</span>}
     </div>
     {progress && <>
@@ -61,6 +61,7 @@ function styleQuickLook(list: HTMLUListElement | null) {
 
 function MetricDetails({ metric, onNavigate }: { metric: HomeMetric; onNavigate: (event: MouseEvent) => void }) {
   return <ul className="home-kpi-details" ref={styleQuickLook} aria-label={metric.detailLabel}>
+    {!metric.rows.length && <li className="home-kpi-detail-row">暂无记录</li>}
     {metric.rows.map(row => {
       const content = <>
         <span className="home-kpi-row-text">
@@ -82,10 +83,10 @@ function MetricDetails({ metric, onNavigate }: { metric: HomeMetric; onNavigate:
   </ul>;
 }
 
-export function mountHomeKpis(host: HTMLElement, metrics: HomeMetric[], onNavigate: (event: MouseEvent) => void) {
+export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], onNavigate: (event: MouseEvent) => void) {
   const root = createRoot(host);
   return (visible: boolean) => {
-    root.render(visible ? metrics.map(metric => (
+    root.render(visible ? getMetrics().map(metric => (
       <div className="home-kpi-cell" key={metric.id}>
         <Card
           className="arc-workbench-theme home-kpi-card"

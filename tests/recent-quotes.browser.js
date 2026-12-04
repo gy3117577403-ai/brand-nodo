@@ -3,6 +3,7 @@ async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1361, height: 881 }, locale: "zh-CN", timezoneId: "America/Los_Angeles"
   });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const passed = [];
   const errors = [];
@@ -22,7 +23,13 @@ async page => {
     const sentFrom = async () => new URL(await details.getAttribute("href"), tab.url()).searchParams.get("sentFrom");
     const sentTo = async () => new URL(await details.getAttribute("href"), tab.url()).searchParams.get("sentTo");
     const choose = async (name, kind) => {
+      await tab.waitForFunction(() => {
+        const trigger = document.querySelector('.recent-quotes-picker [role="combobox"]');
+        const shape = trigger.parentElement.parentElement.getBoundingClientRect();
+        return trigger.getAttribute("aria-expanded") === "false" && shape.height <= trigger.offsetHeight + 1;
+      });
       await select.click();
+      await menu.waitFor();
       await menu.getByRole("option", { name, exact: true }).click();
       await menu.waitFor({ state: "hidden" });
       await card.locator('[data-chart="' + kind + '"] figure').waitFor();

@@ -9,7 +9,7 @@ import { RadioCards } from "./arc/radio-cards/radio-cards";
 import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import {
-  collectPipeline, currentProductionStep, pipelineStages, productionOrders,
+  collectPipeline, currentProductionStep, pipelineStages,
   type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
 } from "./home-pipeline-data";
 import "./home-pipeline.css";
@@ -17,6 +17,7 @@ import "./home-pipeline.css";
 interface PipelineInput {
   projects: PipelineProject[];
   quotes: PipelineQuote[];
+  orders: readonly ProductionOrder[];
   orderId: string | null;
 }
 
@@ -86,8 +87,8 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   </>;
 }
 
-function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, closeOrder }: PipelineInput & PipelineLinks) {
-  const order = productionOrders.find(item => item.id === orderId);
+function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatAmount, closeOrder }: PipelineInput & PipelineLinks) {
+  const order = orders.find(item => item.id === orderId);
   const [view, setView] = useState(order ? "production" : "pipeline");
   const [stage, setStage] = useState<PipelineStage | null>(null);
   const stageCards = useRef<HTMLDivElement>(null);
@@ -107,7 +108,7 @@ function HomePipeline({ projects, quotes, orderId, originalHref, formatAmount, c
     return () => observer.disconnect();
   }, []);
 
-  const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes), [projects, quotes]);
+  const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes, orders), [projects, quotes, orders]);
   const activeStage = pipelineStages.find(item => item.value === stage);
   const visible = stage ? rows.filter(row => row.stage === stage) : rows;
   const orderRows: OrderRow[] = openOrders.map(item => ({

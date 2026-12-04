@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectPipeline, currentProductionStep, productionOrders } from "../arc-segmented-control/src/home-pipeline-data.ts";
+import fixtures from "./fixtures/workbench-data.js";
+import { collectPipeline, currentProductionStep } from "../arc-segmented-control/src/home-pipeline-data.ts";
+
+const { productionOrders } = fixtures;
 
 const project = (id, stage, amount) => ({
   id, stage, amount, name: id, updated: "2026-12-02", statusLabel: "原单状态"

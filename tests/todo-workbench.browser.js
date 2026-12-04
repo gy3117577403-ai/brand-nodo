@@ -3,6 +3,7 @@ async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1655, height: 881 }, locale: "zh-CN", reducedMotion: "no-preference"
   });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const dashboard = new URL("?view=dashboard", page.url()).href;
   const checked = [];
   const errors = [];
@@ -185,6 +186,7 @@ async page => {
     await tab.setViewportSize({ width: 1655, height: 881 });
     const touch = await page.context().browser().newContext({ viewport: { width: 390, height: 820 }, isMobile: true, hasTouch: true });
     try {
+      await touch.addInitScript({ path: "tests/fixtures/workbench-data.js" });
       const phone = await touch.newPage();
       await phone.goto(dashboard);
       const phoneBoard = phone.getByRole("region", { name: "我的待办" });

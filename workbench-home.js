@@ -1,5 +1,19 @@
 "use strict";
 
+// Records supplied to the workbench in addition to the project and sales modules.
+const workbenchData = {
+  projectTasks: [],
+  productionOrders: [],
+  contracts: [],
+  engineeringReviews: [],
+  deliveryRisks: [],
+  monthlySigningGoal: null
+};
+
+function workbenchRecords(records) {
+  return records.filter(record => !record.isExample);
+}
+
 function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage);
   const sent = quote.stage === "sent";
@@ -14,8 +28,8 @@ function getQuoteTask(quote, currentOwner) {
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
-    id: quote.id, title: "AE-202 报价" + quoteAction, context: quote.customer + " · " + quote.subject,
-    notificationTitle: "AE-202 报价" + (quote.stage === "approved" ? "已批准" : quoteAction),
+    id: quote.id, title: quote.subject + " · 报价" + quoteAction, context: quote.customer + " · " + quote.subject,
+    notificationTitle: quote.subject + " · 报价" + (quote.stage === "approved" ? "已批准" : quoteAction),
     customer: quote.customer, category: quote.stage === "approval" ? "审批" : "报价", flow,
     module: "销售报价", label: quoteLabel, tone: internal ? "blue" : "green",
     assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
@@ -27,36 +41,18 @@ function getQuoteTask(quote, currentOwner) {
   };
 }
 
-function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePreview }) {
-  const claimProject = projects.find(project => project.id === "PRJ-0025");
-  const returnedProject = projects.find(project => project.id === "PRJ-0012");
+function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePreview, projectTasks = workbenchData.projectTasks }) {
   const items = [
     ...quotes.map(quote => getQuoteTask(quote, currentOwner)),
-    claimProject && {
-      id: claimProject.id, title: "柜体图纸待技术接收", context: claimProject.name,
-      customer: claimProject.customer, category: "技术",
-      taskStage: { title: "技术接收", instructions: "接收要求", handoff: "上次交接" },
-      module: "技术任务", label: "待技术接收", tone: "blue",
-      assignee: claimProject.owner, updated: "2026-12-03T10:26:00",
-      next: "等待技术岗接收柜体图纸，并核对安装空间和接线要求。",
-      handoff: "已提交柜体图纸及现场尺寸", from: people[currentOwner].name + " · 销售",
-      source: claimProject.id,
-      href: "?role=eng&project=" + claimProject.id, action: "打开技术任务"
-    },
-    returnedProject && {
-      id: returnedProject.id, title: "交接退回补件", context: returnedProject.name,
-      customer: returnedProject.customer, category: "补件",
-      taskStage: { title: "退回补件", instructions: "需补资料", handoff: "退回原因" },
-      module: "销售报价", label: "待补件", tone: "amber",
-      assignee: returnedProject.owner, updated: "2026-12-03T10:08:00",
-      next: "补齐最新版柜体原图和现场接线说明，再交给技术复核。",
-      handoff: "图纸版本与接线说明缺失，已退回", from: people.xu.name + " · 技术",
-      source: returnedProject.id,
-      href: "?project=" + returnedProject.id, action: "打开原项目"
-    }
+    ...projectTasks.flatMap(task => {
+      const project = projects.find(record => record.id === task.id);
+      return project ? [{
+        ...task, context: project.name, customer: project.customer, assignee: project.owner, source: project.id
+      }] : [];
+    })
   ];
 
-  return items.filter(Boolean).map(item => {
+  return items.map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
@@ -95,100 +91,57 @@ function getWorkspaceNotifications(tasks) {
   }));
 }
 
-function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }) {
-  const inquiryDay = "12-03";
-  const returnedInquiry = projects.find(project => project.id === "PRJ-0012");
-  const inquiries = [
-    { id: "S00041", title: "AE-202 园区配电柜询价", customer: "栖岚集成", received: "12-02", warning: true,
-      href: destination({ role: "sales", quote: "S00041" }) },
-    ...(returnedInquiry ? [{ id: returnedInquiry.id, title: returnedInquiry.name, customer: returnedInquiry.customer,
-      received: inquiryDay, warning: true, href: destination({ role: "sales", project: returnedInquiry.id }) }] : []),
-    { id: "INQ-1203", title: "储能柜低压接线询价", customer: "苇湾成套", received: inquiryDay },
-    { id: "INQ-1204", title: "出线柜增补询价", customer: "沅汀设备", received: inquiryDay },
-    { id: "INQ-1205", title: "动力箱配套询价", customer: "砚屿机电", received: "12-02" }
-  ];
-  const flaggedInquiries = inquiries.filter(item => item.warning);
-  const orderedInquiries = flaggedInquiries.concat(inquiries.filter(item => !item.warning));
-  const newCount = inquiries.filter(item => item.received === inquiryDay).length;
+const workbenchDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
+});
 
-  const contracts = [
-    { id: "HT-1203", title: "光伏汇流配电成套", customer: "青汀成套", signed: "12-03", amount: 218000 },
-    { id: "HT-1202", title: "园区动力柜供货", customer: "桐岚电气", signed: "12-02", amount: 166000 },
-    { id: "HT-1201", title: "工位控制柜成套", customer: "云泊设备", signed: "12-01", amount: 102000 }
-  ];
-  const signedAmount = contracts.reduce((total, item) => total + item.amount, 0);
-  const signingGoal = 600000;
-  const formatTenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
-
-  function projectRows(plans, role, describe) {
-    return plans.flatMap(plan => {
-      const project = projects.find(item => item.id === plan.id && item.role === role);
-      if (!project) return [];
-      return [{
-        ...describe(project, plan),
-        id: project.id,
-        title: project.name,
-        href: destination({ role, project: project.id })
-      }];
-    });
-  }
-
-  const reviews = [
-    { id: "PRJ-0025", minutes: 120 },
-    { id: "PRJ-0013", minutes: 84 },
-    { id: "PRJ-0018", minutes: 48 }
-  ];
-  const reviewRows = projectRows(reviews, "eng", (project, plan) => ({
-    description: people[project.owner].name + " · 等待 " + plan.minutes + " 分钟",
-    value: "待评审",
-    tone: "info",
-    minutes: plan.minutes
-  }));
-  const averageHours = reviewRows.length
-    ? reviewRows.reduce((total, item) => total + item.minutes, 0) / reviewRows.length / 60
-    : 0;
-
-  const deliveryRows = projectRows([
-    { id: "PRJ-0020", coatingDelay: true },
-    { id: "PRJ-0026", coatingDelay: false }
-  ], "buy", (project, plan) => ({
-    description: (plan.coatingDelay ? "安装件外协喷涂延期" : "按计划日期确认到货") + " · " + project.due.slice(5),
-    value: plan.coatingDelay ? "延期" : "临期",
-    tone: plan.coatingDelay ? "danger" : "warning",
-    coatingDelay: plan.coatingDelay
-  }));
-  const coatingDelays = deliveryRows.filter(item => item.coatingDelay).length;
+function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new Date(), data = workbenchData }) {
+  const today = workbenchDay.format(now);
+  const inquiries = quotes.filter(quote => quote.inquiryReceivedAt && quote.stage === "selection");
+  const receivedDay = quote => workbenchDay.format(new Date(quote.inquiryReceivedAt));
+  const newCount = inquiries.filter(quote => receivedDay(quote) === today).length;
+  const warnings = inquiries.filter(quote => quote.slaWarning).length;
+  const contracts = data.contracts.filter(item => item.signedOn.slice(0, 7) === today.slice(0, 7));
+  const signedAmount = contracts.reduce((sum, item) => sum + item.amount, 0);
+  const signingGoal = data.monthlySigningGoal;
+  const tenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+  const reviews = data.engineeringReviews;
+  const measuredWaits = reviews.map(row => row.minutes).filter(minutes => Number.isFinite(minutes) && minutes >= 0);
+  const averageHours = measuredWaits.length ? measuredWaits.reduce((sum, minutes) => sum + minutes, 0) / measuredWaits.length / 60 : null;
+  const deliveries = data.deliveryRisks;
+  const coatingDelays = deliveries.filter(row => row.coatingDelay).length;
 
   return [
     {
       id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
-      note: inquiryDay.replace("-", "/") + " 新增 " + newCount + " 笔",
-      badge: { text: flaggedInquiries.length + " 笔 SLA 预警", tone: "danger", dot: true },
+      note: newCount ? "今日新增 " + newCount + " 笔" : "",
+      badge: warnings ? { text: warnings + " 笔 SLA 预警", tone: "danger", dot: true } : undefined,
       detailLabel: "待响应询价记录",
-      rows: orderedInquiries.map(item => ({
-        id: item.id, title: item.title, description: item.customer + " · " + item.received + " 收到",
-        value: item.warning ? "SLA 预警" : "待响应", tone: item.warning ? "danger" : "neutral", href: item.href
+      rows: inquiries.map(quote => ({
+        id: quote.id, title: quote.subject, description: quote.customer + " · " + receivedDay(quote) + " 收到",
+        value: quote.slaWarning ? "SLA 预警" : "待响应", tone: quote.slaWarning ? "danger" : "neutral",
+        href: destination({ role: "sales", quote: quote.id })
       }))
     },
     {
-      id: "signing", title: "本月签单额", value: formatTenThousands(signedAmount), currency: "¥", unit: "万",
-      note: "目标 ¥" + formatTenThousands(signingGoal) + " 万",
-      progress: { value: signedAmount, target: signingGoal },
+      id: "signing", title: "本月签单额", value: tenThousands(signedAmount), currency: "¥", unit: "万",
+      note: signingGoal > 0 ? "目标 ¥" + tenThousands(signingGoal) + " 万" : "",
+      progress: signingGoal > 0 ? { value: signedAmount, target: signingGoal } : undefined,
       detailLabel: "本月签单明细",
       rows: contracts.map(item => ({
-        id: item.id, title: item.title, description: item.customer + " · " + item.signed + " 签署",
+        id: item.id, title: item.title, description: item.customer + " · " + item.signedOn + " 签署",
         value: formatAmount(item.amount)
       }))
     },
     {
-      id: "engineering", title: "待工程 DFM 评审", value: String(reviewRows.length), unit: "笔",
-      note: "平均等待 " + averageHours.toFixed(1) + " 小时",
-      detailLabel: "待工程评审任务", rows: reviewRows
+      id: "engineering", title: "待工程 DFM 评审", value: String(reviews.length), unit: "笔",
+      note: averageHours === null ? "" : "平均等待 " + averageHours.toFixed(1) + " 小时",
+      detailLabel: "待工程评审任务", rows: reviews
     },
     {
-      id: "delivery", title: "临期/异常交付", value: String(deliveryRows.length), unit: "单",
+      id: "delivery", title: "临期/异常交付", value: String(deliveries.length), unit: "单",
       note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
-      detailLabel: "临期及异常交付清单", rows: deliveryRows
+      detailLabel: "临期及异常交付清单", rows: deliveries
     }
   ];
 }

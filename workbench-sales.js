@@ -2,7 +2,7 @@
 
 const approvedQuoteExample = {
   id: "S00043", customer: "青汀成套", subject: "AE-202 光伏配电柜增补", stage: "approved",
-  version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
+  product: "AE-202 双门柜", version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
@@ -74,16 +74,16 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
   };
 
-  const trackedQuote = { ...approvedQuoteExample };
+  const trackedQuote = { ...approvedQuoteExample, isTask: true };
   const quotes = [
     {
       id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜询价", stage: "selection",
-      version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
+      product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T09:18:00"
     },
     {
       id: "S00042", customer: "砚屿机电", subject: "AE-202 设备控制柜配套", stage: "approval",
-      version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
+      product: "AE-202 双门柜", version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T10:16:00"
     },
     trackedQuote,
@@ -100,6 +100,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       updated: "2026-11-28T16:10:00+08:00", validUntil: "2026-12-05T18:00:00+08:00"
     }
   ];
+  for (const example of quotes) example.isExample = true;
   const initialStages = new Map(quotes.map(quote => [quote.id, { stage: quote.stage, updated: quote.updated }]));
   const recordedIds = new Set();
   function syncQuoteResult(quote) {
@@ -170,7 +171,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     return {
       customer: quote.customer, subject: quote.subject, version: quote.version ?? "草稿",
       drawing: quote.drawing?.file ?? "未上传原图",
-      specification: quote.specification,
+      specification: quote.specification, product: quote.product || "待选型",
       amountLabel: stage.amountLabel,
       amount: quote.unitPrice === null ? "待核算" : formatAmount(quote.unitPrice * quote.quantity),
       unitPrice: quote.unitPrice === null ? "待核算" : formatAmount(quote.unitPrice)
@@ -221,14 +222,15 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   function renderQueue(preferred = selected, refresh = false) {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const range = filter === "followup" ? sentRange : null;
-    const visible = quotes.filter(quote => {
+    const source = range ? workbenchRecords(quotes) : quotes;
+    const visible = source.filter(quote => {
       const stage = stages[quote.stage];
       if (filter !== "all" && stage.group !== filter) return false;
       if (range) {
         const issuedAt = Date.parse(quote.updated);
         if (quote.unitPrice === null || !(issuedAt >= range.start && issuedAt < range.end)) return false;
       }
-      const searchable = [quote.customer, quote.subject, quote.id, stage.label, "AE-202"].join(" ").toLowerCase();
+      const searchable = [quote.customer, quote.subject, quote.id, stage.label, quote.product].join(" ").toLowerCase();
       return terms.every(term => searchable.includes(term));
     });
     if (range) visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
@@ -337,7 +339,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     catch { /* Keep the last confirmed version until the store can be read. */ }
   });
 
-  function openCreate(title = "新建报价") {
+  let creatingInquiry = false;
+  function openCreate({ inquiry = false } = {}) {
+    creatingInquiry = inquiry;
+    const title = inquiry ? "新建询价" : "新建报价";
     createTitle.textContent = title;
     createClose.setAttribute("aria-label", "关闭" + title);
     createForm.reset();
@@ -359,11 +364,13 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       input.reportValidity();
       return;
     }
+    const now = new Date().toISOString();
     const quote = {
-      id: "S" + String(nextQuoteNumber++).padStart(5, "0"),
+      id: "S" + String(nextQuoteNumber++).padStart(5, "0"), isTask: true,
+      inquiryReceivedAt: creatingInquiry ? now : null,
       customer: customerInput.value.trim(), subject: subjectInput.value.trim(), stage: "selection",
       version: null, unitPrice: null, drawing: null, specification: "待选型",
-      quantity: createForm.elements.namedItem("quantity").valueAsNumber, updated: new Date().toISOString()
+      quantity: createForm.elements.namedItem("quantity").valueAsNumber, updated: now
     };
     quotes.unshift(quote);
     initialStages.set(quote.id, { stage: quote.stage, updated: quote.updated });
@@ -371,6 +378,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     search.value = "";
     applyFilter("all");
     renderQueue(quote);
+    onQuoteChanged();
     if (page.hidden) onDraftCreated(quote.id);
     else rows.firstElementChild.querySelector(".queue-row-trigger").focus();
   });
@@ -379,14 +387,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   return {
     openCreate,
     receiveQuoteResult,
-    get homeQuotes() { return quotes.filter(quote => quote === trackedQuote || recordedIds.has(quote.id)); },
+    get homeQuotes() { return workbenchRecords(quotes).filter(quote => quote.isTask || recordedIds.has(quote.id)); },
     get pipelineQuotes() {
-      return quotes.map(quote => ({
+      return workbenchRecords(quotes).map(quote => ({
         ...quote, statusLabel: stages[quote.stage].label, statusTone: stages[quote.stage].tone
       }));
     },
     get sentQuotes() {
-      return quotes.filter(quote => quote.stage === "sent" && quote.unitPrice !== null)
+      return workbenchRecords(quotes).filter(quote => quote.stage === "sent" && quote.unitPrice !== null)
         .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
         .map(quote => ({ ...quote, issuedAt: quote.updated }));
     },

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { projectTasks } = require("./fixtures/workbench-data.js");
 
 function setup() {
   const records = new Map();
@@ -79,6 +80,7 @@ test("完成行按上次待办时间原位收起，显示时间使用发出记�
   const lastPendingUpdate = "2026-12-03T10:42:00+08:00";
   const dispatchedAt = "2026-12-03T08:40:00Z";
   const items = api.getHomeWorkbenchTasks({
+    projectTasks,
     projects: [{ id: "PRJ-0025", owner: "zhou" }, { id: "PRJ-0012", owner: "lin" }],
     people: { zhou: { name: "周临" }, lin: { name: "林予安" }, xu: { name: "许棠" } },
     currentOwner: "lin", quotes: [{ ...quote, stage: "sent", updated: dispatchedAt, lastPendingUpdate }]
@@ -91,6 +93,7 @@ test("完成行按上次待办时间原位收起，显示时间使用发出记�
 test("三条待办各自保留原单地址，并能直接打开同一原单的当前环节", () => {
   const { api, quote } = setup();
   const tasks = api.getHomeWorkbenchTasks({
+    projectTasks,
     projects: [{ id: "PRJ-0025", owner: "zhou" }, { id: "PRJ-0012", owner: "lin" }],
     people: { zhou: { name: "周临" }, lin: { name: "林予安" }, xu: { name: "许棠" } },
     quotes: [quote], currentOwner: "lin", framePreview: false

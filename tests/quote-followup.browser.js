@@ -1,6 +1,7 @@
 // Run from a Playwright CLI tab on the local workbench.
 async page => {
   const context = await page.context().browser().newContext({ viewport: { width: 1655, height: 881 }, locale: "zh-CN" });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const dashboard = new URL("?view=dashboard", page.url()).href;
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const passed = [];
