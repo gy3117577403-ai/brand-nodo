@@ -6,21 +6,18 @@ import { useIsPresent } from "motion/react";
 
 export interface NavigationSearchResult {
   label: string;
-  description?: string;
   group: string;
   href: string;
   icon: LucideIcon;
-  keywords?: string;
 }
 
 function normalize(text: string) {
   return text.normalize("NFKC").toLocaleLowerCase();
 }
 
-export function WorkspaceNavigationSearch({ id, entries, suggestions, onClose, onNavigate }: {
+export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: {
   id: string;
   entries: NavigationSearchResult[];
-  suggestions: NavigationSearchResult[];
   onClose: () => void;
   onNavigate: () => void;
 }) {
@@ -30,10 +27,7 @@ export function WorkspaceNavigationSearch({ id, entries, suggestions, onClose, o
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
-  const matches = terms.length ? entries.filter(entry => {
-    const searchable = normalize([entry.label, entry.description, entry.group, entry.keywords].join(" "));
-    return terms.every(term => searchable.includes(term));
-  }) : suggestions;
+  const matches = entries.filter(entry => terms.every(term => normalize(entry.label).includes(term)));
   const activeIndex = Math.min(index, matches.length - 1);
   const listId = id + "-search-results";
 
@@ -67,12 +61,12 @@ export function WorkspaceNavigationSearch({ id, entries, suggestions, onClose, o
           ref={field}
           type="text"
           role="combobox"
-          aria-label="搜索模块、项目和报价"
+          aria-label="搜索视图"
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={activeIndex >= 0 ? listId + "-" + activeIndex : undefined}
-          placeholder="搜索模块、项目和报价"
+          placeholder="搜索视图"
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -83,12 +77,9 @@ export function WorkspaceNavigationSearch({ id, entries, suggestions, onClose, o
           <X size={17} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
-      <p className="workspace-nav-search-label" aria-live="polite">
-        {terms.length ? "搜索结果 · " + matches.length + " 条" : "常用入口"}
-      </p>
-      {matches.length === 0 && <p className="workspace-nav-search-empty">没有找到匹配的模块、项目或报价</p>}
+      {matches.length === 0 && <p role="status" className="workspace-nav-search-empty">未找到匹配的视图</p>}
       <ul id={listId} ref={results} role="listbox" aria-label="导航搜索结果" className="workspace-nav-search-results">
-        {matches.map(({ href, label, description, group, icon: Icon }, resultIndex) => (
+        {matches.map(({ href, label, group, icon: Icon }, resultIndex) => (
           <li key={href} role="presentation">
             <a
               id={listId + "-" + resultIndex}
@@ -100,11 +91,8 @@ export function WorkspaceNavigationSearch({ id, entries, suggestions, onClose, o
               onPointerMove={event => { if (event.pointerType === "mouse") setIndex(resultIndex); }}
               onClick={onNavigate}
             >
-              <span className="workspace-nav-destination-icon"><Icon size={16} strokeWidth={1.65} aria-hidden="true" /></span>
-              <span className="workspace-nav-destination-label">
-                <span>{label}</span>
-                {description && <small>{description}</small>}
-              </span>
+              <Icon size={16} strokeWidth={1.65} aria-hidden="true" />
+              <span className="workspace-nav-result-name">{label}</span>
               <span className="workspace-nav-search-group">{group}</span>
               <CornerDownLeft size={13} strokeWidth={1.75} aria-hidden="true" className="workspace-nav-search-enter" />
             </a>

@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { WorkspaceNavigation, type WorkspaceNavigationPanels, type WorkspaceNavigationSearchEntries } from "./workspace-navigation";
+import { WorkspaceNavigation, type WorkspaceNavigationViews } from "./workspace-navigation";
 import "./arc/foundation.css";
 import "./project-scope.css";
 
@@ -59,7 +59,7 @@ export function mount(host: HTMLElement, onValueChange: (value: string) => void)
   };
 }
 
-export function mountWorkspaceNav(host: HTMLElement, panels: WorkspaceNavigationPanels = {}, getSearchEntries?: WorkspaceNavigationSearchEntries) {
+export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationViews, currentViewHref: () => string) {
   const links = Array.from(host.querySelectorAll<HTMLAnchorElement>("[data-workspace-view]"), link => ({
     value: link.dataset.workspaceView!,
     label: (link.textContent ?? "").trim(),
@@ -84,6 +84,6 @@ export function mountWorkspaceNav(host: HTMLElement, panels: WorkspaceNavigation
   return (current: string, dashboardHref: string) => {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
     syncCompact();
-    flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} panels={panels} getSearchEntries={getSearchEntries} />));
+    flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} views={views} currentViewHref={currentViewHref} />));
   };
 }

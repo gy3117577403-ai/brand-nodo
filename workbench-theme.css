@@ -151,12 +151,8 @@
 }
 
 /* NODO's light surfaces share one canvas across the workbench views. */
-:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list, .workspace-nav-feature) {
+:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list) {
   background: var(--surface);
-}
-
-:root[data-theme="light"] .workspace-nav-feature-main {
-  background: color-mix(in srgb, var(--selected) 75%, var(--surface));
 }
 
 :root[data-theme="light"] :is(.table-panel, .detail-panel) {

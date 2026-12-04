@@ -301,7 +301,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
   return (
     <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
       <header className="home-todo-heading">
-        <h2 id="home-todo-title"><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
+        <h2 id="home-todo-title" tabIndex={-1}><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
         <div className="home-todo-controls">
           <SegmentedControl
             className="home-todo-filters"

@@ -390,19 +390,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
         .map(quote => ({ ...quote, issuedAt: quote.updated }));
     },
-    navigation: {
-      filters: filters.map(button => ({ value: button.dataset.salesFilter, label: button.textContent.trim() })),
-      get quotes() {
-        return quotes.map(quote => ({
-          id: quote.id, subject: quote.subject, stage: quote.stage,
-          label: stages[quote.stage].label, description: quote.customer + " · " + quote.id
-        }));
-      },
-      get featuredQuote() {
-        return { ...quoteFields(trackedQuote), id: trackedQuote.id,
-          status: stages[trackedQuote.stage].label, tone: stages[trackedQuote.stage].tone };
-      }
-    },
+    get currentFilter() { return filter; },
     taskStage(id) {
       const quote = quotes.find(item => item.id === id);
       if (!quote) return null;

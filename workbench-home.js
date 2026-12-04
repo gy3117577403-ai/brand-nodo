@@ -32,7 +32,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
   const returnedProject = projects.find(project => project.id === "PRJ-0012");
   const items = [
     ...quotes.map(quote => getQuoteTask(quote, currentOwner)),
-    {
+    claimProject && {
       id: claimProject.id, title: "柜体图纸待技术接收", context: claimProject.name,
       customer: claimProject.customer, category: "技术",
       taskStage: { title: "技术接收", instructions: "接收要求", handoff: "上次交接" },
@@ -43,7 +43,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
       source: claimProject.id,
       href: "?role=eng&project=" + claimProject.id, action: "打开技术任务"
     },
-    {
+    returnedProject && {
       id: returnedProject.id, title: "交接退回补件", context: returnedProject.name,
       customer: returnedProject.customer, category: "补件",
       taskStage: { title: "退回补件", instructions: "需补资料", handoff: "退回原因" },
@@ -56,7 +56,7 @@ function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePr
     }
   ];
 
-  return items.map(item => {
+  return items.filter(Boolean).map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
