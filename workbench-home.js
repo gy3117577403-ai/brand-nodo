@@ -32,7 +32,7 @@ function getQuoteTask(quote, currentOwner) {
     id: quote.id, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
     notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? "已批准" : quoteAction),
     customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, flow,
-    module: "销售报价", label: quoteLabel, tone: internal ? "blue" : "green",
+    module: "销售报价", salesRecord: true, label: quoteLabel, tone: internal ? "blue" : "green",
     assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
     handoff: quote.stage === "approved" || sent ? "已批准对客报价 " + quote.version : quoteLabel,
@@ -49,10 +49,9 @@ function quoteLineTasks(quote, currentOwner) {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
     const label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
-    const params = new URLSearchParams({role:"sales",quote:quote.id,rid:quote.intake.requestId,line:line.key});
     return { ...task, id:quote.intake.requestId + "." + line.key, docCode:quote.id, quoteId:quote.id,
       requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
-      next:line.status==="missing" ? line.reason : task.next, href:"?"+params };
+      next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
   });
 }
 
@@ -190,8 +189,7 @@ function mountHomeTaskPanel(page, onClose) {
   }
 
   function placePanel() {
-    const expanded = panel.hasAttribute("data-selection");
-    const host = wide.matches && !expanded ? desktopSlot : page;
+    const host = wide.matches ? desktopSlot : page;
     if (panel.parentElement !== host) {
       stopResize();
       const focused = panel.contains(document.activeElement) ? document.activeElement : null;
@@ -201,8 +199,8 @@ function mountHomeTaskPanel(page, onClose) {
     if (!panel.hidden) {
       for (const dialog of quoteFollowup.querySelectorAll("dialog[open]")) dialog.close();
     }
-    quoteFollowup.hidden = wide.matches && !expanded && !panel.hidden;
-    scroll.inert = (!wide.matches || expanded) && !panel.hidden;
+    quoteFollowup.hidden = wide.matches && !panel.hidden;
+    scroll.inert = !wide.matches && !panel.hidden;
   }
 
   function flyoutPose() {
@@ -235,7 +233,6 @@ function mountHomeTaskPanel(page, onClose) {
 
   function show(stage, render, { animate = true } = {}) {
     const changed = taskId !== stage.id;
-    panel.toggleAttribute("data-selection", Boolean(stage.selection));
     const opening = taskId === null;
     const motionEnabled = animate && !reduced.matches && typeof panel.animate === "function";
     const previousHeight = changed && !opening && wide.matches && motionEnabled ? panel.offsetHeight : 0;
@@ -290,7 +287,6 @@ function mountHomeTaskPanel(page, onClose) {
       disposeBody?.();
       disposeBody = undefined;
       body.replaceChildren();
-      panel.removeAttribute("data-selection");
       placePanel();
       afterClose?.();
     };
@@ -320,5 +316,5 @@ function mountHomeTaskPanel(page, onClose) {
   });
   placePanel();
 
-  return { get id() { return taskId; }, track(id) { if (panel.hasAttribute("data-selection")) taskId = id; }, show, close };
+  return { get id() { return taskId; }, show, close };
 }

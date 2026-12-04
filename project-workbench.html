@@ -507,7 +507,6 @@
     dialog::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
     .form-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
     .form-heading h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
-    #sales-quote-title:focus { outline: none; }
     .form-body { display: grid; gap: 13px; padding: 16px; }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
@@ -977,8 +976,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
-  <link rel="stylesheet" href="./workbench-sales.css?v=4">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=50">
+  <link rel="stylesheet" href="./workbench-sales.css?v=5">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=51">
 </head>
 <body>
   <div class="workspace">
@@ -1014,7 +1013,7 @@
 
     <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
       <header class="page-heading sales-heading">
-        <h1 id="sales-title">销售工作台</h1>
+        <h1 id="sales-title">销售报价</h1>
         <div class="sales-tools">
           <label class="search sales-search">
             <span class="icon icon-search" aria-hidden="true"></span>
@@ -1031,7 +1030,7 @@
         <section class="queue-panel" aria-labelledby="sales-queue-title">
           <header class="queue-header">
             <div class="queue-title">
-              <h2 id="sales-queue-title">我的待办</h2>
+              <h2 id="sales-queue-title">报价列表</h2>
               <span class="queue-count tabular" id="sales-count" role="status"></span>
             </div>
             <div class="sales-filters" role="group" aria-label="待办范围">
@@ -1080,7 +1079,7 @@
             </button>
           </td>
           <td class="queue-reference">
-            <strong class="tabular" data-field="id"></strong>
+            <a class="sales-line-link tabular" data-field="id"></a>
             <span class="tabular" data-field="version"></span>
           </td>
           <td><span class="status" data-field="stage"></span></td>
@@ -1136,21 +1135,12 @@
         </article>
       </template>
 
-      <dialog id="sales-quote-dialog" aria-labelledby="sales-quote-title">
-        <form method="dialog">
-          <div class="form-heading">
-            <h2 id="sales-quote-title" tabindex="-1"></h2>
-            <button type="submit" class="button ghost icon-button" aria-label="关闭报价资料">
-              <span class="icon icon-close" aria-hidden="true"></span>
-            </button>
-          </div>
-        </form>
-      </dialog>
       <template id="sales-quote-sheet-template">
         <div class="sales-quote-document">
+          <h1 data-sales-record-title tabindex="-1"></h1>
           <dl class="form-body form-grid sales-quote-sheet">
-            <div data-quote-identity><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
-            <div data-quote-identity><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
+            <div><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
+            <div><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
             <div><dt>客户</dt><dd data-field="customer"></dd></div>
             <div><dt>商机</dt><dd data-field="subject"></dd></div>
             <div><dt>产品</dt><dd data-field="product"></dd></div>
@@ -1163,12 +1153,21 @@
           <section class="sales-intake-summary" data-intake-summary hidden></section>
           <div class="form-actions sales-quote-actions">
             <span class="queue-time" role="status" data-sales-dispatch-status></span>
-            <button type="submit" class="button" data-sales-return-home>返回待办</button>
             <button type="button" class="button primary" data-sales-dispatch hidden>登记已发出</button>
           </div>
         </div>
       </template>
 
+    </main>
+
+    <main id="sales-record" aria-label="销售报价原单" hidden>
+      <nav class="sales-record-path" aria-label="报价位置">
+        <button type="button" id="sales-record-back"><span aria-hidden="true">←</span> <span id="sales-record-return-label">返回报价列表</span></button>
+        <span>销售报价</span>
+        <span aria-hidden="true">›</span><span id="sales-record-code" class="tabular"></span>
+        <span aria-hidden="true" data-record-line hidden>›</span><strong id="sales-record-line" aria-current="page" hidden></strong>
+      </nav>
+      <div id="sales-record-body"></div>
     </main>
 
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
@@ -1382,10 +1381,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=56"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=57"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=14"></script>
-  <script src="./workbench-home.js?v=16"></script>
+  <script src="./workbench-sales.js?v=15"></script>
+  <script src="./workbench-home.js?v=17"></script>
   <script>
     "use strict";
 
@@ -1465,6 +1464,7 @@
     const listView = { page: byId("project-workbench") };
     const homeView = { page: byId("home-workbench") };
     const salesView = { page: byId("sales-workbench") };
+    const salesRecordView = { page: byId("sales-record") };
     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
     let activeView = null;
     const scopeHost = byId("project-scope");
@@ -1856,6 +1856,11 @@
         if (!ui.filter.hidden) {
           event.preventDefault();
           setFilterOpen(false, true);
+        } else if (activeView === salesRecordView) {
+          if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="listbox"]') ||
+              [...document.querySelectorAll('[role="dialog"][data-state="open"], [role="listbox"]')].some(node => node.getClientRects().length)) return;
+          event.preventDefault();
+          returnFromSalesRecord();
         } else if (homeTaskPanel.id) {
           event.preventDefault();
           returnFromTodoStage();
@@ -1913,7 +1918,7 @@
     function syncWorkspaceNavigation() {
       let current = state.role;
       if (activeView === homeView) current = "dashboard";
-      if (activeView === salesView) current = "sales";
+      if (activeView === salesView || activeView === salesRecordView) current = "sales";
       if (renderWorkspaceNav) {
         renderWorkspaceNav(current, workspaceBrand.href);
         return;
@@ -1934,8 +1939,11 @@
     let renderHomeRecentQuotes;
     let renderHomePipeline;
     let salesWorkbench;
+    let todoScope = "all";
+    let pendingTodoReturn = null;
+    let pendingSalesListReturn = null;
     function refreshHomeTodos() {
-      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id);
+      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope);
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -1967,8 +1975,7 @@
         company: "NODO", companyId: "nodo", ownerId: homeOwnerId,
         getProjects: () => workbenchRecords(projects).filter(project => project.stage !== "closed")
           .map(({ id, name, customer }) => ({ id, name, customer })),
-        onRestored: () => applyWorkspaceLocation(),
-        trackLine: id => homeTaskPanel.track(id)
+        onRestored: () => applyWorkspaceLocation()
       });
       homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
@@ -1979,7 +1986,8 @@
         () => getHomeWorkbenchMetrics({ quotes: salesWorkbench.homeQuotes, destination: workspaceDestination, formatAmount }),
         navigateWorkspace
       );
-      renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId);
+      renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId,
+        scope => { todoScope = scope; refreshHomeTodos(); }, restoreTodoPosition);
       renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
         quoteHref: quote => workspaceDestination({ role: "sales", quote }),
         formatAmount
@@ -2081,7 +2089,7 @@
 
     function currentViewHref() {
       if (activeView === homeView) return navigationViews.dashboard[0].href;
-      if (activeView === salesView) return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
+      if (activeView === salesView || activeView === salesRecordView) return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
       if (state.role === "all") return workspaceDestination({ scope: state.scope });
       if (state.status !== "all") return workspaceDestination({ role: state.role, status: state.status });
       return workspaceDestination({ role: state.role, scope: state.scope });
@@ -2107,12 +2115,6 @@
     function resolveHomeTask(route) {
       if (framePreview || route.get("task") !== "current") return null;
       const role = route.get("role");
-      if (role === "sales" && !route.has("project")) {
-        const quoteId = route.get("quote");
-        const tasks = homeTasks.filter(task => (route.get("rid") ? route.get("rid") === task.requestId : (task.quoteId ?? task.id) === quoteId));
-        const task = route.has("line") ? tasks.find(item => item.lineKey === route.get("line")) : tasks.find(item => item.assignee === homeOwnerId) ?? tasks[0];
-        return task ? salesWorkbench.taskStage(quoteId, task) : null;
-      }
       const id = route.get("project");
       const task = homeTasks.find(item => item.id === id && item.taskStage);
       if (!task) return null;
@@ -2159,9 +2161,6 @@
     function renderHomeTask(stage, options) {
       if (!stage) return;
       homeTaskPanel.show(stage, body => {
-        if (!stage.project) {
-          return salesWorkbench.renderTask(stage, body);
-        }
         body.innerHTML = homeProjectTaskMarkup(stage.project, stage.task);
       }, options);
     }
@@ -2171,6 +2170,40 @@
       const row = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
       (row ?? byId("home-workbench-todos").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
+
+    function isSalesRecord(route) {
+      return !framePreview && route.get("role") === "sales" && route.has("quote") && !route.has("project")
+        && (route.get("task") === "current" || route.has("line"));
+    }
+
+    function todoTableScroller() {
+      return byId("home-todo-table")?.querySelector("table")?.parentElement;
+    }
+
+    function restoreTodoPosition() {
+      if (!pendingTodoReturn || activeView !== homeView || !salesWorkbench?.recordsLoaded) return;
+      const { taskId, top, left } = pendingTodoReturn;
+      pendingTodoReturn = null;
+      restoreTodoFocus(taskId);
+      byId("home-workbench-scroll").scrollTop = top;
+      const table = todoTableScroller();
+      if (table) table.scrollLeft = left;
+    }
+
+    function returnFromSalesRecord() {
+      if (activeView !== salesRecordView || returningFromTask) return;
+      if (history.state?.salesOrigin || history.state?.fromTodoList) {
+        returningFromTask = true;
+        history.back();
+      } else {
+        const route = new URLSearchParams(location.search);
+        const params = { role: "sales", quote: route.get("quote") };
+        if (route.has("rid")) params.rid = route.get("rid");
+        history.replaceState(null, "", workspaceDestination(params));
+        applyWorkspaceLocation();
+      }
+    }
+    byId("sales-record-back").addEventListener("click", returnFromSalesRecord);
 
     function focusTodoList() {
       if (activeView !== homeView || location.hash !== todoAnchor) return;
@@ -2203,16 +2236,22 @@
       const route = new URLSearchParams(location.search);
       const stage = resolveHomeTask(route);
       const previousTask = homeTaskPanel.id;
-      const onHome = route.get("view") === "dashboard" || Boolean(stage);
+      const onRecord = isSalesRecord(route);
+      const onHome = !onRecord && (route.get("view") === "dashboard" || Boolean(stage));
       const requestedRole = route.get("role");
-      const onSales = !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
+      const onSales = !onRecord && !onHome && !framePreview && requestedRole === "sales" && !route.has("project");
       let nextView = listView;
       if (onHome) nextView = homeView;
       if (onSales) nextView = salesView;
+      if (onRecord) nextView = salesRecordView;
       const viewChanged = activeView !== nextView;
       const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
 
       if (viewChanged) {
+        if (activeView === salesRecordView) salesWorkbench.closeRecord();
+        pendingTodoReturn = onHome && !stage ? history.state?.todoPosition : null;
+        if (pendingTodoReturn) todoScope = pendingTodoReturn.scope;
+        pendingSalesListReturn = onSales ? history.state?.salesListPosition : null;
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
         for (const { page } of [salesView, homeView]) {
@@ -2222,11 +2261,13 @@
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
+        salesRecordView.page.hidden = activeView !== salesRecordView;
         listView.page.hidden = activeView !== listView;
         renderHomeKpis?.(onHome);
       }
 
-      const locateTodos = onHome && !stage && location.hash === todoAnchor;
+      const hasTodoPosition = onHome && !stage && Boolean(history.state?.todoPosition);
+      const locateTodos = onHome && !stage && !hasTodoPosition && location.hash === todoAnchor;
       if (stage) renderHomeTask(stage, { animate: !viewChanged });
       else if (onHome && previousTask) homeTaskPanel.close({
         afterClose: locateTodos ? focusTodoList : () => restoreTodoFocus(previousTask)
@@ -2236,10 +2277,19 @@
       let openedQuote = false;
       if (onHome) {
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
+      } else if (onRecord) {
+        const fromTodos = history.state?.salesOrigin === "todo" || history.state?.fromTodoList;
+        byId("sales-record-return-label").textContent = fromTodos ? "返回我的待办" : "返回报价列表";
+        salesWorkbench.openRecord(route);
       } else if (onSales) {
-        document.title = "销售工作台 · NODO";
+        document.title = "销售报价 · NODO";
         const sentRange = window.WorkbenchArcScope?.parseQuoteSentRange?.(route.get("sentFrom"), route.get("sentTo"));
-        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), sentRange);
+        openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), sentRange, route.get("rid"));
+        if (pendingSalesListReturn && salesWorkbench.recordsLoaded) {
+          salesWorkbench.restoreList(pendingSalesListReturn);
+          pendingSalesListReturn = null;
+          openedQuote = true;
+        }
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         document.title = framePreview ? "布局预览" : (role === "all" ? "项目" : roleNames[role]) + " · NODO";
@@ -2262,7 +2312,7 @@
       refreshHomePipeline();
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
-      else if (!locateTodos && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
+      else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
         const visibleCurrentLink = [...workspaceNav.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
         (visibleCurrentLink ?? workspaceNav.querySelector(".workspace-nav-disclosure"))?.focus({ preventScroll: true });
       }
@@ -2283,11 +2333,24 @@
           return true;
         }
         try {
+          const openingRecord = isSalesRecord(next.searchParams);
+          let salesOrigin;
+          if (openingRecord && activeView === homeView) {
+            salesOrigin = "todo";
+            const params = next.searchParams;
+            const taskId = params.has("line") ? params.get("rid") + "." + params.get("line") : params.get("quote");
+            const todoPosition = { scope: todoScope, taskId, top: byId("home-workbench-scroll").scrollTop,
+              left: todoTableScroller()?.scrollLeft ?? 0 };
+            history.replaceState({ ...history.state, todoPosition }, "");
+          } else if (openingRecord && activeView === salesView) {
+            salesOrigin = "list";
+            history.replaceState({ ...history.state, salesListPosition: salesWorkbench.listPosition() }, "");
+          }
           const fromTodoList = activeView === homeView && resolveHomeTask(next.searchParams);
           const fromPipeline = activeView === homeView && next.searchParams.get("view") === "dashboard"
             && next.searchParams.has("productionOrder");
           if (fromTodoList && homeTaskPanel.id) history.replaceState(history.state, "", next);
-          else history.pushState(fromTodoList ? { fromTodoList: true } : fromPipeline ? { fromPipeline: true } : null, "", next);
+          else history.pushState(salesOrigin ? { salesOrigin } : fromTodoList ? { fromTodoList: true } : fromPipeline ? { fromPipeline: true } : null, "", next);
         } catch {
           return false;
         }
@@ -2297,7 +2360,7 @@
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);
-    byId("clear-sales-sent-range").addEventListener("click", navigateWorkspace);
+    salesView.page.addEventListener("click", navigateWorkspace);
     window.addEventListener("popstate", applyWorkspaceLocation);
     applyWorkspaceLocation();
   </script>

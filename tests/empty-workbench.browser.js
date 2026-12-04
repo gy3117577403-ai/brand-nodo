@@ -107,8 +107,8 @@ async page => {
     await todo.locator('[data-task-id="' + id + '"]').waitFor();
     await pipeline.getByRole("link", { name: new RegExp(id) }).waitFor();
     await todo.locator('[data-task-id="' + id + '"]').click();
-    await tab.locator("#home-task-panel").getByText("业务录入核对", { exact: true }).waitFor();
-    assert(!(await tab.locator("#home-task-panel").innerText()).includes("AE-202"), "新单详情无样例型号");
+    await tab.locator("#sales-record").getByText("业务录入核对", { exact: true }).waitFor();
+    assert(!(await tab.locator("#sales-record").innerText()).includes("AE-202"), "新单详情无样例型号");
     checks.push("手工新建询价进入待办、管线和待响应指标，点待办打开同一张原单");
     await tab.keyboard.press("Escape");
     await tab.getByRole("link", { name: "项目列表", exact: true }).click();

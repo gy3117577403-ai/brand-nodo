@@ -70,8 +70,6 @@
 .home-task-heading h2:focus { outline: none; }
 .home-task-body { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--scroll-thumb) var(--surface); }
 .home-task-panel[data-resizing] .home-task-body { overflow: hidden; }
-.home-task-panel [data-quote-identity] { display: none; }
-.home-task-panel .sales-quote-actions [data-sales-dispatch-status] { flex-basis: 100%; }
 
 .home-task-panel[data-project] .home-task-heading h2 { font-size: 20px; }
 .home-task-panel[data-project] .home-task-reference { order: 0; margin: 6px 0 0; }

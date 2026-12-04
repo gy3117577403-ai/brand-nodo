@@ -24,6 +24,7 @@ type WorkbenchTask = {
   date: string;
   next: string;
   stageHref: string;
+  salesRecord?: boolean;
 };
 
 const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
@@ -104,13 +105,15 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   </div>;
 }
 
-function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
+function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setScope, onLayout }: {
   tasks: WorkbenchTask[];
   currentOwner: string;
   visible: boolean;
   activeTaskId: string | null;
+  scope: TodoScope;
+  setScope: (value: TodoScope) => void;
+  onLayout: () => void;
 }) {
-  const [scope, setScope] = useState<TodoScope>("all");
   const [notesOpen, setNotesOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<string | null>(null);
   const [noteWidth, setNoteWidth] = useState(noteWidths.initial);
@@ -120,6 +123,10 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
   // Previously dispatched versions are already outside the inbox on a fresh visit.
   const [acknowledged, setAcknowledged] = useState(() => new Set(tasks.filter(isFinished).map(completionKey)));
   const reduced = useReducedMotion();
+
+  useLayoutEffect(() => {
+    if (visible) onLayout();
+  });
 
   useLayoutEffect(() => {
     const frame = tableFrame.current;
@@ -274,7 +281,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
           <a
             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
             data-finished={finished || undefined} data-actionable={actionable || undefined}
-            aria-controls="home-task-panel" aria-current={task.id === activeTaskId ? "true" : undefined}
+            aria-controls={task.salesRecord ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
             aria-label={(task.docCode ?? task.id) + "，" + (task.lineName ? task.lineName + "，" : "") + action + "，" + task.label}
             title={task.label + " · " + task.context}
             onKeyDown={focusAdjacentTask}
@@ -369,10 +376,12 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId }: {
   );
 }
 
-export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string) {
+export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string,
+  setScope: (value: TodoScope) => void, onLayout: () => void) {
   const root = createRoot(host);
-  const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null) =>
-    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId} />);
+  const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null, scope: TodoScope = "all") =>
+    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId}
+      scope={scope} setScope={setScope} onLayout={onLayout} />);
   render(tasks, false);
   return render;
 }

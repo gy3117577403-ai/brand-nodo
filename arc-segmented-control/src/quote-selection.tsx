@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
@@ -124,18 +123,20 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
   }, [Boolean(doc)]);
   if (!doc)
     return (
-      <main className="sel-page arc-workbench-theme sel-load">
-        <button data-return-to-todos>
-          <ArrowLeft size={16} />
-          我的待办
-        </button>
+      <section className="sel-page arc-workbench-theme sel-load">
         <h1>报价选型</h1>
         <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价与原图…"}</p>
         {loadError && <Button onClick={() => retry((a) => a + 1)}>重新连接</Button>}
-      </main>
+      </section>
     );
-  const line =
-    doc.lines.find((l) => l.key === key) ?? doc.lines.find((l) => l.status !== "submitted") ?? doc.lines[0];
+  const selectedLine = doc.lines.find((item) => item.key === key);
+  if (!selectedLine) return (
+    <section className="sel-page arc-workbench-theme sel-load">
+      <h1>{doc.code}</h1>
+      <p role="alert">这张报价中找不到指定明细。</p>
+    </section>
+  );
+  const line = selectedLine;
   const locked = line.status === "submitted";
   const buffer = locked ? undefined : edits[line.key];
   const f = buffer?.fields || line.fields;
@@ -407,17 +408,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
     </section>
   );
   return (
-    <main className="sel-page arc-workbench-theme" aria-label="报价选型">
+    <section className="sel-page arc-workbench-theme" aria-label="报价选型">
       <header className="sel-heading">
         <div className="sel-heading-text">
-          <div className="sel-crumb">
-            <button type="button" data-return-to-todos>
-              <ArrowLeft size={14} />
-              我的待办
-            </button>
-            <ChevronRight size={12} />
-            <span>销售报价</span>
-          </div>
           <div className="sel-title">
             <h1 ref={focusHeader} tabIndex={-1}>
               {doc.code}
@@ -661,7 +654,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
           </div>
         </DialogContent>
       </Dialog>
-    </main>
+    </section>
   );
 }
 export function mountQuoteSelection(host: HTMLElement, props: Props) {

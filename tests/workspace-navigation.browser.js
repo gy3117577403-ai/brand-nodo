@@ -194,7 +194,7 @@ async page => {
 
     await tab.goto(new URL("?role=sales&quote=S00043", dashboard).href);
     await tab.locator("#sales-quote-detail [data-sales-open-quote]").click();
-    const sheet = tab.locator("#sales-quote-dialog");
+    const sheet = tab.locator("#sales-record");
     await sheet.locator("[data-sales-dispatch]").click();
     await sheet.getByText(/已登记发出/).first().waitFor();
     await tab.keyboard.press("Escape");

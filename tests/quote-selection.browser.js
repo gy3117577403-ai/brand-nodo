@@ -67,6 +67,8 @@ async (page) => {
     });
     await tab.reload();
     const row = (i) => tab.locator('a[data-task-id="' + id + "." + keys[i] + '"]');
+    const mine = tab.locator("#home-workbench-todos").getByRole("button", { name: /^待我处理/ });
+    await mine.click();
     await row(0).locator("xpath=ancestor::tr").getByText(code, { exact: true }).click();
     await body.getByRole("heading", { name: "AE-202 双门控制柜", exact: true }).waitFor();
     await body.locator(".sel-paper:visible").waitFor();
@@ -205,8 +207,10 @@ async (page) => {
       );
     passed.push("CAD 下载、图片补件、Arc 勾选提交、离线失败后重试、独立核算收件与原件读取");
 
-    await button("我的待办").click();
+    await tab.getByRole("button", { name: "返回我的待办", exact: true }).click();
     await row(1).waitFor();
+    assert(await mine.getAttribute("aria-pressed") === "true", "办结后仍回到待我处理筛选");
+    assert(await row(0).count() === 0 && await row(2).isVisible(), "已提交项离开销售待办，未提交项保留");
     await row(1).click();
     await body
       .locator(".sel-reason")
