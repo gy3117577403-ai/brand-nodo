@@ -43,13 +43,13 @@ async page => {
 
     await search.waitFor();
     const closed = await geometry();
-    assert(closed.header.height === 52 && closed.nav.width === 500 && closed.nav.height === 42 &&
-      closed.shell.width === 500 && closed.shell.height === 42, "桌面规格");
-    assert(await desktop.getByRole("link").evaluateAll(links => links.length === 5 && links.every(link => {
+    assert(closed.header.height === 52 && closed.nav.width === 582 && closed.nav.height === 42 &&
+      closed.shell.width === 582 && closed.shell.height === 42, "桌面规格");
+    assert(await desktop.getByRole("link").evaluateAll(links => links.length === 6 && links.every(link => {
       const label = link.querySelector(".workspace-nav-label").getBoundingClientRect();
       const frame = link.getBoundingClientRect();
       return getComputedStyle(link).fontSize === "15px" && label.left >= frame.left && label.right <= frame.right;
-    })), "五项的 15 px 文字完整显示");
+    })), "六项的 15 px 文字完整显示");
     assert(await search.evaluate(button => {
       const box = button.getBoundingClientRect();
       return box.width === 36 && box.height === 36 && button.querySelector("svg").getBoundingClientRect().width === 18 &&
@@ -57,7 +57,7 @@ async page => {
     }), "独立的搜索点击区、图标与隔线");
     assert(await home.evaluate(link => getComputedStyle(link).fontWeight === "700" &&
       getComputedStyle(link.parentElement).backgroundColor === "rgb(220, 238, 229)"), "当前页使用浅绿和粗体");
-    checks.push("500×42 导航、52 顶栏、15 px 字体与独立搜索");
+    checks.push("582×42 导航、52 顶栏、15 px 字体与独立搜索");
 
     const modules = [
       ["工作台", "dashboard", [
@@ -70,6 +70,11 @@ async page => {
         ["全部报价", "?role=sales&queue=all"], ["需我处理", "?role=sales&queue=mine"],
         ["待内部处理", "?role=sales&queue=internal"], ["客户跟进", "?role=sales&queue=followup"],
         ["客户管理", "?role=sales&view=customers"]
+      ]],
+      ["价格库", "prices", [
+        ["附件库", "?view=prices&library=accessory"], ["辅料库", "?view=prices&library=auxiliary"],
+        ["板料价格", "?view=prices&library=sheet"], ["喷涂价格", "?view=prices&library=coating"],
+        ["包装价格", "?view=prices&library=packaging"]
       ]],
       ["技术任务", "eng", [
         ["全部任务", "?role=eng&scope=all"], ["可领取", "?role=eng&status=claim"],
@@ -105,6 +110,9 @@ async page => {
         }), "我的待办锚点与实际滚动位置");
       } else if (query.get("view") === "customers") {
         await tab.getByRole("main", exact("客户管理")).getByRole("heading", exact("客户管理")).waitFor();
+      } else if (query.get("view") === "prices") {
+        const entry = modules.find(([, key]) => key === "prices")[2].find(([, href]) => href === route);
+        await tab.locator("#price-library").getByRole("tab", exact(entry[0])).and(tab.locator('[aria-selected="true"]')).waitFor();
       } else if (query.has("queue")) {
         await tab.locator('#sales-workbench:not([hidden]) [data-sales-filter="' + query.get("queue") + '"][aria-pressed="true"]').waitFor();
       } else {
@@ -122,7 +130,7 @@ async page => {
       await checkEntries(panel, entries);
       await tab.waitForFunction(goal => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().height - goal) < 1,
         56 + 44 * Math.ceil(entries.length / 2));
-      assert((await geometry()).shell.width === 500 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
+      assert((await geometry()).shell.width === 582 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
       assert(await panel.getByRole("link").evaluateAll(links => {
         const boxes = links.map(link => link.getBoundingClientRect());
         const aligned = boxes.length === 1
@@ -137,7 +145,7 @@ async page => {
     await tab.mouse.move(10, 73);
     await shell.locator("xpath=self::*[not(@data-expanded)]").waitFor();
     assert(sameAnchors(closed, await geometry()), "收起时两侧位置固定");
-    checks.push("五组单行入口、两种展开高度和悬停切换");
+    checks.push("六组单行入口、展开高度和悬停切换");
 
     for (const [module, , entries] of modules) {
       for (const [name, route] of entries) {
@@ -221,15 +229,15 @@ async page => {
 
     await tab.goto(dashboard);
     await search.waitFor();
-    for (const width of [320,540,767,768,900,920,921,1024,1280,1655]) {
+    for (const width of [320,540,767,768,900,990,991,1024,1280,1655]) {
       await tab.setViewportSize({ width, height: 900 });
-      const expected = width > 920 ? 500 : 188;
+      const expected = width > 990 ? 582 : 188;
       await tab.waitForFunction(value => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().width - value) < 1, expected);
       const layout = await geometry();
       assert(Math.abs(layout.nav.x + layout.nav.width / 2 - width / 2) < 1 &&
         (width < 768 || (layout.header.height === 52 && layout.nav.right <= layout.actions.x)), width + " px 顶栏布局");
     }
-    await tab.setViewportSize({ width: 921, height: 460 });
+    await tab.setViewportSize({ width: 991, height: 460 });
     await sales.press("ArrowDown");
     await panelFor("销售报价").getByRole("link", exact("客户跟进")).waitFor();
     assert(openBetweenAnchors(await geometry()), "窄桌面面板避开两侧入口");
@@ -243,7 +251,7 @@ async page => {
     await verifyDestination("?view=dashboard#home-workbench-todos");
     await nav.getByRole("button", { name: /切换模块/ }).click();
     await mobile.getByRole("button", exact("查看采购跟进视图")).click();
-    await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules[4][2]);
+    await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules.find(([, key]) => key === "buy")[2]);
     await mobile.getByRole("link", exact("待下单")).click();
     await verifyDestination("?role=buy&status=order");
     await search.click();

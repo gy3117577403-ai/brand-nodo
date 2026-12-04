@@ -235,7 +235,7 @@ export function SpecForm({
           },
           {
             title:
-              "附件与辅料" + (parts.length + f.extras.length ? " · " + (parts.length + f.extras.length) : ""),
+              "柜型基准与其他选配" + (parts.length + f.extras.length ? " · " + (parts.length + f.extras.length) : ""),
             content: (
               <div className="sel-parts">
                 {parts.length > 0 && (

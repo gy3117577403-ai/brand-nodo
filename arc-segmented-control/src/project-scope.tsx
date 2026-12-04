@@ -16,6 +16,7 @@ export { parseQuoteSentRange } from "./recent-quote-data";
 export { mountWorkspaceHeader } from "./workspace-header";
 export { mountQuoteIntake } from "./quote-intake";
 export { mountCustomerDirectory } from "./customer-directory";
+export { mountPriceLibrary } from "./price-library";
 export { mountQuoteSelection } from "./quote-selection";
 export { rememberQuoteCode } from "./quote-intake-store";
 export { selectionQuotes, selectionFileUrl } from "./selection-api";

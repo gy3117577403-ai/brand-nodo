@@ -22,6 +22,7 @@ import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./selection-drawing";
 import { SpecForm, labels, findIssue } from "./selection-specs";
+import { QuoteMaterials } from "./quote-materials";
 import {
   costingUrl,
   explain,
@@ -369,6 +370,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
             />
           </fieldset>
         )}
+        <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key }}
+          base={f.unit || line.unit || "台"} disabled={busy}
+          onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
       </div>
       <div className="sel-line-actions">
         {!locked && (

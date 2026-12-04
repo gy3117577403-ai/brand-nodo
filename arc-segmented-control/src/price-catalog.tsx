@@ -1,0 +1,161 @@
+import { useEffect, useState, type MouseEvent } from "react";
+import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Search } from "lucide-react";
+import Button from "./arc/button/button";
+import { Card } from "./arc/card/card";
+import { FilterToolbar, type FilterChip } from "./arc/filter-toolbar/filter-toolbar";
+import {
+  amount, assetUrl, loadPrices, modelKinds, modelStatus, priceLabels,
+  type ModelContext, type ModelKind, type PriceKind, type PriceRecord,
+} from "./price-library-api";
+
+export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
+  const quote = context?.quote;
+  const line = context?.line;
+  const key = [kind, quote, line].join("/");
+  const [version, refresh] = useState(0);
+  const [data, setData] = useState<{ key: string; items: PriceRecord[]; configured: boolean; error?: string }>();
+
+  useEffect(() => {
+    const request = new AbortController();
+    const scope = quote && line ? { quote, line } : undefined;
+    loadPrices(kind, scope, request.signal).then(
+      (value) => { if (!request.signal.aborted) setData({ key, ...value }); },
+      (error) => {
+        if (!request.signal.aborted) setData({ key, items: [], configured: true,
+          error: error instanceof Error ? error.message : "价格库暂不可用。" });
+      },
+    );
+    return () => request.abort();
+  }, [kind, quote, line, key, version]);
+
+  const current = data?.key === key ? data : undefined;
+  return {
+    items: current?.items ?? [],
+    busy: !current,
+    configured: current?.configured,
+    error: current?.error,
+    reload: () => { setData(undefined); refresh((value) => value + 1); },
+    replace: (item: PriceRecord) => setData((prev) => prev && {
+      ...prev, items: prev.items.map((row) => row.id === item.id ? item : row),
+    }),
+  };
+}
+
+type CatalogProps = {
+  kind: PriceKind;
+  data: ReturnType<typeof usePriceCatalog>;
+  onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
+};
+
+const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "已定价";
+const assetFilter = (item: PriceRecord) => item.meshUrl ? "有三维" : "暂无三维";
+const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
+  category: item.category, price: priceFilter(item), mesh: assetFilter(item),
+} as Record<string, string>)[chip.id];
+const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
+const byCode = new Intl.Collator("zh-CN", { numeric: true });
+
+export function UnitPrice({ item }: { item: { price: string | null; unit: string } }) {
+  return <span className="price-value" data-missing={item.price === null || undefined}>
+    <strong>{amount(item.price)}</strong>{item.price !== null && <small> / {item.unit}</small>}
+  </span>;
+}
+
+export function PriceCatalog({ kind, data, onOpen }: CatalogProps) {
+  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<FilterChip[]>([]);
+  const [mode, setMode] = useState<"grid" | "list">("grid");
+  const [sort, setSort] = useState("priced");
+  const models = modelKinds.includes(kind as ModelKind);
+  const words = normalized(query).split(/\s+/).filter(Boolean);
+  const rows = data.items.filter((item) => {
+    const haystack = normalized([item.name, item.code, item.modelCode, item.specification].join(" "));
+    return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
+  }).sort((a, b) =>
+    (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
+    byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
+  const categories = Array.from(new Set(data.items.map((item) => item.category).filter(Boolean))).sort(byCode.compare);
+  const fields = [
+    { id: "category", label: "分类", options: categories },
+    { id: "price", label: "价格状态", options: ["已定价", "待补价"] },
+    ...(models && data.items.some((item) => item.meshUrl) ? [
+      { id: "mesh", label: "模型状态", options: ["有三维", "暂无三维"] },
+    ] : []),
+  ].filter((field) => field.options.length > 0);
+  const open = (item: PriceRecord, event: MouseEvent<HTMLButtonElement>) =>
+    onOpen(item, rows.map((row) => row.id), event.currentTarget);
+
+  return <div className="price-catalog">
+    <div className="price-toolbar">
+      <label className="price-search">
+        <Search size={17} aria-hidden="true" />
+        <input type="search" aria-label="搜索名称、型号或规格" placeholder="搜索名称、型号或规格"
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <FilterToolbar label="目录筛选" filters={filters}
+        onRemove={(id) => setFilters(filters.filter((filter) => filter.id !== id))}
+        onClearAll={() => setFilters([])}
+        addFilter={data.items.length ? { fields, label: "筛选", align: "start",
+          onAdd: (chip) => setFilters((old) => [...old.filter((filter) => filter.id !== chip.id), chip]),
+        } : undefined}
+      />
+      <label className="price-sort">
+        <span className="price-sr">目录排序</span>
+        <select aria-label="目录排序" value={sort} onChange={(event) => setSort(event.target.value)}>
+          <option value="priced">已定价优先</option><option value="code">按型号排序</option>
+        </select>
+      </label>
+      {models && <div className="price-mode" role="group" aria-label="目录显示方式">
+        <button type="button" title="宫格" aria-label="宫格" aria-pressed={mode === "grid"} onClick={() => setMode("grid")}>
+          <LayoutGrid size={16} aria-hidden="true" />
+        </button>
+        <button type="button" title="列表" aria-label="列表" aria-pressed={mode === "list"} onClick={() => setMode("list")}>
+          <List size={17} aria-hidden="true" />
+        </button>
+      </div>}
+    </div>
+    {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
+      : data.error ? <div className="price-empty" role="alert"><p>{data.error}</p>
+        <Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button></div>
+        : !rows.length ? <div className="price-empty" role="status">
+          {data.items.length ? "没有符合当前搜索和筛选的档案。" : data.configured ? "暂无价格档案。" : "请先配置本机价格目录。"}
+        </div>
+          : models && mode === "grid" ? <div className="price-grid" aria-label={priceLabels[kind]}>
+            {rows.map((item) => <Card key={item.id} className="price-card"
+              title={item.name} description={[item.code, item.specification].filter(Boolean).join(" · ")}
+              media={<div className="price-cover">
+                {item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
+                  src={assetUrl(item.imageUrl)}
+                  srcSet={item.image2x ? assetUrl(item.image2x) + " 2x" : undefined} /> : <Box size={30} aria-hidden="true" />}
+                {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
+              </div>}>
+              <UnitPrice item={item} />
+              <button type="button" className="price-card-target" aria-label={"查看 " + item.name + " " + item.code}
+                onClick={(event) => open(item, event)} />
+            </Card>)}
+          </div>
+            : <div className="price-table-wrap"><table className="price-table">
+              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : "价格依据"}</th></tr></thead>
+              <tbody>{rows.map((item) => <tr key={item.id}>
+                <td><button className="price-table-link" type="button" onClick={(event) => open(item, event)}>{item.name}</button>
+                  {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
+                <td>{item.specification || "—"}</td>
+                <td><UnitPrice item={item} /></td>
+                <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
+                  : [item.basis, item.effectiveFrom].filter(Boolean).join(" · ")}</td>
+              </tr>)}</tbody>
+            </table></div>}
+  </div>;
+}
+
+export function ModelNavigation({ index, length, step }: { index: number; length: number; step: (by: number) => void }) {
+  return <div className="price-detail-nav" role="group" aria-label="浏览当前筛选结果">
+    <Button size="sm" variant="secondary" disabled={index <= 0} onClick={() => step(-1)}>
+      <ChevronLeft size={15} aria-hidden="true" />上一款
+    </Button>
+    {index >= 0 && <span>{index + 1} / {length}</span>}
+    <Button size="sm" variant="secondary" disabled={index < 0 || index >= length - 1} onClick={() => step(1)}>
+      下一款<ChevronRight size={15} aria-hidden="true" />
+    </Button>
+  </div>;
+}

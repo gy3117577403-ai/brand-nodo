@@ -11,6 +11,7 @@ import {
   type SpecKey,
 } from "./selection-api";
 import { labels } from "./selection-specs";
+import { QuotePartsList } from "./quote-materials";
 
 function Inbox() {
   const [rows, setRows] = useState<Receipt[]>([]),
@@ -36,6 +37,7 @@ function Inbox() {
       <div className="cost-brand">
         <strong>NODO</strong>
         <span>核算岗</span>
+        <a href="/project-workbench.html?view=prices">价格库</a>
       </div>
       <section className="cost-content">
         <header>
@@ -76,7 +78,7 @@ function Inbox() {
             </dl>
             {[...(r.standardParts ?? []), ...r.line.fields.extras].length > 0 && (
               <>
-                <h3>附件与辅料</h3>
+                <h3>柜型基准与其他选配</h3>
                 <ul>
                   {[...(r.standardParts ?? []), ...r.line.fields.extras].map((p, i) => (
                     <li key={i}>
@@ -86,6 +88,13 @@ function Inbox() {
                 </ul>
               </>
             )}
+            {([{ kind: "accessory", title: "附件" }, { kind: "auxiliary", title: "辅料" }] as const).map(({ kind, title }) => {
+              const items = r.line.fields.catalogParts?.[kind] ?? [];
+              return items.length > 0 && <section className="cost-catalog-parts" key={kind}>
+                <h3>{title}</h3>
+                <QuotePartsList items={items} base={r.line.fields.unit || r.line.unit} />
+              </section>;
+            })}
             <h3>随单原图</h3>
             {r.line.files.length ? (
               <ul>

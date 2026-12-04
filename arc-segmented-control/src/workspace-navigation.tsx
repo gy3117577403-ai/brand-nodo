@@ -278,7 +278,7 @@ export function WorkspaceNavigation({ items, current, views, currentViewHref }: 
   }, [searchOpen]);
 
   useEffect(() => {
-    const viewport = window.matchMedia("(max-width: 920px)");
+    const viewport = window.matchMedia("(max-width: 990px)");
     const onResize = () => {
       closePanel();
       if (!viewport.matches) {

@@ -13,9 +13,10 @@ from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
+import price_library
 from workspace_common import Problem, encoded, need, string, uid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,7 +93,7 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + customers.SCHEMA)
+        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA)
     finally:
         db.close()
 
@@ -310,6 +311,9 @@ def save_line(db, qid, lid, data):
     if status == "missing":
         need(reason, "请填写待补资料。")
     fields = checked_fields(data.get("fields"), {x["id"] for x in line["files"]}, status == "confirmed")
+    fields["catalogParts"] = price_library.quote_picks(
+        db, COMPANY, data["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
+    )
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
         (encoded(fields), status, reason if status == "missing" else "", now(), qid, lid),
@@ -455,12 +459,72 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def serve_price_library(self, route, origin):
+        base, path = price_library.BASE, route.path
+        role = self.server.role
+        read = self.command in {"GET", "HEAD"}
+        if read and path == base + "/viewer.js":
+            need(role in price_library.VIEWER_ROLES | {"sales"}, "当前岗位无权预览三维。", 403)
+            bundle = self.server.price_viewer
+            need(bundle and bundle.is_file(), "三维查看器暂未连接。", 404)
+            return self.reply(200, bundle.read_bytes(), "text/javascript; charset=utf-8")
+        query = parse_qs(route.query)
+        qid, lid = query.get("quote", [None])[0], query.get("line", [None])[0]
+        scoped = bool(qid or lid)
+        db = connect(self.server.db_path)
+        try:
+            if scoped:
+                need(read and qid and lid and role in {"sales", "admin"}, "报价选料访问无效。", 403)
+                qid, lid = uid(qid), uid(lid)
+                record(db, qid)
+                need(db.execute("SELECT 1 FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone(),
+                     "找不到此报价明细。", 404)
+            root, covers = self.server.price_assets, self.server.price_covers
+            if read and path == base:
+                result = price_library.directory(db, COMPANY, query.get("kind", ["accessory"])[0],
+                                                 role, root, covers, qid, lid)
+            elif read:
+                match = re.fullmatch(re.escape(base) + r"/asset/([^/]+)/(thumbnail|mesh)", path)
+                need(match is not None, "价格资源不存在。", 404)
+                key, resource = match.groups()
+                row = price_library.find(db, COMPANY, key)
+                meta = json.loads(row["metadata"])
+                need(meta["selectable"] if scoped else role in price_library.LIBRARY_ROLES, "无权读取此型号。", 403)
+                if resource == "mesh":
+                    need(scoped or role in price_library.VIEWER_ROLES, "当前岗位无权预览三维。", 403)
+                need(meta[resource], "此版本暂无预览文件。", 404)
+                selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
+                file = price_library.asset_path(selected_root, meta["asset"], resource)
+                need(file, "预览文件暂不可用。", 404)
+                return self.reply(200, file.read_bytes(), "image/png" if resource == "thumbnail" else
+                                  "application/json; charset=utf-8")
+            else:
+                match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)
+                need(self.command == "PUT" and match, "价格接口不存在。", 404)
+                need(role in price_library.EDITOR_ROLES, "当前岗位无权维护单价。", 403)
+                need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
+                     "请求来源无效。", 403)
+                length = int(self.headers.get("Content-Length", 0))
+                need(0 < length <= 16 * 1024, "价格档案格式无效。", 413)
+                data = json.loads(self.rfile.read(length))
+                need(isinstance(data, dict), "价格档案格式无效。")
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    price_library.update_price(db, COMPANY, match[1], data)
+                    row = price_library.find(db, COMPANY, match[1])
+                    result = price_library.public_record(row, root=root, covers=covers,
+                                                         view=role in price_library.VIEWER_ROLES, editable=True)
+            return self.reply(200, encoded(result).encode())
+        finally:
+            db.close()
+
     def run(self):
         host = "127.0.0.1:" + str(self.server.server_port)
         need(self.headers.get("Host") == host, "访问地址无效。", 403)
         origin = self.headers.get("Origin")
         need(not origin or origin in self.server.origins, "来源未获授权。", 403)
-        path = urlsplit(self.path).path
+        route = urlsplit(self.path)
+        path = route.path
         if path == "/favicon.ico" and self.command in ("GET", "HEAD"):
             return self.reply(204)
         if self.command == "OPTIONS":
@@ -471,6 +535,8 @@ class Handler(BaseHTTPRequestHandler):
                     "Access-Control-Allow-Headers": "Content-Type,X-NODO-Request",
                 },
             )
+        if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
+            return self.serve_price_library(route, origin)
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)
@@ -502,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
         db = connect(self.server.db_path)
         try:
             if customer_api:
-                need(self.server.role == "sales", "当前岗位无权访问客户档案。", 403)
+                need(self.server.role in {"sales", "admin"}, "当前岗位无权访问客户档案。", 403)
                 key = path[len(CUSTOMERS):].lstrip("/")
                 if self.command == "GET":
                     result = customers.get(db, COMPANY, key) if key else customers.directory(db, COMPANY)
@@ -529,7 +595,7 @@ class Handler(BaseHTTPRequestHandler):
                 ident = uid(path.rsplit("/", 1)[1])
                 row = db.execute(
                     "SELECT f.meta,f.content FROM files f JOIN quotes q ON q.id=f.quote_id WHERE f.id=? AND q.company=? AND (q.owner=? OR EXISTS(SELECT 1 FROM costing c WHERE c.quote_id=f.quote_id AND c.line_id=f.line_id))",
-                    (ident, COMPANY, OWNER if self.server.role == "sales" else ""),
+                    (ident, COMPANY, OWNER if self.server.role in {"sales", "admin"} else ""),
                 ).fetchone()
                 need(row, "原件不存在或不可读取。", 404)
                 return self.reply(
@@ -542,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
                     },
                 )
             else:
-                need(self.server.role == "sales", "核算收件端只读。", 403)
+                need(self.server.role in {"sales", "admin"}, "核算收件端只读。", 403)
                 prefix = BASE + "/quotes"
                 need(path == prefix or path.startswith(prefix + "/"), "接口不存在。", 404)
                 rest = path[len(prefix) :].strip("/").split("/") if path != prefix else []
@@ -631,14 +697,27 @@ def main():
         / "selection"
         / "workbench.sqlite3",
     )
-    parser.add_argument("--role", choices=("sales", "costing"), default="sales")
+    parser.add_argument("--role", choices=("sales", "costing", "engineering", "admin"), default="sales")
     parser.add_argument("--allow-origin", action="append", default=[])
+    parser.add_argument("--price-catalog", type=Path, help="导入当前公司已授权的本机价格目录")
+    parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
+    parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
+    parser.add_argument("--price-covers", type=Path, help="可选的高清封面目录，含 thumbnails")
     args = parser.parse_args()
     init(args.database)
+    if args.price_catalog:
+        db = connect(args.database)
+        try:
+            price_library.import_snapshot(db, COMPANY, args.price_catalog)
+        finally:
+            db.close()
     service = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     service.role = args.role
     service.db_path = args.database
     service.origins = {"http://127.0.0.1:" + str(service.server_port), *args.allow_origin}
+    service.price_assets = args.price_assets
+    service.price_viewer = args.price_viewer
+    service.price_covers = args.price_covers
     service.serve_forever()
 
 

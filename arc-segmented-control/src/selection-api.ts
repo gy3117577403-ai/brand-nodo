@@ -1,4 +1,5 @@
 import type { SalesDraft } from "./quote-intake-store";
+import type { QuoteParts } from "./price-library-api";
 
 export interface Original {
   id: string;
@@ -32,6 +33,7 @@ export type SpecKey =
 export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
+  catalogParts?: QuoteParts;
 };
 export type LineStatus = "draft" | "confirmed" | "missing" | "submitted";
 export interface SelectionLine {

@@ -2,6 +2,18 @@ import type { Plugin } from "vite";
 
 // Localize the registry's fixed screen-reader copy without editing the vendored components.
 const copy: Record<string, [string, string][]> = {
+  drawer: [['"Close drawer"', '"关闭详情"']],
+  "filter-toolbar": [
+    ['"Back to fields"', '"返回筛选项目"'],
+    ['"Active filters"', '"目录筛选"'],
+    ['"Add filter"', '"筛选"'],
+    ["No filters applied", "暂无筛选"],
+    [">Clear all<", ">清空筛选<"],
+    ['`Remove ${filter.label}${filter.value ? `: ${filter.value}` : ""}`', '`移除${filter.label}${filter.value ? ` ${filter.value}` : ""}`'],
+    ['`Added ${text(filter)}`', '`已添加${text(filter)}`'],
+    ['`Removed ${text(filter)}`', '`已移除${text(filter)}`'],
+    ['`${filter.label} changed to ${filter.value ?? "any"}`', '`${filter.label}已改为${filter.value ?? "全部"}`'],
+  ],
   combobox: [
     ['"Clear selection"', '"清除选择"'],
     ["`${label} options`", "`${label}选项`"],

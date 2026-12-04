@@ -75,6 +75,7 @@ async (page) => {
     assert(new URL(tab.url()).searchParams.get("line") === keys[0], "整行进入对应报价明细");
     await button("下一页").click();
     await body.locator(".sel-pagination").getByText("2 / 2", { exact: true }).waitFor();
+    await body.locator(".sel-paper:visible").waitFor();
     await button("放大").click();
     await body.getByText("125%", { exact: true }).waitFor();
     await button("旋转原图").click();
@@ -108,7 +109,7 @@ async (page) => {
     await model.press("ArrowDown");
     await model.press("Enter");
     await spec("height").fill("800");
-    await body.getByRole("button", { name: /附件与辅料/ }).click();
+    await body.getByRole("button", { name: /柜型基准与其他选配/ }).click();
     await body.getByText("MS813 小方锁", { exact: true }).waitFor();
     await spec("height").fill("801");
     await body.getByText("MS821 大锁", { exact: true }).waitFor();
