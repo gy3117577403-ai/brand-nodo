@@ -18,7 +18,7 @@ async page => {
     const dashboard = new URL("?view=dashboard#home-workbench-todos", root).href;
     const workbench = tab.locator("#home-workbench");
     const record = tab.getByRole("main", { name: "销售报价原单" });
-    const mine = workbench.getByRole("button", { name: /^待我处理/ });
+    const scope = workbench.getByRole("combobox", { name: "待办范围" });
     const todo = workbench.getByRole("link", { name: /端子安装板，去办理/ });
     const list = tab.locator("#sales-workbench");
     const salesNav = tab.locator('[data-workspace-view="sales"][aria-current="page"]:visible');
@@ -30,7 +30,7 @@ async page => {
     };
     await tab.goto(dashboard);
     await todo.waitFor();
-    await mine.click();
+    await scope.selectOption("mine");
     const top = await scroller.evaluate(el => { el.scrollTop = 104; return el.scrollTop; });
     assert(top > 0, "从已滚动的列表进入");
     const href = await todo.getAttribute("href");
@@ -44,16 +44,15 @@ async page => {
     await tab.reload();
     await showLine("端子安装板");
     await record.getByRole("button", { name: "返回我的待办" }).click();
-    await mine.and(tab.locator('[aria-pressed="true"]')).waitFor();
     await todo.and(tab.locator(":focus")).waitFor();
-    assert(tab.url() === dashboard && await scroller.evaluate(el => el.scrollTop) === top, "刷新后返回，保留原筛选、锚点、滚动位置及焦点");
+    assert(tab.url() === dashboard && await scope.inputValue() === "mine" && await scroller.evaluate(el => el.scrollTop) === top, "刷新后返回，保留原筛选、锚点、滚动位置及焦点");
     await todo.press("Enter");
     await showLine("端子安装板");
     await record.getByRole("button", { name: "下一项明细" }).click();
     await showLine("线槽固定支架");
     await tab.goBack();
     await todo.and(tab.locator(":focus")).waitFor();
-    assert(await mine.getAttribute("aria-pressed") === "true" && await scroller.evaluate(el => el.scrollTop) === top, "内部换项后浏览器后退仍回原行");
+    assert(await scope.inputValue() === "mine" && await scroller.evaluate(el => el.scrollTop) === top, "内部换项后浏览器后退仍回原行");
     await tab.goForward();
     await showLine("线槽固定支架");
     checks.push("刷新、页内返回、键盘进入、内部换项、浏览器后退和前进");

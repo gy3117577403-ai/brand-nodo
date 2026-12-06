@@ -1,0 +1,38 @@
+.home-funnel-heading, .home-funnel-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 8px var(--quote-panel-padding);
+}
+.home-funnel-heading { min-height: 46px; border-bottom: 1px solid var(--line); }
+.home-funnel-heading h2 { font-size: 16px; font-weight: 650; }
+.home-funnel-heading > span, .home-funnel-footer > span { color: var(--secondary); font-size: 11px; }
+.home-funnel-chart { display: block; width: calc(100% - 28px); height: 105px; margin: 7px auto 3px; }
+.home-funnel-chart path { fill: var(--well); stroke: var(--edge); stroke-dasharray: 3 3; }
+.home-funnel-chart path[data-known] {
+  fill: color-mix(in srgb, var(--accent) 29%, var(--selected));
+  stroke: var(--selected-line);
+  stroke-dasharray: none;
+}
+.home-funnel-stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 0 var(--quote-panel-padding) 8px;
+  margin: 0;
+  list-style: none;
+}
+.home-funnel-stages li {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--secondary);
+  font-size: 11px;
+}
+.home-funnel-stages strong { color: var(--text); font-size: 13px; }
+.home-funnel-footer { border-top: 1px solid var(--line); padding-block: 1px; }

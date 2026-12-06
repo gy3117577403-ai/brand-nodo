@@ -566,6 +566,25 @@
       }
     }
     .workspace-header-actions { display: flex; align-items: center; justify-self: end; gap: 8px; }
+    @media (width >= 768px) {
+      .workspace-topbar[data-home] { position: relative; }
+      .workspace-topbar[data-home]::before {
+        position: absolute;
+        inset: 51px 0 auto;
+        border-bottom: 1px solid var(--line);
+        pointer-events: none;
+        content: "";
+      }
+      .workspace-topbar[data-home] .workspace-topbar-inner {
+        grid-template-rows: 52px auto;
+        row-gap: 0;
+      }
+      .workspace-topbar[data-home] .workspace-header-actions {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        min-height: 44px;
+      }
+    }
     .workspace-account { gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
     .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
     .workspace-nav {
@@ -976,7 +995,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=65">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=66">
 </head>
 <body>
   <div class="workspace">
@@ -1339,10 +1358,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=65"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=66"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=19"></script>
-  <script src="./workbench-home.js?v=18"></script>
+  <script src="./workbench-home.js?v=19"></script>
   <script>
     "use strict";
 
@@ -1850,7 +1869,10 @@
     }
 
     const homeOwnerId = "lin";
-    const tasksForQuotes = quotes => getHomeWorkbenchTasks({ projects: workbenchRecords(projects), people, currentOwner: homeOwnerId, quotes, framePreview });
+    const tasksForQuotes = () => getHomeWorkbenchTasks({
+      projects: workbenchRecords(projects), people, currentOwner: homeOwnerId,
+      quotes: salesWorkbench.homeQuotes, sentQuotes: salesWorkbench.sentQuotes, framePreview
+    });
     let homeTasks = [];
     let renderHomeKpis;
     let renderHomeTodos;
@@ -1859,10 +1881,11 @@
     let renderHomePipeline;
     let salesWorkbench;
     let todoScope = "all";
+    let todoCategory = "all";
     let pendingTodoReturn = null;
     let pendingSalesListReturn = null;
     function refreshHomeTodos() {
-      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope);
+      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope, todoCategory);
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -1881,13 +1904,13 @@
       salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount, quoteId => {
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
       }, () => {
-        homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
+        homeTasks = tasksForQuotes();
         if (homeTaskPanel.id) renderHomeTask(resolveHomeTask(new URLSearchParams(location.search)));
         refreshHomeTodos();
         renderHomeKpis?.(activeView === homeView);
         const sentQuotes = salesWorkbench.sentQuotes;
         renderHomeQuoteFollowup?.(sentQuotes, salesWorkbench.quoteServiceUnavailable);
-        renderHomeRecentQuotes?.(sentQuotes);
+        renderHomeRecentQuotes?.(sentQuotes, salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable);
         refreshHomePipeline();
         syncWorkspaceNavigation();
       }, {
@@ -1896,24 +1919,30 @@
           .map(({ id, name, customer }) => ({ id, name, customer })),
         onRestored: () => applyWorkspaceLocation()
       });
-      homeTasks = tasksForQuotes(salesWorkbench.homeQuotes);
+      homeTasks = tasksForQuotes();
       window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
         salesWorkbench.openCreate({ inquiry: true });
       });
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
         () => getHomeWorkbenchMetrics({ quotes: salesWorkbench.homeQuotes, destination: workspaceDestination, formatAmount }),
+        () => ({
+          quotes: salesWorkbench.sentQuotes, publishedAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
+          formatAmount, quoteHref: quote => salesRecordUrl(quote).href
+        }),
         navigateWorkspace
       );
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId,
-        scope => { todoScope = scope; refreshHomeTodos(); }, restoreTodoPosition);
+        scope => { todoScope = scope; refreshHomeTodos(); },
+        category => { todoCategory = category; refreshHomeTodos(); }, restoreTodoPosition);
+      const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
       renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
         quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
           : workspaceDestination({ role: "sales", quote: quote.id }),
-        formatAmount
+        formatAmount, detailsHref: quoteDetailsHref
       });
       renderHomeRecentQuotes = window.WorkbenchArcScope?.mountHomeRecentQuotes?.(byId("home-recent-quotes"), {
-        detailsHref: (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo }),
+        detailsHref: quoteDetailsHref,
         formatAmount
       });
       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
@@ -1927,7 +1956,7 @@
       });
       const sentQuotes = salesWorkbench.sentQuotes;
       renderHomeQuoteFollowup?.(sentQuotes, salesWorkbench.quoteServiceUnavailable);
-      renderHomeRecentQuotes?.(sentQuotes);
+      renderHomeRecentQuotes?.(sentQuotes, salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable);
       document.addEventListener("visibilitychange", refreshHomeTodos);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
         ownerId: "lin",
@@ -2187,7 +2216,10 @@
       if (viewChanged) {
         if (activeView === salesRecordView) salesWorkbench.closeRecord();
         pendingTodoReturn = onHome && !stage ? history.state?.todoPosition : null;
-        if (pendingTodoReturn) todoScope = pendingTodoReturn.scope;
+        if (pendingTodoReturn) {
+          todoScope = pendingTodoReturn.scope;
+          todoCategory = pendingTodoReturn.category ?? "all";
+        }
         pendingSalesListReturn = onSales ? history.state?.salesListPosition : null;
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
@@ -2197,6 +2229,7 @@
         salesWorkbench?.closeCreate();
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;
+        workspaceTopbar.toggleAttribute("data-home", onHome && !framePreview);
         salesView.page.hidden = activeView !== salesView;
         salesRecordView.page.hidden = activeView !== salesRecordView;
         customerView.page.hidden = !onCustomers;
@@ -2209,7 +2242,7 @@
       const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
       if (reminderPosition) requestAnimationFrame(() => {
         if (activeView !== homeView) return;
-        const links = byId("home-quote-followup").querySelectorAll("a");
+        const links = homeView.page.querySelectorAll("a");
         [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
       });
@@ -2287,10 +2320,10 @@
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);
       if (next.origin !== location.origin || next.pathname !== location.pathname) return;
-      if (openWorkspaceDestination(next, link.closest("#home-quote-followup") !== null)) event.preventDefault();
+      if (openWorkspaceDestination(next, link)) event.preventDefault();
     }
 
-    function openWorkspaceDestination(next, fromReminder = false) {
+    function openWorkspaceDestination(next, link = null) {
       if (next.href !== location.href) {
         if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
           returnFromTodoStage();
@@ -2301,15 +2334,14 @@
           let salesOrigin;
           if (openingRecord && activeView === homeView) {
             const top = byId("home-workbench-scroll").scrollTop;
-            if (fromReminder) {
+            const taskId = link?.closest("#home-workbench-todos") && link.dataset.taskId;
+            if (taskId) {
+              salesOrigin = "todo";
+              const todoPosition = { scope: todoScope, category: todoCategory, taskId, top, left: todoTableScroller()?.scrollLeft ?? 0 };
+              history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
+            } else {
               salesOrigin = "reminder";
               history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href } }, "");
-            } else {
-              salesOrigin = "todo";
-              const params = next.searchParams;
-              const taskId = params.has("line") ? params.get("rid") + "." + params.get("line") : params.get("quote");
-              const todoPosition = { scope: todoScope, taskId, top, left: todoTableScroller()?.scrollLeft ?? 0 };
-              history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
             }
           } else if (openingRecord && activeView === customerView) {
             salesOrigin = "customer";

@@ -8,7 +8,7 @@ async page => {
   const errors = [];
   const dashboard = new URL("?view=dashboard", page.url()).href;
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
-  const pipelineRegion = tab => tab.getByRole("region", { name: "商机管线与在制订单" });
+  const pipelineRegion = tab => tab.getByRole("region", { name: "订单流转与商机管线" });
   try {
     await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
     const tab = await context.newPage();
@@ -25,21 +25,22 @@ async page => {
     });
     const region = pipelineRegion(tab);
     const pipeline = region.getByRole("tab", { name: "商机管线", exact: true });
-    const production = region.getByRole("tab", { name: /在制订单进度/ });
+    const production = region.getByRole("tab", { name: /订单流转/ });
     const table = region.getByRole("table", { name: "在制订单明细" });
-    const board = region.getByRole("region", { name: "在制订单看板" });
+    const board = region.getByRole("region", { name: "订单流转看板" });
     const switcher = region.getByRole("group", { name: "在制订单视图" });
     const tableToggle = switcher.getByRole("button", { name: "表格", exact: true });
     const boardToggle = switcher.getByRole("button", { name: "看板", exact: true });
     const scroller = tab.locator("#home-workbench-scroll");
     const readLinks = view => view.getByRole("link").evaluateAll(links => links.map(link => link.getAttribute("href")).sort());
     const readHeight = async () => (await region.boundingBox()).height;
-    await pipeline.waitFor();
-    assert(await readHeight() === 484, "商机管线保持 484 px");
-    await production.click();
+    await production.waitFor();
+    await board.waitFor();
+    assert(await production.getAttribute("aria-selected") === "true" && await readHeight() === 484, "默认订单流转看板保持 484 px");
+    await tableToggle.click();
     await table.waitFor();
     assert(await tableToggle.getAttribute("aria-pressed") === "true" && await readHeight() === 484,
-      "在制订单默认表格且保持 484 px");
+      "在制订单表格保持 484 px");
     const tableLinks = await readLinks(table);
     const id = "MO-261203-001";
     const tableLink = table.getByRole("link", { name: id, exact: true });
@@ -51,11 +52,12 @@ async page => {
       "方向键可切换看板且切换时等高");
     assert(JSON.stringify(await readLinks(board)) === JSON.stringify(tableLinks) && tableLinks.length === 6,
       "表格和看板显示完全相同的在制订单");
-    checks.push("默认表格、键盘切换、共用 6 张原单与 484 px 等高");
+    checks.push("默认看板、键盘切换、共用 6 张原单与 484 px 等高");
 
     const frames = board.locator(".pipeline-board-lane");
-    assert((await frames.getByRole("heading").allTextContents()).join(" / ") === "冲孔 / 折弯 / 装配 / 终检",
-      "按订单当前工序分为四列");
+    assert((await frames.getByRole("heading").allTextContents()).join(" / ") === "冲孔 / 折弯 / 装配", "生产按当前工序分列");
+    assert(await board.locator('[data-department="quality"]').getByRole("link", {name:"打开生产单 MO-261201-004"}).count() === 1,
+      "当前工序为终检的订单进入质量栏");
     const bending = frames.filter({ has: tab.getByRole("heading", { name: "折弯", exact: true }) });
     assert((await bending.locator("header").innerText()).includes("2"), "折弯列头显示两张订单");
     const bendingCards = bending.getByRole("link");
@@ -67,7 +69,14 @@ async page => {
       && (await boardCard.innerText()).includes("¥86,400.00")
       && await boardCard.getByRole("progressbar").getAttribute("aria-valuetext") === progress
       && progress === "40%", "客户项目、交期、金额和工序进度与表格一致");
-    checks.push("工序列、列头数量、交期顺序、金额和同一完成进度");
+    const dueFilter = region.getByRole("combobox", { name: "计划交期" });
+    await dueFilter.selectOption("2026-12-08");
+    assert(await readLinks(board).then(links => links.length) === 1, "按计划交期筛选看板");
+    await tableToggle.click();
+    assert(await readLinks(table).then(links => links.length) === 1, "表格沿用计划交期筛选");
+    await dueFilter.selectOption("");
+    await boardToggle.click();
+    checks.push("部门、工序、交期筛选、金额和同一完成进度");
 
     const detail = tab.getByRole("dialog", { name: "生产单 " + id, exact: true });
     await boardCard.press("Enter");
@@ -93,7 +102,7 @@ async page => {
     await production.click();
     await board.waitFor();
     await boardToggle.click();
-    await region.screenshot({ path: "output/playwright/workbench-production-board.png", animations: "disabled" });
+    await region.screenshot({ path: "output/playwright/workbench-home-orders.png", animations: "disabled" });
     await tab.evaluate(() => {
       const original = workbenchData.productionOrders[0];
       for (let index = 1; index <= 6; index++) {
@@ -111,7 +120,7 @@ async page => {
       const viewport = view.getBoundingClientRect();
       return view.scrollTop > 0
         && lane.querySelector("li:last-child").getBoundingClientRect().bottom <= viewport.bottom + 1
-        && Math.abs(lane.querySelector("header").getBoundingClientRect().top - viewport.top) < 1;
+        && Math.abs(lane.querySelector("header").getBoundingClientRect().top - viewport.top - 36) < 1;
     }), "长列在卡内滚到最后一张且列头固定");
     checks.push("保留看板选择、长列内部滚动和固定列头");
 
@@ -122,7 +131,7 @@ async page => {
       const frame = element.getBoundingClientRect();
       return document.documentElement.dataset.theme === "dark" && frame.right <= innerWidth
         && element.scrollLeft > 0
-        && element.querySelector(".pipeline-board-lane:last-child").getBoundingClientRect().right <= frame.right + 1;
+        && element.querySelector('[data-department="quality"]').getBoundingClientRect().right <= frame.right + 1;
     }), "320 px 下深色看板可以在卡内横向滚动到最后一列");
     const narrowHeight = await readHeight();
     await tableToggle.click();
@@ -135,10 +144,9 @@ async page => {
     empty.on("pageerror", error => errors.push(error.message));
     await empty.goto(dashboard);
     const emptyRegion = pipelineRegion(empty);
-    await emptyRegion.getByRole("tab", { name: /在制订单进度/ }).click();
-    await emptyRegion.getByText("暂无在制订单", { exact: true }).waitFor();
-    await emptyRegion.getByRole("button", { name: "看板", exact: true }).click();
-    await emptyRegion.getByText("暂无在制订单", { exact: true }).waitFor();
+    await emptyRegion.getByText("生产记录待接入", { exact: true }).waitFor();
+    await emptyRegion.getByRole("button", { name: "表格", exact: true }).click();
+    await emptyRegion.getByText("生产记录待接入", { exact: true }).waitFor();
     assert(await emptyRegion.getByRole("link").count() === 0 && (await emptyRegion.boundingBox()).height === 484,
       "没有生产单时，看板显示空状态且保持 484 px");
     assert(errors.length === 0, errors.join("\n"));

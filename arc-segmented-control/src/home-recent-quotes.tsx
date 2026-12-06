@@ -12,9 +12,10 @@ import { SlopeChart } from "./arc/slope-chart/slope-chart";
 import { Streamgraph } from "./arc/streamgraph/streamgraph";
 import { WaffleChart } from "./arc/waffle-chart/waffle-chart";
 import {
-  chartDayKey, formatQuotePeriod, quoteDayMs, quoteDayStart, recentQuoteData,
-  type QuotePeriod, type SentQuoteRecord
+  beijingQuoteDayKey, chartDayKey, formatQuotePeriod, quoteDayMs, quoteDayStart, recentQuoteData,
+  type QuoteActivityPeriod, type QuotePeriod, type SentQuoteRecord
 } from "./recent-quote-data";
+import { activityPeriods, QuoteActivity } from "./home-quote-activity";
 import "./home-recent-quotes.css";
 
 const charts = {
@@ -37,6 +38,10 @@ const brushDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeri
 const dailySeries = [{ key: "issued", label: "发出份数", color: "var(--series-1)" }];
 const periods = [{ value: "week", label: "近 7 天" }, { value: "month", label: "本月" }];
 const fullRange = "range";
+const activityModes = [
+  { value: "activity", label: "业务动态" },
+  { value: "charts", label: "报价图表" }
+];
 
 interface RecentQuoteLinks {
   detailsHref: (from: string, through: string) => string;
@@ -106,7 +111,12 @@ function RecentQuoteChart({ kind, data, range, onRangeChange, emptyLabel }: Char
   }
 }
 
-function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQuoteRecord[] } & RecentQuoteLinks) {
+function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
+  quotes: SentQuoteRecord[];
+  available: boolean;
+} & RecentQuoteLinks) {
+  const [mode, setMode] = useState("activity");
+  const [activityPeriod, setActivityPeriod] = useState<QuoteActivityPeriod>("week");
   const [kind, setKind] = useState<ChartKind>("bar");
   const [period, setPeriod] = useState<QuotePeriod>("week");
   const [today, setToday] = useState(() => quoteDayStart(Date.now()));
@@ -125,7 +135,8 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
     { value: fullRange, label: kind === "brush" ? "选区" : "全期" },
     ...visibleDays.map(day => ({ value: day.key, label: period === "month" ? day.key.slice(8).replace(/^0/, "") + "日" : day.axisLabel }))
   ];
-  const emptyLabel = period === "month" ? "本月暂无已发出报价" : "近 7 天暂无已发出报价";
+  const emptyLabel = !available ? "报价发出记录暂不可用"
+    : period === "month" ? "本月暂无已发出报价" : "近 7 天暂无已发出报价";
 
   useEffect(() => {
     const refresh = () => setToday(quoteDayStart(Date.now()));
@@ -156,57 +167,73 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
   }
 
   return <section className="home-recent-quotes" aria-labelledby="recent-quotes-title">
-    <header className="recent-quotes-heading">
-      <div className="recent-quotes-title">
-        <h2 id="recent-quotes-title">已发出报价</h2>
-        <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="报价统计周期"
-          options={periods} value={period} onValueChange={value => {
-            if (value === period || (value !== "week" && value !== "month")) return;
-            setPeriod(value);
-            setSelectedDayKey(fullRange);
-            setSelection(undefined);
-          }} />
-        {(kind !== "bar" || !data.quantity) && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
-      </div>
-      <dl className="recent-quotes-summary">
-        <div><dt className="sr-only">发出份数</dt><dd className="tabular">{integer.format(data.quantity)} <span>份</span></dd></div>
-        <div><dt className="sr-only">报价合计</dt><dd className="tabular">{formatAmount(data.amount)}</dd></div>
-      </dl>
-      <div className="recent-quotes-picker arc-workbench-theme">
-        <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}
-          items={options} value={kind}
-          onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
+    <header className="quote-activity-heading">
+      <h2 id="recent-quotes-title">报价与订单动态</h2>
+      <div className="quote-activity-tools">
+        <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="动态视图"
+          options={activityModes} value={mode} onValueChange={setMode} />
+        {mode === "activity" && <select className="quote-activity-period" aria-label="业务动态统计时间"
+          value={activityPeriod} onChange={event => setActivityPeriod(event.target.value as QuoteActivityPeriod)}>
+          {activityPeriods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>}
       </div>
     </header>
-    <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}
-      onClick={kind === "bar" ? selectBarWithPointer : undefined}
-      onKeyDown={kind === "bar" ? selectBarWithKeyboard : undefined}>
-      <RecentQuoteChart key={kind} kind={kind} data={data} range={brushRange} emptyLabel={emptyLabel}
-        onRangeChange={range => {
-          setSelection({ today, period, range });
-          setSelectedDayKey(fullRange);
-        }} />
+    <div hidden={mode !== "activity"}>
+      <QuoteActivity quotes={quotes} available={available} today={beijingQuoteDayKey(today)}
+        period={activityPeriod} detailsHref={detailsHref} formatAmount={formatAmount} />
     </div>
-    <footer className="recent-quotes-footer">
-      <SegmentedControl className="recent-quotes-days arc-workbench-theme" label="选择报价日期" fullWidth
-        options={dateOptions} value={selectedDay?.key ?? fullRange} onValueChange={setSelectedDayKey} />
-      <div className="recent-quotes-footer-actions">
-        <div className="recent-quotes-selection tabular" aria-live="polite" aria-atomic="true" role="status" aria-label="报价小计">
-          {selectedDay ? <>
-            <time dateTime={selectedDay.key}>{selectedDay.label}</time>
-            <span>{integer.format(selectedDay.value)} 份</span>
-            <strong>{formatAmount(selectedDay.amount)}</strong>
-          </> : kind === "brush" && <span>当前选区 {formatQuotePeriod(from, through)}</span>}
+    <div hidden={mode !== "charts"}>
+      <div className="recent-quotes-heading">
+        <div className="recent-quotes-title">
+          <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="报价统计周期"
+            options={periods} value={period} onValueChange={value => {
+              if (value === period || (value !== "week" && value !== "month")) return;
+              setPeriod(value);
+              setSelectedDayKey(fullRange);
+              setSelection(undefined);
+            }} />
+          {(kind !== "bar" || !data.quantity) && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
         </div>
-        <a href={detailsHref(selectedDay?.key ?? from, selectedDay?.key ?? through)} className="recent-quotes-details">
-          {selectedDay ? "查看当天明细" : "查看报价明细"} <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
+        <dl className="recent-quotes-summary">
+          <div><dt className="sr-only">发出份数</dt><dd className="tabular">{available ? integer.format(data.quantity) : "—"} {available && <span>份</span>}</dd></div>
+          <div><dt className="sr-only">报价合计</dt><dd className="tabular">{available ? formatAmount(data.amount) : "—"}</dd></div>
+        </dl>
+        <div className="recent-quotes-picker arc-workbench-theme">
+          <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}
+            items={options} value={kind}
+            onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
+        </div>
       </div>
-    </footer>
+      <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}
+        onClick={kind === "bar" ? selectBarWithPointer : undefined}
+        onKeyDown={kind === "bar" ? selectBarWithKeyboard : undefined}>
+        {!available ? <p className="recent-quotes-empty">{emptyLabel}</p> : <RecentQuoteChart key={kind} kind={kind} data={data} range={brushRange} emptyLabel={emptyLabel}
+          onRangeChange={range => {
+            setSelection({ today, period, range });
+            setSelectedDayKey(fullRange);
+          }} />}
+      </div>
+      <footer className="recent-quotes-footer">
+        <SegmentedControl className="recent-quotes-days arc-workbench-theme" label="选择报价日期" fullWidth
+          options={dateOptions} value={selectedDay?.key ?? fullRange} onValueChange={setSelectedDayKey} />
+        <div className="recent-quotes-footer-actions">
+          <div className="recent-quotes-selection tabular" aria-live="polite" aria-atomic="true" role="status" aria-label="报价小计">
+            {selectedDay && available ? <>
+              <time dateTime={selectedDay.key}>{selectedDay.label}</time>
+              <span>{integer.format(selectedDay.value)} 份</span>
+              <strong>{formatAmount(selectedDay.amount)}</strong>
+            </> : kind === "brush" && <span>当前选区 {formatQuotePeriod(from, through)}</span>}
+          </div>
+          <a href={detailsHref(selectedDay?.key ?? from, selectedDay?.key ?? through)} className="recent-quotes-details">
+            {selectedDay ? "查看当天明细" : "查看报价明细"} <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+        </div>
+      </footer>
+    </div>
   </section>;
 }
 
 export function mountHomeRecentQuotes(host: HTMLElement, links: RecentQuoteLinks) {
   const root = createRoot(host);
-  return (quotes: SentQuoteRecord[]) => root.render(<HomeRecentQuotes quotes={quotes} {...links} />);
+  return (quotes: SentQuoteRecord[], available: boolean) => root.render(<HomeRecentQuotes quotes={quotes} available={available} {...links} />);
 }

@@ -3,10 +3,10 @@
 // Records supplied to the workbench in addition to the project and sales modules.
 const workbenchData = {
   projectTasks: [],
-  productionOrders: [],
-  contracts: [],
-  engineeringReviews: [],
-  deliveryRisks: [],
+  productionOrders: null,
+  contracts: null,
+  engineeringReviews: null,
+  deliveryRisks: null,
   monthlySigningGoal: null
 };
 
@@ -29,9 +29,9 @@ function getQuoteTask(quote, currentOwner) {
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
-    id: quote.id, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
+    id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
     notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? "已批准" : quoteAction),
-    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, flow,
+    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, activity: sent ? "approved" : quote.stage, flow,
     module: "销售报价", salesRecord: true, label: quoteLabel, tone: internal ? "blue" : "green",
     assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
@@ -55,9 +55,28 @@ function quoteLineTasks(quote, currentOwner) {
   });
 }
 
-function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePreview, projectTasks = workbenchData.projectTasks }) {
+function getHomeWorkbenchTasks({
+  projects, people, currentOwner, quotes, sentQuotes = [], framePreview, projectTasks = workbenchData.projectTasks,
+  now = Date.now()
+}) {
+  const today = workbenchDay.format(now);
+  const followups = sentQuotes.flatMap(quote => {
+    const plan = quote.nextFollowup;
+    const nextAt = Date.parse(plan?.nextAt ?? "");
+    if (!quote.versionId || !Number.isFinite(nextAt) || workbenchDay.format(nextAt) > today) return [];
+    return [{
+      id: "followup:" + quote.versionId, docCode: quote.id, version: quote.version,
+      title: quote.subject + " · 跟进", context: quote.customer + " · " + quote.subject, customer: quote.customer,
+      category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
+      label: nextAt < now ? "跟进逾期" : "今日跟进", tone: nextAt < now ? "amber" : "green",
+      assignee: currentOwner, updated: plan.recordedAt,
+      next: plan.note || "查看本版报价并记录客户反馈。",
+      href: salesRecordUrl(quote, undefined, true).href
+    }];
+  });
   const items = [
     ...quotes.flatMap(quote => quoteLineTasks(quote, currentOwner)),
+    ...followups,
     ...projectTasks.flatMap(task => {
       const project = projects.find(record => record.id === task.id);
       return project ? [{
@@ -115,14 +134,14 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
   const receivedDay = quote => workbenchDay.format(new Date(quote.inquiryReceivedAt));
   const newCount = inquiries.filter(quote => receivedDay(quote) === today).length;
   const warnings = inquiries.filter(quote => quote.slaWarning).length;
-  const contracts = data.contracts.filter(item => item.signedOn.slice(0, 7) === today.slice(0, 7));
+  const contracts = (data.contracts ?? []).filter(item => item.signedOn.slice(0, 7) === today.slice(0, 7));
   const signedAmount = contracts.reduce((sum, item) => sum + item.amount, 0);
   const signingGoal = data.monthlySigningGoal;
   const tenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
-  const reviews = data.engineeringReviews;
+  const reviews = data.engineeringReviews ?? [];
   const measuredWaits = reviews.map(row => row.minutes).filter(minutes => Number.isFinite(minutes) && minutes >= 0);
   const averageHours = measuredWaits.length ? measuredWaits.reduce((sum, minutes) => sum + minutes, 0) / measuredWaits.length / 60 : null;
-  const deliveries = data.deliveryRisks;
+  const deliveries = data.deliveryRisks ?? [];
   const coatingDelays = deliveries.filter(row => row.coatingDelay).length;
 
   return [
@@ -138,9 +157,11 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
       }))
     },
     {
-      id: "signing", title: "本月签单额", value: tenThousands(signedAmount), currency: "¥", unit: "万",
-      note: signingGoal > 0 ? "目标 ¥" + tenThousands(signingGoal) + " 万" : "",
-      progress: signingGoal > 0 ? { value: signedAmount, target: signingGoal } : undefined,
+      id: "signing", title: "本月签单额", value: data.contracts ? tenThousands(signedAmount) : "—",
+      currency: data.contracts ? "¥" : undefined, unit: data.contracts ? "万" : "",
+      note: !data.contracts ? "签约记录待接入" : signingGoal > 0 ? "目标 ¥" + tenThousands(signingGoal) + " 万" : "",
+      emptyMessage: data.contracts ? "本月暂无签约记录" : "签约记录待接入",
+      progress: data.contracts && signingGoal > 0 ? { value: signedAmount, target: signingGoal } : undefined,
       detailLabel: "本月签单明细",
       rows: contracts.map(item => ({
         id: item.id, title: item.title, description: item.customer + " · " + item.signedOn + " 签署",
@@ -148,13 +169,15 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
       }))
     },
     {
-      id: "engineering", title: "待工程 DFM 评审", value: String(reviews.length), unit: "笔",
-      note: averageHours === null ? "" : "平均等待 " + averageHours.toFixed(1) + " 小时",
+      id: "engineering", title: "待工程 DFM 评审", value: data.engineeringReviews ? String(reviews.length) : "—", unit: data.engineeringReviews ? "笔" : "",
+      emptyMessage: data.engineeringReviews ? "暂无待评审任务" : "工程评审记录待接入",
+      note: !data.engineeringReviews ? "工程评审记录待接入" : averageHours === null ? "" : "平均等待 " + averageHours.toFixed(1) + " 小时",
       detailLabel: "待工程评审任务", rows: reviews
     },
     {
-      id: "delivery", title: "临期/异常交付", value: String(deliveries.length), unit: "单",
-      note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
+      id: "delivery", title: "临期/异常交付", value: data.deliveryRisks ? String(deliveries.length) : "—", unit: data.deliveryRisks ? "单" : "",
+      emptyMessage: data.deliveryRisks ? "暂无临期或异常交付" : "交付记录待接入",
+      note: !data.deliveryRisks ? "交付记录待接入" : coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
       detailLabel: "临期及异常交付清单", rows: deliveries
     }
   ];

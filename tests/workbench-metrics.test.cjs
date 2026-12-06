@@ -11,12 +11,14 @@ const metricInputs = {
   formatAmount: String, quotes: []
 };
 
-test("没有来源记录时指标归零，不生成目标、等待时长或预警", () => {
+test("已有来源的数据为空时归零，未接入的指标显示缺失", () => {
   const metrics = context.getHomeWorkbenchMetrics(metricInputs);
-  for (const metric of metrics) {
-    assert.equal(metric.value, "0");
+  assert.equal(metrics[0].value, "0");
+  assert.equal(metrics[0].note, "");
+  for (const metric of metrics.slice(1)) {
+    assert.equal(metric.value, "—");
+    assert.match(metric.note, /待接入/);
     assert.equal(metric.rows.length, 0);
-    assert.equal(metric.note, "");
     assert.equal(metric.progress, undefined);
     assert.equal(metric.badge, undefined);
   }

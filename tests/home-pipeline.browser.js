@@ -14,9 +14,9 @@ async page => {
     await tab.clock.setFixedTime(new Date("2026-12-03T14:00:00+08:00"));
     const dashboard = new URL("?view=dashboard", page.url()).href;
     await tab.goto(dashboard);
-    const card = tab.getByRole("region", { name: "商机管线与在制订单" });
+    const card = tab.getByRole("region", { name: "订单流转与商机管线" });
     const pipeline = card.getByRole("tab", { name: "商机管线", exact: true });
-    const production = card.getByRole("tab", { name: /在制订单进度/ });
+    const production = card.getByRole("tab", { name: /订单流转/ });
     const table = card.getByRole("table", { name: "商机明细" });
     const orderTable = card.getByRole("table", { name: "在制订单明细" });
     const stages = card.getByRole("radiogroup", { name: "筛选商机阶段" });
@@ -36,13 +36,14 @@ async page => {
         state + "后卡片尺寸变化");
     }
 
+    await pipeline.click();
     await table.waitFor();
-    const quoteBounds = await tab.getByRole("region", { name: "已发出报价", exact: true }).boundingBox();
-    const railBounds = await tab.getByRole("region", { name: "报价提醒", exact: true }).boundingBox();
+    const quoteBounds = await tab.getByRole("region", { name: "报价与订单动态", exact: true }).boundingBox();
+    const railBounds = await tab.getByRole("region", { name: "工作台预警", exact: true }).boundingBox();
     const cardBounds = await card.boundingBox();
     assert(cardBounds.x === quoteBounds.x && Math.abs(cardBounds.x + cardBounds.width - railBounds.x - railBounds.width) < 1
       && cardBounds.y > quoteBounds.y + quoteBounds.height, "卡片位于报价下方并跨越两栏");
-    assert(await pipeline.getAttribute("aria-selected") === "true", "默认商机管线");
+    assert(await pipeline.getAttribute("aria-selected") === "true", "切换到商机管线");
     assert(await stages.getByRole("radio").count() === 5, "五张阶段卡");
     assert(await table.locator("tbody tr").count() === 20, "默认可查看全部单据");
     assert(await hasKeyTypography(table.locator(".pipeline-source")) &&
@@ -174,6 +175,7 @@ async page => {
     checks.push("原项目、原报价、键盘链接和返回筛选");
 
     await pipeline.press("ArrowRight");
+    await card.getByRole("button", { name: "表格", exact: true }).click();
     await orderTable.waitFor();
     assert(await production.getAttribute("aria-selected") === "true" && await orderTable.locator("tbody tr").count() === 4,
       "方向键打开在制订单页签");
@@ -184,9 +186,9 @@ async page => {
     });
     assert(layout.heights.every(height => Math.abs(height - 84) < 1) && layout.remaining >= 0 && layout.remaining < 60,
       "四条 84 px 订单行完整放进固定高度");
-    const earliest = card.locator(".pipeline-summary time");
-    assert(await earliest.getAttribute("datetime") === "2026-12-05" && await earliest.innerText() === "12月5日",
-      "页签右侧显示最早计划交期");
+    const dueDates = card.getByRole("combobox", { name: "计划交期" });
+    assert(await dueDates.locator("option").nth(1).getAttribute("value") === "2026-12-05",
+      "计划交期选项从最近日期开始");
     const entry = orderTable.getByRole("link", { name: "MO-261203-001", exact: true });
     const firstOrder = orderTable.getByRole("row").filter({
       has: tab.getByRole("link", { name: "MO-261203-001", exact: true })
@@ -230,8 +232,8 @@ async page => {
     await detail.waitFor();
     await tab.keyboard.press("Escape");
     await detail.waitFor({ state: "hidden" });
-    await orderTable.waitFor();
-    assert(new URL(tab.url()).searchParams.get("productionOrder") === null, "直接打开生产单也能退回表格");
+    await card.getByRole("region", { name: "订单流转看板" }).waitFor();
+    assert(new URL(tab.url()).searchParams.get("productionOrder") === null, "直接打开生产单也能退回看板");
     checks.push("在制订单、工序百分比、生产原单、链接直达和关闭焦点");
 
     await pipeline.click();
@@ -273,6 +275,7 @@ async page => {
       document.documentElement.dataset.theme === "dark" && getComputedStyle(element).backgroundColor === "rgb(27, 38, 33)"),
       "卡片在 320px 下完整落在屏内并跟随深色");
     await production.click();
+    await card.getByRole("button", { name: "表格", exact: true }).click();
     await orderTable.waitFor();
     assert(await orderTable.evaluate(element => {
       const scroller = element.parentElement;

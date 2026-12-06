@@ -73,10 +73,23 @@ async page => {
     assert((await record.locator(".quote-flow-total").innerText()).includes("¥10,900.00")
       && !await record.getByText(note1, { exact: true }).isVisible(), "V2 金额、图版和记录单独保存");
     await tab.goto(dashboard);
-    const pending = tab.getByRole("region", { name: "我的待办", exact: true }).locator('[data-task-id="S00048"]');
+    const todo = tab.getByRole("region", { name: "我的待办", exact: true });
+    const pending = todo.locator('[data-task-id="S00048"]');
+    const category = todo.getByRole("button", { name: /^待发出/ });
+    const range = todo.getByRole("combobox", { name: "待办范围" });
+    await range.selectOption("mine");
+    await category.click();
+    const scroller = tab.locator("#home-workbench-scroll");
+    const todoTop = await scroller.evaluate(element => { element.scrollTop = 125; return element.scrollTop; });
     await pending.and(tab.getByRole("link", { name: /去办理/ })).click();
     await versionOnPage("V2").waitFor();
-    await record.getByRole("button", { name: "返回我的待办" }).waitFor();
+    await record.getByRole("button", { name: "返回我的待办" }).click();
+    await pending.and(tab.locator(":focus")).waitFor();
+    assert(await category.getAttribute("aria-pressed") === "true" && await range.inputValue() === "mine"
+      && await scroller.evaluate(element => element.scrollTop) === todoTop, "返回时恢复待办分类、范围、滚动和原行焦点");
+    await pending.press("Enter");
+    await versionOnPage("V2").waitFor();
+    checks.push("待办定位 V2，同页返回保留两个筛选、滚动与焦点");
     await fillDispatch("客户平台", "客户采购联系人");
     await saveDispatch.click();
     await receipt.getByText("客户采购联系人", { exact: true }).waitFor();
@@ -87,7 +100,7 @@ async page => {
     checks.push("V2 重新登记发出与反馈，V1 留存原图、金额和记录");
 
     await tab.goto(dashboard);
-    await tab.getByRole("tab", { name: /^下次跟进/ }).click();
+    await tab.getByRole("tab", { name: "客户预警" }).click();
     const reminders = tab.getByRole("region", { name: "下次跟进", exact: true });
     const first = reminders.getByRole("link", { name: /查看原报价 S00048 V1/ });
     const second = reminders.getByRole("link", { name: /查看原报价 S00048 V2/ });
@@ -97,17 +110,15 @@ async page => {
       && await reminders.getByText(/今天 23:59/).isVisible(), "逾期和今日待跟进均可区分");
     assert(await reminders.getByRole("link").first().getAttribute("href") === await first.getAttribute("href"),
       "已经逾期的跟进排在今天之前");
-    await tab.getByRole("region", { name: "报价提醒", exact: true })
-      .screenshot({ path: "output/playwright/workbench-quote-flow-reminders.png", animations: "disabled" });
+    await tab.getByRole("region", { name: "工作台预警", exact: true })
+      .screenshot({ path: "output/playwright/workbench-home-alerts.png", animations: "disabled" });
     await first.click();
     await history.getByText(note1, { exact: true }).waitFor();
     assert(new URL(tab.url()).searchParams.get("version") === "V1" && new URL(tab.url()).hash === "#customer-followup",
       "工作台准确打开 V1 原单的跟进区");
-    await record.locator(".quote-flow").screenshot({ path: "output/playwright/workbench-quote-flow-v1.png", animations: "disabled" });
     await record.getByRole("button", { name: "返回工作台" }).click();
     await second.click();
     await history.getByText(note2, { exact: true }).waitFor();
-    await record.locator(".quote-flow").screenshot({ path: "output/playwright/workbench-quote-flow-v2.png", animations: "disabled" });
     checks.push("工作台提醒按时点排序、V1/V2 跳同版原单、返回保留提醒页签");
 
     const invalid = new URL(tab.url());
@@ -115,11 +126,29 @@ async page => {
     await tab.goto(invalid.href);
     await record.getByText("找不到指定的报价版本。", { exact: true }).waitFor();
     await tab.goto(dashboard);
-    const chart = tab.getByRole("region", { name: "已发出报价", exact: true });
-    await chart.getByText("¥21,300.00", { exact: true }).waitFor();
-    await chart.getByRole("link", { name: "查看报价明细" }).click();
+    const chart = tab.getByRole("region", { name: "报价与订单动态", exact: true });
+    const period = chart.getByRole("combobox", { name: "业务动态统计时间" });
+    await chart.getByText("¥21,300.00", { exact: true }).first().waitFor();
+    await period.selectOption("six-months");
+    await chart.getByRole("link", { name: "查看当月明细" }).waitFor();
+    assert(await chart.locator(".quote-activity-date").count() === 6, "按月份展示近六个月");
+    await period.selectOption("month");
+    assert(await chart.locator(".quote-activity-date").count() === Number(date.slice(8)), "本月日期从月初到今天");
+    await period.selectOption("week");
+    const issueDay = chart.locator('.quote-activity-date[aria-label$="，2 份报价"]');
+    await issueDay.click();
+    await chart.getByRole("link", { name: "查看当天明细" }).click();
+    await tab.locator("#sales-sent-range").waitFor();
     assert(await tab.locator("#sales-rows").getByRole("link", { name: "S00048", exact: true }).count() === 2,
-      "图表和明细使用两版服务端发出记录");
+      "日期明细使用两版服务端发出记录");
+    await tab.goBack();
+    await issueDay.and(tab.locator('[aria-pressed="true"]')).waitFor();
+    await chart.getByRole("button", { name: "报价图表", exact: true }).click();
+    const chartPicker = chart.getByRole("combobox", { name: "切换图表" });
+    assert((await chartPicker.innerText()).includes("条形图"), "报价图表默认条形图");
+    await chartPicker.click();
+    assert(await chart.getByRole("option").count() === 7, "保留七种图表");
+    await tab.keyboard.press("Escape");
     assert(errors.length === 0, errors.join("\n"));
     checks.push("不存在的版本提示、两版发出金额小计与日明细");
     return checks;

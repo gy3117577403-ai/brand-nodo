@@ -14,10 +14,13 @@ async page => {
     tab.setDefaultTimeout(6500);
     tab.on("pageerror", error => errors.push(error.message));
     await tab.goto(new URL("?view=dashboard", page.url()).href);
-    const reminders = tab.getByRole("region", { name: "报价提醒", exact: true });
-    const followup = reminders.getByRole("tab", { name: /^下次跟进/ });
+    const reminders = tab.getByRole("region", { name: "工作台预警", exact: true });
+    const followup = reminders.getByRole("tab", { name: "客户预警" });
     await followup.click();
     const list = reminders.getByRole("region", { name: "下次跟进", exact: true });
+    const todo = tab.getByRole("region", { name: "我的待办", exact: true });
+    await todo.getByRole("link", { name: /S00048，V1，去办理/ }).waitFor();
+    assert(await todo.locator("[data-finished]").count() === 0, "重新打开首页时旧发出回执无需再办");
     const first = list.getByRole("link", { name: /查看原报价 S00048 V1/ });
     const second = list.getByRole("link", { name: /查看原报价 S00048 V2/ });
     await first.waitFor();

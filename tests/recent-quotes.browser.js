@@ -13,7 +13,7 @@ async page => {
     tab.on("pageerror", error => errors.push(error.message));
     await tab.clock.setFixedTime(new Date("2026-12-03T14:00:00+08:00"));
     await tab.goto(new URL("?view=dashboard", page.url()).href);
-    const card = tab.getByRole("region", { name: "已发出报价", exact: true });
+    const card = tab.getByRole("region", { name: "报价与订单动态", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
     const select = card.getByRole("combobox", { name: "切换图表", exact: true });
     const menu = card.getByRole("listbox", { name: "切换图表", exact: true });
@@ -40,6 +40,7 @@ async page => {
     };
 
     await card.waitFor();
+    await card.getByRole("button", { name: "报价图表", exact: true }).click();
     await card.getByText("¥198,400.00", { exact: true }).waitFor();
     assert((await select.innerText()).includes("条形图"), "首次打开默认条形图");
     assert(await plot.locator("svg path[data-key]").count() === 7, "条形图由七个日期数据点组成");
@@ -47,11 +48,11 @@ async page => {
     const todoBounds = await todo.boundingBox();
     const overview = await tab.locator(".home-overview").boundingBox();
     const metrics = await tab.getByRole("region", { name: "业务指标" }).boundingBox();
-    const pipeline = await tab.getByRole("region", { name: "商机管线与在制订单" }).boundingBox();
+    const pipeline = await tab.getByRole("region", { name: "订单流转与商机管线" }).boundingBox();
     assert(Math.abs(Math.round(metrics.height) - 96) <= 2 && Math.abs(overview.x - pipeline.x) < 1 &&
-      Math.abs(overview.width - pipeline.width) < 1 && pipeline.y < 780, "指标带、主栏与管线共用栅格边缘");
+      Math.abs(overview.width - pipeline.width) < 1 && pipeline.y >= bounds.y + bounds.height, "指标带、主栏与管线共用栅格边缘");
     assert(bounds.x === todoBounds.x && bounds.width === todoBounds.width &&
-      Math.abs(bounds.y - todoBounds.y - todoBounds.height - 16) <= 1 && bounds.height <= 260,
+      Math.abs(bounds.y - todoBounds.y - todoBounds.height - 16) <= 1 && bounds.height <= 320,
       "待办下方同宽，间隔 16 px，首屏高度紧凑");
     assert(await sentFrom() === "2026-11-27" && await sentTo() === "2026-12-03", "非北京时间的浏览器仍按北京时间统计");
     const barSlider = plot.getByRole("slider");
@@ -120,7 +121,7 @@ async page => {
 
     await select.click();
     await menu.waitFor();
-    await card.getByRole("heading", { name: "已发出报价", exact: true }).click();
+    await card.getByRole("heading", { name: "报价与订单动态", exact: true }).click();
     await menu.waitFor({ state: "hidden" });
     await select.press("Space");
     await menu.waitFor();
@@ -241,6 +242,7 @@ async page => {
     await tab.keyboard.press("Escape");
     await tab.clock.setFixedTime(new Date("2026-12-31T14:00:00+08:00"));
     await tab.reload();
+    await card.getByRole("button", { name: "报价图表", exact: true }).click();
     await period("本月").click();
     await card.getByRole("group", { name: "选择报价日期" }).getByRole("button", { name: "31日", exact: true }).waitFor();
     await date("全期").press("End");
@@ -248,6 +250,7 @@ async page => {
       && await card.evaluate(element => element.scrollWidth <= element.clientWidth + 1), "31 个日期在窄屏可选且不撑开卡片");
     await tab.clock.setFixedTime(new Date("2026-12-11T14:00:00+08:00"));
     await tab.reload();
+    await card.getByRole("button", { name: "报价图表", exact: true }).click();
     await card.getByText("近 7 天暂无已发出报价").waitFor();
     await select.waitFor();
     assert(errors.length === 0, errors.join("\n"));

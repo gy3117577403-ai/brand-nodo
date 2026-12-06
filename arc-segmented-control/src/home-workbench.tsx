@@ -11,10 +11,12 @@ type WorkbenchTask = {
   id: string;
   docCode?: string;
   lineName?: string;
+  version?: string;
   title: string;
   context: string;
   customer?: string;
   category: "询价" | "报价" | "审批" | "回款" | "技术" | "补件";
+  activity?: string;
   flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
   assignee: string;
@@ -40,13 +42,21 @@ const filters = [
 ] as const;
 
 type TodoScope = typeof filters[number]["value"];
+const categories = [
+  { value: "all", label: "全部事项" },
+  { value: "selection", label: "待选型" },
+  { value: "costing", label: "待核算" },
+  { value: "approval", label: "待审批" },
+  { value: "approved", label: "待发出" },
+  { value: "followup", label: "待跟进" }
+];
 
 function isFinished(task: WorkbenchTask) {
   return !!task.flow && task.flow.completed === task.flow.steps.length;
 }
 
 function completionKey(task: WorkbenchTask) {
-  return task.id + ":" + task.updated;
+  return task.id + ":" + (task.version ?? "");
 }
 
 function openTaskFromRow(event: MouseEvent<HTMLDivElement>) {
@@ -156,13 +166,15 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   </div>;
 }
 
-function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setScope, onLayout }: {
+function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, category, setScope, setCategory, onLayout }: {
   tasks: WorkbenchTask[];
   currentOwner: string;
   visible: boolean;
   activeTaskId: string | null;
   scope: TodoScope;
+  category: string;
   setScope: (value: TodoScope) => void;
+  setCategory: (value: string) => void;
   onLayout: () => void;
 }) {
   const [notesOpen, setNotesOpen] = useState(false);
@@ -173,8 +185,8 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
   const [tableWidth, setTableWidth] = useState(0);
   const tableFrame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; startX: number; width: number } | null>(null);
-  // Previously dispatched versions are already outside the inbox on a fresh visit.
-  const [acknowledged, setAcknowledged] = useState(() => new Set(tasks.filter(isFinished).map(completionKey)));
+  const seenPending = useRef(new Set<string>());
+  const [acknowledged, setAcknowledged] = useState(() => new Set<string>());
   const reduced = useReducedMotion();
 
   useLayoutEffect(() => {
@@ -203,13 +215,26 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
   const showNoteColumn = notesOpen && tableWidth > 620 && maximumNoteWidth >= noteWidths.minimum;
   const visibleNoteWidth = Math.min(noteWidth, maximumNoteWidth);
 
-  const pending = tasks.filter(task => !isFinished(task) || !acknowledged.has(completionKey(task)));
+  useLayoutEffect(() => {
+    for (const task of tasks) {
+      if (!isFinished(task)) seenPending.current.add(completionKey(task));
+    }
+  }, [tasks]);
+
+  const pending = tasks.filter(task => {
+    if (!isFinished(task)) return true;
+    // Animate only the transition from a pending version observed by this workbench.
+    const key = completionKey(task);
+    return seenPending.current.has(key) && !acknowledged.has(key);
+  });
   const groups = {
     all: pending,
     mine: pending.filter(task => task.assignee === currentOwner),
     waiting: pending.filter(task => task.assignee !== currentOwner)
   };
 
+  const matchesCategory = (task: WorkbenchTask) => category === "all" || task.activity === category;
+  const visibleTasks = groups[scope].filter(matchesCategory);
   const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
   const finishedKey = finished && completionKey(finished);
   const [announcement, setAnnouncement] = useState("");
@@ -243,7 +268,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
       window.clearTimeout(timer);
       animations.forEach(animation => animation.cancel());
     };
-  }, [visible, finishedKey, finished, scope, reduced]);
+  }, [visible, finishedKey, finished, scope, category, reduced]);
 
   function toggleNotes() {
     setNotesOpen(open => !open);
@@ -309,6 +334,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
             <div className="home-todo-identity">
               <span className="home-todo-order-line">
                 <span className="home-todo-number">{task.docCode ?? task.id}</span>
+                {task.version && <span className="home-todo-version tabular">{task.version}</span>}
                 <span className="home-todo-type" data-type={task.category}>{task.category}</span>
               </span>
               <span className="home-todo-context">{task.customer || "客户待补录"}</span>
@@ -343,7 +369,8 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
         const actionable = task.assignee === currentOwner && !finished;
         const action = finished ? "查看回执" : actionable ? "去办理" : "看进度";
         const preview = !finished && !actionable && task.salesRecord && task.flow;
-        const actionLabel = (task.docCode ?? task.id) + "，" + (task.lineName ? task.lineName + "，" : "") + action + "，" + task.label;
+        const itemLabel = task.lineName ?? task.version;
+        const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;
         return <div className="home-todo-row-end">
           {preview ? <button type="button" className="home-todo-open" data-task-id={task.id}
             aria-label={actionLabel} aria-haspopup="dialog" onKeyDown={focusAdjacentTask}
@@ -385,20 +412,29 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
     <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
       <header className="home-todo-heading">
         <h2 id="home-todo-title" tabIndex={-1}><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
-        <div className="home-todo-controls">
-          <SegmentedControl
-            className="home-todo-filters"
-            label="待办范围"
-            options={filters.map(filter => ({
-              ...filter,
-              accessory: <span className="home-todo-count tabular">{groups[filter.value].length}</span>
+        <div className="home-todo-category-bar">
+          <SegmentedControl className="home-todo-categories" label="待办分类"
+            options={categories.map(option => ({
+              ...option,
+              accessory: <span className="home-todo-count tabular">{option.value === "all"
+                ? groups[scope].length : groups[scope].filter(task => task.activity === option.value).length}</span>
             }))}
-            value={scope}
-            onValueChange={value => {
-              setScope(value as TodoScope);
+            value={category} onValueChange={value => {
+              setCategory(value);
               setActiveNote(null);
             }}
           />
+        </div>
+        <div className="home-todo-controls">
+          <select className="home-todo-scope" aria-label="待办范围" value={scope}
+            onChange={event => {
+              setScope(event.target.value as TodoScope);
+              setActiveNote(null);
+            }}>
+            {filters.map(filter => <option key={filter.value} value={filter.value}>
+              {filter.value === "all" ? "全部处理人" : filter.label}{filter.value !== "all" && " · " + groups[filter.value].length}
+            </option>)}
+          </select>
           <Button
             className="home-todo-notes-toggle"
             variant="secondary"
@@ -415,7 +451,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
       </header>
       <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
         <SortableDataTable
-          rows={groups[scope]}
+          rows={visibleTasks}
           rowKey="id"
           columns={cells}
           caption="待办事项"
@@ -452,11 +488,11 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
 }
 
 export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string,
-  setScope: (value: TodoScope) => void, onLayout: () => void) {
+  setScope: (value: TodoScope) => void, setCategory: (value: string) => void, onLayout: () => void) {
   const root = createRoot(host);
-  const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null, scope: TodoScope = "all") =>
+  const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null, scope: TodoScope = "all", category = "all") =>
     root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId}
-      scope={scope} setScope={setScope} onLayout={onLayout} />);
+      scope={scope} category={category} setScope={setScope} setCategory={setCategory} onLayout={onLayout} />);
   render(tasks, false);
   return render;
 }

@@ -16,31 +16,34 @@ async page => {
     const home = tab.locator("#home-workbench");
     const metrics = home.getByRole("region", { name: "业务指标" });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
-    const chart = tab.getByRole("region", { name: "已发出报价", exact: true });
-    const pipeline = tab.getByRole("region", { name: "商机管线与在制订单" });
+    const chart = tab.getByRole("region", { name: "报价与订单动态", exact: true });
+    const pipeline = tab.getByRole("region", { name: "订单流转与商机管线" });
 
     async function emptyHome() {
       await todo.getByText("暂无待办", { exact: true }).waitFor();
+      await tab.waitForFunction(() => document.querySelector('[data-metric="monthly-quotes"] .home-kpi-value')?.textContent === "0份");
       const values = await metrics.locator(".home-kpi-value").allTextContents();
-      assert(values.join("|") === "0笔|¥0万|0笔|0单", "四张卡均为零，实际 " + values.join("|"));
+      assert(values.join("|") === "—|0份|—|—|0笔|—|—|—", "可用空数据归零，无来源显示横线，实际 " + values.join("|"));
       assert(await metrics.locator(".home-kpi-gauge").count() === 0, "没有签单目标时不显示达成率");
-      await home.getByRole("tab", { name: /^报价到期/ }).click();
+      await home.getByRole("tab", { name: "业务预警" }).click();
       await home.getByText("暂无即将到期的报价").waitFor();
-      await home.getByRole("tab", { name: /^下次跟进/ }).click();
+      await home.getByRole("tab", { name: "客户预警" }).click();
       await home.getByRole("region", { name: "下次跟进" }).getByText("暂无已发出报价", { exact: true }).waitFor();
+      await chart.getByRole("button", { name: "报价图表", exact: true }).click();
       await chart.getByText("近 7 天暂无已发出报价").waitFor();
+      await pipeline.getByRole("tab", { name: "商机管线", exact: true }).click();
       await pipeline.getByText("暂无商机记录").waitFor();
       assert(!/S0004[0-3]|PRJ-0025|MO-2612|AE-202|SLA 预警/.test(await home.innerText()), "首页无预置单号和预警");
     }
     await emptyHome();
-    for (const button of await metrics.getByRole("button").all()) {
+    for (const button of await metrics.locator(".home-kpi-card h3 button").all()) {
       await button.click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByText("暂无记录", { exact: true }).waitFor();
+      await dialog.locator(".home-kpi-empty").waitFor();
       await tab.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     }
-    checks.push("新工作台四项指标、待办、两个提醒及指标明细均为空");
+    checks.push("空首页、已接入与未接入指标、待办及预警");
 
     const kind = chart.getByRole("combobox", { name: "切换图表" });
     for (const name of ["折线图", "环形图", "流图", "画笔图表", "华夫饼图", "斜率图", "条形图"]) {
@@ -53,8 +56,8 @@ async page => {
     await tab.locator("#sales-empty").getByText("这段时间暂无已发出报价", { exact: true }).waitFor();
     assert(await tab.locator("#sales-rows tr").count() === 0, "日期明细与图表均为空");
     await tab.goBack();
-    await pipeline.getByRole("tab", { name: /在制订单进度/ }).click();
-    await pipeline.getByText("暂无在制订单", { exact: true }).waitFor();
+    await pipeline.getByRole("tab", { name: /订单流转/ }).click();
+    await pipeline.getByText("生产记录待接入", { exact: true }).waitFor();
     await pipeline.getByRole("tab", { name: "商机管线", exact: true }).click();
     await pipeline.getByRole("radio", { name: /工程评审/ }).click();
     await pipeline.getByText("此阶段暂无单据", { exact: true }).waitFor();
@@ -110,6 +113,7 @@ async page => {
     await tab.getByRole("link", { name: "NODO，返回工作台" }).click();
     await metrics.locator('[data-metric="inquiries"] .home-kpi-value').getByText("1", { exact: true }).waitFor();
     await todo.locator('[data-task-id="' + id + '"]').waitFor();
+    await pipeline.getByRole("tab", { name: "商机管线", exact: true }).click();
     await pipeline.getByRole("link", { name: new RegExp(id) }).waitFor();
     await todo.locator('[data-task-id="' + id + '"]').click();
     await tab.locator("#sales-record").getByText("业务录入核对", { exact: true }).waitFor();

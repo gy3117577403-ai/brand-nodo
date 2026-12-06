@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseQuoteSentRange, quoteDayStart, recentQuoteData } from "../arc-segmented-control/src/recent-quote-data.ts";
+import { issuedQuotesInRange, parseQuoteSentRange, quoteActivityWindows, quoteDayStart, recentQuoteData } from "../arc-segmented-control/src/recent-quote-data.ts";
 
 const quote = (id, issuedAt, fields = {}) => ({
   id, issuedAt, version: "V1", customer: "青汀成套", unitPrice: 0.1, quantity: 3, ...fields
@@ -75,4 +75,20 @@ test("明细地址保留北京日期两端，拒绝倒置或非法日期", () =>
   assert.equal(parseQuoteSentRange("2026-12-03", "2026-12-02"), null);
   assert.equal(parseQuoteSentRange("2026-02-29", "2026-03-01"), null);
   assert.equal(parseQuoteSentRange("2026-11-27", null), null);
+});
+
+test("近六个月按北京自然月切分，与销售明细共用发出日期和版本口径", () => {
+  const periods = quoteActivityWindows("2027-01-08", "six-months");
+  assert.deepEqual(periods.map(slot => slot.from), [
+    "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01"
+  ]);
+  assert.equal(periods.at(-1).through, "2027-01-08");
+  const records = [
+    quote("1", "2027-01-01T09:00:00+08:00"),
+    quote("1", "2027-01-03T09:00:00+08:00"),
+    quote("1", "2027-01-04T09:00:00+08:00", { version: "V2" }),
+    quote("2", "2027-01-08T16:00:00Z")
+  ];
+  assert.deepEqual(issuedQuotesInRange(records, periods.at(-1).from, periods.at(-1).through)
+    .map(({ version }) => version), ["V2", "V1"]);
 });

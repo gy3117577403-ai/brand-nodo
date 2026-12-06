@@ -23,9 +23,9 @@ async page => {
       });
     });
     const rail = tab.getByRole("region", { name: "报价到期提醒", exact: true });
-    const reminders = tab.getByRole("region", { name: "报价提醒", exact: true });
-    const expiry = reminders.getByRole("tab", { name: /^报价到期/ });
-    const toolCard = tab.getByRole("region", { name: "销售快捷工具", exact: true });
+    const reminders = tab.getByRole("region", { name: "工作台预警", exact: true });
+    const expiry = reminders.getByRole("tab", { name: "业务预警" });
+    const toolCard = tab.getByRole("region", { name: "快捷入口", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办" });
     const firstQuote = "明天到期 · 临湾成套 · 机架钣金件";
     const secondQuote = "剩 2 天 · 森浦工控 · 变频器散热罩";
@@ -42,7 +42,7 @@ async page => {
           return { size: getComputedStyle(field).fontSize, x: box.left, y: box.top, end: box.right };
         }));
       assert(deadline.size === "16px" && amount.size === "16px" &&
-        Math.abs(deadline.y - amount.y) < 1 && deadline.end < amount.x, "截止时间和金额放大后仍同排");
+        (deadline.y < amount.y || deadline.end <= amount.x), "截止时间和金额都有清晰字号且互不遮挡");
     }
 
     await tab.goto(dashboard);
@@ -54,14 +54,14 @@ async page => {
       Math.abs(railBounds.x - todoBounds.x - todoBounds.width - 20) < 1, "到期提醒与待办顶部对齐，右栏收至 360 px");
     assert(toolsBounds.x === railBounds.x && toolsBounds.width === railBounds.width &&
       toolsBounds.y > railBounds.y + railBounds.height, "销售工具是独立且对齐的卡片");
-    assert(await expiry.getByText("2", { exact: true }).isVisible() &&
-      await expiry.getAttribute("title") === "未来 72 小时内到期", "临期数量保留时间范围提示");
+    assert(await reminders.getByText("2 项", { exact: true }).isVisible() &&
+      await rail.getByText("未来 72 小时内到期", { exact: true }).isVisible(), "临期数量保留时间范围提示");
     await toolCard.getByRole("button", { name: "估重算料", exact: true }).waitFor();
     await toolCard.getByRole("button", { name: "同款查价", exact: true }).waitFor();
     assert(await first.getAttribute("aria-expanded") === "true" && await second.getAttribute("aria-expanded") === "false", "最近到期的报价默认置顶展开");
     await rail.getByText("¥86,400.00", { exact: true }).waitFor();
     await rail.getByText("12月4日 18:00", { exact: true }).waitFor();
-    assert(railBounds.height <= 210, "合并页签后保持提醒卡片紧凑");
+    assert(railBounds.height <= 256, "合并页签后保持提醒卡片紧凑");
     const desktopFacts = await firstDetails.locator(".quote-reminder-facts").boundingBox();
     await checkReminderFigures(firstDetails);
     const desktopActions = await firstDetails.locator(".quote-reminder-actions").boundingBox();
@@ -149,7 +149,7 @@ async page => {
     assert(new URL(tab.url()).searchParams.get("quote") === "S00040", "查价结果打开原报价");
     await tab.goBack();
     await rail.waitFor();
-    await rail.getByRole("link", { name: "查看原报价" }).click();
+    await rail.getByRole("link", { name: /^查看原报价/ }).click();
     assert(new URL(tab.url()).searchParams.get("quote") === "S00040", "临期提醒打开当前展开的原报价");
     await tab.goBack();
     await rail.waitFor();
@@ -181,13 +181,15 @@ async page => {
 
     await tab.clock.setFixedTime(new Date("2026-12-05T18:00:01+08:00"));
     await tab.reload();
-    const followup = reminders.getByRole("tab", { name: /^下次跟进/ });
+    const followup = reminders.getByRole("tab", { name: "客户预警" });
+    await expiry.and(reminders.locator('[aria-selected="true"]')).waitFor();
+    await expiry.press("ArrowRight");
     await followup.and(reminders.locator('[aria-selected="true"]')).waitFor();
     await followup.press("ArrowLeft");
     await rail.getByText("暂无即将到期的报价").waitFor();
     await toolbar.waitFor();
     assert(errors.length === 0, errors.join("\n"));
-    passed.push("过期报价移出提醒、自动选跟进、键盘切回到期、快捷工具仍可用");
+    passed.push("过期报价移出提醒、键盘切换预警、快捷工具仍可用");
     return passed;
   } finally {
     await context.close();
