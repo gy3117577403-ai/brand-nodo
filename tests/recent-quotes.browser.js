@@ -13,13 +13,17 @@ async page => {
     tab.on("pageerror", error => errors.push(error.message));
     await tab.clock.setFixedTime(new Date("2026-12-03T14:00:00+08:00"));
     await tab.goto(new URL("?view=dashboard", page.url()).href);
-    const card = tab.getByRole("region", { name: "近 7 天已发出报价" });
+    const card = tab.getByRole("region", { name: "已发出报价", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
     const select = card.getByRole("combobox", { name: "切换图表", exact: true });
     const menu = card.getByRole("listbox", { name: "切换图表", exact: true });
     const surface = select.locator("xpath=../..");
     const plot = card.locator(".recent-quotes-plot");
-    const details = card.getByRole("link", { name: "查看报价明细" });
+    const details = card.getByRole("link", { name: /^查看(?:当天|报价)明细/ });
+    const periods = card.getByRole("group", { name: "报价统计周期" });
+    const period = name => periods.getByRole("button", { name, exact: true });
+    const date = name => card.getByRole("group", { name: "选择报价日期" }).getByRole("button", { name, exact: true });
+    const subtotal = card.getByRole("status", { name: "报价小计" });
     const sentFrom = async () => new URL(await details.getAttribute("href"), tab.url()).searchParams.get("sentFrom");
     const sentTo = async () => new URL(await details.getAttribute("href"), tab.url()).searchParams.get("sentTo");
     const choose = async (name, kind) => {
@@ -54,6 +58,32 @@ async page => {
     await barSlider.press("Home");
     assert((await barSlider.getAttribute("aria-valuetext")).includes("11月27日: 1 份"), "条形图键盘读出首日真实份数");
     passed.push("默认条形图、七个日期、对齐、北京时间及键盘读数");
+
+    await barSlider.press("Enter");
+    await subtotal.getByText("¥86,400.00", { exact: true }).waitFor();
+    assert(await date("11/27").getAttribute("aria-pressed") === "true" && await sentFrom() === await sentTo(), "键盘选中柱对应当天");
+    await date("12/01").click();
+    await subtotal.getByText("¥0.00", { exact: true }).waitFor();
+    assert(await sentFrom() === "2026-12-01" && await sentTo() === "2026-12-01", "空白日期仍能查看零份小计");
+    const bars = await plot.locator('svg[role="img"]').boundingBox();
+    await tab.mouse.click(bars.x + bars.width * (1.5 / 7), bars.y + bars.height / 2);
+    await subtotal.getByText("¥112,000.00", { exact: true }).waitFor();
+    assert(await sentFrom() === "2026-11-28" && await sentTo() === "2026-11-28", "点柱固定具体日期和小计");
+    await details.click();
+    const sales = tab.locator("#sales-workbench");
+    await sales.locator("#sales-sent-range-text").getByText("发出时间 · 2026-11-28", { exact: true }).waitFor();
+    assert(await sales.locator("#sales-rows [data-quote]").count() === 1
+      && await sales.locator('#sales-rows [data-quote="S00040"]').isVisible(), "销售报价只显示当天的实际发出记录");
+    await tab.goBack();
+    await subtotal.getByText("¥112,000.00", { exact: true }).waitFor();
+    await period("本月").click();
+    await card.getByText("本月暂无已发出报价", { exact: true }).waitFor();
+    assert(await sentFrom() === "2026-12-01" && await sentTo() === "2026-12-03"
+      && await date("11/28").count() === 0, "切到本月排除上月且不保留过期选中日期");
+    await period("近 7 天").press("ArrowLeft");
+    await plot.locator("svg path[data-key]").first().waitFor();
+    assert(await period("近 7 天").getAttribute("aria-pressed") === "true" && await sentFrom() === "2026-11-27", "周期可用键盘切回");
+    passed.push("直接点柱、按键选日、空日小计、销售报价按日过滤、返回保留选择和切换周期");
 
     const closed = await select.boundingBox();
     assert(closed.height === 32 && await select.locator("xpath=..").locator("svg").count() === 2, "单行按钮为 32px，包含当前图标和箭头");
@@ -90,7 +120,7 @@ async page => {
 
     await select.click();
     await menu.waitFor();
-    await card.getByRole("heading", { name: "近 7 天已发出报价" }).click();
+    await card.getByRole("heading", { name: "已发出报价", exact: true }).click();
     await menu.waitFor({ state: "hidden" });
     await select.press("Space");
     await menu.waitFor();
@@ -156,7 +186,6 @@ async page => {
     await tab.mouse.up();
     assert(await sentFrom() === "2026-11-28", "拖动到两日之间后，明细从图中第一个完整日期开始");
     await details.click();
-    const sales = tab.locator("#sales-workbench");
     await sales.getByRole("heading", { name: "已发出报价" }).waitFor();
     await sales.getByRole("columnheader", { name: "发出时间" }).waitFor();
     await sales.locator("#sales-sent-range-text").getByText(/2026-11-28 至 2026-12-03/).waitFor();
@@ -178,7 +207,20 @@ async page => {
     await task.getByRole("button", { name: "返回我的待办" }).click();
     await card.getByText("¥241,280.00", { exact: true }).waitFor();
     await card.getByText("3 份", { exact: true }).first().waitFor();
-    passed.push("登记已发出后同页更新份数和金额");
+    await period("本月").click();
+    await card.locator(".recent-quotes-summary").getByText("¥42,880.00", { exact: true }).waitFor();
+    await date("3日").click();
+    await subtotal.getByText("¥42,880.00", { exact: true }).waitFor();
+    for (const [name, kind] of [
+      ["条形图", "bar"], ["折线图", "line"], ["环形图", "donut"], ["流图", "stream"],
+      ["画笔图表", "brush"], ["华夫饼图", "waffle"], ["斜率图", "slope"]
+    ]) {
+      await choose(name, kind);
+      assert(await date("3日").getAttribute("aria-pressed") === "true" &&
+        await subtotal.getByText("¥42,880.00", { exact: true }).isVisible(), "本月切图保留同一天和金额");
+    }
+    await period("近 7 天").click();
+    passed.push("登记后同步更新周、月份数和金额，本月七种图表保持选中日期及小计");
 
     await tab.evaluate(() => workbenchAppearance.select("dark"));
     await tab.setViewportSize({ width: 320, height: 844 });
@@ -199,6 +241,13 @@ async page => {
     const narrowMenu = await menu.boundingBox();
     assert(narrowMenu.x >= 0 && narrowMenu.x + narrowMenu.width <= 320, "深色窄屏菜单完整落在视口内");
     await tab.keyboard.press("Escape");
+    await tab.clock.setFixedTime(new Date("2026-12-31T14:00:00+08:00"));
+    await tab.reload();
+    await period("本月").click();
+    await card.getByRole("group", { name: "选择报价日期" }).getByRole("button", { name: "31日", exact: true }).waitFor();
+    await date("全期").press("End");
+    assert(await date("31日").getAttribute("aria-pressed") === "true"
+      && await card.evaluate(element => element.scrollWidth <= element.clientWidth + 1), "31 个日期在窄屏可选且不撑开卡片");
     await tab.clock.setFixedTime(new Date("2026-12-11T14:00:00+08:00"));
     await tab.reload();
     await card.getByText("近 7 天暂无已发出报价").waitFor();

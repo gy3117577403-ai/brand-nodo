@@ -19,8 +19,28 @@ test("七个北京时间自然日跨月，按发出时间计入，保留空白�
     "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"
   ]);
   assert.deepEqual(data.days.map(day => day.value), [1, 0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(data.days.map(day => day.amount), [0.3, 0, 0, 0, 0, 0, 0.3]);
   assert.equal(data.quantity, 2);
   assert.equal(data.amount, 0.6);
+});
+
+test("本月从北京时间月初到今天，含闰日、空日和精确到分的小计", () => {
+  const today = quoteDayStart(Date.parse("2028-02-28T16:00:00Z"));
+  const data = recentQuoteData([
+    quote("older", "2028-01-31T15:59:59Z"),
+    quote("first", "2028-01-31T16:00:00Z", { unitPrice: 12.345, quantity: 2 }),
+    quote("first", "2028-02-01T16:00:00Z"),
+    quote("second", "2028-02-01T15:59:59Z"),
+    quote("last", "2028-02-29T15:59:59Z"),
+    quote("future", "2028-02-29T16:00:00Z")
+  ], today, "month");
+  assert.equal(data.days.length, 29);
+  assert.deepEqual([data.days[0].key, data.days.at(-1).key], ["2028-02-01", "2028-02-29"]);
+  assert.deepEqual(data.days.slice(0, 2).map(day => [day.value, day.amount]), [[2, 24.99], [0, 0]]);
+  assert.equal(data.days.at(-1).amount, .3);
+  assert.equal(data.quantity, 3);
+  assert.equal(data.amount, 25.29);
+  assert.equal(recentQuoteData([], quoteDayStart(Date.parse("2028-02-29T16:00:00Z")), "month").days.length, 1);
 });
 
 test("同单同版本仅计首次发出，新版本单独计入", () => {

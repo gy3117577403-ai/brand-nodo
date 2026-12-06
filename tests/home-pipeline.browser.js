@@ -37,7 +37,7 @@ async page => {
     }
 
     await table.waitFor();
-    const quoteBounds = await tab.getByRole("region", { name: "近 7 天已发出报价" }).boundingBox();
+    const quoteBounds = await tab.getByRole("region", { name: "已发出报价", exact: true }).boundingBox();
     const railBounds = await tab.getByRole("region", { name: "报价到期提醒", exact: true }).boundingBox();
     const cardBounds = await card.boundingBox();
     assert(cardBounds.x === quoteBounds.x && Math.abs(cardBounds.x + cardBounds.width - railBounds.x - railBounds.width) < 1

@@ -46,9 +46,10 @@ interface CustomerCount {
   byDay: number[];
 }
 
-const totalDays = 7;
+export type QuotePeriod = "week" | "month";
 
-export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
+export function recentQuoteData(quotes: SentQuoteRecord[], today: number, period: QuotePeriod = "week") {
+  const totalDays = period === "month" ? Number(chartDayKey(today + beijingOffset).slice(8, 10)) : 7;
   const start = today - (totalDays - 1) * quoteDayMs;
   const days = Array.from({ length: totalDays }, (_, index) => {
     const date = start + index * quoteDayMs + beijingOffset;
@@ -56,7 +57,7 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
     return {
       date, key, axisLabel: formatQuoteDay(key),
       label: Number(key.slice(5, 7)) + "月" + Number(key.slice(8, 10)) + "日",
-      value: 0
+      value: 0, amountCents: 0
     };
   });
   const sentByVersion = new Map<string, { quote: SentQuoteRecord; time: number }>();
@@ -74,9 +75,11 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
   for (const { quote, time } of sentByVersion.values()) {
     const index = Math.floor((time - start) / quoteDayMs);
     if (index < 0 || index >= totalDays) continue;
+    const quoteCents = Math.round(quote.unitPrice * quote.quantity * 100);
     days[index].value += 1;
+    days[index].amountCents += quoteCents;
     quantity += 1;
-    amountCents += Math.round(quote.unitPrice * quote.quantity * 100);
+    amountCents += quoteCents;
 
     const label = quote.customer.trim() || "客户待补录";
     let customer = customers.get(label);
@@ -100,5 +103,8 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
     });
   }
 
-  return { days, groups, quantity, amount: amountCents / 100 };
+  return {
+    days: days.map(({ amountCents, ...day }) => ({ ...day, amount: amountCents / 100 })),
+    groups, quantity, amount: amountCents / 100
+  };
 }

@@ -320,7 +320,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     queueTitle.textContent = range ? "已发出报价" : "报价列表";
     dateColumn.textContent = range ? "发出时间" : "最近更新";
     sentRangePanel.hidden = !range;
-    if (range) sentRangeText.textContent = "发出时间 · " + range.from + " 至 " + range.through;
+    if (range) sentRangeText.textContent = "发出时间 · " +
+      (range.from === range.through ? range.from : range.from + " 至 " + range.through);
     empty.hidden = visible.length > 0;
     empty.textContent = range
       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")

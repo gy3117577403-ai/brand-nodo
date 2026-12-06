@@ -1,17 +1,19 @@
 import { ArrowUpRight, ChartColumn, ChartLine, Donut, Grid3X3, ScanLine, TrendingUp, Waves } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { BarChart } from "./arc/bar-chart/bar-chart";
 import { BrushChart } from "./arc/brush-chart/brush-chart";
 import { DonutChart } from "./arc/donut-chart/donut-chart";
 import { LineChart } from "./arc/line-chart/line-chart";
 import { MorphSelect } from "./arc/morph-select/morph-select";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SlopeChart } from "./arc/slope-chart/slope-chart";
 import { Streamgraph } from "./arc/streamgraph/streamgraph";
 import { WaffleChart } from "./arc/waffle-chart/waffle-chart";
 import {
   chartDayKey, formatQuotePeriod, quoteDayMs, quoteDayStart, recentQuoteData,
-  type SentQuoteRecord
+  type QuotePeriod, type SentQuoteRecord
 } from "./recent-quote-data";
 import "./home-recent-quotes.css";
 
@@ -33,7 +35,8 @@ const barPrecision = 100;
 const barNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const brushDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "UTC" });
 const dailySeries = [{ key: "issued", label: "发出份数", color: "var(--series-1)" }];
-const emptyLabel = "近 7 天暂无已发出报价";
+const periods = [{ value: "week", label: "近 7 天" }, { value: "month", label: "本月" }];
+const fullRange = "range";
 
 interface RecentQuoteLinks {
   detailsHref: (from: string, through: string) => string;
@@ -42,13 +45,14 @@ interface RecentQuoteLinks {
 
 interface ChartProps {
   kind: ChartKind;
-  week: ReturnType<typeof recentQuoteData>;
+  data: ReturnType<typeof recentQuoteData>;
   range: [number, number];
   onRangeChange: (range: [number, number]) => void;
+  emptyLabel: string;
 }
 
-function RecentQuoteChart({ kind, week, range, onRangeChange }: ChartProps) {
-  const { days, groups, quantity } = week;
+function RecentQuoteChart({ kind, data, range, onRangeChange, emptyLabel }: ChartProps) {
+  const { days, groups, quantity } = data;
   const customerSeries = useMemo(() => groups.map((group, index) => ({
     ...group, color: "var(--series-" + (index + 1) + ")"
   })), [groups]);
@@ -58,9 +62,9 @@ function RecentQuoteChart({ kind, week, range, onRangeChange }: ChartProps) {
     case "bar":
       // Arc rounds the daily average. Keep two decimals using the chart's value formatter.
       return <BarChart data={days.map(day => ({ ...day, value: day.value * barPrecision }))}
-        label="每日发出份数" period={formatQuotePeriod(days[0].key, days[6].key)}
+        label="每日发出份数" period={formatQuotePeriod(days[0].key, days[days.length - 1].key)}
         unit="份" averageLabel="日均发出" valueLabel="当日发出" categoryLabel="日期"
-        height={106} formatValue={value => barNumber.format(value / barPrecision)} />;
+        height={100} formatValue={value => barNumber.format(value / barPrecision)} />;
     case "line":
       return <LineChart
         data={days.map(day => ({ ...day, values: { issued: day.value } }))}
@@ -79,33 +83,49 @@ function RecentQuoteChart({ kind, week, range, onRangeChange }: ChartProps) {
     case "brush":
       return <BrushChart data={days} label="选取日期查看发出份数" unit="份"
         formatDate={date => brushDate.format(date)} height={104} overviewHeight={34}
-        minSpan={quoteDayMs} range={range} onRangeChange={onRangeChange} emptyLabel={emptyLabel} />;
+        minSpan={quoteDayMs} range={range} onRangeChange={onRangeChange} emptyLabel="当前周期至少需要两天才能选取范围" />;
     case "waffle":
       return <WaffleChart data={customerSeries} label="客户报价份数占比"
         unit="份" rows={10} columns={10} emptyLabel={emptyLabel} />;
-    case "slope":
-      return <SlopeChart label="两个完整三日区间的客户报价份数" height={148}
+    case "slope": {
+      const end = days.length - 1;
+      const span = Math.floor(end / 2);
+      if (span === 0) return <p className="recent-quotes-empty">当前周期至少需要两个已结束的日期才能对比</p>;
+      const split = end - span;
+      const start = split - span;
+      return <SlopeChart label="两个等长已结束区间的客户报价份数" height={148}
         data={groups.map(group => ({
           key: group.key, label: group.label,
-          start: group.byDay.slice(0, 3).reduce((total, count) => total + count, 0),
-          end: group.byDay.slice(3, 6).reduce((total, count) => total + count, 0)
+          start: group.byDay.slice(start, split).reduce((total, count) => total + count, 0),
+          end: group.byDay.slice(split, end).reduce((total, count) => total + count, 0)
         }))}
-        startLabel={formatQuotePeriod(days[0].key, days[2].key)}
-        endLabel={formatQuotePeriod(days[3].key, days[5].key)}
+        startLabel={formatQuotePeriod(days[start].key, days[split - 1].key)}
+        endLabel={formatQuotePeriod(days[split].key, days[end - 1].key)}
         formatValue={count => integer.format(count) + " 份"} emptyLabel={emptyLabel} />;
+    }
   }
 }
 
 function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQuoteRecord[] } & RecentQuoteLinks) {
   const [kind, setKind] = useState<ChartKind>("bar");
+  const [period, setPeriod] = useState<QuotePeriod>("week");
   const [today, setToday] = useState(() => quoteDayStart(Date.now()));
-  const [selection, setSelection] = useState<{ today: number; range: [number, number] }>();
-  const week = useMemo(() => recentQuoteData(quotes, today), [quotes, today]);
-  const first = week.days[0];
-  const last = week.days[6];
-  const brushRange: [number, number] = selection?.today === today ? selection.range : [first.date, last.date];
+  const [selectedDayKey, setSelectedDayKey] = useState(fullRange);
+  const [selection, setSelection] = useState<{ today: number; period: QuotePeriod; range: [number, number] }>();
+  const data = useMemo(() => recentQuoteData(quotes, today, period), [quotes, today, period]);
+  const first = data.days[0];
+  const last = data.days[data.days.length - 1];
+  const brushRange: [number, number] = selection?.today === today && selection.period === period
+    ? selection.range : [first.date, last.date];
   const from = kind === "brush" ? chartDayKey(Math.ceil(brushRange[0] / quoteDayMs) * quoteDayMs) : first.key;
   const through = kind === "brush" ? chartDayKey(brushRange[1]) : last.key;
+  const visibleDays = kind === "brush" ? data.days.filter(day => day.key >= from && day.key <= through) : data.days;
+  const selectedDay = visibleDays.find(day => day.key === selectedDayKey);
+  const dateOptions = [
+    { value: fullRange, label: kind === "brush" ? "选区" : "全期" },
+    ...visibleDays.map(day => ({ value: day.key, label: period === "month" ? day.key.slice(8).replace(/^0/, "") + "日" : day.axisLabel }))
+  ];
+  const emptyLabel = period === "month" ? "本月暂无已发出报价" : "近 7 天暂无已发出报价";
 
   useEffect(() => {
     const refresh = () => setToday(quoteDayStart(Date.now()));
@@ -117,15 +137,40 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
     };
   }, []);
 
+  function selectBarWithPointer(event: MouseEvent<HTMLDivElement>) {
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "slider") return;
+    const plot = event.currentTarget.querySelector('svg[role="img"]')?.getBoundingClientRect();
+    if (!plot?.width || event.clientX < plot.left || event.clientX >= plot.right) return;
+    const index = Math.floor((event.clientX - plot.left) / plot.width * data.days.length);
+    const day = data.days[index];
+    if (day) setSelectedDayKey(day.key);
+  }
+
+  function selectBarWithKeyboard(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "slider") return;
+    const day = data.days[Number(event.target.getAttribute("aria-valuenow")) - 1];
+    if (!day) return;
+    event.preventDefault();
+    setSelectedDayKey(day.key);
+  }
+
   return <section className="home-recent-quotes" aria-labelledby="recent-quotes-title">
     <header className="recent-quotes-heading">
       <div className="recent-quotes-title">
-        <h2 id="recent-quotes-title">近 7 天已发出报价</h2>
-        {kind !== "bar" && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
+        <h2 id="recent-quotes-title">已发出报价</h2>
+        <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="报价统计周期"
+          options={periods} value={period} onValueChange={value => {
+            if (value === period || (value !== "week" && value !== "month")) return;
+            setPeriod(value);
+            setSelectedDayKey(fullRange);
+            setSelection(undefined);
+          }} />
+        {(kind !== "bar" || !data.quantity) && <span className="tabular">{formatQuotePeriod(first.key, last.key)}</span>}
       </div>
       <dl className="recent-quotes-summary">
-        <div><dt className="sr-only">发出份数</dt><dd className="tabular">{integer.format(week.quantity)} <span>份</span></dd></div>
-        <div><dt className="sr-only">报价合计</dt><dd className="tabular">{formatAmount(week.amount)}</dd></div>
+        <div><dt className="sr-only">发出份数</dt><dd className="tabular">{integer.format(data.quantity)} <span>份</span></dd></div>
+        <div><dt className="sr-only">报价合计</dt><dd className="tabular">{formatAmount(data.amount)}</dd></div>
       </dl>
       <div className="recent-quotes-picker arc-workbench-theme">
         <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}
@@ -133,15 +178,30 @@ function HomeRecentQuotes({ quotes, detailsHref, formatAmount }: { quotes: SentQ
           onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
       </div>
     </header>
-    <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}>
-      <RecentQuoteChart key={kind} kind={kind} week={week} range={brushRange}
-        onRangeChange={range => setSelection({ today, range })} />
+    <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}
+      onClick={kind === "bar" ? selectBarWithPointer : undefined}
+      onKeyDown={kind === "bar" ? selectBarWithKeyboard : undefined}>
+      <RecentQuoteChart key={kind} kind={kind} data={data} range={brushRange} emptyLabel={emptyLabel}
+        onRangeChange={range => {
+          setSelection({ today, period, range });
+          setSelectedDayKey(fullRange);
+        }} />
     </div>
     <footer className="recent-quotes-footer">
-      {kind === "brush" && <span className="tabular">当前选区 {formatQuotePeriod(from, through)}</span>}
-      <a href={detailsHref(from, through)} className="recent-quotes-details">
-        查看报价明细 <ArrowUpRight size={14} aria-hidden="true" />
-      </a>
+      <SegmentedControl className="recent-quotes-days arc-workbench-theme" label="选择报价日期" fullWidth
+        options={dateOptions} value={selectedDay?.key ?? fullRange} onValueChange={setSelectedDayKey} />
+      <div className="recent-quotes-footer-actions">
+        <div className="recent-quotes-selection tabular" aria-live="polite" aria-atomic="true" role="status" aria-label="报价小计">
+          {selectedDay ? <>
+            <time dateTime={selectedDay.key}>{selectedDay.label}</time>
+            <span>{integer.format(selectedDay.value)} 份</span>
+            <strong>{formatAmount(selectedDay.amount)}</strong>
+          </> : kind === "brush" && <span>当前选区 {formatQuotePeriod(from, through)}</span>}
+        </div>
+        <a href={detailsHref(selectedDay?.key ?? from, selectedDay?.key ?? through)} className="recent-quotes-details">
+          {selectedDay ? "查看当天明细" : "查看报价明细"} <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </div>
     </footer>
   </section>;
 }

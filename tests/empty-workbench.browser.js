@@ -16,7 +16,7 @@ async page => {
     const home = tab.locator("#home-workbench");
     const metrics = home.getByRole("region", { name: "业务指标" });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
-    const chart = tab.getByRole("region", { name: "近 7 天已发出报价" });
+    const chart = tab.getByRole("region", { name: "已发出报价", exact: true });
     const pipeline = tab.getByRole("region", { name: "商机管线与在制订单" });
 
     async function emptyHome() {

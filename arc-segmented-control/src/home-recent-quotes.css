@@ -29,13 +29,24 @@
 .recent-quotes-title {
   display: flex;
   flex: 1 1 auto;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px 9px;
 }
 
 .recent-quotes-title h2 { font-size: 17px; line-height: 22px; font-weight: 700; }
 .recent-quotes-title > span { color: var(--secondary); font-size: 12px; white-space: nowrap; }
+
+.recent-quotes-period.arc-workbench-theme,
+.recent-quotes-days.arc-workbench-theme {
+  --border: var(--line);
+  --surface-muted: var(--well);
+  --control-height-sm: 24px;
+  --radius-control: 9px;
+  --text-sm: 12px;
+}
+.recent-quotes-period button { padding-inline: 8px; }
+.recent-quotes-days button { padding-inline: 7px; }
 
 .recent-quotes-summary {
   display: flex;
@@ -116,6 +127,11 @@
 .recent-quotes-plot[data-chart="bar"] [class*="_meanLabel_"] { visibility: hidden; }
 /* Arc fades the neighboring tick to clear the average label's space. */
 .recent-quotes-plot[data-chart="bar"] [class*="_tick_"] > [class*="_tickText_"] { opacity: 1 !important; }
+.recent-quotes-plot[data-chart="bar"] [role="slider"] { cursor: pointer; }
+.recent-quotes-plot[data-chart="bar"] [role="slider"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 
 /* Keep Arc's average, value and day readout on one line in the shorter chart. */
 .recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] {
@@ -151,15 +167,25 @@
   min-height: 32px;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 12px;
-  padding: 5px var(--home-card-inset);
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 4px var(--home-card-inset);
   border-top: 1px solid var(--line);
   color: var(--secondary);
   font-size: 12px;
 }
 
-.recent-quotes-footer > span { margin-inline-end: auto; }
+.recent-quotes-days { flex: 1 1 260px; }
+.recent-quotes-footer-actions {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  margin-inline-start: auto;
+}
+.recent-quotes-selection { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.recent-quotes-selection :is(time, strong) { color: var(--text); font-weight: 650; }
 .recent-quotes-details {
   display: inline-flex;
   align-items: center;
@@ -167,6 +193,7 @@
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
 }
 .recent-quotes-details:hover { text-decoration: underline; text-underline-offset: 3px; }
 
