@@ -976,7 +976,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=64">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=65">
 </head>
 <body>
   <div class="workspace">
@@ -1155,7 +1155,6 @@
           <section class="sales-intake-summary" data-intake-summary hidden></section>
           <div class="form-actions sales-quote-actions">
             <span class="queue-time" role="status" data-sales-dispatch-status></span>
-            <button type="button" class="button primary" data-sales-dispatch hidden>登记已发出</button>
           </div>
         </div>
       </template>
@@ -1340,10 +1339,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=64"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=65"></script>
   <script src="./workbench-queue.js"></script>
-  <script src="./workbench-sales.js?v=17"></script>
-  <script src="./workbench-home.js?v=17"></script>
+  <script src="./workbench-sales.js?v=19"></script>
+  <script src="./workbench-home.js?v=18"></script>
   <script>
     "use strict";
 
@@ -1887,7 +1886,7 @@
         refreshHomeTodos();
         renderHomeKpis?.(activeView === homeView);
         const sentQuotes = salesWorkbench.sentQuotes;
-        renderHomeQuoteFollowup?.(sentQuotes);
+        renderHomeQuoteFollowup?.(sentQuotes, salesWorkbench.quoteServiceUnavailable);
         renderHomeRecentQuotes?.(sentQuotes);
         refreshHomePipeline();
         syncWorkspaceNavigation();
@@ -1909,7 +1908,8 @@
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId,
         scope => { todoScope = scope; refreshHomeTodos(); }, restoreTodoPosition);
       renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
-        quoteHref: quote => workspaceDestination({ role: "sales", quote }),
+        quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
+          : workspaceDestination({ role: "sales", quote: quote.id }),
         formatAmount
       });
       renderHomeRecentQuotes = window.WorkbenchArcScope?.mountHomeRecentQuotes?.(byId("home-recent-quotes"), {
@@ -1926,7 +1926,7 @@
         closeOrder: closeProductionOrder
       });
       const sentQuotes = salesWorkbench.sentQuotes;
-      renderHomeQuoteFollowup?.(sentQuotes);
+      renderHomeQuoteFollowup?.(sentQuotes, salesWorkbench.quoteServiceUnavailable);
       renderHomeRecentQuotes?.(sentQuotes);
       document.addEventListener("visibilitychange", refreshHomeTodos);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
@@ -2106,7 +2106,7 @@
 
     function isSalesRecord(route) {
       return !framePreview && route.get("role") === "sales" && route.has("quote") && !route.has("project")
-        && (route.get("task") === "current" || route.has("line"));
+        && (route.get("task") === "current" || route.has("line") || route.has("version"));
     }
 
     function todoTableScroller() {
@@ -2206,6 +2206,13 @@
       }
 
       const hasTodoPosition = onHome && !stage && Boolean(history.state?.todoPosition);
+      const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
+      if (reminderPosition) requestAnimationFrame(() => {
+        if (activeView !== homeView) return;
+        const links = byId("home-quote-followup").querySelectorAll("a");
+        [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
+        byId("home-workbench-scroll").scrollTop = reminderPosition.top;
+      });
       const locateTodos = onHome && !stage && !hasTodoPosition && location.hash === todoAnchor;
       if (stage) renderHomeTask(stage, { animate: !viewChanged });
       else if (onHome && previousTask) homeTaskPanel.close({
@@ -2229,7 +2236,9 @@
         });
       } else if (onRecord) {
         const fromTodos = history.state?.salesOrigin === "todo" || history.state?.fromTodoList;
-        byId("sales-record-return-label").textContent = fromTodos ? "返回我的待办" : history.state?.salesOrigin === "customer" ? "返回客户档案" : "返回报价列表";
+        const origin = history.state?.salesOrigin;
+        byId("sales-record-return-label").textContent = fromTodos ? "返回我的待办"
+          : origin === "reminder" ? "返回工作台" : origin === "customer" ? "返回客户档案" : "返回报价列表";
         salesWorkbench.openRecord(route);
       } else if (onSales) {
         document.title = "销售报价 · NODO";
@@ -2261,9 +2270,9 @@
       refreshHomeTodos();
       refreshHomePipeline();
       renderCustomers?.(onCustomers, route.get("customer"), onCustomers ? salesWorkbench.pipelineQuotes
-        .filter(q => q.intake?.customerId)
-        .map(q => ({ key:q.intake.requestId, customerId:q.intake.customerId, code:q.id,
-          kind:q.intake.kind === "inquiry" ? "询价" : "报价", subject:q.subject, href:salesRecordUrl(q).href })) : []);
+        .filter(q => q.customerId)
+        .map(q => ({ key:q.requestId ?? q.intake.requestId, customerId:q.customerId, code:q.id,
+          kind:q.intake?.kind === "inquiry" ? "询价" : "报价", subject:q.subject, href:salesRecordUrl(q).href })) : []);
       renderPrices?.(onPrices, route.get("library"));
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
@@ -2278,10 +2287,10 @@
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);
       if (next.origin !== location.origin || next.pathname !== location.pathname) return;
-      if (openWorkspaceDestination(next)) event.preventDefault();
+      if (openWorkspaceDestination(next, link.closest("#home-quote-followup") !== null)) event.preventDefault();
     }
 
-    function openWorkspaceDestination(next) {
+    function openWorkspaceDestination(next, fromReminder = false) {
       if (next.href !== location.href) {
         if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
           returnFromTodoStage();
@@ -2291,12 +2300,17 @@
           const openingRecord = isSalesRecord(next.searchParams);
           let salesOrigin;
           if (openingRecord && activeView === homeView) {
-            salesOrigin = "todo";
-            const params = next.searchParams;
-            const taskId = params.has("line") ? params.get("rid") + "." + params.get("line") : params.get("quote");
-            const todoPosition = { scope: todoScope, taskId, top: byId("home-workbench-scroll").scrollTop,
-              left: todoTableScroller()?.scrollLeft ?? 0 };
-            history.replaceState({ ...history.state, todoPosition }, "");
+            const top = byId("home-workbench-scroll").scrollTop;
+            if (fromReminder) {
+              salesOrigin = "reminder";
+              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href } }, "");
+            } else {
+              salesOrigin = "todo";
+              const params = next.searchParams;
+              const taskId = params.has("line") ? params.get("rid") + "." + params.get("line") : params.get("quote");
+              const todoPosition = { scope: todoScope, taskId, top, left: todoTableScroller()?.scrollLeft ?? 0 };
+              history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
+            }
           } else if (openingRecord && activeView === customerView) {
             salesOrigin = "customer";
           } else if (openingRecord && activeView === salesView) {
@@ -2306,7 +2320,9 @@
           const fromTodoList = activeView === homeView && resolveHomeTask(next.searchParams);
           const fromPipeline = activeView === homeView && next.searchParams.get("view") === "dashboard"
             && next.searchParams.has("productionOrder");
-          if (fromTodoList && homeTaskPanel.id) history.replaceState(history.state, "", next);
+          const switchingVersions = openingRecord && activeView === salesRecordView && next.searchParams.has("version")
+            && next.searchParams.get("rid") === new URLSearchParams(location.search).get("rid");
+          if (switchingVersions || (fromTodoList && homeTaskPanel.id)) history.replaceState(history.state, "", next);
           else history.pushState(salesOrigin ? { salesOrigin } : fromTodoList ? { fromTodoList: true } : fromPipeline ? { fromPipeline: true } : null, "", next);
         } catch {
           return false;

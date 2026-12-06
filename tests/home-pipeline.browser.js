@@ -38,7 +38,7 @@ async page => {
 
     await table.waitFor();
     const quoteBounds = await tab.getByRole("region", { name: "已发出报价", exact: true }).boundingBox();
-    const railBounds = await tab.getByRole("region", { name: "报价到期提醒", exact: true }).boundingBox();
+    const railBounds = await tab.getByRole("region", { name: "报价提醒", exact: true }).boundingBox();
     const cardBounds = await card.boundingBox();
     assert(cardBounds.x === quoteBounds.x && Math.abs(cardBounds.x + cardBounds.width - railBounds.x - railBounds.width) < 1
       && cardBounds.y > quoteBounds.y + quoteBounds.height, "卡片位于报价下方并跨越两栏");
@@ -237,12 +237,9 @@ async page => {
     await pipeline.click();
     await table.waitFor();
     await ship.click();
-    const todo = tab.getByRole("region", { name: "我的待办", exact: true });
-    await todo.locator('[data-task-id="S00043"]').click();
-    const task = tab.locator("#home-task-panel");
-    await task.getByRole("button", { name: "登记已发出" }).click();
-    await task.getByText(/已登记发出/).waitFor();
-    await task.getByRole("button", { name: "返回工作台" }).click();
+    const published = await tab.evaluate(() => window.workbenchPublishedQuote);
+    await tab.route("**/api/quote-flow/versions", route => route.fulfill({ json: [published] }));
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
     await table.getByRole("link", { name: "S00043", exact: true }).waitFor();
     assert(await table.locator("tbody tr").count() === 3, "发出登记后立即进入已报价跟进");
     checks.push("报价状态更新同步到阶段计数和表格");

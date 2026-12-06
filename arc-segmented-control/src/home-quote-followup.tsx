@@ -8,23 +8,24 @@ import FloatingButtonGroup from "./arc/floating-button-group/floating-button-gro
 import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floating-button-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { HomeNextFollowup } from "./home-next-followup";
+import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
+import type { QuoteFollowup } from "./quote-flow-api";
 import "./home-quote-followup.css";
 
-interface SentQuote {
-  id: string;
-  version: string | null;
-  customer: string;
+export interface SentQuote extends SentQuoteRecord {
+  versionId?: string;
+  requestId?: string;
+  unit?: string;
   subject: string;
   specification: string;
-  quantity: number;
-  unitPrice: number;
   material?: string;
   process?: string;
-  validUntil?: string;
+  validUntil?: string | null;
+  nextFollowup?: QuoteFollowup | null;
 }
 
 interface QuoteLinks {
-  quoteHref: (id: string) => string;
+  quoteHref: (quote: SentQuote, followup?: boolean) => string;
   formatAmount: (amount: number) => string;
 }
 
@@ -44,6 +45,7 @@ const materialCost = new Intl.NumberFormat("zh-CN", {
   style: "currency", currency: "CNY"
 });
 const kg = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
+const reference = (quote: SentQuote) => quote.id + (quote.version ? " / " + quote.version : "");
 
 function expiringQuotes(quotes: SentQuote[], now: number) {
   return quotes.flatMap(quote => {
@@ -61,7 +63,7 @@ function QuoteReminder({
 }: ReturnType<typeof expiringQuotes>[number] & QuoteLinks) {
   const [copyFailed, setCopyFailed] = useState(false);
   const expiry = expiryTime.format(timestamp);
-  const message = "您好，" + quote.subject + "的报价 " + quote.id + " 有效至 " + expiry +
+  const message = "您好，" + quote.subject + "的报价 " + reference(quote) + " 有效至 " + expiry +
     "。请问目前是否需要补充资料，或者方便告知预计确认时间？";
 
   return <div className="quote-reminder">
@@ -73,7 +75,7 @@ function QuoteReminder({
         </div>
         <div>
           <dt className="sr-only">报价金额</dt>
-          <dd className="tabular">{formatAmount(quote.unitPrice * quote.quantity)}</dd>
+          <dd className="tabular">{formatAmount(sentQuoteAmountCents(quote) / 100)}</dd>
         </div>
       </dl>
       <div className="quote-reminder-actions">
@@ -89,8 +91,8 @@ function QuoteReminder({
           }}
           onActionError={() => setCopyFailed(true)}
         />
-        <a href={quoteHref(quote.id)} className="quote-reminder-link" aria-label={"查看原报价 " + quote.id}>
-          原报价 <span className="quote-reminder-reference tabular">{quote.id}</span>
+        <a href={quoteHref(quote)} className="quote-reminder-link" aria-label={"查看原报价 " + reference(quote)}>
+          原报价 <span className="quote-reminder-reference tabular">{reference(quote)}</span>
           <ArrowUpRight size={12} aria-hidden="true" />
         </a>
       </div>
@@ -173,10 +175,13 @@ function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[]
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索材质、工艺、型号或单号" />
     </label>
     {matches.length > 0 ? <ul className="quote-history-results" aria-label="历史报价">
-      {matches.map(quote => <li key={quote.id}>
-        <a href={quoteHref(quote.id)} className="quote-history-row">
-          <div><strong>{quote.subject}</strong><span>{[quote.id, quote.material, quote.process].filter(Boolean).join(" · ")}</span></div>
-          <span className="quote-history-price tabular">{formatAmount(quote.unitPrice)} / 件</span>
+      {matches.map(quote => <li key={quote.versionId ?? quote.id}>
+        <a href={quoteHref(quote)} className="quote-history-row">
+          <div><strong>{quote.subject}</strong><span>{[reference(quote), quote.material, quote.process].filter(Boolean).join(" · ")}</span></div>
+          <span className="quote-history-price tabular">
+            {quote.unitPrice === null ? formatAmount(sentQuoteAmountCents(quote) / 100)
+              : formatAmount(quote.unitPrice) + " / " + (quote.unit || "件")}
+          </span>
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       </li>)}
@@ -190,12 +195,13 @@ const salesToolActions: FloatingButtonGroupItem[] = [
   { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
 ];
 
-function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & QuoteLinks) {
+function HomeQuoteFollowup({ quotes, unavailable, ...links }: { quotes: SentQuote[]; unavailable: boolean } & QuoteLinks) {
   const [now, setNow] = useState(Date.now);
   const [selectedTab, setSelectedTab] = useState<string>();
   const estimateDialog = useRef<HTMLDialogElement>(null);
   const historyDialog = useRef<HTMLDialogElement>(null);
   const expiring = expiringQuotes(quotes, now);
+  const planned = quotes.filter(quote => quote.nextFollowup?.nextAt).length;
   const activeTab = selectedTab ?? (expiring.length || !quotes.length ? "expiry" : "followup");
 
   useEffect(() => {
@@ -229,7 +235,7 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
               <TabsTrigger className="home-quote-tab" value="followup">
                 <span className="home-quote-tab-label">
                   <CalendarClock size={14} aria-hidden="true" />下次跟进
-                  <span className="home-quote-count tabular">{quotes.length}</span>
+                  <span className="home-quote-count tabular">{planned}</span>
                 </span>
               </TabsTrigger>
             </TabsList>
@@ -238,7 +244,7 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
             <section className="home-quote-reminders" aria-label="报价到期提醒" aria-describedby="home-quote-window">
               <span id="home-quote-window" className="sr-only">{reminderWindow}</span>
               {expiring.length > 0 ? <Accordion
-                key={expiring.map(({ quote }) => quote.id).join(",")}
+                key={expiring.map(({ quote }) => reference(quote)).join(",")}
                 defaultOpen={0}
                 items={expiring.map(item => ({
                   title: [item.relative, item.quote.customer, item.quote.subject].join(" · "),
@@ -248,7 +254,7 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
             </section>
           </TabsContent>
           <TabsContent className="home-quote-tab-panel" value="followup">
-            <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
+            <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} unavailable={unavailable} />
           </TabsContent>
         </Tabs>
       </section>
@@ -271,5 +277,5 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
 
 export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks) {
   const root = createRoot(host);
-  return (quotes: SentQuote[]) => root.render(<HomeQuoteFollowup quotes={quotes} {...links} />);
+  return (quotes: SentQuote[], unavailable = false) => root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} {...links} />);
 }

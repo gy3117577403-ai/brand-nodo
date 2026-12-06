@@ -45,9 +45,24 @@ const workbenchFixture = {
   contracts: [], engineeringReviews: [], deliveryRisks: [], monthlySigningGoal: null
 };
 
+const workbenchPublishedQuote = {
+  id: "f541fa28-0ad1-449c-ae67-f908682c1fe1", quoteId: "071add44-d9a5-4938-a034-3ce392eb8a44",
+  code: "S00043", number: 2, version: "V2", customer: "青汀成套", subject: "AE-202 光伏配电柜增补",
+  owner: "林予安", amountCents: 4288000, lineCount: 1, material: "", process: "", validUntil: null,
+  approvedAt: "2026-12-03T10:42:00+08:00", approvedBy: "许棠", approvalRef: "SP-0043-2",
+  firstLine: {
+    lineId: "97f84f24-d741-40af-99ef-53a8b3c4d363", name: "AE-202 双门柜", specification: "1200 × 350 × 900 mm",
+    quantity: 8, unit: "台", unitPriceCents: 536000, amountCents: 4288000,
+    drawing: "AE-202-B1.pdf", revision: "B1", fileId: null
+  },
+  dispatch: { occurredAt: "2026-12-03T14:00:00+08:00", channel: "email", recipient: "客户项目联系人" },
+  nextFollowup: null
+};
+
 if (typeof module !== "undefined") {
   module.exports = workbenchFixture;
 } else {
+  window.workbenchPublishedQuote = workbenchPublishedQuote;
   // The capture listener runs after the data functions load and before the page initializes.
   document.addEventListener("load", event => {
     if (!(event.target instanceof HTMLScriptElement) || !event.target.src) return;

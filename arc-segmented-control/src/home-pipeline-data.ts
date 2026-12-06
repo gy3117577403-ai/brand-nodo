@@ -33,6 +33,7 @@ export interface PipelineQuote {
   process?: string;
   quantity: number | null;
   unitPrice: number | null;
+  amountCents?: number;
   updated: string;
 }
 
@@ -109,7 +110,8 @@ export function collectPipeline(projects: PipelineProject[], quotes: PipelineQuo
     rows.push({
       id: quote.id, source: "quote", customer: quote.customer, subject: quote.subject,
       process: [quote.material, quote.process].filter(Boolean).join(" · ") || "—",
-      amount: quote.unitPrice === null || quote.quantity === null ? null : Math.round(quote.unitPrice * quote.quantity * 100) / 100,
+      amount: quote.amountCents !== undefined ? quote.amountCents / 100
+        : quote.unitPrice === null || quote.quantity === null ? null : Math.round(quote.unitPrice * quote.quantity * 100) / 100,
       updated: quote.updated, status: quote.statusLabel, tone: quoteTones[quote.statusTone],
       stage: quote.stage === "sent" ? "quoted" : "inquiry"
     });

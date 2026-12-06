@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
 import price_library
+import quote_flow
 from workspace_common import Problem, encoded, need, string, uid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +94,7 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA)
+        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -462,6 +463,35 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def serve_quote_flow(self, path, origin):
+        quote_flow.require_role(self.server.role)
+        suffix = path[len(quote_flow.BASE):]
+        parts = suffix[1:].split("/") if suffix else []
+        db = connect(self.server.db_path)
+        try:
+            if self.command == "GET":
+                need(len(parts) <= 1, "报价版本接口不存在。", 404)
+                with db:
+                    db.execute("BEGIN")
+                    result = (quote_flow.get_version(db, COMPANY, OWNER, parts[0]) if parts
+                              else quote_flow.versions(db, COMPANY, OWNER))
+            else:
+                need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups"},
+                     "报价版本接口不存在。", 404)
+                need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "quote-flow",
+                     "请求来源无效。", 403)
+                length = int(self.headers.get("Content-Length", 0))
+                need(0 < length <= 64 * 1024, "报价记录内容过大。", 413)
+                data = json.loads(self.rfile.read(length))
+                need(isinstance(data, dict), "请求格式无效。", 400)
+                apply = quote_flow.register_dispatch if parts[1] == "dispatch" else quote_flow.add_followup
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = apply(db, COMPANY, OWNER, parts[0], data)
+            self.reply(200, encoded(result).encode())
+        finally:
+            db.close()
+
     def serve_price_library(self, route, origin):
         base, path = price_library.BASE, route.path
         role = self.server.role
@@ -551,6 +581,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
+        if path == quote_flow.BASE or path.startswith(quote_flow.BASE + "/"):
+            return self.serve_quote_flow(path, origin)
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)
@@ -717,8 +749,19 @@ def main():
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
     parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
     parser.add_argument("--price-covers", type=Path, help="可选的高清封面目录，含 thumbnails")
+    parser.add_argument("--approved-quotes", type=Path, help="由工作区运维提供，关联原报价的已批准版本清单")
     args = parser.parse_args()
     init(args.database)
+    if args.approved_quotes:
+        db = connect(args.database)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                quote_flow.import_approved_versions(
+                    db, COMPANY, OWNER, json.loads(args.approved_quotes.read_text(encoding="utf-8-sig"))
+                )
+        finally:
+            db.close()
     if args.price_catalog:
         db = connect(args.database)
         try:

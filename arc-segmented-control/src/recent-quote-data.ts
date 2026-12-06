@@ -35,10 +35,14 @@ export interface SentQuoteRecord {
   version: string | null;
   customer: string;
   issuedAt: string;
-  unitPrice: number;
-  quantity: number;
+  unitPrice: number | null;
+  quantity: number | null;
+  amountCents?: number;
 }
 
+export function sentQuoteAmountCents(quote: Pick<SentQuoteRecord, "amountCents" | "unitPrice" | "quantity">) {
+  return quote.amountCents ?? Math.round((quote.unitPrice ?? 0) * (quote.quantity ?? 0) * 100);
+}
 interface CustomerCount {
   key: string;
   label: string;
@@ -75,7 +79,7 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number, period
   for (const { quote, time } of sentByVersion.values()) {
     const index = Math.floor((time - start) / quoteDayMs);
     if (index < 0 || index >= totalDays) continue;
-    const quoteCents = Math.round(quote.unitPrice * quote.quantity * 100);
+    const quoteCents = sentQuoteAmountCents(quote);
     days[index].value += 1;
     days[index].amountCents += quoteCents;
     quantity += 1;

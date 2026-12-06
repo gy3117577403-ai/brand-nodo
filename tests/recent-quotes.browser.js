@@ -200,11 +200,9 @@ async page => {
     await card.waitFor();
     passed.push("画笔键盘、重置、拖动、带日期报价明细、清除和浏览器返回");
 
-    await todo.locator('[data-task-id="S00043"]').click();
-    const task = tab.locator("#sales-record");
-    await task.getByRole("button", { name: "登记已发出" }).click();
-    await task.getByText(/已登记发出/).waitFor();
-    await task.getByRole("button", { name: "返回我的待办" }).click();
+    const published = await tab.evaluate(() => window.workbenchPublishedQuote);
+    await tab.route("**/api/quote-flow/versions", route => route.fulfill({ json: [published] }));
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
     await card.getByText("¥241,280.00", { exact: true }).waitFor();
     await card.getByText("3 份", { exact: true }).first().waitFor();
     await period("本月").click();

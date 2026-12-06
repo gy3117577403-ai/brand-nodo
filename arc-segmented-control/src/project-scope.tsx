@@ -18,6 +18,8 @@ export { mountQuoteIntake } from "./quote-intake";
 export { mountCustomerDirectory } from "./customer-directory";
 export { mountPriceLibrary } from "./price-library";
 export { mountQuoteSelection } from "./quote-selection";
+export { mountQuoteFlow } from "./quote-flow";
+export { listQuoteVersions } from "./quote-flow-api";
 export { rememberQuoteCode } from "./quote-intake-store";
 export { selectionQuotes, selectionFileUrl } from "./selection-api";
 export { mountCostingInbox } from "./costing-inbox";

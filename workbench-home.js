@@ -38,7 +38,7 @@ function getQuoteTask(quote, currentOwner) {
     handoff: quote.stage === "approved" || sent ? "已批准对客报价 " + quote.version : quoteLabel,
     from: quote.stage === "approved" || sent ? "批准岗" : "销售",
     source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
-    href: "?role=sales&quote=" + quote.id, action: "打开原" + documentType
+    href: quote.versionId ? salesRecordUrl(quote).href : "?role=sales&quote=" + quote.id, action: "打开原" + documentType
   };
 }
 
