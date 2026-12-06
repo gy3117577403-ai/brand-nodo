@@ -1,15 +1,10 @@
-.home-next-followup .home-quote-heading {
-  min-height: 46px;
-  padding-block: 7px;
-}
-
-.home-next-followup .home-quote-heading svg { color: var(--green-ink); }
-
 .quote-followup-controls {
   --control-height-sm: 26px;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  margin: 0 var(--quote-panel-padding) 4px;
 }
 
 .quote-followup-controls .quote-followup-count {
@@ -112,11 +107,9 @@
 
 #home-task-desktop:has(.quote-followup-date [role="dialog"]) { z-index: 2; }
 
-.quote-followup-empty, .quote-followup-error {
+.quote-followup-error {
   margin: 0 var(--quote-panel-padding) 10px;
-  color: var(--secondary);
+  color: var(--amber-ink);
   font-size: 12px;
   line-height: 18px;
 }
-
-.quote-followup-error { color: var(--amber-ink); }

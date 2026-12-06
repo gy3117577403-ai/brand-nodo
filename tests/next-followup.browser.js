@@ -25,10 +25,12 @@ async page => {
     tab.on("pageerror", error => errors.push(error.message));
     const card = tab.getByRole("region", { name: "下次跟进", exact: true });
     const tools = tab.getByRole("region", { name: "销售快捷工具", exact: true });
-    const reminder = tab.getByRole("region", { name: "报价到期提醒", exact: true });
+    const reminders = tab.getByRole("region", { name: "报价提醒", exact: true });
+    const expiry = reminders.getByRole("tab", { name: /^报价到期/ });
+    const followupTab = page => page.getByRole("tab", { name: /^下次跟进/ });
     const field = id => card.getByRole("button", { name: new RegExp("^(?:安排|修改) " + id + " 跟进") });
     const original = id => card.getByRole("link", { name: new RegExp("^查看原报价 " + id) });
-    const calendar = id => card.getByRole("dialog", { name: id + " 跟进日期 calendar" });
+    const calendar = id => card.getByRole("dialog", { name: id + " 跟进日期日历" });
     const rowCount = () => card.getByRole("listitem").count();
     const date = (id, day) => calendar(id).locator('[data-present] [data-date="' + day + '"]');
     const workbenchScroll = tab.locator("#home-workbench-scroll");
@@ -51,7 +53,7 @@ async page => {
       const openedDay = await field(id).getAttribute("title") ?? today;
       await field(id).click();
       if (dayMonth(openedDay) !== dayMonth(day)) {
-        const direction = openedDay < day ? "Next month" : "Previous month";
+        const direction = openedDay < day ? "下个月" : "上个月";
         await calendar(id).getByRole("button", { name: direction }).click();
         await calendar(id).getByRole("grid", { name: monthLabel(day) }).waitFor();
       }
@@ -60,14 +62,14 @@ async page => {
     }
 
     await tab.goto(dashboard);
+    await followupTab(tab).click();
     await card.waitFor();
-    const cardRect = await card.boundingBox();
+    const cardRect = await reminders.boundingBox();
     const toolRect = await tools.boundingBox();
-    const reminderRect = await reminder.boundingBox();
     assert(cardRect.x === toolRect.x && cardRect.width === toolRect.width &&
-      cardRect.y > reminderRect.y + reminderRect.height && toolRect.y > cardRect.y + cardRect.height,
-      "右栏先看到期提醒和跟进日期，再显示快捷工具");
-    assert(cardRect.height >= 130 && cardRect.height <= 155 && await rowCount() === 2,
+      toolRect.y > cardRect.y + cardRect.height && await expiry.isVisible() && await followupTab(tab).isVisible(),
+      "到期和跟进共用右栏卡片，快捷工具排在下方");
+    assert(cardRect.height <= 175 && await rowCount() === 2,
       "桌面默认卡片紧凑并展示两条");
     assert(await card.getByText(/今日 \d+/).count() === 0 && await card.getByRole("button", { name: /^安排 S\d+ 跟进$/ }).count() === 2,
       "未安排的报价不显示跟进日期或今日计数");
@@ -100,9 +102,9 @@ async page => {
     await focusedDate(tomorrow);
     await tab.keyboard.press("ArrowLeft");
     await focusedDate(today);
-    await picker.getByRole("button", { name: "Next month" }).click();
+    await picker.getByRole("button", { name: "下个月" }).click();
     await picker.getByRole("grid", { name: monthLabel(nextMonth) }).waitFor();
-    await picker.getByRole("button", { name: "Previous month" }).click();
+    await picker.getByRole("button", { name: "上个月" }).click();
     await picker.getByRole("grid", { name: monthLabel(today) }).waitFor();
     await date("S00039", today).click();
     await picker.waitFor({ state: "hidden" });
@@ -112,7 +114,15 @@ async page => {
       "已安排的报价排在未安排的报价上方");
     passed.push("Arc 键盘选日、月份切换、选择与今日计数");
 
+    await expiry.click();
+    await card.waitFor({ state: "hidden" });
+    await expiry.press("ArrowRight");
+    await card.getByText("今日 1", { exact: true }).waitFor();
+    assert(await field("S00039").getAttribute("title") === today, "切换页签保留已设日期");
+    passed.push("两页签支持键盘切换和保留跟进日期");
+
     await tab.reload();
+    await followupTab(tab).click();
     await card.getByText("今日 1", { exact: true }).waitFor();
     await field("S00039").click();
     await picker.waitFor();
@@ -130,15 +140,17 @@ async page => {
 
     const peer = await context.newPage();
     await peer.goto(dashboard);
+    await followupTab(peer).click();
     const peerCard = peer.getByRole("region", { name: "下次跟进", exact: true });
     await peerCard.getByRole("button", { name: "修改 S00039 跟进日期，" + later }).waitFor();
     await field("S00039").click();
-    await picker.getByRole("button", { name: "Clear", exact: true }).click();
+    await picker.getByRole("button", { name: "清除", exact: true }).click();
     await picker.waitFor({ state: "hidden" });
     await peerCard.getByRole("button", { name: /安排 S00039 跟进/ }).waitFor();
     await peer.close();
     await tab.bringToFront();
     await tab.reload();
+    await followupTab(tab).click();
     await field("S00039").waitFor();
     assert(await field("S00039").getAttribute("title") === null, "清除后刷新仍未安排");
     passed.push("官方清除按钮、跨标签同步、清除后刷新");
@@ -155,6 +167,7 @@ async page => {
     await card.getByRole("alert").filter({ hasText: "跟进日期保存失败" }).waitFor();
     assert(await field("S00040").getAttribute("title") === later, "写入失败保留已保存日期");
     await tab.reload();
+    await followupTab(tab).click();
     await field("S00040").waitFor();
     assert(await field("S00040").getAttribute("title") === later, "失败写入未覆盖记录");
     await original("S00040").click();
@@ -167,19 +180,18 @@ async page => {
     assert(await field("S00040").getAttribute("title") === later, "从原报价返回仍保留跟进");
     passed.push("存储失败反馈与回滚、查看原单与返回");
 
-    const task = tab.locator("#home-task-panel");
+    const task = tab.getByRole("main", { name: "销售报价原单" });
     await tab.locator('[data-task-id="S00043"]').click();
     await task.getByRole("button", { name: "登记已发出" }).click();
     await task.getByText(/已登记发出/).waitFor();
-    await checkPipelineBoundary("#home-task-panel", "右侧待办详情");
-    await task.getByRole("button", { name: "返回工作台" }).click();
+    await task.getByRole("button", { name: "返回我的待办" }).click();
     const expand = card.getByRole("button", { name: "查看全部" });
     await expand.waitFor();
     assert(await rowCount() === 2, "发出新报价后卡片仍默认两行");
     await expand.click();
     assert(await rowCount() === 3, "完整列表包含全部已发出报价");
     await checkPipelineBoundary("#home-quote-followup", "展开后的右栏");
-    passed.push("单双栏切换、默认右栏、展开跟进及待办详情的滚动边界");
+    passed.push("单双栏切换、默认右栏及展开跟进的滚动边界");
     await original("S00043").waitFor();
     await choose("S00039", today);
     await card.getByRole("button", { name: "收起", exact: true }).click();
@@ -191,7 +203,7 @@ async page => {
     passed.push("原流程发出新报价、全部列表、收起和按版本存储");
 
     await tab.evaluate(() => workbenchAppearance.select("dark"));
-    const dark = await card.evaluate(element => getComputedStyle(element).backgroundColor);
+    const dark = await reminders.evaluate(element => getComputedStyle(element).backgroundColor);
     assert(dark === "rgb(27, 37, 32)", "卡片跟随深色主题");
     await tab.setViewportSize({ width: 320, height: 844 });
     await field("S00039").click();

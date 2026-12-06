@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Columns2, ListTodo, StickyNote } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Columns2, ListTodo, StickyNote, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,7 +14,7 @@ type WorkbenchTask = {
   title: string;
   context: string;
   customer?: string;
-  category: "报价" | "审批" | "回款" | "技术" | "补件";
+  category: "询价" | "报价" | "审批" | "回款" | "技术" | "补件";
   flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
   assignee: string;
@@ -54,25 +54,76 @@ function openTaskFromRow(event: MouseEvent<HTMLDivElement>) {
   if (!(target instanceof Element) || event.defaultPrevented || event.button > 1 || event.altKey ||
       target.closest("a, button, input, select, textarea, summary, [role=separator], [contenteditable=true]") ||
       window.getSelection()?.isCollapsed === false) return;
-  const link = target.closest("tbody tr")?.querySelector<HTMLAnchorElement>("a[data-task-id]");
-  if (!link) return;
+  const action = target.closest("tbody tr")?.querySelector<HTMLElement>("[data-task-id]");
+  if (!action) return;
   if (event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey) {
-    event.preventDefault();
-    window.open(link.href, "_blank", "noopener");
+    if (action instanceof HTMLAnchorElement) {
+      event.preventDefault();
+      window.open(action.href, "_blank", "noopener");
+    }
   } else {
-    link.click();
+    action.click();
   }
 }
 
-function focusAdjacentTask(event: KeyboardEvent<HTMLAnchorElement>) {
+function focusAdjacentTask(event: KeyboardEvent<HTMLElement>) {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
   const row = event.currentTarget.closest("tr");
   const adjacent = event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling;
-  const link = adjacent?.querySelector<HTMLAnchorElement>("a[data-task-id]");
-  if (!link) return;
+  const action = adjacent?.querySelector<HTMLElement>("[data-task-id]");
+  if (!action) return;
   event.preventDefault();
-  link.focus();
+  action.focus();
+}
+
+const progressLabels = { done: "已完成", current: "当前环节", next: "待流转" } as const;
+
+function TaskProgressDialog({ task, flow, onClose }: {
+  task: WorkbenchTask;
+  flow: NonNullable<WorkbenchTask["flow"]>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  return <dialog ref={dialog} className="home-todo-progress-dialog" aria-labelledby="home-todo-progress-title"
+    aria-describedby="home-todo-progress-context" onClose={onClose}>
+    <header className="form-heading home-todo-progress-heading">
+      <div>
+        <h2 id="home-todo-progress-title">{task.category === "询价" ? "询价进度" : "报价进度"}</h2>
+        <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}</span> · {task.context}</p>
+      </div>
+      <button className="button ghost icon-button" type="button" autoFocus aria-label="关闭进度"
+        onClick={() => dialog.current?.close()}>
+        <X size={18} aria-hidden="true" />
+      </button>
+    </header>
+    <div className="home-todo-progress-scroll">
+      <ol className="home-todo-timeline" aria-label="流转环节">
+        {flow.steps.map((name, index) => {
+          const state = index < flow.completed ? "done" : index === flow.current ? "current" : "next";
+          const heading = <span className="home-todo-timeline-heading">
+            <strong>{name}</strong>
+            <span>{progressLabels[state]}</span>
+            {state === "current" && <time className="tabular" dateTime={task.updated}>{task.date}</time>}
+          </span>;
+          return <li key={name} data-state={state} aria-current={state === "current" ? "step" : undefined}>
+            <span className="home-todo-timeline-marker" aria-hidden="true">
+              {state === "done" && <Check size={15} strokeWidth={2} />}
+            </span>
+            {state === "current" ? <details className="home-todo-timeline-entry" open>
+              <summary>{heading}<ChevronDown size={15} aria-hidden="true" /></summary>
+              {task.owner && <span className="home-todo-timeline-owner">{task.owner}</span>}
+              {task.next && <p>{task.next}</p>}
+            </details> : <div className="home-todo-timeline-entry">{heading}</div>}
+          </li>;
+        })}
+      </ol>
+    </div>
+  </dialog>;
 }
 
 function TaskFlow({ task }: { task: WorkbenchTask }) {
@@ -116,6 +167,8 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
 }) {
   const [notesOpen, setNotesOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<string | null>(null);
+  const [progressId, setProgressId] = useState<string | null>(null);
+  const progressTask = tasks.find(task => task.id === progressId);
   const [noteWidth, setNoteWidth] = useState(noteWidths.initial);
   const [tableWidth, setTableWidth] = useState(0);
   const tableFrame = useRef<HTMLDivElement>(null);
@@ -127,6 +180,10 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
   useLayoutEffect(() => {
     if (visible) onLayout();
   });
+
+  useLayoutEffect(() => {
+    if (progressId && !progressTask?.flow) setProgressId(null);
+  }, [progressId, progressTask]);
 
   useLayoutEffect(() => {
     const frame = tableFrame.current;
@@ -176,7 +233,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
       if (!active) return;
       if (row.contains(document.activeElement)) {
         const neighbor = row.nextElementSibling ?? row.previousElementSibling;
-        (neighbor?.querySelector<HTMLAnchorElement>("a[data-task-id]")
+        (neighbor?.querySelector<HTMLElement>("[data-task-id]")
           ?? frame.closest("section")?.querySelector<HTMLButtonElement>(".home-todo-notes-toggle"))?.focus({ preventScroll: true });
       }
       dismiss();
@@ -196,6 +253,14 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
   function showTaskNote(id: string) {
     setActiveNote(id);
     setNotesOpen(true);
+  }
+
+  function closeProgress() {
+    setProgressId(null);
+    const frame = tableFrame.current;
+    if (!progressId || !frame || frame.closest("[hidden]")) return;
+    const trigger = frame.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(progressId) + '"]');
+    (trigger ?? frame.closest("section")?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus({ preventScroll: true });
   }
 
   function resizeNote(width: number) {
@@ -277,17 +342,26 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
         const finished = isFinished(task);
         const actionable = task.assignee === currentOwner && !finished;
         const action = finished ? "查看回执" : actionable ? "去办理" : "看进度";
+        const preview = !finished && !actionable && task.salesRecord && task.flow;
+        const actionLabel = (task.docCode ?? task.id) + "，" + (task.lineName ? task.lineName + "，" : "") + action + "，" + task.label;
         return <div className="home-todo-row-end">
-          <a
+          {preview ? <button type="button" className="home-todo-open" data-task-id={task.id}
+            aria-label={actionLabel} aria-haspopup="dialog" onKeyDown={focusAdjacentTask}
+            onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              setProgressId(task.id);
+            }}>
+            {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
+          </button> : <a
             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
             data-finished={finished || undefined} data-actionable={actionable || undefined}
             aria-controls={task.salesRecord ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
-            aria-label={(task.docCode ?? task.id) + "，" + (task.lineName ? task.lineName + "，" : "") + action + "，" + task.label}
+            aria-label={actionLabel}
             title={task.label + " · " + task.context}
             onKeyDown={focusAdjacentTask}
           >
             {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
-          </a>
+          </a>}
           <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
         </div>;
       }
@@ -371,6 +445,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, setS
           />
         )}
       </div>
+      {progressTask?.flow && <TaskProgressDialog task={progressTask} flow={progressTask.flow} onClose={closeProgress} />}
       <p className="sr-only" role="status">{announcement}</p>
     </section>
   );

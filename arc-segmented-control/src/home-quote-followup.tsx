@@ -1,4 +1,4 @@
-import { ArrowUpRight, Clock3, History, Scale, X } from "lucide-react";
+import { ArrowUpRight, CalendarClock, Clock3, History, Scale, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -6,6 +6,7 @@ import Accordion from "./arc/accordion/accordion";
 import ActionButton from "./arc/action-button/action-button";
 import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
 import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floating-button-group";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { HomeNextFollowup } from "./home-next-followup";
 import "./home-quote-followup.css";
 
@@ -191,9 +192,11 @@ const salesToolActions: FloatingButtonGroupItem[] = [
 
 function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & QuoteLinks) {
   const [now, setNow] = useState(Date.now);
+  const [selectedTab, setSelectedTab] = useState<string>();
   const estimateDialog = useRef<HTMLDialogElement>(null);
   const historyDialog = useRef<HTMLDialogElement>(null);
   const expiring = expiringQuotes(quotes, now);
+  const activeTab = selectedTab ?? (expiring.length || !quotes.length ? "expiry" : "followup");
 
   useEffect(() => {
     const syncTime = () => setNow(Date.now());
@@ -213,24 +216,42 @@ function HomeQuoteFollowup({ quotes, ...links }: { quotes: SentQuote[] } & Quote
 
   return <>
     <div className="home-quote-stack">
-      <section className="home-quote-card home-quote-followup" aria-labelledby="home-quote-followup-title" aria-describedby="home-quote-window">
-        <span id="home-quote-window" className="sr-only">{reminderWindow}</span>
-        <header className="home-quote-heading">
-          <h2 id="home-quote-followup-title"><Clock3 size={16} className="home-quote-clock" aria-hidden="true" />报价到期提醒</h2>
-          {expiring.length > 0 && <span className="home-quote-count tabular" title={reminderWindow}>{expiring.length} 份</span>}
-        </header>
-        <div className="home-quote-reminders arc-workbench-theme">
-          {expiring.length > 0 ? <Accordion
-            key={expiring.map(({ quote }) => quote.id).join(",")}
-            defaultOpen={0}
-            items={expiring.map(item => ({
-              title: [item.relative, item.quote.customer, item.quote.subject].join(" · "),
-              content: <QuoteReminder {...item} {...links} />
-            }))}
-          /> : <p className="home-quote-empty">暂无即将到期的报价</p>}
-        </div>
+      <section className="home-quote-card home-quote-alerts" aria-label="报价提醒">
+        <Tabs className="home-quote-tabs arc-workbench-theme" value={activeTab} onValueChange={setSelectedTab}>
+          <div className="home-quote-tab-heading">
+            <TabsList aria-label="报价提醒类型">
+              <TabsTrigger className="home-quote-tab" value="expiry" title={reminderWindow}>
+                <span className="home-quote-tab-label">
+                  <Clock3 size={14} aria-hidden="true" />报价到期
+                  <span className="home-quote-count tabular">{expiring.length}</span>
+                </span>
+              </TabsTrigger>
+              <TabsTrigger className="home-quote-tab" value="followup">
+                <span className="home-quote-tab-label">
+                  <CalendarClock size={14} aria-hidden="true" />下次跟进
+                  <span className="home-quote-count tabular">{quotes.length}</span>
+                </span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent className="home-quote-tab-panel" value="expiry">
+            <section className="home-quote-reminders" aria-label="报价到期提醒" aria-describedby="home-quote-window">
+              <span id="home-quote-window" className="sr-only">{reminderWindow}</span>
+              {expiring.length > 0 ? <Accordion
+                key={expiring.map(({ quote }) => quote.id).join(",")}
+                defaultOpen={0}
+                items={expiring.map(item => ({
+                  title: [item.relative, item.quote.customer, item.quote.subject].join(" · "),
+                  content: <QuoteReminder {...item} {...links} />
+                }))}
+              /> : <p className="home-quote-empty">暂无即将到期的报价</p>}
+            </section>
+          </TabsContent>
+          <TabsContent className="home-quote-tab-panel" value="followup">
+            <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
+          </TabsContent>
+        </Tabs>
       </section>
-      <HomeNextFollowup quotes={quotes} now={now} quoteHref={links.quoteHref} />
       <section className="home-quote-card home-quote-tools" aria-labelledby="home-quote-tools-title">
         <h2 id="home-quote-tools-title">销售快捷工具</h2>
         <FloatingButtonGroup

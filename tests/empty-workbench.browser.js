@@ -24,7 +24,9 @@ async page => {
       const values = await metrics.locator(".home-kpi-value").allTextContents();
       assert(values.join("|") === "0笔|¥0万|0笔|0单", "四张卡均为零，实际 " + values.join("|"));
       assert(await metrics.locator(".home-kpi-gauge").count() === 0, "没有签单目标时不显示达成率");
+      await home.getByRole("tab", { name: /^报价到期/ }).click();
       await home.getByText("暂无即将到期的报价").waitFor();
+      await home.getByRole("tab", { name: /^下次跟进/ }).click();
       await home.getByRole("region", { name: "下次跟进" }).getByText("暂无已发出报价", { exact: true }).waitFor();
       await chart.getByText("近 7 天暂无已发出报价").waitFor();
       await pipeline.getByText("暂无商机记录").waitFor();

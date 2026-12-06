@@ -215,19 +215,32 @@ async page => {
     assert((await stages("S00042")).join("/") === "核算/待批准/发出", "中间三个节点");
     assert(await row("S00042").getByText("50%").isVisible(), "待审批完成率");
     const existing = await row("S00042").elementHandle();
-    await row("S00042").getByRole("link").press("Enter");
-    await salesRecord.getByRole("heading", { name: "报价审批进度" }).waitFor();
-    assert((await salesRecord.locator("#sales-record-code").innerText()) === "S00042", "审批进入原单");
-    assert(!await salesRecord.getByRole("button", { name: "登记已发出" }).isVisible(), "审批阶段不可登记发出");
+    const progress = tab.getByRole("dialog", { name: "报价进度" });
+    const preview = row("S00042").getByRole("button", { name: /看进度/ });
+    await preview.press("Enter");
+    await progress.locator('[aria-current="step"] summary').getByText("批准", { exact: true }).waitFor();
+    assert((await progress.locator("li").count()) === 4 && await salesRecord.isHidden() && tab.url() === dashboard,
+      "完整流程在工作台内只读查看");
+    await tab.keyboard.press("Escape");
+    await progress.waitFor({ state: "hidden" });
+    await preview.and(tab.locator(":focus")).waitFor();
+    await row("S00042").getByText("待批准", { exact: true }).click();
+    await progress.waitFor();
     assert(await receive("approved"), "接收批准结果");
+    await progress.locator('[aria-current="step"] summary').getByText("发出", { exact: true }).waitFor();
+    await progress.getByRole("button", { name: "关闭进度" }).click();
+    const action = row("S00042").getByRole("link", { name: /去办理/ });
+    await action.and(tab.locator(":focus")).waitFor();
+    await action.press("Enter");
     await salesRecord.getByRole("heading", { name: "报价发出登记" }).waitFor();
+    assert((await salesRecord.locator("#sales-record-code").innerText()) === "S00042", "批准后办理仍进入同一原单");
     await tab.keyboard.press("Escape");
     await salesRecord.waitFor({ state: "hidden" });
     await row("S00042").getByText("75%").waitFor();
     assert(await existing.evaluate(element => element.isConnected), "批准时行被替换");
     assert((await stages("S00042")).join("/") === "批准/待发出", "批准后节点");
     assert(await row("S00043").isVisible(), "其他报价不能被挤出");
-    checked.push("批准结果同时更新原待办和办理面板，进度按总流程计算");
+    checked.push("报价进度只读、整行和键盘打开、关闭回焦、接收批准结果和去原单办理");
 
     const other = await context.newPage();
     await other.goto(dashboard);

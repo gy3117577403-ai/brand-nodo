@@ -1,4 +1,3 @@
-import { CalendarClock } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SyntheticEvent } from "react";
 import Badge from "./arc/badge/badge";
@@ -109,17 +108,15 @@ export function HomeNextFollowup({ quotes, now, quoteHref }: {
   const todayCount = items.filter(item => item.day === today).length;
   const visibleItems = showAll ? items : items.slice(0, previewLimit);
 
-  return <section className="home-quote-card home-next-followup" aria-labelledby="home-next-followup-title">
-    <header className="home-quote-heading">
-      <h2 id="home-next-followup-title"><CalendarClock size={16} aria-hidden="true" />下次跟进</h2>
+  return <section className="home-next-followup" aria-label="下次跟进">
+    {(todayCount > 0 || items.length > previewLimit) &&
       <div className="quote-followup-controls arc-workbench-theme">
         {todayCount > 0 && <Badge className="quote-followup-count" tone="success" size="sm">{`今日 ${todayCount}`}</Badge>}
         {items.length > previewLimit && <Button
           variant="ghost" size="sm" aria-expanded={showAll} aria-controls="home-next-followup-list"
           onClick={() => setShowAll(open => !open)}
         >{showAll ? "收起" : "查看全部"}</Button>}
-      </div>
-    </header>
+      </div>}
     {saveFailed && <p className="quote-followup-error" role="alert">跟进日期保存失败，请重试。</p>}
     <ul id="home-next-followup-list" className="quote-followup-list" role="list">
       {visibleItems.map(({ quote, key, day }) => <li className="quote-followup-row" key={key}>
@@ -147,6 +144,6 @@ export function HomeNextFollowup({ quotes, now, quoteHref }: {
         />
       </li>)}
     </ul>
-    {visibleItems.length === 0 && <p className="quote-followup-empty">暂无已发出报价</p>}
+    {visibleItems.length === 0 && <p className="home-quote-empty">暂无已发出报价</p>}
   </section>;
 }

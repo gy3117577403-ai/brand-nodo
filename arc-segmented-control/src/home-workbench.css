@@ -330,8 +330,9 @@
   min-height: 26px;
   align-items: center;
   gap: 5px;
+  border: 0;
   border-radius: 7px;
-  padding-inline: 8px;
+  padding: 0 8px;
   color: var(--text-secondary);
   background: var(--well);
   font-size: 12px;
@@ -344,6 +345,72 @@
 .home-todo-open[data-actionable] { color: var(--green-ink); background: var(--green-surface); }
 .home-todo-open:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--green-ink); background: var(--selected); }
 .home-todo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.home-todo-progress-dialog {
+  --timeline-inset: clamp(14px, 4vw, 24px);
+  --timeline-marker: 28px;
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(640px, calc(100dvh - 24px));
+  overflow: hidden;
+}
+.home-todo-progress-dialog[open] { display: flex; flex-direction: column; }
+.home-todo-progress-dialog .home-todo-progress-heading {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px var(--timeline-inset);
+}
+.home-todo-progress-heading p { margin-top: 4px; color: var(--secondary); font-size: 13px; overflow-wrap: anywhere; }
+.home-todo-progress-heading button { flex: none; }
+.home-todo-progress-scroll {
+  min-height: 0;
+  padding: 16px var(--timeline-inset);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-todo-timeline { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.home-todo-timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.home-todo-timeline > li:not(:last-child)::before {
+  position: absolute;
+  inset-block: 8px -15px;
+  inset-inline-start: calc(var(--timeline-marker) / 2);
+  border-inline-start: 1px solid var(--edge);
+  content: "";
+}
+.home-todo-timeline-marker {
+  z-index: 1;
+  display: grid;
+  width: var(--timeline-marker);
+  height: var(--timeline-marker);
+  margin-block-start: 7px;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--surface);
+}
+.home-todo-timeline-marker:empty::before { width: 5px; height: 5px; border-radius: 50%; background: currentColor; content: ""; }
+.home-todo-timeline [data-state="done"] > .home-todo-timeline-marker { color: var(--green-ink); background: var(--green-surface); }
+.home-todo-timeline [data-state="current"] > .home-todo-timeline-marker {
+  color: var(--green-ink);
+  background: var(--selected);
+  border-color: var(--selected-outline);
+}
+.home-todo-timeline-entry { min-width: 0; padding: 9px 12px; border-radius: 9px; }
+.home-todo-timeline [data-state="current"] > .home-todo-timeline-entry { background: var(--selected); }
+.home-todo-timeline-entry summary { display: flex; align-items: flex-start; gap: 8px; list-style: none; cursor: pointer; }
+.home-todo-timeline-entry summary::-webkit-details-marker { display: none; }
+.home-todo-timeline-entry summary > svg { flex: none; margin-block-start: 3px; color: var(--secondary); }
+.home-todo-timeline-entry[open] summary > svg { transform: rotate(180deg); }
+.home-todo-timeline-heading { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; }
+.home-todo-timeline-heading strong { font-size: 14px; font-weight: 650; }
+.home-todo-timeline-heading span, .home-todo-timeline-heading time { color: var(--secondary); font-size: 12px; }
+.home-todo-timeline-heading time { margin-inline-start: auto; white-space: nowrap; }
+.home-todo-timeline-owner, .home-todo-timeline-entry p { display: block; margin-top: 4px; color: var(--secondary); font-size: 13px; }
 .home-todo-date { color: var(--muted); font-size: 12px; line-height: 15px; white-space: nowrap; }
 .home-todo-type {
   flex: none;
