@@ -75,6 +75,25 @@ export function currentProductionStep(order: ProductionOrder) {
   return order.steps[order.completed] ?? "已完工";
 }
 
+export function groupProductionByStep(openOrders: readonly ProductionOrder[]) {
+  const groups = new Map<string, { step: string; position: number; orders: ProductionOrder[] }>();
+  for (const order of openOrders) {
+    const step = currentProductionStep(order);
+    const group = groups.get(step) ?? { step, position: order.completed, orders: [] };
+    group.position = Math.min(group.position, order.completed);
+    group.orders.push(order);
+    groups.set(step, group);
+  }
+
+  return [...groups.values()]
+    .sort((a, b) => a.position - b.position || a.step.localeCompare(b.step, "zh-CN"))
+    .map(({ step, orders }) => ({
+      step,
+      orders: orders.sort((a, b) => Number(!a.due) - Number(!b.due)
+        || a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
+    }));
+}
+
 export function collectPipeline(projects: PipelineProject[], quotes: PipelineQuote[], orders: readonly ProductionOrder[] = []) {
   const rows: PipelineRow[] = [];
   for (const project of projects) {

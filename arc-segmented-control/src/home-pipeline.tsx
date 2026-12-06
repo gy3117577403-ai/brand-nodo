@@ -1,15 +1,16 @@
 import { Check, ChevronRight, ExternalLink, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
 import Button from "./arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "./arc/dialog/dialog";
 import { Progress } from "./arc/progress/progress";
 import { RadioCards } from "./arc/radio-cards/radio-cards";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import {
-  collectPipeline, currentProductionStep, pipelineStages,
+  collectPipeline, currentProductionStep, groupProductionByStep, pipelineStages,
   type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
 } from "./home-pipeline-data";
 import "./home-pipeline.css";
@@ -32,7 +33,10 @@ interface OrderRow extends ProductionOrder, Record<string, unknown> {
   progress: number;
 }
 
+type OriginalLinkProps = Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "aria-haspopup" | "onClick">;
+
 const dueFormatter = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "UTC" });
+const productionViews = [{ value: "table", label: "表格" }, { value: "board", label: "看板" }];
 
 function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
   return <span className="pipeline-project" title={customer ? `${customer} · ${subject}` : subject}>
@@ -41,7 +45,9 @@ function CustomerProject({ customer, subject }: { customer?: string; subject: st
   </span>;
 }
 
-function OrderProgress({ order, label }: { order: ProductionOrder; label: string }) {
+function OrderProgress({
+  order, label = `已完成 ${order.completed}/${order.steps.length} 道`
+}: { order: ProductionOrder; label?: string }) {
   return <Progress className="pipeline-progress" label={label} value={order.completed} max={order.steps.length} showValue />;
 }
 
@@ -87,9 +93,47 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   </>;
 }
 
+function ProductionBoard({ orders, linkProps, formatAmount }: {
+  orders: readonly ProductionOrder[];
+  linkProps: (id: string) => OriginalLinkProps;
+  formatAmount: PipelineLinks["formatAmount"];
+}) {
+  if (!orders.length) return <p className="pipeline-board-empty">暂无在制订单</p>;
+
+  return <div className="pipeline-board" role="region" aria-label="在制订单看板" tabIndex={0}>
+    <div className="pipeline-board-lanes">
+      {groupProductionByStep(orders).map(group => <section className="pipeline-board-lane" key={group.step}>
+        <header className="pipeline-board-heading">
+          <h3>{group.step}</h3>
+          <Badge tone="neutral" size="sm" className="tabular">
+            <span className="sr-only">订单数量 </span>{group.orders.length}
+          </Badge>
+        </header>
+        <ul className="pipeline-board-orders" role="list">
+          {group.orders.map(order => <li key={order.id}>
+            <a className="pipeline-board-order" aria-label={`打开生产单 ${order.id}`} {...linkProps(order.id)}>
+              <span className="pipeline-board-identity">
+                <span className="pipeline-board-code">{order.id}</span>
+                <ChevronRight size={15} aria-hidden="true" />
+              </span>
+              <CustomerProject {...order} />
+              <div className="pipeline-board-meta">
+                <span>交期 {order.due ? <time dateTime={order.due} className="tabular">{order.due}</time> : "—"}</span>
+                <span className="pipeline-board-amount tabular" title="订单金额">{formatAmount(order.amount)}</span>
+              </div>
+              <OrderProgress order={order} />
+            </a>
+          </li>)}
+        </ul>
+      </section>)}
+    </div>
+  </div>;
+}
+
 function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatAmount, closeOrder }: PipelineInput & PipelineLinks) {
   const order = orders.find(item => item.id === orderId);
   const [view, setView] = useState(order ? "production" : "pipeline");
+  const [productionView, setProductionView] = useState("table");
   const [stage, setStage] = useState<PipelineStage | null>(null);
   const stageCards = useRef<HTMLDivElement>(null);
   const orderLink = useRef<HTMLAnchorElement | null>(null);
@@ -117,10 +161,17 @@ function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatA
   const earliestDue = openOrders.reduce((earliest, item) =>
     !earliest || item.due < earliest ? item.due : earliest, "");
 
+  function originalLinkProps(id: string, source: PipelineSource): OriginalLinkProps {
+    const opensOrder = source === "production";
+    return {
+      href: originalHref(source, id),
+      "aria-haspopup": opensOrder ? "dialog" : undefined,
+      onClick: opensOrder ? event => { orderLink.current = event.currentTarget; } : undefined
+    };
+  }
+
   function originalLink(id: string, source: PipelineSource) {
-    return <a className="pipeline-source" href={originalHref(source, id)}
-      aria-haspopup={source === "production" ? "dialog" : undefined}
-      onClick={source === "production" ? event => { orderLink.current = event.currentTarget; } : undefined}>
+    return <a className="pipeline-source" {...originalLinkProps(id, source)}>
       {id}<ExternalLink size={12} aria-hidden="true" />
     </a>;
   }
@@ -155,7 +206,7 @@ function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatA
     { key: "amount", label: "订单金额", width: "14%", numeric: true, render: (_, row) =>
       <span className="pipeline-money">{formatAmount(row.amount)}</span> },
     { key: "progress", label: "完成进度", width: "18%", render: (_, row) =>
-      <OrderProgress order={row} label={`已完成 ${row.completed}/${row.steps.length} 道`} /> }
+      <OrderProgress order={row} /> }
   ];
 
   function clearStage() {
@@ -176,10 +227,14 @@ function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatA
         {view === "pipeline" && <p className="pipeline-summary">
           <span>总管线额</span><strong>{formatAmount(total)}</strong>
         </p>}
-        {view === "production" && earliestDue && <p className="pipeline-summary">
-          <span>最近计划交期</span>
-          <strong><time dateTime={earliestDue} title={earliestDue}>{dueFormatter.format(new Date(earliestDue))}</time></strong>
-        </p>}
+        {view === "production" && <div className="pipeline-production-tools">
+          {earliestDue && <p className="pipeline-summary">
+            <span>最近计划交期</span>
+            <strong><time dateTime={earliestDue} title={earliestDue}>{dueFormatter.format(new Date(earliestDue))}</time></strong>
+          </p>}
+          <SegmentedControl className="pipeline-production-switch" label="在制订单视图"
+            options={productionViews} value={productionView} onValueChange={setProductionView} />
+        </div>}
       </header>
       <TabsContent value="pipeline" className="pipeline-content pipeline-content-opportunity">
         <RadioCards className="pipeline-stages" aria-label="筛选商机阶段" ref={stageCards}
@@ -203,11 +258,13 @@ function HomePipeline({ projects, quotes, orders, orderId, originalHref, formatA
             caption="商机明细" emptyMessage={activeStage ? "此阶段暂无单据" : "暂无商机记录"} />
         </div>
       </TabsContent>
-      <TabsContent value="production" className="pipeline-content pipeline-content-production">
-        <div className="pipeline-table">
-          <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns}
-            caption="在制订单明细" emptyMessage="暂无在制订单" />
-        </div>
+      <TabsContent value="production" className="pipeline-content pipeline-content-production" data-order-view={productionView}>
+        {productionView === "board"
+          ? <ProductionBoard orders={openOrders} linkProps={id => originalLinkProps(id, "production")} formatAmount={formatAmount} />
+          : <div className="pipeline-table">
+            <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns}
+              caption="在制订单明细" emptyMessage="暂无在制订单" />
+          </div>}
       </TabsContent>
     </Tabs>
     <Dialog open={Boolean(order)} onOpenChange={open => { if (!open) closeOrder(); }}>
