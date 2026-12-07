@@ -46,7 +46,8 @@ export const DrawerClose = DialogPrimitive.Close;
 export interface DrawerContentProps
   extends ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   title: string;
-  description?: string;
+  titleAccessory?: ReactNode;
+  description?: ReactNode;
   closeLabel?: string;
   children: ReactNode;
   side?: "left" | "right" | "top" | "bottom";
@@ -81,6 +82,7 @@ function SwapText({ text }: { text: string }) {
 
 export function DrawerContent({
   title,
+  titleAccessory,
   description,
   closeLabel = "Close drawer",
   children,
@@ -126,13 +128,14 @@ export function DrawerContent({
     else animate(offset, 0, motionTokens.spring.snappy);
   }
 
+  const heading = <DialogPrimitive.Title className={styles.title}><SwapText text={title} /></DialogPrimitive.Title>;
   const inner = <>
     <motion.div className={[styles.header, draggable ? styles.handle : ""].filter(Boolean).join(" ")} onPanStart={panStart} onPan={panMove} onPanEnd={panEnd}>
       <div>
-        <DialogPrimitive.Title className={styles.title}><SwapText text={title} /></DialogPrimitive.Title>
+        {titleAccessory ? <div className={styles.titleRow}>{heading}{titleAccessory}</div> : heading}
         {description ? (
           <DialogPrimitive.Description className={styles.description}>
-            <SwapText text={description} />
+            {typeof description === "string" ? <SwapText text={description} /> : description}
           </DialogPrimitive.Description>
         ) : null}
       </div>

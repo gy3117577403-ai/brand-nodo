@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowUpRight, Box, ClipboardList, History, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
@@ -7,7 +7,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
 import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { SortableDataTable, sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { Textarea } from "./arc/textarea/textarea";
 import { actOnEngineering, engineeringFileUrl, getEngineeringQueue, returnReasons,
   type EngineeringQueue, type EngineeringState, type EngineeringTask, type ReturnKind } from "./engineering-api";
@@ -15,7 +15,7 @@ import { quoteTimeInput } from "./quote-flow-api";
 import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringReminders } from "./engineering-reminders";
-import { EngineeringTaskDetail, ReviewStatus } from "./engineering-task-detail";
+import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
 
@@ -35,22 +35,35 @@ type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type TaskRow = { id: string; due: string; task: EngineeringTask };
 
+function dueTone(task: EngineeringTask, today: string) {
+  if (!task.due || taskFilter(task.state) === "done") return undefined;
+  return task.due < today ? "overdue" : task.due === today ? "today" : undefined;
+}
+
 function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
   opened: Filing; onClose: () => void; onRestoreFocus: (event: Event) => void;
 }) {
   const { task, file } = opened;
   const url = useCallback((id: string) => engineeringFileUrl(task.id, id), [task.id]);
+  const files = engineeringTaskFiles(task);
+  const fileTabs = files.map(({ file: entry, label }, index) => {
+    if (label === "主原图") return { value: entry.id, label: (entry.revisionLabel || task.drawingRevision) + " 主图" };
+    const sizeInName = label === "补件" && files.length === 2 ? entry.name.match(/\bA[0-6]\b/i)?.[0].toUpperCase() : "";
+    const shortLabel = sizeInName ? sizeInName + " " + label : files.length > 2 ? label + " " + index : label;
+    return { value: entry.id, label: shortLabel };
+  });
   return <Dialog open onOpenChange={(value) => { if (!value) onClose(); }}>
-    <DialogContent title={task.name + " · " + task.drawingRevision} onCloseAutoFocus={onRestoreFocus}
+    <DialogContent title={task.name + " · " + task.drawingRevision}
+      description={task.quoteCode + " · 明细 " + String(task.lineNumber).padStart(2, "0")} onCloseAutoFocus={onRestoreFocus}
       className="arc-workbench-theme eng-theme eng-drawing-dialog">
-      <DrawingViewer line={{ files: [...task.drawings, ...task.supplements], revisionLabel: task.drawingRevision }}
-        fileUrl={url} preferredFile={file} />
+      <DrawingViewer line={{ files: files.map(item => item.file), revisionLabel: task.drawingRevision }}
+        fileUrl={url} preferredFile={file} fileTabs={fileTabs} />
     </DialogContent>
   </Dialog>;
 }
 
-function TaskTable({ rows, currentId, emptyMessage, busy, onSelect }: {
-  rows: EngineeringTask[]; currentId: string | undefined;
+function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
+  rows: TaskRow[]; currentId: string | undefined; onSort: (value: SortState) => void;
   emptyMessage: string; busy: boolean; onSelect: (value: string) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -83,8 +96,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect }: {
     { key: "due", label: "截止日", width: "20%", sortable: true, numeric: true,
       render: (_, { task: row }) => {
         if (!row.due) return "—";
-        const urgent = taskFilter(row.state) !== "done" && row.due <= today;
-        const urgency = urgent ? row.due < today ? "overdue" : "today" : undefined;
+        const urgency = dueTone(row, today);
         return <span className="eng-table-deadline" data-urgency={urgency}>
           {urgency && <small>{urgency === "overdue" ? "已逾期" : "今天到期"}</small>}
           <time dateTime={row.due}>{row.due}</time>
@@ -110,7 +122,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect }: {
     trigger.focus();
   }
   return <div className="eng-table" ref={viewport} onClick={choose} onKeyDown={move}>
-    <SortableDataTable rows={rows.map(task => ({ id: task.id, due: task.due, task }))}
+    <SortableDataTable rows={rows} onSortChange={onSort}
       columns={columns} rowKey="id" caption="技术任务列表"
       emptyMessage={emptyMessage} />
   </div>;
@@ -122,6 +134,7 @@ function EngineeringTasks() {
     return requested === "done" ? "done" : taskStatuses.find(item => item.value === requested)?.value ?? "pending";
   });
   const [data, setData] = useState<EngineeringQueue | null>(null);
+  const [listSort, setListSort] = useState<SortState | null>(null);
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches);
   const [selectedId, setSelectedId] = useState("");
   const [viewer, openFile] = useState<Filing | null>(null);
@@ -168,9 +181,14 @@ function EngineeringTasks() {
     };
   }, [refreshing]);
   const tasks = data?.tasks ?? [];
-  const rows = tasks.filter(item => taskFilter(item.state) === status);
+  const rows = useMemo(() => (data?.tasks ?? []).filter(item => taskFilter(item.state) === status)
+    .map(task => ({ id: task.id, due: task.due, task })), [data, status]);
+  const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
   const task = tasks.find(item => item.id === selectedId);
   const shown = useDrawerItem(task);
+  const position = orderedRows.findIndex(row => row.id === shown?.id);
+  const previousId = position > 0 ? orderedRows[position - 1]?.id : undefined;
+  const nextId = position >= 0 ? orderedRows[position + 1]?.id : undefined;
   const historyOpen = status === "done";
   const queueTitle = historyOpen ? "办理记录" : "技术待办";
   const current = taskStatuses.find(item => item.value === status);
@@ -303,21 +321,33 @@ function EngineeringTasks() {
         </div>}
         <TaskTable rows={rows} currentId={task?.id} busy={busy}
           emptyMessage={loadError || (data ? historyOpen ? "暂无办理记录" : "暂无" + current?.label + "任务" : "正在读取技术待办…")}
-          onSelect={selectTask} />
+          onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>
     </div>
     {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
       <DrawerContent side="right" id="engineering-task-detail" aria-label="任务详情" aria-labelledby={undefined}
         aria-modal={compact || undefined} aria-busy={busy || undefined} closeLabel="关闭任务详情"
-        title={shown.name} description={[shown.quoteCode, shown.drawingRevision, "明细 " + String(shown.lineNumber).padStart(2, "0")].join(" · ")}
+        title={shown.name} titleAccessory={<ReviewStatus task={shown} />}
+        description={<span className="eng-detail-meta">
+          <span className="eng-detail-reference">
+            {[shown.quoteCode, shown.drawingRevision, "明细 " + String(shown.lineNumber).padStart(2, "0")].join(" · ")}
+          </span>
+          {shown.due && <span className="eng-task-deadline" data-urgency={dueTone(shown, quoteTimeInput(Date.now(), 10))}>
+            截止 <time dateTime={shown.due}>{shown.due}</time>
+          </span>}
+          {(shown.customer || shown.assignee) && <span className="eng-detail-customer">
+            {[shown.customer, shown.assignee].filter(Boolean).join(" · ")}
+          </span>}
+        </span>}
         className="arc-workbench-theme eng-theme eng-detail-drawer" onCloseAutoFocus={restoreRowFocus}
         onInteractOutside={event => { if (!compact || processing.current) event.preventDefault(); }}
         onEscapeKeyDown={event => { if (processing.current) event.preventDefault(); }}>
-        <div className="eng-detail-selection" key={shown.id}>
+        <div className="eng-detail-selection">
           <EngineeringTaskDetail task={shown} busy={busy} feedback={dialog ? "" : actionError || notice}
-            feedbackError={Boolean(actionError)} onClaim={() => apply(shown, "claim")} onActionError={showActionError}
-            onFile={file => { rememberActionOpener(); openFile({ task: shown, file }); }} onEdit={action => {
+            feedbackError={Boolean(actionError)} previousId={previousId} nextId={nextId} onTask={selectTask}
+            onClaim={() => apply(shown, "claim")} onActionError={showActionError}
+            onFile={(file, opener) => { actionOpener.current = opener; openFile({ task: shown, file }); }} onEdit={action => {
               rememberActionOpener(); setActionError(""); setReason("details"); setNote(""); setDialog({ task: shown, action });
             }} />
         </div>

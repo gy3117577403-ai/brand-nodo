@@ -14,6 +14,7 @@ import {
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
 import { Select } from "./arc/select/select";
 import { ButtonGroup } from "./arc/button-group/button-group";
+import SegmentedControl, { type Segment } from "./arc/segmented-control/segmented-control";
 import { explain, pdfAssets, selectionFileUrl, type Point, type SelectionLine } from "./selection-api";
 
 type Loaded = { pdf: PDFDocumentProxy } | { image: ImageBitmap };
@@ -21,6 +22,7 @@ type Props = {
   line: Pick<SelectionLine, "files" | "revisionLabel">;
   fileUrl?: (id: string) => string;
   preferredFile?: string;
+  fileTabs?: Segment[];
   locate?: { point: Point; label: string; seq: number } | null;
   marking?: string;
   onMark?: (p: Point) => void;
@@ -32,7 +34,7 @@ function turn(x: number, y: number, quarter: number) {
   if (quarter === 3) return [y, 1 - x];
   return [x, y];
 }
-export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, locate, marking, onMark, onCancel }: Props) {
+export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, fileTabs, locate, marking, onMark, onCancel }: Props) {
   const newest = preferredFile ?? line.files.at(-1)?.id;
   const [fid, setFid] = useState(newest || "");
   const file = line.files.find((f) => f.id === fid) ?? line.files[0];
@@ -185,6 +187,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
     if (ready && shown && spot.current) spot.current.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [locate?.seq, ready]);
   const changeFile = (id: string) => {
+    if (id !== file?.id) setReady(false);
     setFid(id);
     setPage(1);
     setRotation(0);
@@ -207,6 +210,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
     if (marking && ready) sheet.current?.focus({ preventScroll: true });
   }, [marking, ready]);
   const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
+  const showFileTabs = fileTabs && fileTabs.length > 1 && fileTabs.length <= 3;
   return (
     <section className="sel-viewer" aria-label="原图核对">
       <div className="sel-pane-heading">
@@ -216,11 +220,13 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
         <h2>原图核对</h2>
         <span className="sel-muted">{line.files.length} 份</span>
       </div>
-      <div className="sel-filebar">
+      <div className="sel-filebar" data-file-tabs={showFileTabs || undefined}>
+        {showFileTabs && <SegmentedControl className="sel-drawing-switch" label="切换图纸"
+          options={fileTabs} value={file?.id ?? ""} onValueChange={changeFile} />}
         <div className="sel-filename">
-          {line.files.length > 1 ? (
+          {line.files.length > 1 && !showFileTabs ? (
             <Select
-              label="切换原图"
+              label={fileTabs ? "切换图纸" : "切换原图"}
               value={file?.id}
               onValueChange={changeFile}
               options={line.files.map((f) => ({
@@ -229,7 +235,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
               }))}
             />
           ) : (
-            <strong>{file?.name || "尚未附图"}</strong>
+            <strong title={file?.name}>{file?.name || "尚未附图"}</strong>
           )}
           {(file?.revisionLabel ?? line.revisionLabel) && (
             <small>{file?.revisionLabel ?? line.revisionLabel}</small>

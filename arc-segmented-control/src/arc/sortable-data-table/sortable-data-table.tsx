@@ -42,6 +42,19 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const isEmpty = (value: unknown) => value == null || value === "";
 const comparable = (value: unknown) => value instanceof Date ? value.getTime() : value;
+
+export function sortDataTableRows<T extends Record<string, unknown>>(rows: T[], sort: SortState | null): T[] {
+  if (!sort) return rows;
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => {
+    const left = comparable(a.row[sort.key]);
+    const right = comparable(b.row[sort.key]);
+    // Empty values stay at the bottom in both directions.
+    if (isEmpty(left) || isEmpty(right)) return isEmpty(left) === isEmpty(right) ? a.index - b.index : isEmpty(left) ? 1 : -1;
+    const result = typeof left === "number" && typeof right === "number" ? left - right : collator.compare(String(left), String(right));
+    return (sort.direction === "asc" ? result : -result) || a.index - b.index;
+  }).map(entry => entry.row);
+}
+
 const blur = (px: number) => `blur(${px}px)`;
 const enter: Transition = { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] };
 const leave: Transition = { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] };
@@ -133,17 +146,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   const [internalSelection, setInternalSelection] = useState<string[]>(defaultSelectedKeys ?? []);
   const selection = useMemo(() => new Set(selectedKeys ?? internalSelection), [internalSelection, selectedKeys]);
 
-  const sortedRows = useMemo(() => {
-    if (!sort) return rows;
-    return rows.map((row, index) => ({ row, index })).sort((a, b) => {
-      const left = comparable(a.row[sort.key]);
-      const right = comparable(b.row[sort.key]);
-      // Empty values stay at the bottom in both directions.
-      if (isEmpty(left) || isEmpty(right)) return isEmpty(left) === isEmpty(right) ? a.index - b.index : isEmpty(left) ? 1 : -1;
-      const result = typeof left === "number" && typeof right === "number" ? left - right : collator.compare(String(left), String(right));
-      return (sort.direction === "asc" ? result : -result) || a.index - b.index;
-    }).map(entry => entry.row);
-  }, [rows, sort]);
+  const sortedRows = useMemo(() => sortDataTableRows(rows, sort), [rows, sort]);
 
   const numeric = useMemo(() => new Set(columns.filter(column => column.numeric ?? (rows.some(row => typeof row[column.key] === "number") && rows.every(row => typeof row[column.key] === "number" || isEmpty(row[column.key])))).map(column => column.key)), [columns, rows]);
   const getRowKey = (row: T) => String(typeof rowKey === "function" ? rowKey(row) : row[rowKey]);

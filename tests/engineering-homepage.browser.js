@@ -99,6 +99,8 @@ async page => {
     await detail.getByRole("button", exact("完成核对")).waitFor();
     assert(await main.getByRole("button", exact("处理中")).getAttribute("aria-pressed") === "true",
       "服务器确认后自动进处理中");
+    assert(await detail.getByRole("button", exact("上一条")).isDisabled() &&
+      await detail.getByRole("button", exact("下一条")).isDisabled(), "切换任务只遍历当前筛选，待接收的 A1 仍独立");
     results.push("Arc Action Button 等待服务端、失败恢复和成功反馈，自动切换处理阶段");
 
     await detail.getByRole("button", exact("退回补资料")).click();
@@ -125,7 +127,10 @@ async page => {
     const drawings = detail.getByRole("region", exact("原图与补件"));
     const original = drawings.getByRole("button", { name: /AE-202-B1\.pdf/ });
     const added = drawings.getByRole("button", { name: /AE-202-B1-A4安装孔位\.pdf/ });
-    assert(Math.abs((await original.boundingBox()).y - (await added.boundingBox()).y) < 1, "主图和补图并排");
+    const mainBox = await original.boundingBox();
+    const addedBox = await added.boundingBox();
+    assert(addedBox.y >= mainBox.y + mainBox.height && Math.abs(addedBox.width - mainBox.width) < 1,
+      "主图和补图各占一整行");
     await added.click();
     const viewer = engineering.getByRole("dialog", { name: /AE-202 双门控制柜.*B1/ });
     await viewer.locator(".sel-paper:not([hidden]) canvas").waitFor();
@@ -149,7 +154,7 @@ async page => {
     }, detailId);
     await returned.blur();
     await engineering.mouse.move(4, 4);
-    results.push("退回、销售在原明细补件、右栏突出最新补件，并排阅图及 Timeline 展开与键盘导航");
+    results.push("退回、销售在原明细补件、抽屉突出最新补件和原要求、图纸分行及交接记录键盘导航");
 
     await detail.getByRole("button", exact("接单")).click();
     await detail.getByRole("button", exact("完成核对")).click();
@@ -159,7 +164,6 @@ async page => {
     await finish.getByRole("button", exact("保存结论")).click();
     await detail.getByRole("region", exact("核对结论")).getByText(conclusion, { exact: true }).waitFor();
     await detail.getByText("销售可提交核算", { exact: true }).waitFor();
-    await engineering.screenshot({ path: "output/playwright/engineering-task-drawer-completed.png", animations: "disabled" });
     await sales.reload();
     await quote.getByRole("button", exact("提交核算（1）")).waitFor();
     assert(await quote.getByRole("button", exact("提交核算（1）")).isEnabled(), "技术完成后原单可交核算");

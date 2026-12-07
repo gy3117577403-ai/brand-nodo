@@ -60,6 +60,8 @@
 .handle { touch-action: none; user-select: none; }
 .content[data-side="bottom"] .handle, .content[data-side="top"] .handle { cursor: grab; }
 .title, .description { position: relative; }
+.titleRow { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
+.titleRow > .title { min-width: 0; }
 /* The copy sets its own line height so a page-level heading rule cannot squeeze the title. */
 .swap { display: block; line-height: var(--leading-body); }
 .title { margin: 0; font-family: var(--font-body); font-size: var(--text-lg); font-weight: 500; letter-spacing: var(--tracking-body); line-height: var(--leading-body); }
