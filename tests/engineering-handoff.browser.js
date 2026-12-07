@@ -67,7 +67,7 @@ async page => {
     await cabinetRow.click();
     await detail.getByRole("heading", exact("AE-202 双门控制柜")).waitFor();
     await detail.getByText(requirements, { exact: true }).first().waitFor();
-    await detail.getByRole("button", { name: /AE-202-B1\.pdf/ }).click();
+    await detail.getByRole("button", { name: /^B1 主原图/ }).click();
     const originalViewer = engineer.getByRole("dialog", { name: /AE-202 双门控制柜.*B1/ });
     await originalViewer.locator(".sel-paper:not([hidden]) canvas").waitFor();
     await originalViewer.getByRole("link", exact("下载原图")).waitFor();
@@ -112,7 +112,7 @@ async page => {
     await tech.getByRole("button", exact("待接收")).click();
     await cabinetRow.click();
     await detail.getByText("补件待复核", { exact: true }).waitFor();
-    await detail.getByRole("button", { name: /AE-202-B1-A4安装孔位\.pdf/ }).click();
+    await detail.getByRole("button", { name: /^A4 安装孔位/ }).click();
     await originalViewer.locator(".sel-paper:not([hidden]) canvas").waitFor();
     await engineer.keyboard.press("Escape");
     await detail.getByRole("button", exact("接单")).click();

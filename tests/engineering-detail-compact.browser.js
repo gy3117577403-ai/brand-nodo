@@ -33,8 +33,8 @@ async page => {
     const panelTitle = detail.getByRole("heading", exact(panel.name));
     const previous = detail.getByRole("button", exact("上一条"));
     const next = detail.getByRole("button", exact("下一条"));
-    const mainFile = detail.getByRole("button", { name: /AE-202-B1\.pdf/ });
-    const addedFile = detail.getByRole("button", { name: /AE-202-B1-A4安装孔位\.pdf/ });
+    const mainFile = detail.getByRole("button", { name: /^B1 主原图/ });
+    const addedFile = detail.getByRole("button", { name: /^A4 安装孔位/ });
     await cabinetRow.waitFor();
     assert(await detail.count() === 0, "技术待办首屏仍等待用户打开明细");
     await sort.click();
@@ -48,31 +48,59 @@ async page => {
       "桌面抽屉 480 × 620 px");
     const header = detail.locator(":scope > div").first();
     await header.getByText("补件待复核", exact("补件待复核")).waitFor();
-    await header.getByText("S00048 · B1 · 明细 01", exact("S00048 · B1 · 明细 01")).waitFor();
+    const identity = header.getByText("S00048 · B1 · 明细 01", { exact: true });
+    assert((await identity.boundingBox()).y < (await cabinetTitle.boundingBox()).y &&
+      await header.getByRole("group", exact("切换任务")).getByRole("button", exact("下一条")).isVisible() &&
+      await cabinetTitle.evaluate(el => getComputedStyle(el).fontSize) === "18px",
+      "单号和切换键在标题上方，型号使用 18 px");
     assert(await header.locator("time").getAttribute("datetime") === cabinet.due, "截止日与型号、图版和环节同在头部");
-    const overview = detail.getByRole("region", exact("本次补件"));
-    await overview.getByText(note, { exact: true }).waitFor();
-    await overview.getByText(cabinet.request, { exact: true }).waitFor();
+    const overview = detail.getByRole("region", exact("核对要求"));
+    const request = await overview.getByText(cabinet.request, { exact: true }).boundingBox();
+    const resubmission = await overview.getByText(note, { exact: true }).boundingBox();
+    assert(request.y < resubmission.y, "先读实际核对要求，再看补件说明");
     const mainBox = await mainFile.boundingBox();
     const addedBox = await addedFile.boundingBox();
     const action = await detail.getByRole("button", exact("接单")).boundingBox();
     assert(Math.abs(mainBox.height - 46) <= 1 && mainBox.width > 410 && addedBox.width === mainBox.width &&
+      resubmission.y + resubmission.height <= mainBox.y &&
       mainBox.y + mainBox.height <= addedBox.y && addedBox.y + addedBox.height < action.y &&
+      await mainFile.getAttribute("title") === cabinet.original.name &&
+      await addedFile.getAttribute("title") === supplement.name &&
       await mainFile.locator("strong").evaluate(el => getComputedStyle(el).fontSize) === "14px",
-      "两张图纸全宽分行，文件名 14 px，等待接单动作在同一屏可见");
+      "两张图纸用 14 px 短名称分行，保留完整文件名和底部接单");
+    const facts = detail.locator(".eng-facts");
+    const partsToggle = detail.locator("summary").filter({ hasText: "工艺与选配" });
+    const historyToggle = detail.locator("summary").filter({ hasText: "交接记录" });
+    const parts = detail.getByRole("table", exact("标配与手工选配"));
     assert(await detail.getByText("1.5 mm", { exact: true }).isVisible() &&
+      await facts.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length === 2) &&
       !(await detail.locator(".eng-history").evaluate(el => el.open)) &&
-      !(await detail.locator("details").filter({ hasText: "工艺与选配" }).evaluate(el => el.open)), "关键规格直读，其余可展开");
+      !(await partsToggle.evaluate(el => el.parentElement.open)), "关键规格两列直读，其余默认折叠");
     await detail.getByRole("button", exact("关闭任务详情")).blur();
     await live.mouse.move(4, 4);
-    await live.screenshot({ path: "output/playwright/engineering-detail-compact.png", animations: "disabled" });
-    const results = ["620 px 固定高度、顶部状态与截止日、核对说明合并、整行图纸与可见的接单动作"];
+    await detail.screenshot({ path: "output/playwright/engineering-detail-compact.png", animations: "disabled" });
+    await partsToggle.press("Enter");
+    await parts.getByRole("columnheader", exact("数量（件/台）")).waitFor();
+    const items = parts.locator("tbody tr");
+    assert(await items.count() === cabinet.parts.standard.length &&
+      await items.first().getByRole("cell").textContent() === String(cabinet.parts.standard[0].perUnit) &&
+      await detail.locator(".eng-detail-body").evaluate(el => el.scrollWidth === el.clientWidth),
+      "展开选配后数量与服务器一致，同组单位只显示一次且两列完整可见");
+    await items.last().scrollIntoViewIfNeeded();
+    await partsToggle.blur();
+    await live.mouse.move(4, 4);
+    await detail.screenshot({ path: "output/playwright/engineering-detail-parts.png", animations: "disabled" });
+    await partsToggle.click();
+    await historyToggle.press("Enter");
+    await detail.getByRole("region", exact("任务交接时间线")).waitFor();
+    await historyToggle.click();
+    const results = ["固定抽屉、任务优先的文字层级、图纸短名、两列规格、工艺与交接展开"];
 
     const drawerNode = await detail.elementHandle();
     assert(await previous.isDisabled() && await next.isEnabled(), "升序第一条禁用上一条");
     await next.click();
     await panelTitle.waitFor();
-    await detail.getByRole("button", { name: /端子安装板.*主原图.*A1/ }).waitFor();
+    await detail.getByRole("button", { name: /^A1 主原图/ }).waitFor();
     const switchedDrawer = await detail.boundingBox();
     assert(await drawerNode.evaluate(el => el === document.getElementById("engineering-task-detail")) &&
       Object.keys(initialDrawer).every(key => Math.abs(initialDrawer[key] - switchedDrawer[key]) <= 1) &&
@@ -101,6 +129,7 @@ async page => {
     await canvasFor(cabinet.original.name).waitFor();
     const viewerNode = await viewer.elementHandle();
     const readyDrawing = viewer.getByRole("link", exact("下载原图"));
+    await viewer.getByText(cabinet.original.name, { exact: true }).waitFor();
     assert((await readyDrawing.getAttribute("href")).endsWith("/files/" + cabinet.originalFileId) &&
       (await viewer.locator(".sel-canvas-frame").boundingBox()).height > 400, "打开正本且图纸拥有足够的预览区");
     await Promise.all([
@@ -108,6 +137,7 @@ async page => {
       addedToggle.click(),
     ]);
     await canvasFor(supplement.name).waitFor();
+    await viewer.getByText(supplement.name, { exact: true }).waitFor();
     assert(await viewerNode.evaluate(el => el.isConnected && el.contains(document.querySelector(".sel-paper:not([hidden]) canvas"))) &&
       await addedToggle.getAttribute("aria-pressed") === "true" &&
       (await readyDrawing.getAttribute("href")).endsWith("/files/" + supplement.id),
@@ -122,12 +152,13 @@ async page => {
     await canvasFor(supplement.name).waitFor();
     await live.keyboard.press("Escape");
     await viewer.waitFor({ state: "hidden" });
-    await live.waitForFunction(() => document.activeElement?.textContent?.includes("AE-202-B1.pdf"));
+    await live.waitForFunction(name => document.activeElement?.getAttribute("title") === name, cabinet.original.name);
     assert(await mainFile.evaluate(el => el === document.activeElement), "从补件退出回到最初打开预览的文件");
     results.push("同一大窗切换 B1 和 A4、实际 PDF 来源、键盘和退出返回原文件");
 
     await live.setViewportSize({ width: 1440, height: 530 });
     const body = detail.locator(".eng-detail-body");
+    await body.evaluate(el => { el.scrollTop = 28; });
     await addedFile.scrollIntoViewIfNeeded();
     const scroll = await body.evaluate(el => el.scrollTop);
     assert(scroll > 0 && (await detail.boundingBox()).height <= 530 - 133 - 14 + 1,
@@ -136,7 +167,7 @@ async page => {
     await canvasFor(supplement.name).waitFor();
     await live.keyboard.press("Escape");
     await viewer.waitFor({ state: "hidden" });
-    await live.waitForFunction(() => document.activeElement?.textContent?.includes("AE-202-B1-A4安装孔位.pdf"));
+    await live.waitForFunction(name => document.activeElement?.getAttribute("title") === name, supplement.name);
     assert(Math.abs(await body.evaluate(el => el.scrollTop) - scroll) <= 1, "退出预览保留正文的滚动位置");
     await closeDetail(detail);
 
@@ -147,6 +178,9 @@ async page => {
     assert(await detail.getAttribute("aria-modal") === "true" && phoneDrawer.width <= 390 &&
       await previous.isEnabled() && await detail.getByRole("button", exact("接单")).isVisible(),
       "手机模态抽屉仍可连续切换和接单");
+    await partsToggle.click();
+    assert(await detail.locator(".eng-detail-body").evaluate(el => el.scrollWidth === el.clientWidth),
+      "窄屏展开选配也无需横向滚动");
     await previous.click();
     await panelTitle.waitFor();
     assert(errors.length === 0, errors.join("\n"));

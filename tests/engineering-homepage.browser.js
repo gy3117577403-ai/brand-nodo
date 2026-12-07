@@ -123,10 +123,10 @@ async page => {
     await engineering.goto(engineeringOrigin + "/");
     await cabinetRow.click();
     await cabinetHeading.waitFor();
-    await detail.getByRole("region", exact("本次补件")).getByText(supplementNote, { exact: true }).waitFor();
-    const drawings = detail.getByRole("region", exact("原图与补件"));
-    const original = drawings.getByRole("button", { name: /AE-202-B1\.pdf/ });
-    const added = drawings.getByRole("button", { name: /AE-202-B1-A4安装孔位\.pdf/ });
+    await detail.getByRole("region", exact("核对要求")).getByText(supplementNote, { exact: true }).waitFor();
+    const drawings = detail.getByRole("region", exact("图纸"));
+    const original = drawings.getByRole("button", { name: /^B1 主原图/ });
+    const added = drawings.getByRole("button", { name: /^A4 安装孔位/ });
     const mainBox = await original.boundingBox();
     const addedBox = await added.boundingBox();
     assert(addedBox.y >= mainBox.y + mainBox.height && Math.abs(addedBox.width - mainBox.width) < 1,

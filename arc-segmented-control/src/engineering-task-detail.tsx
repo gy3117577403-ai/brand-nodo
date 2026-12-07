@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleCheck, FileText } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react";
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
 import { Timeline, type TimelineEvent } from "./arc/timeline/timeline";
@@ -24,6 +24,24 @@ export function engineeringTaskFiles(task: EngineeringTask): { file: Original; l
   ];
 }
 
+function drawingLabel(task: EngineeringTask, file: Original, label: string) {
+  const extension = file.name.match(/\.([a-z0-9]{1,10})$/i)?.[1];
+  const revision = file.revisionLabel || task.drawingRevision;
+  if (label === "主原图") return { name: revision + " 主原图", detail: extension?.toUpperCase() };
+
+  const stem = extension ? file.name.slice(0, -extension.length - 1) : file.name;
+  let name = stem;
+  if (label === "补件") {
+    for (const prefix of [task.specs.model, revision]) {
+      if (!prefix || !name.startsWith(prefix)) continue;
+      const suffix = name.slice(prefix.length);
+      if (/^[-_\s]+\S/.test(suffix)) name = suffix.replace(/^[-_\s]+/, "");
+    }
+    name = name.replace(/^(A[0-6])(?=[\u3400-\u9fff])/i, "$1 ");
+  }
+  return { name: name || file.name, detail: [label, extension?.toUpperCase()].filter(Boolean).join(" · ") };
+}
+
 function reviewSummary(task: EngineeringTask) {
   if (task.conclusion) return {
     title: task.state === "superseded" ? "原核对结论" : "核对结论", text: task.conclusion, tone: "done",
@@ -31,16 +49,15 @@ function reviewSummary(task: EngineeringTask) {
   if (task.state === "supplement") return { title: "等待销售补资料", text: task.returnNote, tone: "waiting" };
   const submitted = task.events.filter(event => event.action === "销售补件重提").at(-1);
   if (submitted && (task.resubmitted || task.state === "working")) {
-    return { title: "本次补件", text: submitted.note, requirement: task.request, tone: "review" };
+    return { title: "核对要求", text: task.request, supplement: submitted.note, tone: "review" };
   }
   return { title: "核对要求", text: task.request, tone: "default" };
 }
 
 export function EngineeringTaskDetail({
-  task, busy, feedback, feedbackError, previousId, nextId, onTask, onFile, onEdit, onClaim, onActionError,
+  task, busy, feedback, feedbackError, onFile, onEdit, onClaim, onActionError,
 }: {
   task: EngineeringTask; busy: boolean; onFile: (file: string, opener: HTMLButtonElement) => void;
-  previousId?: string; nextId?: string; onTask: (id: string) => void;
   feedback: string; feedbackError: boolean;
   onEdit: (action: "return" | "complete") => void;
   onClaim: () => Promise<void>; onActionError: (error: unknown) => void;
@@ -53,6 +70,8 @@ export function EngineeringTaskDetail({
     { title: "辅料", items: task.parts.auxiliary },
     { title: "标配与手工选配", items: task.parts.standard },
   ].filter(group => group.items.length > 0);
+  const partCount = partGroups.reduce((total, group) => total + group.items.length, 0);
+  const productUnit = spec.unit || "台";
   const facts = [
     ["柜体尺寸", dimensions],
     ["材质", spec.material],
@@ -60,7 +79,7 @@ export function EngineeringTaskDetail({
     ["数量", [spec.quantity, spec.unit].filter(Boolean).join(" ")],
   ].filter(([, value]) => Boolean(value));
   const finish = [spec.finish, spec.color].filter(Boolean).join(" · ");
-  const hasMoreSpecs = Boolean(finish || spec.requirements || partGroups.length);
+  const hasMoreSpecs = Boolean(finish || spec.requirements || partCount);
   const files = engineeringTaskFiles(task);
   const summary = reviewSummary(task);
   // Timeline sorts by time. Reverse the server's workflow order so equal timestamps still show newest first.
@@ -79,58 +98,65 @@ export function EngineeringTaskDetail({
       <section className="eng-request" data-tone={summary.tone} aria-label={summary.title}>
         <h3>{summary.title}</h3>
         <p>{summary.text}</p>
-        {summary.requirement && summary.requirement !== summary.text && <div className="eng-request-requirement">
-          <span>核对要求</span>
-          <p>{summary.requirement}</p>
+        {summary.supplement && summary.supplement !== summary.text && <div className="eng-request-context">
+          <span>本次补件</span>
+          <p>{summary.supplement}</p>
         </div>}
       </section>
-      <section className="eng-detail-section" aria-label="原图与补件">
-        <h3>原图与补件</h3>
+      <section className="eng-detail-section" aria-label="图纸">
+        <h3>图纸</h3>
         <div className="eng-file-list">
-          {files.map(({ file, label }) => <button key={file.id} type="button"
-            aria-label={[file.name, label, file.revisionLabel || task.drawingRevision].join(" · ")}
-            onClick={event => onFile(file.id, event.currentTarget)}>
-            <span className="eng-file-icon"><FileText size={16} aria-hidden="true" /></span>
-            <strong className="eng-file-name" title={file.name}>{file.name}</strong>
-            <small className="eng-file-role" data-primary={label === "主原图" || undefined}>{label}</small>
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </button>)}
+          {files.map(({ file, label }) => {
+            const display = drawingLabel(task, file, label);
+            return <button key={file.id} type="button" title={file.name} aria-description={file.name}
+              onClick={event => onFile(file.id, event.currentTarget)}>
+              <span className="eng-file-icon"><FileText size={16} aria-hidden="true" /></span>
+              <span className="eng-file-text">
+                <strong>{display.name}</strong>
+                {display.detail && <small>{display.detail}</small>}
+              </span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </button>;
+          })}
         </div>
       </section>
-      {(facts.length > 0 || hasMoreSpecs) && <section className="eng-detail-section">
+      {facts.length > 0 && <section className="eng-detail-section">
         <h3>关键规格</h3>
-        {facts.length > 0 && <dl className="eng-facts">
+        <dl className="eng-facts">
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>}
-        {hasMoreSpecs && <details className="eng-review-disclosure">
-          <summary>工艺与选配</summary>
-          {finish && <p className="eng-request-copy">表面处理 · {finish}</p>}
-          {spec.requirements && <p className="eng-request-copy">{spec.requirements}</p>}
-          {partGroups.map(group => <div className="eng-parts-group" key={group.title}>
-            <h4>{group.title}</h4>
-            <ul>{group.items.map((item, index) =>
-              <li key={index}><span>{item.name}{item.specification && " · " + item.specification}</span>
-                <span>{item.perUnit} {item.unit || "件"} / {spec.unit || "台"}</span></li>
-            )}</ul>
-          </div>)}
-        </details>}
+        </dl>
       </section>}
+      {hasMoreSpecs && <details className="eng-detail-section eng-review-disclosure">
+        <summary><ChevronRight size={14} aria-hidden="true" />工艺与选配
+          {partCount > 0 && <small>{partCount} 项</small>}
+        </summary>
+        {(finish || spec.requirements) && <div className="eng-process">
+          {finish && <p><span>表面处理</span>{finish}</p>}
+          {spec.requirements && <p><span>工艺备注</span>{spec.requirements}</p>}
+        </div>}
+        {partGroups.map(group => {
+          const firstUnit = group.items[0].unit || "件";
+          const sharedUnit = group.items.every(item => (item.unit || "件") === firstUnit);
+          return <table className="eng-parts-group" aria-label={group.title} key={group.title}>
+            <thead><tr>
+              <th scope="col">{group.title}</th>
+              <th scope="col">{sharedUnit ? "数量（" + firstUnit + "/" + productUnit + "）" : "数量"}</th>
+            </tr></thead>
+            <tbody>{group.items.map((item, index) => <tr key={index}>
+              <th scope="row">{item.name}{item.specification && <small>{item.specification}</small>}</th>
+              <td>{item.perUnit}{!sharedUnit && <small>{(item.unit || "件") + "/" + productUnit}</small>}</td>
+            </tr>)}</tbody>
+          </table>;
+        })}
+      </details>}
       <details className="eng-detail-section eng-review-disclosure eng-history">
-        <summary>交接记录 <small>{timeline.length} 条</small></summary>
+        <summary><ChevronRight size={14} aria-hidden="true" />交接记录 <small>{timeline.length} 条</small></summary>
         <Timeline events={timeline} now={Date.now()} label="任务交接时间线" locale="zh-CN"
           timeZone="Asia/Shanghai" headingLevel={4} scrollToNew={false} />
       </details>
     </div>
-    <footer className="eng-detail-actions">
+    {(actionable || task.state === "done" || feedback) && <footer className="eng-detail-actions">
       {feedback && <p className="eng-task-feedback" role={feedbackError ? "alert" : "status"}>{feedback}</p>}
-      <div className="eng-detail-navigation" role="group" aria-label="切换任务">
-        <Button variant="ghost" size="sm" disabled={busy || !previousId} onClick={() => { if (previousId) onTask(previousId); }}>
-          <ChevronLeft size={15} aria-hidden="true" />上一条
-        </Button>
-        <Button variant="ghost" size="sm" disabled={busy || !nextId} onClick={() => { if (nextId) onTask(nextId); }}>
-          下一条<ChevronRight size={15} aria-hidden="true" />
-        </Button>
-      </div>
       {task.state === "done" && <span className="eng-task-done"><CircleCheck size={15} aria-hidden="true" />销售可提交核算</span>}
       {actionable && <div className="eng-action-buttons" key={task.id}>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => onEdit("return")}>退回补资料</Button>
@@ -140,6 +166,6 @@ export function EngineeringTaskDetail({
           : <Button variant="primary" size="sm" className="eng-primary-action" disabled={busy}
               onClick={() => onEdit("complete")}>完成核对</Button>}
       </div>}
-    </footer>
+    </footer>}
   </>;
 }

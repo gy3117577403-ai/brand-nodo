@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Box, ClipboardList, History, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, ChevronLeft, ChevronRight, ClipboardList, History, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ActionButton } from "./arc/action-button/action-button";
@@ -330,14 +330,28 @@ function EngineeringTasks() {
         aria-modal={compact || undefined} aria-busy={busy || undefined} closeLabel="关闭任务详情"
         title={shown.name} titleAccessory={<ReviewStatus task={shown} />}
         description={<span className="eng-detail-meta">
-          <span className="eng-detail-reference">
-            {[shown.quoteCode, shown.drawingRevision, "明细 " + String(shown.lineNumber).padStart(2, "0")].join(" · ")}
+          <span className="eng-detail-topline">
+            <span className="eng-detail-reference">
+              {[shown.quoteCode, shown.drawingRevision, "明细 " + String(shown.lineNumber).padStart(2, "0")].join(" · ")}
+            </span>
+            <span className="eng-detail-navigation" role="group" aria-label="切换任务">
+              <Button variant="ghost" size="sm" aria-label="上一条" title="上一条" disabled={busy || !previousId}
+                onClick={() => { if (previousId) selectTask(previousId); }}>
+                <ChevronLeft size={16} aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="sm" aria-label="下一条" title="下一条" disabled={busy || !nextId}
+                onClick={() => { if (nextId) selectTask(nextId); }}>
+                <ChevronRight size={16} aria-hidden="true" />
+              </Button>
+            </span>
           </span>
-          {shown.due && <span className="eng-task-deadline" data-urgency={dueTone(shown, quoteTimeInput(Date.now(), 10))}>
-            截止 <time dateTime={shown.due}>{shown.due}</time>
-          </span>}
-          {(shown.customer || shown.assignee) && <span className="eng-detail-customer">
-            {[shown.customer, shown.assignee].filter(Boolean).join(" · ")}
+          {(shown.customer || shown.assignee || shown.due) && <span className="eng-detail-context">
+            {(shown.customer || shown.assignee) && <span className="eng-detail-customer">
+              {[shown.customer, shown.assignee].filter(Boolean).join(" · ")}
+            </span>}
+            {shown.due && <span className="eng-task-deadline" data-urgency={dueTone(shown, quoteTimeInput(Date.now(), 10))}>
+              截止 <time dateTime={shown.due}>{shown.due}</time>
+            </span>}
           </span>}
         </span>}
         className="arc-workbench-theme eng-theme eng-detail-drawer" onCloseAutoFocus={restoreRowFocus}
@@ -345,7 +359,7 @@ function EngineeringTasks() {
         onEscapeKeyDown={event => { if (processing.current) event.preventDefault(); }}>
         <div className="eng-detail-selection">
           <EngineeringTaskDetail task={shown} busy={busy} feedback={dialog ? "" : actionError || notice}
-            feedbackError={Boolean(actionError)} previousId={previousId} nextId={nextId} onTask={selectTask}
+            feedbackError={Boolean(actionError)}
             onClaim={() => apply(shown, "claim")} onActionError={showActionError}
             onFile={(file, opener) => { actionOpener.current = opener; openFile({ task: shown, file }); }} onEdit={action => {
               rememberActionOpener(); setActionError(""); setReason("details"); setNote(""); setDialog({ task: shown, action });

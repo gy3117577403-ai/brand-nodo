@@ -121,13 +121,13 @@ async page => {
     assert(selectedStage.x + selectedStage.width < drawerAt1361.x, "1361 px 桌面下当前环节完整露出");
     await live.setViewportSize({ width: 1440, height: 900 });
 
-    const pdf = detail.getByRole("button", { name: /AE-202-B1\.pdf/ });
+    const pdf = detail.getByRole("button", { name: /^B1 主原图/ });
     await pdf.click();
     const drawing = live.getByRole("dialog", { name: /AE-202 双门控制柜.*B1/ });
     await drawing.locator(".sel-paper:not([hidden]) canvas").waitFor();
     await live.keyboard.press("Escape");
     await drawing.waitFor({ state: "hidden" });
-    await live.waitForFunction(() => document.activeElement?.textContent?.includes("AE-202-B1.pdf"));
+    await live.waitForFunction(() => document.activeElement?.getAttribute("title") === "AE-202-B1.pdf");
     await live.keyboard.press("Escape");
     await detail.waitFor({ state: "hidden" });
     await live.waitForFunction(() => document.activeElement?.textContent?.includes("AE-202 双门控制柜"));
