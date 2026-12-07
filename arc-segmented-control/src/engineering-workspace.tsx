@@ -5,6 +5,7 @@ import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
+import { SearchField } from "./arc/search-field/search-field";
 import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
@@ -27,6 +28,11 @@ const taskStatuses = [
   { value: "working", label: "处理中" },
   { value: "supplement", label: "待补资料" },
 ] as const;
+
+const assigneeOptions = [
+  { value: "all", label: "全部经办人" },
+  { value: "mine", label: "只看我的" },
+];
 
 const compactQuery = "(width < 880px)";
 type ActiveFilter = typeof taskStatuses[number]["value"];
@@ -98,7 +104,11 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
         <strong>{row.quoteCode}</strong><span className="eng-revision-badge">{row.drawingRevision}</span>
         <small>明细 {String(row.lineNumber).padStart(2, "0")}</small>
       </span> },
-    { key: "state", label: "当前环节", width: "27%", sortable: false, render: (_, row) => <ReviewStatus task={row.task} /> },
+    { key: "state", label: "当前环节", width: "27%", sortable: false,
+      render: (_, { task: row }) => <span className="eng-task-state">
+        <ReviewStatus task={row} />
+        {row.state === "working" && row.assignee && <small>{row.assignedToMe ? "我" : row.assignee}</small>}
+      </span> },
     { key: "due", label: "截止日", width: "20%", sortable: true, numeric: true,
       render: (_, { task: row }) => {
         if (!row.due) return "—";
@@ -140,6 +150,8 @@ function EngineeringTasks() {
     const requested = new URLSearchParams(location.search).get("reviewStatus");
     return requested === "done" ? "done" : taskStatuses.find(item => item.value === requested)?.value ?? "pending";
   });
+  const [query, setQuery] = useState("");
+  const [mineOnly, setMineOnly] = useState(false);
   const [data, setData] = useState<EngineeringQueue | null>(null);
   const [listSort, setListSort] = useState<SortState | null>(null);
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches);
@@ -191,8 +203,21 @@ function EngineeringTasks() {
   }, [refreshing]);
   const tasks = data?.tasks ?? [];
   const recent = useMemo(() => recentReviews(data?.tasks ?? []), [data]);
-  const rows = useMemo(() => (data?.tasks ?? []).filter(item => taskFilter(item.state) === status)
-    .map(task => ({ id: task.id, due: task.due, task })), [data, status]);
+  const historyOpen = status === "done";
+  const working = status === "working";
+  const search = historyOpen ? "" : query.normalize("NFKC").trim().toLowerCase();
+  const onlyMine = working && mineOnly;
+  const rows = useMemo(() => {
+    const terms = search ? search.split(/\s+/) : [];
+    return (data?.tasks ?? [])
+      .filter(task => taskFilter(task.state) === status && (!onlyMine || task.assignedToMe))
+      .filter(task => {
+        if (terms.length === 0) return true;
+        const fields = [engineeringTaskReference(task), task.name, task.customer].join(" ").normalize("NFKC").toLowerCase();
+        return terms.every(term => fields.includes(term));
+      })
+      .map(task => ({ id: task.id, due: task.due, task }));
+  }, [data, status, search, onlyMine]);
   const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
   const task = tasks.find(item => item.id === selection?.id);
   const shown = useDrawerItem(task);
@@ -201,10 +226,11 @@ function EngineeringTasks() {
   const position = orderedIds.indexOf(shown?.id ?? "");
   const previousId = position > 0 ? orderedIds[position - 1] : undefined;
   const nextId = position >= 0 ? orderedIds[position + 1] : undefined;
-  const historyOpen = status === "done";
   const showRecent = !historyOpen && recent.length > 0;
   const queueTitle = historyOpen ? "办理记录" : "技术待办";
   const current = taskStatuses.find(item => item.value === status);
+  const noTasks = historyOpen ? "暂无办理记录" : "暂无" + current?.label + "任务";
+  const emptyMessage = loadError || (data ? (search || onlyMine ? "没有符合条件的任务" : noTasks) : "正在读取技术待办…");
   const selectStatus = useCallback((value: TaskFilter) => {
     setStatus(value);
     if (value !== "done") activeFilter.current = value;
@@ -342,6 +368,16 @@ function EngineeringTasks() {
               }} />
           </div>}
           <EngineeringCardArt kind="tasks" />
+          {!historyOpen && <div className="eng-queue-tools" role="group" aria-label="技术待办筛选">
+            <div className="eng-queue-search">
+              <SearchField label="搜索技术待办" placeholder="单号、型号、客户、图版"
+                value={query} onValueChange={setQuery} disabled={busy} />
+            </div>
+            {working && <div className="eng-queue-assignee" data-filtered={mineOnly || undefined}>
+              <Select id="engineering-task-assignee" label="经办人" options={assigneeOptions}
+                value={mineOnly ? "mine" : "all"} onValueChange={value => setMineOnly(value === "mine")} disabled={busy} />
+            </div>}
+          </div>}
           <div className="eng-queue-actions">
             <EngineeringReminders tasks={data?.tasks} currentId={task?.id} busy={busy}
               loadError={loadError} onSelect={id => {
@@ -360,7 +396,7 @@ function EngineeringTasks() {
           </div>
         </header>
         <TaskTable rows={rows} currentId={task?.id} busy={busy}
-          emptyMessage={loadError || (data ? historyOpen ? "暂无办理记录" : "暂无" + current?.label + "任务" : "正在读取技术待办…")}
+          emptyMessage={emptyMessage}
           onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>

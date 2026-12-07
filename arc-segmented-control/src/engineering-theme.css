@@ -72,7 +72,8 @@
   --workspace-nav-hover-fill: var(--hover);
 }
 
-:root[data-engineering-home] .arc-workbench-theme.eng-theme {
+:root[data-engineering-home] .arc-workbench-theme.eng-theme,
+:root[data-engineering-home] body:has(#engineering-task-assignee) [data-radix-popper-content-wrapper]:has(> [role="listbox"]) {
   --surface: var(--eng-card-surface);
   --surface-raised: var(--eng-card-surface);
   --surface-muted: var(--well);
@@ -86,4 +87,9 @@
   --accent-strong: var(--eng-accent);
   --focus-outline: var(--eng-accent);
   --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+}
+
+:root[data-engineering-home] body:has(#engineering-task-assignee) [data-radix-popper-content-wrapper] > [role="listbox"] {
+  --surface-muted: var(--selected);
+  --radius-control: 8px;
 }

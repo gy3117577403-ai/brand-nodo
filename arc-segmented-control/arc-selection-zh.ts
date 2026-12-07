@@ -30,6 +30,7 @@ const copy: Record<string, [string, string][]> = {
     ['"Clear selection"', '"清除选择"'],
     ["`${label} options`", "`${label}选项`"],
   ],
+  "search-field": [['"Clear search"', '"清空搜索"']],
   "number-field": [
     ['`${toward > 0 ? "Increase" : "Decrease"} ${label}`', '`${toward > 0 ? "增加" : "减少"}${label}`'],
     [

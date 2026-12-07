@@ -2,6 +2,7 @@
 .arc-workbench-theme,
 body:has(#home-task-panel[data-selection]:not([hidden])) [data-radix-popper-content-wrapper]:has([role="listbox"]),
 body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:has([role="listbox"]),
+body:has(#engineering-task-assignee) [data-radix-popper-content-wrapper]:has(>[role="listbox"]),
 [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
   color-scheme: inherit;
   --neutral-0: oklch(100% 0 0);
@@ -101,6 +102,7 @@ body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:ha
 :where([data-theme="dark"]) .arc-workbench-theme,
 :where([data-theme="dark"]) body:has(#home-task-panel[data-selection]:not([hidden])) [data-radix-popper-content-wrapper]:has([role="listbox"]),
 :where([data-theme="dark"]) body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:has([role="listbox"]),
+:where([data-theme="dark"]) body:has(#engineering-task-assignee) [data-radix-popper-content-wrapper]:has(>[role="listbox"]),
 :where([data-theme="dark"]) [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
   --background: var(--canvas);
   --surface: var(--raised);
