@@ -21,6 +21,7 @@ import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-re
 import { EngineeringModelResources } from "./engineering-model-resources";
 import { EngineeringReviewStudio } from "./engineering-review-studio";
 import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
+import { EngineeringWorkweek } from "./engineering-workweek";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
 
@@ -40,11 +41,11 @@ type ActiveFilter = typeof taskStatuses[number]["value"];
 type TaskFilter = ActiveFilter | "done";
 const taskFilter = (state: EngineeringState): TaskFilter => state === "superseded" ? "done" : state;
 const resultMessages = { claim: "已接单", return: "已退回，请销售补齐资料", complete: "已完成核对，销售可继续提交核算" };
-type Filing = { task: EngineeringTask; file: string };
+type Filing = { task: EngineeringTask; file: string; point?: Point };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type TaskRow = { id: string; due: string; task: EngineeringTask };
-type TaskSelection = { id: string; source: "queue" | "recent" | "model" };
+type TaskSelection = { id: string; source: "queue" | "recent" | "linked" };
 
 function dueTone(task: EngineeringTask, today: string) {
   if (!task.due || taskFilter(task.state) === "done") return undefined;
@@ -54,7 +55,7 @@ function dueTone(task: EngineeringTask, today: string) {
 function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
   opened: Filing; onClose: () => void; onRestoreFocus: (event: Event) => void;
 }) {
-  const { task, file } = opened;
+  const { task, file, point } = opened;
   const url = useCallback((id: string) => engineeringFileUrl(task.id, id), [task.id]);
   const files = engineeringTaskFiles(task);
   const fileTabs = files.map(({ file: entry, label }, index) => {
@@ -68,7 +69,8 @@ function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
       description={task.quoteCode + " · 明细 " + String(task.lineNumber).padStart(2, "0")} onCloseAutoFocus={onRestoreFocus}
       className="arc-workbench-theme eng-theme eng-drawing-dialog">
       <DrawingViewer line={{ files: files.map(item => item.file), revisionLabel: task.drawingRevision }}
-        fileUrl={url} preferredFile={file} fileTabs={fileTabs} />
+        fileUrl={url} preferredFile={file} fileTabs={fileTabs}
+        locate={point ? { point, label: "补件问题", seq: 0 } : null} />
     </DialogContent>
   </Dialog>;
 }
@@ -168,7 +170,7 @@ function EngineeringTasks() {
   const layoutRef = useRef<HTMLDivElement>(null);
   const activeFilter = useRef<ActiveFilter>(status === "done" ? "pending" : status);
   const restoreTask = useRef("");
-  const modelOpener = useRef<HTMLElement | null>(null);
+  const detailOpener = useRef<HTMLElement | null>(null);
   const actionOpener = useRef<HTMLElement | null>(null);
   const request = useRef(0);
   const processing = useRef(false);
@@ -222,7 +224,7 @@ function EngineeringTasks() {
   const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
   const task = tasks.find(item => item.id === selection?.id);
   const shown = useDrawerItem(task);
-  const orderedIds = selection?.source === "model" ? [] :
+  const orderedIds = selection?.source === "linked" ? [] :
     selection?.source === "recent" ? recent.map(row => row.task.id) : orderedRows.map(row => row.id);
   const position = orderedIds.indexOf(shown?.id ?? "");
   const previousId = position > 0 ? orderedIds[position - 1] : undefined;
@@ -248,7 +250,7 @@ function EngineeringTasks() {
   function switchFilter(value: TaskFilter) {
     if (processing.current || status === value) return;
     restoreTask.current = "";
-    modelOpener.current = null;
+    detailOpener.current = null;
     setSelection(null);
     setNotice("");
     setActionError("");
@@ -268,7 +270,7 @@ function EngineeringTasks() {
     if (source === "queue" && filter !== status) selectStatus(filter);
     if (id === selection?.id && source === selection.source) return;
     restoreTask.current = "";
-    modelOpener.current = null;
+    detailOpener.current = null;
     setSelection({ id, source });
     setNotice("");
     setActionError("");
@@ -276,12 +278,12 @@ function EngineeringTasks() {
   function drawerCloseButton() {
     return document.querySelector<HTMLButtonElement>('#engineering-task-detail[data-state="open"] [aria-label="关闭任务详情"]');
   }
-  async function openModelTask(id: string, opener: HTMLElement) {
+  async function openLinkedTask(id: string, opener: HTMLElement) {
     const found = tasks.some(item => item.id === id) || (await refreshing())?.tasks.some(item => item.id === id);
     if (!found || !mounted.current || processing.current) return false;
-    modelOpener.current = opener;
+    detailOpener.current = opener;
     restoreTask.current = "";
-    setSelection({ id, source: "model" });
+    setSelection({ id, source: "linked" });
     setNotice("");
     setActionError("");
     requestAnimationFrame(() => drawerCloseButton()?.focus({ preventScroll: true }));
@@ -290,7 +292,7 @@ function EngineeringTasks() {
   function closeTask(restoreFocus = true) {
     if (processing.current) return;
     restoreTask.current = restoreFocus ? selection?.id ?? "" : "";
-    if (!restoreFocus) modelOpener.current = null;
+    if (!restoreFocus) detailOpener.current = null;
     setSelection(null);
     setNotice("");
     setActionError("");
@@ -299,8 +301,8 @@ function EngineeringTasks() {
     event.preventDefault();
     const id = restoreTask.current;
     restoreTask.current = "";
-    const opener = modelOpener.current;
-    modelOpener.current = null;
+    const opener = detailOpener.current;
+    detailOpener.current = null;
     if (opener?.isConnected) {
       opener.focus({ preventScroll: true });
       return;
@@ -407,10 +409,16 @@ function EngineeringTasks() {
         onOpen={() => { if (selection) closeTask(false); }}
         onReturn={(target, note, point) => apply(target, "return", { note, reason: "details", point })}
         onRefresh={() => void refreshing()} />}
+      {!historyOpen && <EngineeringWorkweek tasks={data?.tasks} busy={busy} loadError={loadError}
+        onOpen={openLinkedTask} onLocate={(target, point, opener) => {
+          if (processing.current) return;
+          actionOpener.current = opener;
+          openFile({ task: target, file: point.file, point });
+        }} />}
       {!historyOpen && <div className="eng-home-extras">
         {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
           onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}
-        <EngineeringModelResources onOpenTask={openModelTask} />
+        <EngineeringModelResources onOpenTask={openLinkedTask} />
       </div>}
     </div>
     {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
