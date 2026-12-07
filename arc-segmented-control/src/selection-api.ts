@@ -1,5 +1,6 @@
 import type { SalesDraft } from "./quote-intake-store";
 import type { QuoteParts } from "./price-library-api";
+import type { EngineeringSummary } from "./engineering-api";
 
 export interface Original {
   id: string;
@@ -7,6 +8,7 @@ export interface Original {
   size: number;
   sha256: string;
   revisionLabel?: string;
+  engineeringSupplement?: string;
 }
 export interface Point {
   file: string;
@@ -53,6 +55,8 @@ export interface SelectionLine {
   updated: string;
   reason: string;
   receipt: string | null;
+  engineering?: EngineeringSummary;
+  engineeringHistory?: EngineeringSummary[];
 }
 export interface SelectionDoc {
   id: string;
@@ -74,6 +78,7 @@ export interface Receipt extends Omit<SelectionDoc, "lines"> {
   received: string;
   receiver: string;
   standardParts?: { name: string; perUnit: number }[];
+  technicalReview?: Pick<EngineeringSummary, "id" | "drawingRevision" | "assignee" | "conclusion">;
 }
 export const statusNames: Record<LineStatus, string> = {
   draft: "待选型",

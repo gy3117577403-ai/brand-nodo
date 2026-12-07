@@ -11,6 +11,7 @@ import {
   Paperclip,
   Send,
   ChevronLeft,
+  ClipboardCheck,
 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -23,6 +24,7 @@ import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizabl
 import { DrawingViewer } from "./selection-drawing";
 import { SpecForm, labels, findIssue } from "./selection-specs";
 import { QuoteMaterials } from "./quote-materials";
+import { resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
 import {
   costingUrl,
   explain,
@@ -48,7 +50,7 @@ type Props = {
   onChanged: (doc: SelectionDoc, notifyOtherTabs?: boolean) => void;
   onLine: (key: string) => void;
 };
-type DialogMode = "send" | "missing" | "files" | null;
+type DialogMode = "send" | "missing" | "files" | "engineering" | "eng-supplement" | null;
 function reviewCache(id: string): Record<string, Editor> {
   try {
     return JSON.parse(sessionStorage.getItem("nodo.selection.edit." + id) || "{}") || {};
@@ -72,6 +74,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
   const [reason, setReason] = useState(""),
     [files, setFiles] = useState<File[]>([]),
     [version, setVersion] = useState("");
+  const [primaryDrawing, setPrimaryDrawing] = useState(""), [reviewDue, setReviewDue] = useState("");
   const [markKey, setMark] = useState<SpecKey | null>(null),
     [locate, setLocate] = useState<{ point: Point; label: string; seq: number } | null>(null);
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 820px)").matches),
@@ -122,6 +125,20 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
   useEffect(() => {
     if (doc) focusHeader.current?.focus({ preventScroll: true });
   }, [Boolean(doc)]);
+  useEffect(() => {
+    if (!doc || modal || busy) return;
+    let current = true;
+    const refresh = () => {
+      void getSelection(id).then(value => {
+        if (current && JSON.stringify(doc) !== JSON.stringify(value)) {
+          setDoc(value);
+          onChanged(value);
+        }
+      }).catch(() => { /* Keep the open record usable while reconnecting. */ });
+    };
+    window.addEventListener("focus", refresh);
+    return () => { current = false; window.removeEventListener("focus", refresh); };
+  }, [id, doc, modal, busy, onChanged]);
   if (!doc)
     return (
       <section className="sel-page arc-workbench-theme sel-load">
@@ -138,10 +155,19 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
     </section>
   );
   const line = selectedLine;
+  const review = line.engineering;
   const locked = line.status === "submitted";
-  const buffer = locked ? undefined : edits[line.key];
+  const reviewActive = Boolean(review && ["pending", "working", "supplement"].includes(review.state));
+  const readOnly = locked || reviewActive;
+  const buffer = readOnly ? undefined : edits[line.key];
   const f = buffer?.fields || line.fields;
-  const eligible = doc.lines.filter((l) => l.status === "confirmed" && !edits[l.key]);
+  const eligible = doc.lines.filter((l) => l.status === "confirmed" && !edits[l.key] &&
+    (!l.engineering || (l.engineering.state === "done" && l.engineering.inputRevision === l.revision)));
+  const originals = line.files.filter(file => !file.engineeringSupplement && line.revisionLabel &&
+    file.revisionLabel?.toUpperCase() === line.revisionLabel.toUpperCase());
+  const readyForReview = line.status === "confirmed" && (!review || review.state === "superseded");
+  const canResubmit = review?.state === "supplement" && review.returnKind !== "revision";
+  const currentDrawing = review && review.state !== "superseded" ? review.originalFileId : undefined;
   function edit(fields: Specs) {
     setEdits((v) => ({
       ...v,
@@ -226,7 +252,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
           status === "draft"
             ? "已保存草稿"
             : status === "confirmed"
-              ? "明细已确认，可提交核算。"
+              ? review ? "明细已确认，请按当前资料重新送技术核对。" : "明细已确认，可提交核算。"
               : "已保留在我的待办，等待补件。",
         );
       },
@@ -253,13 +279,20 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
     if (mode === "missing") setReason(buffer?.reason || line.reason);
     if (mode === "files") {
       setFiles([]);
-      setVersion(line.revisionLabel);
+      setVersion(review ? "" : line.revisionLabel);
+    }
+    if (mode === "engineering") {
+      setReason(""); setReviewDue(""); setPrimaryDrawing(originals.at(-1)?.id || "");
+    }
+    if (mode === "eng-supplement") {
+      setReason(""); setFiles([]);
     }
   }
   const viewer = (
     <DrawingViewer
       key={line.key}
       line={line}
+      preferredFile={currentDrawing}
       locate={locate}
       marking={markKey ? labels[markKey] : ""}
       onCancel={() => setMark(null)}
@@ -276,7 +309,8 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
   const retained = doc.lines.filter((item) => item.status !== "submitted" && !chosen.includes(item.key));
   const retainedGroups = new Map<string, number>();
   for (const item of retained) {
-    const name = edits[item.key] && item.status === "confirmed" ? "待重新确认" : statusNames[item.status];
+    const name = item.engineering ? salesReviewLabel(item.engineering)
+      : edits[item.key] && item.status === "confirmed" ? "待重新确认" : statusNames[item.status];
     retainedGroups.set(name, (retainedGroups.get(name) ?? 0) + 1);
   }
   const right = (
@@ -320,23 +354,47 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
       <div className="sel-form-scroll" ref={section}>
         <div className="sel-form-title">
           <h3>{line.name}</h3>
-          <span className="sel-badge" data-tone={line.status}>
-            {statusNames[line.status]}
+          <span className="sel-badge" data-tone={review?.state === "supplement" ? "missing" : line.status}>
+            {review && !locked ? salesReviewLabel(review) : statusNames[line.status]}
           </span>
         </div>
+        {(review || readyForReview) && <section className="sel-engineering" aria-label="技术核对">
+          <div className="sel-engineering-heading">
+            <h4><ClipboardCheck size={15} aria-hidden="true" />技术核对</h4>
+            {review && <small>{review.drawingRevision}{review.assignee && " · " + review.assignee}</small>}
+            {readyForReview && <Button variant="secondary" size="sm" disabled={busy || Boolean(buffer) || !originals.length}
+              onClick={() => resetDialog("engineering")}>交技术核对</Button>}
+          </div>
+          {readyForReview && !originals.length && <p>上传带图版的主原图后即可交接。</p>}
+          {readyForReview && buffer && <p>请先确认本次选型修改。</p>}
+          {review?.returnNote && <p className="sel-eng-return"><strong>退回原因</strong>{review.returnNote}</p>}
+          {review?.conclusion && <p><strong>核对结论</strong>{review.conclusion}</p>}
+          {review?.state === "superseded" && <p>当前资料已更新，请确认选型后重新交技术核对。</p>}
+          {review?.state === "supplement" && review.returnKind === "revision" && <p>上传新版主原图后，重新确认并发起核对。</p>}
+          {canResubmit && <div className="sel-engineering-actions">
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => resetDialog("eng-supplement")}>补资料并重提</Button>
+          </div>}
+          {Boolean(line.engineeringHistory?.length) && <details>
+            <summary>历史技术核对</summary>
+            <ul>{line.engineeringHistory?.map(previous => <li key={previous.id}>
+              {previous.drawingRevision} · 已换版{previous.assignee && " · " + previous.assignee}
+              {previous.conclusion && <p>{previous.conclusion}</p>}
+            </li>)}</ul>
+          </details>}
+        </section>}
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {(Number(f.quantity) !== Number(line.quantity) || f.unit !== line.unit || (f.kind === "cabinet" && f.unit !== "台")) && (
           <p className="sel-quantity-source">原需求 {line.quantity} {line.unit}{f.kind === "cabinet" && f.unit !== "台" ? "，请核对换算后的台数。" : ""}</p>
         )}
-        {locked ? (
+        {readOnly ? (
           <div className="sel-read">
-            <p>
+            {locked && <p>
               <FileCheck2 size={16} />
               核算岗已收件{" "}
               <a href={costingUrl(line.receipt)} target="_blank" rel="noreferrer">
                 查看回执 ↗
               </a>
-            </p>
+            </p>}
             <dl>
               {Object.entries(labels)
                 .filter(([k]) => Boolean(f[k as SpecKey]))
@@ -372,7 +430,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
         )}
         <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key }}
           base={f.unit || line.unit || "台"} disabled={busy}
-          onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
+          onChange={readOnly ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
       </div>
       <div className="sel-line-actions">
         {!locked && (
@@ -385,9 +443,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
               onClick={() => resetDialog("files")}
             >
               <Paperclip size={14} />
-              补充原图
+              {review ? "上传新版原图" : "补充原图"}
             </Button>
-            <Button
+            {!reviewActive && <><Button
               type="button"
               size="sm"
               variant="secondary"
@@ -405,7 +463,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
             >
               <Check size={15} />
               确认此项
-            </Button>
+            </Button></>}
           </>
         )}
       </div>
@@ -434,7 +492,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
         <div className="sel-flow" aria-label="当前流程">
           <span>需求录入</span>
           <ChevronRight />
-          <strong>{summary === doc.lines.length ? "选型已完成" : "待选型"}</strong>
+          <strong>{summary === doc.lines.length ? "选型已完成" : reviewActive ? "技术核对" : "待选型"}</strong>
           <ChevronRight />
           <span>核算</span>
         </div>
@@ -494,7 +552,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
           )}
         </div>
         <div className="sel-submit">
-          {!locked && (
+          {!readOnly && (
             <Button
               type="button"
               variant="ghost"
@@ -526,7 +584,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
         <DialogContent
           id="selection-dialog"
           className="arc-workbench-theme sel-dialog"
-          title={modal === "send" ? "提交核算" : modal === "missing" ? "标记待补件" : "补充原图"}
+          title={modal === "send" ? "提交核算" : modal === "missing" ? "标记待补件"
+            : modal === "engineering" ? "交技术核对" : modal === "eng-supplement" ? "补资料并重提"
+            : review ? "上传新版原图" : "补充原图"}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (trigger.current?.isConnected && !trigger.current.matches(":disabled"))
@@ -579,8 +639,26 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
               placeholder="写明缺少的图版、尺寸或客户确认事项"
             />
           )}
+          {modal === "engineering" && <>
+            <p>{doc.code} · {line.name}</p>
+            <Select label="本次主原图" value={primaryDrawing} onValueChange={setPrimaryDrawing}
+              options={originals.map(file => ({ value: file.id, label: file.name + " · " + file.revisionLabel }))} />
+            <Textarea label="核对要求" value={reason} rows={3} maxLength={1600} onChange={event => setReason(event.target.value)} />
+            <Input label="核对期限（选填）" type="date" value={reviewDue} onChange={event => setReviewDue(event.target.value)} />
+          </>}
+          {modal === "eng-supplement" && review && <>
+            <p>{doc.code} · {line.name} · {review.drawingRevision}</p>
+            <p className="sel-eng-return">退回原因 · {review.returnNote}</p>
+            <Textarea label="补件说明" value={reason} rows={3} maxLength={1600} onChange={event => setReason(event.target.value)} />
+            <FileDropzone label={review.returnKind === "original" ? "补交主原图" : "添加补充资料"}
+              description={review.returnKind === "original" ? "请补交当时归档的同版原图" : "补充详图或说明随当前图版交接"}
+              dropLabel="松开添加补充资料" note="每份最多 50 MB" accept=".pdf,.dwg,.dxf,.step,.stp,.png,.jpg,.jpeg,.webp"
+              multiple={review.returnKind !== "original"} maxFiles={review.returnKind === "original" ? 1 : 20}
+              maxSize={50 * 1024 * 1024} onFilesChange={setFiles} />
+          </>}
           {modal === "files" && (
             <>
+              {review && <p>上传新版会保留旧版交接记录，当前明细需要重新核对。</p>}
               <Input
                 label="图版"
                 value={version}
@@ -608,10 +686,24 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
             <Button
               loading={busy}
               size="sm"
-              disabled={busy || (modal === "send" && !chosen.length) || (modal === "files" && !files.length)}
+              disabled={busy || (modal === "send" && !chosen.length) || (modal === "files" && (!files.length || Boolean(review && !version.trim())))
+                || (modal === "engineering" && (!primaryDrawing || !reason.trim()))
+                || (modal === "eng-supplement" && (!reason.trim() || !files.length))}
               onClick={() => {
                 if (modal === "missing") {
                   store("missing");
+                  return;
+                }
+                if (modal === "engineering") {
+                  void change(() => sendEngineeringReview(id, line, primaryDrawing, reason, reviewDue), () => {
+                    setModal(null); setNotice("已交技术核对。");
+                  });
+                  return;
+                }
+                if (modal === "eng-supplement" && review) {
+                  void change(() => resubmitEngineering(review, reason, files), () => {
+                    setModal(null); setNotice("已重提补充资料，等待技术复核。");
+                  });
                   return;
                 }
                 if (modal === "files") {
@@ -648,11 +740,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
                 );
               }}
             >
-              {modal === "send"
-                ? "确认提交 " + chosen.length + " 项"
-                : modal === "missing"
-                  ? "保存待补件"
-                  : "保存原图"}
+              {modal === "send" ? "确认提交 " + chosen.length + " 项" :
+                modal === "engineering" ? "确认交接" : modal === "eng-supplement" ? "提交补件" :
+                  modal === "missing" ? "保存待补件" : "保存原图"}
               <ArrowRight size={14} />
             </Button>
           </div>

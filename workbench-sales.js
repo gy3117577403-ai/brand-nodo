@@ -613,11 +613,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
   });
-  window.addEventListener("focus", async () => {
-    if (!recordsLoaded || !await readPublished()) return;
-    renderQueue(selected, true);
-    onQuoteChanged();
-    intakeOptions.onRestored();
+  window.addEventListener("focus", () => {
+    if (recordsLoaded) void restoreDrafts();
   });
   void restoreDrafts();
 

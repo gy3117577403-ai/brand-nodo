@@ -12,7 +12,7 @@ QUOTE = "ebba9d04-7156-44cf-9cf7-4f57222b63af"
 KEYS = [str(uuid.uuid5(uuid.UUID(QUOTE), str(i))) for i in (1, 2, 3)]
 
 
-def drawing():
+def drawing(revision="B2", *, mounting_supplement=False):
     def sheet(index):
         lines = []
 
@@ -51,7 +51,17 @@ def drawing():
         txt(35, 493, 9, "NODO  /  ELECTRICAL ENCLOSURES", True)
         txt(606, 493, 9, "GENERAL ARRANGEMENT")
         pen(17, 480, 783, 480)
-        if index == 1:
+        if mounting_supplement:
+            txt(36, 453, 16, "AE-202   A4 HOLDER / RIGHT DOOR", True)
+            txt(36, 436, 9, "Supplementary mounting detail   /   All dimensions in millimetres")
+            rect(232, 147, 300, 231)
+            for x in (282, 482):
+                for y in (190, 338):
+                    rect(x - 3, y - 3, 6, 6)
+            dimx(282, 482, 390, "160")
+            dimy(205, 190, 338, "120")
+            txt(250, 118, 10, "DATUM A: RIGHT DOOR LOWER RETURN")
+        elif index == 1:
             txt(36, 453, 16, "AE-202   DOUBLE-DOOR ENCLOSURE", True)
             txt(36, 436, 9, "Assembly views   /   All dimensions in millimetres")
             ink("0.13 0.21 0.23")
@@ -100,19 +110,25 @@ def drawing():
         pen(625, 17, 625, 77)
         pen(714, 17, 714, 77)
         txt(31, 56, 8, "DRAWING TITLE")
-        txt(31, 32, 14, "ENCLOSURE ASSEMBLY", True)
+        txt(31, 32, 14, "A4 MOUNTING SUPPLEMENT" if mounting_supplement else "ENCLOSURE ASSEMBLY", True)
         txt(455, 56, 8, "DRAWING NO.")
         txt(455, 33, 13, "AE-202-GA", True)
         txt(639, 56, 8, "REVISION")
-        txt(639, 33, 13, "B2", True)
+        txt(639, 33, 13, revision, True)
         txt(724, 56, 8, "SHEET")
-        txt(724, 33, 12, f"{index} / 2", True)
+        txt(724, 33, 12, "1 / 1" if mounting_supplement else f"{index} / 2", True)
         return "\n".join(lines).encode("ascii")
 
-    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>"]
-    for n in (7, 8):
+    page_count = 1 if mounting_supplement else 2
+    font_start = 3 + page_count
+    page_refs = " ".join(f"{3 + index} 0 R" for index in range(page_count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Count {page_count} /Kids [{page_refs}] >>".encode(),
+    ]
+    for n in range(font_start + 2, font_start + 2 + page_count):
         objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 536] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents {n} 0 R >>".encode()
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 536] /Resources << /Font << /F1 {font_start} 0 R /F2 {font_start + 1} 0 R >> >> /Contents {n} 0 R >>".encode()
         )
     objects.extend(
         [
@@ -120,7 +136,7 @@ def drawing():
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
         ]
     )
-    for i in (1, 2):
+    for i in range(1, page_count + 1):
         data = sheet(i)
         objects.append(f"<< /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream")
     out = bytearray(b"%PDF-1.4\n")

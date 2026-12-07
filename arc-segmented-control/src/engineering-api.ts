@@ -1,0 +1,98 @@
+import { workspaceApiOrigin, type Original, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
+
+export type EngineeringState = "pending" | "working" | "supplement" | "done" | "superseded";
+export type ReturnKind = "details" | "original" | "revision";
+export interface EngineeringSummary {
+  id: string;
+  state: EngineeringState;
+  version: number;
+  inputRevision: number;
+  drawingRevision: string;
+  originalFileId: string;
+  assignee: string;
+  returnKind: ReturnKind | "";
+  returnNote: string;
+  conclusion: string;
+  resubmitted: boolean;
+  updated: string;
+}
+
+export interface EngineeringTask extends EngineeringSummary {
+  quoteCode: string;
+  lineNumber: number;
+  name: string;
+  customer: string;
+  salesperson: string;
+  due: string;
+  request: string;
+  original: Original;
+  drawings: Original[];
+  supplements: Original[];
+  assignedToMe: boolean;
+  specs: Record<SpecKey, string>;
+  parts: Record<"accessory" | "auxiliary" | "standard",
+    { code?: string; name: string; specification?: string; version?: string; unit?: string; perUnit: number }[]>;
+  events: { action: string; actor: string; note: string; at: string }[];
+}
+
+export interface EngineeringQueue {
+  member: string;
+  tasks: EngineeringTask[];
+}
+
+export const returnReasons = [
+  { value: "details", label: "缺少补充资料" },
+  { value: "original", label: "原图缺失或无法打开" },
+  { value: "revision", label: "原图图版不符" },
+] as const;
+
+export function salesReviewLabel(task: EngineeringSummary) {
+  if (task.resubmitted) return "补件待复核";
+  return {
+    pending: "待技术接收", working: "技术核对中", supplement: "技术退回补资料",
+    done: "技术已核对", superseded: "待重新送技术核对",
+  }[task.state];
+}
+
+const base = workspaceApiOrigin + "/api/engineering";
+export const engineeringFileUrl = (task: string, file: string) =>
+  base + "/" + encodeURIComponent(task) + "/files/" + encodeURIComponent(file);
+
+async function request<T>(path: string, body?: object | FormData): Promise<T> {
+  let result: Response;
+  try {
+    result = await fetch(base + path, body ? {
+      method: "POST", cache: "no-store",
+      headers: body instanceof FormData
+        ? { "X-NODO-Request": "engineering" }
+        : { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    } : { cache: "no-store" });
+  } catch {
+    throw new Error("暂时无法连接技术交接服务，请重试。");
+  }
+  const data = await result.json().catch(() => ({}));
+  if (!result.ok) throw new Error(data.error || "技术交接暂时不可用。");
+  return data;
+}
+
+export const getEngineeringQueue = () => request<EngineeringQueue>("");
+
+export function sendEngineeringReview(quoteId: string, line: SelectionLine, fileId: string, note: string, due: string) {
+  return request<SelectionDoc>("", { quoteId, lineId: line.key, revision: line.revision, fileId, note, due });
+}
+
+export function actOnEngineering(task: EngineeringTask, action: "claim" | "return" | "complete", note = "", reason?: ReturnKind) {
+  return request<EngineeringTask>("/" + task.id + "/" + action, { version: task.version, note, reason });
+}
+
+export function resubmitEngineering(task: EngineeringSummary, note: string, files: File[]) {
+  const form = new FormData();
+  const manifest = files.map((file, index) => {
+    const part = "f" + index;
+    form.append(part, file, file.name);
+    return { part, name: file.name };
+  });
+  form.append("quote", JSON.stringify({ version: task.version, note, files: manifest }));
+  return request<SelectionDoc>("/" + task.id + "/supplement", form);
+}

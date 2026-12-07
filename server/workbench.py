@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
+import engineering_handoff as engineering
 import price_library
 import quote_flow
 from workspace_common import Problem, encoded, need, string, uid
@@ -96,7 +97,7 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA)
+        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA + engineering.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -113,7 +114,8 @@ def record(db, qid):
 
 
 def documents(db, qid):
-    record(db, qid)
+    header = json.loads(record(db, qid)["header"])
+    handoffs = engineering.quote_statuses(db, qid)
     files = {}
     for row in db.execute("SELECT line_id,meta FROM files WHERE quote_id=? ORDER BY rowid", (qid,)):
         files.setdefault(row["line_id"], []).append(json.loads(row["meta"]))
@@ -135,7 +137,11 @@ def documents(db, qid):
                 "files": files.get(row["id"], []),
             }
         )
-    return {**json.loads(record(db, qid)["header"]), "lines": lines}
+        history = handoffs.get(row["id"], [])
+        if history:
+            lines[-1]["engineering"] = history[0]
+            lines[-1]["engineeringHistory"] = history[1:]
+    return {**header, "lines": lines}
 
 
 def initial_fields(seed):
@@ -320,6 +326,7 @@ def save_line(db, qid, lid, data):
     fields["catalogParts"] = price_library.quote_picks(
         db, COMPANY, data["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
     )
+    engineering.before_selection_change(db, qid, lid, doc["owner"])
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
         (encoded(fields), status, reason if status == "missing" else "", now(), qid, lid),
@@ -344,6 +351,19 @@ def standard_parts(fields):
     ]
 
 
+def uploaded_files(header, parts, limit):
+    items = header.get("files")
+    need(isinstance(items, list) and 0 < len(items) <= limit, "请选择原件。")
+    uploads = []
+    for item in items:
+        name = string(item.get("name"), 450)
+        content = parts.pop(item.get("part"), None)
+        need(name and content, "文件内容为空。")
+        uploads.append((name, content))
+    need(not parts, "存在未关联的原件。")
+    return uploads
+
+
 def add_originals(db, qid, lid, header, parts):
     doc = documents(db, qid)
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
@@ -355,13 +375,10 @@ def add_originals(db, qid, lid, header, parts):
         "此明细已更新或已提交，请重新载入。",
         409,
     )
-    items = header.get("files")
-    need(isinstance(items, list) and 0 < len(items) <= 100, "请选择原件。")
+    uploads = uploaded_files(header, parts, 100)
     revision = string(header.get("revisionLabel"), 80)
-    for item in items:
-        name = string(item.get("name"), 450)
-        content = parts.pop(item.get("part"), None)
-        need(name and content, "文件内容为空。")
+    engineering.before_new_originals(db, doc, line, revision, uploads)
+    for name, content in uploads:
         fid = str(uuid.uuid4())
         meta = {
             "id": fid,
@@ -371,7 +388,6 @@ def add_originals(db, qid, lid, header, parts):
             "sha256": hashlib.sha256(content).hexdigest(),
         }
         db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, lid, encoded(meta), content))
-    need(not parts, "存在未关联的原件。")
     seed = json.loads(
         db.execute("SELECT seed FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()[0]
     )
@@ -406,6 +422,7 @@ def submit(db, qid, data):
             continue
         need(line["status"] == "confirmed", "只有已确认的明细可提交核算。", 409)
         checked_fields(line["fields"], {x["id"] for x in line["files"]}, True)
+        review, transferred_files = engineering.costing_review(db, qid, line)
         rid = str(uuid.uuid4())
         at = now()
         snapshot = {
@@ -428,7 +445,10 @@ def submit(db, qid, data):
         }
         snapshot.update(
             {
-                "line": line,
+                "line": {
+                    **{key: value for key, value in line.items() if key not in ("engineering", "engineeringHistory")},
+                    "files": transferred_files,
+                },
                 "receipt": rid,
                 "received": at,
                 "receiver": "核算岗",
@@ -436,6 +456,8 @@ def submit(db, qid, data):
                 "ruleVersion": AE_POLICY["version"],
             }
         )
+        if review:
+            snapshot["technicalReview"] = review
         db.execute(
             "INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at)
         )
@@ -491,6 +513,83 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("BEGIN IMMEDIATE")
                     result = apply(db, COMPANY, OWNER, parts[0], data)
             self.reply(200, encoded(result).encode())
+        finally:
+            db.close()
+
+    def multipart(self, body):
+        mime = self.headers.get("Content-Type", "")
+        need(mime.startswith("multipart/form-data;"), "请通过表单提交文件。", 400)
+        message = BytesParser(policy=default).parsebytes(
+            ("Content-Type: " + mime + "\r\nMIME-Version: 1.0\r\n\r\n").encode() + body
+        )
+        parts = {
+            part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
+            for part in message.iter_parts()
+        }
+        header = json.loads(parts.pop("quote"))
+        need(isinstance(header, dict), "请求格式无效。", 400)
+        return header, parts
+
+    def reply_file(self, name, content):
+        return self.reply(200, content, "application/octet-stream", {
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+        })
+
+    def serve_engineering(self, path, origin):
+        role = self.server.role
+        member = getattr(self.server, "engineering_user", "zhou")
+        tail = path.removeprefix(engineering.BASE).strip("/")
+        steps = tail.split("/") if tail else []
+        db = connect(self.server.db_path)
+        try:
+            if self.command in ("GET", "HEAD"):
+                need(role == "engineering", "当前岗位无权查看技术任务队列。", 403)
+                if not steps:
+                    result = engineering.queue(db, COMPANY, member)
+                else:
+                    need(len(steps) == 3 and steps[1] == "files", "技术交接地址无效。", 404)
+                    task = engineering.find(db, COMPANY, uid(steps[0]))
+                    file, content = engineering.download(db, task, uid(steps[2]))
+                    return self.reply_file(file["name"], content)
+            else:
+                need(self.command == "POST", "技术交接接口不存在。", 404)
+                action = steps[1] if len(steps) == 2 else ""
+                saving_files = action == "supplement"
+                if not steps or saving_files:
+                    need(role in {"sales", "admin"}, "只有销售可发起交接或补件。", 403)
+                else:
+                    need(role == "engineering", "当前岗位无权办理技术任务。", 403)
+                    need(action in {"claim", "return", "complete"}, "技术交接接口不存在。", 404)
+                need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                     "请求来源无效。", 403)
+                limit = MAX_BODY if saving_files else 64 * 1024
+                length = int(self.headers.get("Content-Length", 0))
+                need(0 < length <= limit, "提交的交接资料过大。", 413)
+                body = self.rfile.read(length)
+                if saving_files:
+                    data, parts = self.multipart(body)
+                    uploads = uploaded_files(data, parts, 20)
+                else:
+                    data = json.loads(body)
+                    need(isinstance(data, dict), "请求格式无效。", 400)
+                db.execute("BEGIN IMMEDIATE")
+                if not steps:
+                    doc = documents(db, uid(data.get("quoteId")))
+                    lid = uid(data.get("lineId"))
+                    line = next((line for line in doc["lines"] if line["key"] == lid), None)
+                    need(line, "此报价没有这项明细。", 404)
+                    engineering.send(db, COMPANY, doc, line, data, standard_parts(line["fields"]))
+                    result = documents(db, doc["id"])
+                elif saving_files:
+                    task = engineering.find(db, COMPANY, uid(steps[0]), owner=OWNER)
+                    engineering.supplement(db, task, data, uploads)
+                    result = documents(db, task["quote_id"])
+                else:
+                    task = engineering.find(db, COMPANY, uid(steps[0]))
+                    engineering.act(db, task, action, member, data)
+                    result = engineering.view(db, engineering.find(db, COMPANY, task["id"]), member)
+                db.commit()
+            return self.reply(200, encoded(result).encode())
         finally:
             db.close()
 
@@ -585,6 +684,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_price_library(route, origin)
         if path == quote_flow.BASE or path.startswith(quote_flow.BASE + "/"):
             return self.serve_quote_flow(path, origin)
+        if path == engineering.BASE or path.startswith(engineering.BASE + "/"):
+            return self.serve_engineering(path, origin)
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)
@@ -655,15 +756,7 @@ class Handler(BaseHTTPRequestHandler):
                     (ident, COMPANY, OWNER if self.server.role in {"sales", "admin"} else ""),
                 ).fetchone()
                 need(row, "原件不存在或不可读取。", 404)
-                return self.reply(
-                    200,
-                    row["content"],
-                    "application/octet-stream",
-                    {
-                        "Content-Disposition": "attachment; filename*=UTF-8''"
-                        + quote(json.loads(row["meta"])["name"], safe="")
-                    },
-                )
+                return self.reply_file(json.loads(row["meta"])["name"], row["content"])
             else:
                 need(self.server.role in {"sales", "admin"}, "核算收件端只读。", 403)
                 prefix = BASE + "/quotes"
@@ -695,18 +788,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.command == "POST" and (
                         not rest or (len(rest) == 4 and rest[1] == "lines" and rest[3] == "files")
                     ):
-                        mime = self.headers.get("Content-Type", "")
-                        need(mime.startswith("multipart/form-data;"), "请随报价提交原图。", 400)
-                        msg = BytesParser(policy=default).parsebytes(
-                            ("Content-Type: " + mime + "\r\nMIME-Version: 1.0\r\n\r\n").encode() + body
-                        )
-                        parts = {
-                            part.get_param("name", header="content-disposition"): part.get_payload(
-                                decode=True
-                            )
-                            for part in msg.iter_parts()
-                        }
-                        header = json.loads(parts.pop("quote"))
+                        header, parts = self.multipart(body)
                         db.execute("BEGIN IMMEDIATE")
                         result = (
                             register(db, header, parts)
@@ -755,6 +837,8 @@ def main():
         / "workbench.sqlite3",
     )
     parser.add_argument("--role", choices=("sales", "costing", "engineering", "admin"), default="sales")
+    parser.add_argument("--engineering-user", choices=tuple(engineering.MEMBERS), default="zhou",
+                        help="本机技术岗预览身份，只用于售前接单验收")
     parser.add_argument("--allow-origin", action="append", default=[])
     parser.add_argument("--price-catalog", type=Path, help="导入当前公司已授权的本机价格目录")
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
@@ -781,6 +865,7 @@ def main():
             db.close()
     service = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     service.role = args.role
+    service.engineering_user = args.engineering_user
     service.db_path = args.database
     service.origins = {"http://127.0.0.1:" + str(service.server_port), *args.allow_origin}
     service.price_assets = args.price_assets

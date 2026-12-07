@@ -63,6 +63,10 @@ function Inbox() {
             <p>
               {r.receiver}已收件 · {new Date(r.received).toLocaleString("zh-CN", { hour12: false })}
             </p>
+            {r.technicalReview && <section>
+              <h3>技术核对 · {r.technicalReview.drawingRevision}</h3>
+              <p>{r.technicalReview.assignee} · {r.technicalReview.conclusion}</p>
+            </section>}
             {(Number(r.line.quantity) !== Number(r.line.fields.quantity) || r.line.unit !== r.line.fields.unit) && (
               <p>原需求 {r.line.quantity} {r.line.unit}，选型数量 {r.line.fields.quantity} {r.line.fields.unit}</p>
             )}

@@ -27,6 +27,7 @@ type WorkbenchTask = {
   next: string;
   stageHref: string;
   salesRecord?: boolean;
+  todoAction?: string;
 };
 
 const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
@@ -367,7 +368,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
       render: (_, task) => {
         const finished = isFinished(task);
         const actionable = task.assignee === currentOwner && !finished;
-        const action = finished ? "查看回执" : actionable ? "去办理" : "看进度";
+        const action = finished ? "查看回执" : actionable ? (task.todoAction ?? "去办理") : "看进度";
         const preview = !finished && !actionable && task.salesRecord && task.flow;
         const itemLabel = task.lineName ?? task.version;
         const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;

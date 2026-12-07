@@ -48,10 +48,35 @@ function quoteLineTasks(quote, currentOwner) {
   return lines.map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
-    const label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
+    const review = line.engineering;
+    let label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
+    let next = line.status === "missing" ? line.reason : task.next;
+    let todoAction;
+    if (review) {
+      const { state } = review;
+      const current = stage === "costing" || state === "done" ? 2 : state === "superseded" ? 0 : 1;
+      task.flow = { steps: ["选型", "技术核对", "核算", "批准", "发出"], completed: current, current };
+      if (stage !== "costing") {
+        label = review.resubmitted ? "补件待复核" : {
+          pending: "待技术接收", working: "技术核对中", supplement: "技术退回补资料",
+          done: "技术已核对", superseded: "待重新送技术核对"
+        }[state];
+        const waiting = state === "pending" || state === "working";
+        task.assignee = waiting ? "engineering" : currentOwner;
+        task.owner = waiting ? review.assignee || "技术岗" : undefined;
+        task.tone = state === "supplement" ? "amber" : waiting ? "blue" : "green";
+        next = {
+          pending: review.resubmitted ? "资料已重提，等待技术复核。" : "等待技术接单。",
+          working: "技术正在核对本版图纸与选型。", supplement: review.returnNote,
+          done: review.conclusion, superseded: "请核对新版资料并重新交接。"
+        }[state];
+        if (state === "supplement") todoAction = "去补资料";
+      }
+      task.version = review.drawingRevision;
+    }
     return { ...task, id:quote.intake.requestId + "." + line.key, docCode:quote.id, quoteId:quote.id,
       requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
-      next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
+      next, todoAction, href:salesRecordUrl(quote, line.key).href };
   });
 }
 
@@ -94,7 +119,7 @@ function getHomeWorkbenchTasks({
       ...item,
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
       updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated),
-      owner: people[item.assignee]?.name ?? ({ approval: "批准岗", costing: "核算岗" })[item.assignee],
+      owner: item.owner ?? people[item.assignee]?.name ?? ({ approval: "批准岗", costing: "核算岗" })[item.assignee],
       date: formatQueueDate(item.updated),
       href: target.href, stageHref: stageTarget.href
     };

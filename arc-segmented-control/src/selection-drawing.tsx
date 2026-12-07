@@ -18,11 +18,13 @@ import { explain, pdfAssets, selectionFileUrl, type Point, type SelectionLine } 
 
 type Loaded = { pdf: PDFDocumentProxy } | { image: ImageBitmap };
 type Props = {
-  line: SelectionLine;
-  locate: { point: Point; label: string; seq: number } | null;
-  marking: string;
-  onMark: (p: Point) => void;
-  onCancel: () => void;
+  line: Pick<SelectionLine, "files" | "revisionLabel">;
+  fileUrl?: (id: string) => string;
+  preferredFile?: string;
+  locate?: { point: Point; label: string; seq: number } | null;
+  marking?: string;
+  onMark?: (p: Point) => void;
+  onCancel?: () => void;
 };
 function turn(x: number, y: number, quarter: number) {
   if (quarter === 1) return [1 - y, x];
@@ -30,8 +32,9 @@ function turn(x: number, y: number, quarter: number) {
   if (quarter === 3) return [y, 1 - x];
   return [x, y];
 }
-export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props) {
-  const [fid, setFid] = useState(line.files.at(-1)?.id || "");
+export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, locate, marking, onMark, onCancel }: Props) {
+  const newest = preferredFile ?? line.files.at(-1)?.id;
+  const [fid, setFid] = useState(newest || "");
   const file = line.files.find((f) => f.id === fid) ?? line.files[0];
   const ext = file?.name.split(".").pop()?.toLowerCase();
   const preview = ext === "pdf" || ["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"].includes(ext || "");
@@ -48,7 +51,6 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
   const frame = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     spot = useRef<HTMLSpanElement>(null);
-  const newest = line.files.at(-1)?.id;
   useEffect(() => {
     if (newest) {
       setFid(newest);
@@ -75,7 +77,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
     setError("");
     if (file && preview)
       void (async () => {
-        const res = await fetch(selectionFileUrl(file.id), { signal: abort.signal });
+        const res = await fetch(fileUrl(file.id), { signal: abort.signal });
         if (!res.ok) throw new Error("原图读取失败");
         const bytes = await res.arrayBuffer();
         if (disposed) return;
@@ -113,7 +115,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
       if (loading) void loading.destroy().catch(() => {});
       bitmap?.close();
     };
-  }, [file?.id, preview, ext]);
+  }, [file?.id, preview, ext, fileUrl]);
   useEffect(() => {
     if (!locate) return;
     setFid(locate.point.file);
@@ -191,7 +193,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
   const mark = (x: number, y: number) => {
     if (!file || !marking || !ready) return;
     const [nx, ny] = turn(x, y, (4 - rotation) % 4);
-    onMark({ file: file.id, page, x: nx, y: ny });
+    onMark?.({ file: file.id, page, x: nx, y: ny });
   };
   useEffect(() => {
     if (!marking) return;
@@ -234,7 +236,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
           )}
         </div>
         {file && (
-          <a aria-label="下载原图" title="下载原图" href={selectionFileUrl(file.id)} download={file.name}>
+          <a aria-label="下载原图" title="下载原图" href={fileUrl(file.id)} download={file.name}>
             <Download size={17} />
           </a>
         )}
@@ -289,7 +291,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
                 mark(cursor.x, cursor.y);
               } else if (e.key === "Escape") {
                 e.preventDefault();
-                onCancel();
+                onCancel?.();
               } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
                 e.preventDefault();
                 setCursor((p) => ({
@@ -338,7 +340,7 @@ export function DrawingViewer({ line, locate, marking, onMark, onCancel }: Props
                       : "正在载入原图…"}
               </strong>
               {file && (!preview || error) && (
-                <a href={selectionFileUrl(file.id)} download={file.name}>
+                <a href={fileUrl(file.id)} download={file.name}>
                   下载 {file.name}
                 </a>
               )}
