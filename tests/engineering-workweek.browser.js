@@ -64,7 +64,7 @@ async page => {
     await drawer.waitFor({ state: "hidden" });
     assert(await focused(panel) && await search.inputValue() === "AE-202" &&
       await dayTab(second.due).getAttribute("aria-selected") === "true", "从交期返回保留原日期及待办搜索");
-    const repliedRecord = tracking.getByRole("button", { name: /S00048 · B1 · 明细 01.*已补回 · 待复核/ });
+    const repliedRecord = tracking.getByRole("button", { name: /S00048 · B1 · 明细 01.*待复核/ });
     await repliedRecord.waitFor();
     const trackOpen = tracking.getByRole("button", exact("打开明细"));
     await trackOpen.click();
@@ -94,7 +94,7 @@ async page => {
     await record.waitFor();
     assert(await tracking.getByText("1 待补", { exact: true }).isVisible(), "追踪计数随真实退回刷新");
     await record.press("Enter");
-    assert(await record.getAttribute("aria-expanded") === "false", "时间线可用键盘收起");
+    assert(await record.getAttribute("aria-expanded") === "false", "任务可用键盘收起");
     await record.press("Space");
     const locate = tracking.getByRole("button", exact("定位图纸标注"));
     await locate.hover();
@@ -107,13 +107,16 @@ async page => {
         Math.abs(tab.getBoundingClientRect().left - highlight.getBoundingClientRect().left) < 1;
     });
     const requirement = tracking.locator(".eng-supplement-message");
+    const steps = tracking.getByRole("list", exact("补件进度"));
+    const activeStep = steps.locator('[aria-current="step"]');
     assert(await requirement.innerText() === note && await record.evaluate(button => {
-      const title = getComputedStyle(button.querySelector("[data-timeline-title]"));
+      const title = getComputedStyle(button.querySelector(".eng-supplement-identity strong"));
       const reference = getComputedStyle(button.querySelector(".eng-supplement-reference"));
       return parseFloat(title.fontSize) > parseFloat(reference.fontSize) && Number(title.fontWeight) >= 600;
-    }), "待补要求单独突出，型号字号和字重优先于单号");
-    const timeCount = await tracking.locator("time").count();
-    assert(timeCount === 1 && await tracking.getByText("销售跟进", { exact: false }).isVisible(), "待补时间只显示一次，并保留跟进人");
+    }) && await activeStep.innerText() === "销售补件", "退回时销售补件为当前节点，显示实际目标");
+    assert(await steps.locator('[data-state="upcoming"]').count() === 2 &&
+      await tracking.locator("time").count() === 1 &&
+      await tracking.getByText("销售 · " + first.salesperson, { exact: true }).isVisible(), "未来节点未点亮，待补任务展示一次时间和销售负责人");
     await live.screenshot({ path: "output/playwright/engineering-workweek.png", animations: "disabled" });
     await tracking.screenshot({ path: "output/playwright/engineering-supplement-waiting.png", animations: "disabled" });
     await locate.click();
@@ -131,7 +134,7 @@ async page => {
     await drawing.waitFor({ state: "hidden" });
     await live.waitForFunction(() => document.activeElement?.textContent?.trim() === "定位图纸标注");
 
-    stage = "销售重提后保留同条明细及退回坐标";
+    stage = "销售重提和技术接单推动同一条任务进度";
     const fileResponse = await live.request.get(endpoint + "/files/" + a4.id);
     assert(fileResponse.ok(), "验收原补件可下载");
     const responseNote = "已补齐 A4 孔位到折边尺寸。";
@@ -145,8 +148,21 @@ async page => {
     await refresh();
     await repliedRecord.waitFor();
     assert(await tracking.getByText("1 已补回", { exact: true }).isVisible() &&
-      await requirement.innerText() === responseNote && await tracking.getByText("原补件要求", { exact: false }).isVisible() &&
-      await locate.isVisible(), "补回后优先显示销售说明，保留原要求和标注");
+      await activeStep.innerText() === "技术复核" &&
+      (await steps.locator('[data-state="complete"]').innerText()).includes("销售补件") &&
+      await requirement.innerText() === first.request &&
+      await tracking.getByText(responseNote, { exact: true }).isVisible() && await locate.isVisible(),
+      "重提后销售节点打勾，技术节点启用，展示核对目标、补件说明和原标注");
+    const afterReply = (await (await live.request.get(api)).json()).tasks.find(task => task.id === first.id);
+    const startReview = await live.request.post(endpoint + "/claim", {
+      headers: headers(start.origin), data: { version: afterReply.version },
+    });
+    assert(startReview.ok(), "接收重提资料后开始复核");
+    await refresh();
+    await tracking.getByRole("button", { name: /AE-202.*复核中/ }).waitFor();
+    assert(await activeStep.innerText() === "技术复核" &&
+      await tracking.getByText("技术 · 周临", { exact: true }).isVisible(), "接单更新复核状态和经办人");
+    await tracking.screenshot({ path: "output/playwright/engineering-supplement-review.png", animations: "disabled" });
 
     stage = "两栏、窄屏和日期收口";
     const wideLayout = await cards.evaluate(el => [...el.children].map(card => ({
@@ -166,7 +182,7 @@ async page => {
       const fixtures = [
         { ...first, id: "outside-week", name: "下周任务", due: new Date(Date.parse(today) + 7 * 86_400_000).toISOString().slice(0, 10), events: [] },
         { ...second, id: "undated", name: "未定交期", due: "", events: [] },
-        { ...first, id: "closed", name: "已完成核对", state: "done", events: [] },
+        { ...afterReply, id: "closed", name: "已完成核对", state: "done" },
       ];
       await route.fulfill({ response: queueResponse, json: { ...queueData, tasks: fixtures } });
     });
@@ -180,7 +196,7 @@ async page => {
       "按上海日期显示连续七天，支持点选、方向键、真实计数和空状态",
       "S00048 两条明细独立，返回恢复焦点、日期和待办筛选",
       "真实退回后正确渲染 A4，文件、页码和坐标一致",
-      "销售重提后更新同条记录，保留之前的图纸标注",
+      "退回、重提和接单推动任务进度，显示阶段目标及原标注",
       "桌面两栏、窄屏完整七格与日期边界",
     ] };
   } catch (error) {

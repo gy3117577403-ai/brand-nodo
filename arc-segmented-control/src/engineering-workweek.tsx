@@ -1,8 +1,8 @@
-import { CalendarDays, ChevronRight, FileCheck2, FileClock, ScanLine } from "lucide-react";
+import { CalendarDays, Check, ChevronRight, FilePlus, Flag, ListChecks, ScanLine } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Accordion, type AccordionItem } from "./arc/accordion/accordion";
 import { Button } from "./arc/button/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { Timeline, type TimelineEvent } from "./arc/timeline/timeline";
 import { engineeringTaskReference, type EngineeringTask } from "./engineering-api";
 import { ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
 import { quoteTimeInput } from "./quote-flow-api";
@@ -70,8 +70,29 @@ function DeadlineWeek({ tasks, now, busy, unavailable, onOpen }: {
   </section>;
 }
 
-function SupplementTracking({ tasks, now, busy, unavailable, onOpen, onLocate }: {
-  tasks: EngineeringTask[]; now: number; busy: boolean; unavailable: string; onOpen: OpenTask; onLocate: LocateDrawing;
+const supplementSteps = [
+  { label: "销售补件", icon: FilePlus },
+  { label: "技术复核", icon: ScanLine },
+  { label: "核对完成", icon: Flag },
+];
+
+function SupplementProgress({ current }: { current: 0 | 1 }) {
+  return <ol className="eng-supplement-steps" role="list" aria-label="补件进度">
+    {supplementSteps.map(({ label, icon: Icon }, index) => {
+      const reached = index < current;
+      const active = index === current;
+      return <li key={label} data-state={active ? "current" : reached ? "complete" : "upcoming"}
+        aria-current={active ? "step" : undefined}>
+        <span className="eng-supplement-node" aria-hidden="true">{reached ? <Check size={16} /> : <Icon size={15} />}</span>
+        <span>{label}</span>
+        {reached && <span className="sr-only">，已完成</span>}
+      </li>;
+    })}
+  </ol>;
+}
+
+function SupplementTracking({ tasks, busy, unavailable, onOpen, onLocate }: {
+  tasks: EngineeringTask[]; busy: boolean; unavailable: string; onOpen: OpenTask; onLocate: LocateDrawing;
 }) {
   const updates = tasks.flatMap(task => {
     const returned = task.events.filter(event => event.action === "技术退回").at(-1);
@@ -86,33 +107,41 @@ function SupplementTracking({ tasks, now, busy, unavailable, onOpen, onLocate }:
   }).sort((first, second) => second.at.localeCompare(first.at));
   const waitingCount = updates.filter(update => update.waiting).length;
   const repliedCount = updates.length - waitingCount;
-  const events = updates.map<TimelineEvent>(({ task, returned, reply, waiting, locatedPoint, at }) => {
+  const items = updates.map<AccordionItem>(({ task, returned, reply, waiting, locatedPoint, at }) => {
     const request = task.returnNote || returned.note;
-    const status = waiting ? "待销售补资料" : task.state === "working" ? "已补回 · 复核中" : "已补回 · 待复核";
+    const status = waiting ? "待销售补资料" : task.state === "working" ? "复核中" : "待复核";
+    const owner = waiting ? task.salesperson : task.assignee;
     return {
       id: task.id,
-      at,
-      title: task.name,
-      meta: <span className="eng-supplement-identity">
-        <span className="eng-supplement-reference">{engineeringTaskReference(task)}</span>
+      title: <span className="eng-supplement-task">
+        <span className="eng-supplement-identity">
+          <strong>{task.name}</strong>
+          <small className="eng-supplement-reference">{engineeringTaskReference(task)}</small>
+        </span>
         <span className="eng-supplement-status" data-tone={waiting ? "waiting" : "replied"}>{status}</span>
       </span>,
-      icon: waiting ? <FileClock /> : <FileCheck2 />,
-      tone: waiting ? "neutral" : "success",
-      detail: <div className="eng-supplement-detail">
-        <p className="eng-supplement-message">{reply?.note || request}</p>
-        {waiting && task.salesperson && <p className="eng-supplement-context">销售跟进 <span>{task.salesperson}</span></p>}
-        {reply && <div className="eng-supplement-context">
-          <p>原退回 <time dateTime={returned.at}>{quoteTimeInput(returned.at).slice(5).replace("T", " ")}</time></p>
-          {reply.note && request && <p>原补件要求 <span>{request}</span></p>}
-        </div>}
-        <div className="eng-supplement-actions">
-          <Button type="button" variant="secondary" size="sm" className="eng-supplement-open" aria-haspopup="dialog" disabled={busy}
-            onClick={event => onOpen(task.id, event.currentTarget)}>打开明细<ChevronRight size={14} aria-hidden="true" /></Button>
-          {locatedPoint && <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" disabled={busy}
-            onClick={event => onLocate(task, locatedPoint, event.currentTarget)}>
-            <ScanLine size={14} aria-hidden="true" />定位图纸标注
-          </Button>}
+      content: <div className="eng-supplement-detail">
+        <SupplementProgress current={waiting ? 0 : 1} />
+        <div className="eng-supplement-objective">
+          <div className="eng-supplement-objective-head">
+            <strong>当前目标</strong>
+            {owner && <span>{waiting ? "销售" : "技术"} · {owner}</span>}
+          </div>
+          <p className="eng-supplement-message">{waiting ? request : task.request || "核对销售补回的资料。"}</p>
+          {reply?.note && <p className="eng-supplement-response">销售已补 <span>{reply.note}</span></p>}
+        </div>
+        <div className="eng-supplement-footer">
+          <div className="eng-supplement-actions">
+            <Button type="button" variant="secondary" size="sm" className="eng-supplement-open" aria-haspopup="dialog" disabled={busy}
+              onClick={event => onOpen(task.id, event.currentTarget)}>打开明细<ChevronRight size={14} aria-hidden="true" /></Button>
+            {locatedPoint && <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" disabled={busy}
+              onClick={event => onLocate(task, locatedPoint, event.currentTarget)}>
+              <ScanLine size={14} aria-hidden="true" />定位图纸标注
+            </Button>}
+          </div>
+          <p className="eng-supplement-time">
+            {waiting ? "退回" : "重提"} <time dateTime={at}>{quoteTimeInput(at).slice(5).replace("T", " ")}</time>
+          </p>
         </div>
       </div>,
     };
@@ -120,15 +149,14 @@ function SupplementTracking({ tasks, now, busy, unavailable, onOpen, onLocate }:
 
   return <section className="engineering-card eng-supplement-card" aria-labelledby="eng-supplement-title">
     <header className="engineering-card-heading eng-workweek-heading">
-      <h2 id="eng-supplement-title"><FileClock size={17} aria-hidden="true" />补件追踪</h2>
-      <div className="eng-supplement-totals">
+      <h2 id="eng-supplement-title"><ListChecks size={17} aria-hidden="true" />补件追踪</h2>
+      <div className="eng-supplement-totals" role="status">
         {waitingCount > 0 && <span data-tone="waiting">{waitingCount} 待补</span>}
         {repliedCount > 0 && <span data-tone="replied">{repliedCount} 已补回</span>}
       </div>
     </header>
     <div className="eng-supplement-body">
-      {events.length ? <Timeline events={events} now={now} label="补件动态" locale="zh-CN" timeZone={timeZone}
-        showDayCount={false} showRelativeTime={false} maxHeight={236} defaultExpanded={[events[0].id]} />
+      {items.length ? <Accordion className="eng-supplement-quests" items={items} />
         : <p className="eng-workweek-empty" role="status">{unavailable || "暂无待补资料或复核的记录"}</p>}
     </div>
   </section>;
@@ -146,6 +174,6 @@ export function EngineeringWorkweek({ tasks, busy, loadError, onOpen, onLocate }
   const unavailable = tasks ? "" : loadError || "正在读取技术任务…";
   return <div className="eng-workweek">
     <DeadlineWeek tasks={active} now={now} busy={busy} unavailable={unavailable} onOpen={onOpen} />
-    <SupplementTracking tasks={active} now={now} busy={busy} unavailable={unavailable} onOpen={onOpen} onLocate={onLocate} />
+    <SupplementTracking tasks={active} busy={busy} unavailable={unavailable} onOpen={onOpen} onLocate={onLocate} />
   </div>;
 }

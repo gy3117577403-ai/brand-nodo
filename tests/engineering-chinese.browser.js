@@ -21,32 +21,33 @@ async page => {
       ...cabinet, id, name, state: "supplement", resubmitted: false,
       events: [{ action: "技术退回", actor: "周临", note: "核对图纸", at: new Date(+now - minutes * 60_000).toISOString() }],
     });
-    const dated = [
-      makeReturn("chinese-now", "刚退回的明细", 0),
-      makeReturn("chinese-minutes", "分钟提示明细", 7),
-      makeReturn("chinese-hours", "小时提示明细", 120),
-      makeReturn("chinese-yesterday", "昨日退回明细", 1440),
+    const waiting = [
+      makeReturn("chinese-first", "等补柜体", 7),
+      makeReturn("chinese-second", "等补安装板", 120),
     ];
     let newRecord = false;
     const queueRoute = "**/api/engineering";
     await tab.clock.setFixedTime(now);
     await tab.route(queueRoute, route => route.fulfill({ json: { ...queueData, tasks: newRecord
-      ? [...dated, makeReturn("chinese-added", "新到补件", 3)] : dated } }));
+      ? [...waiting, makeReturn("chinese-added", "新到补件", 0)] : waiting } }));
     await tab.goto(url.href);
-    const todayHeading = tracking.getByRole("heading", { name: /今天.*3 条更新/ });
-    await todayHeading.waitFor();
-    await tracking.getByRole("heading", { name: /昨天.*1 条更新/ }).waitFor();
-    for (const [index, minutes] of [0, 7, 120].entries()) {
-      const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "numeric", minute: "2-digit" })
-        .format(new Date(+now - minutes * 60_000));
-      await tracking.getByRole("button", { name: new RegExp(dated[index].name) }).getByText(time, { exact: true }).waitFor({ state: "attached" });
-    }
-    assert(await todayHeading.locator('[aria-hidden="true"]').count() === 0 &&
-      !english.test(await tracking.ariaSnapshot()), "分组保留中文计数读屏，右卡免于重复显示更新数量");
+    const total = tracking.getByRole("status");
+    await total.getByText("2 待补", { exact: true }).waitFor();
+    const firstTask = tracking.getByRole("button", { name: /^等补柜体/ });
+    const secondTask = tracking.getByRole("button", { name: /^等补安装板/ });
+    await firstTask.press("ArrowDown");
+    assert(await secondTask.evaluate(button => button === document.activeElement), "方向键在补件任务间移动");
+    await secondTask.press("Enter");
+    assert(await secondTask.getAttribute("aria-expanded") === "true" && await firstTask.getAttribute("aria-expanded") === "false",
+      "展开第二条时第一条原位收起");
     newRecord = true;
     await queue.getByRole("button", { name: "刷新技术待办", exact: true }).click();
-    await tracking.locator('[role="status"]').filter({ hasText: "新增记录，新到补件" }).waitFor({ state: "attached" });
-    await tracking.getByRole("heading", { name: /今天.*4 条更新/ }).waitFor();
+    await total.getByText("3 待补", { exact: true }).waitFor();
+    await tracking.getByRole("button", { name: /^新到补件/ }).waitFor();
+    const activeQuest = tracking.getByRole("region", { name: /^等补安装板/ });
+    assert(await secondTask.getAttribute("aria-expanded") === "true" &&
+      await activeQuest.getByRole("list", { name: "补件进度", exact: true }).getByText("销售补件", { exact: true }).isVisible() &&
+      !english.test(await tracking.ariaSnapshot()), "新任务重排时按任务编号保持展开，进度和计数采用中文");
 
     await tab.unroute(queueRoute);
     await tab.clock.setFixedTime(new Date());
@@ -60,7 +61,7 @@ async page => {
     assert(await search.inputValue() === "", "中文清除按钮能清空筛选");
     const record = tracking.getByRole("button", { name: /^AE-202 双门控制柜/ });
     await record.press("Enter");
-    assert(await record.getAttribute("aria-expanded") === "false", "时间线支持键盘收起");
+    assert(await record.getAttribute("aria-expanded") === "false", "任务支持键盘收起");
     await record.press("Space");
     await locate.waitFor();
     await tracking.getByRole("button", { name: "打开明细", exact: true }).click();
@@ -89,7 +90,7 @@ async page => {
     await close.click();
     await drawing.waitFor({ state: "hidden" });
     await tab.waitForFunction(() => document.activeElement?.textContent?.trim() === "定位图纸标注");
-    return { checks: ["日期分组、发生时间和动态读屏", "排序、清除搜索及键盘展开", "交接记录中文化", "A4 定位、中文关闭和焦点返回"] };
+    return { checks: ["多任务重排、方向键和中文计数", "排序、清除搜索及键盘展开", "交接记录中文化", "A4 定位、中文关闭和焦点返回"] };
   } finally {
     await context.close();
   }

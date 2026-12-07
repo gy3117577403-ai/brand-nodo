@@ -17,7 +17,7 @@ export interface TimelineEvent {
   /** What happened, completing the actor: "merged Checkout redesign into main". */
   title: string;
   /** Short context under the title, such as a pull request or a build. */
-  meta?: ReactNode;
+  meta?: string;
   /** Revealed in place when the row is expanded. Rows without detail are not interactive. */
   detail?: ReactNode;
   /** Portrait for an event by a person. */
@@ -45,10 +45,6 @@ export interface TimelineProps {
   timeZone?: string;
   /** Date and time locale. The zh-CN locale also selects Simplified Chinese labels. */
   locale?: string;
-  /** Keep the count in the accessible heading when the visible header already summarizes it. */
-  showDayCount?: boolean;
-  /** Show a clock time for every row when the day heading already provides its date. */
-  showRelativeTime?: boolean;
   /** Height of the scrolling area. Without it the feed grows with the page and reveals on page scroll. */
   maxHeight?: number | string;
   /** Scroll back to the top when a new update arrives while the feed is scrolled down. */
@@ -162,7 +158,7 @@ function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { r
       transition={reduced ? { duration: motionTokens.duration.fast } : { y: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.standard, ease: enter, delay: .05 }, filter: { duration: motionTokens.duration.standard, ease: enter, delay: .05 } }}>
       <Trigger className={styles.trigger} {...(row.detail ? { type: "button" as const, "data-timeline-trigger": "", "aria-expanded": expanded, "aria-controls": expanded ? detailId : undefined, onClick: onToggle } : {})}>
         <span className={styles.text}>
-          <span className={styles.title} data-timeline-title="">{row.actor && <span className={styles.actor}>{row.actor}</span>}{row.actor ? " " : ""}{row.title}</span>
+          <span className={styles.title}>{row.actor && <span className={styles.actor}>{row.actor}</span>}{row.actor ? " " : ""}{row.title}</span>
           {row.meta && <span className={styles.meta}>{row.meta}</span>}
         </span>
         <time className={styles.time} dateTime={new Date(row.time).toISOString()} title={timeFull}><RiseText text={timeLabel} reduced={reduced} /><span className={styles.srOnly}>{timeFull}</span></time>
@@ -180,8 +176,7 @@ function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { r
   </motion.li>;
 }
 
-export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US", showDayCount = true, showRelativeTime = true,
-  maxHeight, scrollToNew = true, defaultExpanded = [], headingLevel = 3, className }: TimelineProps) {
+export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US", maxHeight, scrollToNew = true, defaultExpanded = [], headingLevel = 3, className }: TimelineProps) {
   const simplifiedChinese = locale.toLowerCase() === "zh-cn";
   const reduced = useReducedMotionSafe();
   const id = useId();
@@ -280,13 +275,13 @@ export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US
             return <DaySection key={group.day} id={`${id}-${group.day}`} fresh={!initialDays.has(group.day)} reduced={reduced}>
               <div className={styles.day} role="heading" aria-level={headingLevel} id={`${id}-${group.day}`}>
                 <span>{group.label}</span>
-                {showDayCount && <span className={styles.count} aria-hidden="true"><RollingCount value={count} reduced={reduced} /> {updateLabel}</span>}
+                <span className={styles.count} aria-hidden="true"><RollingCount value={count} reduced={reduced} /> {updateLabel}</span>
                 <span className={styles.srOnly}>{`${separator}${count} ${updateLabel}`}</span>
               </div>
               <ol className={styles.list}>
                 <AnimatePresence>
                   {group.rows.map((row, index) => {
-                    const showRelative = showRelativeTime && group.isToday && now - row.time < 12 * HOUR;
+                    const showRelative = group.isToday && now - row.time < 12 * HOUR;
                     const time = showRelative ? relative(row.time, now, simplifiedChinese) : { short: formats.clock.format(new Date(row.time)), long: "" };
                     const fullTime = formats.full.format(new Date(row.time));
                     return <TimelineRow key={row.id} row={row} last={index === group.rows.length - 1} expanded={expanded.has(row.id)} onToggle={() => toggle(row.id)}
