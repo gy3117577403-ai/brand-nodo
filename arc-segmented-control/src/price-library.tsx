@@ -3,33 +3,15 @@ import { createRoot } from "react-dom/client";
 import { ArrowUpRight } from "lucide-react";
 import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
-import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { comparePriceRecords, ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
+import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { PriceEditor } from "./price-editor";
-import { ModelViewer } from "./price-model-viewer";
 import {
-  amount, assetUrl, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels, recordPriceView,
+  amount, isModelKind, loadPriceHistory, priceKinds, priceLabels, recordPriceView,
   type PriceKind, type PriceRecord, type QuoteUse,
 } from "./price-library-api";
-import "./price-library.css";
-
-export function PriceFacts({ item }: { item: PriceRecord }) {
-  const facts = [
-    ["采购规格", item.specification],
-    ["模型版次", item.version ? [item.modelCode !== item.code ? item.modelCode : "", "V" + String(item.version).padStart(2, "0")].filter(Boolean).join(" · ") : ""],
-    ["工程状态", item.modelStatus === "pending" ? modelStatus.pending : ""],
-    ["价格性质", item.basis],
-    ["生效日期", item.effectiveFrom],
-    ["取价依据", item.note],
-  ].filter(([, value]) => value);
-  return <div className="price-facts">
-    <span className="price-facts-label">核算单价</span>
-    <UnitPrice item={item} />
-    <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-  </div>;
-}
 
 const historyDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 const quoteStates: Record<string, string> = {
@@ -207,16 +189,14 @@ function LibraryTab({ kind, toolbarHost, target }: {
   const editorProps = { kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
   const title = item?.name ?? ("新建" + priceLabels[kind]);
   const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
-  const thumbnail = item?.image2x || item?.imageUrl;
-  const originalCover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
-  const poster = originalCover || (thumbnail ? assetUrl(thumbnail) : undefined);
+  const cover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
 
-  return <Dialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}>
+  return <>
     {targetError && <p className="price-target-error" role="status">{targetError}</p>}
     <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
       onOpen={(row, ids, from) => open(from, row, ids)} onCreate={(from) => open(from)} />
-    <DialogContent className={"arc-workbench-theme price-modal " + (model ? "price-modal-model" : "price-modal-rate")}
-      title={title} description={description} {...(description ? {} : { "aria-describedby": undefined })}
+    <PriceDetailDialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}
+      model={model} title={title} description={description}
       onEscapeKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest(
           ".price-field-date:has([aria-expanded=true]), .price-delete[data-state=confirming]",
@@ -238,15 +218,12 @@ function LibraryTab({ kind, toolbarHost, target }: {
             setItem(record);
           }
         }} />
-        <div className="price-detail-columns">
-          <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={setStage} poster={poster} traveling={traveling} />
-          <section className="price-detail-info" aria-label="型号与报价">
-            <PriceEditor key={session + ":" + item.id} {...editorProps}
-              modelView={{ editing, onEdit: () => setEditing(true),
-                recent: <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} /> }}
-              onCancel={() => requestEnd("edit")} />
-          </section>
-        </div>
+        <PriceModelDetail item={item} cover={cover} viewportRef={setStage} traveling={traveling}>
+          <PriceEditor key={session + ":" + item.id} {...editorProps}
+            modelView={{ editing, onEdit: () => setEditing(true),
+              recent: <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} /> }}
+            onCancel={() => requestEnd("edit")} />
+        </PriceModelDetail>
       </> : item && !item.editable ?
         <div className="price-rate-overview"><PriceFacts item={item} /></div> :
         <PriceEditor key={session} {...editorProps} onArchived={archived} onCancel={() => requestEnd("close")} />}
@@ -257,9 +234,9 @@ function LibraryTab({ kind, toolbarHost, target }: {
           <Button size="sm" variant="danger" onClick={() => end(discard)}>放弃修改</Button>
         </div>
       </div>}
-    </DialogContent>
+    </PriceDetailDialog>
     <div role="status" className="price-sr">{notice}</div>
-  </Dialog>;
+  </>;
 }
 
 function PriceLibrary({ kind, select, target }: {

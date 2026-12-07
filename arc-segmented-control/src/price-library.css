@@ -235,6 +235,21 @@
   background: var(--surface-raised);
   padding: 15px;
 }
+.price-modal-preview .price-detail-info { align-self: start; }
+.price-modal-preview .price-facts dl { margin-bottom: 0; }
+.price-modal-preview .price-facts dl div:last-child { padding-bottom: 0; border-bottom: 0; }
+.price-preview-status {
+  display: grid;
+  justify-items: center;
+  place-content: center;
+  gap: 10px;
+  min-height: 120px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.price-preview-status[data-loading] { min-height: calc(var(--price-model-height) + 42px); }
+.price-preview-status p { margin: 0; }
+.price-preview-notice { margin: 8px 0 0; color: var(--text-secondary); }
 .price-model-price { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .price-amount-slot { flex: 1; min-width: 0; }
 .price-amount-slot input {

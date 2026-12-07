@@ -1,0 +1,49 @@
+import type { ReactNode, Ref } from "react";
+import { Dialog, DialogContent, type DialogContentProps } from "./arc/dialog/dialog";
+import { UnitPrice } from "./price-catalog";
+import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
+import { ModelViewer } from "./price-model-viewer";
+import "./price-library.css";
+
+export function PriceDetailDialog({ open, onOpenChange, model, className, description, ...content }:
+  DialogContentProps & { open: boolean; onOpenChange: (open: boolean) => void; model: boolean }) {
+  const classes = ["arc-workbench-theme", "price-modal", model ? "price-modal-model" : "price-modal-rate", className];
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent {...content} className={classes.filter(Boolean).join(" ")} description={description}
+      {...(description ? {} : { "aria-describedby": undefined })} />
+  </Dialog>;
+}
+
+export function PriceModelDetail({ item, cover, viewportRef, traveling, children }: {
+  item: PriceRecord;
+  cover?: string;
+  viewportRef?: Ref<HTMLDivElement>;
+  traveling?: boolean;
+  children: ReactNode;
+}) {
+  const thumbnail = item.image2x || item.imageUrl;
+  const poster = cover || (thumbnail ? assetUrl(thumbnail) : undefined);
+  return <div className="price-detail-columns">
+    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} />
+    <section className="price-detail-info" aria-label="型号与报价">{children}</section>
+  </div>;
+}
+
+export function PriceFacts({ item, compact = false }: { item: PriceRecord; compact?: boolean }) {
+  const facts = [
+    ["采购规格", item.specification],
+    ["模型版次", item.version ? [item.modelCode !== item.code ? item.modelCode : "", "V" + String(item.version).padStart(2, "0")].filter(Boolean).join(" · ") : ""],
+  ];
+  if (!compact) facts.push(
+    ["工程状态", item.modelStatus === "pending" ? modelStatus.pending : ""],
+    ["价格性质", item.basis],
+    ["生效日期", item.effectiveFrom],
+    ["取价依据", item.note],
+  );
+  return <div className="price-facts">
+    <span className="price-facts-label">核算单价</span>
+    <UnitPrice item={item} />
+    <dl>{facts.filter(([, value]) => compact || value).map(([label, value]) =>
+      <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}</dl>
+  </div>;
+}

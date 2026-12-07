@@ -3,7 +3,7 @@ import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
-import { PriceFacts } from "./price-library";
+import { PriceFacts } from "./price-detail";
 import { ModelViewer } from "./price-model-viewer";
 import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
 

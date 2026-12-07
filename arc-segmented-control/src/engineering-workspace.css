@@ -61,7 +61,7 @@
 
 .eng-queue-heading h1 > svg { color: var(--eng-accent); }
 .eng-queue-card { display: flex; flex-direction: column; max-height: 100%; min-height: 0; }
-.engineering-task-layout:has(.eng-home-extras) .eng-queue-card { min-height: 156px; }
+.engineering-task-layout:has(.eng-home-extras:not([hidden])) .eng-queue-card { min-height: 156px; }
 .eng-queue-card > :not(.eng-table) { flex: none; }
 .eng-queue-heading { min-height: 56px; padding: 8px 16px; border-bottom: 0; }
 .eng-queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
@@ -227,10 +227,13 @@
   grid-template-columns: 28px minmax(0, 1fr) 14px;
   align-items: center;
   gap: 9px;
+  width: 100%;
   min-height: 47px;
   padding: 6px 14px;
+  border: 0;
+  background: transparent;
   color: var(--secondary);
-  text-decoration: none;
+  text-align: start;
   line-height: 1.35;
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
