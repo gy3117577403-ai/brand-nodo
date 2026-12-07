@@ -1,4 +1,4 @@
-import { workspaceApiOrigin, type Original, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
+import { workspaceApiOrigin, type Original, type Point, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
 import type { ModelKind, PriceRecord } from "./price-library-api";
 
 export type EngineeringState = "pending" | "working" | "supplement" | "done" | "superseded";
@@ -13,6 +13,7 @@ export interface EngineeringSummary {
   assignee: string;
   returnKind: ReturnKind | "";
   returnNote: string;
+  returnPoint?: Point | null;
   conclusion: string;
   resubmitted: boolean;
   updated: string;
@@ -119,8 +120,8 @@ export function sendEngineeringReview(quoteId: string, line: SelectionLine, file
   return request<SelectionDoc>("", { quoteId, lineId: line.key, revision: line.revision, fileId, note, due });
 }
 
-export function actOnEngineering(task: EngineeringTask, action: "claim" | "return" | "complete", note = "", reason?: ReturnKind) {
-  return request<EngineeringTask>("/" + task.id + "/" + action, { version: task.version, note, reason });
+export function actOnEngineering(task: EngineeringTask, action: "claim" | "return" | "complete", note = "", reason?: ReturnKind, point?: Point) {
+  return request<EngineeringTask>("/" + task.id + "/" + action, { version: task.version, note, reason, point });
 }
 
 export function resubmitEngineering(task: EngineeringSummary, note: string, files: File[]) {

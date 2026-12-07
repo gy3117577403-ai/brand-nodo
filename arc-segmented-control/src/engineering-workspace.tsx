@@ -13,12 +13,13 @@ import { Textarea } from "./arc/textarea/textarea";
 import { actOnEngineering, engineeringFileUrl, engineeringTaskReference, getEngineeringQueue, returnReasons,
   type EngineeringQueue, type EngineeringState, type EngineeringTask, type ReturnKind } from "./engineering-api";
 import { quoteTimeInput } from "./quote-flow-api";
-import { explain } from "./selection-api";
+import { explain, type Point } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringCardArt } from "./engineering-card-art";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringModelResources } from "./engineering-model-resources";
+import { EngineeringReviewStudio } from "./engineering-review-studio";
 import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
@@ -286,9 +287,10 @@ function EngineeringTasks() {
     requestAnimationFrame(() => drawerCloseButton()?.focus({ preventScroll: true }));
     return true;
   }
-  function closeTask() {
+  function closeTask(restoreFocus = true) {
     if (processing.current) return;
-    restoreTask.current = selection?.id ?? "";
+    restoreTask.current = restoreFocus ? selection?.id ?? "" : "";
+    if (!restoreFocus) modelOpener.current = null;
     setSelection(null);
     setNotice("");
     setActionError("");
@@ -318,14 +320,15 @@ function EngineeringTasks() {
       (opener?.isConnected ? opener : drawerCloseButton())?.focus({ preventScroll: true });
     });
   }
-  async function apply(target: EngineeringTask, action: TaskAction) {
+  async function apply(target: EngineeringTask, action: TaskAction,
+    details: { note: string; reason: ReturnKind; point?: Point } = { note, reason }) {
     if (processing.current) return;
     processing.current = true;
     setBusy(true);
     setNotice("");
     setActionError("");
     try {
-      const updated = await actOnEngineering(target, action, action === "claim" ? "" : note, reason);
+      const updated = await actOnEngineering(target, action, action === "claim" ? "" : details.note, details.reason, details.point);
       if (!mounted.current) return;
       ++request.current;
       // Let the Arc button show the confirmed result before the row changes tabs.
@@ -400,6 +403,10 @@ function EngineeringTasks() {
           onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>
+      {!historyOpen && data && <EngineeringReviewStudio key={data.member} queue={data} busy={busy}
+        onOpen={() => { if (selection) closeTask(false); }}
+        onReturn={(target, note, point) => apply(target, "return", { note, reason: "details", point })}
+        onRefresh={() => void refreshing()} />}
       {!historyOpen && <div className="eng-home-extras">
         {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
           onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}

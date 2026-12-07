@@ -157,6 +157,39 @@ class EngineeringHandoffTests(unittest.TestCase):
         self.assertEqual(self.row()["assignee"], winner)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_events WHERE action='技术接单'").fetchone()[0], 1)
 
+    def test_return_point_is_bound_to_the_claimed_line_and_drawing(self):
+        self.send()
+        original = {"file": self.line()["engineering"]["originalFileId"], "page": 2, "x": 0.46, "y": 0.58}
+        with self.assertRaisesRegex(Problem, "接单后"):
+            self.act("return", note=RETURN_NOTE, reason="details", point=original)
+        self.act("return", note=RETURN_NOTE, reason="details")
+        self.supplement(DETAIL, drawing("B1", mounting_supplement=True))
+        self.act("claim")
+        supplement = next(file for file in self.line()["files"] if file["name"] == DETAIL)
+        other_line_file = self.doc()["lines"][1]["files"][0]["id"]
+        point = {"file": supplement["id"], "page": 1, "x": 0.46, "y": 0.58}
+        with self.assertRaisesRegex(Problem, "本人正在处理"):
+            self.act("return", "xu", note=RETURN_NOTE, reason="details", point=point)
+        with self.assertRaisesRegex(Problem, "当前明细"):
+            self.act("return", note=RETURN_NOTE, reason="details", point={**point, "file": other_line_file})
+        with self.assertRaisesRegex(Problem, "定位无效"):
+            self.act("return", note=RETURN_NOTE, reason="details", point={**point, "x": 1.2})
+        self.assertEqual(self.row()["state"], "working")
+        self.act("return", note=RETURN_NOTE, reason="details", point={**point, "irrelevant": "ignored"})
+        self.assertEqual(engineering.view(self.db, self.row())["returnPoint"], point)
+        self.assertEqual(self.line()["engineering"]["returnPoint"], point)
+        self.assertEqual(self.line()["engineering"]["state"], "supplement")
+        self.assertIsNone(self.doc()["lines"][1].get("engineering"))
+
+    def test_existing_database_keeps_working_records_without_a_point(self):
+        self.send()
+        self.act("claim")
+        with self.db:
+            self.db.execute("ALTER TABLE engineering_tasks DROP COLUMN return_point")
+        wb.init(self.path)
+        self.assertEqual(self.line()["engineering"]["state"], "working")
+        self.assertIsNone(self.line()["engineering"]["returnPoint"])
+
     def test_scope_of_drawings_and_unchanged_sibling(self):
         line = self.line()
         with self.assertRaisesRegex(Problem, "主原图"):

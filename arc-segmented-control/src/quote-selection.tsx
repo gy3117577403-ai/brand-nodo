@@ -167,6 +167,8 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
     file.revisionLabel?.toUpperCase() === line.revisionLabel.toUpperCase());
   const readyForReview = line.status === "confirmed" && (!review || review.state === "superseded");
   const canResubmit = review?.state === "supplement" && review.returnKind !== "revision";
+  const returnPoint = review?.state === "supplement" ? review.returnPoint : null;
+  const markedFile = line.files.find(file => file.id === returnPoint?.file);
   const currentDrawing = review && review.state !== "superseded" ? review.originalFileId : undefined;
   function edit(fields: Specs) {
     setEdits((v) => ({
@@ -368,6 +370,14 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
           {readyForReview && !originals.length && <p>上传带图版的主原图后即可交接。</p>}
           {readyForReview && buffer && <p>请先确认本次选型修改。</p>}
           {review?.returnNote && <p className="sel-eng-return"><strong>退回原因</strong>{review.returnNote}</p>}
+          {returnPoint && markedFile && <Button variant="secondary" size="sm" className="sel-eng-point"
+            onClick={() => {
+              setMark(null);
+              setLocate({ point: returnPoint, label: "补件问题", seq: performance.now() });
+              if (compact) setSide("drawing");
+            }}>
+            定位图纸标注 <small>第 {returnPoint.page} 页</small>
+          </Button>}
           {review?.conclusion && <p><strong>核对结论</strong>{review.conclusion}</p>}
           {review?.state === "superseded" && <p>当前资料已更新，请确认选型后重新交技术核对。</p>}
           {review?.state === "supplement" && review.returnKind === "revision" && <p>上传新版主原图后，重新确认并发起核对。</p>}

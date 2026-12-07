@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, timezone
 from pathlib import PurePath
 
-from workspace_common import encoded, need, string, uid
+from workspace_common import drawing_point, encoded, need, string, uid
 
 BASE = "/api/engineering"
 MEMBERS = {"zhou": "周临", "xu": "许棠"}
@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS engineering_tasks(
     supplement_files TEXT NOT NULL DEFAULT '[]',
     return_kind TEXT NOT NULL DEFAULT '',
     return_note TEXT NOT NULL DEFAULT '',
+    return_point TEXT NOT NULL DEFAULT 'null',
     conclusion TEXT NOT NULL DEFAULT '',
     updated TEXT NOT NULL,
     UNIQUE(quote_id,line_id,input_revision),
@@ -47,6 +48,11 @@ CREATE TABLE IF NOT EXISTS engineering_events(
     PRIMARY KEY(task_id,version)
 );
 """
+
+
+def ensure_schema(db):
+    if "return_point" not in {row["name"] for row in db.execute("PRAGMA table_info(engineering_tasks)")}:
+        db.execute("ALTER TABLE engineering_tasks ADD COLUMN return_point TEXT NOT NULL DEFAULT 'null'")
 
 
 def timestamp():
@@ -69,7 +75,8 @@ def summary(row):
         "drawingRevision": original["revisionLabel"], "originalFileId": (restored[-1] if restored else original)["id"],
         "inputRevision": row["input_revision"],
         "assignee": MEMBERS.get(row["assignee"], ""), "returnKind": row["return_kind"],
-        "returnNote": row["return_note"], "conclusion": row["conclusion"], "updated": row["updated"],
+        "returnNote": row["return_note"], "returnPoint": json.loads(row["return_point"]),
+        "conclusion": row["conclusion"], "updated": row["updated"],
         "resubmitted": row["state"] == "pending" and bool(row["return_kind"]),
     }
 
@@ -192,15 +199,16 @@ def check_version(row, data):
 
 
 def move(db, row, action, actor, note, state, *,
-         assignee="", return_kind=None, return_note=None, conclusion=None, added=()):
+         assignee="", return_kind=None, return_note=None, return_point=None, conclusion=None, added=()):
     version = row["version"] + 1
     at = timestamp()
     files = json.loads(row["supplement_files"]) + list(added)
     db.execute(
-        """UPDATE engineering_tasks SET state=?,version=?,assignee=?,return_kind=?,return_note=?,
+        """UPDATE engineering_tasks SET state=?,version=?,assignee=?,return_kind=?,return_note=?,return_point=?,
            conclusion=?,supplement_files=?,updated=? WHERE id=?""",
         (state, version, assignee, row["return_kind"] if return_kind is None else return_kind,
          row["return_note"] if return_note is None else return_note,
+         row["return_point"] if return_note is None else encoded(return_point),
          row["conclusion"] if conclusion is None else conclusion, encoded(files), at, row["id"]),
     )
     event(db, row["id"], version, action, actor, note, at)
@@ -217,8 +225,13 @@ def act(db, row, action, member, data):
         kind = data.get("reason")
         note = string(data.get("note"), 1600)
         need(kind in RETURN_REASONS and note, "请选择退回类别并填写具体缺项。")
+        point = data.get("point")
+        if point is not None:
+            need(state == "working", "接单后才可提交图纸标注。", 409)
+            files = json.loads(row["packet"])["drawings"] + json.loads(row["supplement_files"])
+            point = drawing_point(point, {file["id"] for file in files})
         move(db, row, "技术退回", actor, RETURN_REASONS[kind] + " · " + note, "supplement",
-             return_kind=kind, return_note=note)
+             return_kind=kind, return_note=note, return_point=point)
         return
     original = json.loads(row["packet"])["original"]
     sources = [original, *json.loads(row["supplement_files"])]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Download,
   FileText,
@@ -18,10 +18,15 @@ import SegmentedControl, { type Segment } from "./arc/segmented-control/segmente
 import { explain, pdfAssets, selectionFileUrl, type Point, type SelectionLine } from "./selection-api";
 
 type Loaded = { pdf: PDFDocumentProxy } | { image: ImageBitmap };
+export type DrawingPage = Pick<Point, "file" | "page">;
 type Props = {
   line: Pick<SelectionLine, "files" | "revisionLabel">;
   fileUrl?: (id: string) => string;
   preferredFile?: string;
+  heading?: string;
+  headingAction?: ReactNode;
+  initialPage?: number;
+  onViewChange?: (view: DrawingPage) => void;
   fileTabs?: Segment[];
   locate?: { point: Point; label: string; seq: number } | null;
   marking?: string;
@@ -34,14 +39,19 @@ function turn(x: number, y: number, quarter: number) {
   if (quarter === 3) return [y, 1 - x];
   return [x, y];
 }
-export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, fileTabs, locate, marking, onMark, onCancel }: Props) {
+export function canPreviewDrawing(name: string) {
+  return /\.(pdf|png|jpe?g|webp|bmp|gif|avif)$/i.test(name);
+}
+
+export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, heading = "原图核对", headingAction,
+  initialPage = 1, onViewChange, fileTabs, locate, marking, onMark, onCancel }: Props) {
   const newest = preferredFile ?? line.files.at(-1)?.id;
   const [fid, setFid] = useState(newest || "");
   const file = line.files.find((f) => f.id === fid) ?? line.files[0];
   const ext = file?.name.split(".").pop()?.toLowerCase();
-  const preview = ext === "pdf" || ["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"].includes(ext || "");
+  const preview = Boolean(file && canPreviewDrawing(file.name));
   const [source, setSource] = useState<Loaded | null>(null);
-  const [page, setPage] = useState(1),
+  const [page, setPage] = useState(initialPage),
     [zoom, setZoom] = useState(1),
     [rotation, setRotation] = useState(0);
   const [error, setError] = useState(""),
@@ -56,11 +66,11 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
   useEffect(() => {
     if (newest) {
       setFid(newest);
-      setPage(1);
+      setPage(initialPage);
       setRotation(0);
       setZoom(1);
     }
-  }, [newest]);
+  }, [newest, initialPage]);
   const pages = source && "pdf" in source ? source.pdf.numPages : 1;
   useEffect(() => {
     if (!frame.current) return;
@@ -192,6 +202,11 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
     setPage(1);
     setRotation(0);
     setZoom(1);
+    onViewChange?.({ file: id, page: 1 });
+  };
+  const viewPage = (next: number) => {
+    setPage(next);
+    if (file) onViewChange?.({ file: file.id, page: next });
   };
   const mark = (x: number, y: number) => {
     if (!file || !marking || !ready) return;
@@ -202,7 +217,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
     if (!marking) return;
     setCursor({ x: 0.5, y: 0.5 });
     if (!preview) {
-      const f = line.files.find((f) => /\.(pdf|png|jpe?g|webp|bmp|gif|avif)$/i.test(f.name));
+      const f = line.files.find((f) => canPreviewDrawing(f.name));
       if (f) changeFile(f.id);
     }
   }, [marking]);
@@ -212,13 +227,14 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
   const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   const showFileTabs = fileTabs && fileTabs.length > 1 && fileTabs.length <= 3;
   return (
-    <section className="sel-viewer" aria-label="原图核对">
+    <section className="sel-viewer" aria-label={heading}>
       <div className="sel-pane-heading">
         <span className="sel-icon">
           <FileText size={17} />
         </span>
-        <h2>原图核对</h2>
+        <h2>{heading}</h2>
         <span className="sel-muted">{line.files.length} 份</span>
+        {headingAction}
       </div>
       <div className="sel-filebar" data-file-tabs={showFileTabs || undefined}>
         {showFileTabs && <SegmentedControl className="sel-drawing-switch" label="切换图纸"
@@ -356,11 +372,11 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
       </div>
       <div className="sel-viewtools">
         <div className="sel-pagination">
-          <button aria-label="上一页" disabled={!ready || page <= 1} onClick={() => setPage(page - 1)}>
+          <button aria-label="上一页" disabled={!ready || page <= 1} onClick={() => viewPage(page - 1)}>
             <ChevronLeft size={15} />
           </button>
           <span>{file && preview ? page + " / " + pages : "—"}</span>
-          <button aria-label="下一页" disabled={!ready || page >= pages} onClick={() => setPage(page + 1)}>
+          <button aria-label="下一页" disabled={!ready || page >= pages} onClick={() => viewPage(page + 1)}>
             <ChevronRight size={15} />
           </button>
         </div>

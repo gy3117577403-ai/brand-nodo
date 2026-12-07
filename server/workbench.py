@@ -20,7 +20,7 @@ import engineering_handoff as engineering
 import engineering_models
 import price_library
 import quote_flow
-from workspace_common import Problem, encoded, need, string, uid
+from workspace_common import Problem, drawing_point, encoded, need, string, uid
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "/api/selection"
@@ -102,6 +102,7 @@ def init(path):
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
+            engineering.ensure_schema(db)
     finally:
         db.close()
 
@@ -272,17 +273,7 @@ def checked_fields(data, files, confirm):
     ev = data.get("evidence", {})
     need(isinstance(ev, dict) and set(ev) <= set(FIELD_NAMES), "原图依据字段无效。")
     for point in ev.values():
-        need(
-            isinstance(point, dict)
-            and point.get("file") in files
-            and type(point.get("page")) is int
-            and point["page"] > 0,
-            "原图依据不属于当前明细。",
-        )
-        need(
-            all(type(point.get(k)) in (float, int) and 0 <= point[k] <= 1 for k in ("x", "y")),
-            "原图定位无效。",
-        )
+        drawing_point(point, files)
     fields["evidence"] = ev
     if confirm:
         need(fields["kind"] in ("cabinet", "sheet", "other"), "请选择选型类别。")
