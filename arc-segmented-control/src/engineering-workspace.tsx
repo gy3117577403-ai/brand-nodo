@@ -1,5 +1,5 @@
 import { ArrowUpRight, Box, ClipboardList, FileSearch, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
@@ -13,6 +13,7 @@ import { actOnEngineering, engineeringFileUrl, getEngineeringQueue, returnReason
   type EngineeringQueue, type EngineeringTask, type ReturnKind } from "./engineering-api";
 import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
+import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringTaskDetail, ReviewStatus } from "./engineering-task-detail";
 import "./engineering-workspace.css";
 
@@ -45,6 +46,18 @@ function TaskTable({ rows, currentId, emptyMessage, onSelect }: {
   rows: EngineeringTask[]; currentId: string | undefined;
   emptyMessage: string; onSelect: (value: string) => void;
 }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = viewport.current;
+    const row = list?.querySelector('.eng-task-row[aria-pressed="true"]')?.closest("tr");
+    if (!list || !row || list.scrollHeight <= list.clientHeight) return;
+    const frame = list.getBoundingClientRect();
+    const selected = row.getBoundingClientRect();
+    const above = selected.top - frame.top;
+    const below = selected.bottom - frame.top - list.clientHeight;
+    if (above < 0) list.scrollTop += above;
+    else if (below > 0) list.scrollTop += below;
+  }, [currentId]);
   const columns: DataColumn<TaskRow>[] = [
     { key: "quoteCode", label: "单号 / 柜型", width: "49%", sortable: false,
       render: (_, { task: row }) => <button type="button" aria-pressed={row.id === currentId} data-task-key={row.id}
@@ -74,7 +87,7 @@ function TaskTable({ rows, currentId, emptyMessage, onSelect }: {
     onSelect(trigger.dataset.taskKey);
     trigger.focus();
   }
-  return <div className="eng-table" onClick={choose} onKeyDown={move}>
+  return <div className="eng-table" ref={viewport} onClick={choose} onKeyDown={move}>
     <SortableDataTable rows={rows.map(task => ({ id: task.id, due: task.due, task }))}
       columns={columns} rowKey="id" caption="技术任务列表"
       emptyMessage={emptyMessage} />
@@ -145,6 +158,14 @@ function EngineeringTasks() {
     else address.searchParams.set("reviewStatus", value);
     history.replaceState(history.state, "", address);
   }
+  function selectReminder(id: string) {
+    const target = tasks.find(item => item.id === id);
+    if (!target || processing.current) return;
+    if (!matches(target, status)) selectStatus(target.state);
+    setSelectedId(target.id);
+    setNotice("");
+    setActionError("");
+  }
   async function apply(target: EngineeringTask, action: TaskAction) {
     if (processing.current) return;
     processing.current = true;
@@ -204,7 +225,12 @@ function EngineeringTasks() {
         <span role={actionError || loadError ? "alert" : "status"}>{!dialog && (actionError || (rows.length > 0 && loadError) || notice)}</span>
       </div>}
     </section>;
-  const detail = <aside className="engineering-card engineering-task-detail" aria-label="任务详情">
+  const queueRail = <div className="eng-queue-rail">
+    {queue}
+    <EngineeringReminders tasks={data?.tasks} currentId={currentId} busy={busy}
+      loadError={loadError} onSelect={selectReminder} />
+  </div>;
+  const detail = <aside className="engineering-card engineering-task-detail" id="engineering-task-detail" aria-label="任务详情">
       {task ? <div className="eng-detail-selection" key={task.id}>
         <EngineeringTaskDetail task={task} busy={busy} onClaim={() => apply(task, "claim")} onActionError={showActionError}
         onFile={file => openFile({ task, file })} onEdit={action => {
@@ -220,13 +246,13 @@ function EngineeringTasks() {
       {wide
         ? <ResizablePanels label="调整待办和详情宽度">
           <ResizablePanel id="engineering-queue-pane" label="技术待办" defaultSize={55} minSize={320}>
-            <div className="eng-pane eng-queue-pane">{queue}</div>
+            <div className="eng-pane eng-queue-pane">{queueRail}</div>
           </ResizablePanel>
           <ResizablePanel id="engineering-detail-pane" label="任务详情" defaultSize={45} minSize={350}>
             <div className="eng-pane eng-detail-pane">{detail}</div>
           </ResizablePanel>
         </ResizablePanels>
-        : <>{queue}{detail}</>}
+        : <>{queueRail}{detail}</>}
     </div>
     {viewer && <EngineeringDrawing opened={viewer} onClose={() => openFile(null)} />}
     {dialog && <Dialog open onOpenChange={open => { if (!open && !busy) { setDialog(null); setActionError(""); } }}>

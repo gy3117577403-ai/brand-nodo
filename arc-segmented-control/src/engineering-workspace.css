@@ -21,6 +21,9 @@
 .eng-pane { display: flex; align-items: start; min-width: 0; min-height: 0; height: 100%; }
 .eng-queue-pane { padding-inline-end: 8px; }
 .eng-detail-pane { padding-inline-start: 8px; }
+.eng-queue-rail { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; min-height: 0; max-height: 100%; }
+.eng-queue-rail .eng-queue-card { min-height: 0; }
+.eng-queue-card > :not(.eng-table) { flex: none; }
 
 .engineering-card {
   min-width: 0;
@@ -140,6 +143,66 @@
   font-size: 12px;
 }
 .eng-queue-footer strong { color: var(--text); }
+
+.eng-reminder-card { flex: none; }
+.eng-reminder-heading { min-height: 48px; padding: 7px 12px 7px 16px; gap: 6px 12px; }
+.eng-reminder-heading h2 > svg { color: var(--green-ink); }
+.eng-reminder-tabs {
+  --control-height-sm: 25px;
+  --space-1: 2px;
+  --radius-control: 8px;
+  --surface-muted: var(--well);
+  --border: var(--line);
+  --accent-strong: var(--green-ink);
+}
+.eng-reminder-heading [role="tab"] { min-width: 0; font-size: 12px; }
+.eng-reminder-tabs > .eng-reminder-panel { margin: 0; padding: 4px 6px 6px; }
+.eng-reminder-panel:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.eng-reminder-list { list-style: none; padding: 0; margin: 0; }
+.eng-reminder-list li + li { border-top: 1px solid var(--line); }
+.eng-reminder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 15px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 8px 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--secondary);
+  text-align: start;
+  line-height: 1.35;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) { .eng-reminder-row:enabled:hover { background: var(--hover); } }
+.eng-reminder-row[aria-current="true"], .eng-reminder-row[aria-current="true"]:enabled:hover { background: var(--selected); }
+.eng-reminder-row:focus-visible { --focus-outline-offset: -2px; }
+.eng-reminder-copy { display: grid; min-width: 0; gap: 1px; }
+.eng-reminder-identity { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.eng-reminder-identity strong { color: var(--text); font-size: 14px; font-weight: 650; }
+.eng-reminder-identity small, .eng-reminder-revision { font-size: 11px; }
+.eng-reminder-identity strong, .eng-reminder-identity small, .eng-reminder-when { font-variant-numeric: tabular-nums; }
+.eng-reminder-revision {
+  padding: 0 4px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--surface);
+  font-weight: 600;
+}
+.eng-reminder-row[aria-current="true"] :is(.eng-reminder-identity strong, svg) { color: var(--green-ink); }
+.eng-reminder-name {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eng-reminder-when { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; font-size: 12px; font-weight: 550; }
+.eng-reminder-when[data-urgency="overdue"] { color: var(--overdue); }
+.eng-reminder-when[data-urgency="today"] { color: var(--amber-ink); }
+.eng-reminder-empty { padding: 12px 10px; color: var(--secondary); font-size: 13px; }
+
 .engineering-task-layout[data-split] .engineering-task-detail { height: 100%; }
 .eng-detail-selection { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .eng-detail-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; animation: eng-detail-in 140ms ease-out; scrollbar-color: var(--scroll-thumb) var(--surface); }
@@ -250,6 +313,11 @@
   .engineering-card-heading, .eng-queue-toolbar, .eng-detail-body, .eng-detail-actions { padding-inline: 11px; }
   .engineering-task-filter { width: 100%; }
   .engineering-task-filter button { flex: 1 1 auto; padding-inline: 4px; font-size: 12px; }
+  .eng-reminder-row { column-gap: 6px; }
+  .eng-reminder-when { display: grid; justify-items: end; gap: 0; }
 }
 @keyframes eng-detail-in { from { opacity: .45; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .eng-detail-body { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .eng-detail-body { animation: none; }
+  .eng-reminder-row { transition: none; }
+}
