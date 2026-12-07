@@ -78,7 +78,7 @@ async page => {
     "技术只能通过交接读取 B1，销售列表和 A0 旧图仍独立授权");
     await engineer.keyboard.press("Escape");
     await detail.getByRole("button", exact("接单")).click();
-    await detail.getByText("周临", { exact: true }).waitFor();
+    await detail.locator(".eng-detail-title").getByText("周临", { exact: true }).waitFor();
     const secondClaim = await post(engineer, peerOrigin, "/api/engineering/" + taskId + "/claim",
       { version: 1 }, "engineering");
     assert(secondClaim.status() === 409, "另一技术员的旧视图接单失败");

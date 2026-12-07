@@ -1,15 +1,19 @@
-import { ArrowUpRight, Box, ClipboardList, FileSearch, FileText, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Box, ClipboardList, FileSearch, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Textarea } from "./arc/textarea/textarea";
 import { actOnEngineering, engineeringFileUrl, getEngineeringQueue, returnReasons,
   type EngineeringQueue, type EngineeringTask, type ReturnKind } from "./engineering-api";
 import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
+import { EngineeringTaskDetail, ReviewStatus } from "./engineering-task-detail";
 import "./engineering-workspace.css";
 
 const taskStatuses = [
@@ -19,20 +23,12 @@ const taskStatuses = [
   { value: "done", label: "已完成" }
 ];
 
-const statusLabels = { pending: "待接收", working: "处理中", supplement: "待补资料", done: "已完成", superseded: "已换版" };
-const eventDate = new Intl.DateTimeFormat("zh-CN", {
-  month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Shanghai",
-});
+const splitQuery = "(min-width: 860px)";
+const resultMessages = { claim: "已接单", return: "已退回，请销售补齐资料", complete: "已完成核对，销售可继续提交核算" };
 type Filing = { task: EngineeringTask; file: string };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
-
-function taskStatus(task: EngineeringTask) {
-  return task.resubmitted ? "补件待复核" : statusLabels[task.state];
-}
-
-function Status({ task }: { task: EngineeringTask }) {
-  return <span className="eng-review-status" data-state={task.state}>{taskStatus(task)}</span>;
-}
+type TaskAction = keyof typeof resultMessages;
+type TaskRow = { id: string; due: string; task: EngineeringTask };
 
 function EngineeringDrawing({ opened, onClose }: { opened: Filing; onClose: () => void }) {
   const { task, file } = opened;
@@ -45,87 +41,44 @@ function EngineeringDrawing({ opened, onClose }: { opened: Filing; onClose: () =
   </Dialog>;
 }
 
-function TaskDetail({ task, busy, onFile, onEdit, onClaim }: {
-  task: EngineeringTask; busy: boolean; onFile: (file: string) => void;
-  onEdit: (action: ReviewDialog["action"]) => void; onClaim: () => void;
+function TaskTable({ rows, currentId, emptyMessage, onSelect }: {
+  rows: EngineeringTask[]; currentId: string | undefined;
+  emptyMessage: string; onSelect: (value: string) => void;
 }) {
-  const spec = task.specs;
-  const dimensions = spec.width && spec.depth && spec.height && [spec.width, spec.depth, spec.height].join(" × ") + " mm";
-  const original = task.supplements.filter(file => file.sha256 === task.original.sha256).at(-1) ?? task.original;
-  const partGroups = [
-    { title: "附件", items: task.parts.accessory },
-    { title: "辅料", items: task.parts.auxiliary },
-    { title: "标配与手工选配", items: task.parts.standard },
+  const columns: DataColumn<TaskRow>[] = [
+    { key: "quoteCode", label: "单号 / 柜型", width: "49%", sortable: false,
+      render: (_, { task: row }) => <button type="button" aria-pressed={row.id === currentId} data-task-key={row.id}
+        className="eng-task-row">
+        <strong>{row.quoteCode}<small>{row.drawingRevision}</small></strong>
+        <span>{row.name}</span>
+      </button> },
+    { key: "state", label: "当前环节", width: "27%", sortable: false, render: (_, row) => <ReviewStatus task={row.task} /> },
+    { key: "due", label: "截止日", width: "24%", sortable: true, numeric: true,
+      render: (_, row) => row.due ? <time dateTime={row.due}>{row.due}</time> : "—" },
   ];
-  const facts = [
-    ["柜体尺寸", dimensions], ["材质与板厚", [spec.material, spec.thickness && spec.thickness + " mm"].filter(Boolean).join(" · ")],
-    ["数量", [spec.quantity, spec.unit].filter(Boolean).join(" ")], ["表面处理", [spec.finish, spec.color].filter(Boolean).join(" · ")],
-  ].filter(([, value]) => Boolean(value));
-  const actionable = task.state === "pending" || (task.state === "working" && task.assignedToMe);
-  return <>
-    <div className="eng-detail-body">
-      <div className="eng-detail-title">
-        <div><h3>{task.name}</h3><p>{task.quoteCode} · 明细 {String(task.lineNumber).padStart(2, "0")} · {task.customer}</p></div>
-        <Status task={task} />
-      </div>
-      {task.assignee && <p className="eng-detail-assignee">技术负责人 <strong>{task.assignee}</strong></p>}
-      <section className="eng-request">
-        <h4>核对要求</h4>
-        <p>{task.request}</p>
-        {task.due && <small>核对期限 <time dateTime={task.due}>{task.due}</time></small>}
-      </section>
-      {task.returnNote && <section className="eng-request eng-return-note">
-        <h4>退回原因</h4><p>{task.returnNote}</p>
-      </section>}
-      {task.conclusion && <section className="eng-request eng-review-result">
-        <h4>核对结论</h4><p>{task.conclusion}</p>
-      </section>}
-      <section className="eng-detail-section" aria-label="原图与补件">
-        <h4>原图与补件</h4>
-        <div className="eng-file-list">
-          <button type="button" onClick={() => onFile(original.id)}>
-            <FileText size={16} aria-hidden="true" /><span>{original.name}</span><small>主原图 · {task.drawingRevision}</small>
-          </button>
-          {task.supplements.filter(file => file.id !== original.id).map(file =>
-            <button key={file.id} type="button" onClick={() => onFile(file.id)}>
-              <FileText size={16} aria-hidden="true" /><span>{file.name}</span><small>补充资料</small>
-            </button>
-          )}
-        </div>
-      </section>
-      <section className="eng-detail-section">
-        <h4>规格与选配</h4>
-        <dl className="eng-facts">
-          {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>
-        {spec.requirements && <p className="eng-request-copy">{spec.requirements}</p>}
-        {partGroups.filter(group => group.items.length > 0).map(group =>
-          <details key={group.title} className="eng-review-disclosure">
-            <summary>{group.title} <small>{group.items.length} 项</small></summary>
-            <ul>{group.items.map((item, index) =>
-              <li key={index}><span>{item.name}{item.specification && " · " + item.specification}</span>
-                <span>{item.perUnit} {item.unit || "件"} / {spec.unit || "台"}</span></li>
-            )}</ul>
-          </details>
-        )}
-      </section>
-      <details className="eng-detail-section eng-review-disclosure" open={task.state === "done" || undefined}>
-        <summary>交接记录 <small>{task.events.length} 条</small></summary>
-        <ol className="eng-timeline">
-          {[...task.events].reverse().map((event, index) => <li key={index}>
-            <strong>{event.action}</strong><small>{event.actor} · {eventDate.format(new Date(event.at))}</small>
-            {event.note && <p>{event.note}</p>}
-          </li>)}
-        </ol>
-      </details>
-    </div>
-    {actionable && <footer className="eng-detail-actions">
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => onEdit("return")}>退回补资料</Button>
-      {task.state === "pending"
-        ? <Button variant="primary" size="sm" disabled={busy} onClick={onClaim}>接单</Button>
-        : <Button variant="primary" size="sm" disabled={busy} onClick={() => onEdit("complete")}>完成核对</Button>}
-    </footer>}
-  </>;
+  function choose(event: MouseEvent<HTMLDivElement>) {
+    if (!(event.target instanceof Element) || window.getSelection()?.isCollapsed === false) return;
+    const trigger = event.target.closest("tbody tr")?.querySelector<HTMLButtonElement>(".eng-task-row");
+    if (!trigger?.dataset.taskKey) return;
+    onSelect(trigger.dataset.taskKey);
+    trigger.focus({ preventScroll: true });
+  }
+  function move(event: KeyboardEvent<HTMLDivElement>) {
+    if (!(event.target instanceof Element) || !event.target.matches(".eng-task-row")) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const row = event.target.closest("tr");
+    const next = event.key === "ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
+    const trigger = next?.querySelector<HTMLButtonElement>(".eng-task-row");
+    if (!trigger?.dataset.taskKey) return;
+    event.preventDefault();
+    onSelect(trigger.dataset.taskKey);
+    trigger.focus();
+  }
+  return <div className="eng-table" onClick={choose} onKeyDown={move}>
+    <SortableDataTable rows={rows.map(task => ({ id: task.id, due: task.due, task }))}
+      columns={columns} rowKey="id" caption="技术任务列表"
+      emptyMessage={emptyMessage} />
+  </div>;
 }
 
 function EngineeringTasks() {
@@ -134,6 +87,7 @@ function EngineeringTasks() {
     return taskStatuses.find(item => item.value === requested)?.value ?? "pending";
   });
   const [data, setData] = useState<EngineeringQueue | null>(null);
+  const [wide, setWide] = useState(() => matchMedia(splitQuery).matches);
   const [selectedId, setSelectedId] = useState("");
   const [viewer, openFile] = useState<Filing | null>(null);
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
@@ -144,6 +98,9 @@ function EngineeringTasks() {
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
+  const processing = useRef(false);
+  const mounted = useRef(true);
+  const completionTimer = useRef<number | null>(null);
   const refreshing = useCallback(async () => {
     const run = ++request.current;
     try {
@@ -156,11 +113,18 @@ function EngineeringTasks() {
     }
   }, []);
   useEffect(() => {
+    mounted.current = true;
     void refreshing();
-    const onFocus = () => { void refreshing(); };
+    const screen = matchMedia(splitQuery);
+    const onResize = () => setWide(screen.matches);
+    const onFocus = () => { if (!processing.current) void refreshing(); };
+    screen.addEventListener("change", onResize);
     window.addEventListener("focus", onFocus);
     return () => {
+      mounted.current = false;
       ++request.current;
+      if (completionTimer.current !== null) window.clearTimeout(completionTimer.current);
+      screen.removeEventListener("change", onResize);
       window.removeEventListener("focus", onFocus);
     };
   }, [refreshing]);
@@ -169,6 +133,10 @@ function EngineeringTasks() {
     task.state === filter || (filter === "done" && task.state === "superseded");
   const rows = tasks.filter(task => matches(task, status));
   const task = rows.find(item => item.id === selectedId) ?? rows[0];
+  const currentId = task?.id;
+  useEffect(() => {
+    if (currentId && currentId !== selectedId) setSelectedId(currentId);
+  }, [currentId, selectedId]);
   const current = taskStatuses.find(item => item.value === status) ?? taskStatuses[0];
   function selectStatus(value: string) {
     setStatus(value);
@@ -177,78 +145,89 @@ function EngineeringTasks() {
     else address.searchParams.set("reviewStatus", value);
     history.replaceState(history.state, "", address);
   }
-  async function apply(target: EngineeringTask, action: "claim" | "return" | "complete") {
-    if (busy) return;
+  async function apply(target: EngineeringTask, action: TaskAction) {
+    if (processing.current) return;
+    processing.current = true;
     setBusy(true);
     setNotice("");
     setActionError("");
     try {
       const updated = await actOnEngineering(target, action, action === "claim" ? "" : note, reason);
+      if (!mounted.current) return;
       ++request.current;
-      setData(queue => queue && { ...queue, tasks: queue.tasks.map(item => item.id === updated.id ? updated : item) });
-      setSelectedId(updated.id);
-      selectStatus(updated.state);
-      setDialog(null);
-      setNotice({ claim: "已接单", return: "已退回，请销售补齐资料", complete: "已完成核对，销售可继续提交核算" }[action]);
-      void refreshing();
+      // Let the Arc button show the confirmed result before the row changes tabs.
+      const delay = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 440;
+      completionTimer.current = window.setTimeout(() => {
+        completionTimer.current = null;
+        setData(queue => queue && { ...queue, tasks: queue.tasks.map(item => item.id === updated.id ? updated : item) });
+        setSelectedId(updated.id);
+        selectStatus(updated.state);
+        setDialog(null);
+        setNotice(resultMessages[action]);
+        processing.current = false;
+        setBusy(false);
+        void refreshing();
+      }, delay);
     } catch (error) {
-      setActionError(explain(error));
-      void refreshing();
-    } finally {
+      processing.current = false;
       setBusy(false);
+      throw error;
     }
   }
-  return <div className="engineering-task-layout">
-    <section className="engineering-card" id="engineering-tasks" aria-labelledby="engineering-tasks-title">
-      <header className="engineering-card-heading">
+  function showActionError(error: unknown) {
+    setActionError(explain(error));
+    void refreshing();
+  }
+  const queue = <section className="engineering-card eng-queue-card" id="engineering-tasks" aria-labelledby="engineering-tasks-title">
+      <header className="engineering-card-heading eng-queue-heading">
         <h1 id="engineering-tasks-title" tabIndex={-1}><ClipboardList size={18} aria-hidden="true" />技术待办</h1>
+        <Button variant="ghost" size="sm" aria-label="刷新技术待办" title="刷新技术待办"
+          disabled={busy} onClick={() => void refreshing()}>
+          <RotateCcw size={15} aria-hidden="true" />
+        </Button>
+      </header>
+      <div className="eng-queue-toolbar">
         <div className="eng-queue-controls">
           <SegmentedControl className="engineering-task-filter" label="技术任务状态"
-            options={taskStatuses.map(option => ({
-              ...option, accessory: tasks.some(task => matches(task, option.value))
-                ? <small aria-hidden="true">{tasks.filter(task => matches(task, option.value)).length}</small> : undefined,
-            }))}
-            value={status} onValueChange={value => { selectStatus(value); setNotice(""); setActionError(""); }} />
-          <Button variant="ghost" size="sm" aria-label="刷新技术待办" title="刷新技术待办" onClick={() => void refreshing()}>
-            <RotateCcw size={15} aria-hidden="true" />
-          </Button>
+            options={taskStatuses.map(option => {
+              const count = tasks.filter(task => matches(task, option.value)).length;
+              return { ...option, accessory: data && <small aria-hidden="true" data-empty={!count || undefined}>{count}</small> };
+            })}
+            value={status} onValueChange={value => { if (!busy) { selectStatus(value); setNotice(""); setActionError(""); } }} />
         </div>
-      </header>
-      <table className="engineering-task-table">
-        <caption className="sr-only">技术任务列表</caption>
-        <thead><tr>
-          <th scope="col">单号 / 柜型</th>
-          <th scope="col">当前环节</th>
-          <th scope="col">截止时间</th>
-        </tr></thead>
-        <tbody>
-          {rows.map(row => <tr key={row.id} data-selected={row.id === task?.id} onClick={() => setSelectedId(row.id)}>
-            <td><button type="button" aria-pressed={row.id === task?.id} className="eng-task-row"
-              onClick={() => setSelectedId(row.id)}><strong>{row.quoteCode} <span>{row.drawingRevision}</span></strong><span>{row.name}</span></button></td>
-            <td><Status task={row} /></td><td>{row.due || "—"}</td>
-          </tr>)}
-          {rows.length === 0 && <tr><td colSpan={3}>
-            <div className="engineering-empty" role={loadError ? "alert" : "status"}>
-              <strong>{loadError || (data ? "暂无" + current.label + "任务" : "正在读取技术待办…")}</strong>
-            </div>
-          </td></tr>}
-        </tbody>
-      </table>
+      </div>
+      <TaskTable rows={rows} currentId={currentId}
+        emptyMessage={loadError || (data ? "暂无" + current.label + "任务" : "正在读取技术待办…")}
+        onSelect={id => { if (!busy) setSelectedId(id); }} />
       {(data || actionError || notice) && <div className="eng-queue-footer">
-        {data && <span>当前经办人 <strong>{data.member}</strong></span>}
+        {data && <span>技术岗 <strong>{data.member}</strong></span>}
         <span role={actionError || loadError ? "alert" : "status"}>{!dialog && (actionError || (rows.length > 0 && loadError) || notice)}</span>
       </div>}
-    </section>
-    <aside className="engineering-card engineering-task-detail" aria-labelledby="engineering-detail-title">
-      <header className="engineering-card-heading"><h2 id="engineering-detail-title">任务详情</h2></header>
-      {task ? <TaskDetail task={task} busy={busy} onClaim={() => void apply(task, "claim")}
+    </section>;
+  const detail = <aside className="engineering-card engineering-task-detail" aria-label="任务详情">
+      {task ? <div className="eng-detail-selection" key={task.id}>
+        <EngineeringTaskDetail task={task} busy={busy} onClaim={() => apply(task, "claim")} onActionError={showActionError}
         onFile={file => openFile({ task, file })} onEdit={action => {
           setActionError(""); setReason("details"); setNote(""); setDialog({ task, action });
-        }} /> : <div className="engineering-empty">
+        }} />
+      </div> : <div className="engineering-empty">
         <FileSearch size={22} aria-hidden="true" />
         <p>选择任务后查看原图、规格和待核对项。</p>
       </div>}
-    </aside>
+    </aside>;
+  return <>
+    <div className="engineering-task-layout" data-split={wide || undefined}>
+      {wide
+        ? <ResizablePanels label="调整待办和详情宽度">
+          <ResizablePanel id="engineering-queue-pane" label="技术待办" defaultSize={55} minSize={320}>
+            <div className="eng-pane eng-queue-pane">{queue}</div>
+          </ResizablePanel>
+          <ResizablePanel id="engineering-detail-pane" label="任务详情" defaultSize={45} minSize={350}>
+            <div className="eng-pane eng-detail-pane">{detail}</div>
+          </ResizablePanel>
+        </ResizablePanels>
+        : <>{queue}{detail}</>}
+    </div>
     {viewer && <EngineeringDrawing opened={viewer} onClose={() => openFile(null)} />}
     {dialog && <Dialog open onOpenChange={open => { if (!open && !busy) { setDialog(null); setActionError(""); } }}>
       <DialogContent title={dialog.action === "return" ? "退回补资料" : "完成核对"}
@@ -261,12 +240,15 @@ function EngineeringTasks() {
         {actionError && <p role="alert">{actionError}</p>}
         <div className="sel-dialog-actions">
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setDialog(null); setActionError(""); }}>取消</Button>
-          <Button variant="primary" size="sm" loading={busy} disabled={busy || !note.trim()}
-            onClick={() => void apply(dialog.task, dialog.action)}>{dialog.action === "return" ? "确认退回" : "保存结论"}</Button>
+          <ActionButton className="eng-primary-action" disabled={!note.trim()}
+            label={dialog.action === "return" ? "确认退回" : "保存结论"}
+            pendingLabel={dialog.action === "return" ? "退回中" : "保存中"}
+            successLabel={dialog.action === "return" ? "已退回" : "已保存"}
+            onAction={() => apply(dialog.task, dialog.action)} onActionError={showActionError} />
         </div>
       </DialogContent>
     </Dialog>}
-  </div>;
+  </>;
 }
 
 function EngineeringModels({ catalogHref }: { catalogHref: string }) {
