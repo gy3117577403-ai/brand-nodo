@@ -1,4 +1,5 @@
 import { workspaceApiOrigin, type Original, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
+import type { RecentPriceView } from "./price-library-api";
 
 export type EngineeringState = "pending" | "working" | "supplement" | "done" | "superseded";
 export type ReturnKind = "details" | "original" | "revision";
@@ -38,6 +39,7 @@ export interface EngineeringTask extends EngineeringSummary {
 export interface EngineeringQueue {
   member: string;
   tasks: EngineeringTask[];
+  recentResources?: RecentPriceView[];
 }
 
 export function engineeringTaskReference(task: EngineeringTask) {

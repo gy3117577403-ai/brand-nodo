@@ -145,6 +145,32 @@ class PriceCatalogTest(unittest.TestCase):
         prices.ensure_schema(self.db)
         self.assertEqual(prices.find(self.db, "nodo", "accessory-rate-1")["price"], "12.0200")
 
+    def test_recent_views_keep_latest_open_per_member_and_matching_version(self):
+        catalog = json.loads(self.path.read_text(encoding="utf-8"))
+        catalog["items"].append({
+            **catalog["items"][0], "id": "accessory-rate-2", "name": "安装盒", "version": 2,
+        })
+        self.path.write_text(json.dumps(catalog), encoding="utf-8")
+        prices.import_snapshot(self.db, "nodo", self.path)
+        views = [
+            ("accessory-rate-1", 1), ("auxiliary-rate-1", None),
+            ("accessory-rate-2", 2), ("auxiliary-model-3", None), ("accessory-rate-1", 1),
+        ]
+        for key, version in views:
+            prices.record_view(self.db, "nodo", "zhou", key, {"version": version}, "2026-12-07T08:00:00Z")
+        prices.record_view(self.db, "nodo", "xu", "auxiliary-rate-1", {"version": None}, "2026-12-07T08:01:00Z")
+        self.assertEqual([row["id"] for row in prices.recent_views(self.db, "nodo", "zhou")],
+                         ["accessory-rate-1", "auxiliary-model-3", "accessory-rate-2"])
+        self.assertEqual([row["id"] for row in prices.recent_views(self.db, "nodo", "xu")], ["auxiliary-rate-1"])
+        self.assertEqual(prices.recent_views(self.db, "other", "zhou"), [])
+        with self.assertRaises(Problem) as conflict:
+            prices.record_view(self.db, "nodo", "zhou", "accessory-rate-1", {"version": 2}, "2026-12-07T08:02:00Z")
+        self.assertEqual(conflict.exception.status, 409)
+        self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.version',3) WHERE id='accessory-rate-1'")
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='auxiliary-model-3'")
+        self.assertEqual([row["id"] for row in prices.recent_views(self.db, "nodo", "zhou")],
+                         ["accessory-rate-2", "auxiliary-rate-1"])
+
     def test_recent_quote_uses_are_scoped_and_read_saved_snapshot(self):
         self.db.executescript(workbench.SCHEMA)
         saved = prices.quote_picks(self.db, "nodo", self.selected(), {})

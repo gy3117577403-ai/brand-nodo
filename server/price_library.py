@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS price_catalog(
  PRIMARY KEY(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
+CREATE TABLE IF NOT EXISTS price_recent_views(
+ company TEXT NOT NULL, member TEXT NOT NULL, item_id TEXT NOT NULL,
+ model_version INTEGER, opened_at TEXT NOT NULL,
+ PRIMARY KEY(company,member,item_id),
+ FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
+);
+CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
 """
 
 
@@ -88,6 +95,37 @@ def find(db, company, key):
     row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=? AND archived=0", (company, key)).fetchone()
     need(row, "价格档案不存在。", 404)
     return row
+
+
+def record_view(db, company, member, key, data, opened_at):
+    row = find(db, company, key)
+    need(row["kind"] in MODEL_KINDS, "此价格类别不支持最近使用。", 404)
+    version = data.get("version")
+    need("version" in data and (version is None or type(version) is int and version > 0),
+         "模型版次无效。")
+    need(json.loads(row["metadata"]).get("version") == version, "资料已换版，请重新打开。", 409)
+    db.execute(
+        """INSERT OR REPLACE INTO price_recent_views(company,member,item_id,model_version,opened_at)
+           VALUES(?,?,?,?,?)""",
+        (company, member, key, version, opened_at),
+    )
+    return {"id": key}
+
+
+def recent_views(db, company, member):
+    rows = db.execute(
+        """SELECT c.id,c.kind,c.metadata,v.model_version,v.opened_at
+           FROM price_recent_views v JOIN price_catalog c ON c.company=v.company AND c.id=v.item_id
+           WHERE v.company=? AND v.member=? AND c.archived=0
+             AND json_extract(c.metadata,'$.version') IS v.model_version
+           ORDER BY v.opened_at DESC,v.rowid DESC LIMIT 3""",
+        (company, member),
+    )
+    return [
+        {"id": row["id"], "kind": row["kind"], "name": json.loads(row["metadata"])["name"],
+         "version": row["model_version"], "openedAt": row["opened_at"]}
+        for row in rows
+    ]
 
 
 def metadata_for(row):

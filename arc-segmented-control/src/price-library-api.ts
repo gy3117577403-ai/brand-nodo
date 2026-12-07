@@ -48,6 +48,16 @@ export type PriceList = {
   canReadHistory: boolean;
 };
 
+export type RecentPriceView = {
+  id: string;
+  kind: ModelKind;
+  name: string;
+  version: number | null;
+  openedAt: string;
+};
+
+export const recentPriceViewsEvent = "nodo-recent-price-views";
+
 export type PriceChange = {
   price: string;
   basis: PriceBasis;
@@ -92,15 +102,20 @@ export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: Abo
   return read<PriceList>(base + "?" + query, { signal });
 }
 
-function write<T>(url: string, method: "PUT" | "POST", body: object) {
+function write<T>(url: string, method: "PUT" | "POST", body: object, keepalive = false) {
   return read<T>(url, {
-    method,
+    method, keepalive,
     headers: { "Content-Type": "application/json", "X-NODO-Request": "prices" },
     body: JSON.stringify(body),
   });
 }
 
 const recordUrl = (id: string) => base + "/" + encodeURIComponent(id);
+
+export async function recordPriceView(id: string, version: number | null) {
+  await write<{ id: string }>(recordUrl(id) + "/view", "POST", { version }, true);
+  window.dispatchEvent(new Event(recentPriceViewsEvent));
+}
 
 export function savePrice(kind: PriceKind, change: PriceChange, record?: PriceRecord) {
   return record

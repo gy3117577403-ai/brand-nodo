@@ -546,6 +546,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(role == "engineering", "当前岗位无权查看技术任务队列。", 403)
                 if not steps:
                     result = engineering.queue(db, COMPANY, member)
+                    result["recentResources"] = price_library.recent_views(db, COMPANY, member)
                 else:
                     need(len(steps) == 3 and steps[1] == "files", "技术交接地址无效。", 404)
                     task = engineering.find(db, COMPANY, uid(steps[0]))
@@ -639,11 +640,16 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)
                 archive = re.fullmatch(re.escape(base) + r"/([^/]+)/archive", path)
+                opened = re.fullmatch(re.escape(base) + r"/([^/]+)/view", path)
                 creating = self.command == "POST" and path == base
                 updating = self.command == "PUT" and match
                 archiving = self.command == "POST" and archive
-                need(creating or updating or archiving, "价格接口不存在。", 404)
-                need(role in price_library.EDITOR_ROLES, "当前岗位无权维护价格档案。", 403)
+                recording = self.command == "POST" and opened
+                need(creating or updating or archiving or recording, "价格接口不存在。", 404)
+                if recording:
+                    need(role == "engineering", "当前岗位无权记录技术资料。", 403)
+                else:
+                    need(role in price_library.EDITOR_ROLES, "当前岗位无权维护价格档案。", 403)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
@@ -652,7 +658,11 @@ class Handler(BaseHTTPRequestHandler):
                 need(isinstance(data, dict), "价格档案格式无效。")
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    if archiving:
+                    if recording:
+                        result = price_library.record_view(
+                            db, COMPANY, self.server.engineering_user, opened[1], data, now(),
+                        )
+                    elif archiving:
                         result = price_library.archive_price(db, COMPANY, archive[1], data)
                     else:
                         row = (price_library.create_price(db, COMPANY, data) if creating else

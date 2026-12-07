@@ -66,6 +66,11 @@ const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 const byCode = new Intl.Collator("zh-CN", { numeric: true });
 
+export function comparePriceRecords(a: PriceRecord, b: PriceRecord, sort = "priced") {
+  return (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
+    byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification);
+}
+
 export function UnitPrice({ item }: { item: { price: string | null; unit: string } }) {
   return <span className="price-value" data-missing={item.price === null || undefined}>
     <strong>{amount(item.price)}</strong>{item.price !== null && <small> / {item.unit}</small>}
@@ -83,9 +88,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const rows = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
-  }).sort((a, b) =>
-    (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
-    byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
+  }).sort((a, b) => comparePriceRecords(a, b, sort));
   const categories = Array.from(new Set(data.items.map((item) => item.category).filter(Boolean))).sort(byCode.compare);
   const fields = [
     { id: "category", label: "分类", options: categories },

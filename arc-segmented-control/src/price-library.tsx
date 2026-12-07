@@ -5,12 +5,12 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { comparePriceRecords, ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceEditor } from "./price-editor";
 import { ModelViewer } from "./price-model-viewer";
 import {
-  amount, assetUrl, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels,
+  amount, assetUrl, isModelKind, loadPriceHistory, modelStatus, priceKinds, priceLabels, recordPriceView,
   type PriceKind, type PriceRecord, type QuoteUse,
 } from "./price-library-api";
 import "./price-library.css";
@@ -76,7 +76,11 @@ function RecentQuoteUses({ id, allowed }: { id: string; allowed: boolean }) {
   </section>;
 }
 
-function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLDivElement | null }) {
+type PriceTarget = { id: string; version: string | null };
+
+function LibraryTab({ kind, toolbarHost, target }: {
+  kind: PriceKind; toolbarHost: HTMLDivElement | null; target?: PriceTarget;
+}) {
   const catalog = usePriceCatalog(kind);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
@@ -88,11 +92,13 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   const [discard, setDiscard] = useState<"edit" | "close">();
   const [order, setOrder] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
+  const [targetError, setTargetError] = useState("");
   const [traveling, setTraveling] = useState(false);
   const trigger = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const source = useRef<{ card: NonNullable<ReturnType<typeof readPriceCover>>; itemId: string; waiting: boolean }>(undefined);
   const flight = useRef<ReturnType<typeof flyPriceCover>>(undefined);
+  const handledTarget = useRef("");
   const reduced = useReducedMotion();
   const model = isModelKind(kind);
   const index = item ? order.indexOf(item.id) : -1;
@@ -108,23 +114,54 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
       () => setTraveling(false));
   }, []);
 
-  function open(from: HTMLElement, row?: PriceRecord, ids: string[] = []) {
+  const open = useCallback((from?: HTMLElement, row?: PriceRecord, ids: string[] = []) => {
     flight.current?.cancel();
-    const card = model && row ? readPriceCover(from) : undefined;
+    const card = model && row && from ? readPriceCover(from) : undefined;
     const waiting = Boolean(card && !reduced);
     source.current = card && row ? { card, itemId: row.id, waiting } : undefined;
     setTraveling(waiting);
-    trigger.current = from;
+    trigger.current = from ?? null;
     setItem(row);
     setOrder(ids);
     setSession((value) => value + 1);
     setNotice("");
+    setTargetError("");
     setDirty(false);
     setBusy(false);
     setDiscard(undefined);
     setEditing(false);
     setOpened(true);
-  }
+  }, [model, reduced]);
+
+  useEffect(() => {
+    if (!target) {
+      handledTarget.current = "";
+      setTargetError("");
+      return;
+    }
+    if (!model || !present || catalog.busy || catalog.error) return;
+    const identity = JSON.stringify(target);
+    if (identity === handledTarget.current) return;
+    handledTarget.current = identity;
+    const record = catalog.items.find(row => row.id === target.id);
+    if (!record || String(record.version ?? "") !== target.version) {
+      setTargetError(record ? "此链接的资料版次已不可用，请在目录中重新选择。" : "此资料已不可用，请在目录中重新选择。");
+      return;
+    }
+    open(undefined, record, [...catalog.items].sort(comparePriceRecords).map(row => row.id));
+  }, [catalog.busy, catalog.error, catalog.items, model, open, present, target]);
+
+  const viewingId = opened && model ? item?.id : undefined;
+  const viewingVersion = item?.version ?? null;
+  useEffect(() => {
+    if (!viewingId || document.documentElement.dataset.workspaceRole !== "engineering") return;
+    let active = true;
+    void recordPriceView(viewingId, viewingVersion).catch(() => {
+      if (active) setNotice("最近使用记录暂未保存。");
+    });
+    return () => { active = false; };
+  }, [viewingId, viewingVersion]);
+
   function end(intent: "edit" | "close") {
     setDiscard(undefined);
     setDirty(false);
@@ -142,6 +179,12 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
         flight.current = flyPriceCover(card.url, from, destination, "return");
       }
       setOpened(false);
+      if (target && !targetError) {
+        const url = new URL(location.href);
+        url.searchParams.delete("priceItem");
+        url.searchParams.delete("modelVersion");
+        history.replaceState(history.state, "", url);
+      }
     }
   }
   function requestEnd(intent: "edit" | "close") {
@@ -169,6 +212,7 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   const poster = originalCover || (thumbnail ? assetUrl(thumbnail) : undefined);
 
   return <Dialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}>
+    {targetError && <p className="price-target-error" role="status">{targetError}</p>}
     <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
       onOpen={(row, ids, from) => open(from, row, ids)} onCreate={(from) => open(from)} />
     <DialogContent className={"arc-workbench-theme price-modal " + (model ? "price-modal-model" : "price-modal-rate")}
@@ -218,7 +262,9 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   </Dialog>;
 }
 
-function PriceLibrary({ kind, select }: { kind: PriceKind; select: (kind: PriceKind) => void }) {
+function PriceLibrary({ kind, select, target }: {
+  kind: PriceKind; select: (kind: PriceKind) => void; target?: PriceTarget;
+}) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return <div className="arc-workbench-theme price-library">
     <Tabs value={kind} onValueChange={(value) => select(value as PriceKind)} className="price-library-tabs">
@@ -231,7 +277,7 @@ function PriceLibrary({ kind, select }: { kind: PriceKind; select: (kind: PriceK
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       {priceKinds.map((type) => <TabsContent key={type} value={type}>
-        <LibraryTab kind={type} toolbarHost={toolbarHost} />
+        <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
     </Tabs>
   </div>;
@@ -239,8 +285,10 @@ function PriceLibrary({ kind, select }: { kind: PriceKind; select: (kind: PriceK
 
 export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void) {
   const root = createRoot(host);
-  return (active: boolean, tab: string | null) => {
-    const kind = priceKinds.find((type) => type === tab) || "accessory";
-    root.render(active ? <PriceLibrary kind={kind} select={select} /> : null);
+  return (active: boolean, route: URLSearchParams) => {
+    const kind = priceKinds.find((type) => type === route.get("library")) || "accessory";
+    const id = route.get("priceItem");
+    const target = id && isModelKind(kind) ? { id, version: route.get("modelVersion") } : undefined;
+    root.render(active ? <PriceLibrary kind={kind} select={select} target={target} /> : null);
   };
 }

@@ -12,6 +12,15 @@
   padding: 20px var(--page-gutter, 28px) 44px;
   color: var(--foreground);
 }
+.price-target-error {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
 
 .price-library-bar {
   display: flex;

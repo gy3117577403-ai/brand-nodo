@@ -16,7 +16,9 @@ import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
+import { EngineeringRecentResources } from "./engineering-recent-resources";
 import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
+import { recentPriceViewsEvent } from "./price-library-api";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
 
@@ -130,7 +132,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
   </div>;
 }
 
-function EngineeringTasks() {
+function EngineeringTasks({ catalogHref }: { catalogHref: string }) {
   const [status, setStatus] = useState<TaskFilter>(() => {
     const requested = new URLSearchParams(location.search).get("reviewStatus");
     return requested === "done" ? "done" : taskStatuses.find(item => item.value === requested)?.value ?? "pending";
@@ -174,16 +176,19 @@ function EngineeringTasks() {
     const onFocus = () => { if (!processing.current) void refreshing(); };
     screen.addEventListener("change", onResize);
     window.addEventListener("focus", onFocus);
+    window.addEventListener(recentPriceViewsEvent, onFocus);
     return () => {
       mounted.current = false;
       ++request.current;
       if (completionTimer.current !== null) window.clearTimeout(completionTimer.current);
       screen.removeEventListener("change", onResize);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener(recentPriceViewsEvent, onFocus);
     };
   }, [refreshing]);
   const tasks = data?.tasks ?? [];
   const recent = useMemo(() => recentReviews(data?.tasks ?? []), [data]);
+  const resources = data?.recentResources ?? [];
   const rows = useMemo(() => (data?.tasks ?? []).filter(item => taskFilter(item.state) === status)
     .map(task => ({ id: task.id, due: task.due, task })), [data, status]);
   const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
@@ -336,8 +341,11 @@ function EngineeringTasks() {
           onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>
-      {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
-        onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}
+      {!historyOpen && (showRecent || resources.length > 0) && <div className="eng-home-extras">
+        {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
+          onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}
+        {resources.length > 0 && <EngineeringRecentResources items={resources} catalogHref={catalogHref} />}
+      </div>}
     </div>
     {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
       <DrawerContent side="right" id="engineering-task-detail" aria-label="任务详情" aria-labelledby={undefined}
@@ -429,7 +437,7 @@ function EngineeringModels({ catalogHref }: { catalogHref: string }) {
 function EngineeringWorkspace({ view, catalogHref }: { view: "tasks" | "models"; catalogHref: string }) {
   return view === "models"
     ? <EngineeringModels catalogHref={catalogHref} />
-    : <EngineeringTasks />;
+    : <EngineeringTasks catalogHref={catalogHref} />;
 }
 
 export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string) {

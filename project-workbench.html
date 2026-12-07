@@ -2215,12 +2215,12 @@
       workspaceTopbar.toggleAttribute("data-home", activeView === homeView && !framePreview);
     }
 
-    function showPriceLibrary(active, library) {
+    function showPriceLibrary(active, route) {
       if (active) {
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
           openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
       }
-      renderPrices?.(active, library);
+      renderPrices?.(active, route);
     }
 
     function applyEngineeringLocation(route) {
@@ -2246,7 +2246,7 @@
         renderEngineering?.(null);
         document.title = "价格库 · NODO";
       }
-      showPriceLibrary(onPrices, route.get("library"));
+      showPriceLibrary(onPrices, route);
       syncWorkspaceNavigation();
       if (!onPrices && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor) {
         requestAnimationFrame(() => byId("engineering-tasks-title")?.focus());
@@ -2364,7 +2364,7 @@
         .filter(q => q.customerId)
         .map(q => ({ key:q.requestId ?? q.intake.requestId, customerId:q.customerId, code:q.id,
           kind:q.intake?.kind === "inquiry" ? "询价" : "报价", subject:q.subject, href:salesRecordUrl(q).href })) : []);
-      showPriceLibrary(onPrices, route.get("library"));
+      showPriceLibrary(onPrices, route);
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
