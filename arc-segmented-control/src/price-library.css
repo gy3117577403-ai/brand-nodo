@@ -235,9 +235,30 @@
   background: var(--surface-raised);
   padding: 15px;
 }
-.price-modal-preview .price-detail-info { align-self: start; }
-.price-modal-preview .price-facts dl { margin-bottom: 0; }
-.price-modal-preview .price-facts dl div:last-child { padding-bottom: 0; border-bottom: 0; }
+.price-modal.price-modal-model.price-modal-preview {
+  width: min(840px, calc(100vw - 32px));
+  max-height: min(520px, calc(100dvh - 28px));
+  --price-model-height: clamp(208px, 42dvh, 340px);
+  --space-6: 14px;
+}
+.price-modal.price-modal-preview .price-detail-columns {
+  grid-template-columns: minmax(0, 3fr) minmax(266px, 2fr);
+  gap: 12px;
+  margin-top: 0;
+}
+.price-modal-preview .price-detail-info {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+}
+.price-modal-preview .price-facts { flex: none; }
+.price-modal-preview .price-facts > .price-value strong { font-size: 21px; }
+.price-modal-preview .price-facts dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin: 7px 0 0; }
+.price-modal-preview .price-facts dl div { padding: 0; border: 0; }
+.price-modal-preview .price-facts dd { font-size: 13px; font-weight: 600; }
 .price-preview-status {
   display: grid;
   justify-items: center;
@@ -465,6 +486,8 @@
   .price-viewport { height: clamp(220px, 44vh, 420px); }
   .price-modal.price-modal-model { --price-model-height: clamp(220px, 40dvh, 385px); }
   .price-modal .price-detail-info { max-height: none; }
+  .price-modal.price-modal-preview .price-detail-columns { grid-template-columns: minmax(0, 1fr); }
+  .price-modal.price-modal-preview .price-detail-info { max-height: 250px; }
 }
 @media (max-width: 435px) {
   .price-grid, .price-pick-results .price-grid { grid-template-columns: minmax(0, 1fr); }

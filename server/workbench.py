@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
 import engineering_handoff as engineering
+import engineering_models
 import price_library
 import quote_flow
 from workspace_common import Problem, encoded, need, string, uid
@@ -535,10 +536,10 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
         })
 
-    def serve_engineering(self, path, origin):
+    def serve_engineering(self, route, origin):
         role = self.server.role
         member = getattr(self.server, "engineering_user", "zhou")
-        tail = path.removeprefix(engineering.BASE).strip("/")
+        tail = route.path.removeprefix(engineering.BASE).strip("/")
         steps = tail.split("/") if tail else []
         db = connect(self.server.db_path)
         try:
@@ -547,6 +548,18 @@ class Handler(BaseHTTPRequestHandler):
                 if not steps:
                     result = engineering.queue(db, COMPANY, member)
                     result["recentResources"] = price_library.recent_views(db, COMPANY, member)
+                elif steps[0] == "models":
+                    need(len(steps) <= 2, "模型资料地址无效。", 404)
+                    db.execute("BEGIN")
+                    if len(steps) == 1:
+                        result = engineering_models.directory(db, COMPANY, member)
+                    else:
+                        versions = parse_qs(route.query, keep_blank_values=True).get("version", [])
+                        need(len(versions) == 1, "请指定要查看的模型版次。")
+                        result = engineering_models.detail(
+                            db, COMPANY, member, steps[1], versions[0],
+                            root=self.server.price_assets, covers=self.server.price_covers,
+                        )
                 else:
                     need(len(steps) == 3 and steps[1] == "files", "技术交接地址无效。", 404)
                     task = engineering.find(db, COMPANY, uid(steps[0]))
@@ -695,7 +708,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == quote_flow.BASE or path.startswith(quote_flow.BASE + "/"):
             return self.serve_quote_flow(path, origin)
         if path == engineering.BASE or path.startswith(engineering.BASE + "/"):
-            return self.serve_engineering(path, origin)
+            return self.serve_engineering(route, origin)
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)

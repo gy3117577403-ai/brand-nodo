@@ -128,7 +128,7 @@ def specs(fields):
 
 
 def parts(fields, standard):
-    visible = ("code", "name", "specification", "version", "unit", "perUnit")
+    visible = ("id", "code", "name", "specification", "version", "unit", "perUnit")
     catalog = fields.get("catalogParts") or {}
     return {
         group: [{key: pick[key] for key in visible if key in pick} for pick in items]

@@ -2,14 +2,14 @@ import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react"
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
 import { Timeline, type TimelineEvent } from "./arc/timeline/timeline";
-import type { EngineeringTask } from "./engineering-api";
+import type { EngineeringSummary, EngineeringTask } from "./engineering-api";
 import type { Original } from "./selection-api";
 
 const statusLabels = {
   pending: "待接收", working: "处理中", supplement: "待补资料", done: "已完成", superseded: "已换版",
 };
 
-export function ReviewStatus({ task }: { task: EngineeringTask }) {
+export function ReviewStatus({ task }: { task: Pick<EngineeringSummary, "state" | "resubmitted"> }) {
   return <span className="eng-review-status" data-state={task.state} data-resubmitted={task.resubmitted || undefined}>
     {task.resubmitted ? "补件待复核" : statusLabels[task.state]}
   </span>;

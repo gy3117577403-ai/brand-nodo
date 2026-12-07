@@ -44,6 +44,18 @@ class WorkspaceRoleTest(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertIn(b'"canMaintain":false', response.read())
 
+    def test_model_directory_and_detail_inherit_technical_queue_scope(self):
+        directory = self.origin + "/api/engineering/models"
+        with urlopen(directory, timeout=3) as response:
+            self.assertEqual(response.read(), b'{"items":[]}')
+        for role in ("sales", "costing", "admin"):
+            self.server.role = role
+            for address in (directory, directory + "/accessory-model-1?version=1"):
+                with self.subTest(role=role, address=address), self.assertRaises(HTTPError) as denied:
+                    urlopen(address, timeout=3)
+                self.assertEqual(denied.exception.code, 403)
+                denied.exception.close()
+
     def test_engineering_cannot_enter_sales_or_costing_data_routes(self):
         for endpoint in (
             "/api/selection/quotes",

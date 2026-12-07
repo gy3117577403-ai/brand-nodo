@@ -48,14 +48,6 @@ export type PriceList = {
   canReadHistory: boolean;
 };
 
-export type RecentPriceView = {
-  id: string;
-  kind: ModelKind;
-  name: string;
-  version: number | null;
-  openedAt: string;
-};
-
 export const recentPriceViewsEvent = "nodo-recent-price-views";
 
 export type PriceChange = {

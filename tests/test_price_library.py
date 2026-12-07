@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import engineering_models
 import price_library as prices
 import workbench
 from workspace_common import Problem
@@ -170,6 +171,56 @@ class PriceCatalogTest(unittest.TestCase):
         self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='auxiliary-model-3'")
         self.assertEqual([row["id"] for row in prices.recent_views(self.db, "nodo", "zhou")],
                          ["accessory-rate-2", "auxiliary-rate-1"])
+
+    def test_model_links_use_handed_off_identity_version_and_company(self):
+        self.db.executescript(workbench.SCHEMA + workbench.engineering.SCHEMA)
+        model_id = "accessory-rate-1"
+
+        def handoff(code, day, *, revision=1, version=1, snapshot_id=None, company="nodo"):
+            current = {"id": model_id, "version": version, "perUnit": 3, "unit": "件", "price": "555.00"}
+            snapshot = {**current, "version": 1, "perUnit": 2}
+            if snapshot_id:
+                snapshot["id"] = snapshot_id
+            else:
+                snapshot.pop("id")
+            packet = json.dumps({"original": {"revisionLabel": "A1"}, "parts": {"accessory": [snapshot]}})
+            fields = json.dumps({"catalogParts": {"accessory": [current]}})
+            at = f"2026-12-0{day}T12:30:00+00:00"
+            self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)", (code, company, "lin", code, "{}"))
+            self.db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
+                            (code, "line", 2, "{}", fields, "confirmed", revision, "", "2026-12-07"))
+            self.db.execute(
+                """INSERT INTO engineering_tasks(id,company,quote_id,line_id,input_revision,state,packet,updated)
+                   VALUES(?, 'nodo', ?, 'line', 1, ?, ?, ?)""",
+                (code, code, "pending" if revision == 1 else "superseded", packet, "2026-12-07"),
+            )
+            self.db.execute("INSERT INTO engineering_events VALUES(?,1,'销售交接','lin','',?)", (code, at))
+
+        handoff("S00050", 5, revision=2, version=2, snapshot_id=model_id)
+        handoff("S00051", 4)
+        handoff("S00052", 6, revision=2)
+        handoff("S00053", 6, company="other")
+        handoff("S00054", 6, version=2)
+        prices.record_view(self.db, "nodo", "zhou", model_id, {"version": 1}, "2026-12-05T15:00:00+00:00")
+
+        items = engineering_models.directory(self.db, "nodo", "xu")["items"]
+        option = next(item for item in items if item["id"] == model_id)
+        self.assertEqual(option["relatedQuotes"], ["S00050", "S00051"])
+        self.assertIsNone(option["openedAt"])
+        detail = engineering_models.detail(self.db, "nodo", "zhou", model_id, "1", root=self.root, covers=None)
+        self.assertEqual(detail["openedAt"], "2026-12-05T15:00:00+00:00")
+        self.assertEqual([(row["quoteCode"], row["lineNumber"], row["state"]) for row in detail["documents"]],
+                         [("S00050", 2, "superseded"), ("S00051", 2, "pending")])
+        self.assertEqual([(row["perUnit"], row["at"]) for row in detail["uses"]],
+                         [(2, "2026-12-05T12:30:00+00:00"), (3, "2026-12-04T12:30:00+00:00")])
+        self.assertNotIn("price", detail["uses"][0])
+        with self.assertRaises(Problem) as stale:
+            engineering_models.detail(self.db, "nodo", "zhou", model_id, "2", root=self.root, covers=None)
+        self.assertEqual(stale.exception.status, 409)
+        unversioned = engineering_models.detail(
+            self.db, "nodo", "zhou", "auxiliary-rate-1", "", root=self.root, covers=None,
+        )
+        self.assertEqual(unversioned["documents"], [])
 
     def test_recent_quote_uses_are_scoped_and_read_saved_snapshot(self):
         self.db.executescript(workbench.SCHEMA)

@@ -16,9 +16,8 @@ import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
-import { EngineeringRecentResources } from "./engineering-recent-resources";
+import { EngineeringModelResources } from "./engineering-model-resources";
 import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
-import { recentPriceViewsEvent } from "./price-library-api";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
 
@@ -37,7 +36,7 @@ type Filing = { task: EngineeringTask; file: string };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type TaskRow = { id: string; due: string; task: EngineeringTask };
-type TaskSelection = { id: string; source: "queue" | "recent" };
+type TaskSelection = { id: string; source: "queue" | "recent" | "model" };
 
 function dueTone(task: EngineeringTask, today: string) {
   if (!task.due || taskFilter(task.state) === "done") return undefined;
@@ -152,6 +151,7 @@ function EngineeringTasks() {
   const layoutRef = useRef<HTMLDivElement>(null);
   const activeFilter = useRef<ActiveFilter>(status === "done" ? "pending" : status);
   const restoreTask = useRef("");
+  const modelOpener = useRef<HTMLElement | null>(null);
   const actionOpener = useRef<HTMLElement | null>(null);
   const request = useRef(0);
   const processing = useRef(false);
@@ -164,6 +164,7 @@ function EngineeringTasks() {
       if (run !== request.current) return;
       setData(queue);
       setLoadError("");
+      return queue;
     } catch (error) {
       if (run === request.current) setLoadError(explain(error));
     }
@@ -176,25 +177,23 @@ function EngineeringTasks() {
     const onFocus = () => { if (!processing.current) void refreshing(); };
     screen.addEventListener("change", onResize);
     window.addEventListener("focus", onFocus);
-    window.addEventListener(recentPriceViewsEvent, onFocus);
     return () => {
       mounted.current = false;
       ++request.current;
       if (completionTimer.current !== null) window.clearTimeout(completionTimer.current);
       screen.removeEventListener("change", onResize);
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener(recentPriceViewsEvent, onFocus);
     };
   }, [refreshing]);
   const tasks = data?.tasks ?? [];
   const recent = useMemo(() => recentReviews(data?.tasks ?? []), [data]);
-  const resources = data?.recentResources ?? [];
   const rows = useMemo(() => (data?.tasks ?? []).filter(item => taskFilter(item.state) === status)
     .map(task => ({ id: task.id, due: task.due, task })), [data, status]);
   const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
   const task = tasks.find(item => item.id === selection?.id);
   const shown = useDrawerItem(task);
-  const orderedIds = selection?.source === "recent" ? recent.map(row => row.task.id) : orderedRows.map(row => row.id);
+  const orderedIds = selection?.source === "model" ? [] :
+    selection?.source === "recent" ? recent.map(row => row.task.id) : orderedRows.map(row => row.id);
   const position = orderedIds.indexOf(shown?.id ?? "");
   const previousId = position > 0 ? orderedIds[position - 1] : undefined;
   const nextId = position >= 0 ? orderedIds[position + 1] : undefined;
@@ -218,6 +217,7 @@ function EngineeringTasks() {
   function switchFilter(value: TaskFilter) {
     if (processing.current || status === value) return;
     restoreTask.current = "";
+    modelOpener.current = null;
     setSelection(null);
     setNotice("");
     setActionError("");
@@ -237,12 +237,24 @@ function EngineeringTasks() {
     if (source === "queue" && filter !== status) selectStatus(filter);
     if (id === selection?.id && source === selection.source) return;
     restoreTask.current = "";
+    modelOpener.current = null;
     setSelection({ id, source });
     setNotice("");
     setActionError("");
   }
   function drawerCloseButton() {
     return document.querySelector<HTMLButtonElement>('#engineering-task-detail[data-state="open"] [aria-label="关闭任务详情"]');
+  }
+  async function openModelTask(id: string, opener: HTMLElement) {
+    const found = tasks.some(item => item.id === id) || (await refreshing())?.tasks.some(item => item.id === id);
+    if (!found || !mounted.current || processing.current) return false;
+    modelOpener.current = opener;
+    restoreTask.current = "";
+    setSelection({ id, source: "model" });
+    setNotice("");
+    setActionError("");
+    requestAnimationFrame(() => drawerCloseButton()?.focus({ preventScroll: true }));
+    return true;
   }
   function closeTask() {
     if (processing.current) return;
@@ -255,6 +267,12 @@ function EngineeringTasks() {
     event.preventDefault();
     const id = restoreTask.current;
     restoreTask.current = "";
+    const opener = modelOpener.current;
+    modelOpener.current = null;
+    if (opener?.isConnected) {
+      opener.focus({ preventScroll: true });
+      return;
+    }
     if (!id) return;
     const row = layoutRef.current?.querySelector<HTMLButtonElement>(`[data-task-key="${CSS.escape(id)}"]`);
     (row ?? layoutRef.current?.querySelector<HTMLElement>("#engineering-tasks-title"))?.focus({ preventScroll: true });
@@ -341,10 +359,10 @@ function EngineeringTasks() {
           onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>
-      {!historyOpen && <div className="eng-home-extras" hidden={!showRecent && !resources.length}>
+      {!historyOpen && <div className="eng-home-extras">
         {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
           onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}
-        <EngineeringRecentResources items={resources} />
+        <EngineeringModelResources onOpenTask={openModelTask} />
       </div>}
     </div>
     {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>

@@ -1,5 +1,5 @@
 import { workspaceApiOrigin, type Original, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
-import type { RecentPriceView } from "./price-library-api";
+import type { ModelKind, PriceRecord } from "./price-library-api";
 
 export type EngineeringState = "pending" | "working" | "supplement" | "done" | "superseded";
 export type ReturnKind = "details" | "original" | "revision";
@@ -39,7 +39,30 @@ export interface EngineeringTask extends EngineeringSummary {
 export interface EngineeringQueue {
   member: string;
   tasks: EngineeringTask[];
-  recentResources?: RecentPriceView[];
+}
+
+export interface EngineeringModelEntry {
+  id: string;
+  kind: ModelKind;
+  name: string;
+  code: string;
+  specification: string;
+  version: number | null;
+  openedAt: string | null;
+  relatedQuotes: string[];
+}
+
+export interface EngineeringModelReference extends Pick<EngineeringSummary, "state" | "resubmitted" | "drawingRevision"> {
+  taskId: string;
+  quoteCode: string;
+  lineNumber: number;
+}
+
+export interface EngineeringModelPreview {
+  record: PriceRecord;
+  openedAt: string | null;
+  documents: EngineeringModelReference[];
+  uses: (EngineeringModelReference & { at: string; perUnit: number; unit: string; action: string })[];
 }
 
 export function engineeringTaskReference(task: EngineeringTask) {
@@ -64,7 +87,7 @@ const base = workspaceApiOrigin + "/api/engineering";
 export const engineeringFileUrl = (task: string, file: string) =>
   base + "/" + encodeURIComponent(task) + "/files/" + encodeURIComponent(file);
 
-async function request<T>(path: string, body?: object | FormData): Promise<T> {
+async function request<T>(path: string, body?: object | FormData, signal?: AbortSignal): Promise<T> {
   let result: Response;
   try {
     result = await fetch(base + path, body ? {
@@ -73,7 +96,7 @@ async function request<T>(path: string, body?: object | FormData): Promise<T> {
         ? { "X-NODO-Request": "engineering" }
         : { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
       body: body instanceof FormData ? body : JSON.stringify(body),
-    } : { cache: "no-store" });
+    } : { cache: "no-store", signal });
   } catch {
     throw new Error("暂时无法连接技术交接服务，请重试。");
   }
@@ -83,6 +106,14 @@ async function request<T>(path: string, body?: object | FormData): Promise<T> {
 }
 
 export const getEngineeringQueue = () => request<EngineeringQueue>("");
+
+export const listEngineeringModels = (signal: AbortSignal) =>
+  request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);
+
+export function getEngineeringModel(entry: EngineeringModelEntry, signal: AbortSignal) {
+  const query = new URLSearchParams({ version: String(entry.version ?? "") });
+  return request<EngineeringModelPreview>("/models/" + encodeURIComponent(entry.id) + "?" + query, undefined, signal);
+}
 
 export function sendEngineeringReview(quoteId: string, line: SelectionLine, fileId: string, note: string, due: string) {
   return request<SelectionDoc>("", { quoteId, lineId: line.key, revision: line.revision, fileId, note, due });
