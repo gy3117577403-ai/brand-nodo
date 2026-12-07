@@ -43,6 +43,7 @@ export interface TimelineProps {
   label: string;
   /** Time zone for day groups and clock times. Fixed by default so server and client agree. */
   timeZone?: string;
+  /** Date and time locale. The zh-CN locale also selects Simplified Chinese labels. */
   locale?: string;
   /** Height of the scrolling area. Without it the feed grows with the page and reveals on page scroll. */
   maxHeight?: number | string;
@@ -55,7 +56,7 @@ export interface TimelineProps {
 }
 
 type Row = TimelineEvent & { time: number; day: string };
-type Group = { day: string; label: string; rows: Row[] };
+type Group = { day: string; label: string; isToday: boolean; rows: Row[] };
 
 const HOUR = 3_600_000;
 const enter = [...motionTokens.ease.enter] as [number, number, number, number];
@@ -106,8 +107,12 @@ function dayKey(time: number, timeZone: string) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function relative(time: number, now: number) {
+function relative(time: number, now: number, simplifiedChinese: boolean) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
+  if (simplifiedChinese) {
+    const text = minutes === 0 ? "刚刚" : minutes < 60 ? `${minutes} 分钟前` : `${Math.floor(minutes / 60)} 小时前`;
+    return { short: text, long: text };
+  }
   if (minutes < 1) return { short: "Now", long: "just now" };
   if (minutes < 60) return { short: `${minutes}m`, long: `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago` };
   const hours = Math.floor(minutes / 60);
@@ -172,6 +177,7 @@ function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { r
 }
 
 export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US", maxHeight, scrollToNew = true, defaultExpanded = [], headingLevel = 3, className }: TimelineProps) {
+  const simplifiedChinese = locale.toLowerCase() === "zh-cn";
   const reduced = useReducedMotionSafe();
   const id = useId();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -179,10 +185,15 @@ export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US
 
   // Rows added after the first render are fresh: they slide in and the rest glide down. Their titles are announced.
   const ids = events.map(event => event.id).join("|");
-  const [known, setKnown] = useState(() => ({ ids, set: new Set(events.map(event => event.id)), fresh: new Set<string>(), announcement: "" }));
+  const [known, setKnown] = useState(() => ({ ids, set: new Set(events.map(event => event.id)), fresh: new Set<string>(), announcement: [] as string[] }));
   if (known.ids !== ids) {
     const added = events.filter(event => !known.set.has(event.id));
-    setKnown({ ids, set: new Set(events.map(event => event.id)), fresh: new Set([...known.fresh, ...added.map(event => event.id)]), announcement: added.length ? `New update: ${added.map(event => [event.actor, event.title].filter(Boolean).join(" ")).join(". ")}` : known.announcement });
+    setKnown({
+      ids,
+      set: new Set(events.map(event => event.id)),
+      fresh: new Set([...known.fresh, ...added.map(event => event.id)]),
+      announcement: added.length ? added.map(event => [event.actor, event.title].filter(Boolean).join(" ")) : known.announcement,
+    });
   }
   // The bottom edge feathers while more updates wait below, and clears once the end is in view.
   const trackRef = useRef<HTMLDivElement>(null);
@@ -215,8 +226,12 @@ export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US
       const day = dayKey(event.time, timeZone);
       byDay.set(day, [...(byDay.get(day) ?? []), { ...event, day }]);
     });
-    return [...byDay].map(([day, rows]) => ({ day, rows, label: day === today ? "Today" : day === yesterday ? "Yesterday" : heading.format(new Date(rows[0]!.time)) }));
-  }, [events, now, timeZone, locale]);
+    return [...byDay].map(([day, rows]) => ({
+      day, rows, isToday: day === today,
+      label: day === today ? (simplifiedChinese ? "今天" : "Today")
+        : day === yesterday ? (simplifiedChinese ? "昨天" : "Yesterday") : heading.format(new Date(rows[0]!.time)),
+    }));
+  }, [events, now, timeZone, locale, simplifiedChinese]);
   const formats = useMemo(() => ({
     clock: new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone }),
     full: new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone }),
@@ -232,6 +247,9 @@ export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US
     return start - current;
   }, [reduced]);
   const clock = useMemo<Clock>(() => ({ schedule, reduced, fresh: known.fresh }), [schedule, reduced, known.fresh]);
+  const separator = simplifiedChinese ? "，" : ", ";
+  const announcement = known.announcement.length ? (simplifiedChinese
+    ? "新增记录，" + known.announcement.join("、") : "New update: " + known.announcement.join(". ")) : "";
 
   function toggle(id: string) {
     setExpanded(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -251,26 +269,31 @@ export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US
       <div ref={scrollerRef} className={styles.scroller} data-scrolls={scrolls || undefined} style={scrolls ? { "--timeline-height": typeof maxHeight === "number" ? `${maxHeight}px` : maxHeight } as CSSProperties : undefined} onKeyDown={onKeyDown}>
         {/* Presence starts enabled so markers keep their hidden first frame; rows and days present at mount opt out of entering themselves. */}
         <div ref={trackRef}><AnimatePresence>
-          {groups.map(group => <DaySection key={group.day} id={`${id}-${group.day}`} fresh={!initialDays.has(group.day)} reduced={reduced}>
-            <div className={styles.day} role="heading" aria-level={headingLevel} id={`${id}-${group.day}`}>
-              <span>{group.label}</span>
-              <span className={styles.count} aria-hidden="true"><RollingCount value={group.rows.length} reduced={reduced} /> {group.rows.length === 1 ? "update" : "updates"}</span>
-              <span className={styles.srOnly}>{`, ${group.rows.length} ${group.rows.length === 1 ? "update" : "updates"}`}</span>
-            </div>
-            <ol className={styles.list}>
-              <AnimatePresence>
-                {group.rows.map((row, index) => {
-                  const today = group.label === "Today" && now - row.time < 12 * HOUR;
-                  const time = today ? relative(row.time, now) : { short: formats.clock.format(new Date(row.time)), long: "" };
-                  return <TimelineRow key={row.id} row={row} last={index === group.rows.length - 1} expanded={expanded.has(row.id)} onToggle={() => toggle(row.id)}
-                    timeLabel={time.short} timeFull={today ? `${time.long}, ${formats.full.format(new Date(row.time))}` : formats.full.format(new Date(row.time))} />;
-                })}
-              </AnimatePresence>
-            </ol>
-          </DaySection>)}
+          {groups.map(group => {
+            const count = group.rows.length;
+            const updateLabel = simplifiedChinese ? "条更新" : count === 1 ? "update" : "updates";
+            return <DaySection key={group.day} id={`${id}-${group.day}`} fresh={!initialDays.has(group.day)} reduced={reduced}>
+              <div className={styles.day} role="heading" aria-level={headingLevel} id={`${id}-${group.day}`}>
+                <span>{group.label}</span>
+                <span className={styles.count} aria-hidden="true"><RollingCount value={count} reduced={reduced} /> {updateLabel}</span>
+                <span className={styles.srOnly}>{`${separator}${count} ${updateLabel}`}</span>
+              </div>
+              <ol className={styles.list}>
+                <AnimatePresence>
+                  {group.rows.map((row, index) => {
+                    const showRelative = group.isToday && now - row.time < 12 * HOUR;
+                    const time = showRelative ? relative(row.time, now, simplifiedChinese) : { short: formats.clock.format(new Date(row.time)), long: "" };
+                    const fullTime = formats.full.format(new Date(row.time));
+                    return <TimelineRow key={row.id} row={row} last={index === group.rows.length - 1} expanded={expanded.has(row.id)} onToggle={() => toggle(row.id)}
+                      timeLabel={time.short} timeFull={showRelative ? time.long + separator + fullTime : fullTime} />;
+                  })}
+                </AnimatePresence>
+              </ol>
+            </DaySection>;
+          })}
         </AnimatePresence></div>
       </div>
-      <span className={styles.srOnly} role="status">{known.announcement}</span>
+      <span className={styles.srOnly} role="status">{announcement}</span>
     </div>
   </RevealClock.Provider>;
 }

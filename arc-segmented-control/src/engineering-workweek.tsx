@@ -39,7 +39,8 @@ function DeadlineWeek({ tasks, now, busy, unavailable, onOpen }: {
       <span className="eng-workweek-dates"><time dateTime={first}>{dateLabel(first)}</time>–<time dateTime={last}>{dateLabel(last)}</time></span>
     </header>
     <Tabs className="eng-workweek-tabs" value={selected.date} onValueChange={setPickedDate}>
-      <TabsList className="eng-workweek-days" aria-label="按截止日查看任务">
+      <TabsList className="eng-workweek-days" aria-label="按截止日查看任务"
+        scrollLabels={{ left: "向左查看日期", right: "向右查看日期" }}>
         {days.map(({ date, weekday, items }) => <TabsTrigger key={date} value={date}
           aria-label={dateLabel(date) + " " + weekday + (unavailable ? "" : "，" + items.length + " 项")}
           aria-current={date === first ? "date" : undefined} data-has-tasks={items.length > 0 || undefined}>

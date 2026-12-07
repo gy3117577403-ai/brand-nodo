@@ -66,6 +66,7 @@ function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
   });
   return <Dialog open onOpenChange={(value) => { if (!value) onClose(); }}>
     <DialogContent title={task.name + " · " + task.drawingRevision}
+      closeLabel="关闭图纸预览"
       description={task.quoteCode + " · 明细 " + String(task.lineNumber).padStart(2, "0")} onCloseAutoFocus={onRestoreFocus}
       className="arc-workbench-theme eng-theme eng-drawing-dialog">
       <DrawingViewer line={{ files: files.map(item => item.file), revisionLabel: task.drawingRevision }}
@@ -143,6 +144,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
   }
   return <div className="eng-table" ref={viewport} onClick={choose} onKeyDown={move}>
     <SortableDataTable rows={rows} onSortChange={onSort}
+      getSortLabel={(column, direction) => "按" + column + "排序" + (direction ? "，当前" + (direction === "asc" ? "升序" : "降序") : "")}
       columns={columns} rowKey="id" caption="技术任务列表"
       emptyMessage={emptyMessage} />
   </div>;
@@ -375,7 +377,7 @@ function EngineeringTasks() {
           <EngineeringCardArt kind="tasks" />
           {!historyOpen && <div className="eng-queue-tools" role="group" aria-label="技术待办筛选">
             <div className="eng-queue-search">
-              <SearchField label="搜索技术待办" placeholder="单号、型号、客户、图版"
+              <SearchField label="搜索技术待办" clearLabel="清除搜索" placeholder="单号、型号、客户、图版"
                 value={query} onValueChange={setQuery} disabled={busy} />
             </div>
             {working && <div className="eng-queue-assignee" data-filtered={mineOnly || undefined}>
@@ -466,6 +468,7 @@ function EngineeringTasks() {
     {viewer && <EngineeringDrawing opened={viewer} onClose={() => openFile(null)} onRestoreFocus={restoreActionFocus} />}
     {dialog && <Dialog open onOpenChange={open => { if (!open && !busy) { setDialog(null); setActionError(""); } }}>
       <DialogContent title={dialog.action === "return" ? "退回补资料" : "完成核对"}
+        closeLabel="关闭办理窗口"
         className="arc-workbench-theme eng-theme sel-dialog eng-action-dialog" onCloseAutoFocus={restoreActionFocus}>
         <p>{dialog.task.quoteCode} · {dialog.task.name} · {dialog.task.drawingRevision}</p>
         {dialog.action === "return" && <Select label="退回类别" options={[...returnReasons]} value={reason}

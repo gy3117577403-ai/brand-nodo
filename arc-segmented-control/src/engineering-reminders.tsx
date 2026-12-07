@@ -98,7 +98,7 @@ export function EngineeringReminders({ tasks, currentId, busy, loadError, onSele
         }}>
         <Tabs defaultValue="due" className="eng-reminder-tabs">
           <header className="engineering-card-heading eng-reminder-heading">
-            <TabsList aria-label="工程提醒分类">
+            <TabsList aria-label="工程提醒分类" scrollLabels={{ left: "向左查看提醒分类", right: "向右查看提醒分类" }}>
               <TabsTrigger value="due">临期</TabsTrigger>
               <TabsTrigger value="handoff">最新交接</TabsTrigger>
             </TabsList>

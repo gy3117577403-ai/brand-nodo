@@ -26,7 +26,7 @@ function ModelActivity({ model, onOpenTask }: {
   return <>
     <PriceFacts item={model.record} compact />
     <Tabs defaultValue="documents" className="eng-model-tabs">
-      <TabsList aria-label="资料关联与使用">
+      <TabsList aria-label="资料关联与使用" scrollLabels={{ left: "向左查看资料页签", right: "向右查看资料页签" }}>
         <TabsTrigger value="documents">关联单据{model.documents.length > 0 && <small>{model.documents.length}</small>}</TabsTrigger>
         <TabsTrigger value="usage">最近使用</TabsTrigger>
       </TabsList>
@@ -219,6 +219,7 @@ export function EngineeringModelResources({ onOpenTask }: {
       {taskError && <p className="eng-model-empty" role="status">{taskError}</p>}
     </Card>
     <PriceDetailDialog open={opened} onOpenChange={setOpened} model className="eng-theme price-modal-preview"
+      closeLabel="关闭模型预览"
       title={selected ? [selected.name, versionLabel(selected.version)].filter(Boolean).join(" · ") : "模型预览"}
       description={selected?.code} onCloseAutoFocus={restoreFocus}>
       {preview.status === "ready" ? <PriceModelDetail item={preview.model.record}>
