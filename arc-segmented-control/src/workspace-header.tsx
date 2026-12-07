@@ -8,6 +8,7 @@ import { WorkspaceMeetings } from "./meetings/workspace-meetings";
 interface WorkspaceHeaderOptions {
   ownerId: string;
   name: string;
+  previewRole?: boolean;
   meetingPeople?: readonly string[];
   notifications: NotificationItem[];
   appearance: {
@@ -20,7 +21,7 @@ interface WorkspaceHeaderOptions {
 
 type HeaderSurface = "account" | "notifications" | "meetings";
 
-function WorkspaceHeader({ ownerId, name, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
+function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
   const [surface, setSurface] = useState<HeaderSurface | null>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
   const [initialNotifications] = useState(() => {
@@ -74,13 +75,13 @@ function WorkspaceHeader({ ownerId, name, meetingPeople = [name], notifications,
         <div className="workspace-account" id="workspace-account">
           <UserMenu
             className="workspace-account-trigger"
-            user={{ name, caption: "当前账号" }}
+            user={{ name, caption: previewRole ? "岗位预览" : "当前账号" }}
             showName
             open={surface === "account"}
             onOpenChange={open => changeSurface("account", open)}
             defaultTheme={appearance.preference}
             onThemeChange={appearance.select}
-            showSignOut
+            showSignOut={!previewRole}
             items={[
               { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
               { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },

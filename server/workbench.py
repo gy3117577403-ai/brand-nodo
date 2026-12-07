@@ -23,6 +23,8 @@ from workspace_common import Problem, encoded, need, string, uid
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "/api/selection"
 CUSTOMERS = "/api/customers"
+WORKBENCH_PAGE = "/project-workbench.html"
+WORKSPACE_ROLE_META = b'<meta name="nodo-workspace-role" content="preview">'
 COMPANY, OWNER = "nodo", "lin"
 MAX_BODY = 128 * 1024 * 1024
 SCHEMA = """
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, li
 CREATE TABLE IF NOT EXISTS costing(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id), FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
 """
 STATIC = {
-    "/project-workbench.html",
+    WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
     "/workbench-home.js",
@@ -601,16 +603,25 @@ class Handler(BaseHTTPRequestHandler):
             }.get(asset.suffix, "application/octet-stream")
             return self.reply(200, asset.read_bytes(), mime)
         customer_api = path == CUSTOMERS or path.startswith(CUSTOMERS + "/")
+        if self.server.role == "engineering":
+            need(
+                not path.startswith(BASE + "/") and path not in {"/costing", "/costing-inbox.html"},
+                "当前岗位无权访问报价选型或核算收件。", 403,
+            )
         if self.command in ("GET", "HEAD") and not path.startswith(BASE + "/") and not customer_api:
             if path in ("/", "/costing"):
                 path = (
                     "/costing-inbox.html"
                     if path == "/costing" or self.server.role == "costing"
-                    else "/project-workbench.html"
+                    else WORKBENCH_PAGE
                 )
             need(path in STATIC, "页面不存在。", 404)
             file = ROOT / path[1:]
-            return self.reply(200, file.read_bytes(), MIMES[file.suffix])
+            body = file.read_bytes()
+            if path == WORKBENCH_PAGE:
+                role_meta = f'<meta name="nodo-workspace-role" content="{self.server.role}">'.encode("ascii")
+                body = body.replace(WORKSPACE_ROLE_META, role_meta, 1)
+            return self.reply(200, body, MIMES[file.suffix])
         db = connect(self.server.db_path)
         try:
             if customer_api:

@@ -4,8 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="nodo-workspace-role" content="preview">
   <title>项目 · NODO</title>
   <script>
+    const workspaceRole = document.querySelector('meta[name="nodo-workspace-role"]').content;
+    const engineeringWorkspace = workspaceRole === "engineering";
+    if (engineeringWorkspace) document.documentElement.dataset.workspaceRole = "engineering";
+
     const workbenchAppearance = (() => {
       const key = "brand-nodo.theme";
       const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -588,7 +593,7 @@
     .workspace-account { gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
     .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
     .workspace-nav {
-      --workspace-nav-width: 582px;
+      --workspace-nav-width: var(--workspace-desktop-nav-width, 456px);
       --workspace-nav-height: 42px;
       --workspace-nav-font: 15px;
       --workspace-nav-current-fill: var(--selected);
@@ -598,6 +603,7 @@
       min-width: 0;
       max-width: 100%;
     }
+    :root[data-workspace-role="engineering"] { --workspace-desktop-nav-width: 390px; }
     :root[data-theme="light"] .workspace-nav {
       --workspace-nav-current-fill: #dceee5;
       --workspace-nav-hover-fill: #f1f3f2;
@@ -995,7 +1001,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=66">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=67">
 </head>
 <body>
   <div class="workspace">
@@ -1015,15 +1021,13 @@
             <li class="workspace-nav-cell">
               <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
             </li>
+            <li class="workspace-nav-cell" hidden>
+              <a class="workspace-nav-item" href="?view=models" data-workspace-view="models"><span class="workspace-nav-label">3D 模型配置</span></a>
+            </li>
             <li class="workspace-nav-cell">
               <a class="workspace-nav-item" href="?view=prices" data-workspace-view="prices"><span class="workspace-nav-label">价格库</span></a>
             </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
-            </li>
+
           </ul>
         </nav>
         <div class="workspace-header-actions" id="workspace-header-actions">
@@ -1192,6 +1196,7 @@
 
     <main class="customer-page" id="customer-directory" aria-label="客户管理" hidden></main>
     <main class="price-page" id="price-library" aria-label="价格库" hidden></main>
+    <main class="engineering-page arc-workbench-theme" id="engineering-workspace" aria-label="技术工作台" hidden></main>
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
@@ -1233,7 +1238,7 @@
       </section>
     </main>
 
-    <main class="projects-page" id="project-workbench">
+    <main class="projects-page" id="project-workbench" hidden>
       <section class="page" aria-labelledby="page-title">
         <div class="page-heading">
           <div class="page-title-group">
@@ -1353,12 +1358,12 @@
         </button>
       </div>
       <dl class="form-body form-grid account-profile-details">
-        <div><dt>姓名</dt><dd id="account-profile-name"></dd></div>
+        <div><dt id="account-profile-identity">姓名</dt><dd id="account-profile-name"></dd></div>
         <div><dt>工作台</dt><dd>NODO</dd></div>
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=66"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=67"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=19"></script>
   <script src="./workbench-home.js?v=19"></script>
@@ -1414,7 +1419,7 @@
     }));
 
     const byId = id => document.getElementById(id);
-    const framePreview = new URLSearchParams(location.search).get("layout") === "frame";
+    const framePreview = !engineeringWorkspace && new URLSearchParams(location.search).get("layout") === "frame";
     const ui = {
       workarea: byId("workarea"),
       rows: byId("project-rows"),
@@ -1441,6 +1446,10 @@
     const salesRecordView = { page: byId("sales-record") };
     const customerView = { page: byId("customer-directory") };
     const priceView = { page: byId("price-library") };
+    const engineeringView = { page: byId("engineering-workspace") };
+    const workspacePages = [listView, homeView, salesView, salesRecordView, customerView, priceView, engineeringView];
+    let engineeringSection = "tasks";
+    let renderEngineering;
     let renderCustomers;
     let renderPrices;
     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
@@ -1853,8 +1862,9 @@
     });
 
     function syncWorkspaceNavigation() {
-      let current = state.role;
+      let current = "all";
       if (activeView === homeView) current = "dashboard";
+      if (activeView === engineeringView) current = engineeringSection === "models" ? "models" : "dashboard";
       if ([salesView, salesRecordView, customerView].includes(activeView)) current = "sales";
       if (activeView === priceView) current = "prices";
       if (renderWorkspaceNav) {
@@ -1900,7 +1910,7 @@
         control.inert = true;
       }
       byId("close-detail").removeAttribute("title");
-    } else {
+    } else if (!engineeringWorkspace) {
       salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount, quoteId => {
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
       }, () => {
@@ -1958,14 +1968,19 @@
       renderHomeQuoteFollowup?.(sentQuotes, salesWorkbench.quoteServiceUnavailable);
       renderHomeRecentQuotes?.(sentQuotes, salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable);
       document.addEventListener("visibilitychange", refreshHomeTodos);
+    }
+    if (!framePreview) {
+      const workspaceName = engineeringWorkspace ? "技术岗" : people.lin.name;
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
-        ownerId: "lin",
-        name: people.lin.name,
-        meetingPeople: Object.values(people).map(person => person.name),
+        ownerId: engineeringWorkspace ? workspaceRole : homeOwnerId,
+        name: workspaceName,
+        previewRole: engineeringWorkspace,
+        meetingPeople: engineeringWorkspace ? [workspaceName] : Object.values(people).map(person => person.name),
         notifications: getWorkspaceNotifications(homeTasks),
         appearance: workbenchAppearance,
         onProfile() {
-          byId("account-profile-name").textContent = people.lin.name;
+          byId("account-profile-identity").textContent = engineeringWorkspace ? "当前岗位" : "姓名";
+          byId("account-profile-name").textContent = workspaceName;
           accountProfileDialog.showModal();
         },
         onNavigate: navigateWorkspace
@@ -2010,8 +2025,12 @@
     }
 
     const todoAnchor = "#home-workbench-todos";
+    const engineeringTasksAnchor = "#engineering-tasks";
     const navigationViews = {
-      dashboard: [viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor)],
+      dashboard: engineeringWorkspace
+        ? [viewLink("技术待办", "inbox", { view: "dashboard" }, engineeringTasksAnchor)]
+        : [viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor)],
+      models: [viewLink("3D 模型配置", "overview", { view: "models" })],
       all: [
         viewLink("全部项目", "projects", { scope: "all" }),
         viewLink("我的项目", "personal", { scope: "mine" }),
@@ -2030,22 +2049,12 @@
         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" })
-      ],
-      eng: [
-        viewLink("全部任务", "overview", { role: "eng", scope: "all" }),
-        viewLink("可领取", "inbox", { role: "eng", status: "claim" }),
-        viewLink("处理中", "technical", { role: "eng", status: "technical" }),
-        viewLink("已完成", "complete", { role: "eng", status: "closed" })
-      ],
-      buy: [
-        viewLink("采购总览", "overview", { role: "buy", scope: "all" }),
-        viewLink("待下单", "purchase", { role: "buy", status: "order" }),
-        viewLink("跟进交期", "delivery", { role: "buy", status: "follow" })
       ]
     };
 
     function currentViewHref() {
       if (activeView === homeView) return navigationViews.dashboard[0].href;
+      if (activeView === engineeringView) return navigationViews[engineeringSection === "models" ? "models" : "dashboard"][0].href;
       if (activeView === customerView) return workspaceDestination({ role:"sales", view:"customers" });
       if (activeView === priceView) {
         const library = new URLSearchParams(location.search).get("library") || "accessory";
@@ -2057,6 +2066,14 @@
       return workspaceDestination({ role: state.role, scope: state.scope });
     }
 
+    const workspaceTabs = engineeringWorkspace
+      ? ["dashboard", "models", "prices"]
+      : ["dashboard", "all", "sales", ...(workspaceRole === "sales" ? [] : ["prices"])];
+    for (const link of workspaceNav.querySelectorAll("[data-workspace-view]")) {
+      const cell = link.closest("li");
+      if (workspaceTabs.includes(link.dataset.workspaceView)) cell.hidden = false;
+      else cell.remove();
+    }
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationViews, currentViewHref);
 
     function openLinkedProject(id, role) {
@@ -2192,10 +2209,56 @@
       applyWorkspaceLocation();
     }
 
+    function showWorkspacePage(nextView) {
+      activeView = nextView;
+      for (const view of workspacePages) view.page.hidden = view !== nextView;
+      workspaceTopbar.toggleAttribute("data-home", activeView === homeView && !framePreview);
+    }
+
+    function showPriceLibrary(active, library) {
+      if (active) {
+        renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
+          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
+      }
+      renderPrices?.(active, library);
+    }
+
+    function applyEngineeringLocation(route) {
+      const section = route.get("view");
+      const onPrices = section === "prices";
+      engineeringSection = section === "models" ? "models" : "tasks";
+      const nextView = onPrices ? priceView : engineeringView;
+      const focusNav = activeView !== nextView && activeView?.page.contains(document.activeElement);
+      if (section !== "prices" && section !== "models" &&
+          ((section && section !== "dashboard") || route.has("role"))) {
+        history.replaceState(null, "", workspaceDestination({ view: "dashboard" }));
+      }
+      showWorkspacePage(nextView);
+      if (!onPrices) {
+        document.title = engineeringSection === "models" ? "3D 模型配置 · NODO" : "技术工作台 · NODO";
+        engineeringView.page.setAttribute("aria-label", engineeringSection === "models" ? "3D 模型配置" : "技术工作台");
+        renderEngineering ??= window.WorkbenchArcScope?.mountEngineeringWorkspace?.(
+          engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" })
+        );
+        renderEngineering?.(engineeringSection);
+      } else document.title = "价格库 · NODO";
+      showPriceLibrary(onPrices, route.get("library"));
+      syncWorkspaceNavigation();
+      if (!onPrices && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor) {
+        requestAnimationFrame(() => byId("engineering-tasks-title")?.focus());
+      } else if (focusNav) {
+        workspaceNav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+      }
+    }
+
     function applyWorkspaceLocation() {
       returningFromTask = false;
       returningFromProductionOrder = false;
       const route = new URLSearchParams(location.search);
+      if (engineeringWorkspace) {
+        applyEngineeringLocation(route);
+        return;
+      }
       const stage = resolveHomeTask(route);
       const previousTask = homeTaskPanel.id;
       const onRecord = isSalesRecord(route);
@@ -2227,14 +2290,7 @@
           for (const dialog of page.querySelectorAll("dialog[open]")) dialog.close();
         }
         salesWorkbench?.closeCreate();
-        activeView = nextView;
-        homeView.page.hidden = activeView !== homeView;
-        workspaceTopbar.toggleAttribute("data-home", onHome && !framePreview);
-        salesView.page.hidden = activeView !== salesView;
-        salesRecordView.page.hidden = activeView !== salesRecordView;
-        customerView.page.hidden = !onCustomers;
-        priceView.page.hidden = !onPrices;
-        listView.page.hidden = activeView !== listView;
+        showWorkspacePage(nextView);
         renderHomeKpis?.(onHome);
       }
 
@@ -2258,8 +2314,6 @@
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
       } else if (onPrices) {
         document.title = "价格库 · NODO";
-        renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))));
       } else if (onCustomers) {
         document.title = "客户管理 · 销售报价 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
@@ -2306,7 +2360,7 @@
         .filter(q => q.customerId)
         .map(q => ({ key:q.requestId ?? q.intake.requestId, customerId:q.customerId, code:q.id,
           kind:q.intake?.kind === "inquiry" ? "询价" : "报价", subject:q.subject, href:salesRecordUrl(q).href })) : []);
-      renderPrices?.(onPrices, route.get("library"));
+      showPriceLibrary(onPrices, route.get("library"));
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
@@ -2365,6 +2419,7 @@
     }
     workspaceTopbar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);
+    engineeringView.page.addEventListener("click", navigateWorkspace);
     salesView.page.addEventListener("click", navigateWorkspace);
     customerView.page.addEventListener("click", navigateWorkspace);
     salesRecordView.page.addEventListener("click", navigateWorkspace);

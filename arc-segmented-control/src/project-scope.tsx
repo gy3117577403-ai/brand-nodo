@@ -8,6 +8,7 @@ import "./arc/foundation.css";
 import "./project-scope.css";
 
 export { mountHomeWorkbench } from "./home-workbench";
+export { mountEngineeringWorkspace } from "./engineering-workspace";
 export { mountHomeKpis } from "./home-kpis";
 export { mountHomeQuoteFollowup } from "./home-quote-followup";
 export { mountHomeRecentQuotes } from "./home-recent-quotes";

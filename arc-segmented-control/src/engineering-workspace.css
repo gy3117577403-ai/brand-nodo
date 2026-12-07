@@ -1,0 +1,111 @@
+.engineering-page {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 1408px;
+  padding: 20px var(--workspace-gutter) 28px;
+  margin-inline: auto;
+  overflow: auto;
+  scrollbar-color: var(--scroll-thumb) var(--canvas);
+}
+
+.engineering-task-layout, .engineering-model-layout {
+  display: grid;
+  align-items: start;
+  gap: 18px;
+}
+
+.engineering-task-layout { grid-template-columns: minmax(0, 1.9fr) minmax(272px, 1fr); }
+.engineering-model-layout { grid-template-columns: minmax(238px, 1fr) minmax(0, 2.55fr); }
+
+.engineering-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgb(var(--shadow-rgb) / .055);
+}
+
+.engineering-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 9px 14px;
+  min-height: 55px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.engineering-card-heading :is(h1, h2) {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+
+.engineering-card-heading h1 > svg { color: var(--green-ink); }
+.engineering-task-filter { --control-height-sm: 28px; max-width: 100%; }
+.engineering-task-filter button { padding-inline: 8px; }
+
+.engineering-task-table { width: 100%; border-collapse: collapse; }
+.engineering-task-table th {
+  padding: 8px 15px;
+  color: var(--secondary);
+  background: var(--well);
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  font-size: 12px;
+  font-weight: 600;
+}
+.engineering-task-table th:first-child { width: 48%; }
+.engineering-task-table td { padding: 0; }
+
+.engineering-empty {
+  display: grid;
+  min-height: 168px;
+  align-content: center;
+  justify-items: center;
+  gap: 7px;
+  padding: 18px;
+  color: var(--secondary);
+  text-align: center;
+}
+
+.engineering-empty strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.engineering-empty p { margin: 0; font-size: 13px; }
+.engineering-empty svg { color: var(--muted); }
+.engineering-task-detail .engineering-empty { min-height: 203px; }
+
+.engineering-viewport {
+  min-height: clamp(224px, 48vh, 462px);
+  margin: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--well);
+}
+
+.engineering-catalog-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  text-decoration: none;
+}
+
+@media (width < 840px) {
+  .engineering-task-layout, .engineering-model-layout { grid-template-columns: minmax(0, 1fr); }
+  .engineering-task-detail .engineering-empty { min-height: 128px; }
+}
+@media (width < 460px) {
+  .engineering-page { padding: 12px var(--workspace-gutter) 20px; }
+  .engineering-card-heading, .engineering-task-table th { padding-inline: 11px; }
+  .engineering-task-filter { width: 100%; }
+  .engineering-task-filter button { flex: 1 1 auto; padding-inline: 5px; }
+}

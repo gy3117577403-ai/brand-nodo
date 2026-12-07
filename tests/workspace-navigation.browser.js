@@ -1,4 +1,4 @@
-// Run from a Playwright CLI tab on the local workbench.
+// Run from a Playwright CLI tab on the local administrator preview.
 async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1440, height: 900 }, locale: "zh-CN", timezoneId: "Asia/Shanghai", colorScheme: "light"
@@ -43,13 +43,13 @@ async page => {
 
     await search.waitFor();
     const closed = await geometry();
-    assert(closed.header.height === 52 && closed.nav.width === 582 && closed.nav.height === 42 &&
-      closed.shell.width === 582 && closed.shell.height === 42, "桌面规格");
-    assert(await desktop.getByRole("link").evaluateAll(links => links.length === 6 && links.every(link => {
+    assert(closed.header.height === 96 && closed.nav.width === 456 && closed.nav.height === 42 &&
+      closed.shell.width === 456 && closed.shell.height === 42, "桌面规格");
+    assert(await desktop.getByRole("link").evaluateAll(links => links.length === 4 && links.every(link => {
       const label = link.querySelector(".workspace-nav-label").getBoundingClientRect();
       const frame = link.getBoundingClientRect();
       return getComputedStyle(link).fontSize === "15px" && label.left >= frame.left && label.right <= frame.right;
-    })), "六项的 15 px 文字完整显示");
+    })), "四项的 15 px 文字完整显示");
     assert(await search.evaluate(button => {
       const box = button.getBoundingClientRect();
       return box.width === 36 && box.height === 36 && button.querySelector("svg").getBoundingClientRect().width === 18 &&
@@ -57,7 +57,7 @@ async page => {
     }), "独立的搜索点击区、图标与隔线");
     assert(await home.evaluate(link => getComputedStyle(link).fontWeight === "700" &&
       getComputedStyle(link.parentElement).backgroundColor === "rgb(220, 238, 229)"), "当前页使用浅绿和粗体");
-    checks.push("582×42 导航、52 顶栏、15 px 字体与独立搜索");
+    checks.push("456×42 导航、96 px 首页顶栏、15 px 字体与独立搜索");
 
     const modules = [
       ["工作台", "dashboard", [
@@ -75,13 +75,6 @@ async page => {
         ["附件库", "?view=prices&library=accessory"], ["辅料库", "?view=prices&library=auxiliary"],
         ["板料价格", "?view=prices&library=sheet"], ["喷涂价格", "?view=prices&library=coating"],
         ["包装价格", "?view=prices&library=packaging"]
-      ]],
-      ["技术任务", "eng", [
-        ["全部任务", "?role=eng&scope=all"], ["可领取", "?role=eng&status=claim"],
-        ["处理中", "?role=eng&status=technical"], ["已完成", "?role=eng&status=closed"]
-      ]],
-      ["采购跟进", "buy", [
-        ["采购总览", "?role=buy&scope=all"], ["待下单", "?role=buy&status=order"], ["跟进交期", "?role=buy&status=follow"]
       ]]
     ];
     const viewNames = [...new Set(modules.flatMap(([, , entries]) => entries.map(([label]) => label)))];
@@ -130,7 +123,7 @@ async page => {
       await checkEntries(panel, entries);
       await tab.waitForFunction(goal => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().height - goal) < 1,
         56 + 44 * Math.ceil(entries.length / 2));
-      assert((await geometry()).shell.width === 582 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
+      assert((await geometry()).shell.width === 456 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
       assert(await panel.getByRole("link").evaluateAll(links => {
         const boxes = links.map(link => link.getBoundingClientRect());
         const aligned = boxes.length === 1
@@ -145,7 +138,7 @@ async page => {
     await tab.mouse.move(10, 73);
     await shell.locator("xpath=self::*[not(@data-expanded)]").waitFor();
     assert(sameAnchors(closed, await geometry()), "收起时两侧位置固定");
-    checks.push("六组单行入口、展开高度和悬停切换");
+    checks.push("四组单行入口、展开高度和悬停切换");
 
     for (const [module, , entries] of modules) {
       for (const [name, route] of entries) {
@@ -158,7 +151,7 @@ async page => {
       }
     }
     await tab.goBack();
-    await verifyDestination("?role=buy&status=order");
+    await verifyDestination("?view=prices&library=coating");
     checks.push("全部视图的真实页面、实际筛选、选中态和历史后退");
 
     await sales.press("ArrowDown");
@@ -176,11 +169,12 @@ async page => {
     await tab.keyboard.press("ArrowUp");
     await sales.and(tab.locator(":focus")).waitFor();
     await tab.keyboard.press("Escape");
+    const beforeSearch = await geometry();
     await search.click();
     await searchInput.waitFor();
     let results = nav.getByRole("option");
     assert(await results.count() === viewNames.length, "搜索合并同一目标");
-    assert(sameAnchors(closed, await geometry()), "搜索不移动顶栏");
+    assert(sameAnchors(beforeSearch, await geometry()), "搜索不移动顶栏");
     for (const text of ["AE-202", "PRJ-0012", "林予安"]) {
       await searchInput.fill(text);
       await nav.getByText("未找到匹配的视图", { exact: true }).waitFor();
@@ -253,7 +247,7 @@ async page => {
     await mobile.getByRole("button", exact("查看采购跟进视图")).click();
     await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules.find(([, key]) => key === "buy")[2]);
     await mobile.getByRole("link", exact("待下单")).click();
-    await verifyDestination("?role=buy&status=order");
+    await verifyDestination("?view=prices&library=coating");
     await search.click();
     await searchInput.fill("我的待办");
     await nav.getByRole("option").click();
