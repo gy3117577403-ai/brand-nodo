@@ -33,12 +33,16 @@ async page => {
     await tab.route(queueRoute, route => route.fulfill({ json: { ...queueData, tasks: newRecord
       ? [...dated, makeReturn("chinese-added", "新到补件", 3)] : dated } }));
     await tab.goto(url.href);
-    await tracking.getByRole("heading", { name: /今天.*3 条更新/ }).waitFor();
+    const todayHeading = tracking.getByRole("heading", { name: /今天.*3 条更新/ });
+    await todayHeading.waitFor();
     await tracking.getByRole("heading", { name: /昨天.*1 条更新/ }).waitFor();
-    for (const time of ["刚刚", "7 分钟前", "2 小时前"]) {
-      await tracking.getByText(time, { exact: true }).waitFor({ state: "attached" });
+    for (const [index, minutes] of [0, 7, 120].entries()) {
+      const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "numeric", minute: "2-digit" })
+        .format(new Date(+now - minutes * 60_000));
+      await tracking.getByRole("button", { name: new RegExp(dated[index].name) }).getByText(time, { exact: true }).waitFor({ state: "attached" });
     }
-    assert(!english.test(await tracking.ariaSnapshot()), "补件追踪的读屏内容使用简体中文");
+    assert(await todayHeading.locator('[aria-hidden="true"]').count() === 0 &&
+      !english.test(await tracking.ariaSnapshot()), "分组保留中文计数读屏，右卡免于重复显示更新数量");
     newRecord = true;
     await queue.getByRole("button", { name: "刷新技术待办", exact: true }).click();
     await tracking.locator('[role="status"]').filter({ hasText: "新增记录，新到补件" }).waitFor({ state: "attached" });
@@ -69,7 +73,6 @@ async page => {
     await drawer.waitFor({ state: "hidden" });
     await tracking.getByRole("heading", { name: "补件追踪", exact: true }).click();
     await locate.hover();
-    await tab.screenshot({ path: "output/playwright/engineering-workweek.png", animations: "disabled" });
 
     await locate.click();
     const drawing = tab.getByRole("dialog", { name: "AE-202 双门控制柜 · B1", exact: true });
@@ -83,11 +86,10 @@ async page => {
       Math.abs(coordinates[0] - point.x * 100) < .01 && Math.abs(coordinates[1] - point.y * 100) < .01, "原 A4 图页及标注坐标能够定位");
     const close = drawing.getByRole("button", { name: "关闭图纸预览", exact: true });
     await close.waitFor();
-    await tab.screenshot({ path: "output/playwright/engineering-workweek-point.png", animations: "disabled" });
     await close.click();
     await drawing.waitFor({ state: "hidden" });
     await tab.waitForFunction(() => document.activeElement?.textContent?.trim() === "定位图纸标注");
-    return { checks: ["日期分组、相对时间和动态读屏", "排序、清除搜索及键盘展开", "交接记录中文化", "A4 定位、中文关闭和焦点返回"] };
+    return { checks: ["日期分组、发生时间和动态读屏", "排序、清除搜索及键盘展开", "交接记录中文化", "A4 定位、中文关闭和焦点返回"] };
   } finally {
     await context.close();
   }

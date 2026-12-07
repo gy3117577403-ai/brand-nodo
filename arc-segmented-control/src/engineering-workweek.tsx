@@ -86,31 +86,37 @@ function SupplementTracking({ tasks, now, busy, unavailable, onOpen, onLocate }:
   }).sort((first, second) => second.at.localeCompare(first.at));
   const waitingCount = updates.filter(update => update.waiting).length;
   const repliedCount = updates.length - waitingCount;
-  const events = updates.map<TimelineEvent>(({ task, returned, reply, waiting, locatedPoint, at }) => ({
-    id: task.id,
-    at,
-    title: task.name,
-    meta: engineeringTaskReference(task) + " · " + (waiting
-      ? "待销售补资料" : task.state === "working" ? "已补回 · 复核中" : "已补回 · 待复核"),
-    icon: waiting ? <FileClock /> : <FileCheck2 />,
-    tone: waiting ? "neutral" : "success",
-    detail: <div className="eng-supplement-detail">
-      <div className="eng-supplement-origin">
-        <span>退回 <time dateTime={returned.at}>{quoteTimeInput(returned.at).slice(5).replace("T", " ")}</time></span>
-        {waiting && task.salesperson && <span>销售跟进 <strong>{task.salesperson}</strong></span>}
-      </div>
-      <p>{task.returnNote || returned.note}</p>
-      {reply?.note && <p><strong>补件说明</strong> {reply.note}</p>}
-      <div className="eng-supplement-actions">
-        <Button type="button" variant="secondary" size="sm" aria-haspopup="dialog" disabled={busy}
-          onClick={event => onOpen(task.id, event.currentTarget)}>打开明细<ChevronRight size={14} aria-hidden="true" /></Button>
-        {locatedPoint && <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" disabled={busy}
-          onClick={event => onLocate(task, locatedPoint, event.currentTarget)}>
-          <ScanLine size={14} aria-hidden="true" />定位图纸标注
-        </Button>}
-      </div>
-    </div>,
-  }));
+  const events = updates.map<TimelineEvent>(({ task, returned, reply, waiting, locatedPoint, at }) => {
+    const request = task.returnNote || returned.note;
+    const status = waiting ? "待销售补资料" : task.state === "working" ? "已补回 · 复核中" : "已补回 · 待复核";
+    return {
+      id: task.id,
+      at,
+      title: task.name,
+      meta: <span className="eng-supplement-identity">
+        <span className="eng-supplement-reference">{engineeringTaskReference(task)}</span>
+        <span className="eng-supplement-status" data-tone={waiting ? "waiting" : "replied"}>{status}</span>
+      </span>,
+      icon: waiting ? <FileClock /> : <FileCheck2 />,
+      tone: waiting ? "neutral" : "success",
+      detail: <div className="eng-supplement-detail">
+        <p className="eng-supplement-message">{reply?.note || request}</p>
+        {waiting && task.salesperson && <p className="eng-supplement-context">销售跟进 <span>{task.salesperson}</span></p>}
+        {reply && <div className="eng-supplement-context">
+          <p>原退回 <time dateTime={returned.at}>{quoteTimeInput(returned.at).slice(5).replace("T", " ")}</time></p>
+          {reply.note && request && <p>原补件要求 <span>{request}</span></p>}
+        </div>}
+        <div className="eng-supplement-actions">
+          <Button type="button" variant="secondary" size="sm" className="eng-supplement-open" aria-haspopup="dialog" disabled={busy}
+            onClick={event => onOpen(task.id, event.currentTarget)}>打开明细<ChevronRight size={14} aria-hidden="true" /></Button>
+          {locatedPoint && <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" disabled={busy}
+            onClick={event => onLocate(task, locatedPoint, event.currentTarget)}>
+            <ScanLine size={14} aria-hidden="true" />定位图纸标注
+          </Button>}
+        </div>
+      </div>,
+    };
+  });
 
   return <section className="engineering-card eng-supplement-card" aria-labelledby="eng-supplement-title">
     <header className="engineering-card-heading eng-workweek-heading">
@@ -122,7 +128,7 @@ function SupplementTracking({ tasks, now, busy, unavailable, onOpen, onLocate }:
     </header>
     <div className="eng-supplement-body">
       {events.length ? <Timeline events={events} now={now} label="补件动态" locale="zh-CN" timeZone={timeZone}
-        maxHeight={236} defaultExpanded={[events[0].id]} />
+        showDayCount={false} showRelativeTime={false} maxHeight={236} defaultExpanded={[events[0].id]} />
         : <p className="eng-workweek-empty" role="status">{unavailable || "暂无待补资料或复核的记录"}</p>}
     </div>
   </section>;

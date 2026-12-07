@@ -64,7 +64,8 @@ async page => {
     await drawer.waitFor({ state: "hidden" });
     assert(await focused(panel) && await search.inputValue() === "AE-202" &&
       await dayTab(second.due).getAttribute("aria-selected") === "true", "从交期返回保留原日期及待办搜索");
-    await tracking.getByText(/S00048 · B1 · 明细 01 · 已补回 · 待复核/).waitFor();
+    const repliedRecord = tracking.getByRole("button", { name: /S00048 · B1 · 明细 01.*已补回 · 待复核/ });
+    await repliedRecord.waitFor();
     const trackOpen = tracking.getByRole("button", exact("打开明细"));
     await trackOpen.click();
     await drawer.getByText("S00048 · B1 · 明细 01", { exact: true }).waitFor();
@@ -89,9 +90,9 @@ async page => {
     assert(returned.ok(), "A4 标注及退回说明实际保存");
     const returnedTask = await returned.json();
     await refresh();
-    await tracking.getByText(/S00048 · B1 · 明细 01 · 待销售补资料/).waitFor();
-    assert(await tracking.getByText("1 待补", { exact: true }).isVisible(), "追踪计数随真实退回刷新");
     const record = tracking.getByRole("button", { name: /AE-202.*待销售补资料/ });
+    await record.waitFor();
+    assert(await tracking.getByText("1 待补", { exact: true }).isVisible(), "追踪计数随真实退回刷新");
     await record.press("Enter");
     assert(await record.getAttribute("aria-expanded") === "false", "时间线可用键盘收起");
     await record.press("Space");
@@ -105,7 +106,16 @@ async page => {
       return tab && highlight &&
         Math.abs(tab.getBoundingClientRect().left - highlight.getBoundingClientRect().left) < 1;
     });
+    const requirement = tracking.locator(".eng-supplement-message");
+    assert(await requirement.innerText() === note && await record.evaluate(button => {
+      const title = getComputedStyle(button.querySelector("[data-timeline-title]"));
+      const reference = getComputedStyle(button.querySelector(".eng-supplement-reference"));
+      return parseFloat(title.fontSize) > parseFloat(reference.fontSize) && Number(title.fontWeight) >= 600;
+    }), "待补要求单独突出，型号字号和字重优先于单号");
+    const timeCount = await tracking.locator("time").count();
+    assert(timeCount === 1 && await tracking.getByText("销售跟进", { exact: false }).isVisible(), "待补时间只显示一次，并保留跟进人");
     await live.screenshot({ path: "output/playwright/engineering-workweek.png", animations: "disabled" });
+    await tracking.screenshot({ path: "output/playwright/engineering-supplement-waiting.png", animations: "disabled" });
     await locate.click();
     const drawing = live.getByRole("dialog", exact("AE-202 双门控制柜 · B1"));
     const paper = drawing.locator(".sel-paper:not([hidden])");
@@ -133,9 +143,10 @@ async page => {
     });
     assert(resubmit.ok(), "销售在原单成功重提");
     await refresh();
-    await tracking.getByText(/S00048 · B1 · 明细 01 · 已补回 · 待复核/).waitFor();
+    await repliedRecord.waitFor();
     assert(await tracking.getByText("1 已补回", { exact: true }).isVisible() &&
-      await tracking.getByText(responseNote, { exact: false }).isVisible() && await locate.isVisible(), "同一记录显示新状态、销售说明和原标注");
+      await requirement.innerText() === responseNote && await tracking.getByText("原补件要求", { exact: false }).isVisible() &&
+      await locate.isVisible(), "补回后优先显示销售说明，保留原要求和标注");
 
     stage = "两栏、窄屏和日期收口";
     const wideLayout = await cards.evaluate(el => [...el.children].map(card => ({
