@@ -9,12 +9,13 @@ import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { Textarea } from "./arc/textarea/textarea";
-import { actOnEngineering, engineeringFileUrl, getEngineeringQueue, returnReasons,
+import { actOnEngineering, engineeringFileUrl, engineeringTaskReference, getEngineeringQueue, returnReasons,
   type EngineeringQueue, type EngineeringState, type EngineeringTask, type ReturnKind } from "./engineering-api";
 import { quoteTimeInput } from "./quote-flow-api";
 import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringReminders } from "./engineering-reminders";
+import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
 import "./engineering-theme.css";
 import "./engineering-workspace.css";
@@ -34,6 +35,7 @@ type Filing = { task: EngineeringTask; file: string };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type TaskRow = { id: string; due: string; task: EngineeringTask };
+type TaskSelection = { id: string; source: "queue" | "recent" };
 
 function dueTone(task: EngineeringTask, today: string) {
   if (!task.due || taskFilter(task.state) === "done") return undefined;
@@ -136,7 +138,7 @@ function EngineeringTasks() {
   const [data, setData] = useState<EngineeringQueue | null>(null);
   const [listSort, setListSort] = useState<SortState | null>(null);
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches);
-  const [selectedId, setSelectedId] = useState("");
+  const [selection, setSelection] = useState<TaskSelection | null>(null);
   const [viewer, openFile] = useState<Filing | null>(null);
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
   const [reason, setReason] = useState<ReturnKind>("details");
@@ -145,7 +147,7 @@ function EngineeringTasks() {
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  const queueRef = useRef<HTMLElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const activeFilter = useRef<ActiveFilter>(status === "done" ? "pending" : status);
   const restoreTask = useRef("");
   const actionOpener = useRef<HTMLElement | null>(null);
@@ -181,15 +183,18 @@ function EngineeringTasks() {
     };
   }, [refreshing]);
   const tasks = data?.tasks ?? [];
+  const recent = useMemo(() => recentReviews(data?.tasks ?? []), [data]);
   const rows = useMemo(() => (data?.tasks ?? []).filter(item => taskFilter(item.state) === status)
     .map(task => ({ id: task.id, due: task.due, task })), [data, status]);
   const orderedRows = useMemo(() => sortDataTableRows(rows, listSort), [rows, listSort]);
-  const task = tasks.find(item => item.id === selectedId);
+  const task = tasks.find(item => item.id === selection?.id);
   const shown = useDrawerItem(task);
-  const position = orderedRows.findIndex(row => row.id === shown?.id);
-  const previousId = position > 0 ? orderedRows[position - 1]?.id : undefined;
-  const nextId = position >= 0 ? orderedRows[position + 1]?.id : undefined;
+  const orderedIds = selection?.source === "recent" ? recent.map(row => row.task.id) : orderedRows.map(row => row.id);
+  const position = orderedIds.indexOf(shown?.id ?? "");
+  const previousId = position > 0 ? orderedIds[position - 1] : undefined;
+  const nextId = position >= 0 ? orderedIds[position + 1] : undefined;
   const historyOpen = status === "done";
+  const showRecent = !historyOpen && recent.length > 0;
   const queueTitle = historyOpen ? "办理记录" : "技术待办";
   const current = taskStatuses.find(item => item.value === status);
   const selectStatus = useCallback((value: TaskFilter) => {
@@ -201,26 +206,33 @@ function EngineeringTasks() {
     history.replaceState(history.state, "", address);
   }, []);
   useEffect(() => {
-    if (!selectedId || !data) return;
-    if (!task) setSelectedId("");
-    else if (taskFilter(task.state) !== status) selectStatus(taskFilter(task.state));
-  }, [data, selectedId, selectStatus, status, task]);
+    if (!selection || !data) return;
+    if (!task) setSelection(null);
+    else if (selection.source === "queue" && taskFilter(task.state) !== status) selectStatus(taskFilter(task.state));
+  }, [data, selection, selectStatus, status, task]);
   function switchFilter(value: TaskFilter) {
     if (processing.current || status === value) return;
     restoreTask.current = "";
-    setSelectedId("");
+    setSelection(null);
     setNotice("");
     setActionError("");
     selectStatus(value);
   }
-  function selectTask(id: string) {
+  function toggleHistory() {
+    switchFilter(historyOpen ? activeFilter.current : "done");
+    requestAnimationFrame(() => {
+      const target = historyOpen ? ".eng-history-button" : "#engineering-tasks-title";
+      layoutRef.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+    });
+  }
+  function selectTask(id: string, source: TaskSelection["source"] = "queue") {
     const target = tasks.find(item => item.id === id);
     if (!target || processing.current) return;
     const filter = taskFilter(target.state);
-    if (filter !== status) selectStatus(filter);
-    if (id === selectedId) return;
+    if (source === "queue" && filter !== status) selectStatus(filter);
+    if (id === selection?.id && source === selection.source) return;
     restoreTask.current = "";
-    setSelectedId(id);
+    setSelection({ id, source });
     setNotice("");
     setActionError("");
   }
@@ -229,8 +241,8 @@ function EngineeringTasks() {
   }
   function closeTask() {
     if (processing.current) return;
-    restoreTask.current = selectedId;
-    setSelectedId("");
+    restoreTask.current = selection?.id ?? "";
+    setSelection(null);
     setNotice("");
     setActionError("");
   }
@@ -239,8 +251,8 @@ function EngineeringTasks() {
     const id = restoreTask.current;
     restoreTask.current = "";
     if (!id) return;
-    const row = queueRef.current?.querySelector<HTMLButtonElement>(`[data-task-key="${CSS.escape(id)}"]`);
-    (row ?? queueRef.current?.querySelector<HTMLElement>("#engineering-tasks-title"))?.focus({ preventScroll: true });
+    const row = layoutRef.current?.querySelector<HTMLButtonElement>(`[data-task-key="${CSS.escape(id)}"]`);
+    (row ?? layoutRef.current?.querySelector<HTMLElement>("#engineering-tasks-title"))?.focus({ preventScroll: true });
   }
   function rememberActionOpener() {
     actionOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -268,7 +280,7 @@ function EngineeringTasks() {
       completionTimer.current = window.setTimeout(() => {
         completionTimer.current = null;
         setData(queue => queue && { ...queue, tasks: queue.tasks.map(item => item.id === updated.id ? updated : item) });
-        setSelectedId(updated.id);
+        setSelection({ id: updated.id, source: "queue" });
         selectStatus(taskFilter(updated.state));
         setDialog(null);
         setNotice(resultMessages[action]);
@@ -287,8 +299,8 @@ function EngineeringTasks() {
     void refreshing();
   }
   return <>
-    <div className="engineering-task-layout arc-workbench-theme eng-theme">
-      <section className="engineering-card eng-queue-card" id="engineering-tasks" ref={queueRef} aria-labelledby="engineering-tasks-title">
+    <div className="engineering-task-layout arc-workbench-theme eng-theme" ref={layoutRef}>
+      <section className="engineering-card eng-queue-card" id="engineering-tasks" aria-labelledby="engineering-tasks-title">
         <header className="engineering-card-heading eng-queue-heading">
           <h1 id="engineering-tasks-title" tabIndex={-1}><ClipboardList size={18} aria-hidden="true" />{queueTitle}</h1>
           <div className="eng-queue-actions">
@@ -297,11 +309,11 @@ function EngineeringTasks() {
                 selectTask(id);
                 requestAnimationFrame(() => drawerCloseButton()?.focus({ preventScroll: true }));
               }} />
-            <Button variant="ghost" size="sm" className="eng-history-button" disabled={busy}
-              onClick={() => switchFilter(historyOpen ? activeFilter.current : "done")}>
+            {!showRecent && <Button variant="ghost" size="sm" className="eng-history-button" disabled={busy}
+              onClick={toggleHistory}>
               {historyOpen ? <ArrowLeft size={15} aria-hidden="true" /> : <History size={15} aria-hidden="true" />}
               {historyOpen ? "返回待办" : "办理记录"}
-            </Button>
+            </Button>}
             <Button variant="ghost" size="sm" className="eng-icon-button" aria-label="刷新技术待办" title="刷新技术待办"
               disabled={busy} onClick={() => void refreshing()}>
               <RotateCcw size={15} aria-hidden="true" />
@@ -324,6 +336,8 @@ function EngineeringTasks() {
           onSelect={selectTask} onSort={setListSort} />
         {loadError && rows.length > 0 && <p className="eng-queue-message" role="alert">{loadError}</p>}
       </section>
+      {showRecent && <EngineeringRecentReviews reviews={recent} currentId={task?.id} busy={busy}
+        onSelect={id => selectTask(id, "recent")} onHistory={toggleHistory} />}
     </div>
     {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
       <DrawerContent side="right" id="engineering-task-detail" aria-label="任务详情" aria-labelledby={undefined}
@@ -332,15 +346,15 @@ function EngineeringTasks() {
         description={<span className="eng-detail-meta">
           <span className="eng-detail-topline">
             <span className="eng-detail-reference">
-              {[shown.quoteCode, shown.drawingRevision, "明细 " + String(shown.lineNumber).padStart(2, "0")].join(" · ")}
+              {engineeringTaskReference(shown)}
             </span>
             <span className="eng-detail-navigation" role="group" aria-label="切换任务">
               <Button variant="ghost" size="sm" aria-label="上一条" title="上一条" disabled={busy || !previousId}
-                onClick={() => { if (previousId) selectTask(previousId); }}>
+                onClick={() => { if (previousId) selectTask(previousId, selection?.source); }}>
                 <ChevronLeft size={16} aria-hidden="true" />
               </Button>
               <Button variant="ghost" size="sm" aria-label="下一条" title="下一条" disabled={busy || !nextId}
-                onClick={() => { if (nextId) selectTask(nextId); }}>
+                onClick={() => { if (nextId) selectTask(nextId, selection?.source); }}>
                 <ChevronRight size={16} aria-hidden="true" />
               </Button>
             </span>

@@ -40,6 +40,10 @@ export interface EngineeringQueue {
   tasks: EngineeringTask[];
 }
 
+export function engineeringTaskReference(task: EngineeringTask) {
+  return [task.quoteCode, task.drawingRevision, "明细 " + String(task.lineNumber).padStart(2, "0")].join(" · ");
+}
+
 export const returnReasons = [
   { value: "details", label: "缺少补充资料" },
   { value: "original", label: "原图缺失或无法打开" },
