@@ -26,8 +26,9 @@ function reviewSummary(task: EngineeringTask) {
   return { title: "核对要求", text: task.request, tone: "default" };
 }
 
-export function EngineeringTaskDetail({ task, busy, onFile, onEdit, onClaim, onActionError }: {
+export function EngineeringTaskDetail({ task, busy, feedback, feedbackError, onFile, onEdit, onClaim, onActionError }: {
   task: EngineeringTask; busy: boolean; onFile: (file: string) => void;
+  feedback: string; feedbackError: boolean;
   onEdit: (action: "return" | "complete") => void;
   onClaim: () => Promise<void>; onActionError: (error: unknown) => void;
 }) {
@@ -65,12 +66,8 @@ export function EngineeringTaskDetail({ task, busy, onFile, onEdit, onClaim, onA
 
   return <>
     <div className="eng-detail-body">
-      <div className="eng-detail-title">
-        <div>
-          <div className="eng-document-meta"><strong>{task.quoteCode}</strong><span>{task.drawingRevision}</span><span>明细 {String(task.lineNumber).padStart(2, "0")}</span></div>
-          <h2>{task.name}</h2>
-          <p>{task.customer}{task.assignee && <> · <span>{task.assignee}</span></>}</p>
-        </div>
+      <div className="eng-detail-context">
+        <span>{[task.customer, task.assignee].filter(Boolean).join(" · ")}</span>
         <ReviewStatus task={task} />
       </div>
       <section className="eng-request" data-tone={summary.tone} aria-label={summary.title}>
@@ -110,6 +107,7 @@ export function EngineeringTaskDetail({ task, busy, onFile, onEdit, onClaim, onA
       </details>
     </div>
     <footer className="eng-detail-actions">
+      {feedback && <p className="eng-task-feedback" role={feedbackError ? "alert" : "status"}>{feedback}</p>}
       {task.due && <span className="eng-task-deadline">截止 <time dateTime={task.due}>{task.due}</time></span>}
       {task.state === "done" && <span className="eng-task-done"><CircleCheck size={15} aria-hidden="true" />销售可提交核算</span>}
       {actionable && <div className="eng-action-buttons">
@@ -117,7 +115,8 @@ export function EngineeringTaskDetail({ task, busy, onFile, onEdit, onClaim, onA
         {task.state === "pending"
           ? <ActionButton className="eng-primary-action" label="接单" pendingLabel="接单中" successLabel="已接单"
               onAction={onClaim} onActionError={onActionError} />
-          : <Button variant="primary" size="sm" disabled={busy} onClick={() => onEdit("complete")}>完成核对</Button>}
+          : <Button variant="primary" size="sm" className="eng-primary-action" disabled={busy}
+              onClick={() => onEdit("complete")}>完成核对</Button>}
       </div>}
     </footer>
   </>;

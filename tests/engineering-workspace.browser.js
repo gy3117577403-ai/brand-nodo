@@ -43,13 +43,17 @@ async page => {
       "服务端技术岗预览打开自己的首页和岗位菜单");
     await engineering.screenshot({ path: "output/playwright/engineering-workspace-home.png", animations: "disabled" });
 
-    for (const label of ["处理中", "待补资料", "已完成", "待接收"]) {
+    for (const label of ["处理中", "待补资料", "待接收"]) {
       const filter = home.getByRole("button", exact(label));
       await filter.click();
       await home.getByText("暂无" + label + "任务", { exact: true }).waitFor();
       assert(await filter.getAttribute("aria-pressed") === "true", "技术待办状态 " + label);
     }
-    checks.push("技术默认首页、三项导航和四种状态的空列表");
+    await home.getByRole("button", exact("办理记录")).click();
+    await home.getByText("暂无办理记录", { exact: true }).waitFor();
+    await home.getByRole("button", exact("返回待办")).click();
+    await home.getByRole("heading", exact("技术待办")).waitFor();
+    checks.push("技术默认首页、三项导航、三种待办状态及办理记录空列表");
 
     await primaryLinks(engineering).filter({ hasText: "3D 模型配置" }).click();
     const models = engineering.getByRole("main", exact("3D 模型配置"));

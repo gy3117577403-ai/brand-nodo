@@ -62,7 +62,9 @@ async page => {
 
     await engineer.goto(engineeringOrigin + "/");
     const tech = engineer.getByRole("main", exact("技术工作台"));
-    const detail = tech.getByRole("complementary", exact("任务详情"));
+    const detail = engineer.getByRole("dialog", exact("任务详情"));
+    const cabinetRow = tech.getByRole("table", exact("技术任务列表")).getByRole("button", { name: /AE-202 双门控制柜/ });
+    await cabinetRow.click();
     await detail.getByRole("heading", exact("AE-202 双门控制柜")).waitFor();
     await detail.getByText(requirements, { exact: true }).first().waitFor();
     await detail.getByRole("button", { name: /AE-202-B1\.pdf/ }).click();
@@ -78,7 +80,7 @@ async page => {
     "技术只能通过交接读取 B1，销售列表和 A0 旧图仍独立授权");
     await engineer.keyboard.press("Escape");
     await detail.getByRole("button", exact("接单")).click();
-    await detail.locator(".eng-detail-title").getByText("周临", { exact: true }).waitFor();
+    await detail.locator(".eng-detail-context").getByText(/周临/).waitFor();
     const secondClaim = await post(engineer, peerOrigin, "/api/engineering/" + taskId + "/claim",
       { version: 1 }, "engineering");
     assert(secondClaim.status() === 409, "另一技术员的旧视图接单失败");
@@ -108,6 +110,7 @@ async page => {
 
     await engineer.getByRole("button", exact("刷新技术待办")).click();
     await tech.getByRole("button", exact("待接收")).click();
+    await cabinetRow.click();
     await detail.getByText("补件待复核", { exact: true }).waitFor();
     await detail.getByRole("button", { name: /AE-202-B1-A4安装孔位\.pdf/ }).click();
     await originalViewer.locator(".sel-paper:not([hidden]) canvas").waitFor();
@@ -119,6 +122,7 @@ async page => {
     await finish.getByRole("button", exact("保存结论")).click();
     await detail.getByText(conclusion, { exact: true }).first().waitFor();
     await engineer.reload();
+    await cabinetRow.click();
     await detail.getByText(conclusion, { exact: true }).first().waitFor();
     const summary = await (await engineer.request.get(engineeringOrigin + "/api/engineering")).json();
     assert(summary.tasks.length === 1 && summary.tasks[0].id === taskId && summary.tasks[0].events.length === 6

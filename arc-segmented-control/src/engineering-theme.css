@@ -1,0 +1,89 @@
+/* The work proposal uses violet for selection and teal for actions. Apply it to the engineering home. */
+:root[data-engineering-home] {
+  --canvas: #fff;
+  --canvas-glow: transparent;
+  --eng-card-surface: #fff;
+  --surface: var(--eng-card-surface);
+  --raised: var(--eng-card-surface);
+  --well: #f7f8fa;
+  --hover: #f1f3f5;
+  --selected: #f0ecf7;
+  --selected-strong: #e5ddf0;
+  --text: #15221c;
+  --secondary: #4e5d55;
+  --muted: #596962;
+  --eng-accent: #655389;
+  --accent: var(--eng-accent);
+  --focus: var(--eng-accent);
+  --brand-glint-tint: var(--eng-accent);
+  --brand-glint: #8973ad;
+  --edge: #d8cee5;
+  --line: #edf0f3;
+  --control-outline: #d8cee5;
+  --scope-border: #d8cee5;
+  --selected-outline: #c2b1d7;
+  --scroll-thumb: #d8cee5;
+  --shadow-rgb: 35 44 58;
+  --eng-action: #246a72;
+  --eng-action-hover: #1c565e;
+  --eng-action-ink: #fff;
+  --eng-operation: #246a72;
+  --eng-operation-fill: #e8f3f3;
+  --avatar-surface: #f0ecf7;
+  --avatar-ink: #655389;
+  --amber-surface: #f7efe1;
+  --amber-ink: #824817;
+  --overdue: #9a503b;
+}
+
+:root[data-engineering-home][data-theme="dark"] {
+  --canvas: #17151c;
+  --canvas-glow: #30283d;
+  --eng-card-surface: #231f2b;
+  --raised: #2d2738;
+  --well: #292430;
+  --hover: #342c42;
+  --selected: #393047;
+  --selected-strong: #453856;
+  --text: #eeebf3;
+  --secondary: #c4bdcf;
+  --muted: #aaa0b7;
+  --eng-accent: #c8b8e7;
+  --brand-glint: #f4efff;
+  --edge: #493e56;
+  --line: #393140;
+  --control-outline: #574967;
+  --scope-border: #574967;
+  --selected-outline: #8b77a6;
+  --scroll-thumb: #62536f;
+  --shadow-rgb: 0 0 0;
+  --eng-action-hover: #2c7078;
+  --eng-operation: #9ad1d7;
+  --eng-operation-fill: #233e43;
+  --avatar-surface: #3a3048;
+  --avatar-ink: #dacbed;
+  --amber-surface: #44392a;
+  --amber-ink: #eed5ac;
+  --overdue: #eba78e;
+}
+
+:root[data-engineering-home][data-theme] .workspace-nav {
+  --workspace-nav-current-fill: var(--selected);
+  --workspace-nav-hover-fill: var(--hover);
+}
+
+:root[data-engineering-home] .arc-workbench-theme.eng-theme {
+  --surface: var(--eng-card-surface);
+  --surface-raised: var(--eng-card-surface);
+  --surface-muted: var(--well);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--edge);
+  --border-subtle: var(--line);
+  --border-strong: var(--selected-outline);
+  --accent: var(--eng-accent);
+  --accent-strong: var(--eng-accent);
+  --focus-outline: var(--eng-accent);
+  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+}

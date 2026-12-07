@@ -1001,7 +1001,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=70">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=71">
 </head>
 <body>
   <div class="workspace">
@@ -1363,7 +1363,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=70"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=71"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=20"></script>
   <script src="./workbench-home.js?v=20"></script>
@@ -2227,6 +2227,7 @@
       const section = route.get("view");
       const onPrices = section === "prices";
       engineeringSection = section === "models" ? "models" : "tasks";
+      document.documentElement.toggleAttribute("data-engineering-home", !onPrices && engineeringSection === "tasks");
       const nextView = onPrices ? priceView : engineeringView;
       const focusNav = activeView !== nextView && activeView?.page.contains(document.activeElement);
       if (section !== "prices" && section !== "models" &&
@@ -2241,7 +2242,10 @@
           engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" })
         );
         renderEngineering?.(engineeringSection);
-      } else document.title = "价格库 · NODO";
+      } else {
+        renderEngineering?.(null);
+        document.title = "价格库 · NODO";
+      }
       showPriceLibrary(onPrices, route.get("library"));
       syncWorkspaceNavigation();
       if (!onPrices && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor) {

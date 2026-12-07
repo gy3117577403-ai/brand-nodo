@@ -47,6 +47,7 @@ export interface DrawerContentProps
   extends ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   title: string;
   description?: string;
+  closeLabel?: string;
   children: ReactNode;
   side?: "left" | "right" | "top" | "bottom";
   /** Renders the drawer inside this element instead of the page body, anchored to its edges. The element needs position: relative and overflow: hidden. */
@@ -81,6 +82,7 @@ function SwapText({ text }: { text: string }) {
 export function DrawerContent({
   title,
   description,
+  closeLabel = "Close drawer",
   children,
   side = "right",
   container,
@@ -134,7 +136,7 @@ export function DrawerContent({
           </DialogPrimitive.Description>
         ) : null}
       </div>
-      <DialogPrimitive.Close className={styles.close} aria-label="Close drawer">
+      <DialogPrimitive.Close className={styles.close} aria-label={closeLabel}>
         <X size={16} strokeWidth={1.75} aria-hidden="true" />
       </DialogPrimitive.Close>
     </motion.div>

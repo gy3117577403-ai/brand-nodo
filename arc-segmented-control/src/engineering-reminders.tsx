@@ -1,4 +1,7 @@
-import { CalendarClock, ChevronRight } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { CalendarClock, ChevronDown, ChevronRight, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { Button } from "./arc/button/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import type { EngineeringTask } from "./engineering-api";
 import { quoteTimeInput } from "./quote-flow-api";
@@ -47,6 +50,8 @@ export function EngineeringReminders({ tasks, currentId, busy, loadError, onSele
   tasks: EngineeringTask[] | undefined; currentId?: string;
   busy: boolean; loadError: string; onSelect: (id: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const handedOff = useRef(false);
   const now = Date.now();
   const today = quoteTimeInput(now, 10);
   const dueBy = quoteTimeInput(now + 2 * dayMs, 10);
@@ -72,23 +77,47 @@ export function EngineeringReminders({ tasks, currentId, busy, loadError, onSele
     });
   const unavailable = tasks ? "" : loadError || "正在读取工程提醒…";
 
-  return <section className="engineering-card eng-reminder-card" aria-labelledby="engineering-reminders-title">
-    <Tabs defaultValue="due" className="eng-reminder-tabs">
-      <header className="engineering-card-heading eng-reminder-heading">
-        <h2 id="engineering-reminders-title"><CalendarClock size={17} aria-hidden="true" />工程提醒</h2>
-        <TabsList aria-label="工程提醒分类">
-          <TabsTrigger value="due">临期</TabsTrigger>
-          <TabsTrigger value="handoff">最新交接</TabsTrigger>
-        </TabsList>
-      </header>
-      <TabsContent value="due" className="eng-reminder-panel">
-        <ReminderList items={deadlines} currentId={currentId} busy={busy} onSelect={onSelect}
-          emptyMessage={unavailable || "暂无逾期或未来两天到期的任务"} />
-      </TabsContent>
-      <TabsContent value="handoff" className="eng-reminder-panel">
-        <ReminderList items={handoffs} currentId={currentId} busy={busy} onSelect={onSelect}
-          emptyMessage={unavailable || "暂无销售交接或补件重提"} />
-      </TabsContent>
-    </Tabs>
-  </section>;
+  function select(id: string) {
+    handedOff.current = true;
+    setOpen(false);
+    onSelect(id);
+  }
+
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger asChild>
+      <Button variant="secondary" size="sm" className="eng-reminder-trigger" disabled={busy}>
+        <CalendarClock size={15} aria-hidden="true" />工程提醒<ChevronDown size={12} aria-hidden="true" />
+      </Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content side="bottom" align="end" sideOffset={8} collisionPadding={12}
+        aria-label="工程提醒" className="engineering-card eng-reminder-popover arc-workbench-theme eng-theme"
+        onCloseAutoFocus={event => {
+          if (handedOff.current) event.preventDefault();
+          handedOff.current = false;
+        }}>
+        <Tabs defaultValue="due" className="eng-reminder-tabs">
+          <header className="engineering-card-heading eng-reminder-heading">
+            <TabsList aria-label="工程提醒分类">
+              <TabsTrigger value="due">临期</TabsTrigger>
+              <TabsTrigger value="handoff">最新交接</TabsTrigger>
+            </TabsList>
+            <Popover.Close asChild>
+              <Button variant="ghost" size="sm" className="eng-icon-button" aria-label="关闭工程提醒">
+                <X size={15} aria-hidden="true" />
+              </Button>
+            </Popover.Close>
+          </header>
+          <TabsContent value="due" className="eng-reminder-panel">
+            <ReminderList items={deadlines} currentId={currentId} busy={busy} onSelect={select}
+              emptyMessage={unavailable || "暂无逾期或未来两天到期的任务"} />
+          </TabsContent>
+          <TabsContent value="handoff" className="eng-reminder-panel">
+            <ReminderList items={handoffs} currentId={currentId} busy={busy} onSelect={select}
+              emptyMessage={unavailable || "暂无销售交接或补件重提"} />
+          </TabsContent>
+        </Tabs>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }
