@@ -1,6 +1,7 @@
 import { ChevronRight, History } from "lucide-react";
 import { Button } from "./arc/button/button";
 import { engineeringTaskReference, type EngineeringTask } from "./engineering-api";
+import { EngineeringCardArt } from "./engineering-card-art";
 import { formatQuoteTime, quoteTimeInput } from "./quote-flow-api";
 
 export function recentReviews(tasks: EngineeringTask[]) {
@@ -19,6 +20,7 @@ export function EngineeringRecentReviews({ reviews, currentId, busy, onSelect, o
   return <section className="engineering-card eng-recent-reviews" aria-labelledby="engineering-recent-title">
     <header className="engineering-card-heading eng-recent-heading">
       <h2 id="engineering-recent-title"><History size={16} aria-hidden="true" />最近核对</h2>
+      <EngineeringCardArt kind="reviews" />
       <Button variant="ghost" size="sm" className="eng-history-button" disabled={busy} onClick={onHistory}>
         办理记录<ChevronRight size={14} aria-hidden="true" />
       </Button>

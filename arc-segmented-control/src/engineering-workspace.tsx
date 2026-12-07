@@ -14,6 +14,7 @@ import { actOnEngineering, engineeringFileUrl, engineeringTaskReference, getEngi
 import { quoteTimeInput } from "./quote-flow-api";
 import { explain } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
+import { EngineeringCardArt } from "./engineering-card-art";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringModelResources } from "./engineering-model-resources";
@@ -81,7 +82,9 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
     if (above < 0) list.scrollTop += above;
     else if (below > 0) list.scrollTop += below;
   }, [currentId]);
-  const today = quoteTimeInput(Date.now(), 10);
+  const now = Date.now();
+  const today = quoteTimeInput(now, 10);
+  const dueBy = quoteTimeInput(now + 2 * 86_400_000, 10);
   const columns: DataColumn<TaskRow>[] = [
     { key: "model", label: "型号 / 客户", width: "36%", sortable: false,
       render: (_, { task: row }) => <button type="button" aria-expanded={row.id === currentId}
@@ -100,7 +103,8 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
       render: (_, { task: row }) => {
         if (!row.due) return "—";
         const urgency = dueTone(row, today);
-        return <span className="eng-table-deadline" data-urgency={urgency}>
+        const approaching = taskFilter(row.state) !== "done" && row.due <= dueBy;
+        return <span className="eng-table-deadline" data-urgency={urgency ?? (approaching ? "soon" : undefined)}>
           {urgency && <small>{urgency === "overdue" ? "已逾期" : "今天到期"}</small>}
           <time dateTime={row.due}>{row.due}</time>
         </span>;
@@ -326,6 +330,18 @@ function EngineeringTasks() {
       <section className="engineering-card eng-queue-card" id="engineering-tasks" aria-labelledby="engineering-tasks-title">
         <header className="engineering-card-heading eng-queue-heading">
           <h1 id="engineering-tasks-title" tabIndex={-1}><ClipboardList size={18} aria-hidden="true" />{queueTitle}</h1>
+          {!historyOpen && <div className="eng-queue-toolbar">
+            <SegmentedControl className="engineering-task-filter" label="技术任务状态"
+              options={taskStatuses.map(option => {
+                const count = tasks.filter(item => item.state === option.value).length;
+                return { ...option, accessory: data && <small aria-hidden="true" data-empty={!count || undefined}>{count}</small> };
+              })}
+              value={status} onValueChange={value => {
+                const filter = taskStatuses.find(item => item.value === value);
+                if (filter) switchFilter(filter.value);
+              }} />
+          </div>}
+          <EngineeringCardArt kind="tasks" />
           <div className="eng-queue-actions">
             <EngineeringReminders tasks={data?.tasks} currentId={task?.id} busy={busy}
               loadError={loadError} onSelect={id => {
@@ -343,17 +359,6 @@ function EngineeringTasks() {
             </Button>
           </div>
         </header>
-        {!historyOpen && <div className="eng-queue-toolbar">
-          <SegmentedControl className="engineering-task-filter" label="技术任务状态"
-            options={taskStatuses.map(option => {
-              const count = tasks.filter(item => item.state === option.value).length;
-              return { ...option, accessory: data && <small aria-hidden="true" data-empty={!count || undefined}>{count}</small> };
-            })}
-            value={status} onValueChange={value => {
-              const filter = taskStatuses.find(item => item.value === value);
-              if (filter) switchFilter(filter.value);
-            }} />
-        </div>}
         <TaskTable rows={rows} currentId={task?.id} busy={busy}
           emptyMessage={loadError || (data ? historyOpen ? "暂无办理记录" : "暂无" + current?.label + "任务" : "正在读取技术待办…")}
           onSelect={selectTask} onSort={setListSort} />

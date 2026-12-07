@@ -5,6 +5,7 @@ import { Card } from "./arc/card/card";
 import { Combobox } from "./arc/combobox/combobox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { getEngineeringModel, listEngineeringModels, type EngineeringModelEntry, type EngineeringModelPreview } from "./engineering-api";
+import { EngineeringCardArt } from "./engineering-card-art";
 import { ReviewStatus } from "./engineering-task-detail";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { PriceRequestError, recentPriceViewsEvent, recordPriceView } from "./price-library-api";
@@ -167,6 +168,8 @@ export function EngineeringModelResources({ onOpenTask }: {
 
   return <>
     <Card title="模型资料" role="region" aria-label="模型资料" className="engineering-card eng-model-card">
+      <Box className="eng-model-heading-icon" size={16} aria-hidden="true" />
+      <EngineeringCardArt kind="models" />
       <div className="eng-model-controls">
         <div className="eng-model-search">
           <Combobox ref={search} id="engineering-model-search" label="搜索型号、名称或单号"
@@ -197,8 +200,13 @@ export function EngineeringModelResources({ onOpenTask }: {
             <span className="eng-model-row-icon">
               {item.kind === "accessory" ? <Box size={15} aria-hidden="true" /> : <Layers size={15} aria-hidden="true" />}
             </span>
-            <span className="eng-model-row-label"><strong>{item.name}</strong>
-              <small>{[item.code, kind, version].filter(Boolean).join(" · ")}</small></span>
+            <span className="eng-model-row-label">
+              <span className="eng-model-row-title">
+                <strong>{item.name}</strong>
+                {version && <span className="eng-model-version">{version}</span>}
+              </span>
+              <small>{[item.code, kind].filter(Boolean).join(" · ")}</small>
+            </span>
             {item.relatedQuotes.length > 0 && <span className="eng-model-row-quote">{item.relatedQuotes[0]}</span>}
             <ChevronRight size={14} aria-hidden="true" />
           </button>
