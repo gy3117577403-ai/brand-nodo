@@ -1,3 +1,4 @@
+import { newRecordId } from "./record-id";
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import Button from "./arc/button/button";
@@ -90,7 +91,7 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
       </div>)}
       {!compact && <>
         <div className="customer-editor-label"><h4>地址</h4><button type="button" onClick={() => update({ addresses: [...draft.addresses,
-          { id: crypto.randomUUID(), kind: "delivery", label: "", address: "", isDefault: !draft.addresses.some(a => a.kind === "delivery") }] })}><Plus size={14}/>添加地址</button></div>
+          { id: newRecordId(), kind: "delivery", label: "", address: "", isDefault: !draft.addresses.some(a => a.kind === "delivery") }] })}><Plus size={14}/>添加地址</button></div>
         {draft.addresses.map((a,i) => <div key={a.id} className="customer-fields customer-child">
           <label>地址类型<select value={a.kind} onChange={e => address(a.id, { kind:e.target.value as Address["kind"], isDefault:false })}>
             {Object.entries(addressTypes).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>

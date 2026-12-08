@@ -1,3 +1,4 @@
+import { newRecordId } from "./record-id";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, FileStack, Plus, Trash2 } from "lucide-react";
@@ -32,7 +33,7 @@ interface Session {
 }
 const acceptedFiles = ".pdf,.dxf,.dwg,.step,.stp,.png,.jpg,.jpeg,.webp";
 const makeLine = (number: number): IntakeLine => ({
-  key: crypto.randomUUID(), number, name: "", quantity: "1", unit: "件",
+  key: newRecordId(), number, name: "", quantity: "1", unit: "件",
   material: "", thickness: "", requirements: "", revision: "", files: []
 });
 const lineLabel = (number: number) => "明细 " + String(number).padStart(2, "0");
@@ -88,7 +89,7 @@ function QuoteIntake({ open, session, options, close }: {
   }
   function importInquiry(draft: SalesDraft) {
     const receipt = draft.intake;
-    const imported = receipt.lines.map(item => ({ ...item, originLineKey: item.key, key: crypto.randomUUID() }));
+    const imported = receipt.lines.map(item => ({ ...item, originLineKey: item.key, key: newRecordId() }));
     setCustomerId(receipt.customerId ?? ""); setContactId(receipt.contactId ?? "");
     setLegacyName(receipt.customerId ? "" : receipt.customer || ""); setQuery(""); setCreating(null);
     setDue(receipt.due);
@@ -332,7 +333,7 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
   return {
     open(kind: IntakeKind, customer?: Customer) {
       if (open) return;
-      session = { id: crypto.randomUUID(), kind, customer, trigger: document.activeElement as HTMLElement, projects: options.getProjects(), inquiries: options.getInquiries() };
+      session = { id: newRecordId(), kind, customer, trigger: document.activeElement as HTMLElement, projects: options.getProjects(), inquiries: options.getInquiries() };
       open = true;
       render();
     },

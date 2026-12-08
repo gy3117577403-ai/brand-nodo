@@ -1,3 +1,4 @@
+import { newRecordId } from "./record-id";
 import { ArrowUpRight, FileText } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -131,7 +132,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
     const fields = new FormData(event.currentTarget);
     const next = String(fields.get("nextAt") ?? "");
     const line = String(fields.get("lineId") ?? "");
-    followupId.current ??= crypto.randomUUID();
+    followupId.current ??= newRecordId();
     const payload = {
       id: followupId.current, previousId: detail?.nextFollowup?.id ?? null,
       outcome: String(fields.get("outcome") ?? "") as QuoteFollowup["outcome"],

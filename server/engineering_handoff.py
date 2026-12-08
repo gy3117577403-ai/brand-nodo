@@ -66,7 +66,14 @@ def latest(db, qid, lid):
     ).fetchone()
 
 
-def summary(row):
+def member_name(db, member):
+    if not member or member in MEMBERS:
+        return MEMBERS.get(member, "")
+    row = db.execute("SELECT name FROM office_accounts WHERE id=?", (member,)).fetchone()
+    return row["name"] if row else ""
+
+
+def summary(row, assignee=None):
     packet = json.loads(row["packet"])
     original = packet["original"]
     restored = [file for file in json.loads(row["supplement_files"]) if file["sha256"] == original["sha256"]]
@@ -74,7 +81,8 @@ def summary(row):
         "id": row["id"], "state": row["state"], "version": row["version"],
         "drawingRevision": original["revisionLabel"], "originalFileId": (restored[-1] if restored else original)["id"],
         "inputRevision": row["input_revision"],
-        "assignee": MEMBERS.get(row["assignee"], ""), "returnKind": row["return_kind"],
+        "assignee": MEMBERS.get(row["assignee"], "") if assignee is None else assignee,
+        "returnKind": row["return_kind"],
         "returnNote": row["return_note"], "returnPoint": json.loads(row["return_point"]),
         "conclusion": row["conclusion"], "updated": row["updated"],
         "resubmitted": row["state"] == "pending" and bool(row["return_kind"]),
@@ -86,15 +94,16 @@ def quote_statuses(db, qid):
     for row in db.execute(
         "SELECT * FROM engineering_tasks WHERE quote_id=? ORDER BY input_revision DESC", (qid,)
     ):
-        result.setdefault(row["line_id"], []).append(summary(row))
+        result.setdefault(row["line_id"], []).append(summary(row, member_name(db, row["assignee"])))
     return result
 
 
-def find(db, company, task_id, *, owner=None):
+def find(db, company, task_id, *, owner=None, team=None):
     row = db.execute(
         """SELECT t.*,q.owner AS owner FROM engineering_tasks t JOIN quotes q ON q.id=t.quote_id
-           WHERE t.id=? AND t.company=? AND q.company=?""",
-        (task_id, company, company),
+           WHERE t.id=? AND t.company=? AND q.company=?
+             AND (? IS NULL OR EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?))""",
+        (task_id, company, company, team, team),
     ).fetchone()
     need(row and (owner is None or row["owner"] == owner), "未找到可办理的技术任务。", 404)
     return row
@@ -102,7 +111,7 @@ def find(db, company, task_id, *, owner=None):
 
 def view(db, row, member=None):
     return {
-        **summary(row), **json.loads(row["packet"]),
+        **summary(row, member_name(db, row["assignee"])), **json.loads(row["packet"]),
         "assignedToMe": bool(member and row["assignee"] == member),
         "supplements": json.loads(row["supplement_files"]),
         "events": [dict(event) for event in db.execute(
@@ -111,13 +120,32 @@ def view(db, row, member=None):
     }
 
 
-def queue(db, company, member):
+def can_read_task(row, member):
+    return row["state"] == "pending" or row["assignee"] == member
+
+
+def queue(db, company, member, *, team=None):
     rows = db.execute(
         """SELECT t.* FROM engineering_tasks t JOIN quotes q ON q.id=t.quote_id
-           WHERE t.company=? AND q.company=? ORDER BY t.updated DESC, t.rowid DESC""",
-        (company, company),
+           WHERE t.company=? AND q.company=?
+             AND (? IS NULL OR EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?))
+           ORDER BY t.updated DESC, t.rowid DESC""",
+        (company, company, team, team),
     )
-    return {"member": MEMBERS[member], "tasks": [view(db, row, member) for row in rows]}
+    tasks = []
+    for row in rows:
+        if team is None or can_read_task(row, member):
+            tasks.append(view(db, row, member))
+        elif row["state"] in {"working", "supplement"}:
+            packet = json.loads(row["packet"])
+            tasks.append({
+                **{key: packet[key] for key in ("quoteCode", "lineNumber", "name", "due")},
+                "id": row["id"], "state": row["state"], "version": row["version"],
+                "drawingRevision": packet["original"]["revisionLabel"], "customer": "",
+                "assignee": member_name(db, row["assignee"]), "assignedToMe": False,
+                "updated": row["updated"], "events": [], "restricted": True,
+            })
+    return {"member": member_name(db, member), "tasks": tasks}
 
 
 def event(db, task_id, version, action, actor, note, at):
@@ -218,7 +246,7 @@ def move(db, row, action, actor, note, state, *,
 def act(db, row, action, member, data):
     check_version(row, data)
     state, assignee = row["state"], row["assignee"]
-    actor = MEMBERS[member]
+    actor = member_name(db, member)
     if action == "return":
         need(state == "pending" or (state == "working" and assignee == member),
              "只有待接收任务或本人正在处理的任务可退回。", 409)

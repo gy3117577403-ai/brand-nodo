@@ -20,6 +20,7 @@ export interface EngineeringSummary {
 }
 
 export interface EngineeringTask extends EngineeringSummary {
+  restricted?: boolean;
   quoteCode: string;
   lineNumber: number;
   name: string;

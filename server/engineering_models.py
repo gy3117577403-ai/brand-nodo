@@ -6,11 +6,13 @@ import price_library
 from workspace_common import need
 
 
-def references(db, company, key=None):
+def references(db, company, key=None, *, member=None, team=None):
     # Older handoffs did not store the catalogue ID in the packet. The current
     # line can supply it only while it is still the exact handed-off revision.
+    office_scope = ("""AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=:team)
+                        AND (t.state='pending' OR t.assignee=:member)""" if team is not None else "")
     return db.execute(
-        """SELECT t.id AS task_id, t.quote_id, t.line_id, t.state, t.return_kind,
+        f"""SELECT t.id AS task_id, t.quote_id, t.line_id, t.state, t.return_kind,
                   q.code AS quote_code, l.ordinal AS line_number, e.at AS used_at,
                   json_extract(t.packet, '$.original.revisionLabel') AS drawing_revision,
                   json_extract(part.value, '$.id') AS model_id,
@@ -26,17 +28,18 @@ def references(db, company, key=None):
                 ON parts.key IN ('accessory', 'auxiliary')
            JOIN json_each(parts.value) AS part
            WHERE t.company=:company
+             {office_scope}
              AND json_type(part.value, '$.id')='text'
              AND json_type(part.value, '$.version') IN ('integer', 'null')
              AND (:key IS NULL OR json_extract(part.value, '$.id')=:key)
            ORDER BY e.at DESC, t.rowid DESC""",
-        {"company": company, "key": key},
+        {"company": company, "key": key, "team": team, "member": member},
     )
 
 
-def directory(db, company, member):
+def directory(db, company, member, *, team=None):
     quotes = {}
-    for ref in references(db, company):
+    for ref in references(db, company, member=member, team=team):
         identity = (ref["model_id"], ref["model_version"])
         quotes.setdefault(identity, {})[ref["quote_code"]] = None
     rows = db.execute(
@@ -60,10 +63,12 @@ def directory(db, company, member):
     return {"items": items}
 
 
-def detail(db, company, member, key, version, *, root, covers):
+def detail(db, company, member, key, version, *, root, covers, team=None):
     row = price_library.find(db, company, key)
     need(row["kind"] in price_library.MODEL_KINDS, "此档案不属于模型资料。", 404)
     record = price_library.public_record(row, root=root, covers=covers, view=True, editable=False)
+    if team is not None:
+        price_library.hide_prices(record)
     current = record["version"]
     need(version == ("" if current is None else str(current)), "此资料的版次已不可用。", 409)
     seen = db.execute(
@@ -73,7 +78,7 @@ def detail(db, company, member, key, version, *, root, covers):
     ).fetchone()
     documents = {}
     uses = []
-    for ref in references(db, company, key):
+    for ref in references(db, company, key, member=member, team=team):
         if ref["model_version"] != current:
             continue
         reference = {

@@ -239,8 +239,8 @@ function LibraryTab({ kind, toolbarHost, target }: {
   </>;
 }
 
-function PriceLibrary({ kind, select, target }: {
-  kind: PriceKind; select: (kind: PriceKind) => void; target?: PriceTarget;
+function PriceLibrary({ kind, select, target, kinds }: {
+  kind: PriceKind; select: (kind: PriceKind) => void; target?: PriceTarget; kinds: readonly PriceKind[];
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return <div className="arc-workbench-theme price-library">
@@ -248,24 +248,25 @@ function PriceLibrary({ kind, select, target }: {
       <div className="price-library-bar">
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类">
-            {priceKinds.map((type) => <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
+            {kinds.map((type) => <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
-      {priceKinds.map((type) => <TabsContent key={type} value={type}>
+      {kinds.map((type) => <TabsContent key={type} value={type}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
     </Tabs>
   </div>;
 }
 
-export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void) {
+export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void, modelsOnly = false) {
   const root = createRoot(host);
+  const kinds = modelsOnly ? priceKinds.filter(isModelKind) : priceKinds;
   return (active: boolean, route: URLSearchParams) => {
-    const kind = priceKinds.find((type) => type === route.get("library")) || "accessory";
+    const kind = kinds.find((type) => type === route.get("library")) || "accessory";
     const id = route.get("priceItem");
     const target = id && isModelKind(kind) ? { id, version: route.get("modelVersion") } : undefined;
-    root.render(active ? <PriceLibrary kind={kind} select={select} target={target} /> : null);
+    root.render(active ? <PriceLibrary kind={kind} select={select} target={target} kinds={kinds} /> : null);
   };
 }

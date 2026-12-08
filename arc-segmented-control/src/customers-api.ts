@@ -1,3 +1,4 @@
+import { newRecordId } from "./record-id";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceApiOrigin } from "./selection-api";
 
@@ -10,9 +11,9 @@ export type Customer = {
 export type PartySnapshot = { name: string; code: string; contact: Contact | null; addresses: Address[] };
 export const addressTypes = { main: "主体地址", delivery: "送货地址", invoice: "开票地址" };
 export const defaultContact = (c: Customer) => c.contacts.find(p => p.isDefault) ?? (c.contacts.length === 1 ? c.contacts[0] : null);
-export const newContact = (): Contact => ({ id: crypto.randomUUID(), name: "", role: "", phone: "", email: "", isDefault: false });
+export const newContact = (): Contact => ({ id: newRecordId(), name: "", role: "", phone: "", email: "", isDefault: false });
 export const newCustomer = (name = ""): Customer => ({
-  id: crypto.randomUUID(), code: "", ownerId: "", revision: 0, name, alias: "", region: "", taxId: "",
+  id: newRecordId(), code: "", ownerId: "", revision: 0, name, alias: "", region: "", taxId: "",
   notes: "", status: "跟进中", priority: false, contacts: [], addresses: []
 });
 export const normalizedName = (text: string) => text.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
@@ -35,7 +36,7 @@ export async function saveCustomer(customer: Customer, allowSameName: boolean) {
   const saved = await request<Customer>(customer.revision ? "/" + customer.id : "", customer.revision ? "PUT" : "POST",
     { ...customer, allowSameName });
   window.dispatchEvent(new Event(changed));
-  try { localStorage.setItem(changed, crypto.randomUUID()); } catch { /* The server already saved the master record. */ }
+  try { localStorage.setItem(changed, newRecordId()); } catch { /* The server already saved the master record. */ }
   return saved;
 }
 

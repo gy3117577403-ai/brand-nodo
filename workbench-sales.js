@@ -434,7 +434,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     quote.updated = doc.lines.reduce((time,l)=>Date.parse(l.updated)>Date.parse(time)?l.updated:time,doc.createdAt);
     return quote;
   }
-  const draftSignal = "brand-nodo.intake.changed";
+  const draftSignal = "brand-nodo.intake.changed." + intakeOptions.ownerId;
   const intake = window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
     company: intakeOptions.company, companyId: intakeOptions.companyId,
     owner: salesperson, ownerId: intakeOptions.ownerId,
@@ -453,7 +453,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
   });
 
-  const selectionSignal = "brand-nodo.selection.changed";
+  const selectionSignal = "brand-nodo.selection.changed." + intakeOptions.ownerId;
   let restoreRun = 0;
 
   async function readPublished() {
@@ -595,7 +595,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         renderQueue(selected || updated, true);
         onQuoteChanged();
         if (notifyOtherTabs) {
-          try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
+          try { localStorage.setItem(selectionSignal, window.WorkbenchArcScope.newRecordId()); }
           catch { /* Other tabs can refresh from the service. */ }
         }
       },

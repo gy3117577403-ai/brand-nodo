@@ -16,6 +16,7 @@ export function ReviewStatus({ task }: { task: Pick<EngineeringSummary, "state" 
 }
 
 export function engineeringTaskFiles(task: EngineeringTask): { file: Original; label: "主原图" | "补件" | "随单原图" }[] {
+  if (task.restricted) return [];
   const original = task.supplements.find(file => file.id === task.originalFileId) ?? task.original;
   return [
     { file: original, label: "主原图" },
@@ -62,6 +63,13 @@ export function EngineeringTaskDetail({
   onEdit: (action: "return" | "complete") => void;
   onClaim: () => Promise<void>; onActionError: (error: unknown) => void;
 }) {
+  if (task.restricted) {
+    return <div className="eng-detail-body">
+      <h3>{task.state === "supplement" ? "待销售补资料" : "技术核对中"}</h3>
+      {task.assignee && <p>经办人 {task.assignee}</p>}
+      <p>详细资料由当前经办人查看。</p>
+    </div>;
+  }
   const spec = task.specs;
   const dimensions = spec.width && spec.depth && spec.height
     ? [spec.width, spec.depth, spec.height].join(" × ") + " mm" : "";

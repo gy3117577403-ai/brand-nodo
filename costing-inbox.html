@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script type="application/json" id="nodo-account">null</script>
     <title>核算收件 · NODO</title>
     <link rel="stylesheet" href="/workbench-theme.css" />
     <link rel="stylesheet" href="/arc-segmented-control/dist/project-scope.css?v=72" />
@@ -11,13 +12,54 @@
         margin: 0;
         background: var(--raised);
       }
+      .costing-session { display: flex; justify-content: flex-end; align-items: center;
+        gap: 12px; max-width: 1360px; margin: auto; padding: 12px 24px 0;
+        color: var(--secondary); font: 14px system-ui, sans-serif; }
+      .costing-session[hidden] { display: none; }
+      .costing-session button { cursor: pointer; }
+      .costing-nav { display: flex; gap: 16px; margin-right: auto; }
+      .costing-nav[hidden] { display: none; }
+      .costing-nav a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
     </style>
   </head>
   <body>
+    <form class="costing-session" id="costing-session" action="/logout" method="post" hidden>
+      <nav class="costing-nav" id="costing-nav" aria-label="核算工作台" hidden>
+        <a id="costing-inbox-link" href="/">核算收件</a>
+        <a id="costing-prices-link" href="/?view=prices">价格库</a>
+      </nav>
+      <span id="costing-account"></span>
+      <a href="/account/password">修改密码</a>
+      <button type="submit">退出登录</button>
+    </form>
     <div id="costing"></div>
-    <script src="/arc-segmented-control/dist/project-scope.js?v=72"></script>
+    <script src="/arc-segmented-control/dist/project-scope.js?v=73"></script>
     <script>
-      WorkbenchArcScope.mountCostingInbox(document.getElementById("costing"));
+      const account = JSON.parse(document.getElementById("nodo-account").textContent);
+      if (account) {
+        document.getElementById("costing-account").textContent = account.name;
+        document.getElementById("costing-session").hidden = false;
+        addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+      }
+      const route = new URLSearchParams(location.search);
+      const showingPrices = account?.role === "costing" && route.get("view") === "prices";
+      if (account?.role === "costing") {
+        document.getElementById("costing-nav").hidden = false;
+        document.getElementById(showingPrices ? "costing-prices-link" : "costing-inbox-link")
+          .setAttribute("aria-current", "page");
+      }
+      const host = document.getElementById("costing");
+      if (showingPrices) {
+        document.title = "价格库 · NODO";
+        const render = WorkbenchArcScope.mountPriceLibrary(host, kind => {
+          route.set("library", kind);
+          history.replaceState(null, "", "/?" + route);
+          render(true, route);
+        });
+        render(true, route);
+      } else {
+        WorkbenchArcScope.mountCostingInbox(host, !account);
+      }
     </script>
   </body>
 </html>

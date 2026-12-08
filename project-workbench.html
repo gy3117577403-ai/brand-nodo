@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="nodo-workspace-role" content="preview">
+  <script type="application/json" id="nodo-account">null</script>
   <title>项目 · NODO</title>
   <script>
     const workspaceRole = document.querySelector('meta[name="nodo-workspace-role"]').content;
+    const workspaceAccount = JSON.parse(document.getElementById("nodo-account").textContent);
     const engineeringWorkspace = workspaceRole === "engineering";
     if (engineeringWorkspace) document.documentElement.dataset.workspaceRole = "engineering";
 
     const workbenchAppearance = (() => {
-      const key = "brand-nodo.theme";
+      const key = "brand-nodo.theme" + (workspaceAccount ? "." + workspaceAccount.id : "");
       const system = window.matchMedia("(prefers-color-scheme: dark)");
       let preference = "light";
       try {
@@ -515,6 +517,7 @@
     .form-body { display: grid; gap: 13px; padding: 16px; }
     .form-actions { display: flex; justify-content: end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
     #account-profile-dialog { width: min(344px, calc(100vw - 32px)); }
+    #account-session-actions { display: flex; align-items: center; gap: 8px; padding: 0 16px 16px; }
     .account-profile-details dt { color: var(--secondary); font-size: 12px; }
     .account-profile-details dd { margin-top: 4px; font-weight: 600; }
 
@@ -1362,8 +1365,12 @@
         <div><dt>工作台</dt><dd>NODO</dd></div>
       </dl>
     </form>
+    <form id="account-session-actions" action="/logout" method="post" hidden>
+      <a class="button ghost" href="/account/password">修改密码</a>
+      <button type="submit" class="button ghost">退出登录</button>
+    </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=72"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=73"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=20"></script>
   <script src="./workbench-home.js?v=20"></script>
@@ -1381,7 +1388,7 @@
       follow: { label: "跟进交期", role: "buy", color: "amber" },
       closed: { label: "已完成", role: "eng", color: "gray" }
     };
-    const people = {
+    const people = workspaceAccount ? { [workspaceAccount.id]: { name: workspaceAccount.name, color: "" } } : {
       lin: { name: "林予安", color: "" },
       zhou: { name: "周临", color: "blue" },
       xu: { name: "许棠", color: "lavender" },
@@ -1410,7 +1417,7 @@
       [28, "立库提升机安全回路", "technical", "xu", "2026-12-19", 194000, "提升机补充限位和安全继电器，已排定停机时段并开始复核原理图。"],
       [29, "原料区照明备件补采", "order", "cheng", "2026-12-23", 18860, "按年度备件计划补采购照明模块及电源，型号与库存表已核对。"]
     ];
-    const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary, customer]) => ({
+    const projects = (workspaceAccount ? [] : sampleProjects).map(([number, name, stage, owner, due, amount, summary, customer]) => ({
       id: "PRJ-" + String(number).padStart(4, "0"),
       name, stage, owner, due, amount, summary, customer, isExample: true,
       role: stages[stage].role,
@@ -1419,7 +1426,7 @@
     }));
 
     const byId = id => document.getElementById(id);
-    const framePreview = !engineeringWorkspace && new URLSearchParams(location.search).get("layout") === "frame";
+    const framePreview = !workspaceAccount && !engineeringWorkspace && new URLSearchParams(location.search).get("layout") === "frame";
     const ui = {
       workarea: byId("workarea"),
       rows: byId("project-rows"),
@@ -1878,7 +1885,12 @@
       }
     }
 
-    const homeOwnerId = "lin";
+    const homeOwnerId = workspaceAccount?.id ?? "lin";
+    const homeOwnerName = workspaceAccount?.name ?? people.lin.name;
+    if (workspaceAccount) {
+      byId("account-session-actions").hidden = false;
+      addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+    }
     const tasksForQuotes = () => getHomeWorkbenchTasks({
       projects: workbenchRecords(projects), people, currentOwner: homeOwnerId,
       quotes: salesWorkbench.homeQuotes, sentQuotes: salesWorkbench.sentQuotes, framePreview
@@ -1911,7 +1923,7 @@
       }
       byId("close-detail").removeAttribute("title");
     } else if (!engineeringWorkspace) {
-      salesWorkbench = mountSalesWorkbench(salesView.page, people.lin.name, formatAmount, quoteId => {
+      salesWorkbench = mountSalesWorkbench(salesView.page, homeOwnerName, formatAmount, quoteId => {
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId })));
       }, () => {
         homeTasks = tasksForQuotes();
@@ -1970,16 +1982,16 @@
       document.addEventListener("visibilitychange", refreshHomeTodos);
     }
     if (!framePreview) {
-      const workspaceName = engineeringWorkspace ? "技术岗" : people.lin.name;
+      const workspaceName = workspaceAccount?.name ?? (engineeringWorkspace ? "技术岗" : homeOwnerName);
       window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
-        ownerId: engineeringWorkspace ? workspaceRole : homeOwnerId,
+        ownerId: workspaceAccount?.id ?? (engineeringWorkspace ? workspaceRole : homeOwnerId),
         name: workspaceName,
-        previewRole: engineeringWorkspace,
+        previewRole: engineeringWorkspace && !workspaceAccount,
         meetingPeople: engineeringWorkspace ? [workspaceName] : Object.values(people).map(person => person.name),
         notifications: getWorkspaceNotifications(homeTasks),
         appearance: workbenchAppearance,
         onProfile() {
-          byId("account-profile-identity").textContent = engineeringWorkspace ? "当前岗位" : "姓名";
+          byId("account-profile-identity").textContent = engineeringWorkspace && !workspaceAccount ? "当前岗位" : "姓名";
           byId("account-profile-name").textContent = workspaceName;
           accountProfileDialog.showModal();
         },
@@ -2218,7 +2230,8 @@
     function showPriceLibrary(active, route) {
       if (active) {
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
+          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))),
+          Boolean(workspaceAccount && engineeringWorkspace));
       }
       renderPrices?.(active, route);
     }
@@ -2266,7 +2279,8 @@
       const stage = resolveHomeTask(route);
       const previousTask = homeTaskPanel.id;
       const onRecord = isSalesRecord(route);
-      const onHome = !onRecord && (route.get("view") === "dashboard" || Boolean(stage));
+      const officeHome = workspaceAccount && location.pathname === "/" && !location.search;
+      const onHome = !onRecord && (officeHome || route.get("view") === "dashboard" || Boolean(stage));
       const requestedRole = route.get("role");
       const onCustomers = !framePreview && requestedRole === "sales" && route.get("view") === "customers" && !onRecord;
       const onPrices = !framePreview && !onRecord && route.get("view") === "prices";
@@ -2321,7 +2335,7 @@
       } else if (onCustomers) {
         document.title = "客户管理 · 销售报价 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
-          ownerId: homeOwnerId, ownerName: people.lin.name,
+          ownerId: homeOwnerId, ownerName: homeOwnerName,
           openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
           select: customer => openWorkspaceDestination(new URL(workspaceDestination({ role:"sales", view:"customers", ...(customer ? { customer } : {}) })))
         });

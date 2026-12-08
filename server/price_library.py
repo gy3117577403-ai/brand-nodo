@@ -168,7 +168,12 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     )
 
 
-def directory(db, company, kind, role, root, covers, quote=None, line=None):
+def hide_prices(item):
+    item.update(price=None, basis="", note="")
+    return item
+
+
+def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False):
     need(kind in KINDS, "价格库分类无效。")
     scoped = bool(quote and line)
     if scoped:
@@ -176,18 +181,24 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None):
     else:
         need(role in LIBRARY_ROLES, "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
+    editable = not scoped and role in EDITOR_ROLES and (not office or maintain)
+    if office and role == "engineering":
+        need(kind in MODEL_KINDS, "当前岗位只可读取型号资料。", 403)
     records = db.execute(
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
     )
     rows = [
         public_record(row, root=root, covers=covers, view=scoped or role in VIEWER_ROLES,
-                      editable=not scoped and role in EDITOR_ROLES, scope=scope)
+                      editable=editable, scope=scope)
         for row in records if not scoped or json.loads(row["metadata"])["selectable"]
     ]
+    if office and role in {"sales", "engineering"}:
+        for item in rows:
+            hide_prices(item)
     return {
         "items": rows,
         "configured": bool(db.execute("SELECT 1 FROM price_catalog WHERE company=? LIMIT 1", (company,)).fetchone()),
-        "canMaintain": not scoped and role in EDITOR_ROLES,
+        "canMaintain": editable,
         "canReadHistory": not scoped and role in HISTORY_ROLES,
     }
 
@@ -311,7 +322,7 @@ def archive_price(db, company, key, data):
     return {"id": key}
 
 
-def quote_history(db, company, owner, key, role):
+def quote_history(db, company, owner, key, role, *, team=None):
     need(role in HISTORY_ROLES, "当前岗位无权读取报价明细。", 403)
     row = find(db, company, key)
     need(row["kind"] in MODEL_KINDS, "当前档案暂无关联报价。", 404)
@@ -326,12 +337,15 @@ def quote_history(db, company, owner, key, role):
             (group_path, key, company, owner),
         )
     else:
+        team_filter = ("AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=:team)"
+                       if team is not None else "")
         records = db.execute(
-            """SELECT q.code, NULL AS quote_id, c.line_id, c.received AS updated, 'submitted' AS status, part.value
+            f"""SELECT q.code, NULL AS quote_id, c.line_id, c.received AS updated, 'submitted' AS status, part.value
                FROM costing c JOIN quotes q ON q.id=c.quote_id
-               JOIN json_each(c.snapshot, ?) AS part ON json_extract(part.value, '$.id')=?
-               WHERE q.company=? ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
-            ("$.line.fields" + group_path[1:], key, company),
+               JOIN json_each(c.snapshot, :group_path) AS part ON json_extract(part.value, '$.id')=:key
+               WHERE q.company=:company {team_filter}
+               ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
+            {"group_path": "$.line.fields" + group_path[1:], "key": key, "company": company, "team": team},
         )
     result = []
     for entry in records:

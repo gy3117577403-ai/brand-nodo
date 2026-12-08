@@ -24,14 +24,18 @@ def public(row):
     }
 
 
-def directory(db, company):
+def directory(db, company, *, owner=None):
     return [public(row) for row in db.execute(
-        "SELECT * FROM customers WHERE company=? ORDER BY serial DESC", (company,)
+        "SELECT * FROM customers WHERE company=? AND (? IS NULL OR owner=?) ORDER BY serial DESC",
+        (company, owner, owner),
     )]
 
 
-def get(db, company, customer_id):
-    row = db.execute("SELECT * FROM customers WHERE company=? AND id=?", (company, uid(customer_id))).fetchone()
+def get(db, company, customer_id, *, owner=None):
+    row = db.execute(
+        "SELECT * FROM customers WHERE company=? AND id=? AND (? IS NULL OR owner=?)",
+        (company, uid(customer_id), owner, owner),
+    ).fetchone()
     need(row, "找不到此公司的客户档案。", 404)
     return public(row)
 
@@ -62,9 +66,11 @@ def child_rows(data, field):
     return result
 
 
-def save(db, company, owner, raw, *, updating=False):
+def save(db, company, owner, raw, *, updating=False, private=False):
     key = uid(raw.get("id"))
     old = db.execute("SELECT * FROM customers WHERE id=? AND company=?", (key, company)).fetchone()
+    if old and private:
+        need(old["owner"] == owner, "找不到本人可办理的客户档案。", 404)
     if updating:
         need(old, "找不到此公司的客户档案。", 404)
         need(old["revision"] == raw.get("revision"), "档案已被更新，请重新载入后再编辑。", 409)
@@ -74,7 +80,10 @@ def save(db, company, owner, raw, *, updating=False):
     need(data["name"] and data["name"] != "客户待补录", "请填写客户全称。")
     normalized = " ".join(unicodedata.normalize("NFKC", data["name"]).casefold().split())
     if not old or old["name_key"] != normalized:
-        same = db.execute("SELECT serial FROM customers WHERE company=? AND name_key=? LIMIT 1", (company, normalized)).fetchone()
+        same = db.execute(
+            "SELECT 1 FROM customers WHERE company=? AND name_key=? AND (? IS NULL OR owner=?) LIMIT 1",
+            (company, normalized, owner if private else None, owner),
+        ).fetchone()
         need(not same or raw.get("allowSameName") is True, "已有同名客户，请先核对档案，或确认另建。", 409)
     data["contacts"] = child_rows(raw, "contacts")
     data["addresses"] = child_rows(raw, "addresses")
@@ -91,8 +100,8 @@ def save(db, company, owner, raw, *, updating=False):
     return get(db, company, key)
 
 
-def quotation_party(db, company, customer_id, contact_id):
-    customer = get(db, company, customer_id)
+def quotation_party(db, company, customer_id, contact_id, *, owner=None):
+    customer = get(db, company, customer_id, owner=owner)
     contact = None
     if contact_id:
         contact = next((c for c in customer["contacts"] if c["id"] == uid(contact_id)), None)

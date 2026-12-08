@@ -97,3 +97,5 @@ export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationV
     flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} views={views} currentViewHref={currentViewHref} />));
   };
 }
+
+export { newRecordId } from "./record-id";

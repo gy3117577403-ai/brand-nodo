@@ -13,7 +13,7 @@ import {
 import { labels } from "./selection-specs";
 import { QuotePartsList } from "./quote-materials";
 
-function Inbox() {
+function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
   const [rows, setRows] = useState<Receipt[]>([]),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
@@ -37,7 +37,7 @@ function Inbox() {
       <div className="cost-brand">
         <strong>NODO</strong>
         <span>核算岗</span>
-        <a href="/project-workbench.html?view=prices">价格库</a>
+        {showPriceLink && <a href="/project-workbench.html?view=prices">价格库</a>}
       </div>
       <section className="cost-content">
         <header>
@@ -121,6 +121,6 @@ function Inbox() {
     </main>
   );
 }
-export function mountCostingInbox(host: HTMLElement) {
-  createRoot(host).render(<Inbox />);
+export function mountCostingInbox(host: HTMLElement, showPriceLink = true) {
+  createRoot(host).render(<Inbox showPriceLink={showPriceLink} />);
 }

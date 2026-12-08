@@ -1,3 +1,4 @@
+import { newRecordId } from "../record-id";
 import {
   useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent,
 } from "react";
@@ -350,7 +351,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
 
   function reserveFocus(slot: MeetingInterval, trigger: HTMLButtonElement) {
     const meeting: Meeting = {
-      id: crypto.randomUUID(),
+      id: newRecordId(),
       title: "专注时段",
       team: activeTeams[0] ?? "sales",
       start: selectedDay + "T" + minuteLabel(slot.start),

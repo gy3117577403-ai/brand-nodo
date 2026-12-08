@@ -1,3 +1,4 @@
+import { newRecordId } from "../record-id";
 import { useRef, useState, type FormEvent } from "react";
 import { CalendarDays, Check, Video, X } from "lucide-react";
 import { Avatar } from "../arc/avatar/avatar";
@@ -76,7 +77,7 @@ export function MeetingEditor({ request, people, onCancel, onSave }: MeetingEdit
       return;
     }
     onSave({
-      id: meeting?.id ?? crypto.randomUUID(),
+      id: meeting?.id ?? newRecordId(),
       title,
       team: read("team") as MeetingTeam,
       start,
