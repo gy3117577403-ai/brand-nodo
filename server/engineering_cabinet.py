@@ -1,0 +1,230 @@
+"""Generate and retain base-cabinet previews for a single engineering handoff."""
+
+import gzip
+import json
+import math
+import os
+import re
+import time
+import uuid
+
+import engineering_handoff as engineering
+from workspace_common import Problem, encoded, need
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS engineering_cabinet_previews(
+    task_id TEXT NOT NULL REFERENCES engineering_tasks(id),
+    revision INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    payload TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('queued','ready','failed')),
+    message TEXT NOT NULL DEFAULT '',
+    mesh BLOB,
+    created TEXT NOT NULL,
+    PRIMARY KEY(task_id,revision)
+);
+"""
+DIMENSIONS = ("width", "depth", "height")
+STOCK = {"SECC": "galvanized", "SUS304": "stainless", "SUS316": "stainless"}
+MAX_MESH_BYTES = 32 * 1024 * 1024
+
+
+def number(value, label, low, high):
+    try:
+        amount = float(value)
+    except (TypeError, ValueError, OverflowError):
+        amount = math.nan
+    need(type(value) in (int, float, str) and low <= amount <= high,
+         f"{label}须在 {low:g} 至 {high:g} mm 之间。")
+    return amount
+
+
+def cabinet_specs(task):
+    specs = json.loads(task["packet"])["specs"]
+    need(specs.get("kind") == "cabinet" and str(specs.get("model", "")).strip().upper() == "AE-202",
+         "当前工程配置支持 AE-202 双门柜。", 409)
+    material = str(specs.get("material") or "").strip().upper()
+    need(material in STOCK, "当前明细的围板材质需要在报价中确认。", 409)
+    return {
+        "dimensions": dimensions(specs),
+        "material": material,
+        "thickness": number(specs.get("thickness"), "围板板厚", 0.8, 2),
+    }
+
+
+def dimensions(values):
+    need(isinstance(values, dict), "请填写柜体尺寸。")
+    return {key: number(values.get(key), label, 1, 10000)
+            for key, label in zip(DIMENSIONS, ("柜宽", "柜深", "柜高"))}
+
+
+def worker_json(path):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def worker_state(exchange):
+    if exchange is None:
+        return "unconfigured"
+    heartbeat = worker_json(exchange / "worker.json").get("time")
+    return "online" if type(heartbeat) in (float, int) and abs(time.time() - heartbeat) < 25 else "offline"
+
+
+def previews(db, task_id):
+    return db.execute(
+        """SELECT task_id,revision,token,payload,state,message,created
+           FROM engineering_cabinet_previews WHERE task_id=? ORDER BY revision DESC""", (task_id,)
+    ).fetchall()
+
+
+def queue_file(folder, payload):
+    folder.mkdir(exist_ok=True)
+    request = folder / "request.json"
+    if request.is_file():
+        return
+    temporary = folder / (uuid.uuid4().hex + ".tmp")
+    temporary.write_text(payload, encoding="utf-8")
+    os.replace(temporary, request)
+
+
+def read_mesh(folder, status, payload):
+    run = status.get("run", "")
+    if (not isinstance(run, str) or not re.fullmatch(r"run-[0-9a-f]{32}", run)
+            or status.get("files") != {"mesh": "mesh.json"}):
+        raise ValueError("模型产物清单无效")
+    target = (folder / run / "mesh.json").resolve(strict=True)
+    if not target.is_relative_to(folder.resolve()) or not 0 < target.stat().st_size <= MAX_MESH_BYTES:
+        raise ValueError("模型产物超出归档范围")
+    raw = target.read_bytes()
+    model = json.loads(raw)
+    params = json.loads(payload)["parameters"]
+    expected = {key: params[key] for key in DIMENSIONS}
+    if (not isinstance(model, dict) or model.get("dimensions") != expected
+            or not isinstance(model.get("parts"), list) or not model["parts"]
+            or not all(isinstance(part, dict) and part.get("vertices") and part.get("triangles")
+                       for part in model["parts"])):
+        raise ValueError("模型与工程规格不符")
+    return gzip.compress(raw, compresslevel=4, mtime=0)
+
+
+def synchronize(db, preview, exchange, worker):
+    if not preview or preview["state"] != "queued" or exchange is None:
+        return {}, ""
+    folder = exchange / preview["token"]
+    status = worker_json(folder / "status.json")
+    state = status.get("state")
+    if state in ("done", "failed"):
+        mesh = None
+        message = "模型生成失败，请核对规格后重试。"
+        if state == "done" and not status.get("issues"):
+            try:
+                mesh = read_mesh(folder, status, preview["payload"])
+                message = ""
+            except (OSError, ValueError):
+                message = "计算产物不完整或规格不符，请重新生成。"
+        with db:
+            db.execute(
+                """UPDATE engineering_cabinet_previews SET state=?,message=?,mesh=?
+                   WHERE task_id=? AND revision=? AND state='queued'""",
+                ("ready" if mesh else "failed", message, mesh, preview["task_id"], preview["revision"]),
+            )
+        return {}, ""
+    if worker == "online":
+        try:
+            queue_file(folder, preview["payload"])
+        except OSError:
+            return status, "计算目录暂不可写，等待连接恢复。"
+    return status, ""
+
+
+def preview_summary(row, status=None, message=""):
+    params = json.loads(row["payload"])["parameters"]
+    result = {
+        "revision": row["revision"],
+        "dimensions": {key: params[key] for key in DIMENSIONS},
+        "state": row["state"],
+        "message": row["message"] or message,
+        "created": row["created"],
+        "meshUrl": (f"{engineering.BASE}/{row['task_id']}/cabinet/{row['revision']}/mesh"
+                    if row["state"] == "ready" else None),
+    }
+    if row["state"] == "queued" and status and status.get("state") == "running":
+        result["state"] = "running"
+    return result
+
+
+def view(db, task, member, exchange, viewer_available):
+    original = cabinet_specs(task)
+    worker = worker_state(exchange)
+    items = previews(db, task["id"])
+    status, message = synchronize(db, items[0] if items else None, exchange, worker)
+    items = previews(db, task["id"])
+    versions = db.execute(
+        """SELECT t.id,t.packet,t.state FROM engineering_tasks t
+           WHERE t.company=? AND t.quote_id=? AND t.line_id=? AND t.assignee=?
+             AND (t.id=? OR EXISTS(SELECT 1 FROM engineering_cabinet_previews p WHERE p.task_id=t.id))
+           ORDER BY t.input_revision DESC""",
+        (task["company"], task["quote_id"], task["line_id"], member, task["id"]),
+    )
+    return {
+        "task": engineering.view(db, task, member),
+        "source": original,
+        "worker": worker,
+        "viewerAvailable": viewer_available,
+        "editable": task["state"] == "working",
+        "previews": [preview_summary(row, status if index == 0 else None, message if index == 0 else "")
+                     for index, row in enumerate(items)],
+        "drawingVersions": [
+            {"id": row["id"], "label": json.loads(row["packet"])["original"]["revisionLabel"],
+             "historical": row["state"] == "superseded"}
+            for row in versions
+        ],
+    }
+
+
+def submit(db, task, data, exchange):
+    need(task["state"] == "working", "此图版仅供回查。请从当前技术待办生成模型。", 409)
+    original = cabinet_specs(task)
+    requested = dimensions(data.get("dimensions"))
+    items = previews(db, task["id"])
+    latest = items[0] if items else None
+    prior = latest["revision"] if latest else 0
+    if latest and latest["state"] != "failed" and preview_summary(latest)["dimensions"] == requested:
+        return
+    need(type(data.get("revision")) is int and data["revision"] == prior,
+         "工程配置已经更新，请重新载入后再生成。", 409)
+    need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
+    need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
+    engineering.download(db, task, engineering.summary(task)["originalFileId"])
+    revision = prior + 1
+    payload = {
+        "operation": "preview", "quantity": 1,
+        "source": "brand-nodo/" + task["id"], "source_version": str(task["input_revision"]),
+        "parameters": {
+            **requested, "revision": f"V{revision:02}",
+            "configuration": {"kind": "double", "version": 2, "seam": 5, "templateId": "AE-DOUBLE-02"},
+            "holes": [], "accessories": [],
+            "materials": {"body": {"category": STOCK[original["material"]], "grade": original["material"]}},
+            "thickness": {"body": original["thickness"]},
+        },
+    }
+    db.execute(
+        """INSERT INTO engineering_cabinet_previews(task_id,revision,token,payload,state,created)
+           VALUES(?,?,?,?,'queued',?)""",
+        (task["id"], revision, uuid.uuid4().hex, encoded(payload), engineering.timestamp()),
+    )
+
+
+def mesh_bytes(db, task_id, revision):
+    row = db.execute(
+        """SELECT mesh FROM engineering_cabinet_previews
+           WHERE task_id=? AND revision=? AND state='ready'""", (task_id, revision)
+    ).fetchone()
+    need(row and row["mesh"], "该工程版本的三维尚未归档。", 404)
+    try:
+        return gzip.decompress(row["mesh"])
+    except (OSError, EOFError):
+        raise Problem(500, "该工程版本的三维归档无法读取。") from None

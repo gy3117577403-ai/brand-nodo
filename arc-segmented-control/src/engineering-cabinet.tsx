@@ -1,0 +1,190 @@
+import { ArrowLeft, ArrowUpRight, Box, FileText } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "./arc/button/button";
+import { Input } from "./arc/input/input";
+import { Select } from "./arc/select/select";
+import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration,
+  type CabinetConfiguration, type CabinetDimensions, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+import { MeshViewport } from "./price-model-viewer";
+import { explain } from "./selection-api";
+import "./engineering-cabinet.css";
+
+const dimensionFields = [
+  ["width", "柜宽"], ["depth", "柜深"], ["height", "柜高"],
+] as const;
+const previewStates = {
+  queued: "等待计算", running: "正在生成", ready: "已归档", failed: "生成失败",
+};
+const revisionLabel = (revision: number) => "V" + String(revision).padStart(2, "0");
+const inProgress = (preview?: CabinetPreview) => preview?.state === "queued" || preview?.state === "running";
+
+export function canOpenCabinet(task: EngineeringTask) {
+  return task.assignedToMe && task.specs.kind === "cabinet" && String(task.specs.model).trim().toUpperCase() === "AE-202"
+    && (task.state === "working" || task.state === "done" || task.state === "superseded");
+}
+
+export function cabinetHref(task?: string) {
+  const address = new URL(location.pathname, location.origin);
+  address.searchParams.set("view", task ? "models" : "dashboard");
+  if (task) address.searchParams.set("cabinetTask", task);
+  const filter = new URLSearchParams(location.search).get("reviewStatus");
+  if (filter) address.searchParams.set("reviewStatus", filter);
+  return address.href;
+}
+
+export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
+  taskId: string | null;
+  catalogHref: string;
+  onDrawing: (task: EngineeringTask, opener: HTMLButtonElement) => void;
+}) {
+  const [configuration, setConfiguration] = useState<CabinetConfiguration | null>(null);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [selectedRevision, selectRevision] = useState(0);
+  const [edited, setEdited] = useState<Partial<Record<keyof CabinetDimensions, string>>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
+  const current = configuration?.previews[0];
+  const selected = configuration?.previews.find(preview => preview.revision === selectedRevision) ?? current;
+  const working = inProgress(current);
+
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (!taskId) return;
+    const onFocus = () => setRefresh(value => value + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [taskId]);
+  useEffect(() => {
+    if (!taskId) return;
+    const request = new AbortController();
+    let timer: number | undefined;
+    async function read() {
+      try {
+        const view = await getCabinetConfiguration(taskId!, request.signal);
+        if (request.signal.aborted) return;
+        setConfiguration(view);
+        setError("");
+        if (inProgress(view.previews[0])) timer = window.setTimeout(read, 1100);
+      } catch (cause) {
+        if (!request.signal.aborted) setError(explain(cause));
+      }
+    }
+    void read();
+    return () => { request.abort(); window.clearTimeout(timer); };
+  }, [taskId, refresh]);
+
+  const dimensions = current?.dimensions ?? configuration?.source.dimensions;
+  function fieldValue(key: keyof CabinetDimensions) {
+    return edited[key] ?? (dimensions ? String(dimensions[key]) : "");
+  }
+
+  async function generate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!taskId || !configuration?.editable || submitting || working) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const requested = { width: Number(fieldValue("width")), depth: Number(fieldValue("depth")), height: Number(fieldValue("height")) };
+      setConfiguration(await generateCabinetPreview(taskId, current?.revision ?? 0, requested));
+      setEdited({});
+      selectRevision(0);
+      setRefresh(value => value + 1);
+    } catch (cause) {
+      setError(explain(cause));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!taskId) return <section className="engineering-card eng-cabinet-start">
+    <h1 ref={heading} tabIndex={-1}>工程配置</h1>
+    <p>在技术待办接收 AE-202 明细后，打开对应工程生成柜体三维。</p>
+    <div>
+      <a className="eng-cabinet-link" href={cabinetHref()}><ArrowLeft size={15} />返回技术待办</a>
+      <a className="eng-cabinet-link" href={catalogHref}>查看价格库模型<ArrowUpRight size={15} /></a>
+    </div>
+  </section>;
+
+  const task = configuration?.task;
+  const archived = task?.state === "superseded";
+  const primary = task && [...task.drawings, ...task.supplements].find(file => file.id === task.originalFileId);
+  const worker = configuration?.worker;
+  const workerHint = worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
+    : worker === "offline" ? "CAD 计算进程离线。" : "";
+  const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
+  const selectedLabel = selected ? previewStates[selected.state] : "待生成";
+  const retryRefresh = <Button type="button" variant="secondary" size="sm"
+    onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
+
+  return <div className="eng-cabinet">
+    <header className="eng-cabinet-header">
+      <a href={cabinetHref()} className="eng-cabinet-back"><ArrowLeft size={16} aria-hidden="true" />返回技术待办</a>
+      <div className="eng-cabinet-title">
+        <div>
+          <h1 ref={heading} tabIndex={-1}>{task?.name ?? "工程配置"}</h1>
+          {task && <p>{engineeringTaskReference(task)}{task.customer && " · " + task.customer}</p>}
+        </div>
+        {configuration && <nav className="eng-cabinet-versions" aria-label="客户原图版本">
+          {configuration.drawingVersions.map(version => <a key={version.id} href={cabinetHref(version.id)}
+            aria-current={version.id === taskId ? "page" : undefined}>
+            {version.label}{version.historical && <small>历史</small>}
+          </a>)}
+        </nav>}
+      </div>
+    </header>
+    {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
+      <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
+    </section> : <div className="engineering-model-layout eng-cabinet-columns">
+      <section className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
+        <h2 id="engineering-config-title">工程配置 {archived && <small>历史只读</small>}</h2>
+        <button className="eng-cabinet-drawing" type="button" onClick={event => onDrawing(task, event.currentTarget)}>
+          <FileText size={18} aria-hidden="true" />
+          <span><strong>查看 {task.drawingRevision} 原图</strong><small>{primary?.name ?? task.original.name}</small></span>
+          <ArrowUpRight size={15} aria-hidden="true" />
+        </button>
+        <dl className="eng-cabinet-stock">
+          <div><dt>原单尺寸</dt><dd>{dimensionFields.map(([key]) => configuration.source.dimensions[key]).join(" × ")} mm</dd></div>
+          <div><dt>围板用料</dt><dd>{configuration.source.material} · {configuration.source.thickness} mm</dd></div>
+        </dl>
+        {configuration.editable && <form className="eng-cabinet-form" onSubmit={generate}>
+          <h3>工程试案 <small>单位 mm</small></h3>
+          <div className="eng-cabinet-fields">
+            {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number"
+              min={1} max={10000} step="any" required value={fieldValue(key)}
+              disabled={working || submitting} onChange={event => setEdited({ ...edited, [key]: event.target.value })} />)}
+          </div>
+          <p>试案尺寸随工程修订保存。</p>
+          <Button className="eng-primary-action" variant="primary" size="md" type="submit"
+            disabled={working || worker !== "online" || Boolean(viewerHint)}
+            loading={submitting}><Box size={16} aria-hidden="true" />
+            {working ? "生成中" : current?.state === "failed" ? "重新生成" : "生成柜体三维"}
+          </Button>
+        </form>}
+        {(workerHint || viewerHint) && configuration.editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
+        {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retryRefresh}</div>}
+      </section>
+      <section className="engineering-card eng-cabinet-model" aria-labelledby="engineering-viewport-title">
+        <header className="eng-cabinet-model-header">
+          <div>
+            <h2 id="engineering-viewport-title">整柜三维</h2>
+            <p>{selected ? revisionLabel(selected.revision) + " · " + dimensionFields.map(([key]) => selected.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}</p>
+          </div>
+          <div className="eng-cabinet-model-state">
+            {configuration.previews.length > 1 && <Select label="工程修订" value={String(selected?.revision)}
+              options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
+              onValueChange={value => selectRevision(Number(value))} />}
+            <span role="status" className="eng-cabinet-state" data-state={selected?.state}>{selectedLabel}</span>
+          </div>
+        </header>
+        <MeshViewport key={selected?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
+          meshUrl={configuration.viewerAvailable ? selected?.meshUrl ?? null : null}
+          emptyLabel={selected?.message || (selected?.meshUrl ? viewerHint
+            : selected && inProgress(selected) && workerHint ? workerHint
+            : selected?.state === "running" ? "CAD 正在计算柜体几何"
+            : selected?.state === "queued" ? "已提交，等待 CAD 计算"
+            : "暂无已归档的柜体模型")} />
+      </section>
+    </div>}
+  </div>;
+}

@@ -2227,7 +2227,7 @@
       const section = route.get("view");
       const onPrices = section === "prices";
       engineeringSection = section === "models" ? "models" : "tasks";
-      document.documentElement.toggleAttribute("data-engineering-home", !onPrices && engineeringSection === "tasks");
+      document.documentElement.toggleAttribute("data-engineering-home", !onPrices);
       const nextView = onPrices ? priceView : engineeringView;
       const focusNav = activeView !== nextView && activeView?.page.contains(document.activeElement);
       if (section !== "prices" && section !== "models" &&
@@ -2239,9 +2239,10 @@
         document.title = engineeringSection === "models" ? "3D 模型配置 · NODO" : "技术工作台 · NODO";
         engineeringView.page.setAttribute("aria-label", engineeringSection === "models" ? "3D 模型配置" : "技术工作台");
         renderEngineering ??= window.WorkbenchArcScope?.mountEngineeringWorkspace?.(
-          engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" })
+          engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" }),
+          href => openWorkspaceDestination(new URL(href))
         );
-        renderEngineering?.(engineeringSection);
+        renderEngineering?.(engineeringSection, engineeringSection === "models" ? route.get("cabinetTask") : null);
       } else {
         renderEngineering?.(null);
         document.title = "价格库 · NODO";

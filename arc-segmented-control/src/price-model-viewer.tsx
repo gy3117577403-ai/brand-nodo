@@ -46,11 +46,23 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
   poster?: string;
   traveling?: boolean;
 }) {
+  return <MeshViewport name={item.name} meshUrl={item.meshUrl}
+    emptyLabel={modelStatus[item.modelStatus] || "暂无三维"}
+    viewportRef={viewportRef} poster={poster} traveling={traveling} />;
+}
+
+export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, poster, traveling = false }: {
+  name: string;
+  meshUrl: string | null;
+  emptyLabel: string;
+  viewportRef?: Ref<HTMLDivElement>;
+  poster?: string;
+  traveling?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{ viewer: ActiveViewer; mesh: Mesh; reset: number } | null>(null);
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(item.meshUrl) });
-  const url = item.meshUrl;
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
   const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
@@ -89,7 +101,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
   }, [url, retry]);
 
   return <div className="price-model-block">
-    <div className="price-viewport" ref={viewportRef} aria-label={item.name + " 三维视口"}>
+    <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
       {poster && <img className="price-model-poster" src={poster} alt=""
         data-visible={covering || undefined} data-flying={traveling || undefined} aria-hidden="true" />}
       {url ? <>
@@ -102,7 +114,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
         </div>}
       </> : <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}>
         <Box size={28} aria-hidden="true" />
-        <span>{modelStatus[item.modelStatus] || "暂无三维"}</span>
+        <span>{emptyLabel}</span>
       </div>}
     </div>
     {url && <div className="price-viewport-actions">

@@ -42,6 +42,27 @@ export interface EngineeringQueue {
   tasks: EngineeringTask[];
 }
 
+export type CabinetDimensions = Record<"width" | "depth" | "height", number>;
+
+export interface CabinetPreview {
+  revision: number;
+  dimensions: CabinetDimensions;
+  state: "queued" | "running" | "ready" | "failed";
+  message: string;
+  created: string;
+  meshUrl: string | null;
+}
+
+export interface CabinetConfiguration {
+  task: EngineeringTask;
+  source: { dimensions: CabinetDimensions; material: string; thickness: number };
+  worker: "online" | "offline" | "unconfigured";
+  viewerAvailable: boolean;
+  editable: boolean;
+  previews: CabinetPreview[];
+  drawingVersions: { id: string; label: string; historical: boolean }[];
+}
+
 export interface EngineeringModelEntry {
   id: string;
   kind: ModelKind;
@@ -107,6 +128,12 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
 }
 
 export const getEngineeringQueue = () => request<EngineeringQueue>("");
+
+export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
+
+export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions });
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

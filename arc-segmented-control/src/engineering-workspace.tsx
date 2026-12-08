@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Box, ChevronLeft, ChevronRight, ClipboardList, History, RotateCcw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardList, History, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ActionButton } from "./arc/action-button/action-button";
@@ -16,6 +16,7 @@ import { quoteTimeInput } from "./quote-flow-api";
 import { explain, type Point } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringCardArt } from "./engineering-card-art";
+import { CabinetWorkspace, cabinetHref, canOpenCabinet } from "./engineering-cabinet";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringModelResources } from "./engineering-model-resources";
@@ -150,7 +151,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort }: {
   </div>;
 }
 
-function EngineeringTasks() {
+function EngineeringTasks({ active, openCabinet }: { active: boolean; openCabinet: (task: string) => void }) {
   const [status, setStatus] = useState<TaskFilter>(() => {
     const requested = new URLSearchParams(location.search).get("reviewStatus");
     return requested === "done" ? "done" : taskStatuses.find(item => item.value === requested)?.value ?? "pending";
@@ -423,7 +424,7 @@ function EngineeringTasks() {
         <EngineeringModelResources onOpenTask={openLinkedTask} />
       </div>}
     </div>
-    {shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
+    {active && shown && <Drawer open={Boolean(task)} modal={compact} onOpenChange={open => { if (!open) closeTask(); }}>
       <DrawerContent side="right" id="engineering-task-detail" aria-label="任务详情" aria-labelledby={undefined}
         aria-modal={compact || undefined} aria-busy={busy || undefined} closeLabel="关闭任务详情"
         title={shown.name} titleAccessory={<ReviewStatus task={shown} />}
@@ -458,6 +459,7 @@ function EngineeringTasks() {
         <div className="eng-detail-selection">
           <EngineeringTaskDetail task={shown} busy={busy} feedback={dialog ? "" : actionError || notice}
             feedbackError={Boolean(actionError)}
+            onCabinet={canOpenCabinet(shown) ? () => openCabinet(shown.id) : undefined}
             onClaim={() => apply(shown, "claim")} onActionError={showActionError}
             onFile={(file, opener) => { actionOpener.current = opener; openFile({ task: shown, file }); }} onEdit={action => {
               rememberActionOpener(); setActionError(""); setReason("details"); setNote(""); setDialog({ task: shown, action });
@@ -465,8 +467,8 @@ function EngineeringTasks() {
         </div>
       </DrawerContent>
     </Drawer>}
-    {viewer && <EngineeringDrawing opened={viewer} onClose={() => openFile(null)} onRestoreFocus={restoreActionFocus} />}
-    {dialog && <Dialog open onOpenChange={open => { if (!open && !busy) { setDialog(null); setActionError(""); } }}>
+    {active && viewer && <EngineeringDrawing opened={viewer} onClose={() => openFile(null)} onRestoreFocus={restoreActionFocus} />}
+    {active && dialog && <Dialog open onOpenChange={open => { if (!open && !busy) { setDialog(null); setActionError(""); } }}>
       <DialogContent title={dialog.action === "return" ? "退回补资料" : "完成核对"}
         closeLabel="关闭办理窗口"
         className="arc-workbench-theme eng-theme sel-dialog eng-action-dialog" onCloseAutoFocus={restoreActionFocus}>
@@ -489,35 +491,40 @@ function EngineeringTasks() {
   </>;
 }
 
-function EngineeringModels({ catalogHref }: { catalogHref: string }) {
-  return <div className="engineering-model-layout">
-    <section className="engineering-card" aria-labelledby="engineering-config-title">
-      <header className="engineering-card-heading"><h1 id="engineering-config-title">工程配置</h1></header>
-      <div className="engineering-empty">
-        <strong>暂无工程配置</strong>
-        <p>接入工程后可按版维护规格、材料、孔位和装配。</p>
-      </div>
-    </section>
-    <section className="engineering-card engineering-model-card" aria-labelledby="engineering-viewport-title">
-      <header className="engineering-card-heading"><h2 id="engineering-viewport-title">三维视口</h2></header>
-      <div className="engineering-empty engineering-viewport">
-        <Box size={34} aria-hidden="true" />
-        <strong>暂无关联模型</strong>
-        <a className="button secondary engineering-catalog-link" href={catalogHref}>
-          查看价格库模型<ArrowUpRight size={15} aria-hidden="true" />
-        </a>
-      </div>
-    </section>
-  </div>;
+function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, navigate }: {
+  view: "tasks" | "models"; catalogHref: string; taskId: string | null; host: HTMLElement;
+  taskScroll: number; navigate: (href: string) => boolean;
+}) {
+  const active = view === "tasks";
+  const [visitedTasks, setVisitedTasks] = useState(active);
+  const [drawing, setDrawing] = useState<Filing | null>(null);
+  const drawingOpener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { if (active) setVisitedTasks(true); }, [active]);
+  useLayoutEffect(() => { host.scrollTop = active ? taskScroll : 0; }, [active, host, taskId, taskScroll]);
+  return <>
+    {(active || visitedTasks) && <div hidden={!active}>
+      <EngineeringTasks active={active} openCabinet={task => { navigate(cabinetHref(task)); }} />
+    </div>}
+    {!active && <CabinetWorkspace key={taskId} taskId={taskId} catalogHref={catalogHref} onDrawing={(task, opener) => {
+      drawingOpener.current = opener;
+      setDrawing({ task, file: task.originalFileId });
+    }} />}
+    {!active && drawing && drawing.task.id === taskId && <EngineeringDrawing opened={drawing}
+      onClose={() => setDrawing(null)} onRestoreFocus={event => {
+        event.preventDefault();
+        drawingOpener.current?.focus({ preventScroll: true });
+      }} />}
+  </>;
 }
 
-function EngineeringWorkspace({ view, catalogHref }: { view: "tasks" | "models"; catalogHref: string }) {
-  return view === "models"
-    ? <EngineeringModels catalogHref={catalogHref} />
-    : <EngineeringTasks />;
-}
-
-export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string) {
+export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string, navigate: (href: string) => boolean) {
   const root = createRoot(host);
-  return (view: "tasks" | "models" | null) => root.render(view && <EngineeringWorkspace view={view} catalogHref={catalogHref} />);
+  let previousView: "tasks" | "models" | null = null;
+  let taskScroll = 0;
+  return (view: "tasks" | "models" | null, taskId: string | null = null) => {
+    if (previousView === "tasks" && view === "models") taskScroll = host.scrollTop;
+    previousView = view;
+    root.render(view && <EngineeringWorkspace view={view} catalogHref={catalogHref} host={host}
+      taskId={taskId} taskScroll={taskScroll} navigate={navigate} />);
+  };
 }

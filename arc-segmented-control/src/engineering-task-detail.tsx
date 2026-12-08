@@ -55,12 +55,13 @@ function reviewSummary(task: EngineeringTask) {
 }
 
 export function EngineeringTaskDetail({
-  task, busy, feedback, feedbackError, onFile, onEdit, onClaim, onActionError,
+  task, busy, feedback, feedbackError, onFile, onEdit, onClaim, onActionError, onCabinet,
 }: {
   task: EngineeringTask; busy: boolean; onFile: (file: string, opener: HTMLButtonElement) => void;
   feedback: string; feedbackError: boolean;
   onEdit: (action: "return" | "complete") => void;
   onClaim: () => Promise<void>; onActionError: (error: unknown) => void;
+  onCabinet?: () => void;
 }) {
   const spec = task.specs;
   const dimensions = spec.width && spec.depth && spec.height
@@ -155,9 +156,12 @@ export function EngineeringTaskDetail({
           timeZone="Asia/Shanghai" headingLevel={4} scrollToNew={false} />
       </details>
     </div>
-    {(actionable || task.state === "done" || feedback) && <footer className="eng-detail-actions">
+    {(actionable || task.state === "done" || feedback || onCabinet) && <footer className="eng-detail-actions">
       {feedback && <p className="eng-task-feedback" role={feedbackError ? "alert" : "status"}>{feedback}</p>}
       {task.state === "done" && <span className="eng-task-done"><CircleCheck size={15} aria-hidden="true" />销售可提交核算</span>}
+      {onCabinet && <Button variant="secondary" size="sm" disabled={busy} onClick={onCabinet}>
+        {task.state === "working" ? "打开工程配置" : "查看工程配置"}
+      </Button>}
       {actionable && <div className="eng-action-buttons" key={task.id}>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => onEdit("return")}>退回补资料</Button>
         {task.state === "pending"

@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
+import engineering_cabinet
 import engineering_handoff as engineering
 import engineering_models
 import price_library
@@ -98,7 +99,8 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA + engineering.SCHEMA)
+        db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
+                         + engineering.SCHEMA + engineering_cabinet.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -527,6 +529,36 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
         })
 
+    def serve_cabinet(self, db, steps, origin, role, member):
+        need(role == "engineering", "当前岗位无权查看柜体工程。", 403)
+        task_id = uid(steps[0])
+        exchange = getattr(self.server, "cad_exchange", None)
+        viewer = getattr(self.server, "price_viewer", None)
+        viewer_available = bool(viewer and viewer.is_file())
+        if self.command == "POST":
+            need(len(steps) == 2, "柜体工程地址无效。", 404)
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 < length <= 16 * 1024, "提交的柜体规格过大。", 413)
+            data = json.loads(self.rfile.read(length))
+            need(isinstance(data, dict), "请提交柜体规格。", 400)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                task = engineering.find(db, COMPANY, task_id)
+                need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+                engineering_cabinet.submit(db, task, data, exchange)
+        else:
+            need(self.command in ("GET", "HEAD"), "柜体工程地址无效。", 404)
+            task = engineering.find(db, COMPANY, task_id)
+            need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+            if len(steps) == 4 and steps[3] == "mesh":
+                need(re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
+                return self.reply(200, engineering_cabinet.mesh_bytes(db, task_id, int(steps[2])))
+            need(len(steps) == 2, "柜体工程地址无效。", 404)
+        result = engineering_cabinet.view(db, task, member, exchange, viewer_available)
+        return self.reply(200, encoded(result).encode())
+
     def serve_engineering(self, route, origin):
         role = self.server.role
         member = getattr(self.server, "engineering_user", "zhou")
@@ -534,6 +566,8 @@ class Handler(BaseHTTPRequestHandler):
         steps = tail.split("/") if tail else []
         db = connect(self.server.db_path)
         try:
+            if len(steps) >= 2 and steps[1] == "cabinet":
+                return self.serve_cabinet(db, steps, origin, role, member)
             if self.command in ("GET", "HEAD"):
                 need(role == "engineering", "当前岗位无权查看技术任务队列。", 403)
                 if not steps:
@@ -857,6 +891,7 @@ def main():
     parser.add_argument("--price-catalog", type=Path, help="导入当前公司已授权的本机价格目录")
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
     parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
+    parser.add_argument("--cad-exchange", type=Path, help="本机已授权的旧版 CAD 任务交换目录")
     parser.add_argument("--price-covers", type=Path, help="可选的高清封面目录，含 thumbnails")
     parser.add_argument("--approved-quotes", type=Path, help="由工作区运维提供，关联原报价的已批准版本清单")
     args = parser.parse_args()
@@ -884,6 +919,7 @@ def main():
     service.origins = {"http://127.0.0.1:" + str(service.server_port), *args.allow_origin}
     service.price_assets = args.price_assets
     service.price_viewer = args.price_viewer
+    service.cad_exchange = args.cad_exchange.resolve() if args.cad_exchange else None
     service.price_covers = args.price_covers
     service.serve_forever()
 
