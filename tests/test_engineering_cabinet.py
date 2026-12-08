@@ -13,6 +13,8 @@ from engineering_handoff_fixture import KEYS, QUOTE, REQUIREMENT, drawing, quota
 A3 = {"id": "accessory-rate-1", "kind": "accessory", "version": 1, "perUnit": 1}
 A4 = {"id": "accessory-rate-2", "kind": "accessory", "version": 1, "perUnit": 1}
 SEAL = {"id": "auxiliary-rate-9", "kind": "auxiliary", "version": 1, "perUnit": 2}
+MOUNT_HOLE = {"id": "H1", "face": "mount", "type": "circle", "u": 80, "v": 90, "diameter": 10}
+DOOR_HOLE = {"id": "H2", "face": "door_right", "type": "rectangle", "u": 135, "v": 155, "width": 44, "height": 22}
 
 
 class EngineeringCabinetTests(unittest.TestCase):
@@ -73,7 +75,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, status)
         denied.exception.close()
 
-    def finish_worker(self, item, *, height=801, fails=False, attached=False):
+    def finish_worker(self, item, *, height=801, fails=False, attached=False, boards=False, cuts=()):
         job = self.db.execute(
             "SELECT token FROM engineering_cabinet_previews WHERE task_id=? AND revision=?",
             (self.task_id, item["revision"]),
@@ -84,14 +86,24 @@ class EngineeringCabinetTests(unittest.TestCase):
             return
         run = "run-" + "2" * 32
         (folder / run).mkdir()
-        faces = {"vertices": [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "triangles": [[0, 1, 2]]}
-        parts = [faces]
+        triangles = {"vertices": [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "triangles": [[0, 1, 2]]}
+        faces = []
+        parts = [triangles]
         if attached:
-            parts.append({**faces, "id": "a1n1_model", "accessoryId": "a1n1", "group": "door_right",
+            parts.append({**triangles, "id": "a1n1_model", "accessoryId": "a1n1", "group": "door_right",
                           "definitionVersion": 1, "valid": True, "solids": 1})
+        if boards:
+            faces = [
+                {"id": "mount", "part": "mount", "width": 945, "height": height - 35, "margin": 2,
+                 "origin": [27.5, 272.5, 17.5], "uAxis": [1, 0, 0], "vAxis": [0, 0, 1]},
+                {"id": "door_right", "part": "door_right", "width": 495, "height": height - 6, "margin": 4.2,
+                 "origin": [997.5, 0, 3], "uAxis": [-1, 0, 0], "vAxis": [0, 0, 1]},
+            ]
+            parts.extend({**triangles, "id": face["part"], "valid": True, "solids": 1,
+                          "holes": [cut for cut in cuts if cut["face"] == face["id"]]} for face in faces)
         self.write_json(folder / run / "mesh.json", {
             "dimensions": {"width": 1000, "depth": 300, "height": height},
-            "parts": parts,
+            "parts": parts, "faces": faces,
         })
         self.write_json(folder / "status.json", {"state": "done", "run": run, "files": {"mesh": "mesh.json"}})
 
@@ -115,6 +127,61 @@ class EngineeringCabinetTests(unittest.TestCase):
     def assemble(self, parts, revision=0, height=801, task_id=None):
         return self.cabinet(task_id, {"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height},
                                      "parts": parts})
+
+    def drill(self, holes, revision, height=700):
+        return self.cabinet(data={"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height},
+                                  "holes": holes})
+
+    def test_openings_and_a3_archive_as_one_revision(self):
+        self.claim()
+        self.catalog()
+        base = self.assemble([A3], height=700)["previews"][0]
+        self.finish_worker(base, height=700, attached=True, boards=True)
+        self.assertEqual(self.cabinet()["previews"][0]["holes"], [])
+        queued = self.drill([MOUNT_HOLE, DOOR_HOLE], base["revision"])["previews"][0]
+        self.assertEqual(queued["state"], "queued")
+        self.assertEqual(self.drill([MOUNT_HOLE, DOOR_HOLE], base["revision"])["previews"][0]["revision"], queued["revision"])
+        self.assertEqual([cut["anchor"] for cut in queued["holes"]], ["left", "left"])
+        points = [(107.5, 272.5, 107.5), (862.5, 0, 158)]
+        cuts = [{**cut, "worldCenter": list(point), "removedVolume": 150}
+                for cut, point in zip(queued["holes"], points)]
+        self.finish_worker(queued, height=700, attached=True, boards=True, cuts=cuts)
+        newest, previous = self.cabinet()["previews"]
+        self.assertEqual(newest["state"], "ready")
+        self.assertEqual(newest["parts"], previous["parts"])
+        self.assertEqual(previous["holes"], [])
+        self.assertEqual([hole["id"] for hole in newest["holes"]], ["H1", "H2"])
+        self.assert_http_error(409, lambda: self.drill([], base["revision"]))
+        mesh = self.api(newest["meshUrl"].removeprefix("/api/engineering"))
+        self.assertEqual({part["id"] for part in mesh["parts"] if part.get("holes")}, {"mount", "door_right"})
+        self.assertEqual(self.generate(newest["revision"], height=700)["previews"][0]["revision"], newest["revision"])
+
+    def test_openings_require_a_plate_and_safe_dimensions(self):
+        self.claim()
+        self.assert_http_error(409, lambda: self.drill([MOUNT_HOLE], 0))
+        base = self.generate(height=700)["previews"][0]
+        self.finish_worker(base, height=700, boards=True)
+        self.assertEqual(self.cabinet()["previews"][0]["state"], "ready")
+        for holes in ([{**MOUNT_HOLE, "u": 1}], [{**MOUNT_HOLE, "face": "a1n1_model"}],
+                      [{**MOUNT_HOLE, "diameter": True}], [DOOR_HOLE, DOOR_HOLE],
+                      [{**DOOR_HOLE, "type": "slot", "width": 22}]):
+            with self.subTest(holes=holes):
+                self.assert_http_error(422, lambda: self.drill(holes, base["revision"]))
+        self.assertEqual(len(self.cabinet()["previews"]), 1)
+
+    def test_worker_without_matching_through_cut_does_not_archive(self):
+        self.claim()
+        base = self.generate(height=700)["previews"][0]
+        self.finish_worker(base, height=700, boards=True)
+        self.cabinet()
+        trial = self.drill([MOUNT_HOLE], base["revision"])["previews"][0]
+        cut = {**trial["holes"][0], "removedVolume": 150, "worldCenter": [0, 0, 0]}
+        self.finish_worker(trial, height=700, boards=True, cuts=[cut])
+        failed, previous = self.cabinet()["previews"]
+        self.assertEqual(failed["state"], "failed")
+        self.assertEqual(failed["holes"], trial["holes"])
+        self.assertIsNone(failed["meshUrl"])
+        self.assertEqual(previous["state"], "ready")
 
     def test_only_assignee_can_read_or_generate(self):
         self.assert_http_error(404, self.cabinet)

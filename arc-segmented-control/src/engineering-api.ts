@@ -69,8 +69,30 @@ export interface CabinetPreview {
   message: string;
   created: string;
   parts: CabinetPart[] | null;
+  holes: CabinetHole[];
   meshUrl: string | null;
 }
+
+export interface CabinetFace {
+  id: string;
+  part: string;
+  name: string;
+  axes: string;
+  width: number;
+  height: number;
+  margin: number;
+}
+
+export interface CabinetPoint {
+  face: string;
+  u: number;
+  v: number;
+}
+
+export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: "bottom" } & (
+  { type: "circle"; diameter: number } |
+  { type: "rectangle" | "slot"; width: number; height: number }
+);
 
 export interface CabinetConfiguration {
   task: EngineeringTask;
@@ -152,8 +174,9 @@ export const getEngineeringQueue = () => request<EngineeringQueue>("");
 export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
 
-export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions, parts: CabinetPartInput[]) =>
-  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions, parts });
+export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions,
+  parts: CabinetPartInput[], holes: CabinetHole[]) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions, parts, holes });
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

@@ -1,4 +1,4 @@
-"""Generate and retain base-cabinet previews for a single engineering handoff."""
+"""Generate and retain cabinet previews for a single engineering handoff."""
 
 import gzip
 import json
@@ -10,6 +10,7 @@ import uuid
 
 import engineering_assembly as assembly
 import engineering_handoff as engineering
+import engineering_openings as openings
 from workspace_common import Problem, encoded, need
 
 SCHEMA = """
@@ -109,6 +110,7 @@ def read_mesh(folder, status, payload):
                        for part in model["parts"])):
         raise ValueError("模型与工程规格不符")
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
+    openings.verify_cut_mesh(model, params.get("holes", ()))
     return gzip.compress(raw, compresslevel=4, mtime=0)
 
 
@@ -120,7 +122,8 @@ def synchronize(db, preview, exchange, worker):
     state = status.get("state")
     if state in ("done", "failed"):
         mesh = None
-        message = "模型生成失败，请核对规格后重试。"
+        has_holes = bool(json.loads(preview["payload"])["parameters"].get("holes"))
+        message = openings.failure_message(status) if has_holes else "模型生成失败，请核对规格后重试。"
         if state == "done" and not status.get("issues"):
             try:
                 mesh = read_mesh(folder, status, preview["payload"])
@@ -152,6 +155,7 @@ def preview_summary(row, status=None, message=""):
         "message": row["message"] or message,
         "created": row["created"],
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
+        "holes": params.get("holes", []),
         "meshUrl": (f"{engineering.BASE}/{row['task_id']}/cabinet/{row['revision']}/mesh"
                     if row["state"] == "ready" else None),
     }
@@ -203,13 +207,20 @@ def submit(db, task, data, exchange):
     parts = assembly.placement(task, original, requested, assembly.selections(
         db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
     ))
+    previous_holes = previous_payload.get("parameters", {}).get("holes", [])
+    holes = previous_holes if "holes" not in data else openings.normalize(data["holes"])
     if (latest and latest["state"] != "failed" and preview_summary(latest)["dimensions"] == requested
-            and previous_payload.get("assembly", []) == parts):
+            and previous_payload.get("assembly", []) == parts and previous_holes == holes):
         return
     need(type(data.get("revision")) is int and data["revision"] == prior,
          "工程配置已经更新，请重新载入后再生成。", 409)
     need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
     need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
+    if holes:
+        base = next((item for item in items if item["state"] == "ready"), None)
+        need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
+        mesh = json.loads(mesh_bytes(db, task["id"], base["revision"]))
+        openings.validate_faces(mesh, holes, mesh.get("dimensions") == requested)
     engineering.download(db, task, engineering.summary(task)["originalFileId"])
     revision = prior + 1
     payload = {
@@ -219,7 +230,7 @@ def submit(db, task, data, exchange):
         "parameters": {
             **requested, "revision": f"V{revision:02}",
             "configuration": {"kind": "double", "version": 2, "seam": 5, "templateId": "AE-DOUBLE-02"},
-            "holes": [], "accessories": assembly.cad_accessories(parts),
+            "holes": holes, "accessories": assembly.cad_accessories(parts),
             "materials": {"body": {"category": STOCK[original["material"]], "grade": original["material"]}},
             "thickness": {"body": original["thickness"]},
         },

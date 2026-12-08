@@ -3,8 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration,
-  type CabinetConfiguration, type CabinetDimensions, type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+  type CabinetConfiguration, type CabinetDimensions, type CabinetFace, type CabinetHole,
+  type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { MeshViewport } from "./price-model-viewer";
 import { explain } from "./selection-api";
@@ -18,6 +21,8 @@ const previewStates = {
 };
 const revisionLabel = (revision: number) => "V" + String(revision).padStart(2, "0");
 const inProgress = (preview?: CabinetPreview) => preview?.state === "queued" || preview?.state === "running";
+const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }];
+const noFaces: CabinetFace[] = [];
 
 export function canOpenCabinet(task: EngineeringTask) {
   return task.assignedToMe && task.specs.kind === "cabinet" && String(task.specs.model).trim().toUpperCase() === "AE-202"
@@ -45,6 +50,9 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const [selectedRevision, selectRevision] = useState(0);
   const [edited, setEdited] = useState<Partial<Record<keyof CabinetDimensions, string>>>({});
   const [editedParts, setEditedParts] = useState<CabinetPart[] | null>(null);
+  const [holeEdit, setHoleEdit] = useState<{ baseRevision: number; holes: CabinetHole[] } | null>(null);
+  const [holeMode, setHoleMode] = useState(false);
+  const [geometryFaces, setGeometryFaces] = useState<{ url: string; faces: CabinetFace[] } | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
@@ -54,17 +62,28 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const working = inProgress(current);
   const pastRevision = Boolean(selected && current && selected.revision !== current.revision);
   const editable = Boolean(configuration?.editable && !pastRevision);
+  const trialBusy = working || submitting;
+  const latestReady = configuration?.previews.find(preview => preview.state === "ready");
+  const shownMesh = holeMode && editable && selected?.state === "failed" ? latestReady : selected;
+  const visibleFaces = shownMesh?.meshUrl && shownMesh.meshUrl === geometryFaces?.url ? geometryFaces.faces : noFaces;
+  const holes = (editable ? holeEdit?.holes ?? current?.holes : selected?.holes) ?? [];
+  const changeHoles = (next: CabinetHole[]) => setHoleEdit(previous => ({
+    baseRevision: previous?.baseRevision ?? current?.revision ?? 0, holes: next,
+  }));
+  const holeEditor = useCabinetHoleEditor({ faces: visibleFaces, holes, editable: editable && !trialBusy, onChange: changeHoles });
+  const preserveTrial = Boolean(holeEditor.draft || holeEdit);
+  const receiveFaces = useCallback((url: string, faces: CabinetFace[]) => setGeometryFaces({ url, faces }), []);
   const items = editable ? editedParts ?? current?.parts ?? configuration?.sourceParts ?? [] : selected?.parts ?? [];
   const meshParts = selected?.state === "ready" ? (selected.parts ?? []).flatMap(item => item.partId ? [item.partId] : []) : [];
   const chooseMeshPart = useCallback((id: string | null) => setSelectedPart(id), []);
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
-    if (!taskId) return;
+    if (!taskId || preserveTrial) return;
     const onFocus = () => setRefresh(value => value + 1);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [taskId]);
+  }, [taskId, preserveTrial]);
   useEffect(() => {
     if (!taskId) return;
     const request = new AbortController();
@@ -89,17 +108,23 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
     return edited[key] ?? (dimensions ? String(dimensions[key]) : "");
   }
 
-  async function generate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function generate(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (!taskId || !editable || submitting || working) return;
+    if (holeEditor.draft) {
+      setHoleMode(true);
+      holeEditor.remindDraft();
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
       const requested = { width: Number(fieldValue("width")), depth: Number(fieldValue("depth")), height: Number(fieldValue("height")) };
-      setConfiguration(await generateCabinetPreview(taskId, current?.revision ?? 0, requested,
-        items.map(({ id, kind, version, perUnit }) => ({ id, kind, version, perUnit }))));
+      setConfiguration(await generateCabinetPreview(taskId, holeEdit?.baseRevision ?? current?.revision ?? 0, requested,
+        items.map(({ id, kind, version, perUnit }) => ({ id, kind, version, perUnit })), holes));
       setEdited({});
       setEditedParts(null);
+      setHoleEdit(null);
       setSelectedPart(null);
       selectRevision(0);
       setRefresh(value => value + 1);
@@ -129,7 +154,8 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const selectedLabel = selected ? previewStates[selected.state] : "待生成";
   const retryRefresh = <Button type="button" variant="secondary" size="sm"
     onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
-  const hasPreview = Boolean(configuration?.previews.some(preview => preview.state === "ready"));
+  const hasPreview = Boolean(latestReady);
+  const canGenerate = !trialBusy && worker === "online" && !viewerHint;
   const assemblyPanel = task && <CabinetParts key="parts" items={items} standard={task.parts.standard}
     editable={editable} disabled={submitting || working} pending={editable && editedParts !== null}
     meshParts={meshParts} selectedPart={selectedPart}
@@ -155,7 +181,11 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
     {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      <div className="eng-cabinet-side">
+      {holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
+        editable={editable} busy={trialBusy} canGenerate={canGenerate} dirty={Boolean(editable && holeEdit)}
+        message={error || (selected?.state === "failed" ? selected.message : workerHint || viewerHint)}
+        onGenerate={() => void generate()} onRemove={id => changeHoles(holes.filter(hole => hole.id !== id))} />
+      : <div className="eng-cabinet-side">
       {hasPreview && assemblyPanel}
       <section key="specs" className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
         <h2 id="engineering-config-title">工程配置 {archived && <small>历史只读</small>}</h2>
@@ -175,29 +205,38 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
               min={1} max={10000} step="any" required value={fieldValue(key)}
               disabled={working || submitting} onChange={event => setEdited({ ...edited, [key]: event.target.value })} />)}
           </div>
-          <p>试案尺寸随工程修订保存。</p>
+          <p>{holeEditor.draft ? "板面开孔中还有待确认的孔位。" : "试案尺寸随工程修订保存。"}</p>
           <Button className="eng-primary-action" variant="primary" size="md" type="submit"
             disabled={working || worker !== "online" || Boolean(viewerHint)}
             loading={submitting}><Box size={16} aria-hidden="true" />
             {working ? "生成中" : current?.state === "failed" ? "重新生成"
-              : items.length ? "生成并保存装配" : "生成柜体三维"}
+              : holes.length || holeEdit ? "生成并保存工程" : items.length ? "生成并保存装配" : "生成柜体三维"}
           </Button>
         </form>}
         {(workerHint || viewerHint) && editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
         {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retryRefresh}</div>}
       </section>
       {!hasPreview && assemblyPanel}
-      </div>
+      </div>}
       <section className="engineering-card eng-cabinet-model" aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
             <h2 id="engineering-viewport-title">整柜三维</h2>
-            <p>{selected ? revisionLabel(selected.revision) + " · " + dimensionFields.map(([key]) => selected.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}</p>
+            <p>{shownMesh ? revisionLabel(shownMesh.revision) + " · " + dimensionFields.map(([key]) => shownMesh.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}
+              {shownMesh && shownMesh !== selected && " · 上次成功的三维"}</p>
           </div>
           <div className="eng-cabinet-model-state">
+            {hasPreview && <SegmentedControl label="三维操作" options={modelModes} value={holeMode ? "holes" : "cabinet"}
+              onValueChange={value => setHoleMode(value === "holes")} />}
             {configuration.previews.length > 1 && <Select label="工程修订" value={String(selected?.revision)}
               options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
               onValueChange={value => {
+                if (holeEditor.draft) {
+                  setHoleMode(true);
+                  holeEditor.remindDraft();
+                  return;
+                }
+                holeEditor.reset();
                 setSelectedPart(null);
                 setDoorsOpen(false);
                 setInspectDoor(0);
@@ -206,11 +245,12 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>{selectedLabel}</span>
           </div>
         </header>
-        <MeshViewport key={selected?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
+        <MeshViewport key={shownMesh?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
           doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
           selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
           onPartPick={chooseMeshPart}
-          meshUrl={configuration.viewerAvailable ? selected?.meshUrl ?? null : null}
+          onFaces={receiveFaces} drillView={holeMode ? holeEditor.drillView : undefined}
+          meshUrl={configuration.viewerAvailable ? shownMesh?.meshUrl ?? null : null}
           emptyLabel={selected?.message || (selected?.meshUrl ? viewerHint
             : selected && inProgress(selected) && workerHint ? workerHint
             : selected?.state === "running" ? "CAD 正在计算柜体几何"

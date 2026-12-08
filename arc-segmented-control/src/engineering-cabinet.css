@@ -87,6 +87,18 @@
 .eng-cabinet-model .price-viewport { height: clamp(310px, 56vh, 550px); background: var(--well); border-color: var(--line); border-radius: 12px; }
 .eng-cabinet-model .price-viewport-actions { margin-top: 8px; }
 .eng-cabinet-model .mesh-viewport-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.eng-cabinet-model .ae-hole-overlay { position: absolute; inset: 0; pointer-events: none; }
+.eng-cabinet-model .ae-hole-label {
+  position: absolute; top: 0; left: 0; font-size: 11px; line-height: 1.35;
+  color: var(--amber-ink); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.eng-cabinet-model .ae-hole-label:empty { display: none; }
+.eng-cabinet-model .ae-hole-label:not(.ae-hole-label-center) {
+  padding: 2px 4px; border-radius: 4px; background: var(--surface);
+}
+.eng-cabinet-model .ae-hole-label-center { font-size: 16px; line-height: 1; }
+.eng-cabinet-model .ae-hole-overlay.invalid .ae-hole-label { color: var(--overdue); }
+.eng-cabinet-model .ae-pattern-hole-label { color: var(--eng-operation); }
 
 .eng-assembly { min-width: 0; padding: 14px 16px; }
 .eng-assembly-header, .eng-assembly-heading, .eng-assembly-row, .eng-assembly-meta {
@@ -125,6 +137,50 @@
 .eng-assembly-standard summary { cursor: pointer; color: var(--text); }
 .eng-assembly-standard summary span, .eng-assembly-standard li span:last-child { color: var(--muted); }
 .eng-assembly-standard li { display: flex; justify-content: space-between; gap: 9px; }
+
+.eng-cabinet-model-state { flex-wrap: wrap; }
+.eng-holes { padding: 14px 16px; min-width: 0; }
+.eng-holes-heading, .eng-hole-actions, .eng-hole-list-header, .eng-hole-datum {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.eng-holes-heading h2 { margin: 0; font-size: 16px; }
+.eng-holes-heading small {
+  color: var(--accent); background: var(--selected); border-radius: 6px; padding: 3px 6px;
+  font-size: 11px; white-space: nowrap;
+}
+.eng-holes-setup { margin-top: 12px; }
+.eng-hole-datum { flex-wrap: wrap; align-items: center; padding: 8px 0; }
+.eng-hole-datum > div { flex: 1 1 150px; }
+.eng-hole-datum > div > strong, .eng-hole-datum > div > span { display: block; }
+.eng-hole-datum strong { font-size: 13px; }
+.eng-hole-datum > div > span, .eng-hole-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.eng-hole-datum button { flex: none; }
+.eng-hole-help { margin: 5px 0; }
+.eng-hole-entry { border: 1px solid var(--line); background: var(--well); border-radius: 9px; margin-top: 9px; padding: 9px; }
+.eng-hole-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.eng-hole-fields input { min-width: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.eng-hole-actions { justify-content: flex-end; margin-top: 8px; }
+.eng-hole-list-header { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); }
+.eng-hole-list-header h3 { margin: 0; font-size: 13px; }
+.eng-hole-list-header small { margin-inline-start: 2px; color: var(--muted); font-weight: 500; }
+.eng-hole-list {
+  list-style: none; padding: 0; margin: 5px 0; display: grid; gap: 4px;
+  max-height: 200px; overflow-y: auto; overscroll-behavior: contain;
+}
+.eng-hole-list li { display: flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 7px; }
+.eng-hole-list li:hover, .eng-hole-list li[data-current] { background: var(--selected); border-color: var(--selected-outline); }
+.eng-hole-row, .eng-hole-remove {
+  appearance: none; border: 0; background: transparent; color: var(--text);
+  cursor: pointer; text-align: left; font: inherit;
+}
+.eng-hole-row { flex: 1; display: grid; gap: 3px; padding: 6px 8px; font-size: 12px; }
+.eng-hole-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.eng-hole-row small span { margin-inline-start: 6px; }
+.eng-hole-remove { display: grid; padding: 6px; place-items: center; border-radius: 5px; color: var(--muted); }
+.eng-hole-remove:hover:enabled { color: var(--overdue); }
+.eng-hole-remove:disabled, .eng-hole-row:disabled { cursor: default; }
+.eng-hole-error { margin: 6px 0; font-size: 12px; line-height: 1.5; color: var(--overdue); }
+.eng-hole-footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px; }
 
 @media (max-width: 730px) {
   .eng-cabinet-columns { grid-template-columns: minmax(0, 1fr); }
