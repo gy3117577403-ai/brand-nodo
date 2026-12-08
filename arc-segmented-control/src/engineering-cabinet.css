@@ -41,7 +41,9 @@
 .eng-cabinet-versions small { color: var(--muted); font-size: 11px; }
 
 .eng-cabinet-columns { grid-template-columns: minmax(275px, 1fr) minmax(0, 2.4fr); }
+.eng-cabinet-side { display: grid; min-width: 0; gap: 12px; }
 .eng-cabinet-spec, .eng-cabinet-model { padding: 16px; min-width: 0; }
+.eng-cabinet-model { position: sticky; top: 0; }
 .eng-cabinet-spec h2, .eng-cabinet-model h2 { margin: 0; font-size: 17px; }
 .eng-cabinet-spec h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .eng-cabinet-spec h2 small { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -84,8 +86,48 @@
 .eng-cabinet-state[data-state="failed"] { color: var(--overdue); }
 .eng-cabinet-model .price-viewport { height: clamp(310px, 56vh, 550px); background: var(--well); border-color: var(--line); border-radius: 12px; }
 .eng-cabinet-model .price-viewport-actions { margin-top: 8px; }
+.eng-cabinet-model .mesh-viewport-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+
+.eng-assembly { min-width: 0; padding: 14px 16px; }
+.eng-assembly-header, .eng-assembly-heading, .eng-assembly-row, .eng-assembly-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.eng-assembly-header h2 { margin: 0; font-size: 16px; }
+.eng-assembly-header small { color: var(--accent); font-size: 12px; }
+.eng-assembly-group { margin-top: 8px; }
+.eng-assembly-group + .eng-assembly-group { border-top: 1px solid var(--line); padding-top: 8px; }
+.eng-assembly-heading h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.eng-assembly-heading > button { min-height: 26px; font-size: 12px; }
+.eng-assembly-list, .eng-assembly-standard ul { display: grid; gap: 5px; list-style: none; padding: 0; margin: 5px 0 0; }
+.eng-assembly-list > li { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; }
+.eng-assembly-list > li[data-selected] { border-color: var(--selected-outline); background: var(--selected); }
+.eng-assembly-info, .eng-assembly-pick { min-width: 0; display: grid; gap: 2px; }
+.eng-assembly-pick { appearance: none; border: 0; padding: 0; background: none; text-align: left; color: var(--accent); cursor: pointer; flex: 1; }
+.eng-assembly-pick:hover .eng-assembly-name { text-decoration: underline; }
+.eng-assembly-name, .eng-assembly-info small, .eng-assembly-pick small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-assembly-name { font-size: 13px; font-weight: 650; }
+.eng-assembly-info small, .eng-assembly-pick small, .eng-assembly-note, .eng-assembly-empty, .eng-assembly-meta { color: var(--muted); font-size: 11px; }
+.eng-assembly-quantity { flex: none; color: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eng-assembly-meta { justify-content: start; margin-top: 4px; }
+.eng-assembly-state { flex: none; padding: 2px 5px; border-radius: 5px; background: var(--well); font-weight: 600; }
+.eng-assembly-state[data-state="placed"] { background: var(--eng-operation-fill); color: var(--eng-operation); }
+.eng-assembly-state[data-state="review"] { background: var(--amber-surface); color: var(--amber-ink); }
+.eng-assembly-edit { display: flex; gap: 2px; margin-inline-start: auto; }
+.eng-assembly-edit button { display: grid; min-height: 24px; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
+.eng-assembly-edit button:hover:enabled { background: var(--hover); color: var(--accent); }
+.eng-assembly-edit button:disabled { opacity: .5; cursor: default; }
+.eng-assembly-note { display: flex; gap: 4px; align-items: center; margin: 4px 0 0; }
+.eng-assembly-empty { margin: 4px 0; }
+.eng-assembly-standard { margin-top: 5px; font-size: 12px; }
+.eng-assembly-standard summary { cursor: pointer; color: var(--text); }
+.eng-assembly-standard summary span, .eng-assembly-standard li span:last-child { color: var(--muted); }
+.eng-assembly-standard li { display: flex; justify-content: space-between; gap: 9px; }
 
 @media (max-width: 730px) {
   .eng-cabinet-columns { grid-template-columns: minmax(0, 1fr); }
+  .eng-cabinet-model { position: static; }
   .eng-cabinet-model .price-viewport { height: clamp(270px, 48vh, 460px); }
 }

@@ -1,10 +1,11 @@
 import { ArrowLeft, ArrowUpRight, Box, FileText } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration,
-  type CabinetConfiguration, type CabinetDimensions, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+  type CabinetConfiguration, type CabinetDimensions, type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+import { CabinetParts } from "./engineering-cabinet-parts";
 import { MeshViewport } from "./price-model-viewer";
 import { explain } from "./selection-api";
 import "./engineering-cabinet.css";
@@ -43,10 +44,19 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const [refresh, setRefresh] = useState(0);
   const [selectedRevision, selectRevision] = useState(0);
   const [edited, setEdited] = useState<Partial<Record<keyof CabinetDimensions, string>>>({});
+  const [editedParts, setEditedParts] = useState<CabinetPart[] | null>(null);
+  const [doorsOpen, setDoorsOpen] = useState(false);
+  const [inspectDoor, setInspectDoor] = useState(0);
+  const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const current = configuration?.previews[0];
   const selected = configuration?.previews.find(preview => preview.revision === selectedRevision) ?? current;
   const working = inProgress(current);
+  const pastRevision = Boolean(selected && current && selected.revision !== current.revision);
+  const editable = Boolean(configuration?.editable && !pastRevision);
+  const items = editable ? editedParts ?? current?.parts ?? configuration?.sourceParts ?? [] : selected?.parts ?? [];
+  const meshParts = selected?.state === "ready" ? (selected.parts ?? []).flatMap(item => item.partId ? [item.partId] : []) : [];
+  const chooseMeshPart = useCallback((id: string | null) => setSelectedPart(id), []);
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -81,13 +91,16 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
 
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!taskId || !configuration?.editable || submitting || working) return;
+    if (!taskId || !editable || submitting || working) return;
     setSubmitting(true);
     setError("");
     try {
       const requested = { width: Number(fieldValue("width")), depth: Number(fieldValue("depth")), height: Number(fieldValue("height")) };
-      setConfiguration(await generateCabinetPreview(taskId, current?.revision ?? 0, requested));
+      setConfiguration(await generateCabinetPreview(taskId, current?.revision ?? 0, requested,
+        items.map(({ id, kind, version, perUnit }) => ({ id, kind, version, perUnit }))));
       setEdited({});
+      setEditedParts(null);
+      setSelectedPart(null);
       selectRevision(0);
       setRefresh(value => value + 1);
     } catch (cause) {
@@ -107,7 +120,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   </section>;
 
   const task = configuration?.task;
-  const archived = task?.state === "superseded";
+  const archived = task?.state === "superseded" || pastRevision;
   const primary = task && [...task.drawings, ...task.supplements].find(file => file.id === task.originalFileId);
   const worker = configuration?.worker;
   const workerHint = worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
@@ -116,6 +129,12 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const selectedLabel = selected ? previewStates[selected.state] : "待生成";
   const retryRefresh = <Button type="button" variant="secondary" size="sm"
     onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
+  const hasPreview = Boolean(configuration?.previews.some(preview => preview.state === "ready"));
+  const assemblyPanel = task && <CabinetParts key="parts" items={items} standard={task.parts.standard}
+    editable={editable} disabled={submitting || working} pending={editable && editedParts !== null}
+    meshParts={meshParts} selectedPart={selectedPart}
+    onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}
+    onChange={parts => { setSelectedPart(null); setEditedParts(parts); }} />;
 
   return <div className="eng-cabinet">
     <header className="eng-cabinet-header">
@@ -136,7 +155,9 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
     {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      <section className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
+      <div className="eng-cabinet-side">
+      {hasPreview && assemblyPanel}
+      <section key="specs" className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
         <h2 id="engineering-config-title">工程配置 {archived && <small>历史只读</small>}</h2>
         <button className="eng-cabinet-drawing" type="button" onClick={event => onDrawing(task, event.currentTarget)}>
           <FileText size={18} aria-hidden="true" />
@@ -147,7 +168,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
           <div><dt>原单尺寸</dt><dd>{dimensionFields.map(([key]) => configuration.source.dimensions[key]).join(" × ")} mm</dd></div>
           <div><dt>围板用料</dt><dd>{configuration.source.material} · {configuration.source.thickness} mm</dd></div>
         </dl>
-        {configuration.editable && <form className="eng-cabinet-form" onSubmit={generate}>
+        {editable && <form className="eng-cabinet-form" onSubmit={generate}>
           <h3>工程试案 <small>单位 mm</small></h3>
           <div className="eng-cabinet-fields">
             {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number"
@@ -158,12 +179,15 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
           <Button className="eng-primary-action" variant="primary" size="md" type="submit"
             disabled={working || worker !== "online" || Boolean(viewerHint)}
             loading={submitting}><Box size={16} aria-hidden="true" />
-            {working ? "生成中" : current?.state === "failed" ? "重新生成" : "生成柜体三维"}
+            {working ? "生成中" : current?.state === "failed" ? "重新生成"
+              : items.length ? "生成并保存装配" : "生成柜体三维"}
           </Button>
         </form>}
-        {(workerHint || viewerHint) && configuration.editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
+        {(workerHint || viewerHint) && editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
         {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retryRefresh}</div>}
       </section>
+      {!hasPreview && assemblyPanel}
+      </div>
       <section className="engineering-card eng-cabinet-model" aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
@@ -173,11 +197,19 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
           <div className="eng-cabinet-model-state">
             {configuration.previews.length > 1 && <Select label="工程修订" value={String(selected?.revision)}
               options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
-              onValueChange={value => selectRevision(Number(value))} />}
+              onValueChange={value => {
+                setSelectedPart(null);
+                setDoorsOpen(false);
+                setInspectDoor(0);
+                selectRevision(Number(value));
+              }} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>{selectedLabel}</span>
           </div>
         </header>
         <MeshViewport key={selected?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
+          doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
+          selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
+          onPartPick={chooseMeshPart}
           meshUrl={configuration.viewerAvailable ? selected?.meshUrl ?? null : null}
           emptyLabel={selected?.message || (selected?.meshUrl ? viewerHint
             : selected && inProgress(selected) && workerHint ? workerHint

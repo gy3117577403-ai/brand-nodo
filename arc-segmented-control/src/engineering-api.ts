@@ -44,18 +44,38 @@ export interface EngineeringQueue {
 
 export type CabinetDimensions = Record<"width" | "depth" | "height", number>;
 
+export interface CabinetPartInput {
+  id: string;
+  kind: ModelKind;
+  version: number | null;
+  perUnit: number;
+}
+
+export interface CabinetPart extends CabinetPartInput {
+  name: string;
+  code: string;
+  specification: string;
+  unit: string;
+  origin: "sales" | "engineering";
+  state: "draft" | "placeable" | "review" | "unlinked";
+  partId: string | null;
+  note: string;
+}
+
 export interface CabinetPreview {
   revision: number;
   dimensions: CabinetDimensions;
   state: "queued" | "running" | "ready" | "failed";
   message: string;
   created: string;
+  parts: CabinetPart[] | null;
   meshUrl: string | null;
 }
 
 export interface CabinetConfiguration {
   task: EngineeringTask;
   source: { dimensions: CabinetDimensions; material: string; thickness: number };
+  sourceParts: CabinetPart[];
   worker: "online" | "offline" | "unconfigured";
   viewerAvailable: boolean;
   editable: boolean;
@@ -132,8 +152,8 @@ export const getEngineeringQueue = () => request<EngineeringQueue>("");
 export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
 
-export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions) =>
-  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions });
+export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions, parts: CabinetPartInput[]) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions, parts });
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

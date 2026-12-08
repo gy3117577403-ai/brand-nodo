@@ -1,0 +1,141 @@
+"""Bind engineering trials to catalog models and documented AE assembly rules."""
+
+import json
+from decimal import Decimal
+
+import price_library
+from workspace_common import need
+
+A3_CODE = "JN-ATT-010"
+A3_SPEC = "A3 · 碳钢"
+A3_MODEL = "jn-att-010-v1"
+A3_INSTANCE = "a1n1"
+A3_DIGEST = "463081a78537e88c74bf93fbe20cd7d462ce1793738217518d081560c7990731"
+PART_FIELDS = ("id", "name", "code", "specification", "version", "unit", "perUnit")
+
+
+def source_parts(db, task):
+    packet = json.loads(task["packet"])
+    parts = []
+    for kind in price_library.MODEL_KINDS:
+        for original in packet["parts"].get(kind, ()):
+            part = {key: original.get(key) for key in PART_FIELDS}
+            row = db.execute(
+                "SELECT metadata FROM price_catalog WHERE company=? AND id=? AND kind=? AND archived=0",
+                (task["company"], part["id"], kind),
+            ).fetchone()
+            meta = json.loads(row["metadata"]) if row else {}
+            matching = all(part[key] == meta.get(key) for key in ("code", "specification", "version"))
+            parts.append({
+                **part, "kind": kind, "origin": "sales",
+                "asset": meta.get("asset") if matching else None,
+                "measure": meta.get("measure") if matching else ("metre" if part["unit"] == "米" else "piece"),
+            })
+    return parts
+
+
+def catalog_part(db, company, kind, key, version):
+    row = price_library.find(db, company, key)
+    meta = json.loads(row["metadata"])
+    need(row["kind"] == kind and meta["selectable"], "该档案不可用于这一组工程选配。", 403)
+    need(meta["version"] == version, "型号已换版，请从当前价格库重新选用。", 409)
+    return {"id": key, "kind": kind, **{field: meta[field] for field in
+            ("name", "code", "specification", "version", "unit", "asset", "measure")}}
+
+
+def selections(db, task, initial, saved, raw):
+    if raw is None:
+        return saved if saved is not None else initial
+    need(isinstance(raw, list) and len(raw) <= 300, "工程选配格式无效或超出 300 行。")
+    sources = {part["id"]: part for part in initial}
+    previous = {part["id"]: part for part in saved or ()}
+    seen = set()
+    result = []
+    for choice in raw:
+        need(isinstance(choice, dict), "工程选配格式无效。")
+        key, kind, version = choice.get("id"), choice.get("kind"), choice.get("version")
+        need(isinstance(key, str) and price_library.ITEM_KEY.fullmatch(key) and key not in seen
+             and kind in price_library.MODEL_KINDS
+             and (version is None or type(version) is int and version > 0)
+             and "version" in choice, "选配档案、分类或模型版次无效。")
+        seen.add(key)
+        source = sources.get(key)
+        retained = next((part for part in (previous.get(key), source)
+                         if part and part["kind"] == kind and part["version"] == version), None)
+        record = retained if retained is not None else catalog_part(db, task["company"], kind, key, version)
+        raw_quantity = str(choice.get("perUnit", ""))
+        need(price_library.QUANTITY.fullmatch(raw_quantity), "每台用量最多保留三位小数。")
+        quantity = Decimal(raw_quantity)
+        by_length = record["measure"] == "metre"
+        need(0 < quantity <= 10000 and (by_length or quantity % 1 == 0),
+             "每台用量须大于零且不超过 10000，计件用量须为整数。")
+        inherited = source and source["kind"] == kind and source["version"] == version and source["perUnit"] == quantity
+        result.append({
+            **record, "perUnit": float(quantity) if by_length else int(quantity),
+            "origin": "sales" if inherited else "engineering",
+        })
+    return result
+
+
+def placement(task, source, dimensions, parts):
+    base_height = json.loads(task["packet"])["specs"].get("baseHeight")
+    supported = (dimensions["width"] == 1000 and dimensions["depth"] == 300
+                 and dimensions["height"] in (700, 801) and source["material"] == "SECC"
+                 and source["thickness"] == 1.5 and base_height in (None, "", "0", 0))
+    a3_count = sum(part["perUnit"] for part in parts
+                   if part["kind"] == "accessory" and part["code"] == A3_CODE)
+    rows = []
+    for part in sorted(parts, key=lambda part: (part["kind"], str(part["id"]))):
+        state = "review"
+        note = "请核对安装面、定位和装配依据。"
+        if part["version"] is None:
+            state, note = "unlinked", "请关联对应版次的模型。"
+        elif part["code"] == A3_CODE and part["kind"] == "accessory":
+            if (part["asset"] != A3_MODEL or part["version"] != 1
+                    or part["specification"] != A3_SPEC or part["measure"] != "piece"):
+                note = "请匹配 A3 碳钢按件档案及 V01 模型。"
+            elif a3_count != 1:
+                note = "旧版右门试装规则每柜适用 1 件。"
+            elif not supported:
+                note = "请按 AE-202 右门装配规则核对柜体规格。"
+            else:
+                state, note = "placeable", "右门内侧"
+        elif part["code"] == "JN-ATT-011" and part["kind"] == "accessory":
+            note = "请核对 A4 安装孔距和右门定位基准。"
+        rows.append({**part, "state": state, "note": note,
+                     "partId": A3_INSTANCE + "_model" if state == "placeable" else None})
+    return rows
+
+
+def cad_accessories(parts):
+    if not any(part["state"] == "placeable" for part in parts):
+        return []
+    # AE-202 right-door trial placement from the legacy A3 V01 source rule.
+    return [{
+        "id": A3_INSTANCE, "face": "door_right", "side": "inside", "u": 0, "v": 0, "rotation": 0,
+        "anchor": "center", "anchorV": "center", "height": 430.8, "thickness": 2, "overhang": 0,
+        "definition": {
+            "id": "jn-att-010", "name": "A3 资料盒", "code": A3_CODE, "kind": "step", "status": "pending",
+            "version": 1, "assetHash": A3_DIGEST, "assetPath": f"library/{A3_DIGEST}.step",
+            "size": [342.1, 430.8, 90], "bounds": [[-171.05, 0, -20], [171.05, 430.8, 70]],
+            "source": "AE-202 右门内侧试装定位", "holes": [],
+            "mount": {"unit": "mm", "datum": [0, 215.4, -20], "normal": "z", "up": "y",
+                      "throughPanel": False, "clearance": 0},
+            "rules": {"faces": ["door_right"], "maxQuantity": 1, "minThickness": 2, "maxThickness": 2},
+        },
+    }]
+
+
+def public_parts(parts):
+    return [{key: value for key, value in part.items() if key not in ("asset", "measure")}
+            for part in parts]
+
+
+def verify_assembly_mesh(parts, accessories):
+    by_id = {part.get("id"): part for part in parts if part.get("accessoryId")}
+    for item in accessories:
+        part = by_id.get(item["id"] + "_model", {})
+        if (part.get("accessoryId") != item["id"] or part.get("group") != item["face"]
+                or part.get("definitionVersion") != item["definition"]["version"]
+                or not part.get("valid") or not part.get("solids")):
+            raise ValueError("柜体网格缺少当前版本的附件装配")

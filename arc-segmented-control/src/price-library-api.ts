@@ -37,6 +37,7 @@ export type PriceRecord = {
   imageUrl: string | null;
   image2x: string | null;
   editable: boolean;
+  selectable?: boolean;
   thicknessMm?: string;
   supplyCondition?: string;
 };

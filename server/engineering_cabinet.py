@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 
+import engineering_assembly as assembly
 import engineering_handoff as engineering
 from workspace_common import Problem, encoded, need
 
@@ -107,6 +108,7 @@ def read_mesh(folder, status, payload):
             or not all(isinstance(part, dict) and part.get("vertices") and part.get("triangles")
                        for part in model["parts"])):
         raise ValueError("模型与工程规格不符")
+    assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     return gzip.compress(raw, compresslevel=4, mtime=0)
 
 
@@ -141,13 +143,15 @@ def synchronize(db, preview, exchange, worker):
 
 
 def preview_summary(row, status=None, message=""):
-    params = json.loads(row["payload"])["parameters"]
+    payload = json.loads(row["payload"])
+    params = payload["parameters"]
     result = {
         "revision": row["revision"],
         "dimensions": {key: params[key] for key in DIMENSIONS},
         "state": row["state"],
         "message": row["message"] or message,
         "created": row["created"],
+        "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
         "meshUrl": (f"{engineering.BASE}/{row['task_id']}/cabinet/{row['revision']}/mesh"
                     if row["state"] == "ready" else None),
     }
@@ -172,6 +176,9 @@ def view(db, task, member, exchange, viewer_available):
     return {
         "task": engineering.view(db, task, member),
         "source": original,
+        "sourceParts": assembly.public_parts(assembly.placement(
+            task, original, original["dimensions"], assembly.source_parts(db, task),
+        )),
         "worker": worker,
         "viewerAvailable": viewer_available,
         "editable": task["state"] == "working",
@@ -192,7 +199,12 @@ def submit(db, task, data, exchange):
     items = previews(db, task["id"])
     latest = items[0] if items else None
     prior = latest["revision"] if latest else 0
-    if latest and latest["state"] != "failed" and preview_summary(latest)["dimensions"] == requested:
+    previous_payload = json.loads(latest["payload"]) if latest else {}
+    parts = assembly.placement(task, original, requested, assembly.selections(
+        db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
+    ))
+    if (latest and latest["state"] != "failed" and preview_summary(latest)["dimensions"] == requested
+            and previous_payload.get("assembly", []) == parts):
         return
     need(type(data.get("revision")) is int and data["revision"] == prior,
          "工程配置已经更新，请重新载入后再生成。", 409)
@@ -203,10 +215,11 @@ def submit(db, task, data, exchange):
     payload = {
         "operation": "preview", "quantity": 1,
         "source": "brand-nodo/" + task["id"], "source_version": str(task["input_revision"]),
+        "assembly": parts,
         "parameters": {
             **requested, "revision": f"V{revision:02}",
             "configuration": {"kind": "double", "version": 2, "seam": 5, "templateId": "AE-DOUBLE-02"},
-            "holes": [], "accessories": [],
+            "holes": [], "accessories": assembly.cad_accessories(parts),
             "materials": {"body": {"category": STOCK[original["material"]], "grade": original["material"]}},
             "thickness": {"body": original["thickness"]},
         },
