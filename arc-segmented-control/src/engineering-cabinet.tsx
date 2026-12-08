@@ -9,6 +9,7 @@ import { engineeringTaskReference, generateCabinetPreview, getCabinetConfigurati
   type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
 import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
 import { CabinetParts } from "./engineering-cabinet-parts";
+import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
 import { MeshViewport } from "./price-model-viewer";
 import { explain } from "./selection-api";
 import "./engineering-cabinet.css";
@@ -21,7 +22,7 @@ const previewStates = {
 };
 const revisionLabel = (revision: number) => "V" + String(revision).padStart(2, "0");
 const inProgress = (preview?: CabinetPreview) => preview?.state === "queued" || preview?.state === "running";
-const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }];
+const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }, { value: "takeoff", label: "同版取量" }];
 const noFaces: CabinetFace[] = [];
 
 export function canOpenCabinet(task: EngineeringTask) {
@@ -51,7 +52,9 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
   const [edited, setEdited] = useState<Partial<Record<keyof CabinetDimensions, string>>>({});
   const [editedParts, setEditedParts] = useState<CabinetPart[] | null>(null);
   const [holeEdit, setHoleEdit] = useState<{ baseRevision: number; holes: CabinetHole[] } | null>(null);
-  const [holeMode, setHoleMode] = useState(false);
+  const [modelMode, setModelMode] = useState("cabinet");
+  const holeMode = modelMode === "holes";
+  const takeoffMode = modelMode === "takeoff";
   const [geometryFaces, setGeometryFaces] = useState<{ url: string; faces: CabinetFace[] } | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
@@ -112,7 +115,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
     event?.preventDefault();
     if (!taskId || !editable || submitting || working) return;
     if (holeEditor.draft) {
-      setHoleMode(true);
+      setModelMode("holes");
       holeEditor.remindDraft();
       return;
     }
@@ -181,7 +184,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
     {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
+      {takeoffMode ? null : holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
         editable={editable} busy={trialBusy} canGenerate={canGenerate} dirty={Boolean(editable && holeEdit)}
         message={error || (selected?.state === "failed" ? selected.message : workerHint || viewerHint)}
         onGenerate={() => void generate()} onRemove={id => changeHoles(holes.filter(hole => hole.id !== id))} />
@@ -218,21 +221,21 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
       </section>
       {!hasPreview && assemblyPanel}
       </div>}
-      <section className="engineering-card eng-cabinet-model" aria-labelledby="engineering-viewport-title">
+      <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
-            <h2 id="engineering-viewport-title">整柜三维</h2>
+            <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : "整柜三维"}</h2>
             <p>{shownMesh ? revisionLabel(shownMesh.revision) + " · " + dimensionFields.map(([key]) => shownMesh.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}
               {shownMesh && shownMesh !== selected && " · 上次成功的三维"}</p>
           </div>
           <div className="eng-cabinet-model-state">
-            {hasPreview && <SegmentedControl label="三维操作" options={modelModes} value={holeMode ? "holes" : "cabinet"}
-              onValueChange={value => setHoleMode(value === "holes")} />}
+            {hasPreview && <SegmentedControl label="工程视图" options={modelModes} value={modelMode}
+              onValueChange={setModelMode} />}
             {configuration.previews.length > 1 && <Select label="工程修订" value={String(selected?.revision)}
               options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
               onValueChange={value => {
                 if (holeEditor.draft) {
-                  setHoleMode(true);
+                  setModelMode("holes");
                   holeEditor.remindDraft();
                   return;
                 }
@@ -242,10 +245,16 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
                 setInspectDoor(0);
                 selectRevision(Number(value));
               }} />}
-            <span role="status" className="eng-cabinet-state" data-state={selected?.state}>{selectedLabel}</span>
+            <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
+              {takeoffMode && selected?.state === "ready" ? "三维已归档" : selectedLabel}
+            </span>
           </div>
         </header>
-        <MeshViewport key={shownMesh?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
+        {takeoffMode ? selected?.state === "ready" ? <CabinetTakeoff key={selected.revision}
+          task={task.id} revision={selected.revision} label={revisionLabel(selected.revision)}
+          draft={editable && Boolean(preserveTrial || editedParts || Object.keys(edited).length)} />
+          : <p className="eng-cabinet-message" role="status">整柜三维归档后，可为该修订生成取量。</p>
+        : <MeshViewport key={shownMesh?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
           doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
           selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
           onPartPick={chooseMeshPart}
@@ -255,7 +264,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
             : selected && inProgress(selected) && workerHint ? workerHint
             : selected?.state === "running" ? "CAD 正在计算柜体几何"
             : selected?.state === "queued" ? "已提交，等待 CAD 计算"
-            : "暂无已归档的柜体模型")} />
+            : "暂无已归档的柜体模型")} />}
       </section>
     </div>}
   </div>;

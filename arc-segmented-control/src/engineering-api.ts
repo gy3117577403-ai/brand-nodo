@@ -105,6 +105,36 @@ export interface CabinetConfiguration {
   drawingVersions: { id: string; label: string; historical: boolean }[];
 }
 
+export interface CabinetSheetRow {
+  key: string;
+  name: string;
+  code: string;
+  material: string;
+  thickness: number;
+  quantity: number;
+  area: number;
+  weight: number;
+  areaSource: "original" | "derived" | "pending";
+  needsReview: boolean;
+  imageUrl: string;
+}
+
+export interface CabinetTakeoffResult {
+  sheet: { rows: CabinetSheetRow[]; pieces: number; area: number; weight: number; density: number; reviewCount: number };
+  coating: { area: number; rows: {
+    key: string; faces: number; outer: number; inner: number; other: number; area: number;
+  }[] };
+}
+
+export interface CabinetTakeoffStatus {
+  revision: number;
+  state: "idle" | "queued" | "running" | "failed" | "ready";
+  worker: CabinetConfiguration["worker"];
+  canGenerate: boolean;
+  message: string;
+  result: CabinetTakeoffResult | null;
+}
+
 export interface EngineeringModelEntry {
   id: string;
   kind: ModelKind;
@@ -177,6 +207,12 @@ export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
 export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions,
   parts: CabinetPartInput[], holes: CabinetHole[]) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions, parts, holes });
+
+const takeoffPath = (task: string, revision: number) => "/" + encodeURIComponent(task) + "/cabinet/" + revision + "/takeoff";
+export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision), undefined, signal);
+export const generateCabinetTakeoff = (task: string, revision: number) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision), {});
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

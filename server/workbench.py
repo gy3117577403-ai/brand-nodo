@@ -19,6 +19,7 @@ import customers
 import engineering_cabinet
 import engineering_handoff as engineering
 import engineering_models
+import engineering_takeoff
 import price_library
 import quote_flow
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
@@ -100,7 +101,7 @@ def init(path):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
-                         + engineering.SCHEMA + engineering_cabinet.SCHEMA)
+                         + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -529,10 +530,38 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
         })
 
+    def serve_cabinet_takeoff(self, db, task_id, steps, origin, member, exchange):
+        need(len(steps) in (4, 5) and re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
+        revision = int(steps[2])
+        if self.command == "POST":
+            need(len(steps) == 4, "工程取量地址无效。", 404)
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 <= length <= 64, "取量请求过大。", 413)
+            self.rfile.read(length)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                task = engineering.find(db, COMPANY, task_id)
+                need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+                engineering_takeoff.start(db, task, revision, exchange)
+        else:
+            need(self.command in ("GET", "HEAD"), "工程取量地址无效。", 404)
+            task = engineering.find(db, COMPANY, task_id)
+            need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+            if len(steps) == 5:
+                content = engineering_takeoff.flat_image(db, task_id, revision, steps[4])
+                return self.reply(200, content, "image/svg+xml; charset=utf-8", {
+                    "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                })
+        return self.reply(200, encoded(engineering_takeoff.view(db, task, revision, exchange)).encode())
+
     def serve_cabinet(self, db, steps, origin, role, member):
         need(role == "engineering", "当前岗位无权查看柜体工程。", 403)
         task_id = uid(steps[0])
         exchange = getattr(self.server, "cad_exchange", None)
+        if len(steps) >= 4 and steps[3] == "takeoff":
+            return self.serve_cabinet_takeoff(db, task_id, steps, origin, member, exchange)
         viewer = getattr(self.server, "price_viewer", None)
         viewer_available = bool(viewer and viewer.is_file())
         if self.command == "POST":

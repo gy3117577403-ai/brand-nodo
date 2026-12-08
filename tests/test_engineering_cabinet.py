@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import threading
@@ -75,7 +76,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, status)
         denied.exception.close()
 
-    def finish_worker(self, item, *, height=801, fails=False, attached=False, boards=False, cuts=()):
+    def finish_worker(self, item, *, height=801, fails=False, attached=False, boards=False, cuts=(), sheet_parts=False):
         job = self.db.execute(
             "SELECT token FROM engineering_cabinet_previews WHERE task_id=? AND revision=?",
             (self.task_id, item["revision"]),
@@ -101,9 +102,14 @@ class EngineeringCabinetTests(unittest.TestCase):
             ]
             parts.extend({**triangles, "id": face["part"], "valid": True, "solids": 1,
                           "holes": [cut for cut in cuts if cut["face"] == face["id"]]} for face in faces)
+        if sheet_parts:
+            plates = [key for key in wb.engineering_takeoff.PLATES if key != "brace"]
+            plates.extend(f"brace_{position}" for position in range(4))
+            parts = [{**triangles, "id": key, "code": "柜体试件", "thickness": 1.5} for key in plates]
         self.write_json(folder / run / "mesh.json", {
             "dimensions": {"width": 1000, "depth": 300, "height": height},
             "parts": parts, "faces": faces,
+            "parameters": {"configuration": {"kind": "double", "templateId": "AE-DOUBLE-02"}},
         })
         self.write_json(folder / "status.json", {"state": "done", "run": run, "files": {"mesh": "mesh.json"}})
 
@@ -131,6 +137,120 @@ class EngineeringCabinetTests(unittest.TestCase):
     def drill(self, holes, revision, height=700):
         return self.cabinet(data={"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height},
                                   "holes": holes})
+
+    def takeoff(self, revision, data=None):
+        return self.api(f"/{self.task_id}/cabinet/{revision}/takeoff", data)
+
+    def finish_takeoff(self, revision, *, wrong_code=False, sheet_only=False):
+        takeoff = wb.engineering_takeoff
+        row = takeoff.lookup(self.db, self.task_id, revision)
+        source_dir, model_path = takeoff.source_paths(self.exchange, row)
+        self.assertFalse((source_dir / "request.json").exists())
+        stored_mesh = wb.engineering_cabinet.mesh_bytes(self.db, self.task_id, revision)
+        self.assertEqual(model_path.read_bytes(), stored_mesh)
+        self.assertEqual(row["mesh_sha256"], hashlib.sha256(stored_mesh).hexdigest())
+        mesh = json.loads(stored_mesh)
+        groups = takeoff.group_parts(mesh)
+        names = ("围板", "顶板", "底板", "左门板", "右门板", "安装板", "门内加强件")
+        rows = []
+        parts = []
+        for name, (key, group) in zip(names, groups.items()):
+            pieces = len(group)
+            rows.append({"key": key, "name": name, "code": "柜体试件", "material": "SECC", "thickness": 1.5,
+                         "quantity": pieces, "area": 0.25, "weight": 0.25 * 1.5 * 7.85 * pieces,
+                         "area_source": {"method": "derived"}, "needs_review": True,
+                         "instances": [{"id": identity} for identity in group]})
+            for identity in group:
+                parts.append({"id": identity, "code": "错误板件" if wrong_code else "柜体试件",
+                              "faces": [{"id": f"{identity}:{n:03}", "side": side, "area_mm2": area}
+                                        for n, (side, area) in enumerate(zip(takeoff.SIDES, (120000, 100000, 3000)), 1)]})
+        usage = {"rows": rows, "area": 2.5, "pieces": 10, "weight": 2.5 * 1.5 * 7.85,
+                 "density": 7.85, "sheet_profile": {"template": "AE-DOUBLE-02"}}
+        coating = {"parts": parts, "signature": "a" * 64, "dimensions": mesh["dimensions"]}
+        for field, operation, _ in takeoff.OPERATIONS:
+            root = self.exchange / row[field]
+            self.assertEqual(json.loads((root / "request.json").read_text()),
+                             {"operation": operation, "model_token": row["model_token"]})
+            if sheet_only and field == "coating_token":
+                continue
+            run = "run-" + "3" * 32
+            folder = root / run
+            folder.mkdir()
+            if field == "sheet_token":
+                files = {"usage": "usage.json"}
+                self.write_json(folder / files["usage"], usage)
+                for key in groups:
+                    files[key] = key + ".svg"
+                    (folder / files[key]).write_text('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H1V1Z"/></svg>')
+            else:
+                files = {"mesh": "mesh.json", "coating": "coating.json"}
+                self.write_json(folder / files["coating"], coating)
+            self.write_json(root / "status.json", {"state": "done", "run": run, "files": files})
+
+    def ready_sheet_model(self, revision=0, height=801):
+        item = self.generate(revision, height)["previews"][0]
+        self.finish_worker(item, height=height, sheet_parts=True)
+        return self.cabinet()["previews"][0]
+
+    def test_takeoff_uses_one_snapshot_and_preserves_archived_images(self):
+        self.claim()
+        first = self.ready_sheet_model()
+        revision = first["revision"]
+        self.assertEqual(self.takeoff(revision)["state"], "idle")
+        self.assertEqual(self.takeoff(revision, {})["state"], "queued")
+        before = wb.engineering_takeoff.lookup(self.db, self.task_id, revision)["model_token"]
+        self.takeoff(revision, {})
+        self.assertEqual(wb.engineering_takeoff.lookup(self.db, self.task_id, revision)["model_token"], before)
+        self.finish_takeoff(revision)
+        result = self.takeoff(revision)
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual((result["result"]["sheet"]["pieces"], result["result"]["sheet"]["area"]), (10, 2.5))
+        self.assertAlmostEqual(result["result"]["coating"]["area"], 2.23)
+        newer = self.ready_sheet_model(revision, height=700)
+        self.assertEqual(self.takeoff(newer["revision"])["state"], "idle")
+        self.server.cad_exchange = None
+        archived = self.takeoff(revision)
+        self.assertFalse(archived["canGenerate"])
+        self.assertEqual(archived["result"], result["result"])
+        image = next(row["imageUrl"] for row in result["result"]["sheet"]["rows"] if row["key"] == "door_right")
+        with urlopen(self.origin + image, timeout=3) as response:
+            self.assertEqual(response.headers.get_content_type(), "image/svg+xml")
+            self.assertIn("sandbox", response.headers["Content-Security-Policy"])
+            self.assertIn(b"<svg", response.read())
+        self.assert_http_error(404, lambda: self.api(image.removeprefix("/api/engineering").replace("door_right.svg", "invalid.svg")))
+
+    def test_takeoff_requires_current_archived_model_and_assignee(self):
+        self.claim()
+        self.assert_http_error(404, lambda: self.takeoff(1, {}))
+        self.ready_sheet_model()
+        self.ready_sheet_model(1, height=700)
+        self.assert_http_error(409, lambda: self.takeoff(1, {}))
+        self.assertFalse(self.takeoff(1)["canGenerate"])
+        self.server.engineering_user = "xu"
+        self.assert_http_error(404, lambda: self.takeoff(2, {}))
+        self.server.role = "sales"
+        self.assert_http_error(403, lambda: self.takeoff(2))
+
+    def test_takeoff_waits_for_both_outputs(self):
+        self.claim()
+        self.ready_sheet_model()
+        self.takeoff(1, {})
+        self.finish_takeoff(1, sheet_only=True)
+        state = self.takeoff(1)
+        self.assertEqual(state["state"], "running")
+        self.assertIsNone(state["result"])
+
+    def test_takeoff_rejects_wrong_measurements_and_allows_retry(self):
+        self.claim()
+        self.ready_sheet_model()
+        self.takeoff(1, {})
+        self.finish_takeoff(1, wrong_code=True)
+        invalid = self.takeoff(1)
+        self.assertEqual(invalid["state"], "failed")
+        self.assertIsNone(invalid["result"])
+        self.assertEqual(self.takeoff(1, {})["state"], "queued")
+        self.finish_takeoff(1)
+        self.assertEqual(self.takeoff(1)["state"], "ready")
 
     def test_openings_and_a3_archive_as_one_revision(self):
         self.claim()
