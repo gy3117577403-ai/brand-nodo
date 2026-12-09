@@ -10,6 +10,7 @@ import uuid
 from xml.etree import ElementTree
 
 import engineering_cabinet as cabinet
+import engineering_changes as changes
 import engineering_handoff as engineering
 from workspace_common import Problem, encoded, need
 
@@ -52,8 +53,10 @@ def require_model(db, task, revision):
 
 
 def is_current(db, task, revision):
-    latest = db.execute("SELECT MAX(revision) FROM engineering_cabinet_previews WHERE task_id=?", (task["id"],)).fetchone()
-    return task["state"] == "working" and latest[0] == revision
+    if task["state"] != "working":
+        return False
+    current = changes.baseline(db, task, changes.versions(db, task))
+    return bool(current and current["revision"] == revision)
 
 
 def start(db, task, revision, exchange):

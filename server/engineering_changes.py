@@ -1,0 +1,309 @@
+"""Review and activate a configuration change against the original quotation line."""
+
+import json
+import uuid
+
+import engineering_assembly as assembly
+import engineering_cabinet as cabinet
+import engineering_handedness as handedness
+import engineering_handoff as engineering
+import engineering_stock as stock
+import price_library
+from workspace_common import encoded, need, string
+
+
+def parts_key(parts):
+    return {(p["kind"], p["id"]): (p["version"], p["perUnit"]) for p in parts}
+
+
+def versions(db, task):
+    rows = cabinet.previews(db, task["id"])
+    candidates = {row["candidate_revision"] for row in db.execute(
+        """SELECT candidate_revision FROM engineering_configuration_changes
+           WHERE task_id=? AND state <> 'applied' AND candidate_revision IS NOT NULL""", (task["id"],),
+    )}
+    return [row for row in rows if row["revision"] not in candidates]
+
+
+def baseline(db, task, rows, source=None):
+    source = source or cabinet.cabinet_specs(task)
+    packet = engineering.configuration_packet(task)
+    saved_revision = packet.get("cabinetRevision")
+    if saved_revision is not None:
+        return next((row for row in rows if row["revision"] == saved_revision), None)
+    if task["state"] == "superseded":
+        return next((row for row in rows if row["state"] == "ready"), None)
+    expected_materials, expected_gauges = stock.cad_parameters(source["sheetStock"])
+    expected_parts = parts_key(assembly.source_parts(db, task))
+    matching = []
+    for row in rows:
+        payload = json.loads(row["payload"])
+        params = payload["parameters"]
+        if (all(params[key] == value for key, value in source["dimensions"].items())
+                and params["configuration"]["kind"] == cabinet.MODELS[source["model"]]
+                and params.get("materials") == expected_materials and params.get("thickness") == expected_gauges
+                and payload.get("doorHinge", "") == source["doorHinge"] and not params.get("holes")
+                and parts_key(payload.get("assembly", [])) == expected_parts):
+            matching.append(row)
+    return next((row for row in matching if row["state"] == "ready"), matching[0] if matching else None)
+
+
+def open_change(db, task):
+    row = engineering.latest_change(db, task["id"])
+    return row if row and row["state"] in {"pending", "applying"} else None
+
+
+def line_record(db, task):
+    return db.execute(
+        "SELECT fields,revision,status FROM lines WHERE quote_id=? AND id=?", (task["quote_id"], task["line_id"]),
+    ).fetchone()
+
+
+def current_base(task, line, change):
+    return bool(task["state"] == "working" and line and line["status"] == "confirmed"
+                and task["version"] == change["base_version"]
+                and task["input_revision"] == change["base_input_revision"] == line["revision"])
+
+
+def initialize(db, task, exchange):
+    need(task["state"] == "working" and not open_change(db, task),
+         "当前工程有待办变更或已结束，只能查看已有三维。", 409)
+    rows = versions(db, task)
+    source = cabinet.cabinet_specs(task)
+    existing = baseline(db, task, rows, source)
+    if existing and existing["state"] != "failed":
+        return
+    items = cabinet.previews(db, task["id"])
+    payload = cabinet.prepare_preview(db, task, {"dimensions": source["dimensions"]}, source, 0, {}, verify_stock=True)
+    payload["standardParts"] = engineering.configuration_packet(task)["parts"]["standard"]
+    cabinet.queue_preview(db, task, payload, exchange, items)
+
+
+def verification_view(db, task, member, exchange, viewer_available, standard_parts):
+    task = refresh(db, task, exchange, standard_parts)
+    result = cabinet.view(db, task, member, exchange, viewer_available)
+    rows = versions(db, task)
+    allowed = {row["revision"] for row in rows}
+    active = baseline(db, task, rows, result["source"])
+    result["activeRevision"] = active["revision"] if active else None
+    result["previews"] = [preview for preview in result["previews"] if preview["revision"] in allowed]
+    original_parts = json.loads(task["packet"])["parts"]["standard"]
+    for preview in result["previews"]:
+        if preview["standardParts"] is None:
+            preview["standardParts"] = original_parts
+    change = engineering.latest_change(db, task["id"])
+    if change and change["state"] == "failed":
+        rejected = next((preview for preview in cabinet.previews(db, task["id"])
+                         if preview["revision"] == change["candidate_revision"]), None)
+        if rejected:
+            result["changeError"] = rejected["message"]
+    if (change and change["state"] in {"rejected", "failed"}
+            and current_base(task, line_record(db, task), change)):
+        stored = json.loads(change["proposal"])["preview"]
+        params = stored["parameters"]
+        result["returnedDraft"] = {
+            **{key: stored[key] for key in ("doorHinge", "sheetStock")},
+            "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
+            "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
+            "parts": assembly.public_parts(stored["assembly"]), "holes": params["holes"], "reason": change["reason"],
+        }
+    return result
+
+
+def describe_spec(spec):
+    model = spec["model"]
+    return model + " · " + ("双开门" if model == "AE-202" else handedness.SIDES.get(spec["doorHinge"], "门向待确认"))
+
+
+def describe_board(board):
+    origins = (board["materialSource"], board["thicknessSource"])
+    source = origins[0] if origins[0] == origins[1] else "材质" + origins[0] + " / 板厚" + origins[1]
+    return " · ".join(filter(None, (
+        board["material"], board["grade"], format(board["thickness"], "g") + " mm", source,
+    )))
+
+
+def describe_part(part):
+    if not part:
+        return "未选用"
+    version = f' · V{part["version"]:02}' if part["version"] else ""
+    offset = part.get("placement")
+    position = f' · 安装偏移 {offset["u"]:g}, {offset["v"]:g} mm' if offset else ""
+    return f'{part["code"] or part["name"]} · {part["perUnit"]:g} {part["unit"]}/台' + version + position
+
+
+def describe_hole(hole):
+    if not hole:
+        return "未设置"
+    size = "Ø" + format(hole["diameter"], "g") if "diameter" in hole else (
+        format(hole["width"], "g") + " × " + format(hole["height"], "g")
+    )
+    return f'{hole["face"]} · {size} mm · U {hole["u"]:g} / V {hole["v"]:g}'
+
+
+def differences(before, after, previous, proposal):
+    entries = []
+
+    def append(label, old, new):
+        if old != new:
+            entries.append({"label": label, "before": old, "after": new})
+
+    append("柜型", describe_spec(before), describe_spec(after))
+    for key, label in (("width", "柜宽"), ("height", "柜高"), ("depth", "柜深")):
+        append(label, f'{before["dimensions"][key]:g} mm', f'{after["dimensions"][key]:g} mm')
+    old_boards = {row["key"]: row for row in before["boards"]}
+    for board in after["boards"]:
+        old_board = old_boards[board["key"]]
+        append(board["name"], describe_board(old_board), describe_board(board))
+        for key, label in (("condition", "来料状态"), ("finish", "表面处理"), ("note", "材料依据")):
+            append(board["name"] + " · " + label, old_board[key] or "未登记", board[key] or "未登记")
+    old_parts = {(row["kind"], row["id"]): row for row in previous.get("assembly", [])}
+    new_parts = {(row["kind"], row["id"]): row for row in proposal["assembly"]}
+    for key in dict.fromkeys([*old_parts, *new_parts]):
+        old, new = old_parts.get(key), new_parts.get(key)
+        append(("附件" if key[0] == "accessory" else "辅料") + " · " + (new or old)["name"],
+               describe_part(old), describe_part(new))
+    old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
+    new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}
+    for key in dict.fromkeys([*old_holes, *new_holes]):
+        append("孔位 " + key, describe_hole(old_holes.get(key)), describe_hole(new_holes.get(key)))
+    return entries
+
+
+def quotation_parts(db, company, parts, existing):
+    selections = {kind: [] for kind in price_library.MODEL_KINDS}
+    saved = {part["id"]: part for group in existing.values() for part in group}
+    for part in parts:
+        prior = saved.get(part["id"])
+        if prior and prior["version"] == part["version"]:
+            revision = prior["revision"]
+        else:
+            revision = price_library.find(db, company, part["id"])["revision"]
+        selections[part["kind"]].append({"id": part["id"], "revision": revision, "perUnit": part["perUnit"]})
+    return price_library.quote_picks(db, company, selections, existing)
+
+
+def submit(db, task, member, data, standard_parts):
+    need(task["assignee"] == member, "只有当前技术经办人可申请变更。", 403)
+    line = line_record(db, task)
+    base = {"base_version": data.get("version"), "base_input_revision": task["input_revision"]}
+    need(type(base["base_version"]) is int and current_base(task, line, base),
+         "当前报价或工程已更新，请重新载入后申请变更。", 409)
+    need(not open_change(db, task), "此明细已有待处理的变更申请。", 409)
+    reason = string(data.get("reason"), 1600)
+    need(reason, "请填写变更原因。")
+    before = cabinet.cabinet_specs(task)
+    current = baseline(db, task, versions(db, task), before)
+    need(data.get("baseRevision") == (current["revision"] if current else None),
+         "工程修订已更新，请刷新后重新核对改动。", 409)
+    previous_fields = json.loads(line["fields"])
+    fields = dict(previous_fields)
+    model = data.get("model", before["model"])
+    need(isinstance(model, str) and model in cabinet.MODELS, "请选择可核对的柜型。")
+    fields["model"] = model
+    fields["doorHinge"] = data.get("doorHinge", before["doorHinge"]) if model == "AE-101" else ""
+    need(isinstance(fields["doorHinge"], str), "单开门方向格式无效。")
+    requested = cabinet.dimensions(data.get("dimensions", before["dimensions"]))
+    fields.update({key: format(value, "g") for key, value in requested.items()})
+    submitted_stock = stock.requested(db, task["company"], data.get("sheetStock"), before["sheetStock"])
+    if "body" not in submitted_stock:
+        submitted_stock["body"] = before["sheetStock"]["body"]
+    fields["sheetStock"] = submitted_stock
+    body = submitted_stock["body"]
+    fields["material"] = body.get("grade") or stock.CATEGORIES[body["category"]]
+    fields["thickness"] = format(body["thickness"], "g")
+    fields["evidence"] = {
+        key: mark for key, mark in fields.get("evidence", {}).items()
+        if fields.get(key) == previous_fields.get(key)
+    }
+    after = cabinet.cabinet_specs(task, fields)
+    prior = json.loads(current["payload"]) if current else {
+        "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
+    }
+    candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested}, after, 0, prior, verify_stock=True)
+    if describe_spec(before) != describe_spec(after):
+        need(not candidate["parameters"]["holes"], "改变柜型或门向前，请先核对已有板面孔位。")
+    diff = differences(before, after, prior, candidate)
+    need(diff, "当前没有可送审的配置变更。")
+    fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+    candidate["standardParts"] = engineering.parts(fields, standard_parts(fields))["standard"]
+    change_id = str(uuid.uuid4())
+    db.execute(
+        """INSERT INTO engineering_configuration_changes
+           (id,task_id,company,base_version,base_input_revision,author,reason,differences,proposal,state,created)
+           VALUES(?,?,?,?,?,?,?,?,?,'pending',?)""",
+        (change_id, task["id"], task["company"], task["version"], task["input_revision"], member, reason,
+         encoded(diff), encoded({"preview": candidate, "fields": fields, "baseRevision": data.get("baseRevision")}),
+         engineering.timestamp()),
+    )
+
+
+def decide(db, task, change_id, owner, data, exchange):
+    change = engineering.latest_change(db, task["id"])
+    action = data.get("action")
+    need(action in ("approve", "return"), "审批操作无效。")
+    need(change and change["id"] == change_id, "未找到当前变更申请。", 404)
+    if (action == "approve" and change["state"] in {"applying", "applied"}
+            or action == "return" and change["state"] == "rejected"):
+        return
+    need(change["state"] == "pending" and current_base(task, line_record(db, task), change),
+         "此申请的报价明细或版本已变更，请返回原单核对。", 409)
+    note = string(data.get("note"), 1600)
+    revision = None
+    if action == "approve":
+        proposal = json.loads(change["proposal"])
+        revision = cabinet.queue_preview(db, task, proposal["preview"], exchange, cabinet.previews(db, task["id"]),
+                                         base_revision=proposal["baseRevision"])
+        state = "applying"
+    else:
+        need(note, "请填写退回原因。")
+        state = "rejected"
+    db.execute(
+        """UPDATE engineering_configuration_changes SET state=?, decision_by=?, decision_note=?, candidate_revision=?,decided=?
+           WHERE id=?""",
+        (state, owner, note, revision, engineering.timestamp(), change_id),
+    )
+
+
+def refresh(db, task, exchange, standard_parts):
+    change = open_change(db, task)
+    if not change or change["state"] != "applying":
+        return task
+    items = cabinet.previews(db, task["id"])
+    candidate = next((row for row in items if row["revision"] == change["candidate_revision"]), None)
+    if not candidate:
+        return task
+    cabinet.synchronize(db, candidate, exchange, cabinet.worker_state(exchange))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        task = engineering.find(db, task["company"], task["id"])
+        change = open_change(db, task)
+        if not change or change["state"] != "applying":
+            return task
+        candidate = next((row for row in cabinet.previews(db, task["id"])
+                          if row["revision"] == change["candidate_revision"]), None)
+        line = line_record(db, task)
+        if not current_base(task, line, change):
+            state = "superseded"
+        elif candidate and candidate["state"] == "ready":
+            state = "applied"
+            fields = json.loads(change["proposal"])["fields"]
+            packet = {
+                **engineering.configuration_packet(task), "cabinetRevision": candidate["revision"],
+                "specs": engineering.specs(fields), "parts": engineering.parts(fields, standard_parts(fields)),
+            }
+            at = engineering.timestamp()
+            db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+                       (encoded(fields), at, task["quote_id"], task["line_id"]))
+            db.execute(
+                """UPDATE engineering_tasks SET effective_packet=?,input_revision=input_revision+1,
+                   version=version+1,updated=? WHERE id=?""", (encoded(packet), at, task["id"]),
+            )
+            engineering.event(db, task["id"], task["version"] + 1, "销售批准工程变更", change["decision_by"],
+                              "生效工程修订 V" + str(candidate["revision"]).zfill(2), at)
+        elif candidate and candidate["state"] == "failed":
+            state = "failed"
+        else:
+            return task
+        db.execute("UPDATE engineering_configuration_changes SET state=? WHERE id=?", (state, change["id"]))
+        return engineering.find(db, task["company"], task["id"])

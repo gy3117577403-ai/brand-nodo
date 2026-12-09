@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 
 import price_library
+from engineering_handoff import configuration_packet
 from workspace_common import need
 
 A3_CODE = "JN-ATT-010"
@@ -15,7 +16,7 @@ PART_FIELDS = ("id", "name", "code", "specification", "version", "unit", "perUni
 
 
 def source_parts(db, task):
-    packet = json.loads(task["packet"])
+    packet = configuration_packet(task)
     parts = []
     for kind in price_library.MODEL_KINDS:
         for original in packet["parts"].get(kind, ()):
@@ -70,16 +71,24 @@ def selections(db, task, initial, saved, raw):
         need(0 < quantity <= 10000 and (by_length or quantity % 1 == 0),
              "每台用量须大于零且不超过 10000，计件用量须为整数。")
         inherited = source and source["kind"] == kind and source["version"] == version and source["perUnit"] == quantity
+        offset = choice.get("placement")
+        if offset is not None:
+            need(record["code"] == A3_CODE and isinstance(offset, dict) and set(offset) == {"u", "v"}
+                 and all(type(value) in (int, float) and -1000 <= value <= 1000
+                         for value in offset.values()), "此附件的安装偏移无效。")
+        clean = {field: value for field, value in record.items() if field != "placement"}
         result.append({
-            **record, "perUnit": float(quantity) if by_length else int(quantity),
-            "origin": "sales" if inherited else "engineering",
+            **clean, "perUnit": float(quantity) if by_length else int(quantity),
+            "origin": "sales" if inherited and not offset else "engineering",
+            **({"placement": offset} if offset and any(offset.values()) else {}),
         })
     return result
 
 
 def placement(task, source, dimensions, parts):
-    base_height = json.loads(task["packet"])["specs"].get("baseHeight")
-    supported = (dimensions["width"] == 1000 and dimensions["depth"] == 300
+    base_height = configuration_packet(task)["specs"].get("baseHeight")
+    supported = (source.get("model", "AE-202") == "AE-202"
+                 and dimensions["width"] == 1000 and dimensions["depth"] == 300
                  and dimensions["height"] in (700, 801) and source["material"] == "SECC"
                  and source["thickness"] == 1.5 and base_height in (None, "", "0", 0))
     a3_count = sum(part["perUnit"] for part in parts
@@ -102,17 +111,20 @@ def placement(task, source, dimensions, parts):
                 state, note = "placeable", "右门内侧"
         elif part["code"] == "JN-ATT-011" and part["kind"] == "accessory":
             note = "请核对 A4 安装孔距和右门定位基准。"
+        need(not part.get("placement") or state == "placeable", "当前规格缺少该附件的安装定位依据。")
         rows.append({**part, "state": state, "note": note,
                      "partId": A3_INSTANCE + "_model" if state == "placeable" else None})
     return rows
 
 
 def cad_accessories(parts):
-    if not any(part["state"] == "placeable" for part in parts):
+    piece = next((part for part in parts if part["state"] == "placeable"), None)
+    if not piece:
         return []
     # AE-202 right-door trial placement from the legacy A3 V01 source rule.
     return [{
-        "id": A3_INSTANCE, "face": "door_right", "side": "inside", "u": 0, "v": 0, "rotation": 0,
+        "id": A3_INSTANCE, "face": "door_right", "side": "inside",
+        **piece.get("placement", {"u": 0, "v": 0}), "rotation": 0,
         "anchor": "center", "anchorV": "center", "height": 430.8, "thickness": 2, "overhang": 0,
         "definition": {
             "id": "jn-att-010", "name": "A3 资料盒", "code": A3_CODE, "kind": "step", "status": "pending",

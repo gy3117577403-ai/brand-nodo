@@ -1,41 +1,43 @@
-import { Box, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "./arc/button/button";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer } from "./arc/drawer/drawer";
+import { Input } from "./arc/input/input";
 import type { CabinetPart, EngineeringTask } from "./engineering-api";
 import { modelKinds, type ModelKind, type PricePart } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 
 const groupLabels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅料" };
+type StandardPart = EngineeringTask["parts"]["standard"][number];
+type Selected = { part: CabinetPart } | { standard: StandardPart };
+const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-function partStatus(part: CabinetPart, placed: boolean) {
-  if (placed) return "已试装";
-  return { draft: "待生成", placeable: "可试装", review: "待核对", unlinked: "待关联模型" }[part.state];
-}
-
-export function CabinetParts({ items, standard, editable, disabled, pending, meshParts, selectedPart, onSelect, onChange }: {
+export function CabinetParts({ items, standard, editing, canRequest, disabled, meshParts, selectedPart, onSelect, onRequest, onChange }: {
   items: CabinetPart[];
-  standard: EngineeringTask["parts"]["standard"];
-  editable: boolean;
+  standard: StandardPart[];
+  editing: boolean;
+  canRequest: boolean;
   disabled: boolean;
-  pending: boolean;
   meshParts: string[];
   selectedPart: string | null;
   onSelect: (part: string) => void;
+  onRequest: () => void;
   onChange: (parts: CabinetPart[]) => void;
 }) {
+  const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const sequence = useRef(0);
   const opener = useRef<HTMLElement>(null);
-  function openPicker(kind: ModelKind, trigger: HTMLElement, replaceId?: string) {
-    opener.current = trigger;
-    setPicking({ kind, replaceId, sequence: ++sequence.current });
+
+  function openPicker(kind: ModelKind, replace?: CabinetPart) {
+    setSelection(null);
+    setPicking({ kind, replaceId: replace?.id, sequence: ++sequence.current });
   }
 
   function applyChoice(kind: ModelKind, choice: PricePart) {
-    const existing = items.find(item => item.id === choice.id);
-    const unchanged = existing?.perUnit === choice.perUnit && existing.version === choice.version;
-    const replacement: CabinetPart = unchanged ? existing : {
+    const existing = items.find(item => item.id === choice.id && item.version === choice.version);
+    const replacement: CabinetPart = existing ? { ...existing, perUnit: choice.perUnit } : {
       id: choice.id, kind, code: choice.code, name: choice.name, specification: choice.specification,
       version: choice.version, unit: choice.unit, perUnit: choice.perUnit,
       origin: "engineering", state: "draft", partId: null, note: "",
@@ -48,61 +50,103 @@ export function CabinetParts({ items, standard, editable, disabled, pending, mes
     setPicking(undefined);
   }
 
+  function row(item: StandardPart | CabinetPart, value: Selected) {
+    const selected = "partId" in item && item.partId && selectedPart === item.partId;
+    return <button type="button" className="eng-config-row" data-current={selected || undefined}
+      onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
+      <span><strong>{item.name}</strong><small>{item.code || "—"}</small></span>
+      <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
+    </button>;
+  }
+
+  const part = selection && "part" in selection ? (items.find(item => item.id === selection.part.id) ?? selection.part) : null;
+  const selectedStandard = selection && "standard" in selection ? selection.standard : null;
+  const detail = part ?? selectedStandard;
+  const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
+
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
-    <header className="eng-assembly-header">
-      <h2 id="eng-assembly-title">选配装配</h2>
-      {pending && <small role="status">待保存试案</small>}
-    </header>
+    <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2></header>
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
       const label = groupLabels[kind];
       return <section key={kind} className="eng-assembly-group" aria-label={label}>
         <div className="eng-assembly-heading">
           <h3>{label}</h3>
-          {editable && <Button type="button" size="sm" variant="ghost" disabled={disabled}
-            onClick={event => openPicker(kind, event.currentTarget)}><Plus size={14} aria-hidden="true" />添加{label}</Button>}
+          {editing && <Button type="button" size="sm" variant="ghost" disabled={disabled}
+            onClick={event => { opener.current = event.currentTarget; openPicker(kind); }}><Plus size={14} />添加</Button>}
         </div>
-        {rows.length ? <ul className="eng-assembly-list">{rows.map(part => {
-          const placed = Boolean(part.partId && meshParts.includes(part.partId));
-          const selected = placed && selectedPart === part.partId;
-          const info = <><span className="eng-assembly-name">{part.name}</span>
-            <small>{[part.code, part.specification, part.version ? "V" + String(part.version).padStart(2, "0") : ""]
-              .filter(Boolean).join(" · ")}</small></>;
-          return <li key={part.id} data-selected={selected || undefined}>
-            <div className="eng-assembly-row">
-              {placed ? <button type="button" className="eng-assembly-pick" aria-pressed={selected}
-                aria-label={"定位" + part.name} onClick={() => onSelect(part.partId!)}>{info}</button>
-                : <div className="eng-assembly-info">{info}</div>}
-              <span className="eng-assembly-quantity">{part.perUnit} {part.unit || "件"} / 台</span>
-            </div>
-            <div className="eng-assembly-meta">
-              <span className="eng-assembly-state" data-state={placed ? "placed" : part.state}>
-                {partStatus(part, placed)}
-              </span>
-              <span>{part.origin === "sales" ? "销售选配" : "工程试配"}</span>
-              {editable && <div className="eng-assembly-edit">
-                <button type="button" aria-label={"调整" + part.name} disabled={disabled}
-                  onClick={event => openPicker(kind, event.currentTarget, part.id)}>调整</button>
-                <button type="button" aria-label={"移除" + part.name} disabled={disabled}
-                  onClick={() => onChange(items.filter(item => item.id !== part.id))}>
-                  <Trash2 size={13} aria-hidden="true" />
-                </button>
-              </div>}
-            </div>
-            {part.note && <p className="eng-assembly-note">{placed && <Box size={13} aria-hidden="true" />}{part.note}</p>}
-          </li>;
-        })}</ul> : <p className="eng-assembly-empty">{kind === "auxiliary" && standard.length ? "沿用原单标配" : "暂无选配"}</p>}
-        {kind === "auxiliary" && standard.length > 0 && <details className="eng-assembly-standard">
-          <summary>原单标配 <span>{standard.length} 项</span></summary>
-          <ul>{standard.map((part, index) => <li key={(part.code || part.name) + index}>
-            <span>{part.name}</span><span>{part.perUnit} {part.unit || "件"} / 台</span>
-          </li>)}</ul>
-        </details>}
+        {rows.length ? <ul className="eng-config-rows">{rows.map(item => <li key={item.id}>{row(item, { part: item })}</li>)}</ul>
+          : <p className="eng-assembly-empty">暂无{label}</p>}
       </section>;
     })}
+    {!!standard.length && <details className="eng-assembly-standard">
+      <summary>原单标配 <span>{standard.length} 项</span></summary>
+      <ul className="eng-config-rows">{standard.map((item, index) =>
+        <li key={(item.code || item.name) + index}>{row(item, { standard: item })}</li>)}</ul>
+    </details>}
+    {detail && <Dialog open onOpenChange={open => { if (!open) setSelection(null); }}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
+        title={detail.name} description={detail.code || undefined}
+        onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus({ preventScroll: true }); }}>
+        <PartDetails key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)}
+          disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)} onRequest={onRequest}
+          onClose={() => setSelection(null)}
+          onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
+          onReplace={() => { if (part) openPicker(part.kind, part); }}
+          onRemove={() => { onChange(items.filter(item => item.id !== part?.id)); setSelection(null); }}
+          onApply={next => { onChange(items.map(item => item.id === next.id ? next : item)); setSelection(null); }} />
+      </DialogContent>
+    </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
-      <MaterialDrawer picking={picking} productUnit="台" addLabel="加入工程试案"
+      <MaterialDrawer picking={picking} productUnit="台" addLabel="应用到变更"
         onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />
     </Drawer>
   </section>;
+}
+
+function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, onRequest, onLocate, onReplace, onRemove, onClose, onApply }: {
+  detail: StandardPart | CabinetPart; part: CabinetPart | null; editing: boolean; disabled: boolean;
+  canLocate: boolean; canRequest: boolean; onRequest: () => void; onLocate: () => void;
+  onReplace: () => void; onRemove: () => void; onClose: () => void; onApply: (part: CabinetPart) => void;
+}) {
+  const [quantity, setQuantity] = useState(String(detail.perUnit));
+  const [u, setU] = useState(String(part?.placement?.u ?? 0));
+  const [v, setV] = useState(String(part?.placement?.v ?? 0));
+  const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable";
+  const amount = Number(quantity);
+  const valid = amount > 0 && amount <= 10000 && (detail.unit === "米" || Number.isInteger(amount))
+    && (!hasDatum || [u, v].every(value => value.trim() && Math.abs(Number(value)) <= 1000));
+
+  return <>
+    <div className="eng-config-dialog-body">
+      <dl className="eng-config-facts">
+        {detail.specification && <div><dt>规格</dt><dd>{detail.specification}</dd></div>}
+        {part?.version && <div><dt>模型版次</dt><dd>{partVersion(part.version)}</dd></div>}
+        {!editing && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}</dd></div>}
+        {part?.note && <div><dt>{hasDatum ? "安装位置" : "安装依据"}</dt><dd>{part.note}</dd></div>}
+        {!editing && part?.placement && <div><dt>安装偏移</dt><dd>{part.placement.u} / {part.placement.v} mm</dd></div>}
+      </dl>
+      {editing && <>
+        <Input label={"每台用量（" + (detail.unit || "件") + "）"} type="number" min={0.001}
+          step={detail.unit === "米" ? ".001" : "1"} value={quantity} onChange={event => setQuantity(event.target.value)} />
+        {hasDatum && <div className="eng-config-two">
+          <Input label="横向偏移（mm）" type="number" value={u} onChange={event => setU(event.target.value)} />
+          <Input label="纵向偏移（mm）" type="number" value={v} onChange={event => setV(event.target.value)} />
+        </div>}
+        <div className="eng-config-inline">
+          <Button variant="secondary" size="sm" onClick={onReplace}>更换型号</Button>
+          <Button variant="danger" size="sm" onClick={onRemove}>移出变更清单</Button>
+        </div>
+      </>}
+    </div>
+    <div className="eng-config-dialog-actions">
+      {canLocate && <Button variant="ghost" size="sm" onClick={onLocate}>定位三维</Button>}
+      <Button variant="secondary" size="sm" onClick={onClose}>{editing ? "取消" : "关闭"}</Button>
+      {editing && part ? <Button variant="primary" size="sm" className="eng-primary-action" disabled={disabled || !valid}
+        onClick={() => onApply({
+          ...part, perUnit: amount, placement: hasDatum && (Number(u) || Number(v)) ? { u: Number(u), v: Number(v) } : undefined,
+        })}>应用到变更</Button>
+        : canRequest && <Button variant="primary" size="sm" onClick={onRequest}>申请变更</Button>}
+    </div>
+  </>;
 }

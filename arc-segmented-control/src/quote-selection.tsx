@@ -24,7 +24,8 @@ import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizabl
 import { DrawingViewer } from "./selection-drawing";
 import { SpecForm, labels, findIssue } from "./selection-specs";
 import { QuoteMaterials } from "./quote-materials";
-import { resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
+import { hingeName, resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
+import { QuoteConfigurationReview } from "./quote-configuration-review";
 import {
   costingUrl,
   explain,
@@ -137,7 +138,9 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
       }).catch(() => { /* Keep the open record usable while reconnecting. */ });
     };
     window.addEventListener("focus", refresh);
-    return () => { current = false; window.removeEventListener("focus", refresh); };
+    const timer = doc.lines.some(line => line.engineering?.change?.state === "applying")
+      ? window.setInterval(refresh, 1400) : undefined;
+    return () => { current = false; window.removeEventListener("focus", refresh); window.clearInterval(timer); };
   }, [id, doc, modal, busy, onChanged]);
   if (!doc)
     return (
@@ -379,6 +382,8 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
             定位图纸标注 <small>第 {returnPoint.page} 页</small>
           </Button>}
           {review?.conclusion && <p><strong>核对结论</strong>{review.conclusion}</p>}
+          {review && <QuoteConfigurationReview key={review.id} review={review}
+            onDecided={next => { setDoc(next); onChanged(next); }} />}
           {review?.state === "superseded" && <p>当前资料已更新，请确认选型后重新交技术核对。</p>}
           {review?.state === "supplement" && review.returnKind === "revision" && <p>上传新版主原图后，重新确认并发起核对。</p>}
           {canResubmit && <div className="sel-engineering-actions">
@@ -414,7 +419,7 @@ function Screen({ quote, initialLine, onChanged, onLine }: Props) {
                     <dd>
                       {k === "kind"
                         ? { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品" }[f[k]]
-                        : f[k as SpecKey]}{" "}
+                        : k === "doorHinge" ? hingeName(f[k]) : f[k as SpecKey]}{" "}
                       {f.evidence[k as SpecKey] && (
                         <button aria-label={"查看" + label + "依据"} onClick={() => highlight(k as SpecKey)}>
                           <MapPin size={13} />

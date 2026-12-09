@@ -84,16 +84,17 @@ async page => {
   try {
     const configuration = await tab.request.get(start.origin + "/api/engineering/" + taskId + "/cabinet");
     assert(configuration.ok(), "AE-202 工程可读取");
-    const { task, previews, drawingVersions } = await configuration.json();
+    const { task, previews, drawingVersions, activeRevision } = await configuration.json();
     const b1 = drawingVersions.find(version => version.label === "B1" && version.historical);
     assert(task.drawingRevision === "B2" && task.quoteCode === "S00048" && task.lineNumber === 1 &&
-      previews[0]?.revision === 3 && b1,
+      activeRevision && previews.some(item => item.revision === 3) && b1,
       "预览库包含 S00048 明细 01 B2/V03 及 B1 历史");
 
     const route = new URL(start.pathname, start.origin);
     route.searchParams.set("view", "models");
     route.searchParams.set("cabinetTask", taskId);
-    await Promise.all([meshResponse(taskId, 3), tab.goto(route.href)]);
+    await Promise.all([meshResponse(taskId, activeRevision), tab.goto(route.href)]);
+    if (activeRevision !== 3) await Promise.all([meshResponse(taskId, 3), choose(label.revision, "V03")]);
     await mesh.waitFor();
     const initialUrl = tab.url();
     await checkWorkspaceEdges();
@@ -120,6 +121,8 @@ async page => {
     assert(tab.url() === initialUrl, "工程下拉保留当前原单");
 
     await tab.setViewportSize({ ...desktop, height: 680 });
+    await main.getByRole("button", exact("用料")).click();
+    await main.locator(".eng-assembly-standard summary").click();
     const side = await main.locator(".eng-cabinet-side").boundingBox();
     await tab.mouse.move(side.x + 20, side.y + side.height / 2);
     await tab.mouse.wheel(0, 540);
@@ -146,7 +149,7 @@ async page => {
     const archivedMesh = await (await b1Mesh).json();
     assert(archivedMesh.parts.length > 0, "B1 实际加载其历史三维网格");
     await main.getByText("历史只读", { exact: true }).waitFor();
-    await model.getByText("1000 × 300 × 801 mm", { exact: true }).waitFor();
+    await model.getByText("1000 × 801 × 300 mm", { exact: true }).waitFor();
     await mesh.waitFor();
     await capture("engineering-cabinet-b1-history.jpg");
     const before = await mesh.screenshot();
@@ -167,9 +170,10 @@ async page => {
     await drawing.getByRole("button", exact("关闭图纸预览")).click();
     await tab.waitForFunction(() => document.activeElement?.getAttribute("title") === "AE-202-B1.pdf");
 
-    await Promise.all([meshResponse(taskId, 3), choose(label.drawing, "B2")]);
+    await Promise.all([meshResponse(taskId, activeRevision), choose(label.drawing, "B2")]);
     await mesh.waitFor();
-    assert(tab.url() === initialUrl && (await control(label.revision).innerText()).includes("V03"), "切回 B2 恢复 V03");
+    assert(tab.url() === initialUrl && (await control(label.revision).innerText()).includes(
+      "V" + String(activeRevision).padStart(2, "0")), "切回 B2 恢复生效修订");
     await tab.getByRole("button", exact("收起侧栏")).click();
     await checkWorkspaceEdges();
     await tab.setViewportSize({ width: 390, height: 844 });
@@ -199,7 +203,7 @@ async page => {
       "B2/V02 与 V03 原位切换",
       "B1/V01 只读归档网格与旋转",
       "B1 原图渲染及关闭焦点回位",
-      "切回 B2/V03，收起侧栏和窄屏排版",
+      "切回 B2 生效修订，收起侧栏和窄屏排版",
       "从侧栏打开技术待办，保留原页边距",
     ];
   } finally {

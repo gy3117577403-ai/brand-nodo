@@ -3,6 +3,9 @@ import { Accordion } from "./arc/accordion/accordion";
 import { Combobox } from "./arc/combobox/combobox";
 import { Input } from "./arc/input/input";
 import { NumberField } from "./arc/number-field/number-field";
+import { Select } from "./arc/select/select";
+import { hinges } from "./engineering-api";
+import { SalesSheetStock } from "./engineering-cabinet-stock";
 import Button from "./arc/button/button";
 import { Textarea } from "./arc/textarea/textarea";
 import policy from "./ae-standard.json";
@@ -22,6 +25,7 @@ export const labels: Record<SpecKey, string> = {
   height: "柜体高",
   baseHeight: "底座高",
   structure: "结构要求",
+  doorHinge: "单开门方向",
   requirements: "工艺与客户要求",
   drawingNo: "图号",
 };
@@ -43,6 +47,8 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
   if (f.kind === "cabinet") {
     if (!f.model.trim()) return ["model", "请选择柜型。"];
+    if (f.model === "AE-101" && !hinges.some(option => option.value === f.doorHinge))
+      return ["doorHinge", "请选择单开门的铰链方向。"];
     for (const k of [...dimensions, "thickness"] as SpecKey[])
       if (!(Number(f[k]) > 0)) return [k, "请填写有效的" + labels[k] + "（mm）。"];
     if (!f.material.trim()) return ["material", "请填写柜体材质。"];
@@ -74,7 +80,13 @@ export function SpecForm({
   canMark: boolean;
   problem: SpecKey | null;
 }) {
-  const set = (k: SpecKey, value: string) => onChange({ ...f, [k]: value });
+  const set = (k: SpecKey, value: string) => {
+    if ((k === "material" || k === "thickness") && f.sheetStock?.body) {
+      const sheetStock = { ...f.sheetStock };
+      delete sheetStock.body;
+      onChange({ ...f, [k]: value, sheetStock });
+    } else onChange({ ...f, [k]: value });
+  };
   const bind = (k: SpecKey) => {
     const has = Boolean(f.evidence[k]);
     return (
@@ -134,6 +146,7 @@ export function SpecForm({
       "height",
       "baseHeight",
       "structure",
+      "doorHinge",
       "finish",
       "color",
     ] as SpecKey[]) {
@@ -147,6 +160,15 @@ export function SpecForm({
   const modelOptions = { "AE-101": "AE-101 · 单开门", "AE-202": "AE-202 · 双开门" };
   const cabinet = f.kind === "cabinet",
     sheet = f.kind === "sheet";
+  const bodyCategory = f.material.toUpperCase().startsWith("SUS") || f.material === "不锈钢板" ? "stainless"
+    : /^(SECC|SGCC|镀锌板)$/i.test(f.material) ? "galvanized" : "cold_rolled";
+  const sheetStock = {
+    body: Number(f.thickness) > 0 && f.material
+      ? { category: bodyCategory as "stainless" | "galvanized" | "cold_rolled",
+          thickness: Number(f.thickness), grade: f.material }
+      : undefined,
+    ...f.sheetStock,
+  };
   const parts = standardParts(f);
   return (
     <div className="sel-specs">
@@ -169,13 +191,17 @@ export function SpecForm({
               options={options(modelOptions)}
               placeholder="选择柜型"
               emptyMessage="没有匹配的柜型"
-              onValueChange={(v) => set("model", v)}
+              onValueChange={(v) => onChange({ ...f, model: v, doorHinge: v === "AE-101" ? f.doorHinge ?? "" : "" })}
             />
           </div>
         ) : (
           input("model", "产品型号", false, "填写型号")
         )}
       </div>
+      {cabinet && f.model === "AE-101" && <div data-spec="doorHinge">
+        <Select label="单开门方向" placeholder="按面对柜门时的铰链位置选择"
+          options={hinges} value={f.doorHinge ?? ""} onValueChange={value => set("doorHinge", value)} />
+      </div>}
       {cabinet && (
         <div className="sel-grid sel-three">
           {dimensions.map((k) => input(k, labels[k] + " (mm)", true, "—"))}
@@ -185,6 +211,10 @@ export function SpecForm({
         {input("material", "材质", false, "材料牌号")}
         {input("thickness", "板厚 (mm)", true, "—")}
       </div>
+      {cabinet && <SalesSheetStock stock={sheetStock} double={f.model === "AE-202"}
+        onChange={({ body: group, ...overrides }) => onChange({
+          ...f, sheetStock: f.sheetStock?.body ? { ...overrides, body: group } : overrides,
+        })} />}
       {cabinet && (
         <div className="sel-grid">
           {input("finish", "表面处理", false, "如：喷粉")}

@@ -71,6 +71,16 @@ function quoteLineTasks(quote, currentOwner) {
           done: review.conclusion, superseded: "请核对新版资料并重新交接。"
         }[state];
         if (state === "supplement") todoAction = "去补资料";
+        if (review.change?.state === "pending") {
+          label = "待销售审批";
+          task.assignee = currentOwner;
+          task.owner = undefined;
+          task.tone = "amber";
+          task.activity = "approval";
+          task.updated = review.change.created;
+          next = review.change.reason;
+          todoAction = "审批变更";
+        }
       }
       task.version = review.drawingRevision;
     }

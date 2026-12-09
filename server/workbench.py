@@ -17,8 +17,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import customers
 import engineering_cabinet
+import engineering_changes
 import engineering_handoff as engineering
 import engineering_models
+import engineering_stock
 import engineering_takeoff
 import price_library
 import quote_flow
@@ -73,6 +75,7 @@ FIELD_NAMES = (
     "drawingNo",
     "baseHeight",
     "structure",
+    "doorHinge",
 )
 
 
@@ -278,6 +281,10 @@ def checked_fields(data, files, confirm):
     for point in ev.values():
         drawing_point(point, files)
     fields["evidence"] = ev
+    if fields["kind"] != "cabinet" or fields["model"].strip().upper() != "AE-101":
+        fields["doorHinge"] = ""
+    else:
+        need(fields["doorHinge"] in ("", "left", "right"), "请选择有效的单开门方向。")
     if confirm:
         need(fields["kind"] in ("cabinet", "sheet", "other"), "请选择选型类别。")
         need(positive(fields["quantity"]) and fields["unit"], "请核对数量和单位。")
@@ -287,6 +294,8 @@ def checked_fields(data, files, confirm):
                 and all(positive(fields[k]) for k in ("width", "depth", "height", "thickness")),
                 "请核对柜型、宽、深、柜体高和板厚。",
             )
+            if fields["model"].strip().upper() == "AE-101":
+                need(fields["doorHinge"], "请确认单开门的铰链方向。")
             need(fields["material"] and fields["finish"], "请核对柜体材质和表面处理。")
             need(
                 fields["unit"] == "台" and float(fields["quantity"]).is_integer(),
@@ -321,6 +330,14 @@ def save_line(db, qid, lid, data):
     fields["catalogParts"] = price_library.quote_picks(
         db, COMPANY, data["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
     )
+    if fields["kind"] == "cabinet":
+        fields["sheetStock"] = engineering_stock.requested(
+            db, COMPANY, data["fields"].get("sheetStock"), line["fields"].get("sheetStock"),
+        )
+        body = fields["sheetStock"].get("body")
+        if body:
+            fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
+            fields["thickness"] = format(body["thickness"], "g")
     engineering.before_selection_change(db, qid, lid, doc["owner"])
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
@@ -561,6 +578,13 @@ class Handler(BaseHTTPRequestHandler):
         task_id = uid(steps[0])
         exchange = getattr(self.server, "cad_exchange", None)
         if len(steps) >= 4 and steps[3] == "takeoff":
+            task = engineering.find(db, COMPANY, task_id)
+            need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+            entry = next((item for item in engineering_changes.versions(db, task)
+                          if str(item["revision"]) == steps[2]), None)
+            need(entry, "未找到该工程修订。", 404)
+            need(json.loads(entry["payload"]).get("doorHinge") != "right",
+                 "此修订暂未提供归档取量。", 409)
             return self.serve_cabinet_takeoff(db, task_id, steps, origin, member, exchange)
         viewer = getattr(self.server, "price_viewer", None)
         viewer_available = bool(viewer and viewer.is_file())
@@ -576,16 +600,48 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 task = engineering.find(db, COMPANY, task_id)
                 need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
-                engineering_cabinet.submit(db, task, data, exchange)
+                need(data.get("action") == "initialize", "配置调整请提交销售审批。", 409)
+                engineering_changes.initialize(db, task, exchange)
         else:
             need(self.command in ("GET", "HEAD"), "柜体工程地址无效。", 404)
             task = engineering.find(db, COMPANY, task_id)
             need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
             if len(steps) == 4 and steps[3] == "mesh":
                 need(re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
+                need(any(item["revision"] == int(steps[2]) for item in engineering_changes.versions(db, task)),
+                     "此修订尚未发布。", 404)
                 return self.reply(200, engineering_cabinet.mesh_bytes(db, task_id, int(steps[2])))
             need(len(steps) == 2, "柜体工程地址无效。", 404)
-        result = engineering_cabinet.view(db, task, member, exchange, viewer_available)
+        result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts)
+        return self.reply(200, encoded(result).encode())
+
+    def serve_configuration_change(self, db, steps, origin, role, member):
+        submitting = len(steps) == 2
+        need(self.command == "POST" and len(steps) in (2, 3), "变更审批地址无效。", 404)
+        need(role == "engineering" if submitting else role in {"sales", "admin"},
+             "当前岗位无权办理此工程变更。", 403)
+        need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+             "请求来源无效。", 403)
+        length = int(self.headers.get("Content-Length", 0))
+        need(0 < length <= 128 * 1024, "变更申请内容过大。", 413)
+        data = json.loads(self.rfile.read(length))
+        need(isinstance(data, dict), "变更申请格式无效。")
+        exchange = getattr(self.server, "cad_exchange", None)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            task = engineering.find(db, COMPANY, uid(steps[0]), owner=None if submitting else OWNER)
+            if submitting:
+                engineering_changes.submit(db, task, member, data, standard_parts)
+            else:
+                engineering_changes.decide(db, task, uid(steps[2]), OWNER, data, exchange)
+        if submitting:
+            viewer = getattr(self.server, "price_viewer", None)
+            result = engineering_changes.verification_view(
+                db, task, member, exchange, bool(viewer and viewer.is_file()), standard_parts,
+            )
+        else:
+            engineering_changes.refresh(db, task, exchange, standard_parts)
+            result = documents(db, task["quote_id"])
         return self.reply(200, encoded(result).encode())
 
     def serve_engineering(self, route, origin):
@@ -597,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if len(steps) >= 2 and steps[1] == "cabinet":
                 return self.serve_cabinet(db, steps, origin, role, member)
+            if len(steps) >= 2 and steps[1] == "changes":
+                return self.serve_configuration_change(db, steps, origin, role, member)
             if self.command in ("GET", "HEAD"):
                 need(role == "engineering", "当前岗位无权查看技术任务队列。", 403)
                 if not steps:
@@ -654,6 +712,12 @@ class Handler(BaseHTTPRequestHandler):
                     result = documents(db, task["quote_id"])
                 else:
                     task = engineering.find(db, COMPANY, uid(steps[0]))
+                    need(action == "claim" or not engineering_changes.open_change(db, task),
+                         "请先处理当前的配置变更，再办理技术核对。", 409)
+                    if action == "complete":
+                        proposal = engineering.latest_change(db, task["id"])
+                        need(not proposal or proposal["state"] != "failed",
+                             "请修正生成失败的配置变更并重新送审，再完成核对。", 409)
                     engineering.act(db, task, action, member, data)
                     result = engineering.view(db, engineering.find(db, COMPANY, task["id"]), member)
                 db.commit()
@@ -841,8 +905,19 @@ class Handler(BaseHTTPRequestHandler):
                 rest = path[len(prefix) :].strip("/").split("/") if path != prefix else []
                 if self.command == "GET":
                     need(len(rest) <= 1, "地址无效。", 404)
+                    quote_id = uid(rest[0]) if rest else None
+                    applying = db.execute(
+                        """SELECT t.id FROM engineering_configuration_changes c
+                           JOIN engineering_tasks t ON t.id=c.task_id JOIN quotes q ON q.id=t.quote_id
+                           WHERE c.state='applying' AND c.company=? AND t.company=? AND q.company=? AND q.owner=?
+                             AND (? IS NULL OR q.id=?)""",
+                        (COMPANY, COMPANY, COMPANY, OWNER, quote_id, quote_id),
+                    ).fetchall()
+                    for row in applying:
+                        task = engineering.find(db, COMPANY, row["id"], owner=OWNER)
+                        engineering_changes.refresh(db, task, getattr(self.server, "cad_exchange", None), standard_parts)
                     result = (
-                        documents(db, uid(rest[0]))
+                        documents(db, quote_id)
                         if rest
                         else [
                             documents(db, row[0])

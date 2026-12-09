@@ -497,6 +497,7 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
 }) {
   const active = view === "tasks";
   const [visitedTasks, setVisitedTasks] = useState(active);
+  const [specTab, setSpecTab] = useState("spec");
   const [drawing, setDrawing] = useState<Filing | null>(null);
   const drawingOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { if (active) setVisitedTasks(true); }, [active]);
@@ -505,7 +506,8 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
     {(active || visitedTasks) && <div hidden={!active}>
       <EngineeringTasks active={active} openCabinet={task => { navigate(cabinetHref(task)); }} />
     </div>}
-    {!active && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} navigate={navigate} onDrawing={(task, opener) => {
+    {!active && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} navigate={navigate}
+      specTab={specTab} onSpecTab={setSpecTab} onDrawing={(task, opener) => {
       drawingOpener.current = opener;
       setDrawing({ task, file: task.originalFileId });
     }} /> : <CabinetEntry catalogHref={catalogHref} navigate={navigate} />)}

@@ -140,23 +140,20 @@ export function useCabinetHoleEditor({ faces, holes, editable, onChange }: {
   };
 }
 
-export function CabinetHolePanel({ editor, faces, holes, editable, busy, canGenerate, dirty, message, onGenerate, onRemove }: {
+export function CabinetHolePanel({ editor, faces, holes, editable, busy, message, onRemove }: {
   editor: ReturnType<typeof useCabinetHoleEditor>;
   faces: CabinetFace[];
   holes: CabinetHole[];
   editable: boolean;
   busy: boolean;
-  canGenerate: boolean;
-  dirty: boolean;
   message: string;
-  onGenerate: () => void;
   onRemove: (id: string) => void;
 }) {
   const { face, draft } = editor;
   return <section className="engineering-card eng-holes" aria-labelledby="eng-hole-title">
     <header className="eng-holes-heading">
       <h2 id="eng-hole-title">板面开孔</h2>
-      <small>{!editable ? "只读" : dirty ? "待生成" : "毫米"}</small>
+      <small>{editable ? "毫米" : "只读"}</small>
     </header>
     {faces.length > 0 ? <div className="eng-holes-setup">
       <Select label="加工板面" value={editor.faceId} placeholder="选择板面"
@@ -170,7 +167,7 @@ export function CabinetHolePanel({ editor, faces, holes, editable, busy, canGene
         </Button>
       </div>}
       {!face && <p className="eng-hole-help">{editable ? "点击三维主面，或从清单选择板面。" : "选择板面查看定位基准。"}</p>}
-    </div> : <p className="eng-hole-help">{busy ? "CAD 正在计算当前修订。" : "生成整柜三维后可查看实际加工板面。"}</p>}
+    </div> : <p className="eng-hole-help">读取整柜三维后可查看加工板面。</p>}
     {draft && editable && <div className="eng-hole-entry" role="group" aria-label={draft.id ? "编辑 " + draft.id : "新增孔位"}>
       <Select label="孔型" value={draft.type} options={Object.entries(holeTypes).map(([value, label]) => ({ value, label }))}
         onValueChange={value => editor.updateDraft({ type: value as HoleType })} />
@@ -206,11 +203,5 @@ export function CabinetHolePanel({ editor, faces, holes, editable, busy, canGene
         onClick={() => onRemove(hole.id)}><Trash2 size={14} aria-hidden="true" /></button>}
     </li>)}</ul> : <p className="eng-hole-help">暂无手工孔位</p>}
     {message && <p className="eng-hole-error" role="alert">{message}</p>}
-    {editable && <div className="eng-hole-footer">
-      <Button type="button" size="sm" variant="primary" className="eng-primary-action"
-        disabled={!canGenerate || !!draft || !faces.length} loading={busy} onClick={onGenerate}>
-        <Crosshair size={15} aria-hidden="true" />生成并保存开孔
-      </Button>
-    </div>}
   </section>;
 }

@@ -1,6 +1,6 @@
 import type { SalesDraft } from "./quote-intake-store";
 import type { QuoteParts } from "./price-library-api";
-import type { EngineeringSummary } from "./engineering-api";
+import type { CabinetStock, EngineeringSummary } from "./engineering-api";
 
 export interface Original {
   id: string;
@@ -31,11 +31,13 @@ export type SpecKey =
   | "requirements"
   | "drawingNo"
   | "baseHeight"
+  | "doorHinge"
   | "structure";
 export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
+  sheetStock?: CabinetStock;
 };
 export type LineStatus = "draft" | "confirmed" | "missing" | "submitted";
 export interface SelectionLine {

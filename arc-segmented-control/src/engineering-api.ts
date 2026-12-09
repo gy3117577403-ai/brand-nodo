@@ -17,7 +17,26 @@ export interface EngineeringSummary {
   conclusion: string;
   resubmitted: boolean;
   updated: string;
+  change?: ConfigurationChange | null;
 }
+
+export interface ConfigurationChange {
+  id: string;
+  state: "pending" | "applying" | "applied" | "rejected" | "failed" | "superseded";
+  reason: string;
+  author: string;
+  decisionBy: string;
+  decisionNote: string;
+  created: string;
+  decided: string;
+  revision: number | null;
+  differences: { label: string; before: string; after: string }[];
+}
+
+export const configurationChangeLabel: Record<ConfigurationChange["state"], string> = {
+  pending: "待销售审批", applying: "销售已同意 · 正在生成三维",
+  applied: "变更已生效", rejected: "销售退回", failed: "三维生成失败", superseded: "原单已换版",
+};
 
 export interface EngineeringTask extends EngineeringSummary {
   quoteCode: string;
@@ -43,12 +62,49 @@ export interface EngineeringQueue {
 }
 
 export type CabinetDimensions = Record<"width" | "depth" | "height", number>;
+export type CabinetModel = "AE-101" | "AE-202";
+export type DoorHinge = "left" | "right" | "";
+export const hinges = [{ value: "left", label: "左开门（左铰链）" }, { value: "right", label: "右开门（右铰链）" }];
+export const hingeName = (value: string) => hinges.find(option => option.value === value)?.label ?? "门向待确认";
+export const sheetCategories = { cold_rolled: "冷轧板", galvanized: "镀锌板", stainless: "不锈钢板" };
+export type SheetCategory = keyof typeof sheetCategories;
+export type SheetKey = "body" | "wrap" | "top" | "bottom" | "door" | "mount" | "brace";
+export interface SheetChoice {
+  category: SheetCategory;
+  thickness: number;
+  grade?: string;
+  condition?: string;
+  finish?: string;
+  note?: string;
+  id?: string;
+  revision?: number;
+}
+export type CabinetStock = Partial<Record<SheetKey, SheetChoice>>;
+
+export interface CabinetBoard extends SheetChoice {
+  key: Exclude<SheetKey, "body">;
+  group: "body" | "door" | "mount";
+  name: string;
+  material: string;
+  materialSource: string;
+  thicknessSource: string;
+  override: boolean;
+}
+
+export interface CabinetSpec {
+  dimensions: CabinetDimensions;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  sheetStock: CabinetStock;
+  boards: CabinetBoard[];
+}
 
 export interface CabinetPartInput {
   id: string;
   kind: ModelKind;
   version: number | null;
   perUnit: number;
+  placement?: { u: number; v: number };
 }
 
 export interface CabinetPart extends CabinetPartInput {
@@ -62,13 +118,13 @@ export interface CabinetPart extends CabinetPartInput {
   note: string;
 }
 
-export interface CabinetPreview {
+export interface CabinetPreview extends CabinetSpec {
   revision: number;
-  dimensions: CabinetDimensions;
   state: "queued" | "running" | "ready" | "failed";
   message: string;
   created: string;
   parts: CabinetPart[] | null;
+  standardParts: EngineeringTask["parts"]["standard"];
   holes: CabinetHole[];
   meshUrl: string | null;
 }
@@ -96,13 +152,28 @@ export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: 
 
 export interface CabinetConfiguration {
   task: EngineeringTask;
-  source: { dimensions: CabinetDimensions; material: string; thickness: number };
+  source: CabinetSpec;
   sourceParts: CabinetPart[];
   worker: "online" | "offline" | "unconfigured";
   viewerAvailable: boolean;
   editable: boolean;
+  activeRevision: number | null;
+  returnedDraft?: Omit<CabinetChangeInput, "version" | "baseRevision" | "parts"> & { parts: CabinetPart[] };
+  changeError?: string;
   previews: CabinetPreview[];
   drawingVersions: { id: string; label: string; historical: boolean }[];
+}
+
+export interface CabinetChangeInput {
+  version: number;
+  baseRevision: number | null;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: CabinetDimensions;
+  sheetStock: CabinetStock;
+  parts: CabinetPartInput[];
+  holes: CabinetHole[];
+  reason: string;
 }
 
 export interface CabinetSheetRow {
@@ -204,9 +275,12 @@ export const getEngineeringQueue = (signal?: AbortSignal) => request<Engineering
 export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
 
-export const generateCabinetPreview = (task: string, revision: number, dimensions: CabinetDimensions,
-  parts: CabinetPartInput[], holes: CabinetHole[]) =>
-  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { revision, dimensions, parts, holes });
+export const initializeCabinet = (task: string) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });
+export const submitCabinetChange = (task: string, data: CabinetChangeInput) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/changes", data);
+export const decideCabinetChange = (task: string, change: string, action: "approve" | "return", note: string) =>
+  request<SelectionDoc>("/" + encodeURIComponent(task) + "/changes/" + encodeURIComponent(change), { action, note });
 
 const takeoffPath = (task: string, revision: number) => "/" + encodeURIComponent(task) + "/cabinet/" + revision + "/takeoff";
 export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal) =>

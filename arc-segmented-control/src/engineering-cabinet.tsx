@@ -3,19 +3,24 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { Textarea } from "./arc/textarea/textarea";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration, getEngineeringQueue,
-  type CabinetConfiguration, type CabinetDimensions, type CabinetFace, type CabinetHole,
-  type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
+import { actOnEngineering, configurationChangeLabel, engineeringTaskReference, getCabinetConfiguration,
+  getEngineeringQueue, hingeName, hinges, initializeCabinet, submitCabinetChange,
+  type CabinetBoard, type CabinetConfiguration, type CabinetDimensions, type CabinetFace, type CabinetHole,
+  type CabinetModel, type CabinetPart, type CabinetPreview, type CabinetStock, type DoorHinge,
+  type EngineeringTask, type SheetKey } from "./engineering-api";
 import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
 import { CabinetParts } from "./engineering-cabinet-parts";
+import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
 import { MeshViewport } from "./price-model-viewer";
 import { explain } from "./selection-api";
 import "./engineering-cabinet.css";
 
 const dimensionFields = [
-  ["width", "柜宽"], ["depth", "柜深"], ["height", "柜高"],
+  ["width", "宽"], ["height", "高"], ["depth", "深"],
 ] as const;
 const previewStates = {
   queued: "等待计算", running: "正在生成", ready: "已归档", failed: "生成失败",
@@ -26,7 +31,7 @@ const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", lab
 const noFaces: CabinetFace[] = [];
 
 export function canOpenCabinet(task: EngineeringTask) {
-  return task.assignedToMe && task.specs.kind === "cabinet" && String(task.specs.model).trim().toUpperCase() === "AE-202"
+  return task.assignedToMe && task.specs.kind === "cabinet" && ["AE-101", "AE-202"].includes(String(task.specs.model).trim().toUpperCase())
     && (task.state === "working" || task.state === "done" || task.state === "superseded");
 }
 
@@ -87,7 +92,7 @@ export function CabinetEntry({ catalogHref, navigate }: {
         <small>{task.state === "working" ? "处理中" : "已核对"}</small>
         <ArrowUpRight size={15} aria-hidden="true" />
       </a></li>)}
-    </ul> : <p role="status">暂无可打开的工程。接收 AE-202 明细后，可从这里进入工程配置。</p>
+    </ul> : <p role="status">暂无可打开的工程。接收 AE-101 或 AE-202 明细后，可从这里进入核对。</p>
       : <p role="status">正在查找你的工程…</p>}
     <div>
       <a className="eng-cabinet-link" href={cabinetHref()}><ArrowLeft size={15} aria-hidden="true" />返回技术待办</a>
@@ -96,10 +101,24 @@ export function CabinetEntry({ catalogHref, navigate }: {
   </section>;
 }
 
-export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
+type Draft = {
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: Record<keyof CabinetDimensions, string>;
+  sheetStock: CabinetStock;
+  parts: CabinetPart[];
+  holes: CabinetHole[];
+  reason: string;
+};
+const cabinetModels = [{ value: "AE-101", label: "AE-101 · 单开门" }, { value: "AE-202", label: "AE-202 · 双开门" }];
+const specTabs = [{ value: "spec", label: "基础规格" }, { value: "stock", label: "用料" }];
+
+export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecTab }: {
   taskId: string;
   navigate: (href: string) => boolean;
   onDrawing: (task: EngineeringTask, opener: HTMLButtonElement) => void;
+  specTab: string;
+  onSpecTab: (value: string) => void;
 }) {
   const [configuration, setConfiguration] = useState<CabinetConfiguration | null>(null);
   const [projects, setProjects] = useState<EngineeringTask[] | null>(null);
@@ -108,37 +127,39 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [selectedRevision, selectRevision] = useState(0);
-  const [edited, setEdited] = useState<Partial<Record<keyof CabinetDimensions, string>>>({});
-  const [editedParts, setEditedParts] = useState<CabinetPart[] | null>(null);
-  const [holeEdit, setHoleEdit] = useState<{ baseRevision: number; holes: CabinetHole[] } | null>(null);
+  const [selectedRevision, selectRevision] = useState<number | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [modelMode, setModelMode] = useState("cabinet");
-  const holeMode = modelMode === "holes";
-  const takeoffMode = modelMode === "takeoff";
   const [geometryFaces, setGeometryFaces] = useState<{ url: string; faces: CabinetFace[] } | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
+  const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
+  const [action, setAction] = useState<"change" | "complete" | null>(null);
+  const [conclusion, setConclusion] = useState("");
+  const [actionError, setActionError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const current = configuration?.previews[0];
-  const selected = configuration?.previews.find(preview => preview.revision === selectedRevision) ?? current;
-  const working = inProgress(current);
-  const pastRevision = Boolean(selected && current && selected.revision !== current.revision);
-  const editable = Boolean(configuration?.editable && !pastRevision);
-  const trialBusy = working || submitting;
-  const latestReady = configuration?.previews.find(preview => preview.state === "ready");
-  const shownMesh = holeMode && editable && selected?.state === "failed" ? latestReady : selected;
-  const visibleFaces = shownMesh?.meshUrl && shownMesh.meshUrl === geometryFaces?.url ? geometryFaces.faces : noFaces;
-  const holes = (editable ? holeEdit?.holes ?? current?.holes : selected?.holes) ?? [];
-  const changeHoles = (next: CabinetHole[]) => setHoleEdit(previous => ({
-    baseRevision: previous?.baseRevision ?? current?.revision ?? 0, holes: next,
-  }));
-  const holeEditor = useCabinetHoleEditor({ faces: visibleFaces, holes, editable: editable && !trialBusy, onChange: changeHoles });
-  const preserveTrial = Boolean(holeEditor.draft || holeEdit);
+  const task = configuration?.task;
+  const current = configuration?.previews.find(preview => preview.revision === configuration.activeRevision);
+  const selected = configuration?.previews.find(preview => preview.revision === (selectedRevision ?? current?.revision));
+  const source = configuration?.source;
+  const spec = selected ?? source;
+  const change = task?.change;
+  const waitingApproval = change?.state === "pending" || change?.state === "applying";
+  const historical = Boolean(task?.state === "superseded" || (selected && selected.revision !== current?.revision));
+  const busy = submitting || inProgress(current);
+  const canRequest = Boolean(configuration?.editable && !historical && !waitingApproval && !busy);
+  const takeoffMode = modelMode === "takeoff" && selected?.doorHinge !== "right";
+  const holeMode = modelMode === "holes";
+  const visibleFaces = selected?.meshUrl && geometryFaces?.url === selected.meshUrl ? geometryFaces.faces : noFaces;
+  const holes = draft?.holes ?? selected?.holes ?? [];
+  const items = draft?.parts ?? selected?.parts ?? configuration?.sourceParts ?? [];
+  const canEditHoles = Boolean(draft && canRequest && selected?.state === "ready");
+  const holeEditor = useCabinetHoleEditor({ faces: visibleFaces, holes, editable: canEditHoles,
+    onChange: next => { setDraft(previous => previous && { ...previous, holes: next }); } });
   const receiveFaces = useCallback((url: string, faces: CabinetFace[]) => setGeometryFaces({ url, faces }), []);
-  const items = editable ? editedParts ?? current?.parts ?? configuration?.sourceParts ?? [] : selected?.parts ?? [];
-  const meshParts = selected?.state === "ready" ? (selected.parts ?? []).flatMap(item => item.partId ? [item.partId] : []) : [];
   const chooseMeshPart = useCallback((id: string | null) => setSelectedPart(id), []);
+  const meshParts = selected?.state === "ready" ? (selected.parts ?? []).flatMap(item => item.partId ? [item.partId] : []) : [];
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -150,11 +171,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
     return () => request.abort();
   }, [projectRead]);
   useEffect(() => {
-    if (preserveTrial) return;
+    if (draft) return;
     const onFocus = () => setRefresh(value => value + 1);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [preserveTrial]);
+  }, [Boolean(draft)]);
   useEffect(() => {
     const request = new AbortController();
     let timer: number | undefined;
@@ -164,7 +185,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
         if (request.signal.aborted) return;
         setConfiguration(view);
         setError("");
-        if (inProgress(view.previews[0])) timer = window.setTimeout(read, 1100);
+        if (inProgress(view.previews[0]) || view.task.change?.state === "applying") timer = window.setTimeout(read, 1400);
+        else if (view.task.change?.state === "pending") timer = window.setTimeout(read, 4000);
       } catch (cause) {
         if (!request.signal.aborted) setError(explain(cause));
       }
@@ -173,175 +195,266 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
     return () => { request.abort(); window.clearTimeout(timer); };
   }, [taskId, refresh]);
 
-  const dimensions = current?.dimensions ?? configuration?.source.dimensions;
-  function fieldValue(key: keyof CabinetDimensions) {
-    return edited[key] ?? (dimensions ? String(dimensions[key]) : "");
+  function edit(patch: Partial<Draft>) {
+    setDraft(previous => previous && { ...previous, ...patch });
   }
 
-  async function generate(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    if (!editable || submitting || working) return;
+  function startChange() {
+    if (!configuration || !source || !canRequest || draft) return;
+    const returned = configuration.returnedDraft;
+    const initial = returned ?? {
+      ...source, parts: current?.parts ?? configuration.sourceParts, holes: current?.holes ?? [], reason: "",
+    };
+    setDraft({
+      model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
+      dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
+        depth: String(initial.dimensions.depth) },
+      parts: initial.parts, holes: initial.holes, reason: initial.reason,
+    });
+    setError("");
+  }
+
+  function discard() {
+    if (!window.confirm("放弃本次未送审的修改？")) return;
+    setDraft(null);
+    holeEditor.reset();
+    setError("");
+  }
+
+  function requestReview() {
     if (holeEditor.draft) {
       setModelMode("holes");
       holeEditor.remindDraft();
       return;
     }
+    setActionError("");
+    setAction("change");
+  }
+
+  async function initialize() {
     setSubmitting(true);
     setError("");
     try {
-      const requested = { width: Number(fieldValue("width")), depth: Number(fieldValue("depth")), height: Number(fieldValue("height")) };
-      setConfiguration(await generateCabinetPreview(taskId, holeEdit?.baseRevision ?? current?.revision ?? 0, requested,
-        items.map(({ id, kind, version, perUnit }) => ({ id, kind, version, perUnit })), holes));
-      setEdited({});
-      setEditedParts(null);
-      setHoleEdit(null);
-      setSelectedPart(null);
-      selectRevision(0);
+      setConfiguration(await initializeCabinet(taskId));
+      selectRevision(null);
       setRefresh(value => value + 1);
-    } catch (cause) {
-      setError(explain(cause));
-    } finally {
-      setSubmitting(false);
-    }
+    } catch (cause) { setError(explain(cause)); }
+    finally { setSubmitting(false); }
   }
 
-  const task = configuration?.task;
-  const currentProjectId = configuration?.drawingVersions.find(version => !version.historical)?.id ?? taskId;
-  const projectOptions = (projects ?? []).map(project => ({ value: project.id, label: cabinetProjectLabel(project) }));
-  if (task && !projectOptions.some(option => option.value === currentProjectId)) {
-    projectOptions.unshift({ value: currentProjectId, label: cabinetProjectLabel(task) });
+  async function saveReview() {
+    if (!task || !action || submitting) return;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      if (action === "change" && draft) {
+        const { model, doorHinge, dimensions, sheetStock, parts, holes: newHoles, reason } = draft;
+        const next = await submitCabinetChange(taskId, {
+          model, doorHinge, sheetStock, reason,
+          dimensions: { width: Number(dimensions.width), depth: Number(dimensions.depth), height: Number(dimensions.height) },
+          parts: parts.map(({ id, kind, version, perUnit, placement }) => ({ id, kind, version, perUnit, placement })),
+          holes: newHoles, version: task.version, baseRevision: configuration?.activeRevision ?? null,
+        });
+        setConfiguration(next);
+        setDraft(null);
+      }
+      if (action === "complete") {
+        await actOnEngineering(task, "complete", conclusion);
+        setConclusion("");
+      }
+      setAction(null);
+      setRefresh(value => value + 1);
+    } catch (cause) { setActionError(explain(cause)); }
+    finally { setSubmitting(false); }
   }
-  const archived = task?.state === "superseded" || pastRevision;
-  const primary = task && [...task.drawings, ...task.supplements].find(file => file.id === task.originalFileId);
-  const worker = configuration?.worker;
-  const workerHint = worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
-    : worker === "offline" ? "CAD 计算进程离线。" : "";
-  const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
-  const selectedLabel = selected ? previewStates[selected.state] : "待生成";
-  const retryRefresh = <Button type="button" variant="secondary" size="sm"
-    onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
-  const hasPreview = Boolean(latestReady);
-  const canGenerate = !trialBusy && worker === "online" && !viewerHint;
-  const hasTrialChanges = Boolean(preserveTrial || editedParts || Object.keys(edited).length);
+
   function openTask(next: string) {
     if (next === taskId) return;
-    if (hasTrialChanges && !window.confirm("切换会放弃当前未保存的工程试案，继续吗？")) return;
+    if (draft && !window.confirm("切换会放弃当前未送审的修改，继续吗？")) return;
     navigate(cabinetHref(next));
   }
 
   function openRevision(value: string) {
-    if (holeEditor.draft) {
-      setModelMode("holes");
-      holeEditor.remindDraft();
-      return;
-    }
     holeEditor.reset();
     setSelectedPart(null);
     setDoorsOpen(false);
     setInspectDoor(0);
-    selectRevision(Number(value));
+    selectRevision(value === "source" ? null : Number(value));
   }
 
-  const assemblyPanel = task && <CabinetParts items={items} standard={task.parts.standard}
-    editable={editable} disabled={submitting || working} pending={editable && editedParts !== null}
-    meshParts={meshParts} selectedPart={selectedPart}
-    onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}
-    onChange={parts => { setSelectedPart(null); setEditedParts(parts); }} />;
+  const projectId = configuration?.drawingVersions.find(version => !version.historical)?.id ?? taskId;
+  const projectOptions = (projects ?? []).map(project => ({ value: project.id, label: cabinetProjectLabel(project) }));
+  if (task && !projectOptions.some(option => option.value === projectId)) {
+    projectOptions.unshift({ value: projectId, label: cabinetProjectLabel(task) });
+  }
+  const primary = task && [...task.drawings, ...task.supplements].find(file => file.id === task.originalFileId);
+  const workerHint = configuration?.worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
+    : configuration?.worker === "offline" ? "CAD 计算进程离线。" : "";
+  const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
+  const boardRows = draft ? resolveDraftBoards(draft.sheetStock, draft.model === "AE-202") : spec?.boards ?? [];
+  const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) > 0)));
+  const revisionOptions = configuration?.previews.map(preview => ({
+    value: String(preview.revision), label: revisionLabel(preview.revision),
+  })) ?? [];
+  if (configuration && !current) revisionOptions.unshift({ value: "source", label: "交接配置" });
+  const notice = change && !historical ? configurationChangeLabel[change.state] : "";
+  const displayedMode = modelMode === "takeoff" && !takeoffMode ? "cabinet" : modelMode;
+  const showGenerate = Boolean(configuration?.editable && !historical && !draft && !waitingApproval
+    && (!current || current.state === "failed"));
+  const retry = <Button variant="secondary" size="sm" onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
+
+  const workflow = !historical && task && <div className="eng-config-workflow">
+    {notice && <div className="eng-config-notice" role="status">
+      <strong>{notice}</strong>
+      {change?.decisionNote && <small>{change.decisionNote}</small>}
+      {configuration?.changeError && <small>{configuration.changeError}</small>}
+    </div>}
+    {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retry}</div>}
+    {draft ? <div className="eng-config-actions">
+      <Button variant="secondary" size="sm" onClick={discard} disabled={submitting}>取消变更</Button>
+      <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
+        disabled={submitting || badDimensions || (draft.model === "AE-101" && !draft.doorHinge)}>保存并送审</Button>
+    </div> : <>
+      {showGenerate && <Button variant="secondary" size="sm" onClick={() => void initialize()}
+        disabled={Boolean(workerHint || viewerHint || busy || source?.model === "AE-101" && !source.doorHinge)}>
+        {current?.state === "failed" ? "重新生成三维" : "生成核对三维"}
+      </Button>}
+      {canRequest && <div className="eng-config-actions">
+        <Button variant="secondary" size="sm" onClick={startChange}>{configuration?.returnedDraft ? "修改变更" : "申请变更"}</Button>
+        {change?.state !== "failed" && <Button variant="primary" size="sm" className="eng-primary-action" onClick={() => {
+          setConclusion(""); setActionError(""); setAction("complete");
+        }}>完成核对</Button>}
+      </div>}
+    </>}
+  </div>;
 
   return <div className="eng-cabinet">
     <header className="eng-cabinet-header" aria-label="工程工具栏">
       <div className="eng-cabinet-project">
-        <h1 className={task ? "sr-only" : undefined} ref={heading} tabIndex={-1}>{task?.name ?? "工程配置"}</h1>
-        {task && <Select className="eng-cabinet-control" label="工程选择"
-          value={currentProjectId} options={projectOptions} disabled={projects === null || submitting}
-          onValueChange={openTask} />}
+        <h1 className={task ? "sr-only" : undefined} ref={heading} tabIndex={-1}>{task?.name ?? "工程核对"}</h1>
+        {task && <Select className="eng-cabinet-control" label="工程选择" value={projectId}
+          options={projectOptions} disabled={projects === null || submitting} onValueChange={openTask} />}
       </div>
       {configuration && task && <div className="eng-cabinet-tools">
         <Select className="eng-cabinet-control" label="客户图版" value={taskId} disabled={submitting}
           options={configuration.drawingVersions.map(version => ({
             value: version.id, label: version.label + (version.historical ? " · 历史" : ""),
           }))} onValueChange={openTask} />
-        <Select className="eng-cabinet-control" label="工程修订" value={selected ? String(selected.revision) : ""}
-          placeholder="待生成" disabled={!selected || submitting}
-          options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
-          onValueChange={openRevision} />
-        <Button className="eng-cabinet-original" type="button" variant="secondary" size="sm"
-          title={primary?.name ?? task.original.name}
-          onClick={event => onDrawing(task, event.currentTarget)}>
+        <Select className="eng-cabinet-control" label="工程修订" value={selected ? String(selected.revision) : "source"}
+          disabled={Boolean(draft) || submitting || revisionOptions.length <= 1}
+          options={revisionOptions} onValueChange={openRevision} />
+        <Button className="eng-cabinet-original" variant="secondary" size="sm"
+          title={primary?.name ?? task.original.name} onClick={event => onDrawing(task, event.currentTarget)}>
           <FileText size={15} aria-hidden="true" />查看 {task.drawingRevision} 原图
         </Button>
       </div>}
       {projectError && <div className="eng-cabinet-project-error" role="status">
         <span>工程清单读取失败。{projectError}</span>
-        <Button type="button" variant="secondary" size="sm"
-          onClick={() => { setProjectError(""); reloadProjects(value => value + 1); }}>重新读取</Button>
+        <Button variant="secondary" size="sm" onClick={() => { setProjectError(""); reloadProjects(x => x + 1); }}>重新读取</Button>
       </div>}
     </header>
-    {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
-      <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
+    {!configuration || !task || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
+      <span>{error || "正在读取交接配置…"}</span>{error && retry}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {takeoffMode ? null : holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
-        editable={editable} busy={trialBusy} canGenerate={canGenerate} dirty={Boolean(editable && holeEdit)}
-        message={error || (selected?.state === "failed" ? selected.message : workerHint || viewerHint)}
-        onGenerate={() => void generate()} onRemove={id => changeHoles(holes.filter(hole => hole.id !== id))} />
-      : <div className="eng-cabinet-side">
-      <section key="specs" className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
-        <h2 id="engineering-config-title">工程配置 {archived && <small>历史只读</small>}</h2>
-        <dl className="eng-cabinet-stock">
-          <div><dt>原单尺寸</dt><dd>{dimensionFields.map(([key]) => configuration.source.dimensions[key]).join(" × ")} mm</dd></div>
-          <div><dt>围板用料</dt><dd>{configuration.source.material} · {configuration.source.thickness} mm</dd></div>
-        </dl>
-        {editable && <form className="eng-cabinet-form" onSubmit={generate}>
-          <h3>工程试案 <small>单位 mm</small></h3>
-          <div className="eng-cabinet-fields">
-            {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number"
-              min={1} max={10000} step="any" required value={fieldValue(key)}
-              disabled={working || submitting} onChange={event => setEdited({ ...edited, [key]: event.target.value })} />)}
-          </div>
-          <p>{holeEditor.draft ? "板面开孔中还有待确认的孔位。" : "试案尺寸随工程修订保存。"}</p>
-          <Button className="eng-primary-action" variant="primary" size="md" type="submit"
-            disabled={working || worker !== "online" || Boolean(viewerHint)}
-            loading={submitting}><Box size={16} aria-hidden="true" />
-            {working ? "生成中" : current?.state === "failed" ? "重新生成"
-              : holes.length || holeEdit ? "生成并保存工程" : items.length ? "生成并保存装配" : "生成柜体三维"}
-          </Button>
-        </form>}
-        {(workerHint || viewerHint) && editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
-        {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retryRefresh}</div>}
-      </section>
-      {assemblyPanel}
+      {takeoffMode ? null : <div className="eng-cabinet-side">
+        {holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
+          editable={canEditHoles} busy={Boolean(busy)}
+          message={selected?.message || workerHint || viewerHint}
+          onRemove={id => edit({ holes: holes.filter(hole => hole.id !== id) })} />
+        : <>
+          <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
+            <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
+            {historical && <small className="eng-config-note">历史只读</small>}
+            {specTab === "spec" ? <div className="eng-config-basics">
+              {draft ? <>
+                <Select label="柜型" value={draft.model} options={cabinetModels} onValueChange={value => edit({
+                  model: value as CabinetModel, doorHinge: value === "AE-101" ? draft.doorHinge : "",
+                })} />
+                {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
+                  placeholder="选择铰链位置" options={hinges} onValueChange={value => edit({ doorHinge: value as DoorHinge })} />}
+              </> : <strong className="eng-config-model">{spec.model} · {spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)}</strong>}
+              <div className="eng-config-caption"><strong>外形尺寸</strong><small>mm</small></div>
+              {draft ? <div className="eng-cabinet-fields">
+                {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number" step="any"
+                  min={1} max={10000} value={draft.dimensions[key]}
+                  onChange={event => edit({ dimensions: { ...draft.dimensions, [key]: event.target.value } })} />)}
+              </div> : <dl className="eng-config-dimensions">
+                {dimensionFields.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{spec.dimensions[key]}</dd></div>)}
+              </dl>}
+            </div> : <div className="eng-config-stock">
+              {draft && <Button variant="secondary" size="sm" onClick={event => {
+                const body = draft.sheetStock.body;
+                const wrap = boardRows.find(board => board.key === "wrap");
+                if (wrap) setStockDetail({ board: { ...wrap, ...body, name: "箱体分组" }, key: "body", opener: event.currentTarget });
+              }}>调整箱体用料</Button>}
+              <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
+            </div>}
+          </section>
+          <CabinetParts items={items} standard={selected?.standardParts ?? task.parts.standard} editing={Boolean(draft)}
+            canRequest={canRequest} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}
+            onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}
+            onRequest={startChange} onChange={parts => edit({ parts })} />
+        </>}
+        {workflow}
       </div>}
-      <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
+      <section className="engineering-card eng-cabinet-model" data-mode={displayedMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
             <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : "整柜三维"}</h2>
-            <p>{shownMesh ? dimensionFields.map(([key]) => shownMesh.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}
-              {shownMesh && shownMesh !== selected && " · " + revisionLabel(shownMesh.revision) + " 上次成功的三维"}</p>
+            <p>{dimensionFields.map(([key]) => spec.dimensions[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
-            {hasPreview && <SegmentedControl label="工程视图" options={modelModes} value={modelMode}
-              onValueChange={setModelMode} />}
+            {selected?.state === "ready" && <SegmentedControl label="工程视图"
+              options={modelModes.filter(option => option.value !== "takeoff" || selected.doorHinge !== "right")}
+              value={displayedMode} onValueChange={setModelMode} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
-              {takeoffMode && selected?.state === "ready" ? "三维已归档" : selectedLabel}
+              {selected ? previewStates[selected.state] : "待生成"}
             </span>
           </div>
         </header>
-        {takeoffMode ? selected?.state === "ready" ? <CabinetTakeoff key={selected.revision}
-          task={task.id} revision={selected.revision} label={revisionLabel(selected.revision)}
-          draft={editable && hasTrialChanges} />
-          : <p className="eng-cabinet-message" role="status">整柜三维归档后，可为该修订生成取量。</p>
-        : <MeshViewport key={shownMesh?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
+        {takeoffMode && selected?.state === "ready" ? <CabinetTakeoff key={selected.revision}
+          task={task.id} revision={selected.revision} label={revisionLabel(selected.revision)} draft={Boolean(draft)} />
+        : <MeshViewport key={selected?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
           doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
           selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
-          onPartPick={chooseMeshPart}
-          onFaces={receiveFaces} drillView={holeMode ? holeEditor.drillView : undefined}
-          meshUrl={configuration.viewerAvailable ? shownMesh?.meshUrl ?? null : null}
-          emptyLabel={selected?.message || (selected?.meshUrl ? viewerHint
-            : selected && inProgress(selected) && workerHint ? workerHint
-            : selected?.state === "running" ? "CAD 正在计算柜体几何"
-            : selected?.state === "queued" ? "已提交，等待 CAD 计算"
-            : "暂无已归档的柜体模型")} />}
+          onPartPick={chooseMeshPart} onFaces={receiveFaces} drillView={holeMode ? holeEditor.drillView : undefined}
+          meshUrl={configuration.viewerAvailable ? selected?.meshUrl ?? null : null}
+          emptyLabel={selected?.message || (busy ? "正在生成核对三维" : workerHint || viewerHint ||
+            (spec.model === "AE-101" && !spec.doorHinge ? "请销售确认单开门方向" : "暂无归档三维"))} />}
+        {takeoffMode && workflow}
       </section>
     </div>}
+    {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={Boolean(draft)} catalog
+      choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
+      onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
+      restore={draft?.sheetStock[stockDetail.key] && stockDetail.key !== "body" ? () => {
+        const sheetStock = { ...draft.sheetStock };
+        delete sheetStock[stockDetail.key];
+        edit({ sheetStock });
+        setStockDetail(null);
+      } : undefined}
+      onApply={choice => {
+        if (draft) edit({ sheetStock: { ...draft.sheetStock, [stockDetail.key]: choice } });
+        setStockDetail(null);
+      }} />}
+    <Dialog open={Boolean(action)} onOpenChange={open => { if (!open && !submitting) setAction(null); }}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
+        title={action === "change" ? "送销售审批" : "完成技术核对"}>
+        <div className="eng-config-dialog-body">
+          {action === "change" && draft
+            ? <Textarea label="变更原因" value={draft.reason} maxLength={1600}
+                onChange={event => edit({ reason: event.target.value })} />
+            : <Textarea label="核对结论" value={conclusion} maxLength={1600}
+                onChange={event => setConclusion(event.target.value)} />}
+          {actionError && <p role="alert" className="eng-config-error">{actionError}</p>}
+        </div>
+        <div className="eng-config-dialog-actions">
+          <Button variant="secondary" size="sm" disabled={submitting} onClick={() => setAction(null)}>取消</Button>
+          <Button variant="primary" size="sm" className="eng-primary-action" loading={submitting}
+            disabled={submitting || !(action === "change" ? draft?.reason : conclusion)?.trim()}
+            onClick={() => void saveReview()}>{action === "change" ? "确认送审" : "保存结论"}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>;
 }

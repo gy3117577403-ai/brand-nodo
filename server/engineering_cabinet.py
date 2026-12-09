@@ -9,8 +9,10 @@ import time
 import uuid
 
 import engineering_assembly as assembly
+import engineering_handedness as handedness
 import engineering_handoff as engineering
 import engineering_openings as openings
+import engineering_stock as stock
 from workspace_common import Problem, encoded, need
 
 SCHEMA = """
@@ -27,7 +29,7 @@ CREATE TABLE IF NOT EXISTS engineering_cabinet_previews(
 );
 """
 DIMENSIONS = ("width", "depth", "height")
-STOCK = {"SECC": "galvanized", "SUS304": "stainless", "SUS316": "stainless"}
+MODELS = {"AE-101": "single", "AE-202": "double"}
 MAX_MESH_BYTES = 32 * 1024 * 1024
 
 
@@ -41,16 +43,29 @@ def number(value, label, low, high):
     return amount
 
 
-def cabinet_specs(task):
-    specs = json.loads(task["packet"])["specs"]
-    need(specs.get("kind") == "cabinet" and str(specs.get("model", "")).strip().upper() == "AE-202",
-         "当前工程配置支持 AE-202 双门柜。", 409)
+def cabinet_specs(task, specs=None):
+    specs = engineering.configuration_packet(task)["specs"] if specs is None else specs
+    model = str(specs.get("model", "")).strip().upper()
+    need(specs.get("kind") == "cabinet" and model in MODELS,
+         "当前工程核对支持 AE-101 单开门和 AE-202 双开门。", 409)
     material = str(specs.get("material") or "").strip().upper()
-    need(material in STOCK, "当前明细的围板材质需要在报价中确认。", 409)
+    sheets = dict(specs.get("sheetStock") or {})
+    if "body" not in sheets:
+        category = stock.GRADES.get(material) or next(
+            (key for key, label in stock.CATEGORIES.items() if label == material), None,
+        )
+        need(category, "当前明细的围板材质需要在报价中确认。", 409)
+        sheets["body"] = {
+            "category": category, "grade": material if material in stock.GRADES else "",
+            "thickness": stock.thickness(specs.get("thickness"), "body"),
+        }
+    materials, gauges = stock.cad_parameters(sheets)
     return {
         "dimensions": dimensions(specs),
-        "material": material,
-        "thickness": number(specs.get("thickness"), "围板板厚", 0.8, 2),
+        "model": model, "doorHinge": specs.get("doorHinge", "") if model == "AE-101" else "",
+        "material": sheets["body"].get("grade") or stock.CATEGORIES[sheets["body"]["category"]],
+        "thickness": sheets["body"]["thickness"], "sheetStock": sheets,
+        "boards": stock.rows(materials, gauges, sheets, double=model == "AE-202"),
     }
 
 
@@ -102,7 +117,8 @@ def read_mesh(folder, status, payload):
         raise ValueError("模型产物超出归档范围")
     raw = target.read_bytes()
     model = json.loads(raw)
-    params = json.loads(payload)["parameters"]
+    request = json.loads(payload)
+    params = request["parameters"]
     expected = {key: params[key] for key in DIMENSIONS}
     if (not isinstance(model, dict) or model.get("dimensions") != expected
             or not isinstance(model.get("parts"), list) or not model["parts"]
@@ -111,6 +127,12 @@ def read_mesh(folder, status, payload):
         raise ValueError("模型与工程规格不符")
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     openings.verify_cut_mesh(model, params.get("holes", ()))
+    if request.get("verifyStock"):
+        stock.verify_mesh(model, params)
+    side = request.get("doorHinge", "")
+    if side:
+        handedness.orient(model, side)
+        raw = encoded(model).encode()
     return gzip.compress(raw, compresslevel=4, mtime=0)
 
 
@@ -148,13 +170,19 @@ def synchronize(db, preview, exchange, worker):
 def preview_summary(row, status=None, message=""):
     payload = json.loads(row["payload"])
     params = payload["parameters"]
+    model = "AE-101" if params["configuration"]["kind"] == "single" else "AE-202"
+    sheets = payload.get("sheetStock", {})
     result = {
         "revision": row["revision"],
         "dimensions": {key: params[key] for key in DIMENSIONS},
         "state": row["state"],
         "message": row["message"] or message,
         "created": row["created"],
+        "model": model, "doorHinge": payload.get("doorHinge", ""), "sheetStock": sheets,
+        "boards": stock.rows(params.get("materials", {}), params.get("thickness", {}),
+                             sheets, double=model == "AE-202"),
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
+        "standardParts": payload.get("standardParts"),
         "holes": params.get("holes", []),
         "meshUrl": (f"{engineering.BASE}/{row['task_id']}/cabinet/{row['revision']}/mesh"
                     if row["state"] == "ready" else None),
@@ -196,50 +224,71 @@ def view(db, task, member, exchange, viewer_available):
     }
 
 
-def submit(db, task, data, exchange):
-    need(task["state"] == "working", "此图版仅供回查。请从当前技术待办生成模型。", 409)
-    original = cabinet_specs(task)
+def prepare_preview(db, task, data, original, prior, previous_payload, *, verify_stock=False):
     requested = dimensions(data.get("dimensions"))
-    items = previews(db, task["id"])
-    latest = items[0] if items else None
-    prior = latest["revision"] if latest else 0
-    previous_payload = json.loads(latest["payload"]) if latest else {}
     parts = assembly.placement(task, original, requested, assembly.selections(
         db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
     ))
     previous_holes = previous_payload.get("parameters", {}).get("holes", [])
     holes = previous_holes if "holes" not in data else openings.normalize(data["holes"])
-    if (latest and latest["state"] != "failed" and preview_summary(latest)["dimensions"] == requested
-            and previous_payload.get("assembly", []) == parts and previous_holes == holes):
-        return
-    need(type(data.get("revision")) is int and data["revision"] == prior,
-         "工程配置已经更新，请重新载入后再生成。", 409)
-    need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
-    need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
-    if holes:
-        base = next((item for item in items if item["state"] == "ready"), None)
-        need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
-        mesh = json.loads(mesh_bytes(db, task["id"], base["revision"]))
-        openings.validate_faces(mesh, holes, mesh.get("dimensions") == requested)
-    engineering.download(db, task, engineering.summary(task)["originalFileId"])
-    revision = prior + 1
-    payload = {
+    kind = MODELS[original["model"]]
+    side = original["doorHinge"] if kind == "single" else ""
+    need(kind != "single" or side in handedness.SIDES, "请销售确认单开门的铰链方向。", 409)
+    material, gauges = stock.cad_parameters(original["sheetStock"])
+    return {
         "operation": "preview", "quantity": 1,
         "source": "brand-nodo/" + task["id"], "source_version": str(task["input_revision"]),
-        "assembly": parts,
+        "assembly": parts, "doorHinge": side, "sheetStock": original["sheetStock"], "verifyStock": verify_stock,
         "parameters": {
-            **requested, "revision": f"V{revision:02}",
-            "configuration": {"kind": "double", "version": 2, "seam": 5, "templateId": "AE-DOUBLE-02"},
+            **requested, "revision": f"V{prior + 1:02}",
+            "configuration": {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"},
             "holes": holes, "accessories": assembly.cad_accessories(parts),
-            "materials": {"body": {"category": STOCK[original["material"]], "grade": original["material"]}},
-            "thickness": {"body": original["thickness"]},
+            "materials": material, "thickness": gauges,
         },
     }
+
+
+def queue_preview(db, task, payload, exchange, items, *, base_revision=None):
+    latest = items[0] if items else None
+    need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
+    need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
+    params = payload["parameters"]
+    holes = params["holes"]
+    if holes:
+        base = next((item for item in items if item["state"] == "ready"
+                     and (base_revision is None or item["revision"] == base_revision)), None)
+        need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
+        mesh = json.loads(mesh_bytes(db, task["id"], base["revision"]))
+        requested = {key: params[key] for key in DIMENSIONS}
+        openings.validate_faces(mesh, holes, mesh.get("dimensions") == requested)
+    engineering.download(db, task, engineering.summary(task)["originalFileId"])
+    revision = (latest["revision"] if latest else 0) + 1
+    params["revision"] = f"V{revision:02}"
     db.execute(
         """INSERT INTO engineering_cabinet_previews(task_id,revision,token,payload,state,created)
            VALUES(?,?,?,?,'queued',?)""",
         (task["id"], revision, uuid.uuid4().hex, encoded(payload), engineering.timestamp()),
     )
+    return revision
+
+
+def submit(db, task, data, exchange):
+    need(task["state"] == "working", "此图版仅供回查。请从当前技术待办生成模型。", 409)
+    items = previews(db, task["id"])
+    latest = items[0] if items else None
+    prior = latest["revision"] if latest else 0
+    previous = json.loads(latest["payload"]) if latest else {}
+    proposed = prepare_preview(db, task, data, cabinet_specs(task), prior, previous)
+    params = proposed["parameters"]
+    old = previous.get("parameters", {})
+    keys = (*DIMENSIONS, "materials", "thickness", "holes", "configuration")
+    if (latest and latest["state"] != "failed" and all(params[key] == old.get(key) for key in keys)
+            and proposed["assembly"] == previous.get("assembly", [])
+            and proposed["doorHinge"] == previous.get("doorHinge", "")):
+        return
+    need(type(data.get("revision")) is int and data["revision"] == prior,
+         "工程配置已经更新，请重新载入后再生成。", 409)
+    queue_preview(db, task, proposed, exchange, items)
 
 
 def mesh_bytes(db, task_id, revision):
