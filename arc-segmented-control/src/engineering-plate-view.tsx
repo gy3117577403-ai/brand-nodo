@@ -6,7 +6,8 @@ import type { CabinetFace, CabinetHole } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
 import { mirrorDirections } from "./engineering-cabinet-holes";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, dimensionsOf, encloses, holeSizeText, millimetres, shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
+import { boundsOf, encloses, holeSizeText, millimetres, outlineDistance, sameOpening,
+  shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
 import "./engineering-plate-view.css";
 
 type ApertureSelection = string | number | null;
@@ -14,20 +15,6 @@ const centerOf = (hole: CabinetHole): Point => ({ x: hole.u, y: hole.v });
 const xy = (point: Point) => point.x + " " + -point.y;
 const outlinePath = (points: Point[], display: (point: Point) => Point, close = true) =>
   "M " + points.map(point => xy(display(point))).join(" L ") + (close ? " Z" : "");
-
-function distanceToHole(hole: CabinetHole, point: Point) {
-  const [width, height] = dimensionsOf(hole);
-  const round = hole.type === "rectangle" ? 0 : Math.min(width, height) / 2;
-  const x = Math.max(0, Math.abs(point.x - hole.u) - width / 2 + round);
-  const y = Math.max(0, Math.abs(point.y - hole.v) - height / 2 + round);
-  return Math.hypot(x, y) - round;
-}
-
-function sameCut(a: CabinetHole, b: CabinetHole) {
-  const first = dimensionsOf(a), second = dimensionsOf(b);
-  return a.id === b.id && a.type === b.type && a.u === b.u && a.v === b.v
-    && first[0] === second[0] && first[1] === second[1];
-}
 
 function PlateMeasurements({ face, reverse, point }: { face: CabinetFace; reverse: boolean; point: Point | null }) {
   const { width, height } = face;
@@ -108,7 +95,8 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
   const archived = archivedHoles.filter(hole => hole.face === face.id);
   const originalOpenings = surface.openings.filter(contour =>
     !archived.some(hole => contourContains(contour, centerOf(hole))));
-  const removed = archived.filter(hole => !linked.has(hole.id) && !holes.some(kept => sameCut(hole, kept)));
+  const removed = archived.filter(hole => !linked.has(hole.id)
+    && !holes.some(kept => hole.id === kept.id && sameOpening(hole, kept, 0)));
   const available = holes.filter(hole => !linked.has(hole.id));
   const activeBatch = editable && batch;
   const selectedIds = available.filter(hole => selected.includes(hole.id)).map(hole => hole.id);
@@ -128,7 +116,7 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
 
   function pick(displayPoint: Point, tolerance: number) {
     const local = real(displayPoint);
-    const hit = holes.map(hole => ({ hole, distance: distanceToHole(hole, local) }))
+    const hit = holes.map(hole => ({ hole, distance: outlineDistance(hole, centerOf(hole), local) }))
       .filter(item => item.distance <= tolerance / 2).sort((a, b) => a.distance - b.distance)[0]?.hole;
     setSelectionIssue("");
     if (activeBatch) {
@@ -212,9 +200,9 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
           const contour = surface.openings.find(loop => contourContains(loop, centerOf(hole)));
           return contour ? <path key={hole.id} className="eng-plate-restored" d={outlinePath(contour, real)}
             vectorEffect="non-scaling-stroke" />
-            : <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} state="plate-restored" />;
+            : <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} state="plate-restored" />;
         })}
-        {holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} holeId={hole.id}
+        {holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
           state={selectedIds.includes(hole.id) || inspected?.id === hole.id ? "plate-selected"
             : linked.has(hole.id) ? "plate-locked" : "plate-hole"} />)}
         {original && <path className="eng-plate-original-selection" d={outlinePath(original, real)} vectorEffect="non-scaling-stroke" />}

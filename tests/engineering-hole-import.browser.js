@@ -76,7 +76,7 @@ async page => {
     await tab.mouse.move(frame.right, frame.bottom, { steps: 8 });
     await tab.mouse.up();
     await dialog.getByText("已选 " + count + " 孔", { exact: true }).waitFor();
-    await action("对齐孔组").click();
+    await action("调整基准").click();
   }
 
   async function targetAt(u, v) {
@@ -104,7 +104,7 @@ async page => {
     await action("核对尺寸").click();
     await dialog.getByRole("alert").filter({ hasText: "超出板面加工范围" }).waitFor();
     assert(await action("应用孔组").isDisabled(), "越界孔禁止应用");
-    await action("调整位置").click();
+    await action("调整基准").click();
     await goodPosition();
     await dialog.getByText("新增", { exact: false }).filter({ hasText: "3" }).first().waitFor();
     assert(await target.locator('[data-state="new"]').count() === 3, "右开门图上显示三个放置孔");

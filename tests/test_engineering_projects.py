@@ -229,6 +229,19 @@ class ModelProjectTest(unittest.TestCase):
             wb.engineering_cabinet.openings.verify_cut_mesh({"parts": [{"id": "door", "holes": [{"id": "H3"}]}]}, [])
         wb.engineering_cabinet.openings.verify_cut_mesh({"parts": [{"id": "door", "holes": [{"id": "lock"}]}]}, [])
 
+    def test_curved_opening_retains_contour_and_checks_arc_extent(self):
+        openings = wb.engineering_cabinet.openings
+        bulge = -.414213562373
+        contour = [[-25, -5, bulge], [-15, 5, 0], [15, 5, bulge], [25, -5, 0]]
+        opening = {"id": "H1", "face": "right", "type": "profile", "width": 50, "height": 10,
+                   "u": 72.45, "v": 656, "sourceId": "8" * 32, "contour": contour}
+        native = openings.normalize([opening], keep_source=True)[0]
+        self.assertEqual(native["contour"], contour)
+        self.assertEqual(native["sourceId"], opening["sourceId"])
+        self.assertIn("异形开口", wb.engineering_changes.describe_hole(native, {"doorHinge": "right"}))
+        with self.assertRaisesRegex(wb.Problem, "尺寸或基准点不符"):
+            openings.normalize([{**opening, "contour": [[-25, -5, 1], *contour[1:]]}])
+
     def test_stale_basis_preserves_the_draft_and_blocks_generation(self):
         saved = self.project(self.task, "/draft", self.draft())
         with self.db:

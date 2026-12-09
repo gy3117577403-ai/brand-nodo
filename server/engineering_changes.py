@@ -141,7 +141,7 @@ def describe_part(part):
 def describe_hole(hole, spec):
     if not hole:
         return "未设置"
-    kind = {"circle": "圆孔", "rectangle": "矩形孔", "slot": "长圆孔"}[hole["type"]]
+    kind = {"circle": "圆孔", "rectangle": "矩形孔", "slot": "长圆孔", "profile": "异形开口"}[hole["type"]]
     faces = {"door": "左门板", "door_right": "右门板", "top": "顶板", "bottom": "底板",
              "back": "围板背面", "left": "围板左侧", "right": "围板右侧", "mount": "安装板"}
     face = faces[hole["face"]]
@@ -195,7 +195,11 @@ def differences(before, after, previous, proposal):
     old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
     new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}
     for key in dict.fromkeys([*old_holes, *new_holes]):
-        append("孔位 " + key, describe_hole(old_holes.get(key), before), describe_hole(new_holes.get(key), after))
+        old, new = old_holes.get(key), new_holes.get(key)
+        old_text, new_text = describe_hole(old, before), describe_hole(new, after)
+        if old and new and old_text == new_text and old.get("contour") != new.get("contour"):
+            new_text += " · 轮廓已调整"
+        append("孔位 " + key, old_text, new_text)
     return entries
 
 

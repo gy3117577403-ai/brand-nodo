@@ -7,26 +7,31 @@ import { Select } from "./arc/select/select";
 import { getHoleImport, holeImportFileUrl, startHoleImport,
   type CabinetFace, type CabinetHole, type HoleImportDrawing, type HoleImportStatus } from "./engineering-api";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, dimensionsOf, edgeClearance, encloses, holeSizeText, includesPoint, millimetres, placeHoleGroup,
-  shapeNames, unitScales, type Bounds, type Candidate, type Point, type Turn } from "./engineering-hole-placement";
+import { boundsOf, dimensionsOf, edgeClearance, encloses, holeSizeText, includesPoint, millimetres, outlineDistance,
+  placeHoleGroup, selectableProfile, shapeNames, sourcePlateDatum, sourcePlateFrames, unitScales,
+  type Bounds, type Candidate, type Point, type Turn } from "./engineering-hole-placement";
 import { engineeringSelectPopup } from "./engineering-project-picker";
 import { legacyHoleIssue } from "./price-model-viewer";
 import "./engineering-hole-import.css";
 
 type Ready = Extract<HoleImportStatus, { state: "ready" }>;
-type Step = "select" | "align" | "inspect";
 type BoardOption = { id: string; name: string; count: number };
-type BoardPlacement = {
-  step: Step;
-  selected: Set<number>;
+type Alignment = {
   from: Point | null;
   target: { u: string; v: string };
   turn: Turn;
   flip: boolean;
-  focus: number | null;
 };
+type BoardPlacement = {
+  selected: Set<number>;
+  manual: Alignment | null;
+  adjusting: boolean;
+  focus: number | null;
+  profileConfirmed: boolean;
+};
+const emptyAlignment: Alignment = { from: null, target: { u: "", v: "" }, turn: 0, flip: false };
 const emptyPlacement: BoardPlacement = {
-  step: "select", selected: new Set(), from: null, target: { u: "", v: "" }, turn: 0, flip: false, focus: null,
+  selected: new Set(), manual: null, adjusting: false, focus: null, profileConfirmed: false,
 };
 const sourceLimit = 5 * 1024 * 1024;
 const allLayers = "";
@@ -76,8 +81,9 @@ function* sourceDatums(geometry: HoleImportDrawing) {
   }
 }
 
-function pickedHole(holes: Candidate[], point: Point) {
-  return holes.filter(hole => includesPoint(boundsOf(hole, hole), point))
+function pickedHole(holes: Candidate[], point: Point, tolerance: number) {
+  return holes.filter(hole => includesPoint(boundsOf(hole, hole), point)
+    && outlineDistance(hole, hole, point) <= tolerance)
     .sort((a, b) => dimensionsOf(a).reduce((w, h) => w * h) - dimensionsOf(b).reduce((w, h) => w * h))[0];
 }
 
@@ -262,7 +268,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const board: Bounds = { left: 0, bottom: 0, right: face.width, top: face.height };
   const reverseU = rightHand && (face.uAxis?.[0] ?? 0) < 0;
   const boardView = (point: Point) => reverseU ? { x: face.width - point.x, y: point.y } : point;
-  const axes = rightHand ? face.axes.replace(/[左右]/g, side => side === "左" ? "右" : "左") : face.axes;
+  const axes = (rightHand ? face.axes.replace(/[左右]/g, side => side === "左" ? "右" : "左") : face.axes).replace(/；/g, " · ");
   const boardHoles = holes.filter(hole => hole.face === face.id);
   const boardCorners = [{ x: 0, y: 0 }, { x: face.width, y: 0 }, { x: 0, y: face.height },
     { x: face.width, y: face.height }, ...boardHoles.map(boardCenter)];
@@ -270,8 +276,9 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const [unit, setUnit] = useState(geometry.unit);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [distance, setDistance] = useState("");
+  const [showProfiles, setShowProfiles] = useState(false);
   const [placements, setPlacements] = useState<Record<string, BoardPlacement>>({});
-  const { step, selected, from, target, turn, flip, focus } = placements[face.id] ?? emptyPlacement;
+  const { selected, manual, adjusting, focus, profileConfirmed } = placements[face.id] ?? emptyPlacement;
   function editPlacement(update: Partial<BoardPlacement> | ((previous: BoardPlacement) => Partial<BoardPlacement>)) {
     setPlacements(previous => {
       const active = previous[face.id] ?? emptyPlacement;
@@ -281,46 +288,56 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const pixelDistance = scalePoints.length === 2 ? Math.hypot(scalePoints[1].x - scalePoints[0].x, scalePoints[1].y - scalePoints[0].y) : 0;
   const scale = isImage ? (pixelDistance > 0 && Number(distance) > 0 ? Number(distance) / pixelDistance : 0)
     : unit ? unitScales[unit] : 0;
+  const frames = useMemo(() => sourcePlateFrames(geometry, face, scale), [geometry, face, scale]);
+  const candidates = useMemo(() => geometry.holes.filter(hole => selected.has(hole.id)), [geometry, selected]);
+  const automatic = sourcePlateDatum(frames, candidates, scale);
+  const alignment = manual ?? (automatic ? { ...emptyAlignment, from: automatic, target: { u: "0", v: "0" } } : emptyAlignment);
+  const { from, target, turn, flip } = alignment;
   const to = target.u.trim() && target.v.trim() && Number.isFinite(Number(target.u)) && Number.isFinite(Number(target.v))
     ? { x: Number(target.u), y: Number(target.v) } : null;
   const targetReady = Boolean(to && includesPoint(board, to));
   const shown = geometry.holes.filter(hole => !layer || hole.layer === layer || hole.layers?.includes(layer));
-  const selectable = shown.filter(hole => hole.type !== "profile" && !hole.reference);
-  const candidates = geometry.holes.filter(hole => selected.has(hole.id));
+  const eligibleProfile = (hole: Candidate) => selectableProfile(hole)
+    && (!scale || Math.max(hole.width, hole.height) * scale <= 250);
+  const selectable = shown.filter(hole => !hole.reference && !frames.some(frame => frame.id === hole.id)
+    && (hole.type !== "profile" || (showProfiles || selected.has(hole.id)) && eligibleProfile(hole)));
+  const selectableIds = new Set(selectable.map(hole => hole.id));
+  const profilesAvailable = !isImage && geometry.holes.some(hole => !hole.reference && eligibleProfile(hole));
   const placement = from && to && targetReady && scale > 0 && Number.isFinite(scale) ? placeHoleGroup({
     candidates, sourceId: source.id, from, to, scale, turn, flip, face, existing: holes,
     check: (hole, others) => legacyHoleIssue(hole, face, others),
   }) : [];
   const placed = placement.filter(row => row.state === "new");
   const conflicts = placement.filter(row => row.state === "conflict");
-  const inspected = placement.find(row => row.source.id === focus) ?? (step === "inspect" ? conflicts[0] ?? placement[0] : undefined);
+  const inspected = placement.find(row => row.source.id === focus) ?? conflicts[0];
   const ready = placement.length > 0;
-  const canApply = !busy && placed.length > 0 && conflicts.length === 0;
-  const selectPrompt = selectable.length ? "拖框选孔，单击可补选或取消。"
-    : "当前没有可选的圆孔、矩形孔或长圆孔。";
-  const prompt = step === "select" ? selectPrompt : step === "inspect" ? "点选孔位核对位置和净距。"
+  const profileCount = placed.filter(row => row.hole.type === "profile").length;
+  const canApply = !busy && placed.length > 0 && conflicts.length === 0 && (!profileCount || profileConfirmed);
+  const prompt = !adjusting ? (ready ? (placed.length || conflicts.length ? "点孔核对坐标和净距。" : "当前孔组已存在。")
+    : selected.size ? "请手动选取两边的对应基准。" : selectable.length ? "拖框选孔，单击可补选。" : "当前图层没有可选轮廓。")
     : isImage && scalePoints.length < 2 ? "在原图上取两个已知距离的点。"
     : !scale ? (isImage ? "填写两点的实际距离。" : "先确认图纸单位。")
     : !from ? "在原图上点取孔组基准。" : !targetReady ? "在目标板面点取对应基准。" : "核对整组方向和落点。";
+
+  function editAlignment(update: Partial<Alignment>) {
+    editPlacement(previous => ({ manual: { ...(previous.manual ?? alignment), ...update } }));
+  }
 
   function toggle(id: number) {
     editPlacement(previous => {
       const next = new Set(previous.selected);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      return { selected: next };
+      return next.size ? { selected: next, focus: next.has(id) ? id : null, profileConfirmed: false } : emptyPlacement;
     });
   }
 
   function sourcePick(point: Point, radius: number) {
-    if (step === "select") {
-      const hole = pickedHole(selectable, point);
-      if (hole) toggle(hole.id);
-      return;
-    }
-    if (step === "inspect") {
-      const hole = pickedHole(candidates, point);
-      if (hole) editPlacement({ focus: hole.id });
+    if (busy) return;
+    if (!adjusting) {
+      const hole = pickedHole(selectable, point, radius / 4);
+      if (hole && selected.has(hole.id)) editPlacement({ focus: hole.id });
+      else if (hole) toggle(hole.id);
       return;
     }
     if (!includesPoint(bounds, point)) return;
@@ -329,26 +346,33 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
       if (!scalePoints.length || Math.hypot(datum.x - scalePoints[0].x, datum.y - scalePoints[0].y) > 1e-6) {
         setScalePoints(points => [...points, datum]);
       }
-    } else if (scale > 0) editPlacement({ from: datum });
+    } else if (scale > 0) editAlignment({ from: datum });
   }
 
   function boxSelect(box: Bounds) {
+    if (busy) return;
     const hits = selectable.filter(hole => encloses(box, boundsOf(hole, hole)));
-    if (hits.length) editPlacement(previous => ({ selected: new Set([...previous.selected, ...hits.map(hole => hole.id)]) }));
+    if (hits.some(hole => !selected.has(hole.id))) {
+      editPlacement(previous => ({ selected: new Set([...previous.selected, ...hits.map(hole => hole.id)]),
+        focus: null, profileConfirmed: false }));
+    }
   }
 
   function setTargetPoint(point: Point) {
-    editPlacement({ target: { u: String(Number(point.x.toFixed(6))), v: String(Number(point.y.toFixed(6))) } });
+    editAlignment({ target: { u: String(Number(point.x.toFixed(6))), v: String(Number(point.y.toFixed(6))) } });
   }
 
   function targetPick(point: Point, radius: number) {
+    if (busy) return;
     const coordinate = boardView(point);
-    if (step === "align" && from) {
+    if (adjusting && from) {
       const datum = snap(coordinate, boardCorners, radius);
       if (includesPoint(board, datum)) setTargetPoint(datum);
-    } else if (step === "inspect") {
-      const selectedRow = placement.find(row => includesPoint(boundsOf(row.hole, boardCenter(row.hole)), coordinate));
-      if (selectedRow) editPlacement({ focus: selectedRow.source.id });
+    } else if (!adjusting) {
+      // Let closely spaced holes win over the tolerance area around their neighbours.
+      const nearest = placement.map(row => ({ row, distance: outlineDistance(row.hole, boardCenter(row.hole), coordinate) }))
+        .filter(hit => hit.distance <= radius / 4).sort((a, b) => a.distance - b.distance)[0];
+      editPlacement({ focus: nearest?.row.source.id ?? null });
     }
   }
 
@@ -356,116 +380,125 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const markerSize = Math.max(bounds.right - bounds.left, bounds.top - bounds.bottom) / 90;
   const label = (hole: Candidate) => shapeNames[hole.type] + " " + (hole.id + 1);
   async function apply(next?: BoardOption) {
-    if (await onApply(placed.map(row => row.hole), next)) editPlacement(emptyPlacement);
+    if (canApply && await onApply(placed.map(row => row.hole), next)) editPlacement(emptyPlacement);
   }
   return <>
-    <ol className="eng-import-steps" aria-label="导入步骤">
-      {([["select", "选孔"], ["align", "对齐"], ["inspect", "核对"]] as const).map(([value, text]) =>
-        <li key={value} aria-current={step === value ? "step" : undefined}>{text}</li>)}
-    </ol>
     <div className="eng-import-panes">
       <section className="eng-import-pane" aria-label="原图选孔">
-        <header><h3>原图</h3>
-          {step === "select" && !isImage && geometry.layers.length > 0 &&
+        <header><h3>原图</h3><div className="eng-import-buttons">
+          {!adjusting && profilesAvailable && <Button size="sm" variant="secondary" aria-pressed={showProfiles} disabled={busy}
+            onClick={() => setShowProfiles(value => !value)}>异形轮廓</Button>}
+          {!adjusting && !isImage && geometry.layers.length > 0 &&
             <Select label="图层" className="eng-import-inline-select" value={layer || "all-layers"} popupClassName={engineeringSelectPopup}
               options={[{ value: "all-layers", label: "全部图层" }, ...geometry.layers.map(layer => ({ value: layer, label: layer }))]}
               onValueChange={value => setLayer(value === "all-layers" ? allLayers : value)} />}
-          {step === "align" && !isImage && <Select label="图纸单位" className="eng-import-inline-select" value={unit || "unknown"}
+          {adjusting && !isImage && <Select label="图纸单位" className="eng-import-inline-select" value={unit || "unknown"}
             options={[{ value: "unknown", label: "选择图纸单位" }, ...measurementUnits]} popupClassName={engineeringSelectPopup}
             onValueChange={value => setUnit(value === "unknown" ? "" : value as keyof typeof unitScales)} />}
-        </header>
+        </div></header>
         <HoleCanvas label="原图画布" bounds={bounds} wheelZoom="pointer" labeledControls
-          onPoint={sourcePick} onBox={step === "select" ? boxSelect : undefined}>
+          onPoint={sourcePick} onBox={adjusting ? undefined : boxSelect}>
           {imageUrl && <image href={imageUrl} x={bounds.left} y={-bounds.top}
             width={bounds.right - bounds.left} height={bounds.top - bounds.bottom} preserveAspectRatio="none" />}
-          {shown.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole}
+          {shown.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
             state={inspected?.source.id === hole.id ? "focus" : selected.has(hole.id) ? "selected"
-              : hole.reference || hole.type === "profile" ? "reference" : "candidate"} />)}
-          {step !== "select" && scalePoints.map((point, index) =>
+              : selectableIds.has(hole.id) ? "candidate" : "reference"} />)}
+          {adjusting && scalePoints.map((point, index) =>
             <ImportMarker key={index} point={point} size={markerSize} state="scale" />)}
-          {step !== "select" && from && <ImportMarker point={from} size={markerSize} state="datum" />}
+          {from && <ImportMarker point={from} size={markerSize} state="datum" />}
         </HoleCanvas>
-        {step === "select" && selectable.length > 0 && <details className="eng-import-candidates">
+        {!adjusting && selectable.length > 0 && <details className="eng-import-candidates">
           <summary>轮廓列表 <small>{selectable.length} 个可选</small></summary>
           <div className="eng-import-candidate-list">
             {selectable.map(hole => <label key={hole.id}>
-              <input type="checkbox" checked={selected.has(hole.id)} onChange={() => toggle(hole.id)} />
+              <input type="checkbox" checked={selected.has(hole.id)} disabled={busy} onChange={() => toggle(hole.id)} />
               {label(hole)}
             </label>)}
           </div>
         </details>}
-        {step === "align" && <div className="eng-import-align-controls">
+        {adjusting && <div className="eng-import-align-controls">
           {isImage ? <>
             <Input label="两点实距（毫米）" type="number" min=".001" step="any" value={distance}
               disabled={scalePoints.length !== 2} onChange={event => setDistance(event.target.value)} />
             <Button variant="secondary" size="sm" disabled={!scalePoints.length}
-              onClick={() => { setScalePoints([]); setDistance(""); editPlacement({ from: null }); }}>重新标定</Button>
-          </> : <Button variant="secondary" size="sm" disabled={!scale} onClick={() => editPlacement({ from: { x: 0, y: 0 } })}>
+              onClick={() => { setScalePoints([]); setDistance(""); editAlignment({ from: null }); }}>重新标定</Button>
+          </> : <Button variant="secondary" size="sm" disabled={!scale} onClick={() => editAlignment({ from: { x: 0, y: 0 } })}>
             使用图纸原点
           </Button>}
           {from && <small>基准 {millimetres(from.x)} / {millimetres(from.y)}{isImage ? " 像素" : ""}</small>}
         </div>}
       </section>
-      <section className="eng-import-pane" aria-label="目标板面">
-        <header><h3>{name}</h3><strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong></header>
-        <HoleCanvas key={face.id} label="目标板面画布" bounds={board} onPoint={targetPick} pending={step === "align" && Boolean(from)}>
+      <section className="eng-import-pane" aria-label="目标板面" data-reverse-u={reverseU || undefined}>
+        <header><h3>{name}</h3><div>
+          {!manual && automatic && <span className="eng-import-datum-status">自动对齐</span>}
+          <strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
+        </div></header>
+        <HoleCanvas key={face.id} label="目标板面画布" bounds={board} onPoint={targetPick} pending={adjusting && Boolean(from)}>
           <rect className="eng-import-board" x={0} y={-face.height} width={face.width} height={face.height} vectorEffect="non-scaling-stroke" />
           <rect className="eng-import-margin" x={face.margin} y={-face.height + face.margin} vectorEffect="non-scaling-stroke"
             width={Math.max(0, face.width - 2 * face.margin)} height={Math.max(0, face.height - 2 * face.margin)} />
-          {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} state="archived" />)}
-          {step !== "select" && targetReady && to && <ImportMarker point={boardView(to)} size={Math.max(face.width, face.height) / 80} state="datum" />}
+          {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="archived" />)}
+          {targetReady && to && <ImportMarker point={boardView(to)} size={Math.max(face.width, face.height) / 80} state="datum" />}
           {placement.map(row => <HoleOutline key={row.source.id} shape={row.hole} point={boardView(boardCenter(row.hole))}
-            state={row.state} />)}
-          {inspected && <HoleOutline shape={inspected.hole} point={boardView(boardCenter(inspected.hole))} state="focus" />}
+            holeId={String(row.source.id)} reverseU={reverseU} state={row.state} />)}
+          {inspected && <HoleOutline shape={inspected.hole} point={boardView(boardCenter(inspected.hole))} reverseU={reverseU} state="focus" />}
         </HoleCanvas>
-        {step !== "select" && <p className="eng-import-axes">{axes}</p>}
-        {step === "align" && <div className="eng-import-align-controls">
+        <p className="eng-import-axes">{axes}</p>
+        {adjusting && <div className="eng-import-align-controls">
           <Input label="横向 U" inputMode="decimal" value={target.u} disabled={!from}
-            onChange={event => editPlacement({ target: { ...target, u: event.target.value } })} />
+            onChange={event => editAlignment({ target: { ...target, u: event.target.value } })} />
           <Input label="纵向 V" inputMode="decimal" value={target.v} disabled={!from}
-            onChange={event => editPlacement({ target: { ...target, v: event.target.value } })} />
+            onChange={event => editAlignment({ target: { ...target, v: event.target.value } })} />
           <Button size="sm" variant="secondary" disabled={!from} onClick={() => setTargetPoint({ x: 0, y: 0 })}>板面原点</Button>
           <Select label="旋转" value={String(turn)} popupClassName={engineeringSelectPopup}
             options={rotations.map(angle => ({ value: String(angle), label: angle + "°" }))}
-            onValueChange={value => editPlacement({ turn: Number(value) as Turn })} />
-          <Button size="sm" variant="secondary" aria-pressed={flip} onClick={() => editPlacement(previous => ({ flip: !previous.flip }))}>
+            onValueChange={value => editAlignment({ turn: Number(value) as Turn })} />
+          <Button size="sm" variant="secondary" aria-pressed={flip} onClick={() => editAlignment({ flip: !flip })}>
             <FlipHorizontal2 size={14} aria-hidden="true" />左右翻转
           </Button>
         </div>}
       </section>
     </div>
-    {step === "inspect" && inspected && <div className="eng-import-review">
+    {!adjusting && inspected && <div className="eng-import-review" aria-label="选中孔位" aria-live="polite">
       <Select label="核对孔位" className="eng-import-inline-select" value={String(inspected.source.id)} popupClassName={engineeringSelectPopup}
         options={placement.map(row => ({ value: String(row.source.id), label: label(row.source) + " · " +
           (row.state === "new" ? "新增" : row.state === "existing" ? "已存在" : "需处理") }))}
         onValueChange={value => editPlacement({ focus: Number(value) })} />
-      <span><strong>{holeSizeText(inspected.hole)}</strong> · U {millimetres(inspected.hole.u)} / V {millimetres(inspected.hole.v)}</span>
+      <span><strong>{holeSizeText(inspected.hole)}</strong> · {inspected.hole.type === "profile" && "定位点 "}
+        U {millimetres(inspected.hole.u)} / V {millimetres(inspected.hole.v)}</span>
       <small>U 起边 / 末边、V 起边 / 末边净距 {edgeClearance(inspected.hole, face).map(millimetres).join(" / ")} mm</small>
-      {inspected.state === "conflict" && <>
-        <span role="alert" className="eng-import-error">{inspected.note}</span>
-        <Button size="sm" variant="secondary" onClick={() => { toggle(inspected.source.id); editPlacement({ focus: null }); }}>排除此孔</Button>
-      </>}
+      {inspected.state === "conflict" && <span role="alert" className="eng-import-error">{inspected.note}</span>}
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => toggle(inspected.source.id)}>排除此孔</Button>
     </div>}
     <footer className="eng-import-footer">
       <div className="eng-import-summary" aria-live="polite">
-        {step === "select" ? <strong>已选 {selected.size} 孔</strong> : ready && <>
-          <strong>新增 <b>{placed.length}</b></strong>
-          <span>已存在 <b>{placement.length - placed.length - conflicts.length}</b></span>
-          <span data-conflict={conflicts.length > 0 || undefined}>需处理 <b>{conflicts.length}</b></span>
+        <strong>已选 {selected.size} 孔</strong>
+        {ready && <>
+          <span>新增 <b>{placed.length}</b></span>
+          {placement.length > placed.length + conflicts.length &&
+            <span>已存在 <b>{placement.length - placed.length - conflicts.length}</b></span>}
+          {conflicts.length > 0 && <span data-conflict>需处理 <b>{conflicts.length}</b></span>}
         </>}
-        <small>{step === "inspect" && !placed.length && !conflicts.length ? "当前孔组已存在。" : prompt}</small>
+        <small>{prompt}</small>
       </div>
       <div className="eng-import-buttons">
-        {step !== "select" && <Button variant="secondary" disabled={busy}
-          onClick={() => editPlacement({ step: step === "align" ? "select" : "align" })}>
-          <ArrowLeft size={15} aria-hidden="true" />{step === "align" ? "返回选孔" : "调整位置"}
-        </Button>}
-        {step === "select" ? <Button disabled={busy || !selected.size} onClick={() => editPlacement({ step: "align" })}>
-          对齐孔组 <ArrowRight size={15} aria-hidden="true" />
-        </Button> : step === "align" ? <Button disabled={busy || !ready}
-          onClick={() => editPlacement({ step: "inspect", focus: null })}>
-          核对尺寸 <ArrowRight size={15} aria-hidden="true" />
-        </Button> : <>
+        {adjusting ? <>
+          <Button variant="secondary" disabled={busy} onClick={() => editPlacement({ adjusting: false })}>
+            <ArrowLeft size={15} aria-hidden="true" />返回选孔
+          </Button>
+          {automatic && <Button variant="secondary" disabled={busy}
+            onClick={() => editPlacement({ manual: null, adjusting: false })}>恢复自动对齐</Button>}
+          <Button disabled={busy || !ready} onClick={() => editPlacement({ adjusting: false })}>
+            核对尺寸 <ArrowRight size={15} aria-hidden="true" />
+          </Button>
+        </> : <>
+          {profileCount > 0 && <label className="eng-import-cut-confirmation">
+            <input type="checkbox" checked={profileConfirmed} disabled={busy}
+              onChange={event => editPlacement({ profileConfirmed: event.target.checked })} />
+            确认将 {profileCount} 个异形轮廓作为贯穿开口
+          </label>}
+          <Button variant="secondary" disabled={busy || !selected.size}
+            onClick={() => editPlacement({ adjusting: true, manual: alignment })}>调整基准</Button>
           <Button variant={nextBoard ? "secondary" : "primary"} disabled={!canApply} onClick={() => void apply()}>应用孔组</Button>
           {nextBoard && <Button disabled={!canApply} title={"应用后切到" + nextBoard.name} onClick={() => void apply(nextBoard)}>
             应用并换板 <ArrowRight size={15} aria-hidden="true" />

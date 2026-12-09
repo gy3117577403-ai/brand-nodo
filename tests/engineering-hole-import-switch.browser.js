@@ -122,7 +122,7 @@ async page => {
   await page.mouse.move(first.x + first.width + 7, first.y + first.height + 7, { steps: 8 });
   await page.mouse.up();
   await dialog.getByText("已选 1 孔", { exact: true }).waitFor();
-  await action("对齐孔组").click();
+  await action("调整基准").click();
   await align(120, 120);
 
   await selectBoard("安装板");
@@ -141,7 +141,7 @@ async page => {
   const second = await svg.locator('[data-state="candidate"]').last().boundingBox();
   await page.mouse.click(second.x + second.width / 2, second.y + second.height / 2);
   await dialog.getByText("已选 1 孔", { exact: true }).waitFor();
-  await action("对齐孔组").click();
+  await action("调整基准").click();
   await align(155, 15);
   await action("核对尺寸").click();
   await target.locator('[data-state="new"]').waitFor();

@@ -149,9 +149,12 @@ export interface CabinetPoint {
   v: number;
 }
 
+export type CutContour = [x: number, y: number, bulge: number][];
+
 export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string } & (
   { type: "circle"; diameter: number } |
-  { type: "rectangle" | "slot"; width: number; height: number }
+  { type: "rectangle" | "slot"; width: number; height: number } |
+  { type: "profile"; width: number; height: number; contour: CutContour }
 );
 
 export interface CabinetConfiguration {
@@ -387,7 +390,8 @@ export interface HoleImportDrawing {
   layers: string[];
   holes: Array<{ id: number; x: number; y: number; layer: string; layers?: string[]; reference?: boolean } & (
     { type: "circle"; diameter: number } |
-    { type: "rectangle" | "slot" | "profile"; width: number; height: number }
+    { type: "rectangle" | "slot"; width: number; height: number } |
+    { type: "profile"; width: number; height: number; contour?: CutContour }
   )>;
   guides?: { horizontal: [number, number, number][]; vertical: [number, number, number][] };
 }

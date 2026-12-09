@@ -1,12 +1,17 @@
 import { Hand, Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
-import { dimensionsOf, type Bounds, type Outline, type Point } from "./engineering-hole-placement";
+import { dimensionsOf, profilePath, type Bounds, type Outline, type Point } from "./engineering-hole-placement";
 
-export function HoleOutline({ shape, point, state, holeId }: { shape: Outline; point: Point; state: string; holeId?: string }) {
+export function HoleOutline({ shape, point, state, holeId, reverseU }: {
+  shape: Outline; point: Point; state: string; holeId?: string; reverseU?: boolean;
+}) {
   const [width, height] = dimensionsOf(shape);
   const radius = shape.type === "slot" ? Math.min(width, height) / 2 : 0;
   const attributes = { className: "eng-import-outline", "data-state": state, "data-hole-id": holeId, vectorEffect: "non-scaling-stroke" };
+  if (shape.type === "profile" && shape.contour?.length) {
+    return <path {...attributes} d={profilePath(shape.contour, point, reverseU)} />;
+  }
   return shape.type === "circle"
     ? <circle {...attributes} cx={point.x} cy={-point.y} r={width / 2} />
     : <rect {...attributes} x={point.x - width / 2} y={-point.y - height / 2} width={width} height={height} rx={radius} />;

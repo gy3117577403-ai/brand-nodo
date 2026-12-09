@@ -737,7 +737,10 @@ class Handler(BaseHTTPRequestHandler):
             need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
                  "请求来源无效。", 403)
             length = int(self.headers.get("Content-Length", 0))
-            limit = hole_import.MAX_REQUEST if path == ["hole-imports"] else 1024 * 1024
+            limit = {
+                ("hole-imports",): hole_import.MAX_REQUEST,
+                ("draft",): 4 * 1024 * 1024,
+            }.get(tuple(path), 1024 * 1024)
             need(0 < length <= limit, "工程资料过大。", 413)
             data = json.loads(self.rfile.read(length))
             need(isinstance(data, dict), "工程资料格式无效。", 400)

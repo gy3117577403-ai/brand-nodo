@@ -7,13 +7,47 @@ from workspace_common import need
 
 
 FACES = ("door", "door_right", "top", "bottom", "back", "left", "right", "mount")
-SIZES = {"circle": ("diameter",), "rectangle": ("width", "height"), "slot": ("width", "height")}
+SIZES = {"circle": ("diameter",), "rectangle": ("width", "height"),
+         "slot": ("width", "height"), "profile": ("width", "height")}
 HOLE_ID = re.compile(r"H[1-9][0-9]{0,3}")
 SOURCE_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def measure(value, low, high):
     return type(value) in (int, float) and low <= value <= high
+
+
+def profile_contour(row, ident):
+    vertices = row.get("contour")
+    need(isinstance(vertices, list) and 3 <= len(vertices) <= 128,
+         f"{ident} 的异形轮廓须包含 3 至 128 个节点。")
+    need(all(isinstance(vertex, list) and len(vertex) == 3
+             and all(measure(value, -125.001, 125.001) for value in vertex[:2])
+             and measure(vertex[2], -1, 1) for vertex in vertices),
+         f"{ident} 的异形轮廓节点或圆弧无效。")
+    need(len({tuple(vertex[:2]) for vertex in vertices}) == len(vertices), f"{ident} 的轮廓有重复节点。")
+    # Arc extrema, not just endpoints, determine the manufacturing envelope.
+    points = [vertex[:2] for vertex in vertices]
+    for index, (x, y, bulge) in enumerate(vertices):
+        end_x, end_y, _ = vertices[(index + 1) % len(vertices)]
+        dx, dy = end_x - x, end_y - y
+        chord = math.hypot(dx, dy)
+        need(chord >= 1e-6, f"{ident} 的轮廓有零长度边。")
+        if abs(bulge) < 1e-12:
+            continue
+        offset = (1 - bulge * bulge) / (4 * bulge)
+        cx, cy = (x + end_x) / 2 - dy * offset, (y + end_y) / 2 + dx * offset
+        radius = chord * (1 + bulge * bulge) / (4 * abs(bulge))
+        start, sweep = math.atan2(y - cy, x - cx), 4 * math.atan(bulge)
+        for angle in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            advance = (angle - start if sweep > 0 else start - angle) % math.tau
+            if advance <= abs(sweep) + 1e-10:
+                points.append([cx + radius * math.cos(angle), cy + radius * math.sin(angle)])
+    for samples, size in zip(zip(*points), (row["width"], row["height"])):
+        low, high = min(samples), max(samples)
+        need(abs(low + high) <= .001 and abs(high - low - size) <= .001,
+             f"{ident} 的异形轮廓与外形尺寸或基准点不符。")
+    return vertices
 
 
 def normalize(raw, *, keep_source=False):
@@ -37,6 +71,8 @@ def normalize(raw, *, keep_source=False):
         # The legacy engine owns accessory and template openings.
         holes.append({"id": ident, "face": face, "type": kind, "u": row["u"], "v": row["v"],
                       "anchor": "left", "anchorV": "bottom", **{key: row[key] for key in SIZES[kind]}})
+        if kind == "profile":
+            holes[-1]["contour"] = profile_contour(row, ident)
         if keep_source and "sourceId" in row:
             source = row["sourceId"]
             need(isinstance(source, str) and SOURCE_ID.fullmatch(source), "孔组原图编号无效。")

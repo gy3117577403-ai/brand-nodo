@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { edgeClearance, placeHoleGroup } from "../arc-segmented-control/src/engineering-hole-placement.ts";
+import { edgeClearance, outlineDistance, placeHoleGroup, profilePath, sourcePlateDatum,
+  sourcePlateFrames } from "../arc-segmented-control/src/engineering-hole-placement.ts";
 
 const face = { id: "door", width: 595, height: 794, margin: 2 };
 const circle = { id: 0, x: 40, y: 35, layer: "CUT", type: "circle", diameter: 12 };
@@ -27,4 +28,32 @@ test("图片按已知实距缩放，重复孔沿用原项，重叠和越界有�
   assert.deepEqual(rows.map(item => item.state), ["existing", "conflict", "conflict"]);
   assert.match(rows[1].note, /重叠/);
   assert.match(rows[2].note, /超出板面/);
+});
+
+test("框选孔组只从包含全部选孔的唯一同尺寸板框取左下基准", () => {
+  const panel = { id: 7, type: "rectangle", x: 397.5, y: 597, width: 595, height: 794 };
+  const aperture = { ...circle, x: 191, y: 330 };
+  const other = { ...panel, id: 8, x: 1200 };
+  const drawing = { unit: "mm", layers: [], holes: [panel, other] };
+  const frames = sourcePlateFrames(drawing, face, 1);
+  assert.deepEqual(sourcePlateDatum(frames, [aperture], 1), { x: 100, y: 200 });
+  assert.equal(sourcePlateDatum(frames, [aperture, { ...aperture, x: 1200 }], 1), null);
+  const ambiguous = sourcePlateFrames({ ...drawing, holes: [panel, { ...other, x: 398.5 }] }, face, 1);
+  assert.equal(sourcePlateDatum(ambiguous, [aperture], 1), null);
+  assert.deepEqual(sourcePlateFrames({ ...drawing, image: { width: 1350, height: 900 } }, face, 1), []);
+});
+
+test("原样放置带圆弧的闭合异形孔，转向、镜像和重复核对保留曲线", () => {
+  const curve = -.414213562373;
+  const contour = [[-25, -5, curve], [-15, 5, 0], [15, 5, curve], [25, -5, 0]];
+  const profile = { ...slot, type: "profile", width: 50, height: 10, contour };
+  const [result] = placeHoleGroup({ ...subject, candidates: [profile], flip: true });
+  assert.equal(result.state, "new");
+  assert.deepEqual(result.hole.contour, [[5, 25, -curve], [-5, 15, -0], [-5, -15, -curve], [5, -25, -0]]);
+  assert.deepEqual([result.hole.width, result.hole.height], [10, 50]);
+  assert.match(profilePath(contour, { x: 0, y: 0 }, true), / A [^ ]+ [^ ]+ 0 0 0 /);
+  assert.equal(outlineDistance(profile, { x: 0, y: 0 }, { x: 0, y: 0 }), 0);
+  assert.ok(outlineDistance(profile, { x: 0, y: 0 }, { x: -24.5, y: 4.5 }) > 0);
+  const [again] = placeHoleGroup({ ...subject, candidates: [profile], flip: true, existing: [result.hole] });
+  assert.equal(again.state, "existing");
 });
