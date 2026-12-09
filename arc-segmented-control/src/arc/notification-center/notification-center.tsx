@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Elia Kuratli. MIT license in public/ARC-LICENSE.txt.
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion, type AnimationPlaybackControls, type HTMLMotionProps, type TargetAndTransition, type Transition, type Variants } from "motion/react";
 import { ArrowUpRight, Bell, Check, CheckCheck, CircleCheck, CircleDot, MessageCircle, TriangleAlert, X } from "lucide-react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
@@ -34,6 +34,9 @@ export interface NotificationCenterProps {
   onOpenChange?: (open: boolean) => void;
   avoidCollisions?: boolean;
   placement?: "sidebar";
+  side?: PopoverPrimitive.PopoverContentProps["side"];
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  onUnreadCountChange?: (count: number) => void;
   children?: ReactNode;
   onNavigate?: (event: MouseEvent) => void;
 }
@@ -120,7 +123,10 @@ function NotificationVisual({ item }: { item: NotificationItem }) {
   </span>;
 }
 
-export function NotificationCenter({ notifications: initial, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true, placement, children, onNavigate }: NotificationCenterProps) {
+export function NotificationCenter({
+  notifications: initial, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true,
+  placement, side = placement === "sidebar" ? "right" : "bottom", triggerRef, onUnreadCountChange, children, onNavigate,
+}: NotificationCenterProps) {
   const reduce = useReducedMotion();
   const layoutId = useId();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -132,17 +138,23 @@ export function NotificationCenter({ notifications: initial, label = "通知", o
   const allTabRef = useRef<HTMLButtonElement>(null);
   const unreadTabRef = useRef<HTMLButtonElement>(null);
   const navigating = useRef(false);
+  const interactedOutside = useRef(false);
   const isOpen = open ?? internalOpen;
   const unreadCount = useMemo(() => items.filter((item) => !item.read).length, [items]);
   const readCount = items.length - unreadCount;
   const visible = view === "unread" ? items.filter((item) => !item.read || item.id === expandedId) : items;
   const summary = unreadCount ? `${unreadCount} 条未读通知` : "通知已全部阅读";
 
+  useEffect(() => { onUnreadCountChange?.(unreadCount); }, [onUnreadCountChange, unreadCount]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    setExpandedId(null);
+    navigating.current = false;
+    interactedOutside.current = false;
+  }, [isOpen]);
+
   function setOpen(next: boolean) {
-    if (next) {
-      setExpandedId(null);
-      navigating.current = false;
-    }
     if (open === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   }
@@ -207,7 +219,7 @@ export function NotificationCenter({ notifications: initial, label = "通知", o
   const height: Transition = reduce ? instant : { height: motionTokens.spring.smooth, opacity: enter };
 
   return <PopoverPrimitive.Root open={isOpen} onOpenChange={setOpen}>
-    <PopoverPrimitive.Trigger asChild>
+    {triggerRef ? <PopoverPrimitive.Anchor virtualRef={triggerRef} /> : <PopoverPrimitive.Trigger asChild>
       {/* The trigger anchors the panel, so it gives press feedback with color only; scaling it would shift the panel. */}
       <button className={`${styles.trigger} ${nodo.trigger} arc-workbench-theme`} type="button"
         title={placement === "sidebar" ? label : undefined} aria-label={`${label}${unreadCount ? `，${unreadCount} 条未读` : ""}`}>
@@ -217,18 +229,25 @@ export function NotificationCenter({ notifications: initial, label = "通知", o
         </span>
         {placement === "sidebar" && <span className="workspace-rail-label" aria-hidden="true">{label}</span>}
       </button>
-    </PopoverPrimitive.Trigger>
+    </PopoverPrimitive.Trigger>}
     {children}
     {/* Register the custom anchor after Radix's temporary trigger anchor. */}
-    {children && <PopoverPrimitive.Anchor asChild><span className={nodo.anchor} aria-hidden="true" /></PopoverPrimitive.Anchor>}
+    {!triggerRef && children && <PopoverPrimitive.Anchor asChild><span className={nodo.anchor} aria-hidden="true" /></PopoverPrimitive.Anchor>}
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content className={`${styles.panel} ${nodo.panel} arc-workbench-theme`}
-        align={children || placement ? "end" : "center"} side={placement === "sidebar" ? "right" : "bottom"}
-        sideOffset={placement === "sidebar" ? 20 : 10}
+        align={children || placement ? "end" : "center"} side={side}
+        sideOffset={side === "right" ? 24 : 10}
         collisionPadding={16} avoidCollisions={avoidCollisions} aria-label={label} aria-hidden={!isOpen || undefined} inert={!isOpen || undefined}
+        onInteractOutside={event => {
+          if (!triggerRef) return;
+          if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault();
+          else interactedOutside.current = true;
+        }}
         onCloseAutoFocus={(event) => {
-          if (!navigating.current) return;
-          event.preventDefault();
+          if (triggerRef || navigating.current) event.preventDefault();
+          if (triggerRef && !navigating.current && !interactedOutside.current) {
+            triggerRef.current?.focus({ preventScroll: true });
+          }
           navigating.current = false;
         }}>
         <div className={styles.header}>

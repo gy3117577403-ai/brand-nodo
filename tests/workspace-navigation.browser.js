@@ -93,7 +93,7 @@ async page => {
 
   try {
     const admin = await open(adminUrl + "?view=dashboard");
-    await layout(admin, 232);
+    await layout(admin, 240);
     await selected(admin, "工作台");
     check(JSON.stringify(await primary(admin).allTextContents()) === JSON.stringify(Object.keys(paths)), "管理员仍可进入四个原有模块");
     for (const [module, expected] of Object.entries(paths)) {
@@ -140,8 +140,12 @@ async page => {
     const cabinetTask = start.searchParams.get("cabinetTask");
     if (cabinetTask) modelRoute.searchParams.set("cabinetTask", cabinetTask);
     const eng = await open(modelRoute.href);
-    await layout(eng, 232);
+    await layout(eng, 240);
     check(JSON.stringify(await primary(eng).allTextContents()) === JSON.stringify(["工作台", "3D 模型配置", "价格库"]), "技术岗位菜单");
+    const business = nav(eng).getByRole("group", exact("业务模块"));
+    await business.getByRole("link", exact("3D 模型配置")).waitFor();
+    await business.getByRole("link", exact("价格库")).waitFor();
+    check(await business.getByRole("link", exact("工作台")).count() === 0, "工作台在业务分组上方单独排列");
     const model = eng.getByRole("main", exact("3D 模型配置"));
     await model.waitFor();
     if (cabinetTask) {
@@ -182,7 +186,7 @@ async page => {
     await layout(eng, 64);
     await selected(eng, "工作台");
     await workbench.press("ArrowRight");
-    await layout(eng, 232);
+    await layout(eng, 240);
     await selected(eng, "工作台");
     check(eng.url() === workbenchUrl, "展开工作台不触发二级跳转");
     await groupLinks(eng, "工作台").and(nav(eng).getByRole("link", exact("技术待办"))).click();
@@ -244,28 +248,61 @@ async page => {
     await search.and(eng.locator(":focus")).waitFor();
     results.push("在图标栏搜索导航、回车跳转原页和 Esc 焦点恢复");
 
-    const notice = eng.getByRole("button", { name: /^通知(?:，|$)/ });
-    const calendar = eng.getByRole("button", exact("会议日历"));
+    const toolbar = eng.getByRole("toolbar", exact("工作区快捷工具"));
+    const notice = toolbar.getByRole("button", { name: /^通知(?:，|$)/ });
+    const calendar = toolbar.getByRole("button", exact("会议日历"));
     const account = eng.getByRole("button", { name: /账号菜单.*技术岗/ });
     for (const tool of [notice, calendar, account]) {
       const box = await tool.boundingBox();
       check(box.width === 40 && box.height === 40 && box.x < 64 && box.y > 720, "图标栏左下三个点击区为 40 × 40");
     }
+    check(await toolbar.getAttribute("aria-orientation") === "vertical", "Arc 工具组在图标栏为竖排");
+    await calendar.press("ArrowDown");
+    await notice.and(eng.locator(":focus")).waitFor();
+    await notice.press("ArrowUp");
+    await calendar.and(eng.locator(":focus")).waitFor();
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await layout(eng, 232);
+    await layout(eng, 240);
+    check(await toolbar.getAttribute("aria-orientation") === "horizontal" &&
+      await toolbar.locator("[data-fbg-item]").count() === 2, "展开态使用同一 Arc 工具组横排");
     const [calendarBox, noticeBox, accountBox] = await Promise.all([calendar.boundingBox(), notice.boundingBox(), account.boundingBox()]);
     check(calendarBox.y === noticeBox.y && calendarBox.x < noticeBox.x && Math.abs(calendarBox.width - noticeBox.width) < .5 &&
       calendarBox.height === 36 && noticeBox.height === 36 && accountBox.height === 46 && accountBox.y > calendarBox.y,
       "日历通知等宽同排，账号独立一行 " + JSON.stringify([calendarBox, noticeBox, accountBox]));
     check(await account.locator('[data-size="sm"]').evaluate(node => node.getBoundingClientRect().width === 28), "账号头像 28 px");
 
+    async function hoverHighlight(button) {
+      await button.hover();
+      await eng.waitForFunction(label => {
+        const tray = document.querySelector(".workspace-rail-shortcuts");
+        const highlight = tray.firstElementChild;
+        const active = tray.querySelector("button[data-active]");
+        return active?.getAttribute("aria-label") === label && Number(getComputedStyle(highlight).opacity) > .8 &&
+          Math.abs(highlight.getBoundingClientRect().left - active.getBoundingClientRect().left) < 2;
+      }, await button.getAttribute("aria-label"));
+    }
+    await hoverHighlight(calendar);
+    await hoverHighlight(notice);
+    await calendar.press("ArrowRight");
+    await notice.and(eng.locator(":focus")).waitFor();
+    await notice.press("Home");
+    await calendar.and(eng.locator(":focus")).waitFor();
+    results.push("Arc 官方按钮组横竖适配、单一滑动高亮和方向键");
+
     async function besideRail(panel) {
       await panel.waitFor();
+      await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {}))));
       const box = await panel.boundingBox();
-      check(box.x >= 232 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900, "工具浮层在侧栏右边且完全可见");
+      check(box.x >= 240 && box.x <= 272 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900,
+        "工具浮层在侧栏右边且完全可见 " + JSON.stringify(box));
     }
     await notice.click();
     const notices = eng.getByRole("dialog", exact("通知"));
+    await besideRail(notices);
+    await notice.click();
+    await notices.waitFor({ state: "hidden" });
+    await notice.and(eng.locator(":focus")).waitFor();
+    await notice.press("Enter");
     await besideRail(notices);
     await notices.getByRole("button", exact("未读")).click();
     await notices.getByRole("button", exact("关闭通知")).click();
@@ -275,6 +312,7 @@ async page => {
     await meetings.waitFor();
     await eng.keyboard.press("Escape");
     await meetings.waitFor({ state: "hidden" });
+    await calendar.and(eng.locator(":focus")).waitFor();
     await notice.click();
     await notices.waitFor();
     await account.click();
@@ -300,7 +338,7 @@ async page => {
     await eng.setViewportSize({ width: 390, height: 760 });
     await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await layout(eng, 232, 64);
+    await layout(eng, 240, 64);
     await reveal(eng, "价格库");
     await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("包装价格"))).click();
     await verifyDestination(eng, "?view=prices&library=packaging", "包装价格");
@@ -313,10 +351,41 @@ async page => {
     await eng.keyboard.press("Escape");
     await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await calendar.press("Escape");
+    await layout(eng, 240, 64);
+    await notice.click();
+    await notices.waitFor();
+    check(await notices.evaluate(node => node.dataset.side === "top" && node.clientWidth > 300 &&
+      node.scrollWidth <= node.clientWidth + 1), "窄屏通知向上展开，内容不被挤压");
+    await eng.keyboard.press("Escape");
+    await notices.waitFor({ state: "hidden" });
+    await notice.and(eng.locator(":focus")).waitFor();
+    await eng.keyboard.press("Escape");
     await layout(eng, 64);
     check(await eng.evaluate(() => document.documentElement.scrollWidth === innerWidth), "窄屏无横向溢出");
     results.push("390 px 浮层展开、选择后自动收回及两层 Esc");
+
+    const badgeTab = await context.newPage();
+    badgeTab.on("pageerror", error => errors.push(error.message));
+    await badgeTab.route(url => url.origin === start.origin && url.pathname === start.pathname, async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      const original = "notifications: getWorkspaceNotifications(homeTasks),";
+      check(html.includes(original), "定位到通知测试入口");
+      const item = { id: "sidebar-qa-unread", title: "待核对图纸", time: "刚刚", read: false };
+      await route.fulfill({ response, body: html.replace(original, "notifications: " + JSON.stringify([item]) + ",") });
+    });
+    await badgeTab.goto(workbenchUrl);
+    const badgeToolbar = badgeTab.getByRole("toolbar", exact("工作区快捷工具"));
+    check(await badgeToolbar.locator(".workspace-rail-unread").textContent() === "1", "未读角标附于官方按钮");
+    await badgeToolbar.getByRole("button", exact("通知，1 条未读")).click();
+    await badgeTab.getByRole("button", exact("全部标为已读")).click();
+    await badgeToolbar.getByRole("button", exact("通知")).waitFor();
+    check(await badgeToolbar.locator(".workspace-rail-unread").count() === 0, "已读自动清除角标");
+    await badgeTab.reload();
+    await badgeToolbar.getByRole("button", exact("通知")).waitFor();
+    check(await badgeToolbar.locator(".workspace-rail-unread").count() === 0, "刷新保留已读状态");
+    results.push("通知角标、已读更新和刷新持久化");
+
     check(errors.length === 0, errors.join("\n"));
     check(apiWrites.length === 0, "导航验证应为只读");
     return results;

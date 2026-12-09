@@ -203,6 +203,53 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     toggleGroup("dashboard");
   }
 
+  const workbench = items.find(item => item.value === "dashboard");
+  const businessModules = items.filter(item => item.value !== "dashboard");
+
+  function renderModule(item: NavigationItem) {
+    const Icon = moduleIcons[item.value] ?? ClipboardList;
+    const children = (views[item.value] ?? []).filter(link => link.href !== item.href);
+    const hasChildren = children.length > 0;
+    const open = !collapsed && expanded.includes(item.value) && hasChildren;
+    const active = current === item.value;
+    const childActive = active && open && children.some(link => link.href === explicitChild);
+    const primaryActive = active && !childActive;
+    const groupId = id + "-" + item.value;
+    const workbenchRow = item.value === "dashboard" && !collapsed && hasChildren;
+
+    return (
+      <li key={item.value} data-rail-module={item.value}>
+        <div className="workspace-rail-module" data-current={primaryActive ? "" : undefined}>
+          <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
+            title={collapsed ? item.label : undefined}
+            aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
+            aria-expanded={workbenchRow ? open : undefined} aria-controls={workbenchRow ? groupId : undefined}
+            onClick={workbenchRow ? onWorkbenchClick : onModuleClick}>
+            <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+            <span className="workspace-nav-label">{item.label}</span>
+          </a>
+          {!collapsed && hasChildren && <button type="button" className="workspace-rail-group-toggle"
+            data-module-toggle={item.value}
+            aria-label={(open ? "收起" : "展开") + item.label + "导航"}
+            aria-controls={groupId} aria-expanded={open} onClick={() => toggleGroup(item.value)}>
+            <ChevronDown size={14} strokeWidth={1.7} aria-hidden="true" />
+          </button>}
+        </div>
+        {hasChildren && <div className="workspace-rail-subtree" id={groupId} data-open={open ? "" : undefined} inert={!open}>
+          <ul className="workspace-rail-subitems" aria-label={item.label + "入口"}>
+            {children.map(child => (
+              <li key={child.href}>
+                <a className="workspace-rail-child" href={child.href}
+                  aria-current={childActive && child.href === explicitChild ? "page" : undefined}
+                  onClick={onRouteClick}>{child.label}</a>
+              </li>
+            ))}
+          </ul>
+        </div>}
+      </li>
+    );
+  }
+
   return (
     <>
       {compactSheet && <div className="workspace-rail-scrim" aria-hidden="true" onClick={() => dismissCompact(true)} />}
@@ -235,54 +282,16 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
       </div>
 
       <nav id="workspace-navigation" className="workspace-nav" aria-label="工作台模块" onKeyDown={onNavigationKeys}>
-        <ul className="workspace-rail-list">
-          {items.map(item => {
-            const Icon = moduleIcons[item.value] ?? ClipboardList;
-            const children = (views[item.value] ?? []).filter(link => link.href !== item.href);
-            const hasChildren = children.length > 0;
-            const open = !collapsed && expanded.includes(item.value) && hasChildren;
-            const active = current === item.value;
-            const childActive = active && open && children.some(link => link.href === explicitChild);
-            const primaryActive = active && !childActive;
-            const groupId = id + "-" + item.value;
-            const workbenchRow = item.value === "dashboard" && !collapsed && hasChildren;
-
-            return (
-              <li key={item.value} data-rail-module={item.value}>
-                <div className="workspace-rail-module" data-current={primaryActive ? "" : undefined}>
-                  <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
-                    title={collapsed ? item.label : undefined}
-                    aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
-                    aria-expanded={workbenchRow ? open : undefined} aria-controls={workbenchRow ? groupId : undefined}
-                    onClick={workbenchRow ? onWorkbenchClick : onModuleClick}>
-                    <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
-                    <span className="workspace-nav-label">{item.label}</span>
-                  </a>
-                  {!collapsed && hasChildren && <button type="button" className="workspace-rail-group-toggle"
-                    data-module-toggle={item.value}
-                    aria-label={(open ? "收起" : "展开") + item.label + "导航"}
-                    aria-controls={groupId} aria-expanded={open} onClick={() => toggleGroup(item.value)}>
-                    <ChevronDown size={14} strokeWidth={1.7} aria-hidden="true" />
-                  </button>}
-                </div>
-                {hasChildren && <div className="workspace-rail-subtree" id={groupId} data-open={open ? "" : undefined} inert={!open}>
-                  <ul className="workspace-rail-subitems" aria-label={item.label + "入口"}>
-                    {children.map(child => (
-                      <li key={child.href}>
-                        <a className="workspace-rail-child" href={child.href}
-                          aria-current={childActive && child.href === explicitChild ? "page" : undefined}
-                          onClick={onRouteClick}>{child.label}</a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>}
-              </li>
-            );
-          })}
-        </ul>
+        {workbench && <ul className="workspace-rail-list">{renderModule(workbench)}</ul>}
+        {businessModules.length > 0 && (
+          <div className="workspace-rail-business" role="group" aria-label="业务模块">
+            <p className="workspace-rail-section-label" aria-hidden="true">业务模块</p>
+            <ul className="workspace-rail-list">{businessModules.map(renderModule)}</ul>
+          </div>
+        )}
       </nav>
 
-      {tools && <WorkspaceTools {...tools} />}
+      {tools && <WorkspaceTools {...tools} collapsed={collapsed} compact={compact} />}
     </>
   );
 }

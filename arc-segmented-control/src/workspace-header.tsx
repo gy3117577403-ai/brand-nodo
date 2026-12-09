@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { CreditCard, Settings, UserRound } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Bell, CalendarDays, CreditCard, Settings, UserRound } from "lucide-react";
+import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import { WorkspaceMeetings } from "./meetings/workspace-meetings";
@@ -20,8 +21,11 @@ export interface WorkspaceToolsOptions {
 
 type ToolSurface = "account" | "notifications" | "meetings";
 
-export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceToolsOptions) {
+export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance,
+  onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
+  const calendarTrigger = useRef<HTMLButtonElement>(null);
+  const notificationTrigger = useRef<HTMLButtonElement>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
   const [initialNotifications] = useState(() => {
     try {
@@ -34,6 +38,26 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
       return notifications;
     }
   });
+  const [unreadCount, setUnreadCount] = useState(() => initialNotifications.filter(item => !item.read).length);
+
+  // Arc renders the icons inside its own buttons. Use those buttons as anchors without changing its renderer.
+  const attachCalendar = useCallback((icon: HTMLSpanElement | null) => {
+    calendarTrigger.current = icon?.closest("button") ?? null;
+  }, []);
+  const attachNotification = useCallback((icon: HTMLSpanElement | null) => {
+    notificationTrigger.current = icon?.closest("button") ?? null;
+  }, []);
+
+  useLayoutEffect(() => {
+    const calendar = calendarTrigger.current;
+    const notice = notificationTrigger.current;
+    calendar?.setAttribute("aria-label", "会议日历");
+    calendar?.setAttribute("aria-haspopup", "dialog");
+    calendar?.setAttribute("aria-expanded", String(surface === "meetings"));
+    notice?.setAttribute("aria-label", unreadCount ? "通知，" + unreadCount + " 条未读" : "通知");
+    notice?.setAttribute("aria-haspopup", "dialog");
+    notice?.setAttribute("aria-expanded", String(surface === "notifications"));
+  }, [collapsed, surface, unreadCount]);
 
   useEffect(() => {
     const close = () => setSurface(null);
@@ -56,26 +80,49 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
 
   return (
     <div className="workspace-rail-tools" aria-label="工作区工具">
-      <div className="workspace-rail-shortcuts">
-        <WorkspaceMeetings
-          ownerId={ownerId}
-          ownerName={name}
-          people={meetingPeople}
-          open={surface === "meetings"}
-          onOpenChange={open => changeSurface("meetings", open)}
-        />
-        <div className="workspace-rail-notifications">
-          <NotificationCenter
-            notifications={initialNotifications}
-            open={surface === "notifications"}
-            onOpenChange={open => changeSurface("notifications", open)}
-            onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
-            onDismiss={item => rememberNotification(item.id, "dismissed")}
-            onNavigate={onNavigate}
-            placement="sidebar"
-          />
-        </div>
-      </div>
+      <FloatingButtonGroup
+        className="workspace-rail-shortcuts arc-workbench-theme"
+        label="工作区快捷工具"
+        variant="muted"
+        size="md"
+        orientation={collapsed ? "vertical" : "horizontal"}
+        iconOnly={collapsed}
+        items={[
+          {
+            id: "meetings", label: "日历", pressed: surface === "meetings",
+            icon: <span ref={attachCalendar}><CalendarDays /></span>,
+            onSelect: () => changeSurface("meetings", true),
+          },
+          {
+            id: "notifications", label: "通知", pressed: surface === "notifications",
+            icon: <span className="workspace-rail-bell" ref={attachNotification}>
+              <Bell />
+              {unreadCount > 0 && <span className="workspace-rail-unread">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+            </span>,
+            onSelect: () => setSurface(current => current === "notifications" ? null : "notifications"),
+          },
+        ]}
+      />
+      <WorkspaceMeetings
+        ownerId={ownerId}
+        ownerName={name}
+        people={meetingPeople}
+        triggerRef={calendarTrigger}
+        open={surface === "meetings"}
+        onOpenChange={open => changeSurface("meetings", open)}
+      />
+      <NotificationCenter
+        notifications={initialNotifications}
+        triggerRef={notificationTrigger}
+        onUnreadCountChange={setUnreadCount}
+        open={surface === "notifications"}
+        onOpenChange={open => changeSurface("notifications", open)}
+        onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+        onDismiss={item => rememberNotification(item.id, "dismissed")}
+        onNavigate={onNavigate}
+        placement="sidebar"
+        side={compact ? "top" : "right"}
+      />
       <div className="workspace-account" id="workspace-account">
         <UserMenu
           className="workspace-account-trigger"
