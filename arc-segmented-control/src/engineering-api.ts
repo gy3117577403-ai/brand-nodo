@@ -276,6 +276,15 @@ export interface CabinetDrawingSheet {
 
 export interface CabinetDrawingLink { name: string; url: string }
 
+export interface CabinetDrawingVersion {
+  revision: number;
+  current: boolean;
+  state: CabinetDrawingStatus["state"];
+  sheetCount: number;
+  hasTakeoff: boolean;
+  archivedAt: string | null;
+}
+
 export interface CabinetDrawingStatus {
   revision: number;
   state: "idle" | "queued" | "running" | "failed" | "ready" | "reference";
@@ -285,6 +294,7 @@ export interface CabinetDrawingStatus {
   engineAvailable: boolean;
   sheets: CabinetDrawingSheet[];
   downloads: CabinetDrawingLink[];
+  versions: CabinetDrawingVersion[];
   base: { label: string; dimensions: CabinetPreview["dimensions"]; sheets: CabinetDrawingSheet[] } | null;
 }
 

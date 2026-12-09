@@ -17,8 +17,10 @@ import xml.etree.ElementTree as xml
 import zipfile
 
 import engineering_cabinet as cabinet
+import engineering_handoff as engineering
 import engineering_openings as openings
 import engineering_stock as stock
+import engineering_takeoff as takeoff
 from workspace_common import encoded, need
 
 SCHEMA = """
@@ -30,6 +32,8 @@ CREATE TABLE IF NOT EXISTS engineering_drawing_jobs(
     model_hash TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('queued','ready','failed')),
     manifest TEXT,
+    archived_at TEXT,
+    message TEXT NOT NULL DEFAULT '',
     PRIMARY KEY(workspace,task_id,revision)
 );
 CREATE TABLE IF NOT EXISTS engineering_drawing_files(
@@ -44,6 +48,21 @@ LIMIT = 96 * 1024 * 1024
 CATEGORIES = {"assembly", "formed", "flat", "weld", "schedule", "bom"}
 DOWNLOADS = {"bundle": ("图纸包", "cabinet-drawings.zip"), "step": ("整柜三维", "model.step"),
              "bom": ("零件清单", "bom.csv"), "holes": ("孔位表", "hole-coordinates.csv")}
+FAILURES = {
+    "resources": "完整 CAD 出图资源或 DWG 转换器尚未配置，连接后可重试。",
+    "model": "CAD 重建柜体失败，请核对本版板件、装配和孔位。",
+    "drawing": "CAD 生成图纸或转换 DWG 失败，请核对本版开孔和转换器状态。",
+    "timeout": "CAD 出图超时，请在计算进程可用后重试。",
+    "startup": "CAD 出图进程未正常启动，请核对计算环境后重试。",
+}
+
+
+def ensure_schema(db):
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(engineering_drawing_jobs)")}
+    if "archived_at" not in columns:
+        db.execute("ALTER TABLE engineering_drawing_jobs ADD COLUMN archived_at TEXT")
+    if "message" not in columns:
+        db.execute("ALTER TABLE engineering_drawing_jobs ADD COLUMN message TEXT NOT NULL DEFAULT ''")
 
 
 def legacy_root(exchange, override=None):
@@ -54,14 +73,6 @@ def engine_ready(root, exchange):
     return bool(exchange and root and shutil.which("uv")
                 and (root / "scripts/draw/worker.py").is_file()
                 and (root / ".nodo-draw/engineering/ae-cabinet/build.py").is_file())
-
-
-def model(db, task_id, revision, workspace):
-    table = cabinet.WORKSPACE_PREVIEWS if workspace else cabinet.PREVIEWS
-    row = db.execute(f"SELECT payload FROM {table} WHERE task_id=? AND revision=? AND state='ready'",
-                     (task_id, revision)).fetchone()
-    need(row, "本版三维尚未归档。", 404)
-    return json.loads(row["payload"])
 
 
 def file_bytes(root, relative, limit=LIMIT):
@@ -178,7 +189,7 @@ def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
     db.execute(
         """INSERT INTO engineering_drawing_jobs(workspace,task_id,revision,token,model_hash,state)
            VALUES(?,?,?,?,?,'queued') ON CONFLICT(workspace,task_id,revision) DO UPDATE SET
-           token=excluded.token,model_hash=excluded.model_hash,state='queued',manifest=NULL
+           token=excluded.token,model_hash=excluded.model_hash,state='queued',manifest=NULL,archived_at=NULL,message=''
            WHERE state='failed'""",
         (int(workspace), task_id, revision, uuid.uuid4().hex, digest(origin)),
     )
@@ -197,6 +208,7 @@ def launch(folder, root, payload, source_hash):
         command = ["uv", "tool", "run", "--offline", "--no-config", "--managed-python",
                    "--python", "3.13", "--from", "cadgen==0.7.26", "python", "-I", "-B",
                    str(Path(__file__).with_name("engineering_draw_cad.py")), str(root), str(folder)]
+        failure = "startup"
         try:
             (folder / "request.json").write_text(
                 encoded({**payload, "operation": "build", "sourceHash": source_hash}), encoding="utf-8",
@@ -206,10 +218,14 @@ def launch(folder, root, payload, source_hash):
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if result.returncode == 0:
                 return
-        except (OSError, subprocess.TimeoutExpired):
+            if cabinet.worker_json(folder / "status.json").get("state") == "failed":
+                return
+        except subprocess.TimeoutExpired:
+            failure = "timeout"
+        except OSError:
             pass
         temporary = folder / "worker-failed.json"
-        temporary.write_text('{"state":"failed"}', encoding="utf-8")
+        temporary.write_text(encoded({"state": "failed", "failure": failure}), encoding="utf-8")
         os.replace(temporary, folder / "status.json")
 
     threading.Thread(target=run, daemon=True, name="engineering-drawing").start()
@@ -324,15 +340,18 @@ def settle(db, task_id, revision, workspace, job, exchange, root, payload):
         if not state and time.time() - (folder / "launched").stat().st_mtime < 90:
             return "queued", "正在等待 CAD 出图。", 0
     manifest, files = None, {}
+    message = FAILURES.get(str(status.get("failure")), "CAD 出图未完成，请核对工程规格后重试。")
     if state == "done":
         try:
             manifest, files = collect(db, task_id, revision, workspace, job, folder, status, payload)
         except (OSError, KeyError, TypeError, ValueError, xml.ParseError, zipfile.BadZipFile):
-            pass
+            message = "图包回读校验失败。请核对本版三维、图纸和孔位表后重试。"
     with db:
         changed = db.execute(
-            "UPDATE engineering_drawing_jobs SET state=?,manifest=? WHERE token=? AND state='queued'",
-            ("ready" if manifest else "failed", encoded(manifest) if manifest else None, job["token"]),
+            """UPDATE engineering_drawing_jobs SET state=?,manifest=?,archived_at=?,message=?
+               WHERE token=? AND state='queued'""",
+            ("ready", encoded(manifest), engineering.timestamp(), "", job["token"]) if manifest
+            else ("failed", None, None, message, job["token"]),
         ).rowcount
         if changed and manifest:
             db.executemany("INSERT INTO engineering_drawing_files VALUES(?,?,?,?)",
@@ -362,10 +381,57 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
     if state == "failed":
-        message = "CAD 出图或同版回读未完成，请核对工程规格后重试。"
+        message = job["message"] or "CAD 出图或同版回读未完成，请核对工程规格后重试。"
     return {"revision": revision, "state": state, "progress": progress, "message": message, "base": base,
             "canGenerate": allowed and not matched and engine_ready(root, exchange),
             "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads}
+
+
+def archive_versions(db, task_id, workspace, previews, active, exchange, root, selected):
+    jobs = {row["revision"]: row for row in db.execute(
+        """SELECT revision,state,archived_at,json_array_length(manifest) AS sheet_count
+           FROM engineering_drawing_jobs WHERE workspace=? AND task_id=?""",
+        (int(workspace), task_id),
+    )}
+    table = takeoff.WORKSPACE_TAKEOFFS if workspace else takeoff.TAKEOFFS
+    measured = {row["revision"] for row in db.execute(
+        f"SELECT revision FROM {table} WHERE task_id=? AND state='ready'", (task_id,),
+    )}
+    versions = []
+    references = {}
+    for preview in previews:
+        if preview["state"] != "ready":
+            continue
+        revision = preview["revision"]
+        job = jobs.get(revision)
+        state, count = "idle", 0
+        if revision == selected["revision"]:
+            state, count = selected["state"], len(selected["sheets"])
+        elif job:
+            state, count = job["state"], job["sheet_count"] or 0
+        else:
+            payload = json.loads(preview["payload"])
+            kind = payload["parameters"]["configuration"]["kind"]
+            if kind not in references:
+                references[kind] = base_index(root, exchange, payload)
+            reference = references[kind]
+            if reference and matches_standard(payload, reference[0], root):
+                state, count = "reference", len(reference[2])
+        versions.append({"revision": revision, "current": bool(active and revision == active["revision"]),
+                         "state": state, "sheetCount": count, "hasTakeoff": revision in measured,
+                         "archivedAt": job["archived_at"] if job else None})
+    return versions
+
+
+def download_name(project, revision, asset, stored_name):
+    key, extension = asset.split(".")
+    # Generate the attachment name at download time so archived files stay byte-for-byte intact.
+    label = DOWNLOADS[key][0] if key in DOWNLOADS else stored_name.rsplit(".", 1)[0]
+    if key.startswith("basis_"):
+        label = "基础原图_" + label
+    project = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+|\s*·\s*|\s+', "_", project).strip(" ._")[:96]
+    label = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', "_", label).strip(" ._")[:104]
+    return f"{project or '柜体工程'}_V{revision:02}_{label or '图纸'}.{extension}"
 
 
 def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):

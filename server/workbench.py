@@ -113,6 +113,7 @@ def init(path):
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
             engineering.ensure_schema(db)
+            engineering_drawings.ensure_schema(db)
     finally:
         db.close()
 
@@ -587,7 +588,9 @@ class Handler(BaseHTTPRequestHandler):
                 row, task = engineering_projects.find(db, COMPANY, member, reference)
                 need(row and task is None, "请从生效工程修订查看出图。", 404)
                 subject = row["id"]
-                active = engineering_projects.active_model(db, row, None)
+                versions = engineering_cabinet.previews(db, subject, workspace=True)
+                active = next((item for item in versions if item["state"] == "ready"), None)
+                project = row["name"]
                 editable = True
                 url = f"{engineering.BASE}{engineering_projects.PATH}/{reference}/previews/{revision}/drawings"
             else:
@@ -597,12 +600,17 @@ class Handler(BaseHTTPRequestHandler):
                 need(any(version["revision"] == revision for version in versions), "未找到该工程修订。", 404)
                 subject = task["id"]
                 active = engineering_changes.baseline(db, task, versions)
+                packet = engineering.configuration_packet(task)
+                line = str(packet["lineNumber"]).zfill(2)
+                project = f"{packet['quoteCode']}_明细{line}_{packet['original']['revisionLabel']}_{packet['name']}"
                 editable = (task["state"] in {"working", "done"} and not engineering_changes.open_change(db, task))
                 url = f"{engineering.BASE}/{reference}/cabinet/{revision}/drawings"
             allowed = bool(editable and active and active["revision"] == revision)
-            payload = engineering_drawings.model(db, subject, revision, workspace)
+            selected = next((item for item in versions if item["revision"] == revision and item["state"] == "ready"), None)
+            need(selected, "本版三维尚未归档。", 404)
+            payload = json.loads(selected["payload"])
             if not workspace:
-                quantity = engineering.configuration_packet(task)["specs"].get("quantity")
+                quantity = packet["specs"].get("quantity")
                 if positive(quantity):
                     value = float(quantity)
                     payload["quantity"] = int(value) if value.is_integer() else value
@@ -615,9 +623,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, body, "image/svg+xml; charset=utf-8", {
                     "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
                 })
-            return self.reply_file(name, body)
+            return self.reply_file(engineering_drawings.download_name(project, revision, asset, name), body)
 
         result = engineering_drawings.public_drawings(db, subject, revision, workspace, exchange, root, payload, allowed, url)
+        result["versions"] = engineering_drawings.archive_versions(
+            db, subject, workspace, versions, active, exchange, root, result,
+        )
         return self.reply(200, encoded(result).encode())
 
     def serve_cabinet(self, db, steps, origin, role, member):

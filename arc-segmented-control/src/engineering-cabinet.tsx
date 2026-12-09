@@ -166,6 +166,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const editing = Boolean(visibleDraft && canRequest && !stale && !switching);
   const modelMode = requestedMode === "drawings" && selected?.state !== "ready" ? "cabinet" : requestedMode;
   const drawingMode = modelMode === "drawings";
+  const showingDraft = Boolean(draftModel && selected === draftModel);
   const holeMode = modelMode === "holes";
   const modelMesh = useCabinetMesh(selected?.meshUrl);
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
@@ -411,6 +412,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const showGenerate = Boolean(task && configuration?.editable && !historical && !draft && !waitingApproval
     && (!current || current.state === "failed"));
   const retry = <Button variant="secondary" size="sm" onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
+  const model = modelMesh.error ? <div className="eng-plate-empty" role="alert">
+    <span>{modelMesh.error}</span><Button size="sm" variant="secondary" onClick={modelMesh.retry}>重试</Button>
+  </div> : <MeshViewport key={selected?.meshUrl ?? "empty"}
+    name={[project?.name, task?.drawingRevision, drawingMode && selected && revisionLabel(selected.revision)].filter(Boolean).join(" ")}
+    doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
+    selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
+    onPartPick={chooseMeshPart} mesh={modelMesh.mesh}
+    meshUrl={configuration?.viewerAvailable && modelMesh.mesh ? selected?.meshUrl ?? null : null}
+    emptyLabel={selected?.message || (modelMesh.loading ? "正在读取 CAD 网格…" : busy ? "正在生成核对三维" : workerHint || viewerHint ||
+      (spec?.model === "AE-101" && !spec.doorHinge ? "请确认单开门方向" : "暂无归档三维"))} />;
 
   const workflow = !historicalRevision && project && <div className="eng-config-workflow">
     {notice && <div className="eng-config-notice" role="status">
@@ -463,16 +474,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch} onDeleted={leaveDeletedProject}
           onPick={next => { void openTask(next.id, next.source); }} />
       </div>
-      {configuration && project && <div className="eng-cabinet-tools" data-local={local || undefined}>
+      {configuration && project && (task || !drawingMode) && <div className="eng-cabinet-tools" data-local={local || undefined}>
         {task && <Select className="eng-cabinet-control" label="客户图版" value={taskId} disabled={submitting || switching}
           popupClassName={engineeringSelectPopup}
           options={configuration.drawingVersions.map(version => ({
             value: version.id, label: version.label + (version.historical ? " · 历史" : ""),
           }))} onValueChange={next => { void openTask(next); }} />}
-        <Select className="eng-cabinet-control" label="工程修订" value={revision ? String(revision.revision) : "source"}
+        {!drawingMode && <Select className="eng-cabinet-control" label="工程修订" value={revision ? String(revision.revision) : "source"}
           disabled={Boolean(draft) || submitting || revisionOptions.length <= 1}
           popupClassName={engineeringSelectPopup}
-          options={revisionOptions} onValueChange={openRevision} />
+          options={revisionOptions} onValueChange={openRevision} />}
         {task && <Button className="eng-cabinet-original" variant="secondary" size="sm"
           title={primary?.name ?? task.original.name} onClick={event => onDrawing(task, event.currentTarget)}>
           <FileText size={15} aria-hidden="true" />查看 {task.drawingRevision} 原图
@@ -538,7 +549,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         <header className="eng-cabinet-model-header">
           <div>
             <h2 id="engineering-viewport-title">{drawingMode ? "工程出图" : holeMode && plateName ? plateName
-              : draftModel ? "草稿三维" : "整柜三维"}</h2>
+              : showingDraft ? "草稿三维" : "整柜三维"}</h2>
             <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
               : (drawingMode ? spec.model + " · " + (spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)) + " · " : "")
                 + dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
@@ -551,30 +562,22 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             {selected?.state === "ready" && <SegmentedControl label="工程视图"
               options={modelModes} value={modelMode} onValueChange={setModelMode} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
-              {selected ? (draftModel?.state === "ready" ? earlierPreview ? "上次草稿预览" : "草稿已生成"
-                : previewStates[selected.state]) : "待生成"}
+              {selected ? (showingDraft && selected.state === "ready" ? earlierPreview ? "上次草稿预览" : "草稿已生成"
+                : drawingMode && selected.state === "ready" ? "三维已归档" : previewStates[selected.state]) : "待生成"}
             </span>
           </div>
         </header>
-        {drawingMode && selected?.state === "ready" ? <CabinetDrawings key={selected.meshUrl}
-          task={taskId} workspace={local} revision={selected.revision}
-          label={draftModel ? "草稿三维" : revisionLabel(selected.revision)} historical={historical}
-          draftGeometry={Boolean(draftModel)} pendingDraft={Boolean(visibleDraft && !draftModel)} />
-        : modelMesh.error ? <div className="eng-plate-empty" role="alert">
-          <span>{modelMesh.error}</span><Button size="sm" variant="secondary" onClick={modelMesh.retry}>重试</Button>
-        </div>
-        : holeMode ? modelMesh.mesh && plate.face ? <CabinetPlateView key={selected?.meshUrl + "|" + plate.face.id}
+        {drawingMode && selected?.state === "ready" ? <CabinetDrawings project={project} workspace={local}
+          revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
+          historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
+          onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
+          model={model} disabled={submitting || switching} onRevision={openRevision} />
+        : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face ? <CabinetPlateView key={selected?.meshUrl + "|" + plate.face.id}
           mesh={modelMesh.mesh} face={plate.face} name={plateName} rightHand={rightHand}
           holes={plate.faceHoles} archivedHoles={selected?.holes ?? []} linked={linkedHoles} editable={canImport}
           onRemove={removePlateHoles} undo={deletionUndo} onUndo={undoPlateRemoval} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : <MeshViewport key={selected?.meshUrl ?? "empty"} name={project.name + (task ? " " + task.drawingRevision : "")}
-          doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
-          selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
-          onPartPick={chooseMeshPart} mesh={modelMesh.mesh}
-          meshUrl={configuration.viewerAvailable && modelMesh.mesh ? selected?.meshUrl ?? null : null}
-          emptyLabel={selected?.message || (modelMesh.loading ? "正在读取 CAD 网格…" : busy ? "正在生成核对三维" : workerHint || viewerHint ||
-            (spec.model === "AE-101" && !spec.doorHinge ? "请确认单开门方向" : "暂无归档三维"))} />}
+        : model}
         {drawingMode && workflow}
       </section>
     </div>}

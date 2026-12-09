@@ -9,6 +9,7 @@ import unittest
 import uuid
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.parse import unquote
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
@@ -370,16 +371,42 @@ class ModelProjectTest(unittest.TestCase):
         result = self.project(key, v2, {})
         self.assertEqual(result["state"], "reference")
         self.assertFalse(result["canGenerate"])
+        self.assertEqual(result["versions"], [
+            {"revision": 2, "current": True, "state": "reference", "sheetCount": 1,
+             "hasTakeoff": False, "archivedAt": None},
+            {"revision": 1, "current": False, "state": "idle", "sheetCount": 0,
+             "hasTakeoff": False, "archivedAt": None},
+        ])
         self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_jobs").fetchone()[0], 0)
         self.denied(409, lambda: self.project(key, v1, {}))
         original_url = self.origin + result["sheets"][0]["dwg"]
         with urlopen(original_url, timeout=3) as downloaded:
             self.assertEqual(downloaded.read(), original)
-            self.assertIn("attachment", downloaded.headers["Content-Disposition"])
+            name = unquote(downloaded.headers["Content-Disposition"])
+            self.assertTrue(name.endswith("配电柜结构核对_V02_基础原图_AE00-总装.dwg"), name)
         (reference / "basis_01.dwg").write_bytes(b"wrong original")
         self.denied(404, lambda: urlopen(original_url, timeout=3))
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, v2))
+
+    def test_drawings_keep_failure_reason_and_scope_it_to_the_revision(self):
+        key, _, _ = self.local_archive()
+        token = uuid.uuid4().hex
+        with self.db:
+            self.db.execute(
+                """INSERT INTO engineering_drawing_jobs (workspace,task_id,revision,token,model_hash,state)
+                   VALUES (1,?,1,?,?,'queued')""", (key, token, "hash"),
+            )
+        folder = self.exchange / "brand-nodo-drawings" / token
+        folder.mkdir(parents=True)
+        (folder / "status.json").write_text(json.dumps({"state": "failed", "failure": "resources"}), encoding="utf-8")
+        route = "/previews/1/drawings"
+        failed = self.project(key, route)
+        self.assertEqual(failed["state"], "failed")
+        self.assertIn("DWG 转换器", failed["message"])
+        self.assertEqual(failed["versions"][0]["state"], "failed")
+        self.assertEqual(failed["downloads"], [])
+        self.assertEqual(self.project(key, route)["message"], failed["message"])
 
     def test_drawings_require_hole_table_and_labels_to_match_the_archived_right_door(self):
         drawing = wb.engineering_drawings

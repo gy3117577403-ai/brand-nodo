@@ -211,10 +211,12 @@ def run(legacy, folder):
     work.mkdir()
     status = folder / "status.json"
     publish(status, {"state": "running"})
+    failure = "resources"
     try:
         if not (engine / "build.py").is_file() or not worker.oda_converter_path().is_file():
             raise ValueError("CAD 完整出图资源或 DWG 转换器尚未配置。")
         parameters = request["parameters"]
+        failure = "model"
         if request.get("doorHinge") == "right":
             right_hand(source, parameters["width"])
         worker.install_assets(work, parameters)
@@ -225,10 +227,11 @@ def run(legacy, folder):
         publish(input_file, parameters)
         sys.argv = [build_cabinet.__file__, str(input_file), str(work), "--component-root", str(component_root)]
         build_cabinet.main()
+        failure = "drawing"
         result = worker.make_outputs(work, request)
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception:
-        publish(status, {"state": "failed"})
+        publish(status, {"state": "failed", "failure": failure})
         raise
 
 
