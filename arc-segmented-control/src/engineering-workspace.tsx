@@ -16,7 +16,7 @@ import { quoteTimeInput } from "./quote-flow-api";
 import { explain, type Point } from "./selection-api";
 import { DrawingViewer } from "./selection-drawing";
 import { EngineeringCardArt } from "./engineering-card-art";
-import { CabinetWorkspace, cabinetHref, canOpenCabinet } from "./engineering-cabinet";
+import { CabinetEntry, CabinetWorkspace, cabinetHref, canOpenCabinet } from "./engineering-cabinet";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringModelResources } from "./engineering-model-resources";
@@ -493,7 +493,7 @@ function EngineeringTasks({ active, openCabinet }: { active: boolean; openCabine
 
 function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, navigate }: {
   view: "tasks" | "models"; catalogHref: string; taskId: string | null; host: HTMLElement;
-  taskScroll: number; navigate: (href: string) => boolean;
+  taskScroll: number; navigate: (href: string, replace?: boolean) => boolean;
 }) {
   const active = view === "tasks";
   const [visitedTasks, setVisitedTasks] = useState(active);
@@ -505,10 +505,10 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
     {(active || visitedTasks) && <div hidden={!active}>
       <EngineeringTasks active={active} openCabinet={task => { navigate(cabinetHref(task)); }} />
     </div>}
-    {!active && <CabinetWorkspace key={taskId} taskId={taskId} catalogHref={catalogHref} onDrawing={(task, opener) => {
+    {!active && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} onDrawing={(task, opener) => {
       drawingOpener.current = opener;
       setDrawing({ task, file: task.originalFileId });
-    }} />}
+    }} /> : <CabinetEntry catalogHref={catalogHref} navigate={navigate} />)}
     {!active && drawing && drawing.task.id === taskId && <EngineeringDrawing opened={drawing}
       onClose={() => setDrawing(null)} onRestoreFocus={event => {
         event.preventDefault();
@@ -517,7 +517,7 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
   </>;
 }
 
-export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string, navigate: (href: string) => boolean) {
+export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string, navigate: (href: string, replace?: boolean) => boolean) {
   const root = createRoot(host);
   let previousView: "tasks" | "models" | null = null;
   let taskScroll = 0;

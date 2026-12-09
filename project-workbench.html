@@ -2240,7 +2240,7 @@
         engineeringView.page.setAttribute("aria-label", engineeringSection === "models" ? "3D 模型配置" : "技术工作台");
         renderEngineering ??= window.WorkbenchArcScope?.mountEngineeringWorkspace?.(
           engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" }),
-          href => openWorkspaceDestination(new URL(href))
+          (href, replace) => openWorkspaceDestination(new URL(href), null, replace)
         );
         renderEngineering?.(engineeringSection, engineeringSection === "models" ? route.get("cabinetTask") : null);
       } else {
@@ -2382,7 +2382,7 @@
       if (openWorkspaceDestination(next, link)) event.preventDefault();
     }
 
-    function openWorkspaceDestination(next, link = null) {
+    function openWorkspaceDestination(next, link = null, replace = false) {
       if (next.href !== location.href) {
         if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
           returnFromTodoStage();
@@ -2413,7 +2413,7 @@
             && next.searchParams.has("productionOrder");
           const switchingVersions = openingRecord && activeView === salesRecordView && next.searchParams.has("version")
             && next.searchParams.get("rid") === new URLSearchParams(location.search).get("rid");
-          if (switchingVersions || (fromTodoList && homeTaskPanel.id)) history.replaceState(history.state, "", next);
+          if (replace || switchingVersions || (fromTodoList && homeTaskPanel.id)) history.replaceState(history.state, "", next);
           else history.pushState(salesOrigin ? { salesOrigin } : fromTodoList ? { fromTodoList: true } : fromPipeline ? { fromPipeline: true } : null, "", next);
         } catch {
           return false;

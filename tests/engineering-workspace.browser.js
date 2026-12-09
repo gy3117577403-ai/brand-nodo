@@ -58,6 +58,7 @@ async page => {
     await primaryLinks(engineering).filter({ hasText: "3D 模型配置" }).click();
     const models = engineering.getByRole("main", exact("3D 模型配置"));
     await models.getByRole("heading", exact("工程配置")).waitFor();
+    await models.getByText(/^暂无可打开的工程。/).waitFor();
     await models.getByRole("link", exact("返回技术待办")).waitFor();
     await engineering.screenshot({ path: "output/playwright/engineering-model-configuration.png", animations: "disabled" });
     await models.getByRole("link", { name: /^查看价格库模型/ }).click();

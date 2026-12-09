@@ -4,7 +4,7 @@ import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration,
+import { engineeringTaskReference, generateCabinetPreview, getCabinetConfiguration, getEngineeringQueue,
   type CabinetConfiguration, type CabinetDimensions, type CabinetFace, type CabinetHole,
   type CabinetPart, type CabinetPreview, type EngineeringTask } from "./engineering-api";
 import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
@@ -39,9 +39,55 @@ export function cabinetHref(task?: string) {
   return address.href;
 }
 
-export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
-  taskId: string | null;
+export function CabinetEntry({ catalogHref, navigate }: {
   catalogHref: string;
+  navigate: (href: string, replace?: boolean) => boolean;
+}) {
+  const [entries, setEntries] = useState<EngineeringTask[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const request = new AbortController();
+    async function read() {
+      try {
+        const queue = await getEngineeringQueue(request.signal);
+        if (request.signal.aborted) return;
+        const projects = queue.tasks.filter(task => canOpenCabinet(task) && task.state !== "superseded");
+        if (projects.length === 1 && navigate(cabinetHref(projects[0].id), true)) return;
+        setEntries(projects);
+      } catch (cause) {
+        if (!request.signal.aborted) setError(explain(cause));
+      }
+    }
+    void read();
+    return () => request.abort();
+  }, [attempt, navigate]);
+
+  return <section className="engineering-card eng-cabinet-start" aria-labelledby="engineering-entry-title">
+    <h1 id="engineering-entry-title" ref={heading} tabIndex={-1}>工程配置</h1>
+    {error ? <div className="eng-cabinet-message" role="alert">
+      <span>{error}</span><Button type="button" variant="secondary" size="sm"
+        onClick={() => { setError(""); retry(value => value + 1); }}>重新读取</Button>
+    </div> : entries ? entries.length ? <ul className="eng-cabinet-entries" aria-label="可打开的工程">
+      {entries.map(task => <li key={task.id}><a href={cabinetHref(task.id)}>
+        <Box size={17} aria-hidden="true" />
+        <span><strong>{task.name}</strong><small>{engineeringTaskReference(task)}{task.customer && " · " + task.customer}</small></span>
+        <small>{task.state === "working" ? "处理中" : "已核对"}</small>
+        <ArrowUpRight size={15} aria-hidden="true" />
+      </a></li>)}
+    </ul> : <p role="status">暂无可打开的工程。接收 AE-202 明细后，可从这里进入工程配置。</p>
+      : <p role="status">正在查找你的工程…</p>}
+    <div>
+      <a className="eng-cabinet-link" href={cabinetHref()}><ArrowLeft size={15} aria-hidden="true" />返回技术待办</a>
+      <a className="eng-cabinet-link" href={catalogHref}>查看价格库模型<ArrowUpRight size={15} aria-hidden="true" /></a>
+    </div>
+  </section>;
+}
+
+export function CabinetWorkspace({ taskId, onDrawing }: {
+  taskId: string;
   onDrawing: (task: EngineeringTask, opener: HTMLButtonElement) => void;
 }) {
   const [configuration, setConfiguration] = useState<CabinetConfiguration | null>(null);
@@ -82,18 +128,17 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
-    if (!taskId || preserveTrial) return;
+    if (preserveTrial) return;
     const onFocus = () => setRefresh(value => value + 1);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [taskId, preserveTrial]);
+  }, [preserveTrial]);
   useEffect(() => {
-    if (!taskId) return;
     const request = new AbortController();
     let timer: number | undefined;
     async function read() {
       try {
-        const view = await getCabinetConfiguration(taskId!, request.signal);
+        const view = await getCabinetConfiguration(taskId, request.signal);
         if (request.signal.aborted) return;
         setConfiguration(view);
         setError("");
@@ -113,7 +158,7 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
 
   async function generate(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!taskId || !editable || submitting || working) return;
+    if (!editable || submitting || working) return;
     if (holeEditor.draft) {
       setModelMode("holes");
       holeEditor.remindDraft();
@@ -137,15 +182,6 @@ export function CabinetWorkspace({ taskId, catalogHref, onDrawing }: {
       setSubmitting(false);
     }
   }
-
-  if (!taskId) return <section className="engineering-card eng-cabinet-start">
-    <h1 ref={heading} tabIndex={-1}>工程配置</h1>
-    <p>在技术待办接收 AE-202 明细后，打开对应工程生成柜体三维。</p>
-    <div>
-      <a className="eng-cabinet-link" href={cabinetHref()}><ArrowLeft size={15} />返回技术待办</a>
-      <a className="eng-cabinet-link" href={catalogHref}>查看价格库模型<ArrowUpRight size={15} /></a>
-    </div>
-  </section>;
 
   const task = configuration?.task;
   const archived = task?.state === "superseded" || pastRevision;

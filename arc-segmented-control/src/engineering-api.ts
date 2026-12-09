@@ -199,7 +199,7 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
   return data;
 }
 
-export const getEngineeringQueue = () => request<EngineeringQueue>("");
+export const getEngineeringQueue = (signal?: AbortSignal) => request<EngineeringQueue>("", undefined, signal);
 
 export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
