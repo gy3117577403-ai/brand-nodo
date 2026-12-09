@@ -4,6 +4,7 @@ async page => {
   const preview = (key) => "http://127.0.0.1:" + start.searchParams.get(key) + start.pathname;
   const adminUrl = preview("sidebarAdminPort");
   const salesUrl = preview("sidebarSalesPort");
+  const expandedRailWidth = 216;
   const exact = name => ({ name, exact: true });
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const paths = {
@@ -107,7 +108,7 @@ async page => {
 
   try {
     const admin = await open(adminUrl + "?view=dashboard");
-    await layout(admin, 240);
+    await layout(admin, expandedRailWidth);
     await selected(admin, "工作台");
     check(JSON.stringify(await primary(admin).allTextContents()) === JSON.stringify(Object.keys(paths)), "管理员仍可进入四个原有模块");
     for (const [module, expected] of Object.entries(paths)) {
@@ -166,7 +167,7 @@ async page => {
     const cabinetTask = start.searchParams.get("cabinetTask");
     if (cabinetTask) modelRoute.searchParams.set("cabinetTask", cabinetTask);
     const eng = await open(modelRoute.href);
-    await layout(eng, 240);
+    await layout(eng, expandedRailWidth);
     check(JSON.stringify(await primary(eng).allTextContents()) === JSON.stringify(["工作台", "3D 模型配置", "价格库"]), "技术岗位菜单");
     const business = nav(eng).getByRole("group", exact("业务模块"));
     await business.getByRole("link", exact("3D 模型配置")).waitFor();
@@ -188,16 +189,22 @@ async page => {
     check(eng.url() === modelRoute.href, "展开价格库不会离开工程");
     await eng.waitForFunction(() => {
       const item = document.querySelector('[data-rail-module="prices"] .workspace-nav-label');
-      const primary = item.closest("button");
+      const primary = getComputedStyle(item.closest("button"));
+      const search = getComputedStyle(document.querySelector(".workspace-rail-search-trigger"));
+      const group = getComputedStyle(document.querySelector(".workspace-rail-section-label"));
       const child = document.querySelector('[data-rail-module="prices"] .workspace-rail-child');
-      return getComputedStyle(primary).fontSize === "15px" && getComputedStyle(primary).height === "36px" &&
-        getComputedStyle(child).fontSize === "14px" && getComputedStyle(child).height === "32px" &&
+      const childStyle = getComputedStyle(child);
+      const current = document.querySelector(".workspace-rail-module[data-current]");
+      return primary.fontSize === "13px" && primary.height === "30px" && primary.fontWeight === "400" &&
+        search.fontSize === "13px" && search.height === "32px" && group.fontSize === "11px" &&
+        childStyle.fontSize === "12.5px" && childStyle.height === "28px" &&
         getComputedStyle(child.parentElement).borderInlineStartWidth === "0px" &&
         child.getBoundingClientRect().left + parseFloat(getComputedStyle(child).paddingInlineStart) -
-          item.getBoundingClientRect().left === 12 &&
-        getComputedStyle(document.querySelector(".workspace-rail-module[data-current]")).backgroundColor === "rgb(235, 235, 238)";
+          item.getBoundingClientRect().left === 9 &&
+        getComputedStyle(current).backgroundColor === "rgb(235, 235, 238)" &&
+        getComputedStyle(current.querySelector(".workspace-nav-item")).fontWeight === "500";
     });
-    results.push("模型页默认收起、浅灰单一高亮及二级缩进和字号");
+    results.push("模型页默认收起、浅灰单一高亮、紧凑字号和间距");
 
     await eng.getByRole("button", exact("收起侧栏")).click();
     await layout(eng, 64);
@@ -208,7 +215,7 @@ async page => {
     const workbench = groupToggle(eng, "工作台");
     const workbenchUrl = new URL("?view=dashboard", modelRoute).href;
     await workbench.click();
-    await layout(eng, 240);
+    await layout(eng, expandedRailWidth);
     await verifyGroup(eng, "工作台", true);
     await selected(eng, "3D 模型配置");
     check(eng.url() === modelRoute.href && await model.isVisible(), "点击图标展开工作台入口，保持原工程");
@@ -311,14 +318,16 @@ async page => {
     await notice.press("ArrowUp");
     await calendar.and(eng.locator(":focus")).waitFor();
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await layout(eng, 240);
+    await layout(eng, expandedRailWidth);
     check(await toolbar.getAttribute("aria-orientation") === "horizontal" &&
       await toolbar.locator("[data-fbg-item]").count() === 2, "展开态使用同一 Arc 工具组横排");
     const [calendarBox, noticeBox, accountBox] = await Promise.all([calendar.boundingBox(), notice.boundingBox(), account.boundingBox()]);
     check(calendarBox.y === noticeBox.y && calendarBox.x < noticeBox.x && Math.abs(calendarBox.width - noticeBox.width) < .5 &&
-      calendarBox.height === 36 && noticeBox.height === 36 && accountBox.height === 46 && accountBox.y > calendarBox.y,
+      calendarBox.height === 30 && noticeBox.height === 30 && accountBox.height === 40 && accountBox.y > calendarBox.y,
       "日历通知等宽同排，账号独立一行 " + JSON.stringify([calendarBox, noticeBox, accountBox]));
-    check(await account.locator('[data-size="sm"]').evaluate(node => node.getBoundingClientRect().width === 28), "账号头像 28 px");
+    check(await account.locator('[data-size="sm"]').evaluate(node => node.getBoundingClientRect().width === 24) &&
+      await account.evaluate(node => getComputedStyle(node).fontSize === "13px") &&
+      await calendar.evaluate(node => getComputedStyle(node).fontSize === "12px"), "底部工具、账号文字及 24 px 头像");
 
     async function hoverHighlight(button) {
       await button.hover();
@@ -342,7 +351,8 @@ async page => {
       await panel.waitFor();
       await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {}))));
       const box = await panel.boundingBox();
-      check(box.x >= 240 && box.x <= 272 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900,
+      check(box.x >= expandedRailWidth && box.x <= expandedRailWidth + 32 &&
+        box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900,
         "工具浮层在侧栏右边且完全可见 " + JSON.stringify(box));
     }
     await notice.click();
@@ -378,6 +388,17 @@ async page => {
       await option.click();
       await eng.waitForFunction(value => document.documentElement.dataset.theme === value, expected);
       check(await option.getAttribute("aria-checked") === "true", label + " 已选");
+      if (expected === "dark") {
+        const darkRail = await eng.evaluate(() => {
+          const rail = document.querySelector("#workspace-sidebar");
+          const caption = rail.querySelector(".workspace-rail-section-label");
+          const active = rail.querySelector(".workspace-rail-module[data-current], .workspace-rail-child[aria-current=page]");
+          return getComputedStyle(rail).backgroundColor === "rgb(32, 32, 36)" &&
+            getComputedStyle(caption).color === "rgb(162, 163, 174)" &&
+            getComputedStyle(active).backgroundColor === "rgb(56, 56, 64)";
+        });
+        check(darkRail, "深色侧栏保留分组标签和选中态的层级");
+      }
     }
     await eng.getByRole("menuitem", exact("个人资料")).click();
     await eng.getByRole("dialog", exact("个人资料")).getByText("技术岗", { exact: true }).waitFor();
@@ -389,7 +410,7 @@ async page => {
     await layout(eng, 64);
     const beforeNarrow = await viewState(eng);
     await prices.click();
-    await layout(eng, 240, 64);
+    await layout(eng, expandedRailWidth, 64);
     await verifyGroup(eng, "价格库", true);
     await sameView(eng, beforeNarrow, "窄窗口从图标展开价格库");
     await prices.click();
@@ -407,7 +428,7 @@ async page => {
     await eng.keyboard.press("Escape");
     await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await layout(eng, 240, 64);
+    await layout(eng, expandedRailWidth, 64);
     await notice.click();
     await notices.waitFor();
     check(await notices.evaluate(node => node.dataset.side === "top" && node.clientWidth > 300 &&

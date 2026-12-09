@@ -215,7 +215,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
       "aria-current": primaryActive ? "page" as const : undefined,
     };
     const label = <>
-      <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+      <Icon size={15} strokeWidth={1.65} aria-hidden="true" />
       <span className="workspace-nav-label">{item.label}</span>
     </>;
 
@@ -225,7 +225,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
           {hasChildren ? (
             <button {...rowProps} type="button" aria-controls={groupId} aria-expanded={open} onClick={() => onGroupClick(item.value)}>
               {label}
-              {!collapsed && <ChevronDown className="workspace-rail-chevron" size={14} strokeWidth={1.7} aria-hidden="true" />}
+              {!collapsed && <ChevronDown className="workspace-rail-chevron" size={12} strokeWidth={1.65} aria-hidden="true" />}
             </button>
           ) : <a {...rowProps} href={item.href} onClick={onModuleClick}>{label}</a>}
         </div>
@@ -256,12 +256,12 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"} title={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed} aria-controls="workspace-navigation"
             onClick={() => setCollapsed(!collapsed)}>
-            <PanelLeft size={18} strokeWidth={1.7} aria-hidden="true" />
+            <PanelLeft size={16} strokeWidth={1.65} aria-hidden="true" />
           </button>
         </div>
         {tools && <Popover.Root open={searchOpen} onOpenChange={setSearchOpen}>
           <Popover.Trigger className="workspace-rail-search-trigger" aria-label="导航搜索" title="搜索视图">
-            <Search size={17} strokeWidth={1.7} aria-hidden="true" />
+            <Search size={15} strokeWidth={1.65} aria-hidden="true" />
             <span className="workspace-rail-label">搜索视图</span>
           </Popover.Trigger>
           <Popover.Content side={compact ? "bottom" : "right"} align="start" sideOffset={12} collisionPadding={12}
