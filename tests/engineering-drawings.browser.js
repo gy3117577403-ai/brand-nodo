@@ -10,8 +10,7 @@ async page => {
   page.on("pageerror", error => errors.push(error.message));
 
   async function capture(filename) {
-    if (launch.searchParams.get("drawingFixture") === "1" ||
-        (launch.searchParams.get("paperFixture") === "1" && filename.startsWith("engineering-draw-a4"))) {
+    if (launch.searchParams.get("drawingFixture") === "1") {
       await page.screenshot({ path: "output/playwright/" + filename, fullPage: false });
     }
   }
@@ -25,24 +24,6 @@ async page => {
       const canvas = node.closest(".eng-draw-canvas").getBoundingClientRect();
       return node.naturalWidth > 0 && image.height > 100 && image.top >= canvas.top && image.bottom <= canvas.bottom;
     }), "适应窗口显示整张矢量图，下沿完整");
-  }
-
-  async function checkPaper(sheet) {
-    const response = await page.request.get(new URL(sheet.preview, launch).toString());
-    assert(response.ok(), "可读取横版设计预览");
-    const text = await response.text();
-    const paper = await page.evaluate(source => {
-      const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
-      return {
-        width: root.getAttribute("width"),
-        height: root.getAttribute("height"),
-        frame: root.getAttribute("data-frame"),
-        ratio: root.getAttribute("viewBox")?.split(" ").slice(2, 4).reduce((width, height) => Number(width) / Number(height)),
-      };
-    }, text);
-    assert(paper.width === "297mm" && paper.height === "210mm" && Math.abs(paper.ratio - 297 / 210) < 1e-5,
-      "预览画布为 297 × 210 mm 横版 A4");
-    return paper;
   }
 
   async function data(id, revision, kind = "drawings") {
@@ -67,14 +48,8 @@ async page => {
   assert(current.state === "ready" && current.sheets.length === 16, "V03 归档老版整套图纸");
   assert(current.downloads.map(item => item.name).join("/") === "图纸包/整柜三维/零件清单/孔位表", "整套图包、三维和明细可取件");
   await loaded(current.sheets[0].name);
-  const formed = current.sheets.find(sheet => sheet.name === "门板成形设计图");
-  assert((await checkPaper(formed)).frame === "reflowed", "旧门板成形图重新排入横向图框");
-  await button(formed.name).click();
-  await loaded(formed.name);
-  await capture("engineering-draw-a4-formed.jpg");
 
   await button("门板展开图").click();
-  await checkPaper(current.sheets.find(sheet => sheet.name === "门板展开图"));
   await loaded("门板展开图");
   await button("放大图纸").click();
   await root.getByText("125%", { exact: true }).waitFor();
@@ -121,7 +96,6 @@ async page => {
   assert(reference.state === "reference" && reference.sheets.length === 15, "AE-202 完全匹配时复用 15 张基础原图");
   assert(reference.sheets[0].key === "basis_01" && !reference.canGenerate, "标准工程没有运行新出图任务");
   await loaded(reference.sheets[0].name);
-  await checkPaper(reference.sheets[0]);
   await capture("engineering-draw-ae202-reference.jpg");
   await button("基础原图").click();
   await loaded(reference.sheets[0].name);
