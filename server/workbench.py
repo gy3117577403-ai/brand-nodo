@@ -585,8 +585,6 @@ class Handler(BaseHTTPRequestHandler):
             entry = next((item for item in engineering_changes.versions(db, task)
                           if str(item["revision"]) == steps[2]), None)
             need(entry, "未找到该工程修订。", 404)
-            need(json.loads(entry["payload"]).get("doorHinge") != "right",
-                 "此修订暂未提供归档取量。", 409)
             return self.serve_cabinet_takeoff(db, task_id, steps, origin, member, exchange)
         viewer = getattr(self.server, "price_viewer", None)
         viewer_available = bool(viewer and viewer.is_file())
@@ -704,10 +702,6 @@ class Handler(BaseHTTPRequestHandler):
         if read and path[2:] == ["mesh"]:
             return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], revision, workspace=True))
         need(path[2] == "takeoff" and (read or len(path) == 3), "工程取量地址无效。", 404)
-        entry = next((item for item in engineering_cabinet.previews(db, row["id"], workspace=True)
-                      if item["revision"] == revision), None)
-        need(entry and entry["state"] == "ready", "该修订的整柜三维尚未归档。", 404)
-        need(json.loads(entry["payload"]).get("doorHinge") != "right", "此修订暂未提供归档取量。", 409)
         editable = task is None or engineering_projects.editable_sales(db, task)
         if not read:
             with db:
@@ -716,6 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(task is None or engineering_projects.editable_sales(db, task), "当前工程只能查看取量。", 409)
                 engineering_takeoff.start(db, row, revision, exchange, workspace=True)
         elif len(path) == 4:
+            engineering_takeoff.require_model(db, row, revision, workspace=True)
             content = engineering_takeoff.flat_image(db, row["id"], revision, path[3], workspace=True)
             return self.reply(200, content, "image/svg+xml; charset=utf-8", {
                 "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",

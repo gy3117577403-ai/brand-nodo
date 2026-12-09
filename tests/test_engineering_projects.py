@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import threading
@@ -7,6 +8,7 @@ import uuid
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 
 from engineering_handoff_fixture import QUOTE, quotation, wb
 
@@ -84,14 +86,20 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(json.loads((request_dir / "request.json").read_text(encoding="utf-8")), payload)
         run = "run-" + "4" * 32
         (request_dir / run).mkdir()
-        boards = wb.engineering_stock.rows(configuration["materials"], configuration["thickness"], {}, double=True)
-        mapping = {"door": ("door", "door_right"), "brace": ("brace_left", "brace_right", "brace_left_right", "brace_right_right")}
+        double = configuration["configuration"]["kind"] == "double"
+        boards = wb.engineering_stock.rows(configuration["materials"], configuration["thickness"], {}, double=double)
+        braces = ("brace_left", "brace_right")
+        mapping = {"door": ("door", "door_right"), "brace": (*braces, "brace_left_right", "brace_right_right")} if double else {"brace": braces}
         parts = [{"id": key, "thickness": stock["thickness"], "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
                   "triangles": [[0, 1, 2]]} for stock in boards for key in mapping.get(stock["key"], (stock["key"],))]
         if wrong:
             parts[0]["thickness"] = 99
         output = {"parameters": configuration, "parts": parts,
                   "dimensions": {axis: configuration[axis] for axis in ("width", "height", "depth")}}
+        if not double:
+            door = next(part for part in parts if part["id"] == "door")
+            door.update(group="door", bounds=[[0, 0, 0], [1, 1, 0]])
+            output["hinge"] = [9.1, 8.5, 0]
         (request_dir / run / "mesh.json").write_text(json.dumps(output), encoding="utf-8")
         (request_dir / "status.json").write_text(json.dumps({
             "state": "done", "run": run, "files": {"mesh": "mesh.json"},
@@ -163,6 +171,45 @@ class ModelProjectTest(unittest.TestCase):
         self.assertTrue(self.project(key, "/previews/2/takeoff")["canGenerate"])
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/previews/2/mesh"))
+
+    def test_right_takeoff_queues_the_native_geometry_against_the_unchanged_archive(self):
+        data = self.local_project(model="AE-101", doorHinge="right")
+        created = self.request("/model-projects", data)
+        key = created["project"]["id"]
+        self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
+        self.finish_cad(key, 1)
+        self.assertEqual(self.project(key)["activeRevision"], 1)
+        takeoff = wb.engineering_takeoff
+        route = "/previews/1/takeoff"
+        self.assertTrue(self.project(key, route)["canGenerate"])
+        self.assertEqual(self.project(key, route, {})["state"], "queued")
+        job = takeoff.lookup(self.db, key, 1, workspace=True)
+        _, model_path = takeoff.source_paths(self.exchange, job)
+        archived = wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True)
+        self.assertEqual(job["mesh_sha256"], hashlib.sha256(archived).hexdigest())
+        right = json.loads(archived)
+        native = json.loads(model_path.read_bytes())
+        self.assertEqual((right["doorHinge"], native["doorHinge"]), ("right", "left"))
+        self.assertEqual(right["parameters"], native["parameters"])
+        door = next(part for part in native["parts"] if part["id"] == "door")
+        self.assertEqual(door["group"], "door")
+        self.assertEqual(door["vertices"], [[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+        self.assertEqual(door["triangles"], [[0, 1, 2]])
+        self.assertEqual(door["bounds"], [[0, 0, 0], [1, 1, 0]])
+        self.assertEqual(wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True), archived)
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, route, {}))
+
+    def test_right_flat_reflects_all_artwork_in_the_original_view_box(self):
+        takeoff = wb.engineering_takeoff
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -10 120 80"><path d="M20 0h5v5Z"/><line x1="22" x2="30"/></svg>'
+        self.assertEqual(takeoff.flat_preview(svg, mirrored=False), svg.decode())
+        result = ElementTree.fromstring(takeoff.flat_preview(svg, mirrored=True))
+        self.assertEqual(result.get("viewBox"), "-15 -10 120 80")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].get("transform"), "matrix(-1 0 0 1 90 0)")
+        self.assertEqual([item.tag for item in result[0]], [takeoff.SVG + "path", takeoff.SVG + "line"])
+        self.assertEqual(result[0][0].get("d"), "M20 0h5v5Z")
 
 
 if __name__ == "__main__":

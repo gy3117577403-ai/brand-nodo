@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 
 import engineering_cabinet as cabinet
 import engineering_changes as changes
+import engineering_handedness as handedness
 import engineering_handoff as engineering
 from workspace_common import Problem, encoded, need
 
@@ -45,6 +46,7 @@ SIDES = ("outer", "inner", "other")
 OPERATIONS = (("sheet_token", "sheet_usage", "板料展开"), ("coating_token", "coating_geometry", "喷涂取量"))
 MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_FLAT_BYTES = 2 * 1024 * 1024
+SVG = "{http://www.w3.org/2000/svg}"
 
 
 def lookup(db, task_id, revision, *, workspace=False):
@@ -107,14 +109,26 @@ def publish(path, data):
     os.replace(scratch, path)
 
 
+def native_source(db, job, *, workspace):
+    origin = cabinet.mesh_bytes(db, job["task_id"], job["revision"], workspace=workspace)
+    if hashlib.sha256(origin).hexdigest() != job["mesh_sha256"]:
+        raise ValueError("取量来源模型与归档不符")
+    model = json.loads(origin)
+    mirrored = model.get("doorHinge") == "right"
+    if mirrored:
+        # The archived right cabinet is a rigid reflection of this template.
+        # The worker checks native bounds and volumes before measuring faces.
+        handedness.mirror(model, "door_right", "door")
+        model["doorHinge"] = "left"
+        origin = encoded(model).encode()
+    return model, origin, mirrored
+
+
 def queue_operations(db, exchange, job, *, workspace=False):
     folder, model_path = source_paths(exchange, job)
-    # The worker's model-token contract reads a completed mesh. Publish the exact
-    # archived mesh as input without placing a CAD generation request in this folder.
+    # Publish one completed model input for both existing CAD operations.
     if not (folder / "status.json").is_file() or not model_path.is_file():
-        origin = cabinet.mesh_bytes(db, job["task_id"], job["revision"], workspace=workspace)
-        if hashlib.sha256(origin).hexdigest() != job["mesh_sha256"]:
-            raise ValueError("取量来源模型与归档不符")
+        _, origin, _ = native_source(db, job, workspace=workspace)
         model_path.parent.mkdir(parents=True, exist_ok=True)
         publish(model_path, origin)
         publish(folder / "status.json", encoded({
@@ -220,12 +234,29 @@ def coating_result(data, groups, model):
     return {"rows": rows, "area": sum(row["area"] for row in rows)}
 
 
-def collect(exchange, job, statuses):
+def flat_preview(content, *, mirrored):
+    drawing = ElementTree.fromstring(content)
+    if drawing.tag != SVG + "svg":
+        raise ValueError("展开图格式无效")
+    if not mirrored:
+        return content.decode("utf-8")
+    x, y, width, height = map(float, drawing.get("viewBox", "").split())
+    offset = 2 * x + width
+    if not all(map(math.isfinite, (x, y, width, height, offset))) or min(width, height) <= 0:
+        raise ValueError("展开图缺少有效的镜向基准")
+    # Mirror all vector artwork, including inner cutouts and bend lines,
+    # around the center of the exported flat's horizontal drawing extent.
+    panel = ElementTree.Element(SVG + "g", {"transform": f"matrix(-1 0 0 1 {offset:.12g} 0)"})
+    panel.extend(drawing)
+    drawing[:] = [panel]
+    return ElementTree.tostring(drawing, encoding="unicode")
+
+
+def collect(db, exchange, job, statuses, *, workspace):
     _, path = source_paths(exchange, job)
-    origin = path.read_bytes()
-    if hashlib.sha256(origin).hexdigest() != job["mesh_sha256"]:
-        raise ValueError("取量来源三维未通过一致性校验")
-    model = json.loads(origin)
+    model, origin, mirrored = native_source(db, job, workspace=workspace)
+    if path.read_bytes() != origin:
+        raise ValueError("取量输入与归档修订不符")
     groups = group_parts(model)
     sheet_status, coating_status = statuses
     sheet_files = {"usage": "usage.json", **{key: key + ".svg" for key in groups}}
@@ -235,12 +266,10 @@ def collect(exchange, job, statuses):
     paint = output_folder(exchange / job["coating_token"], coating_status)
     data = {"sheet": sheet_result(json.loads(read_output(sheet, "usage.json")), groups, model),
             "coating": coating_result(json.loads(read_output(paint, "coating.json")), groups, model)}
-    flats = {}
-    for key in groups:
-        content = read_output(sheet, sheet_files[key], MAX_FLAT_BYTES)
-        if ElementTree.fromstring(content).tag != "{http://www.w3.org/2000/svg}svg":
-            raise ValueError("展开图格式无效")
-        flats[key] = content.decode("utf-8")
+    if mirrored:
+        data["sheet"]["mirrored"] = True
+    flats = {key: flat_preview(read_output(sheet, sheet_files[key], MAX_FLAT_BYTES), mirrored=mirrored)
+             for key in groups}
     return data, gzip.compress(encoded(flats).encode(), mtime=0)
 
 
@@ -255,7 +284,7 @@ def reconcile(db, job, exchange, worker, *, workspace=False):
                 queue_operations(db, exchange, job, workspace=workspace)
             except OSError:
                 return "queued", "计算目录暂不可写，等待连接恢复。"
-            except (Problem, ValueError):
+            except (Problem, ValueError, KeyError, TypeError):
                 states = ["failed", "failed"]
             else:
                 return ("running" if any(states) else "queued"), ""
@@ -266,8 +295,8 @@ def reconcile(db, job, exchange, worker, *, workspace=False):
     message = failed + "未完成，请检查 CAD 计算进程后重试。" if failed else ""
     if not failed:
         try:
-            result, flats = collect(exchange, job, statuses)
-        except (OSError, KeyError, TypeError, ValueError, ElementTree.ParseError):
+            result, flats = collect(db, exchange, job, statuses, workspace=workspace)
+        except (Problem, OSError, KeyError, TypeError, ValueError, ElementTree.ParseError):
             message = "取量产物不完整或与此三维修订不符，请重试。"
     with db:
         table = WORKSPACE_TAKEOFFS if workspace else TAKEOFFS

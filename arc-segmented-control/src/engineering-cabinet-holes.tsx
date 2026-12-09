@@ -18,7 +18,7 @@ type Draft = { id?: string; face: string; type: HoleType; u: string; v: string;
 const numberText = (value: number) => String(Number(value.toFixed(2)));
 const blankDraft = (face: string): Draft =>
   ({ face, type: "circle", u: "", v: "", diameter: "", width: "", height: "" });
-const faceName = (id: string) => faceNames[id] ?? "加工板面";
+const mirrorDirections = (text: string) => text.replace(/[左右]/g, side => side === "左" ? "右" : "左");
 const sizeLabel = (hole: CabinetHole) =>
   hole.type === "circle" ? "Ø" + hole.diameter + " mm" : hole.width + " × " + hole.height + " mm";
 
@@ -140,16 +140,22 @@ export function useCabinetHoleEditor({ faces, holes, editable, onChange }: {
   };
 }
 
-export function CabinetHolePanel({ editor, faces, holes, editable, busy, message, onRemove }: {
+export function CabinetHolePanel({ editor, faces, holes, rightHand, editable, busy, message, onRemove }: {
   editor: ReturnType<typeof useCabinetHoleEditor>;
   faces: CabinetFace[];
   holes: CabinetHole[];
+  rightHand: boolean;
   editable: boolean;
   busy: boolean;
   message: string;
   onRemove: (id: string) => void;
 }) {
   const { face, draft } = editor;
+  // Face IDs and datum descriptions come from the native template.
+  const faceName = (id: string) => {
+    const name = faceNames[id] ?? "加工板面";
+    return rightHand ? mirrorDirections(name) : name;
+  };
   return <section className="engineering-card eng-holes" aria-labelledby="eng-hole-title">
     <header className="eng-holes-heading">
       <h2 id="eng-hole-title">板面开孔</h2>
@@ -161,7 +167,7 @@ export function CabinetHolePanel({ editor, faces, holes, editable, busy, message
         onValueChange={editor.selectFace} />
       {face && <div className="eng-hole-datum">
         <div><strong>{numberText(face.width)} × {numberText(face.height)} mm</strong>
-          <span>{face.axes}</span></div>
+          <span>{rightHand ? mirrorDirections(face.axes) : face.axes}</span></div>
         <Button type="button" size="sm" variant="secondary" onClick={() => editor.setIsolated(!editor.isolated)}>
           <Focus size={14} aria-hidden="true" />{editor.isolated ? "返回整柜视角" : "正对板面"}
         </Button>

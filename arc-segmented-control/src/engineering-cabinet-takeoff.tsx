@@ -47,7 +47,9 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
             <td><span className="eng-takeoff-basis" data-review={row.needsReview || undefined}>{basisLabels[row.areaSource]}</span></td>
           </tr>)}</tbody>
         </table>
-        <p className="eng-takeoff-note">板料按展开外轮廓计量，理论重量随板厚计算。</p>
+        <p className="eng-takeoff-note">
+          {sheet.mirrored && "展开图随该版右开门镜向生成。"}板料按展开外轮廓计量，理论重量随板厚计算。
+        </p>
       </div>
       <section className="eng-flat-card" aria-label={selected.name + "展开图"}>
         <Dialog>

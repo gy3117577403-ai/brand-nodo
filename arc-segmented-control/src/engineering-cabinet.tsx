@@ -122,7 +122,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const draftSync = useCabinetDraft(taskId, configuration?.workingDraft);
   const { draft, setDraft } = draftSync;
   const [showDraftModel, setShowDraftModel] = useState(true);
-  const [modelMode, setModelMode] = useState("cabinet");
+  const [requestedMode, setModelMode] = useState("cabinet");
   const [geometryFaces, setGeometryFaces] = useState<{ url: string; faces: CabinetFace[] } | null>(null);
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
@@ -154,7 +154,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     (draftSync.base.taskVersion !== currentBase.taskVersion || draftSync.base.revision !== currentBase.revision));
   const canRequest = Boolean(configuration?.editable && !historical && !waitingApproval && !busy);
   const editing = Boolean(visibleDraft && canRequest && !stale && !switching);
-  const takeoffMode = modelMode === "takeoff" && selected?.doorHinge !== "right";
+  const modelMode = requestedMode === "takeoff" && selected?.state !== "ready" ? "cabinet" : requestedMode;
+  const takeoffMode = modelMode === "takeoff";
   const holeMode = modelMode === "holes";
   const visibleFaces = selected?.meshUrl && geometryFaces?.url === selected.meshUrl ? geometryFaces.faces : noFaces;
   const holes = visibleDraft?.holes ?? selected?.holes ?? [];
@@ -322,7 +323,6 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   })) ?? [];
   if (configuration && !current) revisionOptions.unshift({ value: "source", label: local ? "基础配置" : "交接配置" });
   const notice = change && !historical ? configurationChangeLabel[change.state] : "";
-  const displayedMode = modelMode === "takeoff" && !takeoffMode ? "cabinet" : modelMode;
   const showGenerate = Boolean(task && configuration?.editable && !historical && !draft && !waitingApproval
     && (!current || current.state === "failed"));
   const retry = <Button variant="secondary" size="sm" onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
@@ -397,7 +397,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
       {takeoffMode ? null : <div className="eng-cabinet-side">
         {holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
-          editable={canEditHoles} busy={Boolean(busy)}
+          rightHand={selected?.doorHinge === "right"} editable={canEditHoles} busy={Boolean(busy)}
           message={selected?.message || workerHint || viewerHint}
           onRemove={id => edit({ holes: holes.filter(hole => hole.id !== id) })} />
         : <>
@@ -440,7 +440,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         </>}
         {workflow}
       </div>}
-      <section className="engineering-card eng-cabinet-model" data-mode={displayedMode} aria-labelledby="engineering-viewport-title">
+      <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
             <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : draftModel ? "草稿三维" : "整柜三维"}</h2>
@@ -452,8 +452,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               setModelMode("cabinet");
             }}>{showDraftModel ? "查看生效三维" : "查看草稿三维"}</Button>}
             {selected?.state === "ready" && <SegmentedControl label="工程视图"
-              options={modelModes.filter(option => option.value !== "takeoff" || selected.doorHinge !== "right")}
-              value={displayedMode} onValueChange={setModelMode} />}
+              options={modelModes} value={modelMode} onValueChange={setModelMode} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
               {selected ? (draftModel?.state === "ready" ? earlierPreview ? "上次草稿预览" : "草稿已生成"
                 : previewStates[selected.state]) : "待生成"}

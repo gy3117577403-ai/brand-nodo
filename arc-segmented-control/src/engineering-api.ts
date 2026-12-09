@@ -239,7 +239,7 @@ export interface CabinetSheetRow {
 }
 
 export interface CabinetTakeoffResult {
-  sheet: { rows: CabinetSheetRow[]; pieces: number; area: number; weight: number; density: number; reviewCount: number };
+  sheet: { rows: CabinetSheetRow[]; pieces: number; area: number; weight: number; density: number; reviewCount: number; mirrored?: boolean };
   coating: { area: number; rows: {
     key: string; faces: number; outer: number; inner: number; other: number; area: number;
   }[] };
