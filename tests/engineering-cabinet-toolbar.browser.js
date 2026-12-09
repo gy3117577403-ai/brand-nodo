@@ -23,6 +23,8 @@ async page => {
   const main = tab.getByRole("main", exact("3D 模型配置"));
   const toolbar = main.locator(".eng-cabinet-header");
   const control = name => toolbar.getByRole("combobox", exact(name));
+  const model = main.locator(".eng-cabinet-model");
+  const mode = name => model.getByRole("button", exact(name));
   const mesh = main.locator(".price-viewport-host canvas");
   const meshResponse = (id, revision) => tab.waitForResponse(response => response.ok() &&
     new URL(response.url()).pathname === "/api/engineering/" + id + "/cabinet/" + revision + "/mesh");
@@ -59,6 +61,26 @@ async page => {
       "工程配置和选配装配左边缘贴齐侧栏");
   }
 
+  async function checkCanvasHeight() {
+    const layout = await model.evaluate(node => {
+      const card = node.getBoundingClientRect();
+      const workspace = node.closest("main").getBoundingClientRect();
+      const canvas = node.querySelector(".price-viewport").getBoundingClientRect();
+      const actions = node.querySelector(".price-viewport-actions").getBoundingClientRect();
+      return {
+        cardBottom: card.bottom,
+        workspaceBottom: workspace.bottom,
+        canvasRatio: canvas.height / card.height,
+        canvasBottom: canvas.bottom,
+        actionsTop: actions.top,
+        actionsBottom: actions.bottom,
+      };
+    });
+    assert(Math.abs(layout.cardBottom - layout.workspaceBottom) < 1 && layout.canvasRatio > .75 &&
+      layout.actionsTop >= layout.canvasBottom && layout.actionsBottom <= layout.cardBottom,
+      "三维画布伸展至底部操作区，操作按钮完整留在视口内");
+  }
+
   try {
     const configuration = await tab.request.get(start.origin + "/api/engineering/" + taskId + "/cabinet");
     assert(configuration.ok(), "AE-202 工程可读取");
@@ -78,11 +100,17 @@ async page => {
     assert(await toolbar.getByRole("link", exact("返回技术待办")).count() === 0, "工具栏移除返回技术待办入口");
     const [bar, specs, view] = await Promise.all([
       toolbar.boundingBox(), main.locator(".eng-cabinet-spec").boundingBox(),
-      main.locator(".eng-cabinet-model").boundingBox(),
+      model.boundingBox(),
     ]);
     assert(Math.abs(bar.x - specs.x) < 1 && Math.abs(bar.x + bar.width - view.x - view.width) < 1 &&
       bar.y + bar.height <= Math.min(specs.y, view.y) && specs.x + specs.width < view.x,
       "工程工具栏横跨参数栏和三维卡片");
+    assert(bar.height <= 60 && await toolbar.locator("label").evaluateAll(labels =>
+      labels.length === 3 && labels.every(element => {
+        const style = getComputedStyle(element);
+        return style.position === "absolute" && style.clipPath !== "none";
+      })), "三个下拉标签只供读屏，不再占据工具栏一行");
+    await checkCanvasHeight();
     await toolbar.getByRole("button", exact("查看 B2 原图")).waitFor();
     await control(label.project).waitFor();
     await capture("engineering-model-entry-v03.jpg");
@@ -90,6 +118,22 @@ async page => {
     await tab.getByRole("option", { name: /^AE-202 双门控制柜 · S00048 · 明细 01/ }).waitFor();
     await tab.keyboard.press("Escape");
     assert(tab.url() === initialUrl, "工程下拉保留当前原单");
+
+    await tab.setViewportSize({ ...desktop, height: 680 });
+    const side = await main.locator(".eng-cabinet-side").boundingBox();
+    await tab.mouse.move(side.x + 20, side.y + side.height / 2);
+    await tab.mouse.wheel(0, 540);
+    await tab.waitForFunction(() => document.querySelector(".eng-cabinet-side").scrollTop > 0);
+    assert(await main.evaluate(node => node.scrollTop === 0), "滚动左侧时三维画布留在原位");
+    await checkCanvasHeight();
+    await mode("板面开孔").click();
+    await main.locator(".eng-holes").waitFor();
+    await checkCanvasHeight();
+    await mode("同版取量").click();
+    await model.getByRole("table", exact("板料展开明细")).waitFor();
+    await mode("整柜").click();
+    await mesh.waitFor();
+    await tab.setViewportSize(desktop);
 
     await Promise.all([meshResponse(taskId, 2), choose(label.revision, "V02")]);
     await main.getByText("历史只读", { exact: true }).waitFor();
@@ -102,7 +146,7 @@ async page => {
     const archivedMesh = await (await b1Mesh).json();
     assert(archivedMesh.parts.length > 0, "B1 实际加载其历史三维网格");
     await main.getByText("历史只读", { exact: true }).waitFor();
-    await main.locator(".eng-cabinet-model").getByText("1000 × 300 × 801 mm", { exact: true }).waitFor();
+    await model.getByText("1000 × 300 × 801 mm", { exact: true }).waitFor();
     await mesh.waitFor();
     await capture("engineering-cabinet-b1-history.jpg");
     const before = await mesh.screenshot();
@@ -135,6 +179,11 @@ async page => {
       const box = await input.boundingBox();
       assert(box.x >= narrow.x && box.x + box.width <= Math.min(390, narrow.x + narrow.width) + 1, "窄屏工具不横向溢出");
     }
+    const [mobileView, mobileAssembly] = await Promise.all([
+      model.boundingBox(), main.locator(".eng-assembly").boundingBox(),
+    ]);
+    assert(mobileView.y >= mobileAssembly.y + mobileAssembly.height, "窄屏参数和三维上下排列");
+    await mode("复位视角").click();
     await tab.setViewportSize(desktop);
     await tab.getByRole("button", exact("展开侧栏")).click();
     await tab.getByRole("button", exact("工作台")).click();
@@ -144,7 +193,9 @@ async page => {
     assert(await tasks.evaluate(node => parseFloat(getComputedStyle(node).paddingBlockStart) > 0), "技术待办保留原页边距");
     assert(!writes.length && !errors.length, [...writes, ...errors].join("；"));
     return [
-      "B2/V03 贴顶通栏、参数区贴齐侧栏及工程选择",
+      "B2/V03 紧凑工具栏保留读屏名称及工程选择",
+      "桌面画布铺底，窗口缩短时参数独立滚动",
+      "板面开孔、同版取量和整柜视图切换",
       "B2/V02 与 V03 原位切换",
       "B1/V01 只读归档网格与旋转",
       "B1 原图渲染及关闭焦点回位",
