@@ -675,6 +675,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path and path[0] == "previews":
             return self.serve_project_preview(db, reference, path, read, member, exchange)
+        if path == ["delete"]:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                engineering_projects.delete_local(db, COMPANY, member, reference)
+            return self.reply(200, b'{"deleted":true}')
         if not read:
             with db:
                 db.execute("BEGIN IMMEDIATE")

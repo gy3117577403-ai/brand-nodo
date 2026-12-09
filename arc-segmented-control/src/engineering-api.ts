@@ -327,6 +327,8 @@ export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);
+export const deleteLocalModelProject = (id: string) =>
+  request<{ deleted: true }>(projectPath(id) + "/delete", {});
 export const saveModelDraft = (id: string, version: number, base: CabinetDraftBase, value: CabinetDraft | null) =>
   request<SavedCabinetDraft>(projectPath(id) + "/draft", { version, base, value });
 export const generateProjectModel = (id: string, version: number) =>

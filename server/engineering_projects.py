@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS engineering_model_projects(
     CHECK((sales_task IS NOT NULL AND initial IS NULL) OR (sales_task IS NULL AND initial IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS engineering_projects_by_member ON engineering_model_projects(company,member);
+CREATE TABLE IF NOT EXISTS engineering_removed_model_projects(
+    id TEXT PRIMARY KEY,
+    company TEXT NOT NULL,
+    member TEXT NOT NULL
+);
 """ + cabinet.preview_schema(cabinet.WORKSPACE_PREVIEWS, "engineering_model_projects") + takeoff.takeoff_schema(
     takeoff.WORKSPACE_TAKEOFFS, cabinet.WORKSPACE_PREVIEWS
 )
@@ -160,7 +165,10 @@ def create(db, company, member, data):
         need((existing["company"], existing["member"], existing["sales_task"], existing["name"], existing["initial"]) ==
              (company, member, None, name, encoded(values)), "此工程标识已被使用，请重新打开新建表单。", 409)
         return reference
-    need(not db.execute("SELECT 1 FROM engineering_tasks WHERE id=?", (reference,)).fetchone(),
+    need(not db.execute(
+        "SELECT 1 FROM engineering_tasks WHERE id=? UNION ALL SELECT 1 FROM engineering_removed_model_projects WHERE id=?",
+        (reference, reference),
+    ).fetchone(),
          "此工程标识已被使用，请重新打开新建表单。", 409)
     at = engineering.timestamp()
     db.execute(
@@ -170,6 +178,23 @@ def create(db, company, member, data):
         (reference, company, member, name, encoded(values), encoded(initial_draft(original)), encoded(basis(None, None)), at, at),
     )
     return reference
+
+
+def delete_local(db, company, member, reference):
+    scope = (reference, company, member)
+    project = db.execute(
+        "SELECT 1 FROM engineering_model_projects WHERE id=? AND company=? AND member=? AND sales_task IS NULL", scope,
+    ).fetchone()
+    if not project:
+        need(db.execute(
+            "SELECT 1 FROM engineering_removed_model_projects WHERE id=? AND company=? AND member=?", scope,
+        ).fetchone(), "未找到可删除的本地工程。", 404)
+        return
+    db.execute(f"DELETE FROM {takeoff.WORKSPACE_TAKEOFFS} WHERE task_id=?", (reference,))
+    db.execute(f"DELETE FROM {cabinet.WORKSPACE_PREVIEWS} WHERE task_id=?", (reference,))
+    db.execute("DELETE FROM engineering_model_projects WHERE id=?", (reference,))
+    # Reserve only the ID and its owner so a delayed create cannot resurrect the project.
+    db.execute("INSERT INTO engineering_removed_model_projects(id,company,member) VALUES(?,?,?)", scope)
 
 
 def basis(task, active):
@@ -340,6 +365,7 @@ def view(db, row, task, member, exchange, viewer_available, standard_parts):
             with db:
                 clear_draft(db, row)
             row = db.execute("SELECT * FROM engineering_model_projects WHERE id=?", (row["id"],)).fetchone()
+            need(row, "未找到可打开的工程。", 404)
         result = {
             "task": None, "source": active or cabinet.cabinet_specs(None, json.loads(row["initial"])),
             "sourceParts": [], "previews": [item for item in previews if item["state"] == "ready"], "drawingVersions": [],

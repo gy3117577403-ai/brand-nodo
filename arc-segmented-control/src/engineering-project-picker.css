@@ -66,6 +66,15 @@
 .eng-project-options { overflow: auto; overscroll-behavior: contain; }
 .eng-project-group-title { padding: 7px 9px 4px; color: var(--text-secondary); font-size: 12px; }
 
+.eng-project-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+.eng-project-row:hover, .eng-project-row[data-active="true"] { background: var(--surface-muted); }
+.eng-project-row[aria-selected="true"] { background: var(--selected); }
+.eng-project-select-cell { flex: 1; min-width: 0; }
+
 .eng-project-option {
   display: flex;
   align-items: center;
@@ -83,17 +92,31 @@
   cursor: pointer;
 }
 
-.eng-project-option:hover, .eng-project-option[data-active="true"], .eng-project-option:focus-visible {
-  background: var(--surface-muted);
+.eng-project-option:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: -2px;
 }
-.eng-project-option[aria-selected="true"] { background: var(--selected); }
 .eng-project-option > span:first-child { min-width: 0; }
 .eng-project-option strong, .eng-project-option small { display: block; }
 .eng-project-option strong { font-size: 13px; line-height: 1.35; }
 .eng-project-option small { color: var(--text-secondary); font-size: 11px; line-height: 1.4; }
 .eng-project-option-status { display: flex; flex: none; align-items: center; gap: 7px; color: var(--accent); }
+.eng-project-menu .eng-project-delete {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  margin-inline-end: 6px;
+  color: var(--text-secondary);
+}
+.eng-project-menu .eng-project-delete:is(:hover, :focus-visible) { color: var(--overdue, #a33); }
 .eng-project-menu-message { margin: 0; padding: 8px; color: var(--text-secondary); font-size: 13px; }
 .eng-project-menu-message button { margin-inline-start: 8px; }
+.eng-delete-project.arc-workbench-theme.eng-config-dialog {
+  width: min(410px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
+}
+.eng-delete-project .eng-config-dialog-actions { margin-top: 0; padding-top: 0; border-top: 0; }
 .eng-create-project.arc-workbench-theme { width: min(510px, calc(100vw - 28px)); }
 .eng-create-project-form { display: grid; gap: 14px; }
 .eng-project-field { display: grid; gap: 7px; }

@@ -43,7 +43,7 @@ async page => {
     await button(toolbar, "工程选择").click();
     await projectMenu.waitFor();
     if (searchTerm) await projectMenu.getByRole("combobox", exact("搜索工程")).fill(searchTerm);
-    await projectMenu.getByRole("option", { name: label }).click();
+    await projectMenu.getByRole("button", { name: label }).and(projectMenu.locator(".eng-project-option")).click();
     await tab.waitForURL(url => url.searchParams.get("cabinetTask") === destination ||
       url.searchParams.get("cabinetProject") === destination);
   }
@@ -67,7 +67,7 @@ async page => {
         await tab.keyboard.press("Escape");
       }
       await button(toolbar, "工程选择").click();
-      await projectMenu.getByRole("option", { name: /S00048/ }).waitFor();
+      await projectMenu.getByRole("button", { name: /S00048/ }).waitFor();
       await opaque(projectMenu);
       await tab.keyboard.press("Escape");
 
@@ -140,8 +140,8 @@ async page => {
     assert(await toolbar.getByRole("combobox", exact("客户图版")).count() === 0, "本地工程使用自身修订");
     await capture("engineering-local-cabinet-v01.jpg");
     await button(toolbar, "工程选择").click();
-    await projectMenu.getByRole("group", exact("销售交接")).waitFor();
-    await projectMenu.getByRole("group", exact("本地工程")).waitFor();
+    await projectMenu.getByRole("rowgroup", exact("销售交接")).waitFor();
+    await projectMenu.getByRole("rowgroup", exact("本地工程")).waitFor();
     await capture("engineering-project-switcher.jpg");
     const queueAfter = await read(api(""));
     assert(queueBefore.tasks.length === queueAfter.tasks.length, "技术自建工程不产生销售交接任务");

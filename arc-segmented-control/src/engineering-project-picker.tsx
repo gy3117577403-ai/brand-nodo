@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, PanelsTopLeft, PanelTop, Plus } from "lucide-react";
+import { Check, ChevronDown, PanelsTopLeft, PanelTop, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -7,7 +7,8 @@ import { Input } from "./arc/input/input";
 import { RadioCards } from "./arc/radio-cards/radio-cards";
 import { SearchField } from "./arc/search-field/search-field";
 import { Select } from "./arc/select/select";
-import { createLocalModelProject, getModelProjects, type CabinetModel, type ModelProject, type NewModelProject } from "./engineering-api";
+import { createLocalModelProject, deleteLocalModelProject, getModelProjects,
+  type CabinetModel, type ModelProject, type NewModelProject } from "./engineering-api";
 import { explain } from "./selection-api";
 import "./engineering-project-picker.css";
 
@@ -107,10 +108,46 @@ export function LocalProjectDialog({ onClose, onCreated }: { onClose: () => void
   </Dialog>;
 }
 
-export function ProjectPicker({ current, disabled = false, onPick, beforeCreate }: {
+function LocalProjectDeleteDialog({ project, onClose, onDeleted }: {
+  project: ModelProject; onClose: () => void; onDeleted: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      await deleteLocalModelProject(project.id);
+      onDeleted();
+    } catch (cause) {
+      setError(explain(cause));
+      setBusy(false);
+    }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog eng-delete-project"
+      title="删除本地工程" closeLabel="关闭删除确认"
+      description={`「${project.name}」的草稿、三维修订和取量将一并删除。此操作无法撤销。`}
+      onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus(); }}
+      onCloseAutoFocus={event => event.preventDefault()}>
+      {error && <p className="eng-config-error" role="alert">{error}</p>}
+      <div className="eng-config-dialog-actions">
+        <Button ref={cancel} type="button" variant="secondary" size="sm" disabled={busy} onClick={onClose}>取消</Button>
+        <Button type="button" variant="danger" size="sm" disabled={busy} loading={busy}
+          onClick={() => void remove()}>删除工程</Button>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}
+
+export function ProjectPicker({ current, disabled = false, onPick, beforeCreate, onDeleted }: {
   current?: ModelProject; disabled?: boolean;
   onPick: (project: ModelProject) => void;
   beforeCreate?: () => Promise<boolean>;
+  onDeleted: (id: string) => void;
 }) {
   const identifier = useId();
   const listId = identifier + "-projects";
@@ -118,6 +155,7 @@ export function ProjectPicker({ current, disabled = false, onPick, beforeCreate 
   const createButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<ModelProject | null>(null);
   const [checking, setChecking] = useState(false);
   const [projects, setProjects] = useState<{ sales: ModelProject[]; local: ModelProject[] } | null>(null);
   const [query, setQuery] = useState("");
@@ -187,23 +225,35 @@ export function ProjectPicker({ current, disabled = false, onPick, beforeCreate 
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="arc-workbench-theme eng-theme eng-project-menu" align="start" sideOffset={6}
-          collisionPadding={10} aria-label="切换工程" onOpenAutoFocus={event => { event.preventDefault(); search.current?.focus(); }}>
+          collisionPadding={10} aria-label="切换工程" onOpenAutoFocus={event => { event.preventDefault(); search.current?.focus(); }}
+          onCloseAutoFocus={event => { if (deleting) event.preventDefault(); }}>
           <SearchField ref={search} label="搜索工程" placeholder="搜索单号、明细或型号" clearLabel="清除工程搜索"
-            role="combobox" aria-controls={listId} aria-expanded="true"
+            role="combobox" aria-controls={listId} aria-expanded="true" aria-haspopup="grid"
             aria-activedescendant={activeId ? identifier + activeId : undefined}
             value={query} onValueChange={value => { setQuery(value); setActive(null); }} onKeyDown={key} />
           {error ? <div className="eng-project-menu-message" role="status">
             <span>{error}</span><Button type="button" size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>
-          </div> : projects ? entries.length ? <div id={listId} className="eng-project-options" role="listbox" aria-label="可切换的工程">
-            {groups.filter(group => group.entries.length).map(group => <div key={group.key} role="group" aria-label={group.label}>
+          </div> : projects ? entries.length ? <div id={listId} className="eng-project-options" role="grid" aria-label="可切换的工程">
+            {groups.filter(group => group.entries.length).map(group => <div key={group.key} role="rowgroup" aria-label={group.label}>
               <div className="eng-project-group-title" aria-hidden="true">{group.label}</div>
-              {group.entries.map(project => <button type="button" role="option" key={project.id} id={identifier + project.id}
+              {group.entries.map(project => <div role="row" key={project.id} id={identifier + project.id}
                 aria-selected={project.id === current?.id} data-active={project.id === activeId || undefined}
-                className="eng-project-option" onClick={() => pick(project)}>
-                <span><strong>{project.name}</strong><small>{project.detail}</small></span>
-                <span className="eng-project-option-status">{project.status && <small>{project.status}</small>}
-                  {project.id === current?.id && <Check size={14} aria-hidden="true" />}</span>
-              </button>)}
+                className="eng-project-row">
+                <div role="gridcell" className="eng-project-select-cell" aria-colspan={group.key === "sales" ? 2 : undefined}>
+                  <button type="button" className="eng-project-option" onClick={() => pick(project)}>
+                    <span><strong>{project.name}</strong><small>{project.detail}</small></span>
+                    <span className="eng-project-option-status">{project.status && <small>{project.status}</small>}
+                      {project.id === current?.id && <Check size={14} aria-hidden="true" />}</span>
+                  </button>
+                </div>
+                {group.key === "local" && <div role="gridcell">
+                  <Button variant="ghost" type="button" size="sm" className="eng-project-delete"
+                    aria-label={"删除本地工程 " + project.name} title="删除工程" disabled={disabled || checking}
+                    onClick={() => { setDeleting(project); setOpen(false); }}>
+                    <Trash2 size={15} aria-hidden="true" />
+                  </Button>
+                </div>}
+              </div>)}
             </div>)}
           </div> : <p className="eng-project-menu-message" role="status">{term ? "没有匹配的工程" : "暂无可打开的工程"}</p>
             : <p className="eng-project-menu-message" role="status">正在读取工程…</p>}
@@ -214,5 +264,14 @@ export function ProjectPicker({ current, disabled = false, onPick, beforeCreate 
       onClick={() => void create()}><Plus size={15} aria-hidden="true" />新建本地</Button>
     {creating && <LocalProjectDialog onClose={() => { setCreating(false); requestAnimationFrame(() => createButton.current?.focus()); }}
       onCreated={project => { setCreating(false); onPick(project); }} />}
+    {deleting && <LocalProjectDeleteDialog project={deleting}
+      onClose={() => { setDeleting(null); setOpen(true); }}
+      onDeleted={() => {
+        const id = deleting.id;
+        setProjects(value => value && { ...value, local: value.local.filter(project => project.id !== id) });
+        setDeleting(null);
+        if (current?.id !== id) setOpen(true);
+        onDeleted(id);
+      }} />}
   </div>;
 }

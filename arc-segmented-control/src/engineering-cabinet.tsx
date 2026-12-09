@@ -108,7 +108,7 @@ const specTabs = [{ value: "spec", label: "基础规格" }, { value: "stock", la
 
 export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecTab }: {
   taskId: string;
-  navigate: (href: string) => boolean;
+  navigate: (href: string, replace?: boolean) => boolean;
   onDrawing: (task: EngineeringTask, opener: HTMLButtonElement) => void;
   specTab: string;
   onSpecTab: (value: string) => void;
@@ -303,6 +303,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     navigate(cabinetHref(next, nextSource));
   }
 
+  function leaveDeletedProject(id: string) {
+    if (id !== taskId) return;
+    draftSync.clearAfterSubmit();
+    const address = new URL(cabinetHref());
+    address.searchParams.set("view", "models");
+    if (!navigate(address.href, true)) location.replace(address.href);
+  }
+
   function openRevision(value: string) {
     holeEditor.reset();
     setSelectedPart(null);
@@ -373,7 +381,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     <header className="eng-cabinet-header" aria-label="工程工具栏">
       <div className="eng-cabinet-project">
         <h1 className="sr-only" ref={heading} tabIndex={-1}>{project?.name ?? "工程配置"}</h1>
-        <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch}
+        <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch} onDeleted={leaveDeletedProject}
           onPick={next => { void openTask(next.id, next.source); }} />
       </div>
       {configuration && project && <div className="eng-cabinet-tools" data-local={local || undefined}>

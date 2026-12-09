@@ -211,6 +211,40 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual([item.tag for item in result[0]], [takeoff.SVG + "path", takeoff.SVG + "line"])
         self.assertEqual(result[0][0].get("d"), "M20 0h5v5Z")
 
+    def test_only_the_owner_can_delete_a_standalone_project_and_its_artifacts(self):
+        data = self.local_project()
+        key = self.request("/model-projects", data)["project"]["id"]
+        self.project(key, "/generate", {"version": 1})
+        self.finish_cad(key, 1)
+        self.assertEqual(self.project(key)["activeRevision"], 1)
+        self.assertEqual(self.project(key, "/previews/1/takeoff", {})["state"], "queued")
+        survivor = self.request("/model-projects", self.local_project())["project"]["id"]
+
+        self.denied(404, lambda: self.project(key, "/delete"))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, "/delete", {}))
+        self.server.engineering_user = "zhou"
+        self.assertEqual(self.project(key, "/delete", {}), {"deleted": True})
+        self.assertEqual(self.project(key, "/delete", {}), {"deleted": True})
+        self.assertEqual([item["id"] for item in self.request("/model-projects")["local"]], [survivor])
+        self.assertEqual(self.project(survivor)["workingDraft"]["version"], 1)
+        for table in (wb.engineering_cabinet.WORKSPACE_PREVIEWS, wb.engineering_takeoff.WORKSPACE_TAKEOFFS):
+            self.assertIsNone(self.db.execute(f"SELECT 1 FROM {table} WHERE task_id=?", (key,)).fetchone())
+        for route in ("", "/previews/1/mesh", "/previews/1/takeoff"):
+            self.denied(404, lambda: self.project(key, route))
+        self.denied(404, lambda: self.project(key, "/draft", {"version": 1, "value": None}))
+        self.denied(409, lambda: self.request("/model-projects", data))
+
+    def test_sales_task_and_its_private_working_copy_cannot_be_deleted(self):
+        saved = self.project(self.task, "/draft", self.draft())
+        private = self.db.execute(
+            "SELECT id FROM engineering_model_projects WHERE sales_task=?", (self.task,),
+        ).fetchone()[0]
+        self.denied(404, lambda: self.project(self.task, "/delete", {}))
+        self.denied(404, lambda: self.project(private, "/delete", {}))
+        self.assertEqual(self.project(self.task)["workingDraft"], saved)
+        self.assertEqual(self.request("/model-projects")["sales"][0]["id"], self.task)
+
 
 if __name__ == "__main__":
     unittest.main()
