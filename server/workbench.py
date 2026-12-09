@@ -680,6 +680,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 engineering_projects.delete_local(db, COMPANY, member, reference)
             return self.reply(200, b'{"deleted":true}')
+        save_decision = None
         if not read:
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -691,12 +692,17 @@ class Handler(BaseHTTPRequestHandler):
                     if path == ["draft"]:
                         saved = engineering_projects.save_draft(db, row, task, data)
                     else:
-                        engineering_projects.generate(db, row, task, data.get("version"), exchange, standard_parts)
+                        save_decision = engineering_projects.generate(
+                            db, row, task, data.get("version"), exchange, standard_parts,
+                            confirmation=data.get("confirmation"),
+                        )
             if path == ["draft"]:
                 return self.reply(200, encoded(saved).encode())
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         viewer = getattr(self.server, "price_viewer", None)
         result = engineering_projects.view(db, row, task, member, exchange, bool(viewer and viewer.is_file()), standard_parts)
+        if save_decision is not None:
+            result["saveDecision"] = save_decision
         return self.reply(200, encoded(result).encode())
 
     def serve_project_preview(self, db, reference, path, read, member, exchange):

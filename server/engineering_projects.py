@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from hashlib import sha256
 
 import engineering_assembly as assembly
 import engineering_cabinet as cabinet
@@ -293,7 +294,7 @@ def editable_sales(db, task):
     return (task["state"] == "working" and not changes.open_change(db, task))
 
 
-def generate(db, row, task, version, exchange, standard_parts):
+def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):
     need(type(version) is int and version > 0, "请选择已保存的工程草稿。")
     if task is not None:
         need(editable_sales(db, task), "当前销售交接仅可查看三维。", 409)
@@ -328,13 +329,25 @@ def generate(db, row, task, version, exchange, standard_parts):
              "变更柜型或门向时，请先核对并清除旧板面孔位。")
     if task is not None:
         engineering.download(db, task, engineering.summary(task)["originalFileId"])
-    base_mesh = None
-    if holes and active:
-        base_mesh = cabinet.mesh_bytes(db, active["task_id"], active["revision"], workspace=task is None)
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
+    if task is None and active:
+        need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
+        revision = active["revision"]
+        differences = changes.differences(orig, proposal, baseline, payload)
+        if not differences:
+            clear_draft(db, row)
+            return {"state": "unchanged", "revision": revision}
+        # Bind approval to the exact normalized model input and archived baseline.
+        token = sha256(encoded([revision, payload]).encode()).hexdigest()
+        if confirmation is None:
+            return {"state": "confirm", "revision": revision, "differences": differences, "confirmation": token}
+        need(confirmation == token, "变更内容已更新，请返回编辑后重新核对。", 409)
+    base_mesh = None
+    if holes and active:
+        base_mesh = cabinet.mesh_bytes(db, active["task_id"], active["revision"], workspace=task is None)
     cabinet.queue_model(db, row["id"], payload, exchange, items, workspace=True, base_mesh=base_mesh)
 
 

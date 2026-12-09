@@ -83,6 +83,9 @@ async page => {
       await work.getByRole("spinbutton", exact("直径")).fill("12");
       await button("确认孔位").click();
       await button("保存修订").click();
+      const review = tab.getByRole("dialog", exact("确认配置变更"));
+      await review.getByRole("rowheader", exact("孔位 H1")).waitFor();
+      await review.getByRole("button", exact("确认变更并生成")).click();
     }
     const revisionPicker = work.getByRole("combobox", exact("工程修订"));
     await revisionPicker.filter({ hasText: "V02" }).waitFor({ timeout: 180000 });

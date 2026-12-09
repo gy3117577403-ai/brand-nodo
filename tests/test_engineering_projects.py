@@ -172,6 +172,63 @@ class ModelProjectTest(unittest.TestCase):
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/previews/2/mesh"))
 
+    def local_archive(self):
+        created = self.request("/model-projects", self.local_project())
+        key = created["project"]["id"]
+        first = self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
+        self.assertNotIn("saveDecision", first)
+        self.assertEqual(first["workingPreview"]["revision"], 1)
+        self.finish_cad(key, 1)
+        view = self.project(key)
+        self.assertEqual(view["activeRevision"], 1)
+        value = wb.engineering_projects.initial_draft(view["source"])
+        return key, view, value
+
+    def test_unchanged_local_save_keeps_the_revision_with_cad_offline(self):
+        key, view, value = self.local_archive()
+        value["dimensions"]["height"] = "0700.0"
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": value})
+        archived = wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True)
+        self.server.cad_exchange = None
+        unchanged = self.project(key, "/generate", {"version": saved["version"]})
+        self.assertEqual(unchanged["saveDecision"], {"state": "unchanged", "revision": 1})
+        self.assertIsNone(unchanged["workingDraft"]["value"])
+        self.assertEqual([preview["revision"] for preview in unchanged["previews"]], [1])
+        self.assertEqual(wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True), archived)
+
+    def test_local_changes_must_be_confirmed_against_the_exact_saved_draft(self):
+        key, view, value = self.local_archive()
+        value["dimensions"]["height"] = "700.0001"
+        value["sheetStock"]["top"] = {"category": "galvanized", "grade": "SECC", "thickness": 1.8}
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": value})
+        pending = self.project(key, "/generate", {"version": saved["version"]})
+        self.assertEqual(pending["workingPreview"]["revision"], 1)
+        self.assertEqual(pending["workingDraft"], saved)
+        review = pending["saveDecision"]
+        self.assertEqual((review["state"], review["revision"]), ("confirm", 1))
+        diff = {item["label"]: item for item in review["differences"]}
+        self.assertEqual(set(diff), {"柜高", "顶板"})
+        self.assertEqual(diff["柜高"]["after"], "700.0001 mm")
+        self.assertIn("1.8 mm", diff["顶板"]["after"])
+
+        value["dimensions"]["height"] = "725"
+        saved = self.project(key, "/draft", {**saved, "value": value})
+        self.denied(409, lambda: self.project(key, "/generate", {
+            "version": saved["version"], "confirmation": review["confirmation"],
+        }))
+        pending = self.project(key, "/generate", {"version": saved["version"]})
+        self.assertEqual(pending["workingPreview"]["revision"], 1)
+        confirmed = {"version": saved["version"], "confirmation": pending["saveDecision"]["confirmation"]}
+        queued = self.project(key, "/generate", confirmed)
+        self.assertEqual(queued["workingPreview"]["revision"], 2)
+        self.assertEqual(queued["workingPreview"]["state"], "queued")
+        self.assertEqual(self.project(key, "/generate", confirmed)["workingPreview"]["revision"], 2)
+        self.finish_cad(key, 2)
+        archived = self.project(key)
+        self.assertEqual(archived["activeRevision"], 2)
+        self.assertEqual(archived["source"]["dimensions"]["height"], 725)
+        self.assertEqual([item["revision"] for item in archived["previews"]], [2, 1])
+
     def test_right_takeoff_queues_the_native_geometry_against_the_unchanged_archive(self):
         data = self.local_project(model="AE-101", doorHinge="right")
         created = self.request("/model-projects", data)

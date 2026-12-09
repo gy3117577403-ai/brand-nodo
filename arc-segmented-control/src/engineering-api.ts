@@ -214,6 +214,10 @@ export interface ModelProjectConfiguration extends Omit<CabinetConfiguration, "t
   workingPreview: (CabinetPreview & { draftVersion: number }) | null;
 }
 
+export type ModelProjectSaveDecision =
+  | { state: "unchanged"; revision: number }
+  | { state: "confirm"; revision: number; confirmation: string; differences: ConfigurationChange["differences"] };
+
 export interface NewModelProject {
   id: string;
   name: string;
@@ -331,8 +335,10 @@ export const deleteLocalModelProject = (id: string) =>
   request<{ deleted: true }>(projectPath(id) + "/delete", {});
 export const saveModelDraft = (id: string, version: number, base: CabinetDraftBase, value: CabinetDraft | null) =>
   request<SavedCabinetDraft>(projectPath(id) + "/draft", { version, base, value });
-export const generateProjectModel = (id: string, version: number) =>
-  request<ModelProjectConfiguration>(projectPath(id) + "/generate", { version });
+export const generateProjectModel = (id: string, version: number, confirmation?: string) =>
+  request<ModelProjectConfiguration & { saveDecision?: ModelProjectSaveDecision }>(
+    projectPath(id) + "/generate", { version, confirmation },
+  );
 
 export const initializeCabinet = (task: string) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });

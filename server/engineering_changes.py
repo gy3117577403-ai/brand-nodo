@@ -115,11 +115,15 @@ def describe_spec(spec):
     return model + " · " + ("双开门" if model == "AE-202" else handedness.SIDES.get(spec["doorHinge"], "门向待确认"))
 
 
+def number_text(value):
+    return str(value or 0).removesuffix(".0")
+
+
 def describe_board(board):
     origins = (board["materialSource"], board["thicknessSource"])
     source = origins[0] if origins[0] == origins[1] else "材质" + origins[0] + " / 板厚" + origins[1]
     return " · ".join(filter(None, (
-        board["material"], board["grade"], format(board["thickness"], "g") + " mm", source,
+        board["material"], board["grade"], number_text(board["thickness"]) + " mm", source,
     )))
 
 
@@ -128,17 +132,30 @@ def describe_part(part):
         return "未选用"
     version = f' · V{part["version"]:02}' if part["version"] else ""
     offset = part.get("placement")
-    position = f' · 安装偏移 {offset["u"]:g}, {offset["v"]:g} mm' if offset else ""
-    return f'{part["code"] or part["name"]} · {part["perUnit"]:g} {part["unit"]}/台' + version + position
+    position = f' · 安装偏移 {number_text(offset["u"])}, {number_text(offset["v"])} mm' if offset else ""
+    return f'{part["code"] or part["name"]} · {number_text(part["perUnit"])} {part["unit"]}/台' + version + position
 
 
-def describe_hole(hole):
+def describe_hole(hole, spec):
     if not hole:
         return "未设置"
-    size = "Ø" + format(hole["diameter"], "g") if "diameter" in hole else (
-        format(hole["width"], "g") + " × " + format(hole["height"], "g")
+    kind = {"circle": "圆孔", "rectangle": "矩形孔", "slot": "长圆孔"}[hole["type"]]
+    faces = {"door": "左门板", "door_right": "右门板", "top": "顶板", "bottom": "底板",
+             "back": "围板背面", "left": "围板左侧", "right": "围板右侧", "mount": "安装板"}
+    face = faces[hole["face"]]
+    if spec["doorHinge"] == "right":
+        face = face.translate(str.maketrans("左右", "右左"))
+    size = "Ø" + number_text(hole["diameter"]) if "diameter" in hole else (
+        number_text(hole["width"]) + " × " + number_text(hole["height"])
     )
-    return f'{hole["face"]} · {size} mm · U {hole["u"]:g} / V {hole["v"]:g}'
+    return f'{face} · {kind} · {size} mm · U {number_text(hole["u"])} / V {number_text(hole["v"])}'
+
+
+def describe_stock_reference(choice):
+    if not choice.get("id"):
+        return "独立设置" if choice else "未指定"
+    grade = choice.get("grade") or stock.CATEGORIES[choice["category"]]
+    return f'板材库 · {grade} · 版本 {choice["revision"]}'
 
 
 def differences(before, after, previous, proposal):
@@ -150,13 +167,23 @@ def differences(before, after, previous, proposal):
 
     append("柜型", describe_spec(before), describe_spec(after))
     for key, label in (("width", "柜宽"), ("height", "柜高"), ("depth", "柜深")):
-        append(label, f'{before["dimensions"][key]:g} mm', f'{after["dimensions"][key]:g} mm')
+        append(label, number_text(before["dimensions"][key]) + " mm", number_text(after["dimensions"][key]) + " mm")
     old_boards = {row["key"]: row for row in before["boards"]}
     for board in after["boards"]:
         old_board = old_boards[board["key"]]
         append(board["name"], describe_board(old_board), describe_board(board))
         for key, label in (("condition", "来料状态"), ("finish", "表面处理"), ("note", "材料依据")):
             append(board["name"] + " · " + label, old_board[key] or "未登记", board[key] or "未登记")
+    old_stock, new_stock = before["sheetStock"], after["sheetStock"]
+    for key in dict.fromkeys([*old_stock, *new_stock]):
+        old, new = old_stock.get(key, {}), new_stock.get(key, {})
+        if (old.get("id"), old.get("revision")) != (new.get("id"), new.get("revision")):
+            old_label, new_label = describe_stock_reference(old), describe_stock_reference(new)
+            if old_label == new_label:
+                old_label += " · " + old["id"]
+                new_label += " · " + new["id"]
+            name = "箱体" if key == "body" else old_boards[key]["name"]
+            append(name + " · 板材来源", old_label, new_label)
     old_parts = {(row["kind"], row["id"]): row for row in previous.get("assembly", [])}
     new_parts = {(row["kind"], row["id"]): row for row in proposal["assembly"]}
     for key in dict.fromkeys([*old_parts, *new_parts]):
@@ -166,7 +193,7 @@ def differences(before, after, previous, proposal):
     old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
     new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}
     for key in dict.fromkeys([*old_holes, *new_holes]):
-        append("孔位 " + key, describe_hole(old_holes.get(key)), describe_hole(new_holes.get(key)))
+        append("孔位 " + key, describe_hole(old_holes.get(key), before), describe_hole(new_holes.get(key), after))
     return entries
 
 

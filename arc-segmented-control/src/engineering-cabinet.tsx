@@ -9,7 +9,7 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { actOnEngineering, configurationChangeLabel, generateProjectModel, getModelProject, getModelProjects,
   hingeName, hinges, initializeCabinet, submitCabinetChange,
   type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetModel, type CabinetPreview, type DoorHinge,
-  type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type SheetKey } from "./engineering-api";
+  type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision, type SheetKey } from "./engineering-api";
 import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
@@ -105,6 +105,7 @@ export function CabinetEntry({ catalogHref, navigate }: {
 
 const cabinetModels = [{ value: "AE-101", label: "AE-101 · 单开门" }, { value: "AE-202", label: "AE-202 · 双开门" }];
 const specTabs = [{ value: "spec", label: "基础规格" }, { value: "stock", label: "用料" }];
+type RevisionReview = Extract<ModelProjectSaveDecision, { state: "confirm" }> & { version: number };
 
 export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecTab }: {
   taskId: string;
@@ -129,9 +130,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
+  const [revisionReview, setRevisionReview] = useState<RevisionReview | null>(null);
+  const [saveNotice, setSaveNotice] = useState("");
   const [conclusion, setConclusion] = useState("");
   const [actionError, setActionError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const returnToEdit = useRef<HTMLButtonElement>(null);
   const task = configuration?.task;
   const project = configuration?.project;
   const local = project?.source === "local";
@@ -210,6 +215,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       parts: initial.parts, holes: initial.holes, reason: initial.reason,
     }, currentBase);
     setError("");
+    setSaveNotice("");
   }
 
   function discard() {
@@ -247,20 +253,33 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     finally { setSubmitting(false); }
   }
 
-  async function generate() {
-    if (!editing || !finishHole()) return;
+  async function generate(confirmed?: RevisionReview) {
+    if (submitting || (!confirmed && (!editing || !finishHole()))) return;
     setSubmitting(true);
     setError("");
+    setActionError("");
     try {
-      const savedVersion = await draftSync.flush();
+      const savedVersion = confirmed?.version ?? await draftSync.flush();
       if (savedVersion === null) return;
-      const next = await generateProjectModel(taskId, savedVersion);
+      const next = await generateProjectModel(taskId, savedVersion, confirmed?.confirmation);
+      if (next.saveDecision?.state === "confirm") {
+        setRevisionReview({ ...next.saveDecision, version: savedVersion });
+        return;
+      }
+      setRevisionReview(null);
       setConfiguration(next);
+      setRefresh(value => value + 1);
+      if (next.saveDecision?.state === "unchanged") {
+        draftSync.clearAfterSubmit();
+        setSaveNotice("配置未变更，沿用 " + revisionLabel(next.saveDecision.revision) + "。");
+        return;
+      }
       setShowDraftModel(true);
       selectRevision(null);
       setModelMode("cabinet");
-      setRefresh(value => value + 1);
-    } catch (cause) { setError(explain(cause)); }
+    } catch (cause) {
+      (confirmed ? setActionError : setError)(explain(cause));
+    }
     finally { setSubmitting(false); }
   }
 
@@ -342,6 +361,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       {configuration?.changeError && <small>{configuration.changeError}</small>}
     </div>}
     {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retry}</div>}
+    {saveNotice && <p className="eng-draft-status" role="status">{saveNotice}</p>}
     {draftSync.error && <div className="eng-cabinet-message" role="alert"><span>{draftSync.error}</span>
       <Button size="sm" variant="secondary" onClick={() => void draftSync.flush()}>重试暂存</Button>
     </div>}
@@ -357,8 +377,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           disabled={!editing || incomplete || Boolean(workerHint) || inProgress(working)}>
           {inProgress(working) ? "草稿生成中" : "生成草稿三维"}
         </Button>}
-        {local ? <Button variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
-          disabled={!editing || incomplete || Boolean(workerHint)}>{inProgress(working) ? "正在生成三维" : "保存修订"}</Button>
+        {local ? <Button ref={saveButton} variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
+          loading={submitting && !revisionReview}
+          disabled={!editing || incomplete || Boolean(!current && workerHint)}>{inProgress(working) ? "正在生成三维" : "保存修订"}</Button>
           : !stale && <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
             disabled={!editing || incomplete}>保存并送审</Button>}
       </div>}
@@ -493,6 +514,35 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         if (draft) edit({ sheetStock: { ...draft.sheetStock, [stockDetail.key]: choice } });
         setStockDetail(null);
       }} />}
+    <Dialog open={Boolean(revisionReview)} onOpenChange={open => { if (!open && !submitting) setRevisionReview(null); }}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog eng-approval-dialog"
+        title="确认配置变更" closeLabel="关闭变更确认"
+        description={revisionReview
+          ? `${project?.name} · 当前 ${revisionLabel(revisionReview.revision)} · ${revisionReview.differences.length} 项变更` : undefined}
+        onOpenAutoFocus={event => { event.preventDefault(); returnToEdit.current?.focus(); }}
+        onCloseAutoFocus={event => {
+          if (saveButton.current && !saveButton.current.disabled) {
+            event.preventDefault();
+            saveButton.current.focus();
+          }
+        }}>
+        <div className="eng-revision-diff">
+          <table className="eng-config-diff" aria-label="配置变更对比">
+            <thead><tr><th scope="col">参数</th><th scope="col">原值</th><th scope="col">新值</th></tr></thead>
+            <tbody>{revisionReview?.differences.map((entry, index) => <tr key={entry.label + "-" + index}>
+              <th scope="row">{entry.label}</th><td>{entry.before}</td><td>{entry.after}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+        {actionError && <p role="alert" className="eng-config-error">{actionError}</p>}
+        <div className="eng-config-dialog-actions">
+          <Button ref={returnToEdit} variant="secondary" size="sm" disabled={submitting}
+            onClick={() => setRevisionReview(null)}>返回编辑</Button>
+          <Button variant="primary" size="sm" className="eng-primary-action" disabled={submitting || !revisionReview}
+            loading={submitting} onClick={() => { if (revisionReview) void generate(revisionReview); }}>确认变更并生成</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={Boolean(action)} onOpenChange={open => { if (!open && !submitting) setAction(null); }}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
         title={action === "change" ? "送销售审批" : "完成技术核对"}>
