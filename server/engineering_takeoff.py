@@ -15,8 +15,13 @@ import engineering_handoff as engineering
 from workspace_common import Problem, encoded, need
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS engineering_cabinet_takeoffs(
+TAKEOFFS = "engineering_cabinet_takeoffs"
+WORKSPACE_TAKEOFFS = "engineering_project_takeoffs"
+
+
+def takeoff_schema(table, previews):
+    return f"""
+CREATE TABLE IF NOT EXISTS {table}(
     task_id TEXT NOT NULL,
     revision INTEGER NOT NULL,
     model_token TEXT NOT NULL,
@@ -29,9 +34,12 @@ CREATE TABLE IF NOT EXISTS engineering_cabinet_takeoffs(
     summary TEXT,
     flats BLOB,
     PRIMARY KEY(task_id,revision),
-    FOREIGN KEY(task_id,revision) REFERENCES engineering_cabinet_previews(task_id,revision)
+    FOREIGN KEY(task_id,revision) REFERENCES {previews}(task_id,revision)
 );
 """
+
+
+SCHEMA = takeoff_schema(TAKEOFFS, cabinet.PREVIEWS)
 PLATES = ("wrap", "top", "bottom", "door", "door_right", "mount", "brace")
 SIDES = ("outer", "inner", "other")
 OPERATIONS = (("sheet_token", "sheet_usage", "板料展开"), ("coating_token", "coating_geometry", "喷涂取量"))
@@ -39,43 +47,49 @@ MAX_RESULT_BYTES = 8 * 1024 * 1024
 MAX_FLAT_BYTES = 2 * 1024 * 1024
 
 
-def lookup(db, task_id, revision):
+def lookup(db, task_id, revision, *, workspace=False):
+    table = WORKSPACE_TAKEOFFS if workspace else TAKEOFFS
     return db.execute(
-        "SELECT * FROM engineering_cabinet_takeoffs WHERE task_id=? AND revision=?", (task_id, revision),
+        f"SELECT * FROM {table} WHERE task_id=? AND revision=?", (task_id, revision),
     ).fetchone()
 
 
-def require_model(db, task, revision):
+def require_model(db, task, revision, *, workspace=False):
+    table = cabinet.WORKSPACE_PREVIEWS if workspace else cabinet.PREVIEWS
     model = db.execute(
-        "SELECT state FROM engineering_cabinet_previews WHERE task_id=? AND revision=?", (task["id"], revision),
+        f"SELECT state FROM {table} WHERE task_id=? AND revision=?", (task["id"], revision),
     ).fetchone()
     need(model and model["state"] == "ready", "该修订的整柜三维尚未归档。", 404)
 
 
-def is_current(db, task, revision):
+def is_current(db, task, revision, *, workspace=False):
+    if workspace:
+        current = next((row for row in cabinet.previews(db, task["id"], workspace=True) if row["state"] == "ready"), None)
+        return bool(current and current["revision"] == revision)
     if task["state"] != "working":
         return False
     current = changes.baseline(db, task, changes.versions(db, task))
     return bool(current and current["revision"] == revision)
 
 
-def start(db, task, revision, exchange):
-    require_model(db, task, revision)
-    previous = lookup(db, task["id"], revision)
+def start(db, task, revision, exchange, *, workspace=False):
+    require_model(db, task, revision, workspace=workspace)
+    previous = lookup(db, task["id"], revision, workspace=workspace)
     if previous and previous["state"] in ("queued", "ready"):
         return
-    need(is_current(db, task, revision), "请在当前工程修订生成取量。", 409)
+    need(is_current(db, task, revision, workspace=workspace), "请在当前工程修订生成取量。", 409)
     need(cabinet.worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
-    origin = cabinet.mesh_bytes(db, task["id"], revision)
+    origin = cabinet.mesh_bytes(db, task["id"], revision, workspace=workspace)
+    table = WORKSPACE_TAKEOFFS if workspace else TAKEOFFS
     db.execute(
-        """INSERT INTO engineering_cabinet_takeoffs
+        f"""INSERT INTO {table}
             (task_id,revision,model_token,mesh_sha256,sheet_token,coating_token,state,message,created)
            VALUES(?,?,?,?,?,?,'queued','',?)
            ON CONFLICT(task_id,revision) DO UPDATE SET
              model_token=excluded.model_token, mesh_sha256=excluded.mesh_sha256,
              sheet_token=excluded.sheet_token, coating_token=excluded.coating_token,
              state='queued', message='', created=excluded.created, summary=NULL, flats=NULL
-           WHERE engineering_cabinet_takeoffs.state='failed'""",
+           WHERE {table}.state='failed'""",
         (task["id"], revision, uuid.uuid4().hex, hashlib.sha256(origin).hexdigest(),
          uuid.uuid4().hex, uuid.uuid4().hex, engineering.timestamp()),
     )
@@ -93,12 +107,12 @@ def publish(path, data):
     os.replace(scratch, path)
 
 
-def queue_operations(db, exchange, job):
+def queue_operations(db, exchange, job, *, workspace=False):
     folder, model_path = source_paths(exchange, job)
     # The worker's model-token contract reads a completed mesh. Publish the exact
     # archived mesh as input without placing a CAD generation request in this folder.
     if not (folder / "status.json").is_file() or not model_path.is_file():
-        origin = cabinet.mesh_bytes(db, job["task_id"], job["revision"])
+        origin = cabinet.mesh_bytes(db, job["task_id"], job["revision"], workspace=workspace)
         if hashlib.sha256(origin).hexdigest() != job["mesh_sha256"]:
             raise ValueError("取量来源模型与归档不符")
         model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +146,8 @@ def near(left, right):
 
 
 def group_parts(model):
-    groups = {key: {} for key in PLATES}
+    single = model["parameters"]["configuration"].get("kind") == "single"
+    groups = {key: {} for key in PLATES if key != "door_right" or not single}
     for part in model["parts"]:
         identity = part["id"]
         key = "brace" if identity.startswith("brace_") else identity
@@ -148,7 +163,7 @@ def sheet_result(data, groups, model):
         raise ValueError("展开模板与三维不符")
     density = data["density"]
     rows = data["rows"]
-    if type(density) not in (int, float) or not 0 < density < 30 or len(rows) != len(PLATES):
+    if type(density) not in (int, float) or not 0 < density < 30 or len(rows) != len(groups):
         raise ValueError("板料取量口径无效")
     result = {}
     for row in rows:
@@ -213,7 +228,7 @@ def collect(exchange, job, statuses):
     model = json.loads(origin)
     groups = group_parts(model)
     sheet_status, coating_status = statuses
-    sheet_files = {"usage": "usage.json", **{key: key + ".svg" for key in PLATES}}
+    sheet_files = {"usage": "usage.json", **{key: key + ".svg" for key in groups}}
     if sheet_status.get("files") != sheet_files or coating_status.get("files") != {"mesh": "mesh.json", "coating": "coating.json"}:
         raise ValueError("取量产物清单不完整")
     sheet = output_folder(exchange / job["sheet_token"], sheet_status)
@@ -221,7 +236,7 @@ def collect(exchange, job, statuses):
     data = {"sheet": sheet_result(json.loads(read_output(sheet, "usage.json")), groups, model),
             "coating": coating_result(json.loads(read_output(paint, "coating.json")), groups, model)}
     flats = {}
-    for key in PLATES:
+    for key in groups:
         content = read_output(sheet, sheet_files[key], MAX_FLAT_BYTES)
         if ElementTree.fromstring(content).tag != "{http://www.w3.org/2000/svg}svg":
             raise ValueError("展开图格式无效")
@@ -229,7 +244,7 @@ def collect(exchange, job, statuses):
     return data, gzip.compress(encoded(flats).encode(), mtime=0)
 
 
-def reconcile(db, job, exchange, worker):
+def reconcile(db, job, exchange, worker, *, workspace=False):
     if exchange is None:
         return "queued", "CAD 计算目录尚未配置。"
     statuses = [cabinet.worker_json(exchange / job[field] / "status.json") for field, _, _ in OPERATIONS]
@@ -237,7 +252,7 @@ def reconcile(db, job, exchange, worker):
     if not all(state in ("done", "failed") for state in states):
         if worker == "online":
             try:
-                queue_operations(db, exchange, job)
+                queue_operations(db, exchange, job, workspace=workspace)
             except OSError:
                 return "queued", "计算目录暂不可写，等待连接恢复。"
             except (Problem, ValueError):
@@ -255,8 +270,9 @@ def reconcile(db, job, exchange, worker):
         except (OSError, KeyError, TypeError, ValueError, ElementTree.ParseError):
             message = "取量产物不完整或与此三维修订不符，请重试。"
     with db:
+        table = WORKSPACE_TAKEOFFS if workspace else TAKEOFFS
         db.execute(
-            """UPDATE engineering_cabinet_takeoffs SET state=?,message=?,summary=?,flats=?
+            f"""UPDATE {table} SET state=?,message=?,summary=?,flats=?
                WHERE task_id=? AND revision=? AND state='queued' AND model_token=?""",
             ("ready" if result else "failed", message, encoded(result) if result else None, flats,
              job["task_id"], job["revision"], job["model_token"]),
@@ -264,29 +280,32 @@ def reconcile(db, job, exchange, worker):
     return None, ""
 
 
-def view(db, task, revision, exchange):
-    require_model(db, task, revision)
+def view(db, task, revision, exchange, *, workspace=False, root=None, editable=True):
+    require_model(db, task, revision, workspace=workspace)
     worker = cabinet.worker_state(exchange)
-    job = lookup(db, task["id"], revision)
+    job = lookup(db, task["id"], revision, workspace=workspace)
     state, message = None, ""
     if job and job["state"] == "queued":
-        state, message = reconcile(db, job, exchange, worker)
-        job = lookup(db, task["id"], revision)
+        state, message = reconcile(db, job, exchange, worker, workspace=workspace)
+        job = lookup(db, task["id"], revision, workspace=workspace)
     data = json.loads(job["summary"]) if job and job["state"] == "ready" else None
     if data:
-        root = f"{engineering.BASE}/{task['id']}/cabinet/{revision}/takeoff"
+        root = root or f"{engineering.BASE}/{task['id']}/cabinet/{revision}/takeoff"
         for row in data["sheet"]["rows"]:
             row["imageUrl"] = f"{root}/{row['key']}.svg"
     return {"revision": revision, "state": (state or job["state"]) if job else "idle", "worker": worker,
-            "canGenerate": is_current(db, task, revision), "message": (job["message"] or message) if job else "",
+            "canGenerate": editable and is_current(db, task, revision, workspace=workspace),
+            "message": (job["message"] or message) if job else "",
             "result": data}
 
 
-def flat_image(db, task_id, revision, name):
+def flat_image(db, task_id, revision, name, *, workspace=False):
     need(name.endswith(".svg") and name[:-4] in PLATES, "展开图不存在。", 404)
-    job = lookup(db, task_id, revision)
+    job = lookup(db, task_id, revision, workspace=workspace)
     need(job and job["state"] == "ready" and job["flats"], "该修订的展开图尚未归档。", 404)
     try:
-        return json.loads(gzip.decompress(job["flats"]))[name[:-4]].encode()
-    except (UnicodeError, OSError, ValueError, KeyError, EOFError):
+        flat = json.loads(gzip.decompress(job["flats"])).get(name[:-4])
+        need(flat, "该修订没有此板件的展开图。", 404)
+        return flat.encode()
+    except (UnicodeError, OSError, ValueError, EOFError):
         raise Problem(500, "该修订的展开图归档无法读取。") from None

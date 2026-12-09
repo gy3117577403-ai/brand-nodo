@@ -14,7 +14,7 @@
   background: var(--selected-strong);
 }
 
-.eng-cabinet-project { min-width: 0; max-width: 440px; }
+.eng-cabinet-project { min-width: 0; max-width: 530px; }
 .eng-cabinet-project h1 { margin: 0; font-size: 18px; }
 .eng-cabinet-tools {
   display: grid;
@@ -22,6 +22,7 @@
   align-items: end;
   gap: 8px;
 }
+.eng-cabinet-tools[data-local] { grid-template-columns: minmax(108px, 1fr); }
 .eng-cabinet-header label {
   position: absolute;
   inline-size: 1px;
@@ -39,16 +40,6 @@
 .eng-cabinet-header .eng-cabinet-control { font-weight: 600; }
 .eng-cabinet-tools .eng-cabinet-control { font-variant-numeric: tabular-nums; }
 .eng-cabinet-header .eng-cabinet-original { color: var(--accent); white-space: nowrap; }
-.eng-cabinet-project-error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  grid-column: 1 / -1;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .eng-cabinet-link {
   display: inline-flex;
   align-items: center;
@@ -61,6 +52,10 @@
 .eng-cabinet-link:hover { text-decoration: underline; }
 .eng-cabinet-start, .eng-cabinet-loading { padding: 20px; }
 .eng-cabinet-start p { color: var(--muted); font-size: 13px; }
+.eng-cabinet-start .eng-cabinet-entry-title { justify-content: space-between; max-width: 720px; }
+.eng-cabinet-start section h2 { margin: 16px 0 8px; font-size: 13px; color: var(--secondary); }
+.eng-draft-status { margin: 0; color: var(--muted); font-size: 12px; }
+.eng-draft-status:empty { display: none; }
 .eng-cabinet-start > div, .eng-cabinet-loading, .eng-cabinet-message {
   display: flex;
   gap: 12px;

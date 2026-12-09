@@ -638,7 +638,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=84">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=85">
 </head>
 <body>
   <div class="workspace">
@@ -986,7 +986,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=84"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=85"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=20"></script>
   <script src="./workbench-home.js?v=21"></script>
@@ -1867,7 +1867,8 @@
           engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" }),
           (href, replace) => openWorkspaceDestination(new URL(href), null, replace)
         );
-        renderEngineering?.(engineeringSection, engineeringSection === "models" ? route.get("cabinetTask") : null);
+        renderEngineering?.(engineeringSection, engineeringSection === "models"
+          ? route.get("cabinetProject") ?? route.get("cabinetTask") : null);
       } else {
         renderEngineering?.(null);
         document.title = "价格库 · NODO";

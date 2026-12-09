@@ -22,7 +22,7 @@ async page => {
   });
   const main = tab.getByRole("main", exact("3D 模型配置"));
   const toolbar = main.locator(".eng-cabinet-header");
-  const control = name => toolbar.getByRole("combobox", exact(name));
+  const control = name => toolbar.getByRole(name === "工程选择" ? "button" : "combobox", exact(name));
   const model = main.locator(".eng-cabinet-model");
   const mode = name => model.getByRole("button", exact(name));
   const mesh = main.locator(".price-viewport-host canvas");
@@ -107,16 +107,16 @@ async page => {
       bar.y + bar.height <= Math.min(specs.y, view.y) && specs.x + specs.width < view.x,
       "工程工具栏横跨参数栏和三维卡片");
     assert(bar.height <= 60 && await toolbar.locator("label").evaluateAll(labels =>
-      labels.length === 3 && labels.every(element => {
+      labels.length === 2 && labels.every(element => {
         const style = getComputedStyle(element);
         return style.position === "absolute" && style.clipPath !== "none";
-      })), "三个下拉标签只供读屏，不再占据工具栏一行");
+      })), "图版和修订标签只供读屏，工程入口保留读屏名称");
     await checkCanvasHeight();
     await toolbar.getByRole("button", exact("查看 B2 原图")).waitFor();
     await control(label.project).waitFor();
     await capture("engineering-model-entry-v03.jpg");
     await control(label.project).press("Enter");
-    await tab.getByRole("option", { name: /^AE-202 双门控制柜 · S00048 · 明细 01/ }).waitFor();
+    await tab.getByRole("option", { name: /^AE-202 双门控制柜.*S00048.*明细 01/ }).waitFor();
     await tab.keyboard.press("Escape");
     assert(tab.url() === initialUrl, "工程下拉保留当前原单");
 
@@ -179,7 +179,10 @@ async page => {
     await tab.setViewportSize({ width: 390, height: 844 });
     await checkWorkspaceEdges();
     const narrow = await toolbar.boundingBox();
-    for (const input of [control(label.project), control(label.drawing), control(label.revision), toolbar.getByRole("button", exact("查看 B2 原图"))]) {
+    for (const input of [
+      control(label.project), toolbar.getByRole("button", exact("新建本地")),
+      control(label.drawing), control(label.revision), toolbar.getByRole("button", exact("查看 B2 原图")),
+    ]) {
       const box = await input.boundingBox();
       assert(box.x >= narrow.x && box.x + box.width <= Math.min(390, narrow.x + narrow.width) + 1, "窄屏工具不横向溢出");
     }

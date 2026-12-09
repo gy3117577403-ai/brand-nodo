@@ -13,9 +13,11 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ items, standard, editing, canRequest, disabled, meshParts, selectedPart, onSelect, onRequest, onChange }: {
+export function CabinetParts({ items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+  selectedPart, onSelect, onRequest, onChange }: {
   items: CabinetPart[];
   standard: StandardPart[];
+  standardLabel?: string;
   editing: boolean;
   canRequest: boolean;
   disabled: boolean;
@@ -80,7 +82,7 @@ export function CabinetParts({ items, standard, editing, canRequest, disabled, m
       </section>;
     })}
     {!!standard.length && <details className="eng-assembly-standard">
-      <summary>原单标配 <span>{standard.length} 项</span></summary>
+      <summary>{standardLabel} <span>{standard.length} 项</span></summary>
       <ul className="eng-config-rows">{standard.map((item, index) =>
         <li key={(item.code || item.name) + index}>{row(item, { standard: item })}</li>)}</ul>
     </details>}

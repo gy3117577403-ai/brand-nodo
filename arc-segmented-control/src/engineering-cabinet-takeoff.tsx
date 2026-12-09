@@ -85,8 +85,8 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
   </>;
 }
 
-export function CabinetTakeoff({ task, revision, label, draft }: {
-  task: string; revision: number; label: string; draft: boolean;
+export function CabinetTakeoff({ task, revision, label, draft, workspace = false }: {
+  task: string; revision: number; label: string; draft: boolean; workspace?: boolean;
 }) {
   const [view, setView] = useState<CabinetTakeoffStatus | null>(null);
   const [notice, setNotice] = useState("");
@@ -98,7 +98,7 @@ export function CabinetTakeoff({ task, revision, label, draft }: {
     let timer: number | undefined;
     async function read() {
       try {
-        const next = await getCabinetTakeoff(task, revision, request.signal);
+        const next = await getCabinetTakeoff(task, revision, request.signal, workspace);
         if (request.signal.aborted) return;
         setView(next);
         setNotice("");
@@ -109,13 +109,13 @@ export function CabinetTakeoff({ task, revision, label, draft }: {
     }
     void read();
     return () => { request.abort(); window.clearTimeout(timer); };
-  }, [task, revision, reload]);
+  }, [task, revision, workspace, reload]);
 
   async function generate() {
     setRequesting(true);
     setNotice("");
     try {
-      setView(await generateCabinetTakeoff(task, revision));
+      setView(await generateCabinetTakeoff(task, revision, workspace));
       refresh(value => value + 1);
     } catch (error) {
       setNotice(explain(error));

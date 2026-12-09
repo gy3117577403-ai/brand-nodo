@@ -20,6 +20,7 @@ import engineering_cabinet
 import engineering_changes
 import engineering_handoff as engineering
 import engineering_models
+import engineering_projects
 import engineering_stock
 import engineering_takeoff
 import price_library
@@ -104,7 +105,8 @@ def init(path):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
-                         + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA)
+                         + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
+                         + engineering_projects.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -631,7 +633,15 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             task = engineering.find(db, COMPANY, uid(steps[0]), owner=None if submitting else OWNER)
             if submitting:
-                engineering_changes.submit(db, task, member, data, standard_parts)
+                draft = (engineering_projects.check_sent_draft(db, task, member, data["draftVersion"])
+                         if "draftVersion" in data else None)
+                proposal = data
+                if draft:
+                    proposal = {**json.loads(draft["draft"]), "version": task["version"],
+                                "baseRevision": json.loads(draft["draft_base"])["revision"]}
+                engineering_changes.submit(db, task, member, proposal, standard_parts)
+                if draft:
+                    engineering_projects.clear_draft(db, draft)
             else:
                 engineering_changes.decide(db, task, uid(steps[2]), OWNER, data, exchange)
         if submitting:
@@ -644,6 +654,76 @@ class Handler(BaseHTTPRequestHandler):
             result = documents(db, task["quote_id"])
         return self.reply(200, encoded(result).encode())
 
+    def serve_model_projects(self, db, steps, origin, role, member):
+        need(role == "engineering", "当前岗位无权查看工程项目。", 403)
+        read = self.command in ("GET", "HEAD")
+        exchange = getattr(self.server, "cad_exchange", None)
+        if len(steps) == 1 and read:
+            return self.reply(200, encoded(engineering_projects.directory(db, COMPANY, member, exchange)).encode())
+
+        reference = uid(steps[1]) if len(steps) > 1 else None
+        path = steps[2:]
+        if read and not (len(path) >= 3 and path[0] == "previews"):
+            need(reference and not path, "工程项目地址无效。", 404)
+        data = None
+        if not read:
+            need(self.command == "POST", "工程项目地址无效。", 404)
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 < length <= 1024 * 1024, "工程资料过大。", 413)
+            data = json.loads(self.rfile.read(length))
+            need(isinstance(data, dict), "工程资料格式无效。", 400)
+
+        if path and path[0] == "previews":
+            return self.serve_project_preview(db, reference, path, read, member, exchange)
+        if not read:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if reference is None:
+                    reference = engineering_projects.create(db, COMPANY, member, data)
+                else:
+                    need(path in (["draft"], ["generate"]), "工程项目地址无效。", 404)
+                    row, task = engineering_projects.find(db, COMPANY, member, reference, create_sales=True)
+                    if path == ["draft"]:
+                        saved = engineering_projects.save_draft(db, row, task, data)
+                    else:
+                        engineering_projects.generate(db, row, task, data.get("version"), exchange, standard_parts)
+            if path == ["draft"]:
+                return self.reply(200, encoded(saved).encode())
+        row, task = engineering_projects.find(db, COMPANY, member, reference)
+        viewer = getattr(self.server, "price_viewer", None)
+        result = engineering_projects.view(db, row, task, member, exchange, bool(viewer and viewer.is_file()), standard_parts)
+        return self.reply(200, encoded(result).encode())
+
+    def serve_project_preview(self, db, reference, path, read, member, exchange):
+        need(len(path) in (3, 4) and re.fullmatch(r"[1-9][0-9]{0,8}", path[1]), "工程修订无效。", 404)
+        revision = int(path[1])
+        row, task = engineering_projects.find(db, COMPANY, member, reference)
+        need(row, "该工程还没有归档三维。", 404)
+        if read and path[2:] == ["mesh"]:
+            return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], revision, workspace=True))
+        need(path[2] == "takeoff" and (read or len(path) == 3), "工程取量地址无效。", 404)
+        entry = next((item for item in engineering_cabinet.previews(db, row["id"], workspace=True)
+                      if item["revision"] == revision), None)
+        need(entry and entry["state"] == "ready", "该修订的整柜三维尚未归档。", 404)
+        need(json.loads(entry["payload"]).get("doorHinge") != "right", "此修订暂未提供归档取量。", 409)
+        editable = task is None or engineering_projects.editable_sales(db, task)
+        if not read:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row, task = engineering_projects.find(db, COMPANY, member, reference)
+                need(task is None or engineering_projects.editable_sales(db, task), "当前工程只能查看取量。", 409)
+                engineering_takeoff.start(db, row, revision, exchange, workspace=True)
+        elif len(path) == 4:
+            content = engineering_takeoff.flat_image(db, row["id"], revision, path[3], workspace=True)
+            return self.reply(200, content, "image/svg+xml; charset=utf-8", {
+                "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+            })
+        root = f"{engineering.BASE}{engineering_projects.PATH}/{reference}/previews/{revision}/takeoff"
+        result = engineering_takeoff.view(db, row, revision, exchange, workspace=True, root=root, editable=editable)
+        return self.reply(200, encoded(result).encode())
+
     def serve_engineering(self, route, origin):
         role = self.server.role
         member = getattr(self.server, "engineering_user", "zhou")
@@ -651,6 +731,8 @@ class Handler(BaseHTTPRequestHandler):
         steps = tail.split("/") if tail else []
         db = connect(self.server.db_path)
         try:
+            if steps and steps[0] == engineering_projects.PATH.lstrip("/"):
+                return self.serve_model_projects(db, steps, origin, role, member)
             if len(steps) >= 2 and steps[1] == "cabinet":
                 return self.serve_cabinet(db, steps, origin, role, member)
             if len(steps) >= 2 and steps[1] == "changes":
@@ -718,6 +800,8 @@ class Handler(BaseHTTPRequestHandler):
                         proposal = engineering.latest_change(db, task["id"])
                         need(not proposal or proposal["state"] != "failed",
                              "请修正生成失败的配置变更并重新送审，再完成核对。", 409)
+                        draft = engineering_projects.sales_project(db, task, member)
+                        need(not draft or not draft["draft"], "请先处理已暂存的工程变更，再完成核对。", 409)
                     engineering.act(db, task, action, member, data)
                     result = engineering.view(db, engineering.find(db, COMPANY, task["id"]), member)
                 db.commit()

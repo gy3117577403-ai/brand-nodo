@@ -176,6 +176,54 @@ export interface CabinetChangeInput {
   reason: string;
 }
 
+export interface ModelProject {
+  id: string;
+  source: "sales" | "local";
+  name: string;
+  detail: string;
+  status: string;
+}
+
+export interface CabinetDraft {
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: Record<keyof CabinetDimensions, string>;
+  sheetStock: CabinetStock;
+  parts: CabinetPart[];
+  holes: CabinetHole[];
+  reason: string;
+}
+
+export interface CabinetDraftBase {
+  taskVersion: number | null;
+  revision: number | null;
+}
+
+export interface SavedCabinetDraft {
+  version: number;
+  value: CabinetDraft | null;
+  base: CabinetDraftBase;
+  savedAt: string;
+  stale: boolean;
+}
+
+export interface ModelProjectConfiguration extends Omit<CabinetConfiguration, "task"> {
+  project: ModelProject;
+  task: EngineeringTask | null;
+  workingDraft: SavedCabinetDraft;
+  workingPreview: (CabinetPreview & { draftVersion: number }) | null;
+}
+
+export interface NewModelProject {
+  id: string;
+  name: string;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: CabinetDraft["dimensions"];
+  material: string;
+  thickness: string;
+}
+
 export interface CabinetSheetRow {
   key: string;
   name: string;
@@ -272,21 +320,31 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
 
 export const getEngineeringQueue = (signal?: AbortSignal) => request<EngineeringQueue>("", undefined, signal);
 
-export const getCabinetConfiguration = (task: string, signal: AbortSignal) =>
-  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", undefined, signal);
+const projectPath = (id: string) => "/model-projects/" + encodeURIComponent(id);
+export const getModelProjects = (signal: AbortSignal) =>
+  request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, signal);
+export const getModelProject = (id: string, signal: AbortSignal) =>
+  request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
+export const createLocalModelProject = (data: NewModelProject) =>
+  request<ModelProjectConfiguration>("/model-projects", data);
+export const saveModelDraft = (id: string, version: number, base: CabinetDraftBase, value: CabinetDraft | null) =>
+  request<SavedCabinetDraft>(projectPath(id) + "/draft", { version, base, value });
+export const generateProjectModel = (id: string, version: number) =>
+  request<ModelProjectConfiguration>(projectPath(id) + "/generate", { version });
 
 export const initializeCabinet = (task: string) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });
-export const submitCabinetChange = (task: string, data: CabinetChangeInput) =>
-  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/changes", data);
+export const submitCabinetChange = (task: string, draftVersion: number) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/changes", { draftVersion });
 export const decideCabinetChange = (task: string, change: string, action: "approve" | "return", note: string) =>
   request<SelectionDoc>("/" + encodeURIComponent(task) + "/changes/" + encodeURIComponent(change), { action, note });
 
-const takeoffPath = (task: string, revision: number) => "/" + encodeURIComponent(task) + "/cabinet/" + revision + "/takeoff";
-export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal) =>
-  request<CabinetTakeoffStatus>(takeoffPath(task, revision), undefined, signal);
-export const generateCabinetTakeoff = (task: string, revision: number) =>
-  request<CabinetTakeoffStatus>(takeoffPath(task, revision), {});
+const takeoffPath = (task: string, revision: number, workspace: boolean) =>
+  (workspace ? projectPath(task) + "/previews/" : "/" + encodeURIComponent(task) + "/cabinet/") + revision + "/takeoff";
+export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal, workspace = false) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), undefined, signal);
+export const generateCabinetTakeoff = (task: string, revision: number, workspace = false) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), {});
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

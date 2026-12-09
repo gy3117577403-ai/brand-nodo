@@ -15,9 +15,14 @@ import engineering_openings as openings
 import engineering_stock as stock
 from workspace_common import Problem, encoded, need
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS engineering_cabinet_previews(
-    task_id TEXT NOT NULL REFERENCES engineering_tasks(id),
+PREVIEWS = "engineering_cabinet_previews"
+WORKSPACE_PREVIEWS = "engineering_project_previews"
+
+
+def preview_schema(table, parent):
+    return f"""
+CREATE TABLE IF NOT EXISTS {table}(
+    task_id TEXT NOT NULL REFERENCES {parent}(id),
     revision INTEGER NOT NULL,
     token TEXT NOT NULL UNIQUE,
     payload TEXT NOT NULL,
@@ -28,6 +33,9 @@ CREATE TABLE IF NOT EXISTS engineering_cabinet_previews(
     PRIMARY KEY(task_id,revision)
 );
 """
+
+
+SCHEMA = preview_schema(PREVIEWS, "engineering_tasks")
 DIMENSIONS = ("width", "depth", "height")
 MODELS = {"AE-101": "single", "AE-202": "double"}
 MAX_MESH_BYTES = 32 * 1024 * 1024
@@ -90,10 +98,11 @@ def worker_state(exchange):
     return "online" if type(heartbeat) in (float, int) and abs(time.time() - heartbeat) < 25 else "offline"
 
 
-def previews(db, task_id):
+def previews(db, task_id, *, workspace=False):
+    table = WORKSPACE_PREVIEWS if workspace else PREVIEWS
     return db.execute(
-        """SELECT task_id,revision,token,payload,state,message,created
-           FROM engineering_cabinet_previews WHERE task_id=? ORDER BY revision DESC""", (task_id,)
+        f"""SELECT task_id,revision,token,payload,state,message,created
+            FROM {table} WHERE task_id=? ORDER BY revision DESC""", (task_id,)
     ).fetchall()
 
 
@@ -136,7 +145,7 @@ def read_mesh(folder, status, payload):
     return gzip.compress(raw, compresslevel=4, mtime=0)
 
 
-def synchronize(db, preview, exchange, worker):
+def synchronize(db, preview, exchange, worker, *, workspace=False):
     if not preview or preview["state"] != "queued" or exchange is None:
         return {}, ""
     folder = exchange / preview["token"]
@@ -153,9 +162,10 @@ def synchronize(db, preview, exchange, worker):
             except (OSError, ValueError):
                 message = "计算产物不完整或规格不符，请重新生成。"
         with db:
+            table = WORKSPACE_PREVIEWS if workspace else PREVIEWS
             db.execute(
-                """UPDATE engineering_cabinet_previews SET state=?,message=?,mesh=?
-                   WHERE task_id=? AND revision=? AND state='queued'""",
+                f"""UPDATE {table} SET state=?,message=?,mesh=?
+                    WHERE task_id=? AND revision=? AND state='queued'""",
                 ("ready" if mesh else "failed", message, mesh, preview["task_id"], preview["revision"]),
             )
         return {}, ""
@@ -167,11 +177,12 @@ def synchronize(db, preview, exchange, worker):
     return status, ""
 
 
-def preview_summary(row, status=None, message=""):
+def preview_summary(row, status=None, message="", *, mesh_root=None):
     payload = json.loads(row["payload"])
     params = payload["parameters"]
     model = "AE-101" if params["configuration"]["kind"] == "single" else "AE-202"
     sheets = payload.get("sheetStock", {})
+    mesh_root = mesh_root or f"{engineering.BASE}/{row['task_id']}/cabinet"
     result = {
         "revision": row["revision"],
         "dimensions": {key: params[key] for key in DIMENSIONS},
@@ -184,8 +195,7 @@ def preview_summary(row, status=None, message=""):
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
         "standardParts": payload.get("standardParts"),
         "holes": params.get("holes", []),
-        "meshUrl": (f"{engineering.BASE}/{row['task_id']}/cabinet/{row['revision']}/mesh"
-                    if row["state"] == "ready" else None),
+        "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
     }
     if row["state"] == "queued" and status and status.get("state") == "running":
         result["state"] = "running"
@@ -231,13 +241,18 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
     ))
     previous_holes = previous_payload.get("parameters", {}).get("holes", [])
     holes = previous_holes if "holes" not in data else openings.normalize(data["holes"])
+    return prepared_model(task["id"], str(task["input_revision"]), original, requested, parts, holes, prior,
+                          verify_stock=verify_stock)
+
+
+def prepared_model(project_id, input_version, original, requested, parts, holes, prior, *, verify_stock):
     kind = MODELS[original["model"]]
     side = original["doorHinge"] if kind == "single" else ""
-    need(kind != "single" or side in handedness.SIDES, "请销售确认单开门的铰链方向。", 409)
+    need(kind != "single" or side in handedness.SIDES, "请确认单开门的铰链方向。", 409)
     material, gauges = stock.cad_parameters(original["sheetStock"])
     return {
         "operation": "preview", "quantity": 1,
-        "source": "brand-nodo/" + task["id"], "source_version": str(task["input_revision"]),
+        "source": "brand-nodo/" + project_id, "source_version": input_version,
         "assembly": parts, "doorHinge": side, "sheetStock": original["sheetStock"], "verifyStock": verify_stock,
         "parameters": {
             **requested, "revision": f"V{prior + 1:02}",
@@ -249,25 +264,32 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
 
 
 def queue_preview(db, task, payload, exchange, items, *, base_revision=None):
+    engineering.download(db, task, engineering.summary(task)["originalFileId"])
+    return queue_model(db, task["id"], payload, exchange, items, base_revision=base_revision)
+
+
+def queue_model(db, project_id, payload, exchange, items, *, workspace=False, base_revision=None, base_mesh=None):
     latest = items[0] if items else None
     need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
     need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
     params = payload["parameters"]
     holes = params["holes"]
     if holes:
-        base = next((item for item in items if item["state"] == "ready"
-                     and (base_revision is None or item["revision"] == base_revision)), None)
-        need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
-        mesh = json.loads(mesh_bytes(db, task["id"], base["revision"]))
+        if base_mesh is None:
+            base = next((item for item in items if item["state"] == "ready"
+                         and (base_revision is None or item["revision"] == base_revision)), None)
+            need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
+            base_mesh = mesh_bytes(db, project_id, base["revision"], workspace=workspace)
+        mesh = json.loads(base_mesh)
         requested = {key: params[key] for key in DIMENSIONS}
         openings.validate_faces(mesh, holes, mesh.get("dimensions") == requested)
-    engineering.download(db, task, engineering.summary(task)["originalFileId"])
     revision = (latest["revision"] if latest else 0) + 1
     params["revision"] = f"V{revision:02}"
+    table = WORKSPACE_PREVIEWS if workspace else PREVIEWS
     db.execute(
-        """INSERT INTO engineering_cabinet_previews(task_id,revision,token,payload,state,created)
-           VALUES(?,?,?,?,'queued',?)""",
-        (task["id"], revision, uuid.uuid4().hex, encoded(payload), engineering.timestamp()),
+        f"""INSERT INTO {table}(task_id,revision,token,payload,state,created)
+            VALUES(?,?,?,?,'queued',?)""",
+        (project_id, revision, uuid.uuid4().hex, encoded(payload), engineering.timestamp()),
     )
     return revision
 
@@ -291,9 +313,10 @@ def submit(db, task, data, exchange):
     queue_preview(db, task, proposed, exchange, items)
 
 
-def mesh_bytes(db, task_id, revision):
+def mesh_bytes(db, task_id, revision, *, workspace=False):
+    table = WORKSPACE_PREVIEWS if workspace else PREVIEWS
     row = db.execute(
-        """SELECT mesh FROM engineering_cabinet_previews
+        f"""SELECT mesh FROM {table}
            WHERE task_id=? AND revision=? AND state='ready'""", (task_id, revision)
     ).fetchone()
     need(row and row["mesh"], "该工程版本的三维尚未归档。", 404)

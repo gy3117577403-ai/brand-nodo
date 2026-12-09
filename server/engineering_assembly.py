@@ -85,8 +85,8 @@ def selections(db, task, initial, saved, raw):
     return result
 
 
-def placement(task, source, dimensions, parts):
-    base_height = configuration_packet(task)["specs"].get("baseHeight")
+def placement(task, source, dimensions, parts, *, local=False):
+    base_height = None if local else configuration_packet(task)["specs"].get("baseHeight")
     supported = (source.get("model", "AE-202") == "AE-202"
                  and dimensions["width"] == 1000 and dimensions["depth"] == 300
                  and dimensions["height"] in (700, 801) and source["material"] == "SECC"
