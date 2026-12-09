@@ -15,6 +15,7 @@ async page => {
   const name = value => ({ name: value, exact: true });
   const main = tab.getByRole("main", name("3D 模型配置"));
   const button = title => main.getByRole("button", name(title));
+  const plateCount = (plate, count) => button(plate).getByText(count + " 孔", { exact: true });
   const dialog = tab.getByRole("dialog", name("导入孔组 · 门板"));
   const action = title => dialog.getByRole("button", name(title));
   const source = dialog.getByRole("region", name("原图画布")).locator("svg").first();
@@ -49,6 +50,7 @@ async page => {
     await button("门板").click();
     await button("导入孔组").waitFor();
     assert(await button("新增孔位").count() === 0, "只提供从孔组导入新增");
+    assert(await main.getByRole("heading", name("孔位明细")).count() === 0, "板面孔数代替孔位明细列表");
   }
 
   async function uploadDrawing() {
@@ -108,11 +110,14 @@ async page => {
     assert(await target.locator('[data-state="new"]').count() === 3, "右开门图上显示三个放置孔");
     await capture("engineering-hole-group-review.jpg");
     await action("应用孔组").click();
+    await plateCount("门板", 3).waitFor();
+    await plateCount("安装板", 0).waitFor();
     await button("撤销上次导入（3 孔）").waitFor();
     await tab.getByText("草稿已暂存", { exact: true }).waitFor();
     await tab.reload();
     await openPanel();
     await button("撤销上次导入（3 孔）").click();
+    await plateCount("门板", 0).waitFor();
     await button("保存修订").click();
     await main.getByText("配置未变更，沿用 V01。", { exact: true }).waitFor();
     assert((await read()).previews.length === 1, "整组撤销后无新修订");
@@ -182,9 +187,10 @@ async page => {
     assert(!baseline.parts.find(item => item.id === door.part).holes?.length, "V01 原门板保留");
 
     await openPanel();
+    await plateCount("门板", 3).waitFor();
     const downloaded = tab.waitForEvent("download");
-    await main.getByRole("link", name("下载 H1 导入原图")).click();
-    assert((await downloaded).suggestedFilename() === "门板开孔.dxf", "历史源文件名称可从归档孔位回查");
+    await main.getByRole("link", name("导入原图")).click();
+    assert((await downloaded).suggestedFilename() === "门板开孔.dxf", "原图可从归档板面回查");
     await uploadDrawing();
     await boxSelect(3);
     await action("使用图纸原点").click();

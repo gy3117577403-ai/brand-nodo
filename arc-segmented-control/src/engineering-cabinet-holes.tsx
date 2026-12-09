@@ -1,8 +1,9 @@
-import { ArrowDownToLine, Focus, RotateCcw, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowDownToLine, Focus, RotateCcw, Upload } from "lucide-react";
+import { useId, useState } from "react";
 import { Button } from "./arc/button/button";
 import { holeImportFileUrl, type CabinetFace, type CabinetHole } from "./engineering-api";
-import { holeSizeText, millimetres, shapeNames } from "./engineering-hole-placement";
+import { millimetres } from "./engineering-hole-placement";
 import type { CabinetDrillView } from "./price-model-viewer";
 
 const faceNames: Record<string, string> = {
@@ -23,11 +24,13 @@ export function useCabinetPlate(faces: CabinetFace[], holes: CabinetHole[]) {
   const [focused, setFocused] = useState("");
   const face = faces.find(item => item.id === faceId) ?? faces[0] ?? null;
   const faceHoles = holes.filter(hole => hole.face === face?.id);
+  const counts = new Map<string, number>();
+  for (const hole of holes) counts.set(hole.face, (counts.get(hole.face) ?? 0) + 1);
   const focusedHole = faceHoles.find(hole => hole.id === focused);
   const drillView: CabinetDrillView = {
     face, isolated, overlay: { holes: faceHoles, active: null, editing: focusedHole?.id ?? null, issue: "" },
   };
-  return { face, faceHoles, drillView, focused: focusedHole?.id, isolated,
+  return { face, faceHoles, counts, drillView, isolated,
     selectFace: (id: string) => { setFaceId(id); setFocused(""); setIsolated(true); },
     toggleIsolation: () => setIsolated(value => !value), focus: setFocused,
     reset: () => { setFaceId(""); setFocused(""); setIsolated(true); },
@@ -35,7 +38,7 @@ export function useCabinetPlate(faces: CabinetFace[], holes: CabinetHole[]) {
 }
 
 export function CabinetHolePanel({ plate, faces, project, model, rightHand, editable, canImport, busy, message,
-  lastBatchSize, onImport, onUndo, onRemove }: {
+  lastBatchSize, onImport, onUndo }: {
   plate: ReturnType<typeof useCabinetPlate>;
   faces: CabinetFace[];
   project: string;
@@ -48,9 +51,10 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
   lastBatchSize: number;
   onImport: (opener: HTMLButtonElement) => void;
   onUndo: () => void;
-  onRemove: (id: string) => void;
 }) {
-  const { face, faceHoles, focused } = plate;
+  const { face, faceHoles, counts } = plate;
+  const countId = useId();
+  const sources = [...new Set(faceHoles.flatMap(hole => hole.sourceId ? [hole.sourceId] : []))];
   return <section className="engineering-card eng-holes" aria-labelledby="eng-hole-title">
     <header className="eng-holes-heading"><h2 id="eng-hole-title">板面开孔</h2>
       {face && <Button size="sm" variant="ghost" aria-pressed={plate.isolated}
@@ -58,31 +62,40 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
     </header>
     {face ? <>
       <div className="eng-hole-faces" role="group" aria-label="目标板面">
-        {faces.map(item => <button key={item.id} type="button" aria-pressed={face.id === item.id}
-          onClick={() => plate.selectFace(item.id)}>{cabinetFaceName(item, model, rightHand)}</button>)}
+        {faces.map(item => {
+          const label = cabinetFaceName(item, model, rightHand);
+          const count = counts.get(item.id) ?? 0;
+          const description = countId + "-" + item.id;
+          return <button key={item.id} type="button" aria-label={label} aria-describedby={description}
+            aria-pressed={face.id === item.id} onClick={() => plate.selectFace(item.id)}>
+            <span className="eng-hole-face-name">{label}</span>
+            <span className="eng-hole-face-count" id={description} data-has-holes={count > 0 || undefined}>{count} 孔</span>
+          </button>;
+        })}
       </div>
       <div className="eng-hole-datum">
-        <strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
-        <small title={rightHand ? mirrorDirections(face.axes) : face.axes}>{faceHoles.length} 孔</small>
+        <strong title={rightHand ? mirrorDirections(face.axes) : face.axes}>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
+        {sources.length === 1 && <a className="eng-hole-sources-link" href={holeImportFileUrl(project, sources[0], "original")} download>
+          <ArrowDownToLine size={13} aria-hidden="true" />导入原图
+        </a>}
+        {sources.length > 1 && <Popover.Root key={face.id}>
+          <Popover.Trigger className="eng-hole-sources-link" type="button">
+            <ArrowDownToLine size={13} aria-hidden="true" />导入原图
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content className="arc-workbench-theme eng-theme eng-hole-sources" aria-label="板面导入原图"
+              align="end" sideOffset={6}>
+              {sources.map((id, index) => <a key={id} className="eng-hole-sources-link"
+                href={holeImportFileUrl(project, id, "original")} download>下载原图 {index + 1}</a>)}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>}
       </div>
       {canImport && <Button className="eng-hole-import-button" type="button" disabled={busy}
         onClick={event => onImport(event.currentTarget)}><Upload size={15} aria-hidden="true" />导入孔组</Button>}
       {editable && lastBatchSize > 0 && <Button className="eng-hole-undo" size="sm" variant="ghost" disabled={busy} onClick={onUndo}>
         <RotateCcw size={14} aria-hidden="true" />撤销上次导入（{lastBatchSize} 孔）
       </Button>}
-      {faceHoles.length > 0 && <>
-        <h3 className="eng-hole-list-title">孔位明细</h3>
-        <ul className="eng-hole-list">{faceHoles.map(hole => <li key={hole.id} data-current={hole.id === focused || undefined}>
-          <button type="button" className="eng-hole-row" aria-label={"定位 " + hole.id} onClick={() => plate.focus(hole.id)}>
-            <strong>{hole.id} · {shapeNames[hole.type]}</strong>
-            <small>{holeSizeText(hole)} <span>U {millimetres(hole.u)} · V {millimetres(hole.v)}</span></small>
-          </button>
-          {hole.sourceId && <a className="eng-hole-remove" title="下载导入原图" aria-label={"下载 " + hole.id + " 导入原图"}
-            href={holeImportFileUrl(project, hole.sourceId, "original")} download><ArrowDownToLine size={14} aria-hidden="true" /></a>}
-          {editable && <button type="button" className="eng-hole-remove" aria-label={"移除 " + hole.id} disabled={busy}
-            onClick={() => onRemove(hole.id)}><Trash2 size={14} aria-hidden="true" /></button>}
-        </li>)}</ul>
-      </>}
     </> : <p className="eng-hole-help">生成三维后可选择实际加工板面。</p>}
     {message && <p className="eng-hole-error" role="status">{message}</p>}
   </section>;

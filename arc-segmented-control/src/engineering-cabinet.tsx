@@ -254,11 +254,6 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setSaveNotice("已应用 " + batch.length + " 个孔位。");
   }
 
-  function removeHole(id: string) {
-    edit({ holes: holes.filter(hole => hole.id !== id),
-      lastHoleGroup: visibleDraft?.lastHoleGroup?.filter(item => item !== id) });
-  }
-
   function undoHoleGroup() {
     const batch = new Set(visibleDraft?.lastHoleGroup);
     edit({ holes: holes.filter(hole => !batch.has(hole.id)), lastHoleGroup: undefined });
@@ -463,7 +458,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             if (!draft) { setShowDraftModel(false); startChange(); }
             setHoleImport({ opener, meshUrl: selected.meshUrl, faceId: plate.face.id });
           }}
-          onUndo={undoHoleGroup} onRemove={removeHole} />
+          onUndo={undoHoleGroup} />
         : <>
           <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
             <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />

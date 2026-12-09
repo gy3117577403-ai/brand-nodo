@@ -271,33 +271,34 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px;
 }
 .eng-hole-faces button {
-  font: inherit; font-size: 12px; min-height: 33px; padding: 4px; border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0;
+  font: inherit; font-size: 13px; text-align: left; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line);
   background: var(--well); color: var(--text); border-radius: 7px; cursor: pointer;
 }
 .eng-hole-faces button:hover { background: var(--hover); }
 .eng-hole-faces button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-outline); color: var(--accent); font-weight: 650; }
+.eng-hole-face-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-hole-face-count {
+  color: var(--muted); flex: none; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.eng-hole-face-count[data-has-holes], .eng-hole-faces button[aria-pressed="true"] .eng-hole-face-count {
+  color: var(--accent); font-weight: 650;
+}
 .eng-hole-datum { padding: 9px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.eng-hole-datum small, .eng-hole-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
-.eng-hole-help { margin: 5px 0; }
+.eng-hole-help { margin: 5px 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .eng-hole-import-button { width: 100%; }
 .eng-hole-undo { margin-top: 5px; }
-.eng-hole-list-title { margin: 12px 0 4px; font-size: 13px; }
-.eng-hole-list {
-  list-style: none; padding: 0; margin: 5px 0; display: grid; gap: 4px;
-  max-height: 200px; overflow-y: auto; overscroll-behavior: contain;
+.eng-hole-sources-link {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 0; flex: none;
+  font: inherit; font-size: 12px; white-space: nowrap; border: 0; background: transparent;
+  color: var(--accent); cursor: pointer; text-decoration: none; text-underline-offset: 3px;
 }
-.eng-hole-list li { display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 7px; }
-.eng-hole-list li:hover, .eng-hole-list li[data-current] { background: var(--selected); border-color: var(--selected-outline); }
-.eng-hole-row, .eng-hole-remove {
-  appearance: none; border: 0; background: transparent; color: var(--text);
-  cursor: pointer; text-align: left; font: inherit;
+.eng-hole-sources-link:hover { text-decoration: underline; }
+.eng-hole-sources.arc-workbench-theme {
+  z-index: 40; display: grid; gap: 4px; max-height: min(220px, var(--radix-popover-content-available-height));
+  padding: 8px 12px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-raised); box-shadow: var(--shadow-floating);
 }
-.eng-hole-row { flex: 1; display: grid; gap: 3px; padding: 6px 8px; font-size: 12px; }
-.eng-hole-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.eng-hole-row small span { margin-inline-start: 6px; }
-.eng-hole-remove { display: grid; padding: 5px; place-items: center; border-radius: 5px; color: var(--muted); }
-.eng-hole-remove:hover { color: var(--accent); }
-.eng-hole-remove:disabled, .eng-hole-row:disabled { cursor: default; }
 .eng-hole-error { margin: 6px 0; font-size: 12px; line-height: 1.5; color: var(--overdue); }
 
 
