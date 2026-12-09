@@ -85,17 +85,17 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         label="工作区快捷工具"
         variant="muted"
         size="sm"
-        orientation={collapsed ? "vertical" : "horizontal"}
+        orientation="vertical"
         iconOnly={collapsed}
         items={[
           {
             id: "meetings", label: "日历", pressed: surface === "meetings",
-            icon: <span ref={attachCalendar}><CalendarDays /></span>,
+            icon: <span className="workspace-rail-tool-icon" ref={attachCalendar}><CalendarDays /></span>,
             onSelect: () => changeSurface("meetings", true),
           },
           {
             id: "notifications", label: "通知", pressed: surface === "notifications",
-            icon: <span className="workspace-rail-bell" ref={attachNotification}>
+            icon: <span className="workspace-rail-tool-icon" ref={attachNotification}>
               <Bell />
               {unreadCount > 0 && <span className="workspace-rail-unread">{unreadCount > 9 ? "9+" : unreadCount}</span>}
             </span>,

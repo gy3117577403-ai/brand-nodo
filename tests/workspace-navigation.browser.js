@@ -319,15 +319,36 @@ async page => {
     await calendar.and(eng.locator(":focus")).waitFor();
     await eng.getByRole("button", exact("展开侧栏")).click();
     await layout(eng, expandedRailWidth);
-    check(await toolbar.getAttribute("aria-orientation") === "horizontal" &&
-      await toolbar.locator("[data-fbg-item]").count() === 2, "展开态使用同一 Arc 工具组横排");
-    const [calendarBox, noticeBox, accountBox] = await Promise.all([calendar.boundingBox(), notice.boundingBox(), account.boundingBox()]);
-    check(calendarBox.y === noticeBox.y && calendarBox.x < noticeBox.x && Math.abs(calendarBox.width - noticeBox.width) < .5 &&
-      calendarBox.height === 30 && noticeBox.height === 30 && accountBox.height === 40 && accountBox.y > calendarBox.y,
-      "日历通知等宽同排，账号独立一行 " + JSON.stringify([calendarBox, noticeBox, accountBox]));
+    check(await toolbar.getAttribute("aria-orientation") === "vertical" &&
+      await toolbar.locator("[data-fbg-item]").count() === 2, "展开态日历与通知是两个竖排按钮");
+    const [entryBox, calendarBox, noticeBox, accountBox] = await Promise.all([
+      primary(eng).first().boundingBox(), calendar.boundingBox(), notice.boundingBox(), account.boundingBox()
+    ]);
+    check([calendarBox, noticeBox].every(box => box.x === entryBox.x && box.width === entryBox.width && box.height === entryBox.height) &&
+      calendarBox.y + calendarBox.height <= noticeBox.y && noticeBox.y + noticeBox.height <= accountBox.y &&
+      accountBox.height === 40, "工具行与导航等宽等高，日历、通知、账号依次排列");
+    const plainToolRows = await toolbar.evaluate(tray => {
+      const row = document.querySelector(".workspace-nav-item");
+      const rowStyle = getComputedStyle(row);
+      const rowIcon = row.querySelector("svg").getBoundingClientRect();
+      const rowText = row.querySelector(".workspace-nav-label").getBoundingClientRect();
+      const trayStyle = getComputedStyle(tray);
+      return trayStyle.backgroundColor === "rgba(0, 0, 0, 0)" && trayStyle.borderTopWidth === "0px" &&
+        [...tray.querySelectorAll("[data-fbg-item]")].every((item, position) => {
+          const expected = ["日历", "通知"][position];
+          const icon = item.querySelector(".workspace-rail-tool-icon svg").getBoundingClientRect();
+          const label = [...item.querySelectorAll("span")].find(span =>
+            span.childElementCount === 0 && span.textContent === expected && getComputedStyle(span).visibility === "visible");
+          const style = getComputedStyle(item);
+          return style.fontSize === rowStyle.fontSize && style.fontWeight === rowStyle.fontWeight &&
+            style.fontFamily === rowStyle.fontFamily && style.lineHeight === rowStyle.lineHeight &&
+            style.backgroundColor === "rgba(0, 0, 0, 0)" && icon.width === rowIcon.width &&
+            Math.abs(icon.left - rowIcon.left) < .5 && Math.abs(label.getBoundingClientRect().left - rowText.left) < .5;
+        });
+    });
+    check(plainToolRows, "工具行透明底，字重、字号、图标大小和左对齐线与导航一致");
     check(await account.locator('[data-size="sm"]').evaluate(node => node.getBoundingClientRect().width === 24) &&
-      await account.evaluate(node => getComputedStyle(node).fontSize === "13px") &&
-      await calendar.evaluate(node => getComputedStyle(node).fontSize === "12px"), "底部工具、账号文字及 24 px 头像");
+      await account.evaluate(node => getComputedStyle(node).fontSize === "13px"), "账号文字及 24 px 头像");
 
     async function hoverHighlight(button) {
       await button.hover();
@@ -336,16 +357,17 @@ async page => {
         const highlight = tray.firstElementChild;
         const active = tray.querySelector("button[data-active]");
         return active?.getAttribute("aria-label") === label && Number(getComputedStyle(highlight).opacity) > .8 &&
-          Math.abs(highlight.getBoundingClientRect().left - active.getBoundingClientRect().left) < 2;
+          Math.abs(highlight.getBoundingClientRect().left - active.getBoundingClientRect().left) < 2 &&
+          Math.abs(highlight.getBoundingClientRect().top - active.getBoundingClientRect().top) < 2;
       }, await button.getAttribute("aria-label"));
     }
     await hoverHighlight(calendar);
     await hoverHighlight(notice);
-    await calendar.press("ArrowRight");
+    await calendar.press("ArrowDown");
     await notice.and(eng.locator(":focus")).waitFor();
     await notice.press("Home");
     await calendar.and(eng.locator(":focus")).waitFor();
-    results.push("Arc 官方按钮组横竖适配、单一滑动高亮和方向键");
+    results.push("日历与通知两行对齐、无整块底色、单行滑动高亮和方向键");
 
     async function besideRail(panel) {
       await panel.waitFor();
@@ -393,9 +415,11 @@ async page => {
           const rail = document.querySelector("#workspace-sidebar");
           const caption = rail.querySelector(".workspace-rail-section-label");
           const active = rail.querySelector(".workspace-rail-module[data-current], .workspace-rail-child[aria-current=page]");
+          const tools = rail.querySelector(".workspace-rail-shortcuts");
           return getComputedStyle(rail).backgroundColor === "rgb(32, 32, 36)" &&
             getComputedStyle(caption).color === "rgb(162, 163, 174)" &&
-            getComputedStyle(active).backgroundColor === "rgb(56, 56, 64)";
+            getComputedStyle(active).backgroundColor === "rgb(56, 56, 64)" &&
+            getComputedStyle(tools).backgroundColor === "rgba(0, 0, 0, 0)";
         });
         check(darkRail, "深色侧栏保留分组标签和选中态的层级");
       }
@@ -403,7 +427,7 @@ async page => {
     await eng.getByRole("menuitem", exact("个人资料")).click();
     await eng.getByRole("dialog", exact("个人资料")).getByText("技术岗", { exact: true }).waitFor();
     await eng.keyboard.press("Escape");
-    results.push("左下两行尺寸、右侧弹层互斥和返回焦点、日历及三种主题切换");
+    results.push("右侧弹层互斥和返回焦点、日历及三种主题切换");
 
     await eng.setViewportSize({ width: 390, height: 760 });
     await eng.goto(workbenchUrl);

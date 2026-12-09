@@ -7,6 +7,8 @@
   --rail-muted: #6c6d78;
   --rail-hover: #f2f2f4;
   --rail-current: #ebebee;
+  --rail-item-font-size: 13px;
+  --rail-item-line-height: 18px;
   --rail-project-icon: #5d6c8a;
   --rail-model-icon: #6c5b95;
   --rail-sales-icon: #5e697d;
@@ -140,9 +142,9 @@
   border-radius: 8px;
   background: transparent;
   color: var(--rail-secondary);
-  font-size: 13px;
+  font-size: var(--rail-item-font-size);
   font-weight: 400;
-  line-height: 18px;
+  line-height: var(--rail-item-line-height);
   text-decoration: none;
   text-align: start;
 }
@@ -195,29 +197,36 @@
   padding: 8px 10px 10px;
   border-block-start: 1px solid var(--rail-border);
 }
-.workspace-rail-tools .workspace-rail-shortcuts {
+.workspace-sidebar .workspace-rail-tools .workspace-rail-shortcuts {
   --foreground: var(--rail-text);
   --text-secondary: var(--rail-secondary);
-  --text-xs: 12px;
+  --text-xs: var(--rail-item-font-size);
   --radius-control: 11px;
-  --fbg-tray: #f2f2f5;
-  --fbg-tray-edge: #ebebef;
-  --fbg-highlight: #e4e4e9;
-  --fbg-highlight-press: #dcdce4;
-  --fbg-on: #e4e4eb;
+  --fbg-gap: 2px;
+  --fbg-pad: 0px;
+  --fbg-radius: 8px;
+  --fbg-highlight: var(--rail-hover);
+  --fbg-highlight-press: var(--rail-current);
+  --fbg-on: var(--rail-current);
   width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  letter-spacing: inherit;
 }
-:root[data-theme="dark"] .workspace-rail-tools .workspace-rail-shortcuts {
-  --fbg-tray: #29292f;
-  --fbg-tray-edge: #34343b;
-  --fbg-highlight: #393943;
-  --fbg-highlight-press: #43434f;
-  --fbg-on: #393943;
+.workspace-rail-shortcuts > [data-fbg-item] {
+  font-weight: 400;
+  line-height: var(--rail-item-line-height);
 }
-.workspace-rail-shortcuts[aria-orientation="horizontal"] > [data-fbg-item] {
-  width: calc((100% - var(--fbg-gap)) / 2);
+.workspace-rail-shortcuts > [data-fbg-item]:not([data-icon-only]) .workspace-rail-tool-icon {
+  /* Match the 8 px gap in the sidebar rows with Arc's 6 px label gap. */
+  margin-inline-end: 2px;
 }
-.workspace-rail-shortcuts [data-fbg-item] svg { width: 14px; height: 14px; }
+.workspace-rail-shortcuts .workspace-rail-tool-icon svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.65;
+}
 
 .workspace-rail-tools .workspace-account,
 .workspace-rail-tools .workspace-account > span { display: flex; min-width: 0; width: 100%; }
@@ -241,7 +250,7 @@
 .workspace-rail-tools .workspace-account-trigger:is(:hover, [data-state="open"]) { background: var(--rail-current); }
 .workspace-rail-tools .workspace-account-trigger > [data-size="sm"] { --face-size: 24px; }
 .workspace-rail-tools .workspace-account-trigger > svg { width: 12px; height: 12px; margin-inline-start: auto; }
-.workspace-rail-bell { position: relative; display: inline-flex; }
+.workspace-rail-bell, .workspace-rail-tool-icon { position: relative; display: inline-flex; }
 .workspace-rail-unread {
   position: absolute;
   top: -6px;
@@ -278,7 +287,7 @@
   content: "";
 }
 .workspace-sidebar[data-collapsed] .workspace-rail-tools { gap: 6px; padding-inline: 6px; }
-.workspace-sidebar[data-collapsed] .workspace-rail-shortcuts {
+.workspace-sidebar[data-collapsed] .workspace-rail-tools .workspace-rail-shortcuts {
   --fbg-h: 40px;
   justify-self: center;
   width: auto;
