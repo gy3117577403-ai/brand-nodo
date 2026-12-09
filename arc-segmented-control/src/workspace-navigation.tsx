@@ -73,7 +73,6 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const [searchOpen, setSearchOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const requestedFocus = useRef<string | null>(null);
-  const pendingExpansion = useRef<{ href: string; open: boolean } | null>(null);
   const collapsed = compact ? !narrowOpen : desktopCollapsed;
   const compactSheet = compact && narrowOpen;
 
@@ -87,10 +86,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   }, [host, collapsed]);
 
   useLayoutEffect(() => {
-    const requested = pendingExpansion.current;
-    pendingExpansion.current = null;
-    const open = requested?.href === location.href ? requested.open : Boolean(explicitChild);
-    setExpanded(open ? [current] : []);
+    setExpanded(explicitChild ? [current] : []);
   }, [current, explicitChild]);
 
   useEffect(() => {
@@ -133,8 +129,15 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     return () => document.removeEventListener("keydown", onShortcut);
   }, [host, compact, compactSheet, collapsed, searchOpen]);
 
-  function toggleGroup(value: string, open = !expanded.includes(value)) {
-    setExpanded(groups => open ? [...new Set([...groups, value])] : groups.filter(group => group !== value));
+  function toggleGroup(value: string, open?: boolean) {
+    setExpanded(groups => (open ?? !groups.includes(value))
+      ? [...new Set([...groups, value])]
+      : groups.filter(group => group !== value));
+  }
+
+  function onGroupClick(value: string) {
+    toggleGroup(value, collapsed ? true : undefined);
+    if (collapsed) setCollapsed(false);
   }
 
   function revealGroup(value: string) {
@@ -192,21 +195,6 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     onRouteClick(event);
   }
 
-  function onGroupedModuleClick(event: MouseEvent<HTMLAnchorElement>, item: NavigationItem) {
-    if (!plainNavigation(event)) return;
-    const open = !expanded.includes(item.value);
-    const leavingModule = item.value !== current;
-    const isWorkbench = item.value === "dashboard";
-    if (leavingModule || (isWorkbench && explicitChild)) {
-      pendingExpansion.current = { href: item.href, open: leavingModule || open };
-      return;
-    }
-    // The workbench link also dismisses its routed detail views.
-    const route = new URLSearchParams(location.search);
-    if (!isWorkbench || (!route.has("task") && !route.has("productionOrder"))) event.preventDefault();
-    toggleGroup(item.value, open);
-  }
-
   const workbench = items.find(item => item.value === "dashboard");
   const businessModules = items.filter(item => item.value !== "dashboard");
 
@@ -219,25 +207,27 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     const childActive = active && open && children.some(link => link.href === explicitChild);
     const primaryActive = active && !childActive;
     const groupId = id + "-" + item.value;
-    const groupedRow = !collapsed && hasChildren;
+    const rowProps = {
+      className: "workspace-nav-item",
+      "data-workspace-view": item.value,
+      title: collapsed ? item.label : undefined,
+      "aria-label": item.label,
+      "aria-current": primaryActive ? "page" as const : undefined,
+    };
+    const label = <>
+      <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+      <span className="workspace-nav-label">{item.label}</span>
+    </>;
 
     return (
       <li key={item.value} data-rail-module={item.value}>
         <div className="workspace-rail-module" data-current={primaryActive ? "" : undefined}>
-          <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
-            title={collapsed ? item.label : undefined}
-            aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
-            aria-expanded={groupedRow ? open : undefined} aria-controls={groupedRow ? groupId : undefined}
-            onClick={groupedRow ? event => onGroupedModuleClick(event, item) : onModuleClick}>
-            <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
-            <span className="workspace-nav-label">{item.label}</span>
-          </a>
-          {!collapsed && hasChildren && <button type="button" className="workspace-rail-group-toggle"
-            data-module-toggle={item.value}
-            aria-label={(open ? "收起" : "展开") + item.label + "导航"}
-            aria-controls={groupId} aria-expanded={open} onClick={() => toggleGroup(item.value)}>
-            <ChevronDown size={14} strokeWidth={1.7} aria-hidden="true" />
-          </button>}
+          {hasChildren ? (
+            <button {...rowProps} type="button" aria-controls={groupId} aria-expanded={open} onClick={() => onGroupClick(item.value)}>
+              {label}
+              {!collapsed && <ChevronDown className="workspace-rail-chevron" size={14} strokeWidth={1.7} aria-hidden="true" />}
+            </button>
+          ) : <a {...rowProps} href={item.href} onClick={onModuleClick}>{label}</a>}
         </div>
         {hasChildren && <div className="workspace-rail-subtree" id={groupId} data-open={open ? "" : undefined} inert={!open}>
           <ul className="workspace-rail-subitems" aria-label={item.label + "入口"}>

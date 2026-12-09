@@ -42,7 +42,7 @@ async page => {
 
   const nav = tab => tab.getByRole("navigation", exact("工作台模块"));
   const primary = tab => nav(tab).locator(".workspace-nav-item");
-  const groupToggle = (tab, label) => nav(tab).getByRole("button", { name: new RegExp("^(展开|收起)" + label + "导航$") });
+  const groupToggle = (tab, label) => nav(tab).getByRole("button", exact(label));
   const groupLinks = (tab, label) => nav(tab).getByRole("list", exact(label + "入口")).getByRole("link");
   async function selected(tab, label) {
     await tab.waitForFunction(expected => {
@@ -55,18 +55,23 @@ async page => {
   async function reveal(tab, label) {
     const button = groupToggle(tab, label);
     if (await button.getAttribute("aria-expanded") === "false") await button.click();
-    const id = await button.getAttribute("aria-controls");
-    check(await nav(tab).locator('[id="' + id + '"]').count() === 1, label + " 在侧栏原位展开");
-    await groupLinks(tab, label).first().waitFor();
+    await verifyGroup(tab, label, true);
   }
 
   async function verifyGroup(tab, label, expanded) {
-    const row = nav(tab).getByRole("link", { ...exact(label), expanded });
-    await row.waitFor();
-    const arrow = groupToggle(tab, label);
-    check(await arrow.getAttribute("aria-expanded") === String(expanded) &&
-      await arrow.getAttribute("aria-controls") === await row.getAttribute("aria-controls"), label + " 整行与箭头状态同步");
+    const button = nav(tab).getByRole("button", { ...exact(label), expanded });
+    await button.waitFor();
+    const id = await button.getAttribute("aria-controls");
+    check(await nav(tab).locator('[id="' + id + '"]').count() === 1, label + " 控制同组二级入口");
     await groupLinks(tab, label).first().waitFor({ state: expanded ? "visible" : "hidden" });
+  }
+
+  const viewState = tab => tab.evaluate(() => {
+    const page = document.querySelector(".workspace > main:not([hidden])");
+    return { url: location.href, historyLength: history.length, page: page.id, scrollTop: page.scrollTop };
+  });
+  async function sameView(tab, before, label) {
+    check(JSON.stringify(await viewState(tab)) === JSON.stringify(before), label + " 开合时页面、地址、滚动和历史保持原样");
   }
 
   async function layout(tab, width, pageStart = width) {
@@ -123,7 +128,7 @@ async page => {
 
     await groupToggle(admin, "价格库").click();
     await groupLinks(admin, "价格库").first().waitFor({ state: "hidden" });
-    await primary(admin).and(nav(admin).getByRole("link", exact("价格库"))).press("ArrowRight");
+    await groupToggle(admin, "价格库").press("ArrowRight");
     await nav(admin).getByRole("link", exact("附件库")).and(admin.locator(":focus")).waitFor();
     await admin.keyboard.press("ArrowDown");
     await nav(admin).getByRole("link", exact("辅料库")).and(admin.locator(":focus")).waitFor();
@@ -135,26 +140,26 @@ async page => {
     const sales = await open(salesUrl + "?view=dashboard");
     check(JSON.stringify(await primary(sales).allTextContents()) === JSON.stringify(["工作台", "项目列表", "销售报价"]), "销售岗位保持原入口范围");
     await selected(sales, "工作台");
-    for (const [label, root, child, route] of [
-      ["项目列表", "", "我的项目", "?scope=mine"],
-      ["销售报价", "?role=sales", "客户管理", "?role=sales&view=customers"]
+    for (const [label, child, route, active] of [
+      ["项目列表", "我的项目", "?scope=mine", "工作台"],
+      ["销售报价", "客户管理", "?role=sales&view=customers", "我的项目"]
     ]) {
-      const row = nav(sales).getByRole("link", exact(label));
-      const rootUrl = new URL(root, salesUrl).href;
+      const row = groupToggle(sales, label);
+      const before = await viewState(sales);
       await row.click();
-      await sales.waitForURL(rootUrl);
       await verifyGroup(sales, label, true);
-      await selected(sales, label);
-      await row.press("Enter");
+      await selected(sales, active);
+      await sameView(sales, before, label);
+      await row.press("Space");
       await verifyGroup(sales, label, false);
-      check(sales.url() === rootUrl, label + " 收起时保留首页");
-      await row.click();
+      await sameView(sales, before, label);
+      await row.press("Enter");
       await verifyGroup(sales, label, true);
       await groupLinks(sales, label).and(nav(sales).getByRole("link", exact(child))).click();
       await verifyDestination(sales, route, child);
       await selected(sales, child);
     }
-    results.push("销售岗项目列表和报价整行开合、原项目筛选与客户管理");
+    results.push("销售岗项目列表与报价跨页原位开合、回车空格、原项目筛选与客户管理");
 
     const modelRoute = new URL(start.pathname, start.origin);
     modelRoute.searchParams.set("view", "models");
@@ -165,8 +170,8 @@ async page => {
     check(JSON.stringify(await primary(eng).allTextContents()) === JSON.stringify(["工作台", "3D 模型配置", "价格库"]), "技术岗位菜单");
     const business = nav(eng).getByRole("group", exact("业务模块"));
     await business.getByRole("link", exact("3D 模型配置")).waitFor();
-    await business.getByRole("link", exact("价格库")).waitFor();
-    check(await business.getByRole("link", exact("工作台")).count() === 0, "工作台在业务分组上方单独排列");
+    await business.getByRole("button", exact("价格库")).waitFor();
+    check(await business.getByRole("button", exact("工作台")).count() === 0, "工作台在业务分组上方单独排列");
     const model = eng.getByRole("main", exact("3D 模型配置"));
     await model.waitFor();
     if (cabinetTask) {
@@ -183,7 +188,7 @@ async page => {
     check(eng.url() === modelRoute.href, "展开价格库不会离开工程");
     await eng.waitForFunction(() => {
       const item = document.querySelector('[data-rail-module="prices"] .workspace-nav-label');
-      const primary = item.closest("a");
+      const primary = item.closest("button");
       const child = document.querySelector('[data-rail-module="prices"] .workspace-rail-child');
       return getComputedStyle(primary).fontSize === "15px" && getComputedStyle(primary).height === "36px" &&
         getComputedStyle(child).fontSize === "14px" && getComputedStyle(child).height === "32px" &&
@@ -200,78 +205,75 @@ async page => {
     await eng.reload();
     await layout(eng, 64);
     check(eng.url() === modelRoute.href, "刷新恢复图标栏和工程路由");
-    const workbench = nav(eng).getByRole("link", exact("工作台"));
+    const workbench = groupToggle(eng, "工作台");
     const workbenchUrl = new URL("?view=dashboard", modelRoute).href;
     await workbench.click();
-    await eng.waitForURL(workbenchUrl);
-    await layout(eng, 64);
-    await selected(eng, "工作台");
-    await workbench.press("ArrowRight");
     await layout(eng, 240);
-    await selected(eng, "工作台");
-    check(eng.url() === workbenchUrl, "展开工作台不触发二级跳转");
-    await groupLinks(eng, "工作台").and(nav(eng).getByRole("link", exact("技术待办"))).click();
+    await verifyGroup(eng, "工作台", true);
+    await selected(eng, "3D 模型配置");
+    check(eng.url() === modelRoute.href && await model.isVisible(), "点击图标展开工作台入口，保持原工程");
+    await workbench.click();
+    await verifyGroup(eng, "工作台", false);
+    await workbench.press("ArrowRight");
+    const todo = groupLinks(eng, "工作台").and(nav(eng).getByRole("link", exact("技术待办")));
+    await todo.and(eng.locator(":focus")).waitFor();
+    await todo.press("Enter");
     await verifyDestination(eng, "?view=dashboard#engineering-tasks", "技术待办");
     await selected(eng, "技术待办");
     await eng.goBack();
-    await eng.waitForURL(workbenchUrl);
-    await selected(eng, "工作台");
-    check(await groupToggle(eng, "工作台").getAttribute("aria-expanded") === "false", "回到模块首页时仅选中一级");
+    await eng.waitForURL(modelRoute.href);
+    await selected(eng, "3D 模型配置");
     await eng.goForward();
     await selected(eng, "技术待办");
+    const beforeTodoToggle = await viewState(eng);
     await workbench.click();
+    await verifyGroup(eng, "工作台", false);
+    await selected(eng, "工作台");
+    await workbench.press("Space");
+    await verifyGroup(eng, "工作台", true);
+    await selected(eng, "技术待办");
+    await sameView(eng, beforeTodoToggle, "工作台待办定位");
+    await eng.getByRole("link", exact("NODO，返回工作台")).click();
     await eng.waitForURL(workbenchUrl);
     await selected(eng, "工作台");
-    check(await groupToggle(eng, "工作台").getAttribute("aria-expanded") === "false", "点工作台退出待办锚点");
-    results.push("工作台图标直达、箭头只展开、技术待办独立高亮与前进后退");
+    results.push("图标栏展开工作台并保留工程、子项跳转、浏览历史、待办选中态和品牌返回");
 
-    await workbench.click();
-    check(await workbench.getAttribute("aria-expanded") === "true", "点击工作台名称展开");
-    await groupLinks(eng, "工作台").first().waitFor();
-    await selected(eng, "工作台");
-    check(eng.url() === workbenchUrl, "展开保持工作台首页地址");
-    await workbench.press("Enter");
-    check(await workbench.getAttribute("aria-expanded") === "false", "Enter 收起工作台");
-    await groupLinks(eng, "工作台").first().waitFor({ state: "hidden" });
-    await nav(eng).getByRole("link", exact("3D 模型配置")).click();
-    await model.waitFor();
-    await workbench.click();
-    await eng.waitForURL(workbenchUrl);
-    await selected(eng, "工作台");
-    check(await workbench.getAttribute("aria-expanded") === "true", "跨模块返回首页并展开工作台");
     const filteredHome = workbenchUrl + "&reviewStatus=working";
     await eng.goto(filteredHome);
+    const working = eng.getByRole("main", exact("技术工作台")).getByRole("button", exact("处理中"));
+    await working.waitFor();
+    const beforeHomeToggle = await viewState(eng);
     await workbench.click();
+    await verifyGroup(eng, "工作台", true);
     await selected(eng, "工作台");
-    check(eng.url() === filteredHome && await workbench.getAttribute("aria-expanded") === "true",
-      "工作台开合保留现有待办筛选");
-    results.push("工作台整行展开和收起、跨模块进首页并展开、保留当前筛选");
+    await workbench.press("Enter");
+    await verifyGroup(eng, "工作台", false);
+    await sameView(eng, beforeHomeToggle, "已筛选的工作台");
+    check(await working.getAttribute("aria-pressed") === "true", "整行开合保留技术待办当前筛选");
+    results.push("工作台整行与回车开合、保留本页筛选");
 
-    const prices = nav(eng).getByRole("link", exact("价格库"));
-    const priceUrl = new URL("?view=prices", modelRoute).href;
+    const prices = groupToggle(eng, "价格库");
     await prices.click();
-    await eng.waitForURL(priceUrl);
     await verifyGroup(eng, "价格库", true);
-    await selected(eng, "价格库");
-    await prices.click();
+    await selected(eng, "工作台");
+    await sameView(eng, beforeHomeToggle, "从工作台展开价格库");
+    await prices.locator(".workspace-rail-chevron").click();
     await verifyGroup(eng, "价格库", false);
-    check(eng.url() === priceUrl, "价格库首页原位收起");
+    await sameView(eng, beforeHomeToggle, "从工作台收起价格库");
     await prices.press("Enter");
     await verifyGroup(eng, "价格库", true);
     await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("喷涂价格"))).click();
     await verifyDestination(eng, "?view=prices&library=coating", "喷涂价格");
     await selected(eng, "喷涂价格");
-    const coatingUrl = eng.url();
-    const beforeToggle = await eng.evaluate(() => history.length);
+    const beforeToggle = await viewState(eng);
     await prices.click();
     await verifyGroup(eng, "价格库", false);
     await prices.click();
     await verifyGroup(eng, "价格库", true);
     await selected(eng, "喷涂价格");
     await verifyDestination(eng, "?view=prices&library=coating", "喷涂价格");
-    check(eng.url() === coatingUrl && await eng.evaluate(() => history.length) === beforeToggle,
-      "价格库整行开合保留喷涂价格当前视图及历史");
-    results.push("价格库跨模块默认展开、整行和回车开合、保留当前子库与浏览历史");
+    await sameView(eng, beforeToggle, "喷涂价格");
+    results.push("价格库跨页整行和箭头原位开合，点喷涂才切换，开合保留子库和历史");
 
     await nav(eng).getByRole("link", exact("3D 模型配置")).click();
     await model.waitFor();
@@ -383,9 +385,13 @@ async page => {
     results.push("左下两行尺寸、右侧弹层互斥和返回焦点、日历及三种主题切换");
 
     await eng.setViewportSize({ width: 390, height: 760 });
+    await eng.goto(workbenchUrl);
     await layout(eng, 64);
-    await eng.getByRole("button", exact("展开侧栏")).click();
+    const beforeNarrow = await viewState(eng);
+    await prices.click();
     await layout(eng, 240, 64);
+    await verifyGroup(eng, "价格库", true);
+    await sameView(eng, beforeNarrow, "窄窗口从图标展开价格库");
     await prices.click();
     await verifyGroup(eng, "价格库", false);
     await prices.click();
