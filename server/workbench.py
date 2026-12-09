@@ -25,6 +25,7 @@ import engineering_projects
 import engineering_stock
 import engineering_takeoff
 import engineering_drawings
+import engineering_drawing_paper
 import price_library
 import quote_flow
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
@@ -108,7 +109,7 @@ def init(path):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA)
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_drawing_paper.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -612,6 +613,18 @@ class Handler(BaseHTTPRequestHandler):
         if asset:
             name, body = engineering_drawings.artifact(db, subject, revision, workspace, payload, root, exchange, asset)
             if asset.endswith(".svg"):
+                def load_dwg():
+                    return engineering_drawings.artifact(
+                        db, subject, revision, workspace, payload, root, exchange, asset[:-4] + ".dwg",
+                    )[1]
+
+                job = None if asset.startswith("basis_") else engineering_drawings.lookup(db, subject, revision, workspace)
+                need(job or asset.startswith("basis_"), "此修订尚未归档该图纸。", 404)
+                try:
+                    body = engineering_drawing_paper.preview(db, root, body, load_dwg,
+                                                             drawing_token=job["token"] if job else None)
+                except (OSError, ValueError):
+                    need(False, "横版 A4 预览暂时无法生成。", 503)
                 return self.reply(200, body, "image/svg+xml; charset=utf-8", {
                     "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
                 })

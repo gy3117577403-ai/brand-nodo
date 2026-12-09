@@ -226,7 +226,9 @@ export function CabinetDrawings({ task, revision, workspace, label, historical, 
         <div className="eng-draw-workspace">
           <header className="eng-draw-caption">
             <div><h3>{current.name}</h3><p>{[current.code, reference || reuse ? base?.label : label].filter(Boolean).join(" · ")}</p></div>
-            {(reference || reuse) && base && <small>{[base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ")} mm</small>}
+            <small>{[(reference || reuse) && base
+              ? [base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ") + " mm" : "",
+              "横版 A4"].filter(Boolean).join(" · ")}</small>
           </header>
           <DrawingSurface key={current.preview} sheet={current} />
           {pendingDraft && !reference && <small className="eng-draw-note">图纸对应已保存的 {label}。</small>}

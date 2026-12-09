@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import uuid
 from pathlib import Path
 from urllib.error import HTTPError
@@ -380,6 +381,39 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(404, lambda: urlopen(original_url, timeout=3))
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, v2))
+
+    def test_a4_preview_reflows_old_paper_once_and_keeps_native_a4(self):
+        paper = wb.engineering_drawing_paper
+        old = b'<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297"/>'
+        landscape = b'<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"/>'
+        tall = b'<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 210 297"/>'
+        self.assertFalse(paper.is_landscape_a4(old))
+        self.assertFalse(paper.is_landscape_a4(tall))
+        self.assertTrue(paper.is_landscape_a4(landscape))
+        legacy = self.exchange.parent
+        with patch.object(paper, "convert", return_value=landscape) as render:
+            same = paper.preview(self.db, legacy, landscape, lambda: self.fail("原生横版无需读取 DWG"))
+            self.assertEqual(same, landscape)
+            for _ in range(2):
+                self.assertEqual(paper.preview(self.db, legacy, old, lambda: b"archived dwg"), landscape)
+            render.assert_called_once_with(legacy, b"archived dwg")
+        with patch.object(paper, "convert", return_value=tall):
+            with self.assertRaisesRegex(ValueError, "完整的横版 A4"):
+                paper.preview(self.db, legacy, old, lambda: b"different dwg")
+
+        key, _, _ = self.local_archive()
+        token = "a4-generated"
+        with self.db:
+            self.db.execute(
+                "INSERT INTO engineering_drawing_jobs VALUES(?,?,?,?,?,?,NULL)",
+                (1, key, 1, token, "model-hash", "ready"),
+            )
+        with patch.object(paper, "convert", return_value=landscape):
+            paper.preview(self.db, legacy, old, lambda: b"archived dwg", drawing_token=token)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_a4_previews").fetchone()[0], 2)
+        self.project(key, "/delete", {})
+        bases = self.db.execute("SELECT drawing_token FROM engineering_drawing_a4_previews").fetchall()
+        self.assertEqual([row["drawing_token"] for row in bases], [None])
 
     def test_drawings_require_hole_table_and_labels_to_match_the_archived_right_door(self):
         drawing = wb.engineering_drawings
