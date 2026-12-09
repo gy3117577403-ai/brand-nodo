@@ -69,7 +69,7 @@ export function mount(host: HTMLElement, onValueChange: (value: string) => void)
   };
 }
 
-export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationViews, currentViewHref: () => string,
+export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationViews, currentChildHref: () => string | null,
   tools?: WorkspaceToolsOptions) {
   const links = Array.from(host.querySelectorAll<HTMLAnchorElement>("[data-workspace-view]"), link => ({
     value: link.dataset.workspaceView!,
@@ -81,6 +81,6 @@ export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationV
   return (current: string, dashboardHref: string) => {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
     flushSync(() => root.render(<WorkspaceNavigation host={host} items={items} current={current}
-      currentHref={currentViewHref()} dashboardHref={dashboardHref} views={views} tools={tools} />));
+      currentChildHref={currentChildHref()} dashboardHref={dashboardHref} views={views} tools={tools} />));
   };
 }

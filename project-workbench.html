@@ -83,8 +83,8 @@
 
     .workspace {
       display: grid;
-      --workspace-rail-open: 224px;
-      --workspace-rail-closed: 56px;
+      --workspace-rail-open: 232px;
+      --workspace-rail-closed: 64px;
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       height: 100vh;
@@ -638,7 +638,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=5">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=73">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=74">
 </head>
 <body>
   <div class="workspace">
@@ -986,7 +986,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=73"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=74"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=20"></script>
   <script src="./workbench-home.js?v=20"></script>
@@ -1672,18 +1672,24 @@
       ]
     };
 
-    function currentViewHref() {
-      if (activeView === homeView) return navigationViews.dashboard[0].href;
-      if (activeView === engineeringView) return navigationViews[engineeringSection === "models" ? "models" : "dashboard"][0].href;
-      if (activeView === customerView) return workspaceDestination({ role:"sales", view:"customers" });
-      if (activeView === priceView) {
-        const library = new URLSearchParams(location.search).get("library") || "accessory";
-        return workspaceDestination({ view: "prices", library });
+    function currentChildHref() {
+      const route = new URLSearchParams(location.search);
+      if ((activeView === homeView && location.hash === todoAnchor) ||
+          (activeView === engineeringView && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor)) {
+        return navigationViews.dashboard[0].href;
       }
-      if (activeView === salesView || activeView === salesRecordView) return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
-      if (state.role === "all") return workspaceDestination({ scope: state.scope });
-      if (state.status !== "all") return workspaceDestination({ role: state.role, status: state.status });
-      return workspaceDestination({ role: state.role, scope: state.scope });
+      if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
+      if (activeView === priceView) {
+        const library = route.get("library");
+        return library ? workspaceDestination({ view: "prices", library }) : null;
+      }
+      if (activeView === salesView && (route.has("queue") || (route.has("sentFrom") && route.has("sentTo")))) {
+        return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
+      }
+      if (activeView === listView && state.role === "all" && route.get("scope") === state.scope) {
+        return workspaceDestination({ scope: state.scope });
+      }
+      return null;
     }
 
     const workspaceTabs = engineeringWorkspace
@@ -1694,7 +1700,7 @@
       if (workspaceTabs.includes(link.dataset.workspaceView)) cell.hidden = false;
       else cell.remove();
     }
-    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceSidebar, navigationViews, currentViewHref, workspaceTools);
+    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceSidebar, navigationViews, currentChildHref, workspaceTools);
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);

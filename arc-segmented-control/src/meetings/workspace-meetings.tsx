@@ -535,7 +535,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
       <DialogTrigger asChild>
         <button className="workspace-meeting-trigger" type="button" aria-label="会议日历" title="会议日历">
           <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span className="workspace-rail-label" aria-hidden="true">会议日历</span>
+          <span className="workspace-rail-label" aria-hidden="true">日历</span>
         </button>
       </DialogTrigger>
       <DialogContent

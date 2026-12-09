@@ -56,6 +56,8 @@ export interface UserMenuProps {
   showSignOut?: boolean;
   signOutKeys?: string[];
   align?: "start" | "center" | "end";
+  /** Places the desktop panel to the right of the trigger and aligns its bottom edge. */
+  side?: "bottom" | "right";
   /** Shows the name and a chevron beside the avatar. */
   showName?: boolean;
   open?: boolean;
@@ -84,6 +86,11 @@ const panelMotion: Variants = {
   closed: { opacity: 0, scale: .94 },
   open: { opacity: 1, scale: 1, transition: { type: "spring", visualDuration: .3, bounce: 0, opacity: { duration: motionTokens.duration.fast, ease: enter }, delayChildren: .03, staggerChildren: .016 } },
   exit: { opacity: 0, scale: .97, transition: { duration: motionTokens.duration.instant, ease: exitEase } },
+};
+const sidebarPanelMotion: Variants = {
+  closed: { opacity: 0, x: -5, scale: .98 },
+  open: { opacity: 1, x: 0, scale: 1, transition: { duration: .18, ease: enter } },
+  exit: { opacity: 0, x: -3, scale: .99, transition: { duration: .12, ease: exitEase } },
 };
 const sheetMotion: Variants = {
   closed: { y: "100%" },
@@ -146,7 +153,7 @@ function focusStop(stop: HTMLElement | undefined) {
   target?.focus({ preventScroll: true });
 }
 
-export function UserMenu({ user, status: statusProp, defaultStatus = "available", onStatusChange, theme: themeProp, defaultTheme = "system", onThemeChange, showTheme = true, themeReadOnly = false, items = [], onSignOut, showSignOut = false, signOutKeys, align = "end", showName = false, open: openProp, defaultOpen = false, onOpenChange, portal = true, ref, className }: UserMenuProps) {
+export function UserMenu({ user, status: statusProp, defaultStatus = "available", onStatusChange, theme: themeProp, defaultTheme = "system", onThemeChange, showTheme = true, themeReadOnly = false, items = [], onSignOut, showSignOut = false, signOutKeys, align = "end", side = "bottom", showName = false, open: openProp, defaultOpen = false, onOpenChange, portal = true, ref, className }: UserMenuProps) {
   const id = useId();
   const menuId = `${id}-menu`;
   const triggerId = `${id}-trigger`;
@@ -215,7 +222,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
     return () => cancelAnimationFrame(frame);
   }, [open, sheet]);
 
-  // The panel is placed against the trigger and scales from the avatar's center, flipping above when there is no room below.
+  // Anchor the desktop panel to the trigger and keep it within the viewport.
   useLayoutEffect(() => {
     if (!open || sheet) return;
     const place = () => {
@@ -229,15 +236,21 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
         left = (root?.left ?? 0) + panel.offsetLeft;
         top = (root?.top ?? 0) + panel.offsetTop;
       } else {
-        const wanted = align === "start" ? rect.left : align === "center" ? rect.left + rect.width / 2 - width / 2 : rect.right - width;
-        left = Math.min(Math.max(12, wanted), window.innerWidth - width - 12);
-        const below = rect.bottom + 8;
-        top = below + height > window.innerHeight - 12 && rect.top - 8 - height > 12 ? rect.top - 8 - height : below;
+        if (side === "right") {
+          left = Math.max(12, Math.min(rect.right + 20, window.innerWidth - width - 12));
+          top = Math.max(12, Math.min(rect.bottom, window.innerHeight - 12) - height);
+        } else {
+          const wanted = align === "start" ? rect.left : align === "center" ? rect.left + rect.width / 2 - width / 2 : rect.right - width;
+          left = Math.min(Math.max(12, wanted), window.innerWidth - width - 12);
+          const below = rect.bottom + 8;
+          top = below + height > window.innerHeight - 12 && rect.top - 8 - height > 12 ? rect.top - 8 - height : below;
+        }
         panel.style.left = `${left}px`;
         panel.style.top = `${top}px`;
       }
       const faceCenter = rect.left + Math.min(rect.width, 40) / 2;
-      const originX = align === "end" && rect.width > 40 ? rect.right - 20 - left : faceCenter - left;
+      const originX = side === "right" ? rect.right - left :
+        align === "end" && rect.width > 40 ? rect.right - 20 - left : faceCenter - left;
       panel.style.setProperty("--origin-x", `${Math.min(Math.max(0, originX), width)}px`);
       panel.style.setProperty("--origin-y", top < rect.top ? `${height}px` : "0px");
     };
@@ -246,7 +259,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [open, sheet, inline, align]);
+  }, [open, sheet, inline, align, side]);
 
   // Outside presses close the panel. The sheet has its own scrim.
   useEffect(() => {
@@ -416,8 +429,8 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
   </>;
 
   const panel = <AnimatePresence>
-    {open && !sheet && <motion.div key="panel" ref={surfaceRef} {...menuProps} className={`${styles.panel} arc-workbench-theme`} data-identity-only={!hasActions || undefined} data-inline={inline || undefined} data-align={align}
-      variants={reduced ? stillMotion : panelMotion} initial="closed" animate="open" exit="exit">
+    {open && !sheet && <motion.div key="panel" ref={surfaceRef} {...menuProps} className={`${styles.panel} arc-workbench-theme`} data-identity-only={!hasActions || undefined} data-inline={inline || undefined} data-align={align} data-side={side}
+      variants={reduced ? stillMotion : side === "right" ? sidebarPanelMotion : panelMotion} initial="closed" animate="open" exit="exit">
       {content}
     </motion.div>}
   </AnimatePresence>;
@@ -436,6 +449,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
   return <span ref={rootRef} className={`${styles.root} arc-workbench-theme`}>
     <button ref={setTriggerRef} id={triggerId} type="button" className={[styles.trigger, className].filter(Boolean).join(" ")} data-state={open ? "open" : "closed"} data-name={showName || undefined}
       aria-haspopup={surfaceRole} aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={`账号菜单，${user.name}${showStatus ? `，${statusLabel(status)}` : ""}`}
+      title={side === "right" ? user.name : undefined}
       onClick={onTriggerClick} onKeyDown={onTriggerKeyDown}>
       <Face user={user} status={showStatus ? status : undefined} size="sm" />
       {showName && <><span className={styles.triggerName}>{user.name}</span><ChevronDown className={styles.chevron} size={14} strokeWidth={1.75} aria-hidden="true" /></>}

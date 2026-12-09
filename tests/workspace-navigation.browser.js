@@ -44,6 +44,14 @@ async page => {
   const primary = tab => nav(tab).locator(".workspace-nav-item");
   const groupToggle = (tab, label) => nav(tab).getByRole("button", { name: new RegExp("^(展开|收起)" + label + "导航$") });
   const groupLinks = (tab, label) => nav(tab).getByRole("list", exact(label + "入口")).getByRole("link");
+  async function selected(tab, label) {
+    await tab.waitForFunction(expected => {
+      const current = document.querySelectorAll('#workspace-navigation [aria-current="page"]');
+      const filled = document.querySelectorAll('#workspace-navigation [data-current], #workspace-navigation .workspace-rail-child[aria-current="page"]');
+      return current.length === 1 && filled.length === 1 && current[0].textContent.trim() === expected;
+    }, label);
+  }
+
   async function reveal(tab, label) {
     const button = groupToggle(tab, label);
     if (await button.getAttribute("aria-expanded") === "false") await button.click();
@@ -58,7 +66,7 @@ async page => {
       const box = rail.getBoundingClientRect();
       const content = document.querySelector(".workspace > main:not([hidden])").getBoundingClientRect();
       const tools = rail.querySelector(".workspace-rail-tools").getBoundingClientRect();
-      return Math.abs(box.width - wantWidth) < .75 && box.left === 0 && box.top === 0 &&
+      return box.width === wantWidth && box.left === 0 && box.top === 0 &&
         Math.abs(content.left - wantStart) < .75 && content.top === 0 &&
         Math.abs(tools.bottom - box.bottom) < .75 && !document.querySelector("#workspace-topbar");
     }, [width, pageStart]);
@@ -85,7 +93,8 @@ async page => {
 
   try {
     const admin = await open(adminUrl + "?view=dashboard");
-    await layout(admin, 224);
+    await layout(admin, 232);
+    await selected(admin, "工作台");
     check(JSON.stringify(await primary(admin).allTextContents()) === JSON.stringify(Object.keys(paths)), "管理员仍可进入四个原有模块");
     for (const [module, expected] of Object.entries(paths)) {
       await reveal(admin, module);
@@ -96,7 +105,7 @@ async page => {
         check(await link.getAttribute("href") === new URL(route, adminUrl).href, label + " 原始链接");
         await link.click();
         await verifyDestination(admin, route, label);
-        check(await link.getAttribute("aria-current") === "page", label + " 当前页高亮");
+        await selected(admin, label);
       }
     }
     await admin.goBack();
@@ -116,6 +125,11 @@ async page => {
 
     const sales = await open(salesUrl + "?view=dashboard");
     check(JSON.stringify(await primary(sales).allTextContents()) === JSON.stringify(["工作台", "项目列表", "销售报价"]), "销售岗位保持原入口范围");
+    await selected(sales, "工作台");
+    await nav(sales).getByRole("link", exact("销售报价")).click();
+    await sales.waitForURL(new URL("?role=sales", salesUrl).href);
+    await selected(sales, "销售报价");
+    check(await groupToggle(sales, "销售报价").getAttribute("aria-expanded") === "false", "报价首页不默认选中全部报价");
     await reveal(sales, "销售报价");
     await groupLinks(sales, "销售报价").and(nav(sales).getByRole("link", exact("客户管理"))).click();
     await verifyDestination(sales, "?role=sales&view=customers", "客户管理");
@@ -126,7 +140,7 @@ async page => {
     const cabinetTask = start.searchParams.get("cabinetTask");
     if (cabinetTask) modelRoute.searchParams.set("cabinetTask", cabinetTask);
     const eng = await open(modelRoute.href);
-    await layout(eng, 224);
+    await layout(eng, 232);
     check(JSON.stringify(await primary(eng).allTextContents()) === JSON.stringify(["工作台", "3D 模型配置", "价格库"]), "技术岗位菜单");
     const model = eng.getByRole("main", exact("3D 模型配置"));
     await model.waitFor();
@@ -135,21 +149,61 @@ async page => {
       await model.locator("canvas").first().waitFor();
       await model.getByRole("link", { name: /B1 历史/ }).waitFor();
     }
+    await selected(eng, "3D 模型配置");
+    for (const label of ["工作台", "价格库"]) {
+      check(await groupToggle(eng, label).getAttribute("aria-expanded") === "false", label + " 在独立模型页面默认收起");
+    }
+    await reveal(eng, "价格库");
+    await selected(eng, "3D 模型配置");
+    check(eng.url() === modelRoute.href, "展开价格库不会离开工程");
+    await eng.waitForFunction(() => {
+      const item = document.querySelector('[data-rail-module="prices"] .workspace-nav-label');
+      const primary = item.closest("a");
+      const child = document.querySelector('[data-rail-module="prices"] .workspace-rail-child');
+      return getComputedStyle(primary).fontSize === "15px" && getComputedStyle(primary).height === "36px" &&
+        getComputedStyle(child).fontSize === "14px" && getComputedStyle(child).height === "32px" &&
+        getComputedStyle(child.parentElement).borderInlineStartWidth === "0px" &&
+        child.getBoundingClientRect().left + parseFloat(getComputedStyle(child).paddingInlineStart) -
+          item.getBoundingClientRect().left === 12 &&
+        getComputedStyle(document.querySelector(".workspace-rail-module[data-current]")).backgroundColor === "rgb(235, 235, 238)";
+    });
+    results.push("模型页默认收起、浅灰单一高亮及二级缩进和字号");
+
     await eng.getByRole("button", exact("收起侧栏")).click();
-    await layout(eng, 56);
+    await layout(eng, 64);
     check(eng.url() === modelRoute.href, "收起保持模型单据和图版");
     await eng.reload();
-    await layout(eng, 56);
+    await layout(eng, 64);
     check(eng.url() === modelRoute.href, "刷新恢复图标栏和工程路由");
-    await nav(eng).getByRole("button", exact("工作台")).click();
-    await layout(eng, 224);
-    check(eng.url() === modelRoute.href, "点分组图标先原位展开");
+    const workbench = nav(eng).getByRole("link", exact("工作台"));
+    const workbenchUrl = new URL("?view=dashboard", modelRoute).href;
+    await workbench.click();
+    await eng.waitForURL(workbenchUrl);
+    await layout(eng, 64);
+    await selected(eng, "工作台");
+    await workbench.press("ArrowRight");
+    await layout(eng, 232);
+    await selected(eng, "工作台");
+    check(eng.url() === workbenchUrl, "展开工作台不触发二级跳转");
     await groupLinks(eng, "工作台").and(nav(eng).getByRole("link", exact("技术待办"))).click();
     await verifyDestination(eng, "?view=dashboard#engineering-tasks", "技术待办");
+    await selected(eng, "技术待办");
+    await eng.goBack();
+    await eng.waitForURL(workbenchUrl);
+    await selected(eng, "工作台");
+    check(await groupToggle(eng, "工作台").getAttribute("aria-expanded") === "false", "回到模块首页时仅选中一级");
+    await eng.goForward();
+    await selected(eng, "技术待办");
+    await workbench.click();
+    await eng.waitForURL(workbenchUrl);
+    await selected(eng, "工作台");
+    check(await groupToggle(eng, "工作台").getAttribute("aria-expanded") === "false", "点工作台退出待办锚点");
+    results.push("工作台图标直达、箭头只展开、技术待办独立高亮与前进后退");
+
     await nav(eng).getByRole("link", exact("3D 模型配置")).click();
     await model.waitFor();
     await eng.keyboard.press("[");
-    await layout(eng, 56);
+    await layout(eng, 64);
     results.push("技术岗位三入口、AE-202 模型回查、图标栏、刷新与快捷键");
 
     const search = eng.getByRole("button", exact("导航搜索"));
@@ -173,11 +227,24 @@ async page => {
     const account = eng.getByRole("button", { name: /账号菜单.*技术岗/ });
     for (const tool of [notice, calendar, account]) {
       const box = await tool.boundingBox();
-      check(box.x < 56 && box.y > 720, "图标栏工具固定在左下");
+      check(box.width === 40 && box.height === 40 && box.x < 64 && box.y > 720, "图标栏左下三个点击区为 40 × 40");
+    }
+    await eng.getByRole("button", exact("展开侧栏")).click();
+    await layout(eng, 232);
+    const [calendarBox, noticeBox, accountBox] = await Promise.all([calendar.boundingBox(), notice.boundingBox(), account.boundingBox()]);
+    check(calendarBox.y === noticeBox.y && calendarBox.x < noticeBox.x && Math.abs(calendarBox.width - noticeBox.width) < .5 &&
+      calendarBox.height === 36 && noticeBox.height === 36 && accountBox.height === 46 && accountBox.y > calendarBox.y,
+      "日历通知等宽同排，账号独立一行 " + JSON.stringify([calendarBox, noticeBox, accountBox]));
+    check(await account.locator('[data-size="sm"]').evaluate(node => node.getBoundingClientRect().width === 28), "账号头像 28 px");
+
+    async function besideRail(panel) {
+      await panel.waitFor();
+      const box = await panel.boundingBox();
+      check(box.x >= 232 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900, "工具浮层在侧栏右边且完全可见");
     }
     await notice.click();
     const notices = eng.getByRole("dialog", exact("通知"));
-    await notices.waitFor();
+    await besideRail(notices);
     await notices.getByRole("button", exact("未读")).click();
     await notices.getByRole("button", exact("关闭通知")).click();
     await notices.waitFor({ state: "hidden" });
@@ -186,6 +253,15 @@ async page => {
     await meetings.waitFor();
     await eng.keyboard.press("Escape");
     await meetings.waitFor({ state: "hidden" });
+    await notice.click();
+    await notices.waitFor();
+    await account.click();
+    const accountMenu = eng.getByRole("menu", { name: /账号菜单.*技术岗/ });
+    await besideRail(accountMenu);
+    await notices.waitFor({ state: "hidden" });
+    await eng.keyboard.press("Escape");
+    await accountMenu.waitFor({ state: "hidden" });
+    await account.and(eng.locator(":focus")).waitFor();
     await account.click();
     const theme = eng.getByRole("group", exact("主题"));
     for (const [label, expected] of [["深色", "dark"], ["跟随系统", "light"], ["浅色", "light"]]) {
@@ -197,26 +273,26 @@ async page => {
     await eng.getByRole("menuitem", exact("个人资料")).click();
     await eng.getByRole("dialog", exact("个人资料")).getByText("技术岗", { exact: true }).waitFor();
     await eng.keyboard.press("Escape");
-    results.push("左下日历、通知、岗位资料和三种主题切换");
+    results.push("左下两行尺寸、右侧弹层互斥和返回焦点、日历及三种主题切换");
 
     await eng.setViewportSize({ width: 390, height: 760 });
-    await layout(eng, 56);
+    await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
-    await layout(eng, 224, 56);
+    await layout(eng, 232, 64);
     await reveal(eng, "价格库");
     await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("包装价格"))).click();
     await verifyDestination(eng, "?view=prices&library=packaging", "包装价格");
-    await layout(eng, 56);
+    await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
     await search.click();
     await query.fill("技术待办");
     await query.press("Escape");
     await search.and(eng.locator(":focus")).waitFor();
     await eng.keyboard.press("Escape");
-    await layout(eng, 56);
+    await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
     await calendar.press("Escape");
-    await layout(eng, 56);
+    await layout(eng, 64);
     check(await eng.evaluate(() => document.documentElement.scrollWidth === innerWidth), "窄屏无横向溢出");
     results.push("390 px 浮层展开、选择后自动收回及两层 Esc");
     check(errors.length === 0, errors.join("\n"));

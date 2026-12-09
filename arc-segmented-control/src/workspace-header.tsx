@@ -56,41 +56,43 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
 
   return (
     <div className="workspace-rail-tools" aria-label="工作区工具">
-      <WorkspaceMeetings
-        ownerId={ownerId}
-        ownerName={name}
-        people={meetingPeople}
-        open={surface === "meetings"}
-        onOpenChange={open => changeSurface("meetings", open)}
-      />
-      <div className="workspace-rail-notifications">
-        <NotificationCenter
-          notifications={initialNotifications}
-          open={surface === "notifications"}
-          onOpenChange={open => changeSurface("notifications", open)}
-          onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
-          onDismiss={item => rememberNotification(item.id, "dismissed")}
-          onNavigate={onNavigate}
-          placement="sidebar"
+      <div className="workspace-rail-shortcuts">
+        <WorkspaceMeetings
+          ownerId={ownerId}
+          ownerName={name}
+          people={meetingPeople}
+          open={surface === "meetings"}
+          onOpenChange={open => changeSurface("meetings", open)}
         />
+        <div className="workspace-rail-notifications">
+          <NotificationCenter
+            notifications={initialNotifications}
+            open={surface === "notifications"}
+            onOpenChange={open => changeSurface("notifications", open)}
+            onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+            onDismiss={item => rememberNotification(item.id, "dismissed")}
+            onNavigate={onNavigate}
+            placement="sidebar"
+          />
+        </div>
       </div>
       <div className="workspace-account" id="workspace-account">
-          <UserMenu
-            className="workspace-account-trigger"
-            user={{ name, caption: previewRole ? "岗位预览" : "当前账号" }}
-            align="start"
-            showName
-            open={surface === "account"}
-            onOpenChange={open => changeSurface("account", open)}
-            defaultTheme={appearance.preference}
-            onThemeChange={appearance.select}
-            showSignOut={!previewRole}
-            items={[
-              { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
-              { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
-              { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
-            ]}
-          />
+        <UserMenu
+          className="workspace-account-trigger"
+          user={{ name, caption: previewRole ? "岗位预览" : "当前账号" }}
+          side="right"
+          showName
+          open={surface === "account"}
+          onOpenChange={open => changeSurface("account", open)}
+          defaultTheme={appearance.preference}
+          onThemeChange={appearance.select}
+          showSignOut={!previewRole}
+          items={[
+            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
+            { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
+            { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
+          ]}
+        />
       </div>
     </div>
   );

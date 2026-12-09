@@ -36,7 +36,7 @@ interface WorkspaceNavigationProps {
   host: HTMLElement;
   items: NavigationItem[];
   current: string;
-  currentHref: string;
+  currentChildHref: string | null;
   dashboardHref: string;
   views: WorkspaceNavigationViews;
   tools?: WorkspaceToolsOptions;
@@ -63,12 +63,13 @@ function plainNavigation(event: MouseEvent<HTMLAnchorElement>) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function WorkspaceNavigation({ host, items, current, currentHref, dashboardHref, views, tools }: WorkspaceNavigationProps) {
+export function WorkspaceNavigation({ host, items, current, currentChildHref, dashboardHref, views, tools }: WorkspaceNavigationProps) {
   const id = useId();
   const compact = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(narrowQuery).matches);
+  const explicitChild = views[current]?.find(link => link.href === currentChildHref)?.href;
   const [desktopCollapsed, setDesktopCollapsed] = useState(readCollapsed);
   const [narrowOpen, setNarrowOpen] = useState(false);
-  const [expanded, setExpanded] = useState<string[]>([current]);
+  const [expanded, setExpanded] = useState<string[]>(() => explicitChild ? [current] : []);
   const [searchOpen, setSearchOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const requestedFocus = useRef<string | null>(null);
@@ -78,15 +79,15 @@ export function WorkspaceNavigation({ host, items, current, currentHref, dashboa
   useLayoutEffect(() => {
     host.toggleAttribute("data-collapsed", collapsed);
     if (!collapsed && requestedFocus.current) {
-      const link = host.querySelector<HTMLElement>('[data-workspace-view="' + requestedFocus.current + '"]');
+      const link = host.querySelector<HTMLElement>('[data-rail-module="' + requestedFocus.current + '"] .workspace-rail-child');
       requestedFocus.current = null;
       link?.focus({ preventScroll: true });
     }
   }, [host, collapsed]);
 
-  useEffect(() => {
-    setExpanded(groups => groups.includes(current) ? groups : [...groups, current]);
-  }, [current]);
+  useLayoutEffect(() => {
+    setExpanded(explicitChild ? [current] : []);
+  }, [current, explicitChild]);
 
   useEffect(() => {
     if (!compact) setNarrowOpen(false);
@@ -146,17 +147,21 @@ export function WorkspaceNavigation({ host, items, current, currentHref, dashboa
   function onNavigationKeys(event: KeyboardEvent<HTMLElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof HTMLElement)) return;
     const module = event.target.closest<HTMLElement>("[data-rail-module]");
-    const group = module?.querySelector<HTMLButtonElement>("[data-module-toggle]");
-    if (group && event.key === "ArrowRight" && event.target.matches("[data-workspace-view]")) {
+    const value = module?.dataset.railModule;
+    if (module && value && module.querySelector(".workspace-rail-subtree") &&
+        event.key === "ArrowRight" && event.target.matches("[data-workspace-view]")) {
       event.preventDefault();
-      toggleGroup(module!.dataset.railModule!, true);
-      requestAnimationFrame(() => module?.querySelector<HTMLElement>(".workspace-rail-child")?.focus());
+      if (collapsed) revealGroup(value);
+      else {
+        toggleGroup(value, true);
+        requestAnimationFrame(() => module.querySelector<HTMLElement>(".workspace-rail-child")?.focus());
+      }
       return;
     }
-    if (group && event.key === "ArrowLeft" && event.target.matches(".workspace-rail-child")) {
+    if (module && value && event.key === "ArrowLeft" && event.target.matches(".workspace-rail-child")) {
       event.preventDefault();
-      toggleGroup(module!.dataset.railModule!, false);
-      module?.querySelector<HTMLElement>("[data-workspace-view]")?.focus();
+      toggleGroup(value, false);
+      module.querySelector<HTMLElement>("[data-workspace-view]")?.focus();
       return;
     }
     const links = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-workspace-view], .workspace-rail-child")]
@@ -177,12 +182,18 @@ export function WorkspaceNavigation({ host, items, current, currentHref, dashboa
     if (plainNavigation(event) && compactSheet) dismissCompact(true);
   }
 
+  function onModuleClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (!plainNavigation(event)) return;
+    setExpanded([]);
+    onRouteClick(event);
+  }
+
   return (
     <>
       {compactSheet && <div className="workspace-rail-scrim" aria-hidden="true" onClick={() => dismissCompact(true)} />}
       <div className="workspace-rail-heading">
         <div className="workspace-rail-brand-row">
-          <a className="workspace-brand" href={dashboardHref} aria-label="NODO，返回工作台" onClick={onRouteClick}>
+          <a className="workspace-brand" href={dashboardHref} aria-label="NODO，返回工作台" onClick={onModuleClick}>
             <span className="workspace-brand-name">NODO</span>
           </a>
           <button ref={toggle} type="button" className="workspace-rail-toggle"
@@ -216,31 +227,25 @@ export function WorkspaceNavigation({ host, items, current, currentHref, dashboa
             const hasChildren = children.length > 0;
             const open = !collapsed && expanded.includes(item.value) && hasChildren;
             const active = current === item.value;
-            const childActive = active && open && children.some(link => link.href === currentHref);
+            const childActive = active && open && children.some(link => link.href === explicitChild);
+            const primaryActive = active && !childActive;
             const groupId = id + "-" + item.value;
-            const label = <><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span className="workspace-nav-label">{item.label}</span></>;
 
             return (
               <li key={item.value} data-rail-module={item.value}>
-                <div className="workspace-rail-module" data-current={active ? "" : undefined}>
-                  {collapsed && hasChildren ? (
-                    <button type="button" className="workspace-nav-item" data-workspace-view={item.value}
-                      aria-label={item.label} aria-current={active ? "page" : undefined} title={item.label}
-                      aria-expanded={false} aria-controls={groupId}
-                      onClick={() => revealGroup(item.value)}
-                      onKeyDown={event => {
-                        if (event.key === "ArrowRight") { event.preventDefault(); revealGroup(item.value); }
-                      }}>{label}</button>
-                  ) : (
-                    <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href} title={item.label}
-                      aria-label={item.label} aria-current={active && !childActive ? "page" : undefined}
-                      onClick={onRouteClick}>{label}</a>
-                  )}
+                <div className="workspace-rail-module" data-current={primaryActive ? "" : undefined}>
+                  <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
+                    onClick={onModuleClick}>
+                    <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+                    <span className="workspace-nav-label">{item.label}</span>
+                  </a>
                   {!collapsed && hasChildren && <button type="button" className="workspace-rail-group-toggle"
                     data-module-toggle={item.value}
                     aria-label={(open ? "收起" : "展开") + item.label + "导航"}
                     aria-controls={groupId} aria-expanded={open} onClick={() => toggleGroup(item.value)}>
-                    <ChevronDown size={15} strokeWidth={1.7} aria-hidden="true" />
+                    <ChevronDown size={14} strokeWidth={1.7} aria-hidden="true" />
                   </button>}
                 </div>
                 {hasChildren && <div className="workspace-rail-subtree" id={groupId} data-open={open ? "" : undefined} inert={!open}>
@@ -248,7 +253,7 @@ export function WorkspaceNavigation({ host, items, current, currentHref, dashboa
                     {children.map(child => (
                       <li key={child.href}>
                         <a className="workspace-rail-child" href={child.href}
-                          aria-current={active && child.href === currentHref ? "page" : undefined}
+                          aria-current={childActive && child.href === explicitChild ? "page" : undefined}
                           onClick={onRouteClick}>{child.label}</a>
                       </li>
                     ))}
