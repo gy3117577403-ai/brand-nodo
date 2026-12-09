@@ -314,7 +314,7 @@
   .eng-cabinet-side { align-content: start; grid-auto-rows: max-content; }
   .eng-cabinet-side,
   .eng-cabinet-columns > .eng-holes,
-  .eng-cabinet-model[data-mode="takeoff"] {
+  .eng-cabinet-model[data-mode="drawings"] {
     min-block-size: 0;
     overflow: auto;
     overscroll-behavior: contain;
@@ -322,7 +322,7 @@
     scrollbar-color: var(--scroll-thumb) transparent;
   }
 
-  .eng-cabinet-model:not([data-mode="takeoff"]),
+  .eng-cabinet-model:not([data-mode="drawings"]),
   .eng-cabinet-model > .price-model-block {
     display: flex;
     flex-direction: column;

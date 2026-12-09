@@ -132,7 +132,8 @@ async page => {
     await mode("板面开孔").click();
     await main.locator(".eng-holes").waitFor();
     await checkCanvasHeight();
-    await mode("同版取量").click();
+    await mode("出图").click();
+    await mode("取量").click();
     await model.getByRole("table", exact("板料展开明细")).waitFor();
     await mode("整柜").click();
     await mesh.waitFor();
@@ -202,7 +203,7 @@ async page => {
     return [
       "B2/V03 紧凑工具栏保留读屏名称及工程选择",
       "桌面画布铺底，窗口缩短时参数独立滚动",
-      "板面开孔、同版取量和整柜视图切换",
+      "板面开孔、出图内取量和整柜视图切换",
       "B2/V02 与 V03 原位切换",
       "B1/V01 只读归档网格与旋转",
       "B1 原图渲染及关闭焦点回位",

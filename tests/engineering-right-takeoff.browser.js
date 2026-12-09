@@ -37,7 +37,8 @@ async page => {
   }
 
   async function measure(path) {
-    await button("同版取量").click();
+    await button("出图").click();
+    await button("取量").click();
     const { state } = await read(path);
     if (state === "idle" || state === "failed") {
       await button(state === "idle" ? "生成本版取量" : "重试取量").click();

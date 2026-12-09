@@ -15,7 +15,7 @@ import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
-import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
+import { CabinetDrawings } from "./engineering-cabinet-drawings";
 import { HoleImportDialog } from "./engineering-hole-import";
 import { CabinetPlateView } from "./engineering-plate-view";
 import { useCabinetDraft } from "./engineering-project-draft";
@@ -32,7 +32,7 @@ const previewStates = {
 };
 const revisionLabel = (revision: number) => "V" + String(revision).padStart(2, "0");
 const inProgress = (preview?: CabinetPreview) => preview?.state === "queued" || preview?.state === "running";
-const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }, { value: "takeoff", label: "同版取量" }];
+const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }, { value: "drawings", label: "出图" }];
 const noFaces: CabinetFace[] = [];
 
 export function canOpenCabinet(task: EngineeringTask) {
@@ -127,7 +127,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const draftSync = useCabinetDraft(taskId, configuration?.workingDraft);
   const { draft, setDraft } = draftSync;
   const [showDraftModel, setShowDraftModel] = useState(true);
-  const [requestedMode, setModelMode] = useState("cabinet");
+  const [requestedMode, setModelMode] = useState(() =>
+    new URLSearchParams(location.search).get("cabinetView") === "drawings" ? "drawings" : "cabinet");
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
@@ -163,8 +164,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     (draftSync.base.taskVersion !== currentBase.taskVersion || draftSync.base.revision !== currentBase.revision));
   const canRequest = Boolean(configuration?.editable && !historical && !waitingApproval && !busy);
   const editing = Boolean(visibleDraft && canRequest && !stale && !switching);
-  const modelMode = requestedMode === "takeoff" && selected?.state !== "ready" ? "cabinet" : requestedMode;
-  const takeoffMode = modelMode === "takeoff";
+  const modelMode = requestedMode === "drawings" && selected?.state !== "ready" ? "cabinet" : requestedMode;
+  const drawingMode = modelMode === "drawings";
   const holeMode = modelMode === "holes";
   const modelMesh = useCabinetMesh(selected?.meshUrl);
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
@@ -481,7 +482,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     {!configuration || !project || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retry}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {takeoffMode ? null : <div className="eng-cabinet-side">
+      {drawingMode ? null : <div className="eng-cabinet-side">
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
           rightHand={rightHand} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
@@ -536,10 +537,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
-            <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : holeMode && plateName ? plateName
+            <h2 id="engineering-viewport-title">{drawingMode ? "工程出图" : holeMode && plateName ? plateName
               : draftModel ? "草稿三维" : "整柜三维"}</h2>
             <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
-              : dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
+              : (drawingMode ? spec.model + " · " + (spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)) + " · " : "")
+                + dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
             {!local && visibleDraft && working && <Button size="sm" variant="secondary" onClick={() => {
@@ -554,9 +556,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             </span>
           </div>
         </header>
-        {takeoffMode && selected?.state === "ready" ? <CabinetTakeoff key={selected.meshUrl}
-          task={taskId} workspace={local || Boolean(draftModel)} revision={selected.revision}
-          label={draftModel ? "草稿三维" : revisionLabel(selected.revision)} draft={Boolean(visibleDraft && !draftModel)} />
+        {drawingMode && selected?.state === "ready" ? <CabinetDrawings key={selected.meshUrl}
+          task={taskId} workspace={local} revision={selected.revision}
+          label={draftModel ? "草稿三维" : revisionLabel(selected.revision)} historical={historical}
+          draftGeometry={Boolean(draftModel)} pendingDraft={Boolean(visibleDraft && !draftModel)} />
         : modelMesh.error ? <div className="eng-plate-empty" role="alert">
           <span>{modelMesh.error}</span><Button size="sm" variant="secondary" onClick={modelMesh.retry}>重试</Button>
         </div>
@@ -572,7 +575,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           meshUrl={configuration.viewerAvailable && modelMesh.mesh ? selected?.meshUrl ?? null : null}
           emptyLabel={selected?.message || (modelMesh.loading ? "正在读取 CAD 网格…" : busy ? "正在生成核对三维" : workerHint || viewerHint ||
             (spec.model === "AE-101" && !spec.doorHinge ? "请确认单开门方向" : "暂无归档三维"))} />}
-        {takeoffMode && workflow}
+        {drawingMode && workflow}
       </section>
     </div>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}

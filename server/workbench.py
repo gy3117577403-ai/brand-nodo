@@ -24,6 +24,7 @@ import engineering_models
 import engineering_projects
 import engineering_stock
 import engineering_takeoff
+import engineering_drawings
 import price_library
 import quote_flow
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
@@ -107,7 +108,7 @@ def init(path):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA)
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -576,10 +577,65 @@ class Handler(BaseHTTPRequestHandler):
                 })
         return self.reply(200, encoded(engineering_takeoff.view(db, task, revision, exchange)).encode())
 
+    def serve_drawings(self, db, reference, revision, asset, member, exchange, *, workspace):
+        read = self.command in ("GET", "HEAD")
+        root = engineering_drawings.legacy_root(exchange, getattr(self.server, "cad_drawing_root", None))
+        with db:
+            if not read:
+                db.execute("BEGIN IMMEDIATE")
+            if workspace:
+                row, task = engineering_projects.find(db, COMPANY, member, reference)
+                need(row and task is None, "请从生效工程修订查看出图。", 404)
+                subject = row["id"]
+                active = engineering_projects.active_model(db, row, None)
+                editable = True
+                url = f"{engineering.BASE}{engineering_projects.PATH}/{reference}/previews/{revision}/drawings"
+            else:
+                task = engineering.find(db, COMPANY, reference)
+                need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
+                versions = engineering_changes.versions(db, task)
+                need(any(version["revision"] == revision for version in versions), "未找到该工程修订。", 404)
+                subject = task["id"]
+                active = engineering_changes.baseline(db, task, versions)
+                editable = (task["state"] in {"working", "done"} and not engineering_changes.open_change(db, task))
+                url = f"{engineering.BASE}/{reference}/cabinet/{revision}/drawings"
+            allowed = bool(editable and active and active["revision"] == revision)
+            payload = engineering_drawings.model(db, subject, revision, workspace)
+            if not workspace:
+                quantity = engineering.configuration_packet(task)["specs"].get("quantity")
+                if positive(quantity):
+                    value = float(quantity)
+                    payload["quantity"] = int(value) if value.is_integer() else value
+            if not read:
+                engineering_drawings.start(db, subject, revision, workspace, exchange, root, payload, allowed)
+
+        if asset:
+            name, body = engineering_drawings.artifact(db, subject, revision, workspace, payload, root, exchange, asset)
+            if asset.endswith(".svg"):
+                return self.reply(200, body, "image/svg+xml; charset=utf-8", {
+                    "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                })
+            return self.reply_file(name, body)
+
+        result = engineering_drawings.public_drawings(db, subject, revision, workspace, exchange, root, payload, allowed, url)
+        return self.reply(200, encoded(result).encode())
+
     def serve_cabinet(self, db, steps, origin, role, member):
         need(role == "engineering", "当前岗位无权查看柜体工程。", 403)
         task_id = uid(steps[0])
         exchange = getattr(self.server, "cad_exchange", None)
+        if len(steps) >= 4 and steps[3] == "drawings":
+            need(len(steps) in (4, 5) and re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
+            if self.command == "POST":
+                need(len(steps) == 4 and origin in self.server.origins
+                     and self.headers.get("X-NODO-Request") == "engineering", "请求来源无效。", 403)
+                length = int(self.headers.get("Content-Length", 0))
+                need(0 <= length <= 64, "出图请求过大。", 413)
+                self.rfile.read(length)
+            else:
+                need(self.command in ("GET", "HEAD"), "出图地址无效。", 404)
+            return self.serve_drawings(db, task_id, int(steps[2]), steps[4] if len(steps) == 5 else None,
+                                       member, exchange, workspace=False)
         if len(steps) >= 4 and steps[3] == "takeoff":
             task = engineering.find(db, COMPANY, task_id)
             need(task["assignee"] == member, "柜体工程仅对技术经办人开放。", 404)
@@ -738,6 +794,10 @@ class Handler(BaseHTTPRequestHandler):
     def serve_project_preview(self, db, reference, path, read, member, exchange):
         need(len(path) in (3, 4) and re.fullmatch(r"[1-9][0-9]{0,8}", path[1]), "工程修订无效。", 404)
         revision = int(path[1])
+        if path[2] == "drawings":
+            need(read or len(path) == 3, "出图地址无效。", 404)
+            return self.serve_drawings(db, reference, revision, path[3] if len(path) == 4 else None,
+                                       member, exchange, workspace=True)
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         need(row, "该工程还没有归档三维。", 404)
         if read and path[2:] == ["mesh"]:
@@ -1116,6 +1176,7 @@ def main():
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
     parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
     parser.add_argument("--cad-exchange", type=Path, help="本机已授权的旧版 CAD 任务交换目录")
+    parser.add_argument("--cad-drawing-root", type=Path, help="旧版 NODO 出图资源所在的本机项目目录")
     parser.add_argument("--price-covers", type=Path, help="可选的高清封面目录，含 thumbnails")
     parser.add_argument("--approved-quotes", type=Path, help="由工作区运维提供，关联原报价的已批准版本清单")
     args = parser.parse_args()
@@ -1144,6 +1205,7 @@ def main():
     service.price_assets = args.price_assets
     service.price_viewer = args.price_viewer
     service.cad_exchange = args.cad_exchange.resolve() if args.cad_exchange else None
+    service.cad_drawing_root = args.cad_drawing_root.resolve() if args.cad_drawing_root else None
     service.price_covers = args.price_covers
     service.serve_forever()
 

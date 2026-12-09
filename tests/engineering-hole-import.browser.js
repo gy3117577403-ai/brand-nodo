@@ -200,7 +200,8 @@ async page => {
     await action("关闭孔组导入").click();
     await button("保存修订").click();
     await main.getByText("配置未变更，沿用 V02。", { exact: true }).waitFor();
-    await button("同版取量").click();
+    await button("出图").click();
+    await button("取量").click();
     await button("生成本版取量").click();
     await main.getByRole("table", name("板料展开明细")).waitFor({ timeout: 180000 });
     const takeoff = await read("/previews/2/takeoff");

@@ -115,6 +115,9 @@ def directory(db, company, member, exchange):
             states = [cabinet.worker_json(exchange / item[field] / "status.json").get("state") if exchange else None
                       for field in ("sheet_token", "coating_token")]
             jobs[item["task_id"]] = "取量待校验" if all(state in ("done", "failed") for state in states) else "取量中"
+    for item in db.execute("SELECT task_id FROM engineering_drawing_jobs WHERE state='queued'"):
+        if item["task_id"] in relevant and item["task_id"] not in jobs:
+            jobs[item["task_id"]] = "出图中"
     sales = []
     for task in tasks:
         if not supported(task):
@@ -192,6 +195,7 @@ def delete_local(db, company, member, reference):
             "SELECT 1 FROM engineering_removed_model_projects WHERE id=? AND company=? AND member=?", scope,
         ).fetchone(), "未找到可删除的本地工程。", 404)
         return
+    db.execute("DELETE FROM engineering_drawing_jobs WHERE workspace=1 AND task_id=?", (reference,))
     db.execute(f"DELETE FROM {takeoff.WORKSPACE_TAKEOFFS} WHERE task_id=?", (reference,))
     db.execute(f"DELETE FROM {cabinet.WORKSPACE_PREVIEWS} WHERE task_id=?", (reference,))
     db.execute("DELETE FROM engineering_model_projects WHERE id=?", (reference,))

@@ -234,6 +234,7 @@ class ModelProjectTest(unittest.TestCase):
         result = self.project(self.task)
         self.assertEqual(result["workingPreview"]["state"], "ready")
         self.assertEqual(result["workingPreview"]["dimensions"]["height"], 720)
+        self.denied(404, lambda: self.project(self.task, f"/previews/{key}/drawings"))
         self.assertEqual(self.request(f"/{self.task}/cabinet")["previews"], [])
         self.server.role = "sales"
         self.denied(403, lambda: self.project(self.task, f"/previews/{key}/mesh"))
@@ -325,6 +326,73 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(archived["activeRevision"], 2)
         self.assertEqual(archived["source"]["dimensions"]["height"], 725)
         self.assertEqual([item["revision"] for item in archived["previews"]], [2, 1])
+
+    def test_drawings_match_full_standard_and_preserve_original_bytes(self):
+        legacy = self.exchange.parent / "legacy"
+        self.server.cad_drawing_root = legacy
+        metadata = legacy / "addons/nodo_draw/data"
+        rules = legacy / ".nodo-draw/engineering/ae-cabinet"
+        reference = self.exchange / "reference/double"
+        for folder in (metadata, rules, reference):
+            folder.mkdir(parents=True)
+        (metadata / "reference_cabinets.json").write_text(json.dumps({
+            "double": {"label": "双开门原图", "dimensions": {"width": 1000, "height": 700, "depth": 300},
+                       "sheet_count": 1},
+        }), encoding="utf-8")
+        stock = wb.engineering_stock
+        (rules / "sheet-rules.json").write_text(json.dumps({
+            "parts": {key: {"default": rule[2]} for key, rule in stock.BOARDS.items()},
+        }), encoding="utf-8")
+        (rules / "materials.json").write_text(json.dumps({
+            "groups": stock.DEFAULT_CATEGORIES, "sourceFinish": {"wrap": "RAL7035"},
+        }), encoding="utf-8")
+        original = b"AC1032 original drawing"
+        (reference / "basis_01.dwg").write_bytes(original)
+        (reference / "basis_01.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+        (reference / "index.json").write_text(json.dumps([{
+            "key": "basis_01", "name": "总装", "category": "assembly", "filename": "AE00-总装.dwg",
+            "sha256": hashlib.sha256(original).hexdigest(),
+        }]), encoding="utf-8")
+
+        key, view, value = self.local_archive()
+        v1 = "/previews/1/drawings"
+        self.assertEqual(self.project(key, v1)["state"], "idle")
+        self.assertEqual(len(self.project(key, v1)["base"]["sheets"]), 1)
+
+        value["sheetStock"] = {"body": {"category": "cold_rolled", "thickness": 1.5},
+                               "wrap": {"category": "cold_rolled", "thickness": 1.5, "finish": "RAL7035"}}
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": value})
+        review = self.project(key, "/generate", {"version": saved["version"]})["saveDecision"]
+        self.project(key, "/generate", {"version": saved["version"], "confirmation": review["confirmation"]})
+        self.finish_cad(key, 2)
+        self.assertEqual(self.project(key)["activeRevision"], 2)
+        v2 = "/previews/2/drawings"
+        result = self.project(key, v2, {})
+        self.assertEqual(result["state"], "reference")
+        self.assertFalse(result["canGenerate"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_jobs").fetchone()[0], 0)
+        self.denied(409, lambda: self.project(key, v1, {}))
+        original_url = self.origin + result["sheets"][0]["dwg"]
+        with urlopen(original_url, timeout=3) as downloaded:
+            self.assertEqual(downloaded.read(), original)
+            self.assertIn("attachment", downloaded.headers["Content-Disposition"])
+        (reference / "basis_01.dwg").write_bytes(b"wrong original")
+        self.denied(404, lambda: urlopen(original_url, timeout=3))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, v2))
+
+    def test_drawings_require_hole_table_and_labels_to_match_the_archived_right_door(self):
+        drawing = wb.engineering_drawings
+        mesh = {"parts": [{"holes": [{"id": "H1", "worldCenter": [397.5, 0, 163]}]}]}
+        expected = [{"id": "H1"}]
+        labels = [{"category": "formed", "holeAnnotations": [{"id": "H1", "worldCenter": [397.5, 0, 163]}]},
+                  {"category": "flat", "holes": [{"id": "H1", "flatX": 405.58, "flatY": 171.6}]}]
+        coordinates = "孔号,世界X,世界Y,世界Z,展开X/mm,展开Y/mm\nH1,397.5,0,163,405.58,171.6\n"
+        drawing.verify_hole_records(mesh, labels, coordinates.encode(), expected)
+        with self.assertRaisesRegex(ValueError, "归档三维坐标"):
+            drawing.verify_hole_records(mesh, labels, coordinates.replace("397.5", "202.5").encode(), expected)
+        with self.assertRaisesRegex(ValueError, "展开图与孔位表"):
+            drawing.verify_hole_records(mesh, labels, coordinates.replace("405.58", "212.82").encode(), expected)
 
     def test_right_takeoff_queues_the_native_geometry_against_the_unchanged_archive(self):
         data = self.local_project(model="AE-101", doorHinge="right")

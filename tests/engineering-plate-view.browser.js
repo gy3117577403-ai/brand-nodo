@@ -135,7 +135,8 @@ async page => {
       "真实门板补回两孔材料体积且保持单一有效实体");
     assert((await json("/previews/2/mesh")).parts.find(part => part.id === "door").holes.length === 3, "V02 保持原三孔");
 
-    await button("同版取量").click();
+    await button("出图").click();
+    await button("取量").click();
     await button("生成本版取量").click();
     await main.getByRole("table", { name: "板料展开明细", exact: true }).waitFor({ timeout: 180000 });
     await main.getByRole("row").filter({ hasText: "门板" }).click();

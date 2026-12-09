@@ -1,4 +1,4 @@
-.eng-cabinet-model[data-mode="takeoff"] { grid-column: 1 / -1; position: static; }
+.eng-cabinet-model[data-mode="drawings"] { grid-column: 1 / -1; position: static; }
 .eng-takeoff-draft {
   border-radius: 8px; background: var(--well); color: var(--muted);
   padding: 8px 10px; margin: 0 0 10px; font-size: 12px;

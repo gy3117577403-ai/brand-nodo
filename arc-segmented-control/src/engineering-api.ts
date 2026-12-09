@@ -264,6 +264,30 @@ export interface CabinetTakeoffStatus {
   result: CabinetTakeoffResult | null;
 }
 
+export interface CabinetDrawingSheet {
+  key: string;
+  name: string;
+  category: "assembly" | "formed" | "flat" | "weld" | "schedule" | "bom";
+  code: string;
+  preview: string;
+  dwg: string;
+  cut: string | null;
+}
+
+export interface CabinetDrawingLink { name: string; url: string }
+
+export interface CabinetDrawingStatus {
+  revision: number;
+  state: "idle" | "queued" | "running" | "failed" | "ready" | "reference";
+  progress: number;
+  message: string;
+  canGenerate: boolean;
+  engineAvailable: boolean;
+  sheets: CabinetDrawingSheet[];
+  downloads: CabinetDrawingLink[];
+  base: { label: string; dimensions: CabinetPreview["dimensions"]; sheets: CabinetDrawingSheet[] } | null;
+}
+
 export interface EngineeringModelEntry {
   id: string;
   kind: ModelKind;
@@ -379,12 +403,19 @@ export const submitCabinetChange = (task: string, draftVersion: number) =>
 export const decideCabinetChange = (task: string, change: string, action: "approve" | "return", note: string) =>
   request<SelectionDoc>("/" + encodeURIComponent(task) + "/changes/" + encodeURIComponent(change), { action, note });
 
+const cabinetRevisionPath = (task: string, revision: number, workspace: boolean) =>
+  (workspace ? projectPath(task) + "/previews/" : "/" + encodeURIComponent(task) + "/cabinet/") + revision;
 const takeoffPath = (task: string, revision: number, workspace: boolean) =>
-  (workspace ? projectPath(task) + "/previews/" : "/" + encodeURIComponent(task) + "/cabinet/") + revision + "/takeoff";
+  cabinetRevisionPath(task, revision, workspace) + "/takeoff";
 export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal, workspace = false) =>
   request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), undefined, signal);
 export const generateCabinetTakeoff = (task: string, revision: number, workspace = false) =>
   request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), {});
+
+export const getCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
+  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", undefined, signal);
+export const generateCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
+  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", {}, signal);
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);
