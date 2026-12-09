@@ -6,8 +6,9 @@ async page => {
   const exact = name => ({ name, exact: true });
   const assert = (ok, message) => { if (!ok) throw new Error(message); };
   assert(start.hostname === "127.0.0.1" && taskId, "需要本机 AE-202 B2 工程预览");
+  const desktop = { width: 1655, height: 881 };
   const context = await page.context().browser().newContext({
-    viewport: { width: 1440, height: 900 }, locale: "zh-CN", reducedMotion: "reduce",
+    viewport: desktop, locale: "zh-CN", reducedMotion: "reduce",
   });
   const tab = await context.newPage();
   tab.setDefaultTimeout(10000);
@@ -33,6 +34,30 @@ async page => {
   const capture = async filename => {
     if (evidenceDir) await tab.screenshot({ path: evidenceDir + "/" + filename, quality: 88, animations: "disabled" });
   };
+  async function checkWorkspaceEdges() {
+    const layout = await main.evaluate(node => {
+      const rail = document.querySelector("#workspace-sidebar").getBoundingClientRect();
+      const page = node.getBoundingClientRect();
+      const bar = node.querySelector(".eng-cabinet-header");
+      const specs = node.querySelector(".eng-cabinet-spec");
+      const assembly = node.querySelector(".eng-assembly");
+      const barBounds = bar.getBoundingClientRect();
+      return {
+        railEnd: rail.right,
+        pageEnd: page.left + node.clientWidth,
+        barStart: barBounds.left,
+        barTop: barBounds.top,
+        barEnd: barBounds.right,
+        specsStart: specs.getBoundingClientRect().left,
+        assemblyStart: assembly.getBoundingClientRect().left,
+        distinctBackground: getComputedStyle(bar).backgroundColor !== getComputedStyle(specs).backgroundColor,
+      };
+    });
+    assert(Math.abs(layout.barTop) < 1 && Math.abs(layout.barStart - layout.railEnd) < 1 &&
+      Math.abs(layout.barEnd - layout.pageEnd) < 1 && layout.distinctBackground, "工具栏贴顶铺满右侧工作区并用独立底色");
+    assert(Math.abs(layout.specsStart - layout.railEnd) < 1 && Math.abs(layout.assemblyStart - layout.railEnd) < 1,
+      "工程配置和选配装配左边缘贴齐侧栏");
+  }
 
   try {
     const configuration = await tab.request.get(start.origin + "/api/engineering/" + taskId + "/cabinet");
@@ -49,6 +74,8 @@ async page => {
     await Promise.all([meshResponse(taskId, 3), tab.goto(route.href)]);
     await mesh.waitFor();
     const initialUrl = tab.url();
+    await checkWorkspaceEdges();
+    assert(await toolbar.getByRole("link", exact("返回技术待办")).count() === 0, "工具栏移除返回技术待办入口");
     const [bar, specs, view] = await Promise.all([
       toolbar.boundingBox(), main.locator(".eng-cabinet-spec").boundingBox(),
       main.locator(".eng-cabinet-model").boundingBox(),
@@ -99,19 +126,30 @@ async page => {
     await Promise.all([meshResponse(taskId, 3), choose(label.drawing, "B2")]);
     await mesh.waitFor();
     assert(tab.url() === initialUrl && (await control(label.revision).innerText()).includes("V03"), "切回 B2 恢复 V03");
+    await tab.getByRole("button", exact("收起侧栏")).click();
+    await checkWorkspaceEdges();
     await tab.setViewportSize({ width: 390, height: 844 });
+    await checkWorkspaceEdges();
     const narrow = await toolbar.boundingBox();
     for (const input of [control(label.project), control(label.drawing), control(label.revision), toolbar.getByRole("button", exact("查看 B2 原图"))]) {
       const box = await input.boundingBox();
       assert(box.x >= narrow.x && box.x + box.width <= Math.min(390, narrow.x + narrow.width) + 1, "窄屏工具不横向溢出");
     }
+    await tab.setViewportSize(desktop);
+    await tab.getByRole("button", exact("展开侧栏")).click();
+    await tab.getByRole("button", exact("工作台")).click();
+    await tab.getByRole("link", exact("技术待办")).click();
+    const tasks = tab.getByRole("main", exact("技术工作台"));
+    await tasks.getByRole("heading", exact("技术待办")).waitFor();
+    assert(await tasks.evaluate(node => parseFloat(getComputedStyle(node).paddingBlockStart) > 0), "技术待办保留原页边距");
     assert(!writes.length && !errors.length, [...writes, ...errors].join("；"));
     return [
-      "B2/V03 首屏、横跨两栏和工程选择",
+      "B2/V03 贴顶通栏、参数区贴齐侧栏及工程选择",
       "B2/V02 与 V03 原位切换",
       "B1/V01 只读归档网格与旋转",
       "B1 原图渲染及关闭焦点回位",
-      "切回 B2/V03 与窄屏排版",
+      "切回 B2/V03，收起侧栏和窄屏排版",
+      "从侧栏打开技术待办，保留原页边距",
     ];
   } finally {
     await context.close();

@@ -250,7 +250,6 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
 
   return <div className="eng-cabinet">
     <header className="eng-cabinet-header" aria-label="工程工具栏">
-      <a href={cabinetHref()} className="eng-cabinet-back"><ArrowLeft size={16} aria-hidden="true" />返回技术待办</a>
       <div className="eng-cabinet-project">
         <h1 className={task ? "sr-only" : undefined} ref={heading} tabIndex={-1}>{task?.name ?? "工程配置"}</h1>
         {task && <Select className="eng-cabinet-control" label="工程选择"
