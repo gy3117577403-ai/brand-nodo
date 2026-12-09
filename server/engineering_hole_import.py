@@ -1,4 +1,4 @@
-"""Send a drawing from one engineering plate to the authorized local CAD worker."""
+"""Read drawing geometry and retain its authorized engineering plate associations."""
 
 import base64
 import binascii
@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS engineering_hole_sources(
 );
 CREATE INDEX IF NOT EXISTS engineering_hole_sources_by_project
     ON engineering_hole_sources(project_id,face,digest);
+CREATE TABLE IF NOT EXISTS engineering_hole_source_faces(
+    source_id TEXT NOT NULL REFERENCES engineering_hole_sources(id) ON DELETE CASCADE,
+    face TEXT NOT NULL,
+    PRIMARY KEY(source_id,face)
+);
 """
 PREVIEWS = {
     "dxf": ("source-preview.svg", "image/svg+xml"),
@@ -56,8 +61,19 @@ def check_sources(db, project, holes):
         if not reference or key in verified:
             continue
         row = source(db, project, reference)
-        need(row["face"] == hole["face"] and row["result"], "孔组原图与当前板面不匹配。", 409)
+        bound = row["face"] == hole["face"] or db.execute(
+            "SELECT 1 FROM engineering_hole_source_faces WHERE source_id=? AND face=?", key,
+        ).fetchone()
+        need(bound and row["result"], "孔组原图与当前板面不匹配。", 409)
         verified.add(key)
+
+
+def bind_face(db, project, face, reference):
+    row = source(db, project, reference)
+    need(row["result"], "请等待原图识别完成后再应用孔组。", 409)
+    if row["face"] != face:
+        db.execute("INSERT OR IGNORE INTO engineering_hole_source_faces VALUES(?,?)", (row["id"], face))
+    return row["id"]
 
 
 def start(db, project, face, data, exchange):

@@ -20,14 +20,16 @@ export function ImportMarker({ point, state, size }: { point: Point; state: stri
 const boxBetween = (a: Point, b: Point): Bounds => ({
   left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), bottom: Math.min(a.y, b.y), top: Math.max(a.y, b.y),
 });
-const project = (event: PointerEvent<SVGSVGElement>, inverse: DOMMatrix) => {
+const project = (event: { clientX: number; clientY: number }, inverse: DOMMatrix) => {
   const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
   return { x: point.x, y: -point.y };
 };
 
-type Drag = { inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean };
+type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean };
+const fittedView = { zoom: 1, shift: { x: 0, y: 0 } };
+const scaledZoom = (zoom: number, multiplier: number) => Math.max(.5, Math.min(20, zoom * multiplier));
 
-export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, fitText, wheelZoom, onKeyDown }: {
+export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, fitText, wheelZoom, labeledControls, onKeyDown }: {
   label: string;
   bounds: Bounds;
   children: ReactNode;
@@ -35,84 +37,110 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, f
   onBox?: (bounds: Bounds) => void;
   pending?: boolean;
   fitText?: string;
-  wheelZoom?: boolean;
+  wheelZoom?: boolean | "pointer";
+  labeledControls?: boolean;
   onKeyDown?: (event: KeyboardEvent<SVGSVGElement>) => void;
 }) {
-  const [zoom, setZoom] = useState(1);
-  const [shift, setShift] = useState<Point>({ x: 0, y: 0 });
+  const [{ zoom, shift }, setView] = useState(fittedView);
   const [pan, setPan] = useState(false);
   const [box, setBox] = useState<Bounds | null>(null);
   const drag = useRef<Drag | null>(null);
   const canvas = useRef<SVGSVGElement>(null);
+  const centerX = (bounds.left + bounds.right) / 2;
+  const centerY = (bounds.top + bounds.bottom) / 2;
   useEffect(() => {
     const element = canvas.current;
     if (!wheelZoom || !element) return;
     function wheel(event: WheelEvent) {
       if (event.ctrlKey || event.metaKey) return;
       event.preventDefault();
+      if (drag.current) return;
+      const matrix = wheelZoom === "pointer" ? element?.getScreenCTM() : null;
+      const anchor = matrix ? project(event, matrix.inverse()) : null;
       const scale = event.deltaMode === 0 ? event.deltaY : event.deltaY * 16;
-      setZoom(value => Math.max(.5, Math.min(20, value * Math.exp(-scale * .002))));
+      setView(view => {
+        const nextZoom = scaledZoom(view.zoom, Math.exp(-scale * .002));
+        if (nextZoom === view.zoom) return view;
+        if (!anchor) return { ...view, zoom: nextZoom };
+        const factor = 1 - view.zoom / nextZoom;
+        // Keep the CAD point under the pointer still while the view changes scale.
+        return { zoom: nextZoom, shift: {
+          x: view.shift.x + (anchor.x - centerX - view.shift.x) * factor,
+          y: view.shift.y + (anchor.y - centerY - view.shift.y) * factor,
+        } };
+      });
     }
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
-  }, [wheelZoom]);
+  }, [wheelZoom, centerX, centerY]);
   const width = Math.max(1, bounds.right - bounds.left);
   const height = Math.max(1, bounds.top - bounds.bottom);
   const padding = Math.max(width, height) * .07;
   const w = (width + 2 * padding) / zoom;
   const h = (height + 2 * padding) / zoom;
-  const x = (bounds.left + bounds.right) / 2 + shift.x - w / 2;
-  const y = -(bounds.top + bounds.bottom) / 2 - shift.y - h / 2;
+  const x = centerX + shift.x - w / 2;
+  const y = -centerY - shift.y - h / 2;
   const changed = (event: PointerEvent<SVGSVGElement>, active: Drag) =>
     Math.hypot(event.clientX - active.client.x, event.clientY - active.client.y) >= 5;
 
   function pointerDown(event: PointerEvent<SVGSVGElement>) {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (drag.current || (event.button !== 0 && event.button !== 1)) return;
+    if (event.button === 1) event.preventDefault();
     const matrix = event.currentTarget.getScreenCTM();
     if (!matrix) return;
     const inverse = matrix.inverse();
-    drag.current = { inverse, from: project(event, inverse), shift, client: { x: event.clientX, y: event.clientY },
+    drag.current = { pointer: event.pointerId, inverse, from: project(event, inverse), shift, client: { x: event.clientX, y: event.clientY },
       pan: pan || event.button === 1 };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
-    if (!active || !changed(event, active)) return;
+    if (active?.pointer !== event.pointerId || !changed(event, active)) return;
     const at = project(event, active.inverse);
     if (active.pan) {
-      setShift({ x: active.shift.x + active.from.x - at.x, y: active.shift.y + active.from.y - at.y });
+      setView(view => ({ ...view, shift: { x: active.shift.x + active.from.x - at.x, y: active.shift.y + active.from.y - at.y } }));
     } else if (onBox) setBox(boxBetween(active.from, at));
   }
 
   function pointerUp(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
+    if (active?.pointer !== event.pointerId) return;
     drag.current = null;
     setBox(null);
-    if (!active || active.pan) return;
+    if (active.pan) return;
     const at = project(event, active.inverse);
     if (changed(event, active) && onBox) onBox(boxBetween(active.from, at));
     else if (!changed(event, active) && onPoint) onPoint(at, Math.hypot(active.inverse.a, active.inverse.b) * 12);
+  }
+
+  function cancelDrag(event: PointerEvent<SVGSVGElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
+    setBox(null);
   }
 
   return <div className="eng-import-canvas" role="region" aria-label={label}>
     <svg ref={canvas} viewBox={`${x} ${y} ${w} ${h}`} aria-hidden={!onKeyDown}
       tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={pan || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
-      onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; setBox(null); }}>
+      onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
       {children}
       {box && <rect className="eng-import-box" x={box.left} y={-box.top} vectorEffect="non-scaling-stroke"
         width={box.right - box.left} height={box.top - box.bottom} />}
     </svg>
-    <div className="eng-import-canvas-tools">
+    <div className="eng-import-canvas-tools" data-labeled={labeledControls || undefined}>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "平移"} aria-pressed={pan}
-        onClick={() => setPan(value => !value)}><Hand size={14} aria-hidden="true" /></Button>
+        title={pan ? "退出平移" : "拖动画布"} onClick={() => setPan(value => !value)}>
+        <Hand size={14} aria-hidden="true" />{labeledControls && "平移"}
+      </Button>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "缩小"} disabled={zoom <= .5}
-        onClick={() => setZoom(value => Math.max(.5, value / 1.5))}><Minus size={15} aria-hidden="true" /></Button>
+        title="缩小" onClick={() => setView(view => ({ ...view, zoom: scaledZoom(view.zoom, 1 / 1.5) }))}><Minus size={15} aria-hidden="true" /></Button>
+      {labeledControls && <span className="eng-import-zoom-level" aria-label="缩放比例">{Math.round(zoom * 100)}%</span>}
       <Button size="sm" type="button" variant="secondary" aria-label={label + "放大"} disabled={zoom >= 20}
-        onClick={() => setZoom(value => Math.min(20, value * 1.5))}><Plus size={15} aria-hidden="true" /></Button>
+        title="放大" onClick={() => setView(view => ({ ...view, zoom: scaledZoom(view.zoom, 1.5) }))}><Plus size={15} aria-hidden="true" /></Button>
       <Button size="sm" type="button" variant="secondary" aria-label={fitText ?? label + "适应画布"}
-        onClick={() => { setZoom(1); setShift({ x: 0, y: 0 }); setPan(false); }}>
+        title={fitText ?? "适应画布"} onClick={() => { setView(fittedView); setPan(false); }}>
         <Maximize size={14} aria-hidden="true" />{fitText}
       </Button>
     </div>

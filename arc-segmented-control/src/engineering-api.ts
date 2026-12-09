@@ -401,8 +401,9 @@ const holeImportPath = (project: string) => projectPath(project) + "/hole-import
 export const holeImportFileUrl = (project: string, id: string, kind: "preview" | "original") =>
   base + holeImportPath(project) + "/" + encodeURIComponent(id) + "/" + kind;
 export const startHoleImport = (project: string, data: {
-  name: string; content: string; face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
-}, signal: AbortSignal) => request<{id: string}>(holeImportPath(project), data, signal);
+  face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+} & ({ name: string; content: string } | { sourceId: string }), signal: AbortSignal) =>
+  request<{id: string}>(holeImportPath(project), data, signal);
 export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
   request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
 

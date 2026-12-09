@@ -125,7 +125,10 @@ class ModelProjectTest(unittest.TestCase):
         key = data["id"]
         created = self.request("/model-projects", data)
         self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
-        self.finish_cad(key, 1, faces=[{"id": "door", "width": 488, "height": 690, "margin": 2}])
+        self.finish_cad(key, 1, faces=[
+            {"id": "door", "width": 488, "height": 690, "margin": 2},
+            {"id": "mount", "width": 450, "height": 650, "margin": 2},
+        ])
         baseline = self.project(key)
         draft = baseline["workingDraft"]
         body = {"name": "门板.dxf", "content": base64.b64encode(b"original drawing").decode(),
@@ -136,8 +139,11 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(409, lambda: self.project(key, "/hole-imports", {**body, "draftVersion": saved["version"], "face": "top"}))
         body["draftVersion"] = saved["version"]
         source_id = self.project(key, "/hole-imports", body)["id"]
+        bind = {"sourceId": source_id, "face": "mount", "draftVersion": saved["version"],
+                "geometryRevision": 1, "draftGeometry": False}
         self.assertEqual(self.project(key, "/hole-imports", body)["id"], source_id)
         self.assertEqual(self.project(key, "/hole-imports/" + source_id)["state"], "pending")
+        self.denied(409, lambda: self.project(key, "/hole-imports", bind))
         request_dir = self.exchange / source_id
         request = json.loads((request_dir / "request.json").read_text(encoding="utf-8"))
         self.assertEqual((request["operation"], request["source_format"], request["content"]),
@@ -158,8 +164,15 @@ class ModelProjectTest(unittest.TestCase):
             self.assertEqual(response.read(), b"original drawing")
             self.assertIn("attachment;", response.headers["Content-Disposition"])
         imported = {"id": "H1", "face": "door", "u": 80, "v": 90, "type": "circle", "diameter": 10, "sourceId": source_id}
-        saved["value"]["holes"] = [{**imported, "face": "top"}]
+        second = {**imported, "id": "H2", "face": "mount"}
+        saved["value"]["holes"] = [second]
         self.denied(409, lambda: self.project(key, "/draft", saved))
+        self.denied(409, lambda: self.project(key, "/hole-imports", {**bind, "face": "top"}))
+        self.denied(409, lambda: self.project(key, "/hole-imports", {**bind, "draftVersion": 0}))
+        self.denied(404, lambda: self.project(key, "/hole-imports", {**bind, "sourceId": "0" * 32}))
+        self.assertEqual(self.project(key, "/hole-imports", bind)["id"], source_id)
+        self.assertEqual(self.project(key, "/hole-imports", bind)["id"], source_id)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_sources").fetchone()[0], 1)
         saved["value"]["holes"] = [imported]
         saved["value"]["lastHoleGroup"] = ["H1"]
         saved = self.project(key, "/draft", saved)
@@ -172,13 +185,14 @@ class ModelProjectTest(unittest.TestCase):
         removed["value"].update(holes=undo["holes"], lastHoleGroup=["H1"])
         self.denied(422, lambda: self.project(key, "/draft", removed))
         del removed["value"]["lastHoleRemoval"]
+        removed["value"]["holes"].append(second)
         saved = self.project(key, "/draft", removed)
         review = self.project(key, "/generate", {"version": saved["version"]})["saveDecision"]
-        self.assertEqual([entry["label"] for entry in review["differences"]], ["孔位 H1"])
+        self.assertEqual([entry["label"] for entry in review["differences"]], ["孔位 H1", "孔位 H2"])
         self.project(key, "/generate", {"version": saved["version"], "confirmation": review["confirmation"]})
         pending = wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]
         payload = json.loads(pending["payload"])
-        self.assertEqual(payload["holeSources"], {"H1": source_id})
+        self.assertEqual(payload["holeSources"], {"H1": source_id, "H2": source_id})
         self.assertNotIn("sourceId", payload["parameters"]["holes"][0])
         another = self.local_project(name="另一个工程")
         self.request("/model-projects", another)

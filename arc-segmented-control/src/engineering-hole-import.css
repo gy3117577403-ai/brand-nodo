@@ -30,7 +30,14 @@
 .eng-import-feedback { margin: 6px 0 0; color: var(--muted); }
 .eng-import-error { color: var(--import-alert); }
 .eng-import-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.eng-import-filebar .eng-import-buttons { flex-shrink: 0; }
+.eng-import-filebar .eng-import-buttons { flex-shrink: 0; max-width: 100%; }
+.eng-import-board-picker > div,
+.eng-import-pane > header > div {
+  display: flex; align-items: center; gap: 7px;
+}
+.eng-import-board-picker label,
+.eng-import-pane > header label { white-space: nowrap; }
+.eng-import-board-picker .eng-import-board-select { width: 142px; }
 .eng-import-steps { display: flex; gap: 6px; list-style: none; margin: 11px 0 8px; padding: 0; }
 .eng-import-steps li {
   padding: 4px 10px; border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 530;
@@ -60,6 +67,25 @@
 .eng-import-canvas > svg[data-pan]:active { cursor: grabbing; }
 .eng-import-canvas-tools { display: flex; gap: 3px; position: absolute; right: 7px; bottom: 7px; }
 .eng-import-canvas-tools button { padding-inline: 7px; }
+.eng-import-canvas-tools[data-labeled] {
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+}
+.eng-import-canvas-tools[data-labeled] button[aria-pressed="true"] {
+  color: var(--import-purple);
+  background: var(--selected);
+}
+.eng-import-zoom-level {
+  min-width: 43px;
+  color: var(--text);
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .eng-import-board { fill: var(--surface-raised); stroke: var(--muted); stroke-width: 1; }
 .eng-import-margin { fill: none; stroke: var(--edge); stroke-dasharray: 4 3; }
 .eng-import-outline { fill: transparent; stroke: var(--import-purple); stroke-width: 1.3; }

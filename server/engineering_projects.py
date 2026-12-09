@@ -352,6 +352,8 @@ def start_hole_import(db, row, task, data, exchange):
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], revision, workspace=use_draft or task is None))
     need(any(board.get("id") == face for board in mesh.get("faces", [])), "当前模型没有该加工面。", 409)
+    if "sourceId" in data:
+        return hole_import.bind_face(db, row["id"], face, data["sourceId"])
     return hole_import.start(db, row["id"], face, data, exchange)
 
 

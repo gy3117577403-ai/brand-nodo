@@ -135,7 +135,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
   const [revisionReview, setRevisionReview] = useState<RevisionReview | null>(null);
-  const [holeImport, setHoleImport] = useState<{ opener: HTMLButtonElement; meshUrl: string; faceId: string } | null>(null);
+  const [holeImport, setHoleImport] = useState<{ opener: HTMLButtonElement; meshUrl: string } | null>(null);
   const [saveNotice, setSaveNotice] = useState("");
   const [conclusion, setConclusion] = useState("");
   const [actionError, setActionError] = useState("");
@@ -186,8 +186,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const deletionUndo = lastRemoved && removedFace ? {
     name: cabinetFaceName(removedFace, selected?.model, rightHand), count: lastRemoved.holes.length,
   } : undefined;
-  const importOpen = Boolean(holeImport && canImport && holeImport.meshUrl === selected?.meshUrl
-    && holeImport.faceId === plate.face?.id);
+  const importOpen = Boolean(holeImport && holeMode && canImport && holeImport.meshUrl === selected?.meshUrl);
   useEffect(() => {
     if (holeImport && !importOpen) setHoleImport(null);
   }, [holeImport, importOpen]);
@@ -250,7 +249,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   function applyHoleGroup(added: CabinetHole[]) {
-    if (!canEditHoles || !canImport || !added.length || holes.length + added.length > 300) return;
+    if (!canEditHoles || !canImport || !added.length || holes.length + added.length > 300
+      || added.some(hole => hole.face !== plate.face?.id)) return false;
     const ids = new Set(holes.map(hole => hole.id));
     let number = Math.max(0, ...holes.map(hole => Number(hole.id.slice(1))));
     const batch = added.map(hole => {
@@ -260,8 +260,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       return { ...hole, id };
     });
     edit({ holes: [...holes, ...batch], lastHoleGroup: batch.map(hole => hole.id), lastHoleRemoval: undefined });
-    setHoleImport(null);
     setSaveNotice("已应用 " + batch.length + " 个孔位。");
+    return true;
   }
 
   function undoHoleGroup() {
@@ -502,7 +502,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onImport={opener => {
             if (!selected?.meshUrl || !plate.face) return;
             if (!draft) { setShowDraftModel(false); startChange(); }
-            setHoleImport({ opener, meshUrl: selected.meshUrl, faceId: plate.face.id });
+            setHoleImport({ opener, meshUrl: selected.meshUrl });
           }}
           onUndo={undoHoleGroup} />
         : <>
@@ -583,7 +583,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </div>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
       name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}
-      rightHand={rightHand}
+      rightHand={rightHand} boards={visibleFaces.map(face => ({ id: face.id,
+        name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
+      onBoardChange={plate.selectFace}
       opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApply={applyHoleGroup} />}
     {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
