@@ -178,7 +178,7 @@ async page => {
     if (cabinetTask) {
       await model.getByRole("heading", { name: /AE-202/ }).waitFor();
       await model.locator("canvas").first().waitFor();
-      await model.getByRole("link", { name: /B1 历史/ }).waitFor();
+      await model.getByRole("combobox", exact("客户图版")).waitFor();
     }
     await selected(eng, "3D 模型配置");
     for (const label of ["工作台", "价格库"]) {

@@ -30,6 +30,17 @@ export function canOpenCabinet(task: EngineeringTask) {
     && (task.state === "working" || task.state === "done" || task.state === "superseded");
 }
 
+async function getCabinetProjects(signal: AbortSignal) {
+  const queue = await getEngineeringQueue(signal);
+  return queue.tasks.filter(task => canOpenCabinet(task) && task.state !== "superseded");
+}
+
+function cabinetProjectLabel(task: EngineeringTask) {
+  const reference = [task.name, task.quoteCode, "明细 " + String(task.lineNumber).padStart(2, "0")];
+  if (task.customer) reference.push(task.customer);
+  return reference.join(" · ");
+}
+
 export function cabinetHref(task?: string) {
   const address = new URL(location.pathname, location.origin);
   address.searchParams.set("view", task ? "models" : "dashboard");
@@ -52,9 +63,8 @@ export function CabinetEntry({ catalogHref, navigate }: {
     const request = new AbortController();
     async function read() {
       try {
-        const queue = await getEngineeringQueue(request.signal);
+        const projects = await getCabinetProjects(request.signal);
         if (request.signal.aborted) return;
-        const projects = queue.tasks.filter(task => canOpenCabinet(task) && task.state !== "superseded");
         if (projects.length === 1 && navigate(cabinetHref(projects[0].id), true)) return;
         setEntries(projects);
       } catch (cause) {
@@ -86,11 +96,15 @@ export function CabinetEntry({ catalogHref, navigate }: {
   </section>;
 }
 
-export function CabinetWorkspace({ taskId, onDrawing }: {
+export function CabinetWorkspace({ taskId, navigate, onDrawing }: {
   taskId: string;
+  navigate: (href: string) => boolean;
   onDrawing: (task: EngineeringTask, opener: HTMLButtonElement) => void;
 }) {
   const [configuration, setConfiguration] = useState<CabinetConfiguration | null>(null);
+  const [projects, setProjects] = useState<EngineeringTask[] | null>(null);
+  const [projectError, setProjectError] = useState("");
+  const [projectRead, reloadProjects] = useState(0);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -127,6 +141,14 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
   const chooseMeshPart = useCallback((id: string | null) => setSelectedPart(id), []);
 
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const request = new AbortController();
+    void getCabinetProjects(request.signal).then(
+      entries => { if (!request.signal.aborted) setProjects(entries); },
+      cause => { if (!request.signal.aborted) setProjectError(explain(cause)); },
+    );
+    return () => request.abort();
+  }, [projectRead]);
   useEffect(() => {
     if (preserveTrial) return;
     const onFocus = () => setRefresh(value => value + 1);
@@ -184,6 +206,11 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
   }
 
   const task = configuration?.task;
+  const currentProjectId = configuration?.drawingVersions.find(version => !version.historical)?.id ?? taskId;
+  const projectOptions = (projects ?? []).map(project => ({ value: project.id, label: cabinetProjectLabel(project) }));
+  if (task && !projectOptions.some(option => option.value === currentProjectId)) {
+    projectOptions.unshift({ value: currentProjectId, label: cabinetProjectLabel(task) });
+  }
   const archived = task?.state === "superseded" || pastRevision;
   const primary = task && [...task.drawings, ...task.supplements].find(file => file.id === task.originalFileId);
   const worker = configuration?.worker;
@@ -195,27 +222,61 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
     onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
   const hasPreview = Boolean(latestReady);
   const canGenerate = !trialBusy && worker === "online" && !viewerHint;
-  const assemblyPanel = task && <CabinetParts key="parts" items={items} standard={task.parts.standard}
+  const hasTrialChanges = Boolean(preserveTrial || editedParts || Object.keys(edited).length);
+  function openTask(next: string) {
+    if (next === taskId) return;
+    if (hasTrialChanges && !window.confirm("切换会放弃当前未保存的工程试案，继续吗？")) return;
+    navigate(cabinetHref(next));
+  }
+
+  function openRevision(value: string) {
+    if (holeEditor.draft) {
+      setModelMode("holes");
+      holeEditor.remindDraft();
+      return;
+    }
+    holeEditor.reset();
+    setSelectedPart(null);
+    setDoorsOpen(false);
+    setInspectDoor(0);
+    selectRevision(Number(value));
+  }
+
+  const assemblyPanel = task && <CabinetParts items={items} standard={task.parts.standard}
     editable={editable} disabled={submitting || working} pending={editable && editedParts !== null}
     meshParts={meshParts} selectedPart={selectedPart}
     onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}
     onChange={parts => { setSelectedPart(null); setEditedParts(parts); }} />;
 
   return <div className="eng-cabinet">
-    <header className="eng-cabinet-header">
+    <header className="eng-cabinet-header" aria-label="工程工具栏">
       <a href={cabinetHref()} className="eng-cabinet-back"><ArrowLeft size={16} aria-hidden="true" />返回技术待办</a>
-      <div className="eng-cabinet-title">
-        <div>
-          <h1 ref={heading} tabIndex={-1}>{task?.name ?? "工程配置"}</h1>
-          {task && <p>{engineeringTaskReference(task)}{task.customer && " · " + task.customer}</p>}
-        </div>
-        {configuration && <nav className="eng-cabinet-versions" aria-label="客户原图版本">
-          {configuration.drawingVersions.map(version => <a key={version.id} href={cabinetHref(version.id)}
-            aria-current={version.id === taskId ? "page" : undefined}>
-            {version.label}{version.historical && <small>历史</small>}
-          </a>)}
-        </nav>}
+      <div className="eng-cabinet-project">
+        <h1 className={task ? "sr-only" : undefined} ref={heading} tabIndex={-1}>{task?.name ?? "工程配置"}</h1>
+        {task && <Select className="eng-cabinet-control" label="工程选择"
+          value={currentProjectId} options={projectOptions} disabled={projects === null || submitting}
+          onValueChange={openTask} />}
       </div>
+      {configuration && task && <div className="eng-cabinet-tools">
+        <Select className="eng-cabinet-control" label="客户图版" value={taskId} disabled={submitting}
+          options={configuration.drawingVersions.map(version => ({
+            value: version.id, label: version.label + (version.historical ? " · 历史" : ""),
+          }))} onValueChange={openTask} />
+        <Select className="eng-cabinet-control" label="工程修订" value={selected ? String(selected.revision) : ""}
+          placeholder="待生成" disabled={!selected || submitting}
+          options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
+          onValueChange={openRevision} />
+        <Button className="eng-cabinet-original" type="button" variant="secondary" size="sm"
+          title={primary?.name ?? task.original.name}
+          onClick={event => onDrawing(task, event.currentTarget)}>
+          <FileText size={15} aria-hidden="true" />查看 {task.drawingRevision} 原图
+        </Button>
+      </div>}
+      {projectError && <div className="eng-cabinet-project-error" role="status">
+        <span>工程清单读取失败。{projectError}</span>
+        <Button type="button" variant="secondary" size="sm"
+          onClick={() => { setProjectError(""); reloadProjects(value => value + 1); }}>重新读取</Button>
+      </div>}
     </header>
     {!configuration || !task ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retryRefresh}
@@ -225,14 +286,8 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
         message={error || (selected?.state === "failed" ? selected.message : workerHint || viewerHint)}
         onGenerate={() => void generate()} onRemove={id => changeHoles(holes.filter(hole => hole.id !== id))} />
       : <div className="eng-cabinet-side">
-      {hasPreview && assemblyPanel}
       <section key="specs" className="engineering-card eng-cabinet-spec" aria-labelledby="engineering-config-title">
         <h2 id="engineering-config-title">工程配置 {archived && <small>历史只读</small>}</h2>
-        <button className="eng-cabinet-drawing" type="button" onClick={event => onDrawing(task, event.currentTarget)}>
-          <FileText size={18} aria-hidden="true" />
-          <span><strong>查看 {task.drawingRevision} 原图</strong><small>{primary?.name ?? task.original.name}</small></span>
-          <ArrowUpRight size={15} aria-hidden="true" />
-        </button>
         <dl className="eng-cabinet-stock">
           <div><dt>原单尺寸</dt><dd>{dimensionFields.map(([key]) => configuration.source.dimensions[key]).join(" × ")} mm</dd></div>
           <div><dt>围板用料</dt><dd>{configuration.source.material} · {configuration.source.thickness} mm</dd></div>
@@ -255,32 +310,18 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
         {(workerHint || viewerHint) && editable && <p className="eng-cabinet-message" role="status">{workerHint || viewerHint}</p>}
         {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retryRefresh}</div>}
       </section>
-      {!hasPreview && assemblyPanel}
+      {assemblyPanel}
       </div>}
       <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
             <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : "整柜三维"}</h2>
-            <p>{shownMesh ? revisionLabel(shownMesh.revision) + " · " + dimensionFields.map(([key]) => shownMesh.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}
-              {shownMesh && shownMesh !== selected && " · 上次成功的三维"}</p>
+            <p>{shownMesh ? dimensionFields.map(([key]) => shownMesh.dimensions[key]).join(" × ") + " mm" : "双门基础柜"}
+              {shownMesh && shownMesh !== selected && " · " + revisionLabel(shownMesh.revision) + " 上次成功的三维"}</p>
           </div>
           <div className="eng-cabinet-model-state">
             {hasPreview && <SegmentedControl label="工程视图" options={modelModes} value={modelMode}
               onValueChange={setModelMode} />}
-            {configuration.previews.length > 1 && <Select label="工程修订" value={String(selected?.revision)}
-              options={configuration.previews.map(preview => ({ value: String(preview.revision), label: revisionLabel(preview.revision) }))}
-              onValueChange={value => {
-                if (holeEditor.draft) {
-                  setModelMode("holes");
-                  holeEditor.remindDraft();
-                  return;
-                }
-                holeEditor.reset();
-                setSelectedPart(null);
-                setDoorsOpen(false);
-                setInspectDoor(0);
-                selectRevision(Number(value));
-              }} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
               {takeoffMode && selected?.state === "ready" ? "三维已归档" : selectedLabel}
             </span>
@@ -288,7 +329,7 @@ export function CabinetWorkspace({ taskId, onDrawing }: {
         </header>
         {takeoffMode ? selected?.state === "ready" ? <CabinetTakeoff key={selected.revision}
           task={task.id} revision={selected.revision} label={revisionLabel(selected.revision)}
-          draft={editable && Boolean(preserveTrial || editedParts || Object.keys(edited).length)} />
+          draft={editable && hasTrialChanges} />
           : <p className="eng-cabinet-message" role="status">整柜三维归档后，可为该修订生成取量。</p>
         : <MeshViewport key={shownMesh?.meshUrl ?? "empty"} name={task.name + " " + task.drawingRevision}
           doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}

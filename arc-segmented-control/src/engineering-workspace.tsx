@@ -505,7 +505,7 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
     {(active || visitedTasks) && <div hidden={!active}>
       <EngineeringTasks active={active} openCabinet={task => { navigate(cabinetHref(task)); }} />
     </div>}
-    {!active && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} onDrawing={(task, opener) => {
+    {!active && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} navigate={navigate} onDrawing={(task, opener) => {
       drawingOpener.current = opener;
       setDrawing({ task, file: task.originalFileId });
     }} /> : <CabinetEntry catalogHref={catalogHref} navigate={navigate} />)}
