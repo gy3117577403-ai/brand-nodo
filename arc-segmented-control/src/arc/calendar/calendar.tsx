@@ -13,6 +13,7 @@ export type CalendarDateMatcher = (date: Date) => boolean;
 
 export interface CalendarProps {
   value?: Date;
+  range?: { start: Date; end: Date };
   onChange?: (date: Date) => void;
   month?: Date;
   onMonthChange?: (month: Date) => void;
@@ -104,6 +105,7 @@ function MonthPane({ index, position, present, children }: { index: number; posi
 
 export function Calendar({
   value,
+  range,
   onChange,
   month: controlledMonth,
   onMonthChange,
@@ -163,6 +165,8 @@ export function Calendar({
   const weekdayFormatter = useMemo(() => new Intl.DateTimeFormat(locale, { weekday: "short" }), [locale]);
   const weekdays = useMemo(() => Array.from({ length: 7 }, (_, index) => weekdayFormatter.format(new Date(2024, 0, 7 + index))), [weekdayFormatter]);
   const monthLabel = month ? formatter.format(month) : "";
+  const rangeStart = range ? dateKey(range.start) : "";
+  const rangeEnd = range ? dateKey(range.end) : "";
   // The selected disc glides between days, so each number flips color as the disc actually passes it:
   // the day it leaves waits longer on short hops, the day it lands on waits longer on long ones.
   const valueKey = value ? dateKey(value) : "";
@@ -258,11 +262,12 @@ export function Calendar({
 
   const renderMonth = (paneMonth: Date, present: boolean) => <>
     <SelectionDisc cell={cellOf(paneMonth)} reduced={reducedMotion} />
-    <div className={styles.grid} role="grid" aria-label={formatter.format(paneMonth)}>
+    <div className={styles.grid} role="grid" aria-label={formatter.format(paneMonth)} aria-multiselectable={range ? true : undefined}>
     {makeWeeks(paneMonth).map((week) => <div key={dateKey(week[0]!)} className={styles.week} role="row">
       {week.map((date) => {
         const key = dateKey(date);
         const selected = sameDay(date, value);
+        const inRange = key >= rangeStart && key <= rangeEnd;
         const isToday = sameDay(date, today);
         return <button
           key={key}
@@ -270,12 +275,13 @@ export function Calendar({
           role="gridcell"
           data-date={key}
           aria-label={date.toLocaleDateString(locale, { dateStyle: "full" })}
-          aria-selected={selected}
+          aria-selected={selected || inRange}
           aria-current={isToday ? "date" : undefined}
           tabIndex={present && key === tabbableKey ? 0 : -1}
           disabled={isDisabled(date)}
           style={present ? numberDelay(key) : undefined}
-          className={cx(styles.day, !sameMonth(date, paneMonth) && styles.outside, selected && styles.selected, isToday && styles.today)}
+          className={cx(styles.day, !sameMonth(date, paneMonth) && styles.outside, selected && styles.selected,
+            inRange && !selected && styles.rangeDay, inRange && !selected && key === rangeEnd && styles.rangeEnd, isToday && styles.today)}
           onFocus={() => setFocusedDate(date)}
           onKeyDown={(event) => onDayKeyDown(event, date)}
           onClick={() => onChange?.(date)}

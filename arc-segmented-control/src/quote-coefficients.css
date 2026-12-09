@@ -1,0 +1,25 @@
+.quote-coefficients.arc-workbench-theme {
+  --font-body: var(--workspace-font-body);
+  --text-sm: var(--workspace-caption-size);
+  --text-field: var(--workspace-body-size);
+}
+.quote-coefficient-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.quote-coefficient-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(64px, .9fr);
+  align-items: center;
+  gap: 8px;
+}
+.quote-coefficient-fields input {
+  min-height: var(--control-height-sm);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.quote-coefficient-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.quote-coefficient-status { margin-top: 6px; color: var(--secondary); font-size: 12px; }
+.quote-coefficient-status:empty { position: absolute; }
+.quote-coefficient-status[role=alert] { color: var(--rose-ink); }

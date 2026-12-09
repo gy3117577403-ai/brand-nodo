@@ -4,19 +4,18 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { CSSProperties, KeyboardEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  ArrowRight, ChevronDown, CircleAlert, CircleCheck, ClipboardList,
-  DraftingCompass, FileCheck2, FileText, FolderOpen, Hourglass, Inbox, Layers3,
-  Package, RotateCcw, Search, Truck, UserRound
+  BookUser, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  Hourglass, Inbox, Layers3, Package, Search, Truck, UserRound
 } from "lucide-react";
 import { animate, AnimatePresence, LayoutGroup, motion, useIsPresent, useMotionValue, useReducedMotion } from "motion/react";
 import { motionTokens } from "./arc/lib/motion-tokens";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 
 const icons = {
-  inbox: Inbox, personal: UserRound, return: RotateCcw, projects: Layers3,
-  attention: CircleAlert, quote: FileText, approved: FileCheck2, waiting: Hourglass,
+  inbox: Inbox, personal: UserRound, projects: Layers3, contacts: BookUser,
+  attention: CircleAlert, quote: FileText, waiting: Hourglass,
   technical: DraftingCompass, complete: CircleCheck, purchase: Package,
-  delivery: Truck, overview: ClipboardList, project: FolderOpen
+  delivery: Truck, overview: ClipboardList
 };
 
 interface NavigationItem {
@@ -28,36 +27,16 @@ interface NavigationItem {
 interface NavigationLink {
   label: string;
   href: string;
-  description?: string;
-  icon?: keyof typeof icons;
+  icon: keyof typeof icons;
 }
 
-interface NavigationGroup {
-  label: string;
-  links: NavigationLink[];
-}
-
-interface NavigationFeature extends NavigationLink {
-  status: string;
-  tone: "green" | "blue" | "amber" | "gray";
-  facts: { label: string; value: string; primary?: boolean }[];
-  action: string;
-}
-
-interface NavigationPanel {
-  groups: NavigationGroup[];
-  feature?: NavigationFeature;
-  width: number;
-}
-
-export type WorkspaceNavigationPanels = Record<string, NavigationPanel>;
-export type WorkspaceNavigationSearchEntries = () => (NavigationLink & { group: string; keywords?: string })[];
+export type WorkspaceNavigationViews = Record<string, NavigationLink[]>;
 
 interface WorkspaceNavigationProps {
   items: NavigationItem[];
   current: string;
-  panels: WorkspaceNavigationPanels;
-  getSearchEntries?: WorkspaceNavigationSearchEntries;
+  views: WorkspaceNavigationViews;
+  currentViewHref: () => string;
 }
 
 interface Preview {
@@ -116,116 +95,58 @@ function moveFocus(event: KeyboardEvent<HTMLElement>, previousKey: string, nextK
   return links[next];
 }
 
-function FeaturedDestination({ item, feature, onNavigate }: {
+function ModuleLinks({ item, views, currentHref, onNavigate, onReturn }: {
   item: NavigationItem;
-  feature: NavigationFeature;
+  views: NavigationLink[];
+  currentHref: string;
   onNavigate: () => void;
+  onReturn: () => void;
 }) {
-  const id = useId();
-  const Icon = icons[feature.icon ?? "project"];
-  return (
-    <a
-      href={feature.href}
-      className="workspace-nav-feature"
-      data-preview-destination={item.value}
-      aria-labelledby={id + "-action " + id + "-title"}
-      onClick={onNavigate}
-    >
-      <div className="workspace-nav-feature-main">
-        <div className="workspace-nav-feature-top">
-          <span className="workspace-nav-feature-status" data-tone={feature.tone}>{feature.status}</span>
-          <span className="workspace-nav-feature-icon"><Icon size={20} strokeWidth={1.55} aria-hidden="true" /></span>
-        </div>
-        <h2 id={id + "-title"}>{feature.label}</h2>
-        {feature.description && <p>{feature.description}</p>}
-      </div>
-      <dl className="workspace-nav-feature-facts">
-        {feature.facts.map(fact => (
-          <div key={fact.label} data-primary={fact.primary || undefined}>
-            <dt>{fact.label}</dt>
-            <dd>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <span id={id + "-action"} className="workspace-nav-feature-action">
-        {feature.action}
-        <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
-      </span>
-    </a>
-  );
-}
-
-function ModuleLinks({ item, data, onNavigate, onReturn }: {
-  item: NavigationItem;
-  data?: NavigationPanel;
-  onNavigate: () => void;
-  onReturn?: () => void;
-}) {
-  const id = useId();
   const present = useIsPresent();
-  const groups = data?.groups ?? [{ label: item.label, links: [{ label: "进入" + item.label, href: item.href }] }];
-
+  function onGridKey(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const links = Array.from(event.currentTarget.querySelectorAll("a"));
+    const index = links.findIndex(link => link === event.target);
+    if (index < 0) return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowUp": next = index - 2; break;
+      case "ArrowDown": {
+        const nextRow = (Math.floor(index / 2) + 1) * 2;
+        next = nextRow < links.length ? Math.min(index + 2, links.length - 1) : index;
+        break;
+      }
+      case "ArrowLeft": next = Math.max(0, index - 1); break;
+      case "ArrowRight": next = Math.min(links.length - 1, index + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = links.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (next < 0) onReturn();
+    else links[next].focus();
+  }
   return (
-    <div
-      className="workspace-nav-module-layout"
-      data-featured={data?.feature ? "" : undefined}
-      inert={!present}
-      onKeyDown={event => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key === "ArrowUp" && onReturn && event.currentTarget.querySelector("a") === event.target) {
-          event.preventDefault();
-          event.stopPropagation();
-          onReturn();
-          return;
-        }
-        const next = moveFocus(event, "ArrowUp", "ArrowDown");
-        if (next) {
-          next.scrollIntoView({ block: "nearest", inline: "nearest" });
-          event.stopPropagation();
-        }
-      }}
-    >
-      <div className="workspace-nav-groups">
-        {groups.map((group, index) => {
-          const labelId = id + "-group-" + index;
-          return (
-            <section className="workspace-nav-group" aria-labelledby={labelId} key={group.label}>
-              <h2 id={labelId}>{group.label}</h2>
-              <ul>
-                {group.links.map(link => {
-                  const Icon = icons[link.icon ?? "project"];
-                  return (
-                    <li key={link.href}>
-                      <a
-                        className="workspace-nav-destination"
-                        href={link.href}
-                        data-preview-destination={item.value}
-                        onClick={onNavigate}
-                      >
-                        <span className="workspace-nav-destination-icon"><Icon size={17} strokeWidth={1.65} aria-hidden="true" /></span>
-                        <span className="workspace-nav-destination-label">
-                          <span>{link.label}</span>
-                          {link.description && <small title={link.description}>{link.description}</small>}
-                        </span>
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
-      {data?.feature && <FeaturedDestination item={item} feature={data.feature} onNavigate={onNavigate} />}
-    </div>
+    <ul className="workspace-nav-module-layout" inert={!present} onKeyDown={onGridKey}>
+      {views.map(link => {
+        const Icon = icons[link.icon];
+        return (
+          <li key={link.href}>
+            <a className="workspace-nav-destination" href={link.href}
+              aria-current={link.href === currentHref ? "page" : undefined}
+              data-preview-destination={item.value} onClick={onNavigate}>
+              <Icon size={16} strokeWidth={1.65} aria-hidden="true" />
+              <span>{link.label}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-function searchResult(link: NavigationLink, group: string) {
-  return { ...link, group, icon: icons[link.icon ?? "project"] };
-}
-
-export function WorkspaceNavigation({ items, current, panels, getSearchEntries }: WorkspaceNavigationProps) {
+export function WorkspaceNavigation({ items, current, views, currentViewHref }: WorkspaceNavigationProps) {
   const id = useId();
   const panelId = id + "-module-preview";
   const reduced = useReducedMotion();
@@ -244,9 +165,9 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   const [searchOpen, setSearchOpen] = useState(false);
   const expandedItem = panel && items.find(item => item.value === panel.value);
   const expandedValue = expandedItem?.value;
-  const modulePanel = expandedItem && panels[expandedItem.value];
+  const currentHref = currentViewHref();
   const activePanel = searchOpen ? "search" : expandedValue;
-  const requestedWidth = searchOpen ? 586 : modulePanel?.width ?? 540;
+  const requestedWidth = searchOpen ? 500 : frameSize.width;
   const activeWidth = Math.min(requestedWidth, frameSize.openLimit || requestedWidth);
   const width = useSurfaceDimension(activePanel ? activeWidth : frameSize.width, reduced);
   const height = useSurfaceDimension(activePanel ? Math.max(frameSize.height, panelHeight) : frameSize.height, reduced);
@@ -357,7 +278,7 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
   }, [searchOpen]);
 
   useEffect(() => {
-    const viewport = window.matchMedia("(max-width: 920px)");
+    const viewport = window.matchMedia("(max-width: 990px)");
     const onResize = () => {
       closePanel();
       if (!viewport.matches) {
@@ -420,16 +341,9 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
     if (panel && next) showPanel(next);
   }
 
-  const featured = searchOpen ? items.flatMap(item => {
-    const feature = panels[item.value]?.feature;
-    return feature ? [searchResult(feature, item.label)] : [];
-  }) : [];
-  const searchEntries = searchOpen ? Array.from(new Map([
-    ...items.map(item => searchResult({ ...item, icon: "overview" }, item.label)),
-    ...items.flatMap(item => panels[item.value]?.groups.flatMap(group => group.links.map(link => searchResult(link, item.label))) ?? []),
-    ...featured,
-    ...(getSearchEntries?.() ?? []).map(entry => ({ ...searchResult(entry, entry.group), keywords: entry.keywords }))
-  ].map(entry => [entry.href, entry])).values()) : [];
+  const searchEntries = searchOpen ? Array.from(new Map(items.flatMap(item =>
+    views[item.value].map(link => [link.href, { ...link, group: item.label, icon: icons[link.icon] }] as const)
+  )).values()) : [];
   const searchButton = (
     <button
       type="button"
@@ -532,7 +446,9 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
               className="workspace-nav-menu"
               aria-label="切换工作台模块"
               collisionPadding={12}
-              onCloseAutoFocus={event => { if (searchOpen) event.preventDefault(); }}
+              onCloseAutoFocus={event => {
+                if (searchOpen || document.activeElement?.closest("main:not([hidden])")) event.preventDefault();
+              }}
             >
               <ul className="workspace-nav-menu-main" onKeyDown={event => moveFocus(event, "ArrowUp", "ArrowDown")}>
                 {items.map(item => (
@@ -547,11 +463,12 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
                           <span className="workspace-nav-label">{item.label}</span>
                         </a>
                       </Popover.Close>
-                      {panels[item.value]?.groups.length > 0 && (
+                      {views[item.value]?.length > 0 && (
                         <button
                           type="button"
                           className="workspace-nav-group-toggle"
-                          aria-label={"查看" + item.label + "的分组入口"}
+                          aria-label={"查看" + item.label + "视图"}
+                          data-mobile-toggle={item.value}
                           aria-expanded={narrowGroup === item.value}
                           aria-controls={id + "-mobile-" + item.value}
                           onClick={() => setNarrowGroup(previous => previous === item.value ? undefined : item.value)}
@@ -562,7 +479,9 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
                     </div>
                     {narrowGroup === item.value && (
                       <div id={id + "-mobile-" + item.value} className="workspace-nav-mobile-groups">
-                        <ModuleLinks item={item} data={panels[item.value]} onNavigate={() => changeMobileMenu(false)} />
+                        <ModuleLinks item={item} views={views[item.value]} currentHref={currentHref}
+                          onNavigate={() => changeMobileMenu(false)}
+                          onReturn={() => frameRef.current?.querySelector<HTMLButtonElement>('[data-mobile-toggle="' + item.value + '"]')?.focus()} />
                       </div>
                     )}
                   </li>
@@ -605,15 +524,15 @@ export function WorkspaceNavigation({ items, current, panels, getSearchEntries }
                     <WorkspaceNavigationSearch
                       id={id}
                       entries={searchEntries}
-                      suggestions={featured}
                       onClose={() => closeSearch(true)}
-                      onNavigate={() => closeSearch()}
+                      onNavigate={() => closeSearch(true)}
                     />
                   ) : expandedItem && (
                     <div className="workspace-nav-preview-scroll">
                       <ModuleLinks
                         item={expandedItem}
-                        data={modulePanel}
+                        views={views[expandedItem.value]}
+                        currentHref={currentHref}
                         onNavigate={() => { focusTrigger(expandedItem.value); closePanel(); }}
                         onReturn={() => focusTrigger(expandedItem.value)}
                       />

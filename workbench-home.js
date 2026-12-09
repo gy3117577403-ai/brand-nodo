@@ -1,72 +1,159 @@
 "use strict";
 
+// Records supplied to the workbench in addition to the project and sales modules.
+const workbenchData = {
+  projectTasks: [],
+  salesOrders: null,
+  productionOrders: null,
+  contracts: null,
+  orderFinance: null,
+  orderComplaints: null,
+  engineeringReviews: null,
+  deliveryRisks: null,
+  monthlySigningGoal: null
+};
+
+// Local order examples are shown in the ledger until a business order source is connected.
+const demoSalesOrders = [
+  {
+    id: "DEMO-SO-04", name: "演示 · 电气安装板", customer: "本地演示客户 D", type: "演示订单",
+    owner: "demo-sales-chen", ownerName: "陈宁", stage: "quality", currentNode: "质量检验",
+    confirmedOn: "2026-12-05T15:14:18.939+00:00", due: "2026-12-25", amount: 3120, contractNumber: "DEMO-HT-04",
+    sourceQuote: { code: "S09854", version: "V1" }, isDemo: true,
+    lines: [{ name: "电气安装板", specification: "500 × 650 × 2.0", unit: "件",
+      quantity: 12, unitPrice: 260, amount: 3120, due: "2026-12-25" }],
+  },
+  {
+    id: "DEMO-SO-03", name: "演示 · 配电柜组件", customer: "本地演示客户 C", type: "演示订单",
+    owner: "demo-sales-chen", ownerName: "陈宁", stage: "production", currentNode: "折弯",
+    confirmedOn: "2026-12-04T15:14:18.939+00:00", due: "2026-12-24", amount: 12300, contractNumber: "DEMO-HT-03",
+    sourceQuote: { code: "S09853", version: "V1" }, isDemo: true,
+    lines: [{ name: "配电柜组件", specification: "1000 × 1600 × 400", unit: "台",
+      quantity: 3, unitPrice: 4100, amount: 12300, due: "2026-12-24" }],
+  },
+  {
+    id: "DEMO-SO-02", name: "演示 · 设备控制柜", customer: "本地演示客户 B", type: "演示订单",
+    owner: "lin", ownerName: "林予安", stage: "technical", currentNode: "技术出图",
+    confirmedOn: "2026-12-03T15:14:18.939+00:00", due: "2026-12-23", amount: 7800, contractNumber: "DEMO-HT-02",
+    sourceQuote: { code: "S09852", version: "V1" }, isDemo: true,
+    lines: [{ name: "设备控制柜", specification: "JE 800 × 1200 × 350", unit: "台",
+      quantity: 2, unitPrice: 3900, amount: 7800, due: "2026-12-23" }],
+  },
+  {
+    id: "DEMO-SO-01", name: "演示 · 壁挂机箱", customer: "本地演示客户 A", type: "演示订单",
+    owner: "lin", ownerName: "林予安", stage: "sales", currentNode: "销售确认",
+    confirmedOn: "2026-12-02T15:14:18.939+00:00", due: "2026-12-22", amount: 7400, contractNumber: "DEMO-HT-01",
+    sourceQuote: { code: "S09851", version: "V1" }, isDemo: true,
+    lines: [{ name: "壁挂机箱", specification: "JA 600 × 800 × 210", unit: "台",
+      quantity: 4, unitPrice: 1850, amount: 7400, due: "2026-12-22" }],
+  },
+];
+
+
+function workbenchRecords(records) {
+  return records.filter(record => !record.isExample);
+}
+
 function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage);
   const sent = quote.stage === "sent";
+  const documentType = quote.intake?.kind === "inquiry" ? "询价" : "报价";
   const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
-  const quoteLabel = quote.stage === "approved" ? "已批准待发出" : quoteAction;
+  const directlyFinalized = quote.approved?.approvalRequired === false;
+  const quoteLabel = quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const internal = quote.stage === "approval" || quote.stage === "costing";
   const notes = {
-    selection: "核对柜体规格和原图，确认选型。",
-    costing: "等待核算岗核对成本和拟报价。",
+    selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
+    costing: "在「报价」页签提交核算，计算报价。",
     approval: "等待批准岗核对本版报价。",
+    revision: quote.selection?.review?.reason ?? "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
-    id: quote.id, title: "AE-202 报价" + quoteAction, context: quote.customer + " · " + quote.subject,
-    notificationTitle: "AE-202 报价" + (quote.stage === "approved" ? "已批准" : quoteAction),
-    customer: quote.customer, category: quote.stage === "approval" ? "审批" : "报价", flow,
-    module: "销售报价", label: quoteLabel, tone: internal ? "blue" : "green",
-    assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
+    id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
+    notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? quoteLabel : quoteAction),
+    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, activity: sent ? "approved" : quote.stage, flow,
+    module: "销售报价", salesRecord: true, label: quoteLabel, tone: internal ? "blue" : "green",
+    assignee: quote.stage === "approval" ? (currentOwner === "sales-supervisor" ? currentOwner : "approval")
+      : quote.ownerId ?? quote.intake?.ownerId ?? currentOwner,
+    updated: quote.updated, next: notes[quote.stage],
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
-    handoff: quote.stage === "approved" || sent ? "已批准对客报价 " + quote.version : quoteLabel,
-    from: quote.stage === "approved" || sent ? "批准岗" : "销售",
+    handoff: quote.stage === "approved" || sent ? (directlyFinalized ? "已定稿对客报价 " : "已批准对客报价 ") + quote.version : quoteLabel,
+    from: quote.stage === "approved" || sent ? (directlyFinalized ? "销售主管" : "批准岗") : "销售",
     source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
-    href: "?role=sales&quote=" + quote.id, action: "打开原报价"
+    href: quote.versionId || quote.selection?.review ? salesRecordUrl(quote).href : "?role=sales&quote=" + quote.id, action: "打开原" + documentType
   };
 }
 
-function getHomeWorkbenchTasks({ projects, people, currentOwner, quotes, framePreview }) {
-  const claimProject = projects.find(project => project.id === "PRJ-0025");
-  const returnedProject = projects.find(project => project.id === "PRJ-0012");
+function quoteLineTasks(quote, currentOwner) {
+  if (quote.intake?.kind !== "quote" || !["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
+  const lines = quote.selection?.lines ?? quote.intake.lines;
+  if (!lines.length) return [{
+    ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
+    requestId: quote.intake.requestId, label: "待补资料", next: "打开报价补录产品和原图。", href: salesRecordUrl(quote).href
+  }];
+  return lines.map(line => {
+    const stage = line.status === "submitted" ? "costing" : "selection";
+    const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
+    const label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
+    return { ...task, id:quote.intake.requestId + "." + line.key, docCode:quote.id, quoteId:quote.id,
+      requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
+      next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
+  });
+}
+
+function getHomeWorkbenchTasks({
+  projects, people, currentOwner, quotes, sentQuotes = [], framePreview, projectTasks = workbenchData.projectTasks,
+  complaints = null, now = Date.now()
+}) {
+  const today = workbenchDay.format(now);
+  const followups = sentQuotes.flatMap(quote => {
+    const plan = quote.nextFollowup;
+    const nextAt = Date.parse(plan?.nextAt ?? "");
+    if (!quote.versionId || !Number.isFinite(nextAt) || workbenchDay.format(nextAt) > today) return [];
+    return [{
+      id: "followup:" + quote.versionId, docCode: quote.id, version: quote.version,
+      title: quote.subject + " · 跟进", context: quote.customer + " · " + quote.subject, customer: quote.customer,
+      category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
+      label: nextAt < now ? "跟进逾期" : "今日跟进", tone: nextAt < now ? "amber" : "green",
+      assignee: quote.ownerId ?? currentOwner, updated: plan.recordedAt,
+      next: plan.note || "查看本版报价并记录客户反馈。",
+      href: salesRecordUrl(quote, undefined, true).href
+    }];
+  });
   const items = [
-    ...quotes.map(quote => getQuoteTask(quote, currentOwner)),
-    {
-      id: claimProject.id, title: "柜体图纸待技术接收", context: claimProject.name,
-      customer: claimProject.customer, category: "技术",
-      taskStage: { title: "技术接收", instructions: "接收要求", handoff: "上次交接" },
-      module: "技术任务", label: "待技术接收", tone: "blue",
-      assignee: claimProject.owner, updated: "2026-12-03T10:26:00",
-      next: "等待技术岗接收柜体图纸，并核对安装空间和接线要求。",
-      handoff: "已提交柜体图纸及现场尺寸", from: people[currentOwner].name + " · 销售",
-      source: claimProject.id,
-      href: "?role=eng&project=" + claimProject.id, action: "打开技术任务"
-    },
-    {
-      id: returnedProject.id, title: "交接退回补件", context: returnedProject.name,
-      customer: returnedProject.customer, category: "补件",
-      taskStage: { title: "退回补件", instructions: "需补资料", handoff: "退回原因" },
-      module: "销售报价", label: "待补件", tone: "amber",
-      assignee: returnedProject.owner, updated: "2026-12-03T10:08:00",
-      next: "补齐最新版柜体原图和现场接线说明，再交给技术复核。",
-      handoff: "图纸版本与接线说明缺失，已退回", from: people.xu.name + " · 技术",
-      source: returnedProject.id,
-      href: "?project=" + returnedProject.id, action: "打开原项目"
-    }
+    ...quotes.flatMap(quote => quoteLineTasks(quote, currentOwner)),
+    ...followups,
+    ...(complaints ?? []).filter(complaint => complaint.id && complaint.status &&
+      !["已处理", "已关闭", "已完成", "已解决", "已取消", "已撤销", "已结案"].includes(complaint.status)).map(complaint => ({
+      id: "complaint:" + complaint.id, docCode: complaint.id, title: complaint.issue || "客诉处理",
+      context: complaint.issue || complaint.orderId || "客诉处理", customer: complaint.customer,
+      category: "客诉", activity: "complaint", module: "订单管理", label: complaint.status, tone: "amber",
+      assignee: complaint.owner, updated: complaint.updated,
+      next: complaint.issue,
+      href: "?" + new URLSearchParams({ view: "order-complaints", complaint: complaint.id })
+    })),
+    ...projectTasks.flatMap(task => {
+      const project = projects.find(record => record.id === task.id);
+      return project ? [{
+        ...task, context: project.name, customer: project.customer, assignee: project.owner, source: project.id
+      }] : [];
+    })
   ];
 
   return items.map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
-    stageTarget.searchParams.set("task", "current");
+    if (item.activity !== "complaint") stageTarget.searchParams.set("task", "current");
+    const updatedAt = Date.parse(item.updated);
     return {
       ...item,
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
-      updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated),
-      owner: people[item.assignee]?.name ?? ({ approval: "批准岗", costing: "核算岗" })[item.assignee],
-      date: formatQueueDate(item.updated),
+      updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated) || 0,
+      owner: people[item.assignee]?.name ?? ({ approval: "批准岗" })[item.assignee],
+      date: Number.isFinite(updatedAt) ? formatQueueDate(item.updated) : "—",
       href: target.href, stageHref: stageTarget.href
     };
   });
@@ -95,102 +182,57 @@ function getWorkspaceNotifications(tasks) {
   }));
 }
 
-function getHomeWorkbenchMetrics({ projects, people, destination, formatAmount }) {
-  const inquiryDay = "12-03";
-  const returnedInquiry = projects.find(project => project.id === "PRJ-0012");
-  const inquiries = [
-    { id: "S00041", title: "AE-202 园区配电柜询价", customer: "栖岚集成", received: "12-02", warning: true,
-      href: destination({ role: "sales", quote: "S00041" }) },
-    ...(returnedInquiry ? [{ id: returnedInquiry.id, title: returnedInquiry.name, customer: returnedInquiry.customer,
-      received: inquiryDay, warning: true, href: destination({ role: "sales", project: returnedInquiry.id }) }] : []),
-    { id: "INQ-1203", title: "储能柜低压接线询价", customer: "苇湾成套", received: inquiryDay },
-    { id: "INQ-1204", title: "出线柜增补询价", customer: "沅汀设备", received: inquiryDay },
-    { id: "INQ-1205", title: "动力箱配套询价", customer: "砚屿机电", received: "12-02" }
-  ];
-  const flaggedInquiries = inquiries.filter(item => item.warning);
-  const orderedInquiries = flaggedInquiries.concat(inquiries.filter(item => !item.warning));
-  const newCount = inquiries.filter(item => item.received === inquiryDay).length;
+const workbenchDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
+});
 
-  const contracts = [
-    { id: "HT-1203", title: "光伏汇流配电成套", customer: "青汀成套", signed: "12-03", amount: 218000 },
-    { id: "HT-1202", title: "园区动力柜供货", customer: "桐岚电气", signed: "12-02", amount: 166000 },
-    { id: "HT-1201", title: "工位控制柜成套", customer: "云泊设备", signed: "12-01", amount: 102000 }
-  ];
-  const signedAmount = contracts.reduce((total, item) => total + item.amount, 0);
-  const signingGoal = 600000;
-  const formatTenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
-
-  function projectRows(plans, role, describe) {
-    return plans.flatMap(plan => {
-      const project = projects.find(item => item.id === plan.id && item.role === role);
-      if (!project) return [];
-      return [{
-        ...describe(project, plan),
-        id: project.id,
-        title: project.name,
-        href: destination({ role, project: project.id })
-      }];
+function getHomeWorkbenchMetrics({ quotes, sentQuotes, available, quoteHref, contracts = null, orders = null,
+  deliveryRisks = null, formatAmount, orderHref }) {
+  const now = new Date();
+  const today = workbenchDay.format(now);
+  const toRevise = quotes.filter(quote => quote.stage === "revision");
+  const toFollow = sentQuotes.filter(quote => quote.nextFollowup?.nextAt && workbenchDay.format(new Date(quote.nextFollowup.nextAt)) <= today);
+  const tasks = [
+    { id: "revise", title: "待修改", quotes: toRevise, note: "主管已退回" },
+    { id: "followup", title: "待跟进", quotes: toFollow, note: "今日及逾期提醒" }
+  ].map(metric => ({
+    id: metric.id, title: metric.title, value: available ? String(metric.quotes.length) : "—", unit: available ? "份" : "",
+    note: available ? metric.note : "报价记录暂不可用", detailLabel: metric.title,
+    emptyMessage: available ? "暂无" + metric.title + "报价" : "报价记录暂不可用",
+    rows: available ? metric.quotes.map(quote => ({
+      id: quote.versionId ?? quote.requestId ?? quote.id,
+      title: quote.subject, description: [quote.id, quote.customer].filter(Boolean).join(" · "),
+      value: metric.title, href: quoteHref(quote, metric.id === "followup")
+    })) : []
+  }));
+  const signed = contracts?.filter(item => typeof item.signedOn === "string" && item.signedOn.startsWith(today.slice(0, 7))) ?? [];
+  const signedTotal = contracts && signed.every(item => Number.isFinite(item.amount))
+    ? signed.reduce((sum, item) => sum + item.amount, 0) : null;
+  const near = workbenchDay.format(new Date(now.getTime() + 3 * 86_400_000));
+  const exceptions = new Map((deliveryRisks ?? []).map(item => [item.orderId ?? item.id, item]));
+  for (const order of orders ?? []) {
+    if (order.stage === "closed" || !/^\d{4}-\d{2}-\d{2}$/.test(order.due ?? "") || order.due > near) continue;
+    if (!exceptions.has(order.id)) exceptions.set(order.id, {
+      id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
+      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref?.(order),
     });
   }
-
-  const reviews = [
-    { id: "PRJ-0025", minutes: 120 },
-    { id: "PRJ-0013", minutes: 84 },
-    { id: "PRJ-0018", minutes: 48 }
-  ];
-  const reviewRows = projectRows(reviews, "eng", (project, plan) => ({
-    description: people[project.owner].name + " · 等待 " + plan.minutes + " 分钟",
-    value: "待评审",
-    tone: "info",
-    minutes: plan.minutes
-  }));
-  const averageHours = reviewRows.length
-    ? reviewRows.reduce((total, item) => total + item.minutes, 0) / reviewRows.length / 60
-    : 0;
-
-  const deliveryRows = projectRows([
-    { id: "PRJ-0020", coatingDelay: true },
-    { id: "PRJ-0026", coatingDelay: false }
-  ], "buy", (project, plan) => ({
-    description: (plan.coatingDelay ? "安装件外协喷涂延期" : "按计划日期确认到货") + " · " + project.due.slice(5),
-    value: plan.coatingDelay ? "延期" : "临期",
-    tone: plan.coatingDelay ? "danger" : "warning",
-    coatingDelay: plan.coatingDelay
-  }));
-  const coatingDelays = deliveryRows.filter(item => item.coatingDelay).length;
-
-  return [
-    {
-      id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
-      note: inquiryDay.replace("-", "/") + " 新增 " + newCount + " 笔",
-      badge: { text: flaggedInquiries.length + " 笔 SLA 预警", tone: "danger", dot: true },
-      detailLabel: "待响应询价记录",
-      rows: orderedInquiries.map(item => ({
-        id: item.id, title: item.title, description: item.customer + " · " + item.received + " 收到",
-        value: item.warning ? "SLA 预警" : "待响应", tone: item.warning ? "danger" : "neutral", href: item.href
-      }))
-    },
-    {
-      id: "signing", title: "本月签单额", value: formatTenThousands(signedAmount), currency: "¥", unit: "万",
-      note: "目标 ¥" + formatTenThousands(signingGoal) + " 万",
-      progress: { value: signedAmount, target: signingGoal },
-      detailLabel: "本月签单明细",
-      rows: contracts.map(item => ({
-        id: item.id, title: item.title, description: item.customer + " · " + item.signed + " 签署",
-        value: formatAmount(item.amount)
-      }))
-    },
-    {
-      id: "engineering", title: "待工程 DFM 评审", value: String(reviewRows.length), unit: "笔",
-      note: "平均等待 " + averageHours.toFixed(1) + " 小时",
-      detailLabel: "待工程评审任务", rows: reviewRows
-    },
-    {
-      id: "delivery", title: "临期/异常交付", value: String(deliveryRows.length), unit: "单",
-      note: coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
-      detailLabel: "临期及异常交付清单", rows: deliveryRows
-    }
-  ];
+  const deliveryAvailable = orders !== null || deliveryRisks !== null;
+  return [...tasks, {
+    id: "signing", title: "本月签单额", value: signedTotal === null ? "—"
+      : (signedTotal / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 2 }),
+    currency: signedTotal === null ? undefined : "¥", unit: signedTotal === null ? "" : "万",
+    note: contracts ? "按合同签订日期" : "签约记录待接入",
+    detailLabel: "本月签单明细", emptyMessage: contracts ? "本月暂无签约记录" : "签约记录待接入",
+    rows: signed.map(item => ({ id: item.id, title: item.title ?? item.name ?? item.id,
+      description: [item.customer, item.signedOn].filter(Boolean).join(" · "),
+      value: Number.isFinite(item.amount) ? formatAmount?.(item.amount) ?? String(item.amount) : "—" })),
+  }, {
+    id: "delivery", title: "临期／异常交付", value: deliveryAvailable ? String(exceptions.size) : "—",
+    unit: deliveryAvailable ? "单" : "", note: deliveryAvailable ? "交付逾期及 3 天内到期" : "交付记录待接入",
+    detailLabel: "临期及异常交付清单", emptyMessage: deliveryAvailable ? "暂无临期或异常交付" : "交付记录待接入",
+    rows: [...exceptions.values()],
+  }];
 }
 
 function mountHomeTaskPanel(page, onClose) {
@@ -206,10 +248,11 @@ function mountHomeTaskPanel(page, onClose) {
   const owner = panel.querySelector("#home-task-owner");
   const updated = panel.querySelector("#home-task-updated");
   const body = panel.querySelector("#home-task-body");
-  const wide = window.matchMedia("(min-width: 1280px)");
+  const wide = window.matchMedia("(min-width: 1100px)");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const easing = "cubic-bezier(.22,.61,.36,1)";
   let taskId = null;
+  let disposeBody;
   let panelMotion;
   let viewMotion;
   let sizeMotion;
@@ -221,7 +264,9 @@ function mountHomeTaskPanel(page, onClose) {
   }
 
   function placePanel() {
-    const host = wide.matches ? desktopSlot : page;
+    const inSidebar = wide.matches;
+    page.toggleAttribute("data-home-sidebar", inSidebar);
+    const host = inSidebar ? desktopSlot : page;
     if (panel.parentElement !== host) {
       stopResize();
       const focused = panel.contains(document.activeElement) ? document.activeElement : null;
@@ -231,12 +276,12 @@ function mountHomeTaskPanel(page, onClose) {
     if (!panel.hidden) {
       for (const dialog of quoteFollowup.querySelectorAll("dialog[open]")) dialog.close();
     }
-    quoteFollowup.hidden = wide.matches && !panel.hidden;
-    scroll.inert = !wide.matches && !panel.hidden;
+    quoteFollowup.hidden = inSidebar && !panel.hidden;
+    scroll.inert = !inSidebar && !panel.hidden;
   }
 
   function flyoutPose() {
-    return { opacity: 0, transform: wide.matches ? "translateX(-12px)" : "translateY(12px)" };
+    return { opacity: 0, transform: wide.matches ? "translateX(12px)" : "translateY(12px)" };
   }
 
   function currentPose() {
@@ -287,8 +332,9 @@ function mountHomeTaskPanel(page, onClose) {
     panel.hidden = false;
     panel.inert = false;
     placePanel();
+    disposeBody?.();
     body.replaceChildren();
-    render(body);
+    disposeBody = render(body);
     body.scrollTop = 0;
     viewMotion?.cancel();
     if (motionEnabled && opening) {
@@ -315,6 +361,8 @@ function mountHomeTaskPanel(page, onClose) {
     const finish = () => {
       panel.hidden = true;
       panel.inert = true;
+      disposeBody?.();
+      disposeBody = undefined;
       body.replaceChildren();
       placePanel();
       afterClose?.();

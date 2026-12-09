@@ -23,24 +23,19 @@ function setQueueStatus(container, { label, tone }) {
 
 function setQueueRowSelection(row, selected) {
   row.dataset.selected = String(selected);
-  row.querySelector(".queue-row-trigger").setAttribute("aria-pressed", String(selected));
 }
 
-function bindQueueRows(rows, select) {
-  function choose(row, preventScroll) {
-    select(row);
-    row.querySelector(".queue-row-trigger").focus({ preventScroll });
-  }
-
+function bindQueueRows(rows) {
   rows.addEventListener("click", event => {
-    const row = event.target.closest("tr");
-    if (row) choose(row, true);
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
+      event.altKey || event.target.closest("a, button") || window.getSelection()?.isCollapsed === false) return;
+    event.target.closest("tr")?.querySelector(".queue-row-trigger")?.click();
   });
   rows.addEventListener("keydown", event => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     const row = event.target.closest("tr");
     const next = event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling;
     event.preventDefault();
-    if (next) choose(next, false);
+    next?.querySelector(".queue-row-trigger")?.focus();
   });
 }

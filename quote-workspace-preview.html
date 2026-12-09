@@ -1,0 +1,1446 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>报价界面样例 · NODO</title>
+<style>
+  :root {
+    color-scheme: light;
+    --canvas: #f7f7f8;
+    --white: #fff;
+    --well: #f6f6f7;
+    --selected: #ededee;
+    --text: #202123;
+    --secondary: #55575b;
+    --muted: #67696d;
+    --edge: #dedee1;
+    --line: #ececef;
+    --violet: #615474;
+    --teal: #204e51;
+    --sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; color: var(--text); background: var(--canvas); font: 14px/20px var(--sans); }
+  :is(h1,h2,h3,p,dl,dd,ul,ol) { margin: 0; }
+  h1 { font-size: clamp(24px, 2.1vw, 31px); font-weight: 680; line-height: 1.25; letter-spacing: -.035em; }
+  h2 { font-size: 16px; line-height: 21px; font-weight: 700; }
+  h3 { font-size: 14px; font-weight: 650; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--violet); }
+  :is(a,button,input,select,summary,[tabindex]):focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .numeric { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .muted { color: var(--secondary); }
+  .shell { width: min(1510px,100%); margin-inline: auto; padding-inline: clamp(13px, 2.3vw, 34px); }
+  .masthead { border-bottom: 1px solid var(--line); background: var(--white); }
+  .masthead .shell, .breadcrumb { display: flex; align-items: center; }
+  .masthead .shell { min-height: 53px; gap: clamp(14px, 2.4vw, 30px); }
+  .brand { color: var(--violet); font-size: 20px; font-weight: 740; letter-spacing: -.055em; }
+  .breadcrumb { gap: 8px; font-size: 13px; color: var(--secondary); }
+  .breadcrumb a { text-decoration: none; }
+  .breadcrumb a:hover { text-decoration: underline; }
+  .breadcrumb [aria-current] { color: var(--text); font-weight: 630; }
+  main { padding-block: 24px 35px; }
+  .heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 18px; }
+  .heading p { margin-top: 5px; font-size: 13px; color: var(--secondary); }
+  .button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 7px; background: var(--white); font-weight: 590; }
+  .button:hover { background: var(--well); }
+  .primary { color: white; background: var(--teal); border-color: var(--teal); }
+  .primary:hover { background: #163d40; }
+  .button:disabled { color: var(--muted); background: var(--well); border-color: var(--edge); cursor: default; }
+  .quote-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 14px; }
+  .record-controls, .status-steps { min-height: 46px; padding: 5px 8px; border: 1px solid; border-radius: 8px; }
+  .record-controls { position: relative; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; width: 100%; border-color: #c8d9d7; background: #e7f1f0; color: var(--teal); }
+  .record-navigation, .record-actions { display: flex; align-items: center; gap: 2px; }
+  .record-actions { min-width: 0; max-width: 100%; flex: 1; flex-wrap: wrap; }
+  #refresh-quote { margin-inline-start: auto; }
+  .masthead .shell { flex-wrap: wrap; }
+  .record-button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: 5px; background: transparent; }
+  .record-button:hover:not(:disabled) { border-color: #b9cdca; background: #f4f8f8; }
+  .record-button:disabled { opacity: .36; cursor: default; }
+  .record-separator { width: 1px; height: 21px; margin-inline: 4px; background: #bed2cf; }
+  .record-position { min-width: 49px; padding-inline: 3px; text-align: center; font-size: 14px; white-space: nowrap; }
+  .record-icon { display: block; position: relative; width: 18px; height: 19px; }
+  .record-icon.arrow::before { content: ""; position: absolute; top: 4px; left: 4px; width: 10px; height: 10px; border-top: 1.6px solid currentColor; border-right: 1.6px solid currentColor; transform: rotate(45deg); }
+  .record-icon.back::before { transform: rotate(-135deg); }
+  .record-icon.edge::after { content: ""; position: absolute; top: 2px; bottom: 2px; right: 0; border-right: 1.6px solid currentColor; }
+  .record-icon.edge.back::after { right: auto; left: 0; }
+  .record-icon.edge.back::before { left: 6px; }
+  .record-icon.edge:not(.back)::before { left: 2px; }
+  .record-icon.trash { width: 11px; height: 13px; margin-top: 4px; border: 1.5px solid currentColor; border-radius: 0 0 1px 1px; }
+  .record-icon.trash::before { content: ""; position: absolute; top: -2px; left: -3px; width: 15px; border-top: 1.5px solid currentColor; }
+  .record-icon.trash::after { content: ""; position: absolute; top: -5px; left: 1px; width: 6px; height: 3px; border: 1.3px solid currentColor; border-bottom: 0; }
+  .record-icon.refresh { width: 15px; height: 15px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; }
+  .record-icon.refresh::after { content: ""; position: absolute; right: -1px; top: -2px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; }
+  .record-icon.refresh[data-updated] { animation: refresh-turn 300ms ease-out; }
+  @keyframes refresh-turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .record-icon.refresh[data-updated] { animation: none; } }
+  .toolbar-action { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--teal); font-size: 13px; white-space: nowrap; }
+  button.toolbar-action:enabled:hover, .toolbar-menu > summary:hover, .toolbar-menu[open] > summary { border-color: #b9cdca; background: #f4f8f8; }
+  .toolbar-action:disabled { color: var(--muted); opacity: .57; cursor: default; pointer-events: none; }
+  .action-feedback { margin: -6px 0 13px; color: var(--secondary); font-size: 12px; }
+  .action-feedback[data-error] { color: #8e3a38; }
+  .toolbar-menu { position: relative; }
+  .toolbar-menu > summary { cursor: pointer; list-style: none; }
+  .toolbar-menu > summary::-webkit-details-marker { display: none; }
+  .toolbar-menu > summary::after { content: ""; width: 6px; height: 6px; margin: -3px 1px 0 0; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); }
+  .toolbar-menu-items { position: absolute; z-index: 1; top: calc(100% + 3px); inset-inline-end: 0; width: 142px; padding: 4px; border: 1px solid var(--edge); border-radius: 7px; background: var(--white); box-shadow: 0 5px 16px #18191a20; }
+  .toolbar-menu-items button { display: block; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: start; font-size: 13px; }
+  .toolbar-menu-items button:hover { background: var(--well); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .status-steps { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 5px 0; max-width: 100%; margin-inline-start: auto; border-color: var(--edge); background: var(--white); list-style: none; }
+  .status-steps li { display: inline-flex; align-items: center; }
+  .status-arrow { padding-inline: 7px; color: var(--muted); }
+  .status-label { display: block; padding: 4px 8px; border-radius: 5px; background: var(--well); color: var(--secondary); font-size: 13px; white-space: nowrap; }
+  .status-label[aria-current="step"] { background: #e9e3f2; color: var(--violet); font-weight: 680; }
+  .empty-workspace { padding: 20px; border: 1px solid var(--edge); border-radius: 10px; background: var(--white); color: var(--secondary); }
+  .workspace { --quote-sidebar: clamp(248px,21vw,304px); display: grid;
+    grid-template-columns: clamp(128px,13%,176px) minmax(0,1fr) var(--quote-sidebar); align-items: start; gap: 14px; }
+  .workspace > * { min-width: 0; }
+  .rail { padding: 11px 3px 10px 0; }
+  .rail header { display: flex; align-items: center; padding: 0 3px 9px; gap: 5px; }
+  .rail header span { margin-inline-start: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .rail h2 { font-size: 14px; }
+  .products { display: grid; gap: 5px; }
+  .product { display: grid; width: 100%; gap: 2px; padding: 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: start; }
+  .product strong { overflow-wrap: anywhere; font-weight: 640; }
+  .product small { color: var(--secondary); font-size: 12px; }
+  .product:hover { background: var(--white); }
+  .product[aria-pressed="true"] { background: var(--selected); border-color: var(--edge); }
+  #add { display: grid; place-items: center; flex: 0 0 auto; width: 28px; min-height: 28px; padding: 0; font-size: 16px; line-height: 1; }
+  .sheet, .drawing-panel { border: 1px solid var(--edge); border-radius: 12px; background: var(--white); }
+  .sheet-header { display: flex; justify-content: space-between; align-items: start; gap: 9px; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+  .sheet-header p { margin-top: 3px; font-size: 12px; color: var(--secondary); }
+  .sheet-header > span { flex-shrink: 0; margin-top: 4px; font-size: 12px; }
+  .tabs { display: flex; overflow-x: auto; margin: 0 0 7px; border-bottom: 1px solid var(--edge); scrollbar-width: thin; }
+  .tabs button { flex: 0 0 auto; min-height: 37px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 7px 7px 0 0; color: var(--secondary); background: var(--well); font-size: 12px; white-space: nowrap; }
+  .tabs button + button { margin-left: -1px; }
+  .tabs button[aria-selected="true"] { position: relative; z-index: 1; border-color: var(--edge); border-bottom-color: var(--white); background: var(--white); color: var(--teal); font-weight: 650; }
+  .tabs button:focus-visible { outline-offset: -2px; }
+  .bottom-details { grid-column: 1 / -1; min-width: 0; }
+  .bottom-detail-grid { overflow: auto; border: 1px solid var(--edge); border-radius: 8px; background: var(--white); }
+  .bottom-detail-grid table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: start; }
+  .bottom-detail-grid :is(th,td) { padding: 9px 10px; border: 1px solid var(--line); text-align: start; white-space: nowrap; }
+  .bottom-detail-grid thead th { background: var(--well); color: var(--secondary); font-weight: 600; }
+  .bottom-detail-grid tr:nth-child(odd) td { background: var(--well); }
+  .bottom-detail-grid :is(th,td)[data-numeric] { text-align: end; font-variant-numeric: tabular-nums; }
+  .bottom-detail-grid td[colspan] { text-align: center; color: var(--secondary); }
+  .bottom-detail-grid [data-center] { text-align: center; }
+  .bottom-detail-grid [data-wrap] { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
+  .bottom-detail-grid .formula-amount { display: grid; gap: 4px; }
+  .bottom-detail-grid .formula-amount strong { justify-self: end; font-variant-numeric: tabular-nums; }
+  .bottom-detail-grid .detail-category th {
+    padding-block: 7px; padding-inline-start: 12px; border-block-start-color: var(--edge);
+    background: color-mix(in srgb, var(--edge) 40%, var(--white)); color: var(--text); font-weight: 650;
+  }
+  .bottom-detail-grid .detail-group-empty td { padding-block: 6px; padding-inline-start: 24px; text-align: start; }
+  .bottom-detail-grid:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .bottom-detail-grid tfoot { color: var(--accent); font-weight: 650; }
+  .quote-discount-indicator {
+    display: inline-grid; place-items: center; width: 1.2em; height: 1.2em;
+    border: 1px solid currentColor; border-radius: 50%; font-weight: 650; line-height: 1;
+  }
+  .quote-discount-indicator[data-eligible="true"] { color: #26754f; }
+  .quote-discount-indicator[data-eligible="false"] { color: #a33e48; }
+  .sheet-panel { padding: 16px 18px 17px; }
+  .form-line { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .field { display: grid; gap: 3px; width: min(112px,100%); color: var(--secondary); font-size: 12px; }
+  .field input { width: 100%; min-height: 33px; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--white); color: var(--text); }
+  .form-line .button { min-height: 33px; font-size: 12px; }
+  #calc-status { color: var(--muted); font-size: 12px; }
+  .line-items { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+  .line-items th, .line-items td { padding: 6px 8px; vertical-align: baseline; overflow-wrap: anywhere; }
+  .line-items th { text-align: start; font-weight: 500; }
+  .line-items th:last-child, .line-items td { text-align: end; }
+  .line-items td { font-variant-numeric: tabular-nums; }
+  .line-items thead { background: var(--well); color: var(--secondary); }
+  .line-items thead th:first-child { width: 65%; border-top-left-radius: 5px; }
+  .line-items thead th:last-child { border-top-right-radius: 5px; }
+  .line-items tbody tr { border-bottom: 1px solid var(--line); }
+  .line-items .subtotal :is(th,td) { color: var(--teal); font-weight: 660; }
+  .sales-lines thead th:first-child { width: 43%; }
+  .sales-lines :is(th,td):not(:first-child) { text-align: end; }
+  .price-disclosure { margin-top: 14px; }
+  .price-disclosure summary { cursor: pointer; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; font-weight: 600; }
+  .price-disclosure[open] summary { margin-bottom: 9px; }
+  .detail-heading { display: flex; justify-content: space-between; gap: 4px 9px; flex-wrap: wrap; align-items: baseline; margin-bottom: 5px; }
+  .detail-heading span { color: var(--muted); font-size: 11px; }
+  .amounts div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,max-content); align-items: baseline; gap: 5px 10px; border-top: 1px solid var(--line); padding: 4px 0; font-size: 13px; }
+  .amounts dt { color: var(--secondary); }
+  .amounts dd { text-align: end; }
+  .amounts .subtotal { font-weight: 660; }
+  .amounts .subtotal dt { color: var(--text); }
+  .sheet-summary { margin-top: 15px; padding: 9px 10px 6px; border: 1px solid var(--line); border-radius: 7px; }
+  .sheet-summary .amounts div { border: 0; }
+  .sheet-summary .amounts .order-total { border-top: 1px solid var(--line); margin-top: 3px; padding-block: 5px; font-weight: 680; color: var(--teal); }
+  .sheet-summary .amounts .order-total:only-child { border: 0; margin-top: 0; }
+  .sheet-summary .order-total dd { font-size: 17px; }
+  .parameters { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; }
+  .parameters > div { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); align-items: baseline;
+    gap: 8px; min-height: 31px; padding-block: 5px; border-bottom: 1px solid var(--line); }
+  .parameters > div:last-child { border-bottom: 0; }
+  .parameters dt { color: var(--secondary); font-size: 12px; }
+  .parameters dd { margin: 0; text-align: end; overflow-wrap: anywhere; font-weight: 600; }
+  .surface-parameters { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+  .surface-parameters h3 { margin: 0; font-size: 13px; font-weight: 650; }
+  .coefficient-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .coefficient-fields label { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(64px,.9fr); align-items: center; gap: 8px; color: var(--secondary); font-size: 12px; }
+  .coefficient-fields input { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--edge); border-radius: 7px; background: var(--white); color: var(--text); font: inherit; }
+  .coefficient-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+  #coefficient-status { margin-top: 5px; color: var(--secondary); font-size: 12px; }
+  #coefficient-status:empty { position: absolute; }
+  .worksheet-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding-block: 4px; border-bottom: 1px solid var(--line); }
+  .worksheet-summary > div:last-child { border-bottom: 0; }
+  .worksheet-summary dd { margin: 0; text-align: end; }
+  .worksheet-summary .order-total { color: var(--teal); font-weight: 650; }
+  .worksheet-summary input { width: 84px; padding: 4px 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--white); color: var(--text); font: inherit; text-align: end; }
+  .quote-recalculate { margin-top: 8px; }
+  .accessories { margin-top: 16px; }
+  .drawing-panel { position: sticky; top: 10px; z-index: 1; }
+  .drawing-heading, .drawing-toolbar, .drawing-tools { display: flex; align-items: center; }
+  .drawing-heading { justify-content: space-between; gap: 8px; padding: 13px 14px 10px; }
+  .drawing-heading p { margin-top: 2px; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+  .drawing-heading button { flex-shrink: 0; min-height: 32px; padding: 4px 9px; font-size: 12px; }
+  .drawing-window { position: relative; inline-size: calc(100% - 24px); max-inline-size: 297mm; aspect-ratio: 297 / 210;
+    overflow: auto; isolation: isolate; margin-inline: auto; border: 1px solid var(--line); border-radius: 7px; background: #f2f4f5; }
+  .drawing-sheet { display: grid; width: max(100%,var(--drawing-width,100%)); height: max(100%,var(--drawing-height,100%)); place-items: center; padding: 10px; }
+  .drawing-sheet :is(canvas,img) { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+  .drawing-window iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+  .drawing-toolbar { min-height: 44px; justify-content: space-between; flex-wrap: wrap; gap: 3px 9px; padding: 5px 12px; }
+  .drawing-toolbar > span { color: var(--muted); font-size: 12px; }
+  .drawing-tools { margin-left: auto; gap: 4px; }
+  .drawing-tools button { min-width: 30px; min-height: 29px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); }
+  .drawing-tools button:hover { background: var(--well); }
+  .drawing-tools button:disabled { color: var(--muted); cursor: default; }
+  #zoom-reset { min-width: 48px; font-size: 12px; }
+  dialog { width: min(510px,calc(100vw - 26px)); padding: 16px; border: 1px solid var(--edge); border-radius: 12px; background: var(--white); color: var(--text); box-shadow: 0 14px 55px #18191a2e; }
+  dialog::backdrop { background: #18191a36; }
+  dialog header { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 9px; }
+  #client-lines { list-style: none; padding: 0; margin-block: 8px; }
+  #client-lines li { display: flex; justify-content: space-between; gap: 10px; padding-block: 6px; border-top: 1px solid var(--line); }
+  #client-lines strong { text-align: end; }
+  #add-dialog p { margin-bottom: 9px; }
+  .delete-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 15px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .status-field { display: grid; gap: 6px; color: var(--secondary); }
+  .status-field select { min-height: 34px; padding: 5px 7px; border: 1px solid var(--edge); border-radius: 6px; background: var(--white); color: var(--text); }
+  .delete-confirm { border-color: #9d423e; background: #9d423e; color: white; }
+  .delete-confirm:hover { background: #813732; }
+  .document-sheet { border: 1px solid var(--edge); border-radius: 12px; background: var(--white); padding: 20px; }
+  .document-sheet > dl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 17px; }
+  .document-sheet > dl dt { color: var(--secondary); font-size: 12px; }
+  .document-sheet > dl dd { font-weight: 600; }
+  .document-table-scroll, .transfer-scroll { overflow: auto; }
+  .document-table { min-width: 550px; }
+  .document-table th:first-child { width: 6%; }
+  .document-table th:nth-child(4), .document-table th:nth-child(5) { width: 8%; }
+  .document-table :is(th,td):is(:nth-child(4),:nth-child(6),:nth-child(7)) { text-align: end; }
+  #transfer-dialog { width: min(880px,calc(100vw - 26px)); max-height: calc(100dvh - 26px); overflow: auto; }
+  .transfer-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 14px; }
+  .transfer-meta div { display: flex; gap: 5px; font-size: 13px; }
+  .transfer-meta dt { color: var(--secondary); }
+  .transfer-table { width: 100%; min-width: 690px; border-collapse: collapse; font-size: 13px; }
+  .transfer-table :is(th,td) { padding: 7px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .transfer-table thead th { background: var(--well); color: var(--secondary); font-weight: 550; }
+  .transfer-table :is(th,td):first-child { text-align: center; }
+  .transfer-table th:nth-child(2) { text-align: left; }
+  .transfer-table input[type="number"] { width: 55px; padding: 3px 4px; border: 1px solid var(--edge); border-radius: 4px; background: var(--white); }
+  .transfer-table input[type="number"]:disabled { background: var(--well); color: var(--secondary); }
+  .transfer-footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+  .transfer-footer .dialog-actions { margin: 0 0 0 auto; }
+  .transfer-footer strong { padding-left: 6px; color: var(--teal); }
+  #transfer-error { margin: 8px 0 0; color: #8e3a38; }
+  @media (max-width: 1060px) {
+    .workspace { grid-template-columns: minmax(0,1fr) var(--quote-sidebar); }
+    .rail { grid-column: 1 / -1; padding: 0; }
+    .products { grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); }
+  }
+  @media (max-width: 740px) {
+    .workspace { grid-template-columns: minmax(0,1fr); }
+    .drawing-panel { position: static; }
+  }
+  @media (max-width: 650px) {
+    .record-actions { flex-basis: 100%; }
+    .record-controls > .record-separator { display: none; }
+  }
+  @media (max-width: 490px) {
+    main { padding-top: 17px; }
+    .sheet-panel { padding-inline: 13px; }
+    .status-arrow { padding-inline: 4px; }
+    .status-label { padding-inline: 4px; font-size: 12px; }
+    .tabs button { flex: 1; padding-inline: 3px; font-size: clamp(11px,3.5vw,13px); }
+  }
+  @page quote-document { size: A4 portrait; margin: 11mm; }
+  @media print {
+    body:has(#customer-preview[open]) > :not(#customer-preview) { display: none !important; }
+    #customer-preview[open] { position: static; width: auto; max-width: none; max-height: none; margin: 0; border: 0; box-shadow: none; }
+    #customer-preview::backdrop { background: none; }
+    #customer-preview :is([data-close], .dialog-actions) { display: none; }
+    body:has(#quote-document-view:not([hidden])) { page: quote-document; }
+    body:has(#quote-document-view:not([hidden])) > :not(#quote-document-view) { display: none !important; }
+    #quote-document-view { width: auto; margin: 0; padding: 0; }
+    #quote-document-view .document-table-scroll { overflow: visible; }
+    #quote-document-view .document-table { min-width: 0; }
+    #quote-document-view tr { break-inside: avoid; }
+    #quote-document-view .document-actions { display: none; }
+    #quote-document-view .document-sheet { padding: 0; border: 0; }
+  }
+</style>
+</head>
+<body>
+  <header class="masthead"><div class="shell">
+    <span class="brand">NODO</span>
+    <nav class="breadcrumb" aria-label="报价位置">
+      <a href="./project-workbench.html?role=sales">销售报价</a>
+      <span aria-hidden="true">›</span><span id="quote-number" aria-current="page">S00041</span>
+    </nav>
+    <ol class="status-steps" aria-label="报价状态">
+      <li><span class="status-label" aria-current="step">草稿</span></li>
+      <li><span class="status-arrow" aria-hidden="true">›</span><span class="status-label">报价单</span></li>
+      <li><span class="status-arrow" aria-hidden="true">›</span><span class="status-label">审核中</span></li>
+      <li><span class="status-arrow" aria-hidden="true">›</span><span class="status-label">合同</span></li>
+      <li><span class="status-arrow" aria-hidden="true">›</span><span class="status-label">销售订单</span></li>
+    </ol>
+  </div></header>
+  <main class="shell" id="quote-edit-view">
+    <div class="quote-controls">
+      <div class="record-controls" role="group" aria-label="报价单操作栏">
+        <div class="record-navigation">
+        <button type="button" class="record-button" id="delete-quote" title="删除当前报价单" aria-label="删除当前报价单"><span class="record-icon trash" aria-hidden="true"></span></button>
+        <span class="record-separator" aria-hidden="true"></span>
+        <button type="button" class="record-button" data-record-nav="first" title="首张报价单" aria-label="首张报价单"><span class="record-icon arrow edge back" aria-hidden="true"></span></button>
+        <button type="button" class="record-button" data-record-nav="previous" title="上一张报价单" aria-label="上一张报价单"><span class="record-icon arrow back" aria-hidden="true"></span></button>
+        <span class="record-position numeric" id="record-position" aria-live="polite"></span>
+        <button type="button" class="record-button" data-record-nav="next" title="下一张报价单" aria-label="下一张报价单"><span class="record-icon arrow" aria-hidden="true"></span></button>
+        <button type="button" class="record-button" data-record-nav="last" title="末张报价单" aria-label="末张报价单"><span class="record-icon arrow edge" aria-hidden="true"></span></button>
+        </div>
+        <span class="record-separator" id="quote-action-divider" aria-hidden="true"></span>
+        <div class="record-actions" id="record-actions" role="group" aria-label="业务操作">
+          <button type="button" class="toolbar-action" id="related-query">关联查询</button>
+          <span id="quote-gate"><button type="button" class="toolbar-action" id="generate-quote">生成报价单</button></span>
+          <span id="review-gate"><button type="button" class="toolbar-action" id="send-review">提交审核</button></span>
+          <span title="合同生成接口待接入"><button type="button" class="toolbar-action" disabled>生成合同</button></span>
+          <span id="order-gate"><button type="button" class="toolbar-action" id="generate-order">生成销售订单</button></span>
+          <details class="toolbar-menu">
+            <summary class="toolbar-action">操作</summary>
+            <div class="toolbar-menu-items">
+              <button type="button" data-quote-action="copy">复制报价</button>
+              <button type="button" data-quote-action="status">修改状态</button>
+              <button type="button" data-quote-action="print">打印报价单</button>
+            </div>
+          </details>
+          <span class="record-separator" aria-hidden="true"></span>
+          <button type="button" class="record-button" id="refresh-quote" title="更新数据" aria-label="更新数据"><span class="record-icon refresh" aria-hidden="true"></span></button>
+        </div>
+        <span class="sr-only" id="operation-feedback" role="status"></span>
+      </div>
+    </div>
+    <p class="action-feedback" id="quote-action-feedback" role="status" hidden></p>
+    <div class="workspace" id="quote-workspace">
+      <aside class="rail" aria-labelledby="products-title">
+        <header><h2 id="products-title">报价产品</h2><span id="product-count"></span>
+          <button type="button" class="button" id="add" aria-label="添加产品" title="添加产品">＋</button></header>
+        <div class="products" id="product-list"></div>
+      </aside>
+      <aside class="drawing-panel" aria-labelledby="drawing-title">
+        <header class="drawing-heading">
+          <div><h2 id="drawing-title">图纸</h2><p id="drawing-file"></p></div>
+          <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
+          <div class="drawing-tools">
+            <a class="button" id="download-drawing" download hidden>下载原图</a>
+            <button type="button" class="button" id="upload">选择图纸</button>
+          </div>
+        </header>
+        <div class="drawing-window" id="drawing-window" tabindex="0" role="region" aria-label="图纸预览">
+          <div class="drawing-sheet" id="drawing-sheet">
+            <canvas id="drawing-canvas" width="1200" height="940" role="img" aria-label="示例二维柜体图纸"></canvas>
+            <img id="drawing-image" alt="所选产品图纸" hidden>
+          </div>
+          <iframe id="drawing-pdf" title="PDF 图纸预览" hidden></iframe>
+        </div>
+        <footer class="drawing-toolbar">
+          <span id="drawing-caption"></span>
+          <div class="drawing-tools" id="drawing-tools" role="group" aria-label="图纸缩放">
+            <button type="button" id="zoom-out" aria-label="缩小图纸">−</button>
+            <button type="button" id="zoom-reset" aria-label="图纸适合窗口">适合</button>
+            <button type="button" id="zoom-in" aria-label="放大图纸">＋</button>
+          </div>
+        </footer>
+      </aside>
+      <div class="detail-workspace">
+        <div class="tabs" role="tablist" aria-label="报价单明细">
+          <button id="config-tab" type="button" role="tab" aria-selected="true" aria-controls="config">选型配置</button>
+          <button id="coefficient-tab" type="button" role="tab" aria-selected="false" aria-controls="coefficients" tabindex="-1">系数</button>
+          <button id="pricing-tab" type="button" role="tab" aria-selected="false" aria-controls="pricing" tabindex="-1">报价</button>
+          <button id="cost-tab" type="button" role="tab" aria-selected="false" aria-controls="cost" tabindex="-1">成本</button>
+          <button id="versions-tab" type="button" role="tab" aria-selected="false" aria-controls="versions" tabindex="-1">版本记录</button>
+        </div>
+       <section class="sheet" aria-label="报价内容">
+        <header class="sheet-header" id="product-context">
+          <div><h2 id="product-title"></h2><p id="product-spec"></p></div>
+          <span class="muted numeric" id="product-code"></span>
+        </header>
+        <section id="coefficients" class="sheet-panel" role="tabpanel" aria-labelledby="coefficient-tab" hidden>
+          <form id="coefficient-form" aria-label="报价系数">
+            <div class="coefficient-fields">
+              <label>镀锌板价格<input type="number" name="galvanized" min="0" step="any" value="4.55"></label>
+              <label>碳钢价格<input type="number" name="carbonSteel" min="0" step="any" value="4.20"></label>
+              <label>不锈钢304价格<input type="number" name="stainless304" min="0" step="any" value="16.00"></label>
+              <label>不锈钢316价格<input type="number" name="stainless316" min="0" step="any" value="32.40"></label>
+              <label>材料差价价格<input type="number" name="materialDifference" min="0" step="any" value="25.00"></label>
+              <label>废料系数<input type="number" name="scrap" min="0" step="any" value="1.2"></label>
+              <label>人工折扣<input type="number" name="labor" min="0" step="any" value="1.00"></label>
+              <label>表面处理价格<input type="number" name="surface" min="0" step="any" value="26.00"></label>
+              <label>料厚补价系数<input type="number" name="thickness" min="0" step="any" value="10.00"></label>
+            </div>
+            <div class="coefficient-actions"><button class="button" type="button" id="coefficient-cancel">取消</button><button class="button primary" type="submit">确定</button></div>
+            <p id="coefficient-status" role="status"></p>
+          </form>
+        </section>
+        <section id="pricing" class="sheet-panel" role="tabpanel" aria-labelledby="pricing-tab" hidden>
+          <dl class="worksheet-summary">
+            <div><dt>产品分类</dt><dd id="preview-price-type"></dd></div>
+            <div><dt><label for="factor">折扣系数</label></dt><dd><input class="numeric" id="factor" type="number" min="0" max="1" step="0.01" required></dd></div>
+            <div><dt>报价</dt><dd class="numeric" id="preview-price-amount"></dd></div>
+            <div><dt>运费</dt><dd class="numeric" id="preview-price-freight"></dd></div>
+            <div class="order-total"><dt>报价总价</dt><dd class="numeric" id="preview-price-total"></dd></div>
+          </dl>
+          <details class="price-disclosure" id="price-disclosure">
+            <summary>调整数量与运费</summary>
+            <div class="form-line">
+              <label class="field"><span>订购数量</span><input class="numeric" id="qty" type="number" min="1" max="100000" step="1" required></label>
+              <label class="field"><span>单台报价运费</span><input class="numeric" id="quote-freight" type="number" min="0" max="100000" step="0.01" required></label>
+            </div>
+          </details>
+          <button type="button" class="button primary quote-recalculate" id="calculate" hidden>重新计算</button>
+          <p id="calc-status" role="status"></p>
+        </section>
+        <section id="cost" class="sheet-panel" role="tabpanel" aria-labelledby="cost-tab" tabindex="0" hidden>
+          <dl class="worksheet-summary" id="preview-cost-summary"></dl>
+        </section>
+        <section id="config" class="sheet-panel" role="tabpanel" aria-labelledby="config-tab" tabindex="0">
+          <dl class="parameters" id="parameters"></dl>
+          <section class="surface-parameters" aria-label="材质 / 表面处理 / 颜色">
+            <dl class="parameters" id="surface-parameters"></dl>
+          </section>
+          <section class="surface-parameters" aria-labelledby="door-parameters-title">
+            <h3 id="door-parameters-title">门型</h3>
+            <dl class="parameters" id="door-parameters"></dl>
+          </section>
+          <section class="accessories" aria-labelledby="accessories-title">
+            <header class="detail-heading"><h3 id="accessories-title">所选附件</h3></header>
+            <table class="line-items sales-lines" aria-labelledby="accessories-title">
+              <thead><tr><th scope="col">附件</th><th scope="col">内部用量</th><th scope="col">原价</th><th scope="col">计价</th></tr></thead>
+              <tbody id="accessories"></tbody>
+            </table>
+          </section>
+        </section>
+        <section id="versions" class="sheet-panel" role="tabpanel" aria-labelledby="versions-tab" tabindex="0" hidden>
+          <header class="detail-heading"><h3>当前版本</h3></header>
+          <dl class="amounts"><div><dt>报价单版本</dt><dd id="quote-version"></dd></div>
+            <div><dt>负责人</dt><dd id="quote-owner"></dd></div>
+            <div><dt>最后一次试算</dt><dd id="calculation-record">暂无</dd></div></dl>
+        </section>
+       </section>
+      </div>
+      <section class="bottom-details" aria-label="底部明细">
+        <div class="tabs" id="bottom-detail-tabs" role="tablist" aria-label="底部明细页签">
+          <button id="bottom-pricing-tab" type="button" role="tab" aria-selected="true" aria-controls="bottom-pricing">报价明细</button>
+          <button id="bottom-cost-tab" type="button" role="tab" aria-selected="false" aria-controls="bottom-cost" tabindex="-1">成本明细</button>
+          <button id="bottom-files-tab" type="button" role="tab" aria-selected="false" aria-controls="bottom-files" tabindex="-1">附件清单</button>
+        </div>
+        <div id="bottom-pricing" role="tabpanel" aria-labelledby="bottom-pricing-tab"><div class="bottom-detail-grid" role="region" aria-label="报价明细表格" tabindex="0"></div></div>
+        <div id="bottom-cost" role="tabpanel" aria-labelledby="bottom-cost-tab" hidden><div class="bottom-detail-grid" role="region" aria-label="成本明细表格" tabindex="0"></div></div>
+        <div id="bottom-files" role="tabpanel" aria-labelledby="bottom-files-tab" hidden>
+          <div class="bottom-detail-grid" role="region" aria-label="附件清单表格" tabindex="0"></div>
+        </div>
+      </section>
+    </div>
+    <p class="empty-workspace" id="empty-quote-workspace" role="status" hidden>当前没有示例报价单。</p>
+  </main>
+  <main class="shell" id="quote-document-view" aria-labelledby="document-title" hidden>
+    <header class="heading">
+      <div><h1 id="document-title" tabindex="-1">报价单详情</h1><p id="document-meta"></p></div>
+      <div class="document-actions">
+        <button type="button" class="button" id="back-to-quote">返回报价工作区</button>
+        <button type="button" class="button" id="print-document">打印报价单</button>
+      </div>
+    </header>
+    <section class="document-sheet" aria-labelledby="document-line-title">
+      <dl id="document-summary"></dl>
+      <header class="detail-heading"><h2 id="document-line-title">报价明细</h2><span>金额含报价运费</span></header>
+      <div class="document-table-scroll">
+        <table class="line-items document-table" aria-labelledby="document-line-title">
+          <thead><tr><th scope="col">序号</th><th scope="col">名称</th><th scope="col">规格型号</th><th scope="col">数量</th>
+            <th scope="col">单位</th><th scope="col">折后单价</th><th scope="col">折后总价</th><th scope="col">备注</th></tr></thead>
+          <tbody id="document-lines"></tbody>
+        </table>
+      </div>
+      <div class="sheet-summary"><dl class="amounts" id="document-total"></dl></div>
+    </section>
+  </main>
+  <dialog id="customer-preview" aria-labelledby="customer-title">
+    <header><h2 id="customer-title">对客报价预览</h2><button type="button" class="button" data-close autofocus>关闭</button></header>
+    <p class="muted" id="client-meta"></p>
+    <ul id="client-lines"></ul>
+    <dl class="amounts" id="client-total"></dl>
+    <div class="dialog-actions"><button type="button" class="button" id="print-preview">打印报价单</button></div>
+  </dialog>
+  <dialog id="related-dialog" aria-labelledby="related-title">
+    <header><h2 id="related-title">关联查询</h2><button type="button" class="button" data-close autofocus>关闭</button></header>
+    <dl class="amounts" id="related-records"></dl>
+    <div class="dialog-actions" id="related-order-actions" hidden><button type="button" class="button" id="open-related-order">查看销售订单</button></div>
+  </dialog>
+  <dialog id="status-dialog" aria-labelledby="status-title">
+    <header><h2 id="status-title">修改状态</h2></header>
+    <label class="status-field">报价状态<select id="quote-stage-select"></select></label>
+    <div class="dialog-actions"><button type="button" class="button" data-close>取消</button><button type="button" class="button primary" id="save-quote-stage">确认修改</button></div>
+  </dialog>
+  <dialog id="review-dialog" aria-labelledby="review-title">
+    <header><h2 id="review-title">提交审核</h2></header>
+    <dl class="amounts" id="review-record"></dl>
+    <div class="dialog-actions"><button type="button" class="button" data-close autofocus>取消</button><button type="button" class="button primary" id="confirm-review">确认提交</button></div>
+  </dialog>
+  <dialog id="order-dialog" aria-labelledby="order-title">
+    <header><h2 id="order-title">销售订单</h2><button type="button" class="button" data-close autofocus>关闭</button></header>
+    <dl class="amounts" id="order-record"></dl>
+    <div class="accessories" id="order-line-detail" hidden>
+      <header class="detail-heading"><h3>订单明细</h3></header>
+      <dl class="amounts" id="order-detail-lines"></dl>
+    </div>
+    <div class="dialog-actions" id="order-result-actions" hidden><button type="button" class="button primary" id="view-created-order">查看订单</button></div>
+  </dialog>
+  <dialog id="transfer-dialog" aria-labelledby="transfer-title">
+    <header><h2 id="transfer-title">转单确认</h2><button type="button" class="button" data-close autofocus>取消</button></header>
+    <dl class="transfer-meta" id="transfer-meta"></dl>
+    <div class="transfer-scroll" role="region" aria-label="待转单明细" tabindex="0">
+      <table class="transfer-table">
+        <thead><tr><th scope="col">选择</th><th scope="col">报价行 / 交期</th><th scope="col">已确认</th><th scope="col">已转</th><th scope="col">可转</th><th scope="col">本次转单</th><th scope="col">确认单价</th></tr></thead>
+        <tbody id="transfer-lines"></tbody>
+      </table>
+    </div>
+    <footer class="transfer-footer">
+      <p>本次转单金额 <strong class="numeric" id="transfer-total" aria-live="polite"></strong></p>
+      <div class="dialog-actions"><button type="button" class="button primary" id="confirm-order">确认生成订单</button></div>
+    </footer>
+    <p class="action-feedback" id="transfer-error" role="alert" hidden></p>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <header><h2 id="delete-title">删除报价单</h2></header>
+    <p>从示例列表中移除 <strong class="numeric" id="delete-quote-number"></strong>？</p>
+    <div class="delete-actions">
+      <button type="button" class="button" data-close autofocus>取消</button>
+      <button type="button" class="button delete-confirm" id="confirm-delete">删除报价单</button>
+    </div>
+  </dialog>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <header><h2 id="add-title">添加报价产品</h2><button type="button" class="button" data-close>取消</button></header>
+    <p class="muted">AE-202 双门柜 · 加宽款</p>
+    <button id="add-example" type="button" class="button primary">加入报价</button>
+  </dialog>
+<script>
+  const byId = id => document.getElementById(id);
+  const originalProducts = [
+    {id:"cabinet", name:"AE-202 双门柜", code:"AE-202", quantity:4, discount:.96,
+      spec:"1000 × 300 × 801 mm", material:"冷轧钢 SPCC / 1.5 mm", finish:"喷塑·平光", color:"RAL7035", frontDoor:"双门", rearDoor:"后背板",
+      file:"AE-202-A0.pdf", rev:"A0", face:410000, accessoriesFace:45000, fixed:43200, unitQuoteFreight:4500,
+      discountableName:"安装底板", fixedName:"门锁组件"},
+    {id:"deep", name:"AE-202 双门柜 · 加深款", code:"AE-202-D", quantity:2, discount:.93,
+      spec:"1000 × 450 × 900 mm", material:"冷轧钢 SPCC / 1.8 mm", finish:"喷塑·平光", color:"RAL7035", frontDoor:"双门", rearDoor:"后背板",
+      file:"AE-202-D-A1.pdf", rev:"A1", face:475000, accessoriesFace:50000, fixed:52000, unitQuoteFreight:6100,
+      discountableName:"加深安装底板", fixedName:"门锁组件"}
+  ];
+  const wide = {id:"wide", name:"AE-202 双门柜 · 加宽款", code:"AE-202-W", quantity:1, discount:1,
+    spec:"1200 × 300 × 850 mm", material:"冷轧钢 SPCC / 2.0 mm", finish:"喷塑·平光", color:"RAL7035", frontDoor:"双门", rearDoor:"后背板",
+    file:"AE-202-W-A0.pdf", rev:"A0", face:447000, accessoriesFace:47500, fixed:49200, unitQuoteFreight:5200,
+    discountableName:"加宽安装底板", fixedName:"门锁组件"};
+  const demoRecords = [
+    {id:"S00042", title:"AE-202 设备控制柜配套", customer:"砚屿机电", owner:"林予安", stage:2, version:"V1",
+      products:[{...originalProducts[0], id:"control", quantity:6, spec:"1000 × 350 × 850 mm", face:405000, fixed:41400, unitQuoteFreight:4600}]},
+    {id:"S00041", title:"AE-202 园区配电柜询价", customer:"栖岚集成", owner:"林予安", stage:0, version:"草稿", products:originalProducts},
+    {id:"S00043", title:"AE-202 光伏配电柜增补", customer:"青汀成套", owner:"林予安", stage:1, version:"V2",
+      products:[{...originalProducts[1], id:"photovoltaic", name:"AE-202 双门柜", code:"AE-202", quantity:8, spec:"1200 × 350 × 900 mm",
+        file:"AE-202-B1.pdf", rev:"B1", face:463000, discount:.94, fixed:48000, unitQuoteFreight:5780}]},
+    {id:"S00044", title:"AE-202 园区二期柜体询价", customer:"栖岚集成", owner:"林予安", stage:0, version:"草稿",
+      example:"待补附件示例", attachmentPending:true,
+      products:[{...originalProducts[0],id:"park-extension",quantity:3}]},
+    {id:"S00045", title:"AE-202 车间控制柜配套", customer:"砚屿机电", owner:"林予安", stage:3, version:"V2",
+      example:"已核验合同示例", nature:"外部报价", products:originalProducts.map(product=>({...product})),
+      salesOrders:[{id:"SO-00045",customer:"砚屿机电",source:"S00045",version:"V2",total:484500,lines:[{id:"cabinet",quantity:1}]}],
+      confirmation:{version:"V2", valid:true, authorized:true, credential:{verified:true,label:"已签合同 HT-00045"},
+        lines:[{id:"cabinet",label:"AE-202 双门柜",confirmed:4,unitPrice:484500,delivery:"2026-12-18"},
+          {id:"deep",label:"AE-202 双门柜 · 加深款",confirmed:2,unitPrice:546350,delivery:"2026-12-22"}]}}
+  ];
+  // Demonstration snapshots stand in for the backend response to the exact drawing, quantity and discount.
+  const sampleCostResults = {
+    cabinet:{quantity:4, discount:.96, unitQuoteFreight:4500, unitCost:342355, lineCost:1369420, gross:818480, net:568580, weight:45,
+      breakdown:[169000,11500,31000,26500,18000,19380,24225,38250,4500]},
+    deep:{quantity:2, discount:.93, unitQuoteFreight:6100, unitCost:387960, lineCost:775920, gross:456992, net:316780, weight:61,
+      breakdown:[190500,13500,34900,28500,22500,21854,27318,42788,6100]},
+    wide:{quantity:1, discount:1, unitQuoteFreight:5200, unitCost:365676, lineCost:365676, gross:257544, net:183224, weight:52,
+      breakdown:[172400,11200,33000,27600,20000,21956,27445,46875,5200]}
+  };
+  const cny = new Intl.NumberFormat("zh-CN",{style:"currency",currency:"CNY",minimumFractionDigits:2});
+  const money = cents => cents === null ? "—" : cny.format(cents / 100);
+  const safe = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
+  const qty = byId("qty"), factor = byId("factor"), freight = byId("quote-freight");
+  const generateQuote = byId("generate-quote"), generateOrder = byId("generate-order");
+  const sendReview = byId("send-review");
+  const tabs = [...document.querySelectorAll(".detail-workspace > .tabs [role=tab]")];
+  const bottomTabs = [...byId("bottom-detail-tabs").querySelectorAll("[role=tab]")];
+  const recordButtons = [...document.querySelectorAll("[data-record-nav]")];
+  const quoteStages = [...document.querySelectorAll(".status-label")];
+  const menus = [...document.querySelectorAll(".toolbar-menu")];
+  const stageSelect = byId("quote-stage-select");
+  let nextQuoteNumber = 46;
+  let recordIndex = demoRecords.findIndex(item=>item.id==="S00044");
+  let record = demoRecords[recordIndex];
+  let products = record.products;
+  let current = products[0];
+  let pending = false;
+  let quoteBusy = false;
+  let precheckError = "";
+  let zoom = 1;
+
+  function productType(product) { return product.code.match(/^AE-\d+/i)?.[0].toUpperCase() ?? product.code; }
+  function classDiscount(product) {
+    return products.find(item => productType(item) === productType(product))?.discount ?? product.discount;
+  }
+
+  function quoteFor(product) {
+    const factor = classDiscount(product);
+    const discounted = Math.round((product.face + product.accessoriesFace) * factor);
+    const cabinet = Math.round(product.face * factor);
+    const accessory = discounted - cabinet;
+    const unitQuote = discounted + product.fixed + product.unitQuoteFreight;
+    return {unitQuote, quote:unitQuote * product.quantity, cabinet, accessory};
+  }
+
+  function costResultFor(product) {
+    const result = sampleCostResults[product.id];
+    if (!result || product.localDrawing || result.quantity !== product.quantity ||
+        result.discount !== classDiscount(product) || result.unitQuoteFreight !== product.unitQuoteFreight) return null;
+    return result;
+  }
+
+  function pair(label, value, type = "") {
+    return `<div class="${type}"><dt>${safe(label)}</dt><dd class="numeric">${safe(value)}</dd></div>`;
+  }
+
+  const accessoryLabels = ["材料成本", "喷塑成本", "辅材成本", "人工费用"];
+
+  function quoteAccessories(line, cost) {
+    const made = {name:current.discountableName, type:"自制件", price:line.accessory};
+    const purchased = {name:current.fixedName, spec:"旋转锁 · 1 套/台", type:"外购件", price:current.fixed};
+    if (!cost) return [made, purchased];
+
+    const [width, depth] = ({cabinet:[700, 250], deep:[700, 390], wide:[900, 250]})[current.id];
+    const area = width * depth / 1e6;
+    const thickness = 1.5;
+    const weight = area * thickness * 7.85 * 1.2;
+    // The visual sample uses per-unit costs; multiply by sales quantity only in cost details.
+    made.spec = width + " × " + depth + " × " + thickness + " mm";
+    made.components = [
+      {category:0, formula:area + " m² × 1.5 mm × 7.85 × 1.2 × " + money(420) + "/kg", amount:Math.round(weight * 420)},
+      {category:4, formula:2 + " × " + area + " m² × " + money(2600) + "/m²", amount:Math.round(2 * area * 2600)},
+      {category:1, formula:"4 件 × " + money(120) + "/件", amount:4 * 120},
+      {category:2, formula:"0.2 小时 × " + money(4000) + "/小时", amount:0.2 * 4000},
+    ];
+    made.cost = made.components.reduce((amount, entry) => amount + entry.amount, 0);
+    purchased.cost = cost.breakdown[3] - made.cost;
+    return [made, purchased];
+  }
+
+  function renderBottomAccessories(accessories) {
+    bottomTable("bottom-files", ["序号", "附件名称", "规格", "类型", "报价", "成本", ...accessoryLabels],
+      accessories.map((item, index) => [index + 1, item.name, item.spec, item.type, money(item.price), money(item.cost ?? null), ...accessoryLabels.map(() => null)]), "暂无附件明细");
+    byId("bottom-files").firstElementChild.querySelectorAll("tbody tr").forEach((row, index) => {
+      const item = accessories[index];
+      if (!item) return;
+      for (let position = 0; position < accessoryLabels.length; position++) {
+        const cell = row.cells[6 + position];
+        if (item.type === "外购件") {
+          cell.textContent = "";
+          cell.setAttribute("aria-label", "不适用");
+          continue;
+        }
+        const detail = item.components?.[position];
+        if (!detail) continue;
+        const value = document.createElement("div");
+        value.className = "formula-amount";
+        const formula = document.createElement("span");
+        formula.textContent = detail.formula;
+        const amount = document.createElement("strong");
+        amount.textContent = money(detail.amount);
+        value.append(formula, amount);
+        cell.replaceChildren(value);
+      }
+    });
+  }
+
+  function renderCosts() {
+    const cost = pending ? null : costResultFor(current);
+    const [made, purchased] = quoteAccessories(quoteFor(current), cost);
+    const categoryCosts = cost?.breakdown.map((amount, index) => index === 3 ? purchased.cost
+      : amount + (made.components.find(part => part.category === index)?.amount ?? 0));
+    const summary = [["材料成本",0],["辅材成本",1],["制造成本",5],["人工成本",2],["附件成本",3],
+      ["喷涂费用",4],["管理费用",6],["税费",7],["运费",8]];
+    byId("preview-cost-summary").innerHTML =
+      pair("成本单价", money(cost?.unitCost ?? null)) +
+      summary.map(([label,index]) => pair(label, money(categoryCosts?.[index] ?? null))).join("") +
+      pair("成本总价",money(cost?.lineCost ?? null),"order-total");
+    let rowNumber = 0;
+    const costGroups = summary.map(([name, index]) => {
+      const rows = [];
+      if (cost) {
+        const unitCost = cost.breakdown[index];
+        // This sample has item-level dimensions for these two material items.
+        const parts = index === 0 && current.id === "cabinet" ? [
+          {name:"安装板", grade:"SGCC", thickness:2.5, area:1.645795, rate:455},
+          {name:"顶盖", grade:"SECC", thickness:1.5, area:0.651896, rate:420},
+        ] : [];
+        let itemTotal = 0;
+        for (const part of parts) {
+          const formula = part.area + " m² × " + part.thickness + " mm × 7.85 × 1.2";
+          const weight = part.area * part.thickness * 7.85 * 1.2;
+          const partAmount = Math.round(weight * part.rate) * current.quantity;
+          itemTotal += partAmount;
+          rows.push([++rowNumber, part.name, part.grade + " / " + part.thickness + " mm",
+            formula + " × " + money(part.rate) + "/kg × " + current.quantity + " 台", "kg",
+            money(part.rate), money(partAmount), "按单台金额取到分，再乘销售数量"]);
+        }
+        const componentIndex = made.components.findIndex(item => item.category === index);
+        if (componentIndex !== -1) {
+          const part = made.components[componentIndex];
+          rows.push([++rowNumber, made.name, made.spec, part.formula + " × " + current.quantity + " 台", "台",
+            money(part.amount), money(part.amount * current.quantity), "自制件 · " + accessoryLabels[componentIndex]]);
+        }
+        const remainingPerUnit = (index === 3 ? purchased.cost : unitCost) - itemTotal / current.quantity;
+        const remainingName = index === 3 ? purchased.name : parts.length ? "其余材料汇总" : name + "小计";
+        rows.push([++rowNumber, remainingName, null, money(remainingPerUnit) + "/台 × " + current.quantity + " 台", "台",
+          money(remainingPerUnit), money(remainingPerUnit * current.quantity), index === 3 ? "外购件" : "示例分类汇总"]);
+      }
+      return {name, rows};
+    });
+    bottomTable("bottom-cost", ["序号","物料名称","规格","计算公式","单位","单价","金额","备注"],
+      [], "暂无成本数据", costGroups);
+  }
+
+  function bottomTable(id, headings, rows, empty, groups, footer = "") {
+    function columnAttributes(label) {
+      if (/数量|单价|总价|金额|大小|^成本$|^报价$/.test(label)) return "data-numeric";
+      if (/^(计算公式|备注)$/.test(label) || accessoryLabels.includes(label)) return "data-wrap";
+      return /^(序号|折扣)$/.test(label) ? "data-center" : "";
+    }
+    const columns = headings.map(label => `<th scope="col" ${columnAttributes(label)}>${safe(label)}</th>`);
+    function entries(data) {
+      return data.map(row => `<tr>${row.map((cell, index) =>
+        `<td ${columnAttributes(headings[index])}>${safe(cell ?? "—")}</td>`).join("")}</tr>`).join("");
+    }
+    const emptyBody = `<tbody><tr><td colspan="${headings.length}">${safe(empty)}</td></tr></tbody>`;
+    const bodies = groups ? groups.map(group => `<tbody><tr class="detail-category"><th scope="rowgroup"
+      colspan="${headings.length}">${safe(group.name)}</th></tr>${group.rows.length ? entries(group.rows)
+        : `<tr class="detail-group-empty"><td colspan="${headings.length}">暂无明细</td></tr>`}</tbody>`).join("")
+      : rows.length ? `<tbody>${entries(rows)}</tbody>` : emptyBody;
+    byId(id).querySelector(":scope > .bottom-detail-grid").innerHTML = `<table><thead><tr>${columns.join("")}</tr></thead>${bodies}${footer}</table>`;
+  }
+
+  function renderBottomQuote(line) {
+    const cost = pending ? null : costResultFor(current);
+    const accessories = quoteAccessories(line, cost);
+    const [made, purchased] = accessories;
+    const components = [
+      {name:current.name, spec:current.spec, unit:"台", type:"柜体基础面价", price:line.cabinet, eligible:true,
+        cost:cost ? cost.unitCost - cost.breakdown[3] - cost.breakdown[8] : undefined},
+      {...made, unit:"件", eligible:true},
+      {...purchased, unit:"套", eligible:false},
+      {name:"报价运费", unit:"台", type:"运费", price:current.unitQuoteFreight, eligible:false, cost:cost?.breakdown[8]},
+    ];
+    const quantity = current.quantity;
+    const footer = `<tfoot><tr><th scope="row" colspan="5">本产品合计</th>
+      <td data-numeric>${money(cost?.unitCost ?? null)}</td><td data-numeric>${money(cost?.lineCost ?? null)}</td>
+      <td data-numeric>${money(line.unitQuote)}</td><td data-numeric>${money(line.quote)}</td>
+      <td data-center>${components.some(item => item.eligible && item.price) && components.some(item => !item.eligible && item.price)
+        ? '<span title="部分金额参与折扣">部分</span>' : "—"}</td></tr></tfoot>`;
+    bottomTable("bottom-pricing", ["序号","物料名称","规格","销售数量","类型","成本单价","成本总价","单价","折扣总价","折扣"],
+      components.map((item, index) => [index + 1, item.name, item.spec, quantity + " " + item.unit, item.type,
+        money(item.cost ?? null), money(item.cost === undefined ? null : item.cost * quantity),
+        money(item.price), money(item.price * quantity), null]), "暂无报价明细", undefined, footer);
+    byId("bottom-pricing").querySelectorAll("tbody td:last-child").forEach((cell, index) => {
+      const {eligible} = components[index];
+      const icon = document.createElement("span");
+      icon.className = "quote-discount-indicator";
+      icon.dataset.eligible = eligible;
+      icon.setAttribute("role", "img");
+      icon.title = eligible ? "可打折" : "不可打折";
+      icon.setAttribute("aria-label", icon.title);
+      icon.textContent = eligible ? "✓" : "×";
+      cell.replaceChildren(icon);
+    });
+    renderBottomAccessories(accessories);
+  }
+
+  function renderMoney() {
+    const line = quoteFor(current);
+    const freightAmount = current.unitQuoteFreight * current.quantity;
+    byId("preview-price-type").textContent = productType(current);
+    byId("preview-price-amount").textContent = money(line.quote - freightAmount);
+    byId("preview-price-freight").textContent = money(freightAmount);
+    byId("preview-price-total").textContent = money(line.quote);
+    renderBottomQuote(line);
+    const [width, depth, height] = current.spec.replace(/\s*mm$/i, "").split(/\s*×\s*/);
+    const [material, thickness] = current.material.split(" / ");
+    byId("parameters").innerHTML =
+      pair("产品系列", current.code.startsWith("AE-") ? "AE 系列" : current.code) + pair("数量", current.quantity) +
+      pair("宽度（mm）", width ?? "—") + pair("深度（mm）", depth ?? "—") +
+      pair("高度（mm）", height ?? "—") +
+      pair("箱体料厚（mm）", thickness?.replace(/\s*mm$/i, "") ?? "—");
+    byId("surface-parameters").innerHTML = pair("材质", material ?? "—") +
+      pair("喷塑 / 表面处理", current.finish) + pair("颜色 / 色号", current.color || "—");
+    byId("door-parameters").innerHTML = pair("前门", current.frontDoor || "—") + pair("后门", current.rearDoor || "—");
+    renderCosts();
+  }
+
+  function renderList() {
+    byId("product-count").textContent = products.length + " 项";
+    byId("product-list").innerHTML = products.map(product => `<button class="product" type="button" data-product="${product.id}" aria-pressed="${product===current}">
+      <strong>${safe(product.name)}</strong><small class="numeric">${safe(product.code)} · ${product.quantity} 台</small></button>`).join("");
+  }
+
+  function drawPlan(product) {
+    const canvas = byId("drawing-canvas");
+    const context = canvas.getContext("2d");
+    const [width,depth,height] = product.spec.match(/\d+/g).map(Number);
+    context.setTransform(2,0,0,2,0,0);
+    context.clearRect(0,0,600,470);
+    context.fillStyle = "#ffffff";
+    context.strokeStyle = "#d6dce0";
+    context.lineWidth = 1;
+    context.fillRect(18,12,564,446);
+    context.strokeRect(18,12,564,446);
+
+    function line(x1,y1,x2,y2) {
+      context.beginPath();
+      context.moveTo(x1,y1);
+      context.lineTo(x2,y2);
+      context.stroke();
+    }
+    function label(value,x,y,size=13,align="left",color="#38444c") {
+      context.font = size + 'px "Microsoft YaHei UI", sans-serif';
+      context.fillStyle = color;
+      context.textAlign = align;
+      context.textBaseline = "middle";
+      context.fillText(value,x,y);
+    }
+    function horizontalDimension(left,right,y,value) {
+      context.strokeStyle = "#768994";
+      line(left,337,left,y+5);
+      line(right,337,right,y+5);
+      line(left,y,right,y);
+      line(left-3,y+3,left+3,y-3);
+      line(right-3,y+3,right+3,y-3);
+      label(value,(left+right)/2,y+11,13,"center");
+    }
+
+    label("柜体二维外形图",39,43,19);
+    label("尺寸单位 mm",561,43,13,"right","#687681");
+    context.strokeStyle = "#dce1e4";
+    line(39,65,561,65);
+    label("正视图",194,108,14,"center");
+    label("侧视图",437,108,14,"center");
+
+    const scale = .225;
+    const left = 194 - width * scale / 2, right = 194 + width * scale / 2;
+    const near = 437 - depth * scale / 2, far = 437 + depth * scale / 2;
+    const bottom = 333, top = bottom - height * scale;
+    context.strokeStyle = "#3f515d";
+    context.lineWidth = 1.4;
+    context.strokeRect(left,top,right-left,bottom-top);
+    context.strokeRect(left+7,top+8,right-left-14,bottom-top-26);
+    context.strokeRect(near,top,far-near,bottom-top);
+    context.strokeRect(near+5,top+8,far-near-10,bottom-top-26);
+    line(194,top+8,194,bottom-18);
+    line(left,bottom-18,right,bottom-18);
+    line(near,bottom-18,far,bottom-18);
+    context.strokeRect(181,top+(bottom-top)*.47,4,15);
+    context.strokeRect(203,top+(bottom-top)*.47,4,15);
+    context.lineWidth = .9;
+    for (const y of [top+26,top+30,top+34]) {
+      line(left+22,y,left+51,y);
+      line(right-51,y,right-22,y);
+    }
+    horizontalDimension(left,right,353,width);
+    horizontalDimension(near,far,353,depth);
+    const heightX = left - 19;
+    line(heightX-5,top,left-3,top);
+    line(heightX-5,bottom,left-3,bottom);
+    line(heightX,top,heightX,bottom);
+    line(heightX-3,top+3,heightX+3,top-3);
+    line(heightX-3,bottom+3,heightX+3,bottom-3);
+    context.save();
+    context.translate(heightX-9,(top+bottom)/2);
+    context.rotate(-Math.PI/2);
+    label(height,0,0,13,"center");
+    context.restore();
+
+    context.strokeStyle = "#dce1e4";
+    line(39,398,561,398);
+    label(product.name,39,419,15);
+    label(product.code + "  /  " + product.rev,561,418,13,"right");
+    label("示例图纸",39,441,12,"left","#687681");
+    label("01 / 01",561,440,12,"right","#687681");
+    canvas.setAttribute("aria-label",product.name + "示例二维图纸，尺寸 " + product.spec);
+  }
+
+  function setZoom(level) {
+    zoom = Math.min(2,Math.max(1,level));
+    const viewport = byId("drawing-window");
+    viewport.style.setProperty("--drawing-width",zoom * 100 + "%");
+    viewport.style.setProperty("--drawing-height",zoom * 100 + "%");
+    byId("zoom-out").disabled = zoom === 1;
+    byId("zoom-in").disabled = zoom === 2;
+    if (zoom === 1) viewport.scrollTo(0,0);
+  }
+
+  function renderFile() {
+    const local = current.localDrawing;
+    const isPdf = local?.kind === "pdf";
+    const image = byId("drawing-image");
+    const pdf = byId("drawing-pdf");
+    byId("drawing-file").textContent = current.file + (current.rev ? " · 图版 " + current.rev : "");
+    byId("drawing-caption").textContent = local ? "本地选取" : "二维视图 · 示例";
+    const download = byId("download-drawing");
+    download.hidden = !local;
+    if (local) {
+      download.href = local.url;
+      download.download = local.file.name;
+    } else download.removeAttribute("href");
+    byId("drawing-tools").hidden = isPdf;
+    byId("drawing-sheet").hidden = isPdf;
+    byId("drawing-canvas").hidden = Boolean(local);
+    image.hidden = !local || isPdf;
+    pdf.hidden = !isPdf;
+    if (isPdf) pdf.src = local.url;
+    else pdf.removeAttribute("src");
+    if (local && !isPdf) image.src = local.url;
+    else image.removeAttribute("src");
+    if (!local) drawPlan(current);
+    setZoom(1);
+  }
+
+  function renderProduct() {
+    byId("product-title").textContent = current.name;
+    byId("product-spec").textContent = current.spec;
+    byId("product-code").textContent = current.code;
+    qty.value = current.quantity;
+    factor.value = classDiscount(current);
+    freight.value = (current.unitQuoteFreight / 100).toFixed(2);
+    byId("accessories").innerHTML = `<tr><th scope="row">${safe(current.discountableName)}</th><td>1 件</td>
+      <td>${money(current.accessoriesFace)}</td><td>参与折扣</td></tr>
+      <tr><th scope="row">${safe(current.fixedName)}</th><td>1 套</td>
+      <td>${money(current.fixed)}</td><td>固定报价</td></tr>`;
+    renderList();
+    renderFile();
+    renderMoney();
+  }
+
+  function selectTab(active, focus = false) {
+    const group = bottomTabs.includes(active) ? bottomTabs : tabs;
+    for (const tab of group) {
+      const selected = tab === active;
+      tab.setAttribute("aria-selected",selected);
+      tab.tabIndex = selected ? 0 : -1;
+      byId(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (group === tabs) byId("product-context").hidden = active.id !== "cost-tab" && active.id !== "config-tab";
+    if (focus) active.focus();
+  }
+
+  function setPending(value, message = "") {
+    pending = value;
+    byId("calculate").hidden = !value;
+    byId("calc-status").textContent = message;
+    renderActionAvailability();
+  }
+
+  function recalculate() {
+    const invalid = [qty,factor,freight].find(input=>!input.validity.valid);
+    if (invalid) {
+      selectTab(byId("pricing-tab"));
+      byId("price-disclosure").open = true;
+      invalid.reportValidity();
+      return false;
+    }
+    const nextFreight = Math.round(freight.valueAsNumber * 100);
+    if (current.quantity !== qty.valueAsNumber || current.discount !== factor.valueAsNumber || current.unitQuoteFreight !== nextFreight) {
+      record.generatedQuote = undefined;
+    }
+    current.quantity = qty.valueAsNumber;
+    for (const product of products) {
+      if (productType(product) === productType(current)) product.discount = factor.valueAsNumber;
+    }
+    current.unitQuoteFreight = nextFreight;
+    setPending(false,"已重新计算");
+    renderList();
+    renderMoney();
+    record.calculationRecord = current.name + " · 本次预览已重算";
+    byId("calculation-record").textContent = record.calculationRecord;
+    return true;
+  }
+
+  function selectProduct(next) {
+    if (pending && !recalculate()) return;
+    current = next;
+    record.selectedProduct = current.id;
+    setPending(false);
+    renderProduct();
+    document.querySelector('[data-product="'+current.id+'"]').focus({preventScroll:true});
+  }
+
+  function renderRecordStatus() {
+    for (const [stage, label] of quoteStages.entries()) {
+      if (stage === record?.stage) label.setAttribute("aria-current","step");
+      else label.removeAttribute("aria-current");
+    }
+    byId("quote-version").textContent = record?.version ?? "";
+    renderActionAvailability();
+  }
+
+  const coefficientForm = byId("coefficient-form");
+  const coefficientInputs = [...coefficientForm.querySelectorAll("input")];
+  function loadCoefficients() {
+    if (!record) return;
+    let values = record.coefficients;
+    try { values ??= JSON.parse(localStorage.getItem("nodo.preview.coefficients." + record.id)); }
+    catch { /* The preview can use its initial values without browser storage. */ }
+    for (const input of coefficientInputs) input.value = values?.[input.name] ?? input.defaultValue;
+    byId("coefficient-status").textContent = "";
+  }
+  byId("coefficient-cancel").addEventListener("click", loadCoefficients);
+  coefficientForm.addEventListener("submit", event => {
+    event.preventDefault();
+    record.coefficients = Object.fromEntries(coefficientInputs.map(input => [input.name, input.value]));
+    try { localStorage.setItem("nodo.preview.coefficients." + record.id, JSON.stringify(record.coefficients)); }
+    catch { /* The settings stay on this preview record until it is closed. */ }
+    byId("coefficient-status").textContent = "系数已保存。";
+  });
+
+  function showRecord(index) {
+    recordIndex = index;
+    record = demoRecords[index] ?? null;
+    products = record?.products ?? [];
+    precheckError = "";
+    byId("record-position").textContent = record ? (index+1) + " / " + demoRecords.length : "0 / 0";
+    byId("delete-quote").disabled = !record;
+    byId("quote-workspace").hidden = !record;
+    byId("empty-quote-workspace").hidden = Boolean(record);
+    loadCoefficients();
+    byId("record-actions").hidden = !record;
+    byId("quote-action-divider").hidden = !record;
+    for (const button of recordButtons) {
+      const direction = button.dataset.recordNav;
+      const atStart = direction === "first" || direction === "previous";
+      button.disabled = !record || (atStart ? index === 0 : index === demoRecords.length-1);
+    }
+    renderRecordStatus();
+    byId("quote-number").textContent = record?.id ?? "报价详情";
+    document.title = record ? record.title + " · 原单样例 · NODO" : "报价详情 · NODO";
+    setPending(false);
+    if (!record) return;
+    current = products.find(product=>product.id===record.selectedProduct) ?? products[0];
+    byId("quote-owner").textContent = record.owner;
+    byId("calculation-record").textContent = record.calculationRecord || "暂无";
+    byId("client-meta").textContent = record.customer + " · " + record.id;
+    byId("price-disclosure").open = false;
+    renderProduct();
+  }
+
+  function announce(message) {
+    const feedback = byId("operation-feedback");
+    feedback.textContent = "";
+    requestAnimationFrame(()=>{ feedback.textContent = message; });
+  }
+
+  function quoteBlocker() {
+    if (quoteBusy) return "正在预检报价单。";
+    if (!products.length) return "报价清单为空。";
+    if (record?.attachmentPending) return "附件资料待补齐。";
+    if (record?.costError || record?.costRecovering) return "成本计算待核对。";
+    return "";
+  }
+
+  function transferLines() {
+    const agreement = record?.confirmation;
+    if (!agreement) return [];
+    const orders = (record.salesOrders ?? []).filter(item=>item.version===agreement.version);
+    return agreement.lines.map(line=>{
+      const ordered = orders.flatMap(item=>item.lines).filter(item=>item.id===line.id).reduce((sum,item)=>sum+item.quantity,0);
+      return {...line,ordered,remaining:Math.max(0,line.confirmed-ordered)};
+    });
+  }
+
+  function transferBlocker() {
+    const agreement = record?.confirmation;
+    if (!agreement) return "待录入客户书面确认。";
+    if (!agreement.authorized) return "当前账号缺少转单权限。";
+    if (!agreement.valid || agreement.version !== record.version) return "待核对有效的客户接受版本。";
+    if (!agreement.credential?.verified) return "转单凭据待核验。";
+    if (!transferLines().some(line=>line.remaining>0)) return "已无可转数量。";
+    if (pending || quoteBusy) return "请先完成当前报价操作。";
+    return "";
+  }
+
+  function renderActionAvailability() {
+    const quoteReason = quoteBlocker();
+    const orderReason = transferBlocker();
+    generateQuote.disabled = !record || Boolean(quoteReason);
+    generateOrder.disabled = !record || Boolean(orderReason);
+    sendReview.disabled = Boolean(reviewBlocker());
+    byId("quote-gate").title = record ? quoteReason : "";
+    byId("order-gate").title = record ? orderReason : "";
+    byId("review-gate").title = reviewBlocker();
+    const feedback = byId("quote-action-feedback");
+    const demoReasons = record?.example && record.attachmentPending ? [quoteReason,orderReason].filter(Boolean).join(" ") : "";
+    feedback.textContent = precheckError || demoReasons;
+    feedback.hidden = !feedback.textContent;
+    feedback.toggleAttribute("data-error",Boolean(precheckError));
+  }
+
+  function reviewBlocker() {
+    if (!record || record.stage >= 2) return "本单已进入审核或后续环节。";
+    if (pending || quoteBusy || !record.generatedQuote) return "生成并核对报价单后再送审。";
+    return "";
+  }
+
+  function quoteSnapshot() {
+    const lines = products.map(product=>{
+      const line = quoteFor(product);
+      return {label:product.name+" · "+product.quantity+" 台",name:product.name,spec:product.spec,
+        quantity:product.quantity,unitPrice:line.unitQuote,amount:line.quote};
+    });
+    return {meta:record.customer+" · "+record.id,number:record.id,version:record.version,customer:record.customer,
+      nature:record.nature ?? "待确认",lines,total:lines.reduce((sum,line)=>sum+line.amount,0)};
+  }
+
+  function openQuoteDocument(data) {
+    byId("document-title").textContent = data.version === "草稿" ? "报价单详情" : "报价单详情 · " + data.version;
+    byId("document-meta").textContent = data.number + " · " + data.customer;
+    byId("document-summary").innerHTML = pair("报价方","NODO") + pair("客户",data.customer) +
+      pair("报价单号",data.number) + pair("当前版本",data.version);
+    byId("document-lines").innerHTML = data.lines.map((line,index)=>`<tr><td>${index + 1}</td><th scope="row">${safe(line.name)}</th>
+      <td>${safe(line.spec)}</td><td>${line.quantity}</td><td>台</td><td>${money(line.unitPrice)}</td><td>${money(line.amount)}</td><td>—</td></tr>`).join("");
+    byId("document-total").innerHTML = pair("整单报价合计",money(data.total),"order-total");
+    byId("quote-edit-view").hidden = true;
+    byId("quote-document-view").hidden = false;
+    byId("document-title").focus();
+  }
+
+  async function precheckQuote() {
+    if (quoteBlocker() || (pending && !recalculate())) return;
+    quoteBusy = true;
+    precheckError = "";
+    generateQuote.textContent = "生成中…";
+    byId("quote-workspace").inert = true;
+    byId("record-actions").inert = true;
+    document.querySelector(".record-navigation").inert = true;
+    renderActionAvailability();
+    announce("正在预检整单报价");
+    await new Promise(resolve=>setTimeout(resolve,320));
+    const incomplete = products.find(product=>!product.spec || !Number.isFinite(quoteFor(product).unitQuote) || product.quantity<=0);
+    quoteBusy = false;
+    generateQuote.textContent = "生成报价单";
+    byId("quote-workspace").inert = false;
+    byId("record-actions").inert = false;
+    document.querySelector(".record-navigation").inert = false;
+    if (incomplete) precheckError = incomplete.name + " 的规格、数量或报价待核对。";
+    renderActionAvailability();
+    if (precheckError) {
+      generateQuote.focus();
+      return;
+    }
+    record.generatedQuote = quoteSnapshot();
+    renderActionAvailability();
+    openQuoteDocument(record.generatedQuote);
+  }
+
+  function openQuotePreview(data, title = "对客报价预览") {
+    byId("customer-title").textContent = title;
+    byId("client-meta").textContent = data.meta;
+    byId("client-lines").innerHTML = data.lines.map(line=>`<li>
+      <span>${safe(line.label)}</span><strong class="numeric">${money(line.amount)}</strong></li>`).join("");
+    byId("client-total").innerHTML = pair("整单报价（含报价运费）",money(data.total),"subtotal");
+    byId("customer-preview").showModal();
+  }
+
+  function openRelated() {
+    const latest = record.salesOrders?.at(-1);
+    byId("related-records").innerHTML = pair("客户",record.customer) + pair("项目",record.title) + pair("负责人",record.owner) + pair("报价单",record.id+" · "+record.version) +
+      pair("当前图纸",current.file) + pair("关联销售订单",latest?.id ?? "暂无");
+    byId("related-order-actions").hidden = !latest;
+    byId("related-dialog").showModal();
+  }
+
+  function showOrder(data, justCreated = false) {
+    byId("order-title").textContent = justCreated ? "销售订单已生成" : "销售订单";
+    byId("order-record").innerHTML = pair("销售订单号",data.id) + pair("来源报价单",data.source+" · "+data.version) +
+      pair("客户",data.customer) + pair("订单金额",money(data.total));
+    byId("order-result-actions").hidden = !justCreated;
+    byId("order-line-detail").hidden = justCreated;
+    if (!justCreated) byId("order-detail-lines").innerHTML = data.lines.map(line=>{
+      const product = record.confirmation?.lines.find(item=>item.id===line.id);
+      return pair(product?.label ?? line.id,line.quantity+" 台");
+    }).join("");
+    if (!byId("order-dialog").open) byId("order-dialog").showModal();
+  }
+
+  function readTransferSelection() {
+    const lines = transferLines();
+    const selected = [];
+    let error = "";
+    for (const row of byId("transfer-lines").querySelectorAll("[data-transfer-row]")) {
+      const pick = row.querySelector('input[type="checkbox"]');
+      const quantity = row.querySelector('input[type="number"]');
+      quantity.disabled = !pick.checked;
+      if (!pick.checked) continue;
+      const line = lines.find(item=>item.id===row.dataset.transferRow);
+      if (!line || !quantity.validity.valid || quantity.valueAsNumber>line.remaining) {
+        error = "本次转单数量应为大于零且不超过可转数量的整数。";
+        continue;
+      }
+      selected.push({...line,quantity:quantity.valueAsNumber});
+    }
+    return {selected,error};
+  }
+
+  function renderTransferTotal() {
+    const {selected,error} = readTransferSelection();
+    const total = selected.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0);
+    byId("transfer-total").textContent = money(error ? null : total);
+    byId("transfer-error").textContent = error;
+    byId("transfer-error").hidden = !error;
+    byId("confirm-order").disabled = Boolean(error) || !selected.length;
+  }
+
+  function openTransfer() {
+    if (transferBlocker()) return;
+    const agreement = record.confirmation;
+    byId("transfer-meta").innerHTML = pair("来源报价",record.id+" · "+agreement.version) +
+      pair("客户",record.customer) + pair("凭据",agreement.credential.label+" · 已核验");
+    byId("transfer-lines").innerHTML = transferLines().map(line=>`<tr data-transfer-row="${safe(line.id)}">
+      <td><input type="checkbox" aria-label="选择 ${safe(line.label)}" ${line.remaining ? "" : "disabled"}></td>
+      <th scope="row">${safe(line.label)}<br><small class="muted">${safe(line.delivery)}</small></th>
+      <td>${line.confirmed}</td><td>${line.ordered}</td><td>${line.remaining}</td>
+      <td><input type="number" aria-label="${safe(line.label)} 本次转单量" min="1" max="${line.remaining}" value="${line.remaining}"
+        step="1" inputmode="numeric" disabled required></td><td class="numeric">${money(line.unitPrice)}</td>
+      </tr>`).join("");
+    renderTransferTotal();
+    byId("transfer-dialog").showModal();
+  }
+
+  function confirmTransfer() {
+    if (!byId("transfer-dialog").open || transferBlocker()) return;
+    const {selected,error} = readTransferSelection();
+    if (error || !selected.length) {
+      renderTransferTotal();
+      return;
+    }
+    const orders = record.salesOrders ??= [];
+    const id = "SO-"+record.id.slice(1)+(orders.length ? "-"+String(orders.length+1).padStart(2,"0") : "");
+    const data = {id,customer:record.customer,source:record.id,version:record.confirmation.version,
+      total:selected.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0),
+      lines:selected.map(({id,quantity})=>({id,quantity}))};
+    orders.push(data);
+    if (!transferLines().some(line=>line.remaining>0)) record.stage = 4;
+    renderRecordStatus();
+    byId("transfer-dialog").close();
+    showOrder(data,true);
+  }
+  function copyQuote() {
+    if (pending && !recalculate()) return;
+    const copiedProducts = products.map(product=>{
+      if (!product.localDrawing) return {...product};
+      const drawing = product.localDrawing;
+      return {...product,localDrawing:{...drawing,url:URL.createObjectURL(drawing.file)}};
+    });
+    const id = "S" + String(nextQuoteNumber++).padStart(5,"0");
+    const copy = {id,title:record.title,customer:record.customer,owner:record.owner,products:copiedProducts,
+      selectedProduct:current.id,stage:0,version:"草稿"};
+    demoRecords.splice(recordIndex+1,0,copy);
+    showRecord(recordIndex+1);
+    announce("已复制为草稿 "+id);
+  }
+
+  function closeMenu(menu, focus = false) {
+    menu.open = false;
+    if (focus) menu.querySelector("summary").focus({preventScroll:true});
+  }
+
+  function positionMenu(menu) {
+    const list = menu.querySelector(".toolbar-menu-items");
+    list.style.translate = "";
+    const bounds = list.getBoundingClientRect();
+    const offset = Math.max(0,8-bounds.left) - Math.max(0,bounds.right-innerWidth+8);
+    if (offset) list.style.translate = offset+"px";
+  }
+
+  for (const group of [tabs, bottomTabs]) {
+    for (const [index,tab] of group.entries()) {
+      tab.addEventListener("click",()=>selectTab(tab));
+      tab.addEventListener("keydown",event=>{
+        const next = ({ArrowLeft:(index+group.length-1)%group.length,ArrowRight:(index+1)%group.length,Home:0,End:group.length-1})[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        selectTab(group[next],true);
+      });
+    }
+  }
+  for (const button of recordButtons) button.addEventListener("click",()=>{
+    const next = {first:0, previous:recordIndex-1, next:recordIndex+1, last:demoRecords.length-1}[button.dataset.recordNav];
+    if (next === recordIndex || !demoRecords[next] || (pending && !recalculate())) return;
+    showRecord(next);
+  });
+  byId("delete-quote").addEventListener("click",()=>{
+    byId("delete-quote-number").textContent = record.id;
+    byId("delete-dialog").showModal();
+  });
+  byId("confirm-delete").addEventListener("click",()=>{
+    byId("delete-dialog").close();
+    for (const product of record.products) {
+      if (product.localDrawing) URL.revokeObjectURL(product.localDrawing.url);
+    }
+    demoRecords.splice(recordIndex,1);
+    showRecord(Math.min(recordIndex,demoRecords.length-1));
+  });
+  byId("related-query").addEventListener("click",openRelated);
+  generateQuote.addEventListener("click",precheckQuote);
+  sendReview.addEventListener("click",()=>{
+    if (reviewBlocker()) return;
+    byId("review-record").innerHTML = pair("报价单",record.id+" · "+record.version) +
+      pair("客户",record.customer) + pair("本次报价合计",money(record.generatedQuote.total));
+    byId("review-dialog").showModal();
+  });
+  byId("confirm-review").addEventListener("click",()=>{
+    if (reviewBlocker()) return;
+    record.stage = 2;
+    renderRecordStatus();
+    byId("review-dialog").close();
+    announce("示例报价已进入审核中");
+  });
+  byId("back-to-quote").addEventListener("click",()=>{
+    byId("quote-document-view").hidden = true;
+    byId("quote-edit-view").hidden = false;
+    generateQuote.focus();
+  });
+  byId("print-document").addEventListener("click",()=>window.print());
+  generateOrder.addEventListener("click",openTransfer);
+  byId("open-related-order").addEventListener("click",()=>{
+    const latest = record.salesOrders?.at(-1);
+    if (!latest) return;
+    byId("related-dialog").close();
+    showOrder(latest);
+  });
+  byId("transfer-lines").addEventListener("input",renderTransferTotal);
+  byId("confirm-order").addEventListener("click",confirmTransfer);
+  byId("view-created-order").addEventListener("click",()=>showOrder(record.salesOrders.at(-1)));
+  quoteStages.forEach((stage,index)=>stageSelect.add(new Option(stage.textContent,index)));
+  byId("save-quote-stage").addEventListener("click",()=>{
+    record.stage = Number(stageSelect.value);
+    renderRecordStatus();
+    byId("status-dialog").close();
+  });
+  byId("refresh-quote").addEventListener("click",event=>{
+    renderRecordStatus();
+    renderMoney();
+    const icon = event.currentTarget.firstElementChild;
+    icon.removeAttribute("data-updated");
+    requestAnimationFrame(()=>icon.setAttribute("data-updated",""));
+    announce("已更新当前示例报价数据");
+  });
+  const quoteActions = {
+    copy:copyQuote,
+    status:()=>{
+      stageSelect.value = record.stage;
+      byId("status-dialog").showModal();
+    },
+    print:()=>{
+      if (pending && !recalculate()) return;
+      openQuotePreview(record.generatedQuote ?? quoteSnapshot(),"报价单");
+      window.print();
+    }
+  };
+  for (const menu of menus) {
+    menu.querySelector("summary").addEventListener("click",event=>{
+      event.preventDefault();
+      if (menu.open) {
+        closeMenu(menu);
+        return;
+      }
+      menus.filter(other=>other !== menu).forEach(other=>closeMenu(other));
+      menu.open = true;
+      positionMenu(menu);
+    });
+    menu.addEventListener("click",event=>{
+      const button = event.target.closest("[data-quote-action]");
+      if (!button) return;
+      closeMenu(menu,true);
+      quoteActions[button.dataset.quoteAction]();
+    });
+  }
+  document.addEventListener("pointerdown",event=>{
+    if (!event.target.closest(".toolbar-menu")) menus.forEach(menu=>closeMenu(menu));
+  });
+  document.addEventListener("keydown",event=>{
+    if (event.key !== "Escape") return;
+    const menu = menus.find(item=>item.open);
+    if (menu) {
+      event.preventDefault();
+      closeMenu(menu,true);
+    }
+  });
+  window.addEventListener("resize",()=>menus.filter(menu=>menu.open).forEach(positionMenu));
+  byId("product-list").addEventListener("click",event=>{
+    const item = event.target.closest("[data-product]");
+    if (item) selectProduct(products.find(product=>product.id===item.dataset.product));
+  });
+  for (const input of [qty,factor,freight]) input.addEventListener("input",()=>{
+    setPending(true,"等待重新计算");
+    renderCosts();
+  });
+  byId("calculate").addEventListener("click",recalculate);
+  byId("upload").addEventListener("click",()=>byId("file-input").click());
+  byId("zoom-out").addEventListener("click",()=>setZoom(zoom-.25));
+  byId("zoom-in").addEventListener("click",()=>setZoom(zoom+.25));
+  byId("zoom-reset").addEventListener("click",()=>setZoom(1));
+  byId("file-input").addEventListener("change",event=>{
+    const file = event.target.files[0];
+    if (!file) return;
+    const kind = /\.pdf$/i.test(file.name) ? "pdf" : "image";
+    if (kind === "image" && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      event.target.value = "";
+      return;
+    }
+    if (current.localDrawing) URL.revokeObjectURL(current.localDrawing.url);
+    current.localDrawing = {kind,file,url:URL.createObjectURL(file)};
+    current.file = file.name;
+    current.rev = "";
+    renderFile();
+    renderMoney();
+    event.target.value = "";
+  });
+  document.addEventListener("click",event=>event.target.closest("[data-close]")?.closest("dialog").close());
+  byId("add").addEventListener("click",()=>byId("add-dialog").showModal());
+  byId("add-example").addEventListener("click",()=>{
+    byId("add-dialog").close();
+    if (pending && !recalculate()) return;
+    const product = {...wide, id: products.some(item => item.id === wide.id) ? crypto.randomUUID() : wide.id};
+    products.push(product);
+    selectProduct(product);
+  });
+  byId("print-preview").addEventListener("click",()=>window.print());
+
+  showRecord(recordIndex);
+</script>
+</body>
+</html>

@@ -78,7 +78,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
   const today = localDay(new Date());
   const storageKey = "brand-nodo.meetings." + ownerId;
   const preferencesKey = storageKey + ".display";
-  const [meetings, setMeetings] = useState(() => loadMeetings(storageKey, today, ownerName));
+  const [meetings, setMeetings] = useState(() => loadMeetings(storageKey));
   const [selectedDay, setSelectedDay] = useState(today);
   const [cursorDay, setCursorDay] = useState(today);
   const [month, setMonth] = useState(monthStart(today));

@@ -1,0 +1,66 @@
+.quote-detail-section.arc-workbench-theme {
+  --font-body: var(--workspace-font-body);
+  --font-display: var(--workspace-font-body);
+  --text-sm: var(--workspace-caption-size);
+}
+.quote-detail-section {
+  min-width: 0;
+  margin-top: 16px;
+  color: var(--text);
+}
+.quote-selection-detail-section {
+  margin-inline: var(--page-gutter, 16px);
+  padding-bottom: 20px;
+}
+.quote-detail-scroll {
+  overflow: auto;
+  scrollbar-color: var(--scroll-thumb) var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--raised);
+}
+.quote-detail-scroll:focus-visible { outline: 2px solid var(--selected-line); outline-offset: -2px; }
+.quote-detail-table { width: 100%; border-collapse: collapse; font: inherit; font-size: var(--workspace-caption-size); }
+.quote-detail-table :is(th, td) {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  text-align: start;
+  white-space: nowrap;
+}
+.quote-detail-table thead th { position: static; background: var(--selected); color: var(--secondary); font-weight: 600; }
+.quote-detail-table tbody tr:nth-child(odd) { background: var(--well); }
+.quote-detail-table [data-numeric] { text-align: end; font-variant-numeric: tabular-nums; }
+.quote-detail-table tfoot { color: var(--accent); font-weight: 650; }
+.quote-detail-table .quote-detail-empty { padding: 18px 10px; color: var(--secondary); text-align: center; }
+.quote-detail-table a { color: var(--accent); }
+
+.quote-detail-table [data-center] { text-align: center; }
+.quote-detail-table [data-wrap] { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
+.quote-detail-table .quote-detail-category th {
+  padding-block: 7px;
+  padding-inline-start: 12px;
+  border-block-start-color: var(--edge);
+  background: color-mix(in srgb, var(--selected) 55%, var(--raised));
+  color: var(--text);
+  font-weight: 650;
+}
+.quote-detail-table .quote-detail-group-empty td {
+  padding-block: 6px;
+  padding-inline-start: 24px;
+  color: var(--secondary);
+}
+.quote-discount-indicator {
+  display: inline-grid;
+  place-items: center;
+  width: 1.2em;
+  height: 1.2em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 650;
+  line-height: 1;
+}
+.quote-discount-indicator[data-eligible="true"] { color: light-dark(#26754f, #a8e0bf); }
+.quote-discount-indicator[data-eligible="false"] { color: light-dark(#a33e48, #f0a9b1); }
+
+.quote-formula-value { display: grid; gap: 0.25em; }
+.quote-formula-value strong { justify-self: end; font-variant-numeric: tabular-nums; }

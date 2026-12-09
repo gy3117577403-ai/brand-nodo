@@ -171,79 +171,10 @@ export function meetingDateAndTime(meeting: Meeting) {
     + " – " + formatDay(endDay) + " " + meeting.end.slice(11, 16);
 }
 
-function sampleMeetings(today: string, owner: string): Meeting[] {
-  const timed = (offset: number, time: string) => offsetDay(today, offset) + "T" + time;
-  return [
-    {
-      id: "ae202-review",
-      title: "AE-202 报价评审",
-      team: "sales",
-      start: timed(0, "09:30"),
-      end: timed(0, "10:00"),
-      allDay: false,
-      room: "会议室 2A",
-      attendees: owner + "、周临、沈清",
-      notes: "核对 AE-202 对客报价 V2、交付周期和需向客户确认的事项。",
-    },
-    {
-      id: "cabinet-drawing",
-      title: "柜体图纸会审",
-      team: "engineering",
-      start: timed(0, "14:00"),
-      end: timed(0, "14:45"),
-      allDay: false,
-      room: "技术会议室",
-      attendees: "周临、" + owner,
-      notes: "确认柜体进线方向、安装空间和现场尺寸。",
-      reply: "pending",
-    },
-    {
-      id: "supply-check",
-      title: "采购交期协调",
-      team: "purchasing",
-      start: timed(0, "16:00"),
-      end: timed(0, "16:30"),
-      allDay: false,
-      room: "会议室 2A",
-      attendees: "许衡、沈清",
-      notes: "确认短缺器件的到货日期及备选方案。",
-    },
-    {
-      id: "sales-handoff",
-      title: "项目交接同步",
-      team: "sales",
-      start: timed(1, "10:00"),
-      end: timed(1, "10:30"),
-      allDay: false,
-      room: "会议室 2A",
-      attendees: owner + "、周临",
-      notes: "交接报价、现场资料和下一步责任人。",
-    },
-    {
-      id: "planning-days",
-      title: "产前联合排期",
-      team: "engineering",
-      start: offsetDay(today, 4),
-      end: offsetDay(today, 6),
-      allDay: true,
-      room: "项目现场",
-      attendees: "周临、许衡",
-      notes: "跨部门确认组装、检验和交付窗口。",
-    },
-    {
-      id: "incoming-review",
-      title: "到货计划复核",
-      team: "purchasing",
-      start: timed(11, "11:00"),
-      end: timed(11, "11:30"),
-      allDay: false,
-      room: "采购会议室",
-      attendees: "许衡、" + owner,
-      notes: "复核关键器件和机柜的到货节点。",
-      reply: "pending",
-    },
-  ];
-}
+// Early previews saved these six built-in meetings alongside meetings created by the user.
+const legacyMeetingIds = new Set([
+  "ae202-review", "cabinet-drawing", "supply-check", "sales-handoff", "planning-days", "incoming-review"
+]);
 
 function isMeeting(value: unknown): value is Meeting {
   if (!value || typeof value !== "object") return false;
@@ -263,15 +194,22 @@ function isMeeting(value: unknown): value is Meeting {
     && (meeting.kind === undefined || meeting.kind === "focus");
 }
 
-export function loadMeetings(key: string, today: string, owner: string): Meeting[] {
+export function loadMeetings(key: string): Meeting[] {
   try {
     const saved = localStorage.getItem(key);
-    if (saved !== null) {
-      const records: unknown = JSON.parse(saved);
-      if (Array.isArray(records) && records.every(isMeeting)) return records;
+    if (saved === null) return [];
+    const records: unknown = JSON.parse(saved);
+    if (!Array.isArray(records)) return [];
+    const retained = records.filter(record => !isMeeting(record) || !legacyMeetingIds.has(record.id));
+    if (retained.length !== records.length) {
+      try {
+        if (localStorage.getItem(key) === saved) localStorage.setItem(key, JSON.stringify(retained));
+      } catch {
+        // A read-only store still gives the user their own meetings.
+      }
     }
+    return retained.filter(isMeeting);
   } catch {
-    // Use sample data when browser storage is unavailable or invalid.
+    return [];
   }
-  return sampleMeetings(today, owner);
 }

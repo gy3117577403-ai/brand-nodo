@@ -1,8 +1,10 @@
 import react from "@vitejs/plugin-react";
+import { translateDropzone } from "./arc-dropzone-zh.ts";
 import { defineConfig } from "vite";
+import { translateSelection } from "./arc-selection-zh.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [translateDropzone(), translateSelection(), react()],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production")
   },

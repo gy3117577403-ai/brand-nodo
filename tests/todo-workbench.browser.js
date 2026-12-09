@@ -3,6 +3,7 @@ async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1655, height: 881 }, locale: "zh-CN", reducedMotion: "no-preference"
   });
+  await context.addInitScript({ path: "tests/fixtures/workbench-data.js" });
   const dashboard = new URL("?view=dashboard", page.url()).href;
   const checked = [];
   const errors = [];
@@ -22,6 +23,8 @@ async page => {
     });
     const board = tab.getByRole("region", { name: "我的待办" });
     const panel = tab.locator("#home-task-panel");
+    const salesRecord = tab.getByRole("main", { name: "销售报价原单" });
+    const salesBack = salesRecord.getByRole("button", { name: "我的待办", exact: true });
     const stageCode = panel.locator("#home-task-code");
     const hiddenPanel = () => panel.waitFor({ state: "hidden" });
     const highlighted = () => board.locator('a[aria-current="true"]').getAttribute("data-task-id");
@@ -56,8 +59,8 @@ async page => {
     const boardAfter = await board.boundingBox();
     const detailBounds = await panel.boundingBox();
     assert(JSON.stringify(boardAfter) === JSON.stringify(boardBefore), "打开环节时列表位置及尺寸固定");
-    assert(detailBounds.y === boardAfter.y && Math.abs(detailBounds.x - boardAfter.x - boardAfter.width - 20) < 1
-      && Math.abs(detailBounds.width - 360) < 1, "右栏顶部对齐、20 px 间距与 360 px 宽度");
+    assert(detailBounds.y === boardAfter.y && Math.abs(boardAfter.x - detailBounds.x - detailBounds.width - 20) < 1
+      && Math.abs(detailBounds.width - 360) < 1, "左栏顶部对齐、20 px 间距与 360 px 宽度");
     assert(await tab.getByRole("region", { name: "业务指标" }).isVisible(), "展开时业务指标留在工作台");
     await tab.keyboard.press("Escape");
     await hiddenPanel();
@@ -133,14 +136,15 @@ async page => {
     checked.push("项目要求优先、交接和资料按需展开、入口直达原单，筛选、键盘开关及刷新");
 
     await row("S00043").locator("time").click();
-    await panel.getByRole("heading", { name: "报价发出登记" }).waitFor();
-    const returnBounds = await panel.getByRole("button", { name: "返回工作台", exact: true }).boundingBox();
-    const dispatchBounds = await panel.getByRole("button", { name: "登记已发出", exact: true }).boundingBox();
-    assert(Math.abs(returnBounds.y - dispatchBounds.y) < 1, "办理面板的返回和登记按钮同排");
+    await salesRecord.getByRole("heading", { name: "报价发出登记" }).waitFor();
+    assert(await board.isHidden() && await salesBack.isVisible(), "销售在原单中独立办理");
+    await salesBack.click();
+    await row("PRJ-0025").getByRole("link").click();
+    await panel.getByRole("heading", { name: "接收要求" }).waitFor();
     const historyLength = await tab.evaluate(() => history.length);
     const stageShell = await panel.elementHandle();
     await tab.evaluate(() => {
-      for (const id of ["PRJ-0025", "S00043", "PRJ-0012"]) document.querySelector('[data-task-id="' + id + '"]').click();
+      for (const id of ["PRJ-0012", "PRJ-0025", "PRJ-0012"]) document.querySelector('[data-task-id="' + id + '"]').click();
     });
     await panel.getByRole("heading", { name: "东区配电柜扩容", exact: true }).waitFor();
     assert((await stageCode.innerText()) === "PRJ-0012" && await highlighted() === "PRJ-0012", "连点时只显示最后选中的环节");
@@ -153,7 +157,6 @@ async page => {
     const transitions = await tab.evaluate(() => window.taskTransitions);
     assert(transitions.some(([name, duration]) => name === "home-task-panel" && duration === 230)
       && transitions.some(([name, duration]) => name === "home-task-view" && duration === 120)
-      && transitions.some(([name, duration]) => name === "home-task-panel" && duration === 120)
       && transitions.some(([name, duration]) => name === "home-task-panel" && duration === 170), "打开、换单和返回各自触发动效");
     checked.push("230 ms 打开、120 ms 换单、170 ms 收起，连点保留最后一单和返回焦点");
 
@@ -185,6 +188,7 @@ async page => {
     await tab.setViewportSize({ width: 1655, height: 881 });
     const touch = await page.context().browser().newContext({ viewport: { width: 390, height: 820 }, isMobile: true, hasTouch: true });
     try {
+      await touch.addInitScript({ path: "tests/fixtures/workbench-data.js" });
       const phone = await touch.newPage();
       await phone.goto(dashboard);
       const phoneBoard = phone.getByRole("region", { name: "我的待办" });
@@ -202,82 +206,54 @@ async page => {
     }
     checked.push("320 px 完整环节及行内备注，390 px 触摸客户、返回和独立便签");
 
-    // The sales account receives the approved snapshot. It never approves from the inbox.
-    const receive = stage => tab.evaluate(value => salesWorkbench.receiveQuoteResult({
-      id: "S00042", version: "V1", stage: value, updated: new Date().toISOString()
-    }), stage);
-    assert(await receive("approval"), "接收待审批版本");
+    const sent = await tab.evaluate(() => window.workbenchPublishedQuote);
+    let version = { ...sent, dispatch: null };
+    await context.route("**/api/quote-flow/versions", route => route.fulfill({ json: [version] }));
+    await context.route("**/api/quote-flow/versions/" + sent.id, route =>
+      route.fulfill({ json: { ...version, lines: [version.firstLine], followups: [] } }));
+    await tab.evaluate(() => {
+      const read = workbenchRecords;
+      workbenchRecords = records => read(records).map(quote => quote.id === "S00042" ? { ...quote, isTask: true } : quote);
+      window.dispatchEvent(new Event("focus"));
+    });
     await row("S00042").waitFor();
     assert((await stages("S00042")).join("/") === "核算/待批准/发出", "中间三个节点");
     assert(await row("S00042").getByText("50%").isVisible(), "待审批完成率");
-    await row("S00042").getByRole("link").press("Enter");
-    await panel.getByRole("heading", { name: "报价审批进度" }).waitFor();
-    assert((await stageCode.innerText()) === "S00042", "审批进入原单");
-    assert(!await panel.getByRole("button", { name: "登记已发出" }).isVisible(), "审批阶段不可登记发出");
-    const existing = await row("S00042").elementHandle();
-    assert(await receive("approved"), "接收批准结果");
-    await panel.getByRole("heading", { name: "报价发出登记" }).waitFor();
-    await row("S00042").getByText("75%").waitFor();
-    assert(await existing.evaluate(element => element.isConnected), "批准时行被替换");
-    assert((await stages("S00042")).join("/") === "批准/待发出", "批准后节点");
-    assert(await row("S00043").isVisible(), "其他报价不能被挤出");
+    const progress = tab.getByRole("dialog", { name: "报价进度" });
+    const preview = row("S00042").getByRole("button", { name: /看进度/ });
+    await preview.press("Enter");
+    await progress.locator('[aria-current="step"] summary').getByText("批准", { exact: true }).waitFor();
+    assert(await progress.locator("li").count() === 4 && await salesRecord.isHidden(), "完整流程在工作台内只读查看");
     await tab.keyboard.press("Escape");
-    await hiddenPanel();
-    checked.push("批准结果同时更新原待办和办理面板，进度按总流程计算");
+    await progress.waitFor({ state: "hidden" });
+    await preview.and(tab.locator(":focus")).waitFor();
+    checked.push("报价进度只读、键盘打开、关闭回焦");
 
+    await row("S00043").getByRole("link").press("Enter");
+    await salesRecord.getByRole("heading", { name: "登记发出", exact: true }).waitFor();
+    assert(new URL(tab.url()).searchParams.get("version") === "V2", "待办去办理定位服务端批准版本");
+    await salesBack.click();
+    await salesRecord.waitFor({ state: "hidden" });
     const other = await context.newPage();
     await other.goto(dashboard);
     await other.locator('[data-task-id="S00043"]').waitFor();
     await tab.bringToFront();
-    await row("S00043").getByText("待发出", { exact: true }).click();
-    await panel.getByRole("heading", { name: "报价发出登记" }).waitFor();
-    assert((await stageCode.innerText()) === "S00043", "发出登记的原单编号");
-    await panel.getByRole("button", { name: "返回工作台" }).click();
-    await hiddenPanel();
-    await row("S00043").getByRole("link").press("Enter");
-    await tab.evaluate(() => {
-      window.originalStorageWrite = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (key.startsWith("brand-nodo.quote-flow.")) throw new Error("Storage full");
-        return window.originalStorageWrite.call(this, key, value);
-      };
-    });
-    await panel.getByRole("button", { name: "登记已发出" }).click();
-    await panel.getByText(/未能保存发出记录/).waitFor();
-    assert(await panel.getByRole("button", { name: "登记已发出" }).isVisible(), "保存失败应允许重试");
-    await tab.evaluate(() => { Storage.prototype.setItem = window.originalStorageWrite; });
-    await panel.getByRole("button", { name: "登记已发出" }).click();
-    await panel.getByText(/已登记发出/).waitFor();
-    await tab.waitForTimeout(1050);
-    assert(await row("S00043").isVisible(), "查看发出回执时保留对应行");
-    const nextId = await row("S00043").evaluate(element =>
-      (element.nextElementSibling ?? element.previousElementSibling).querySelector("[data-task-id]").dataset.taskId);
-    await panel.getByRole("button", { name: "返回工作台" }).press("Enter");
-    await row("S00043").getByText("100%").waitFor({ timeout: 2000 });
-    assert(await row("S00043").getByText("已发出", { exact: true }).isVisible(), "可读的完成反馈");
+    await tab.emulateMedia({ reducedMotion: "reduce" });
+    version = sent;
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await row("S00043").getByText("100%").waitFor();
+    assert(await row("S00043").getByText("已发出", { exact: true }).isVisible(), "收到服务端发出记录后显示完成反馈");
+    assert(await row("S00043").locator('[data-state="finished"] svg').evaluate(svg => getComputedStyle(svg).animationName) === "none", "减少动态效果");
     await row("S00043").waitFor({ state: "detached" });
-    await tab.waitForFunction(id => document.activeElement?.dataset.taskId === id, nextId);
-    assert(await board.locator("tbody tr").count() === 3, "额外审批样例仍在列表");
     await other.bringToFront();
+    await other.evaluate(() => window.dispatchEvent(new Event("focus")));
     await other.locator('[data-task-id="S00043"]').waitFor({ state: "detached" });
     await tab.reload();
     await row("PRJ-0012").waitFor();
-    assert(await row("S00043").count() === 0, "刷新不重复播放或复活待办");
-    checked.push("原单取消、存储失败重试、100% 反馈、收起、跨页签与刷新");
-
-    await tab.bringToFront();
-    await tab.emulateMedia({ reducedMotion: "reduce" });
-    await tab.reload();
-    await row("S00042").getByRole("link").click();
-    await panel.getByRole("button", { name: "登记已发出" }).click();
-    await panel.getByRole("button", { name: "返回工作台" }).click();
-    await hiddenPanel();
-    assert(await tab.evaluate(() => window.taskTransitions.length) === 0, "减少动态效果时三个转场均直接切换");
-    await row("S00042").getByText("100%").waitFor();
-    assert(await row("S00042").locator('[data-state="finished"] svg').evaluate(svg => getComputedStyle(svg).animationName) === "none", "减少动态效果");
-    await row("S00042").waitFor({ state: "detached" });
-    assert(await board.locator("tbody tr").count() === 2, "最终剩余两项");
-    checked.push("减少动态效果保留完成文字、正确计数");
+    await tab.waitForFunction(() => salesWorkbench.recordsLoaded);
+    await row("S00043").waitFor({ state: "detached" });
+    assert(await row("S00043").count() === 0, "刷新不会重复展示已完成待办");
+    checked.push("待办打开批准版，接收服务端发出结果、100% 反馈与刷新");
     assert(errors.length === 0, errors.join("\n"));
     return checked;
   } finally {

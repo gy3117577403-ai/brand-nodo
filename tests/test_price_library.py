@@ -1,0 +1,194 @@
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import price_library as prices
+import workbench
+from workspace_common import Problem
+
+
+class PriceCatalogTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(prices.SCHEMA)
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.addCleanup(self.db.close)
+        self.root = Path(workspace.name)
+        (self.root / "meshes").mkdir()
+        (self.root / "meshes/a-v1.json").write_text("{}", encoding="utf-8")
+        self.path = self.root / "catalog.json"
+        self.path.write_text(json.dumps({"company": "nodo", "items": [
+            dict(id="accessory-rate-1", kind="accessory", name="资料盒", code="A", unit="件", measure="piece",
+                 price="12.0200", basis="参考价", version=1, selectable=True, asset="a-v1", mesh=True),
+            dict(id="auxiliary-rate-1", kind="auxiliary", name="密封条", code="B", unit="米", measure="metre",
+                 price=None, basis="参考价", selectable=True),
+            dict(id="auxiliary-model-3", kind="auxiliary", name="待核对型材", code="C", unit="件", measure="piece",
+                 price=None, basis="参考价", selectable=False),
+        ]}), encoding="utf-8")
+        prices.import_snapshot(self.db, "nodo", self.path)
+
+    def set_price(self, revision=1):
+        prices.update_price(self.db, "nodo", "accessory-rate-1", {
+            "revision": revision, "price": "19.875", "basis": "业务价", "note": "价档依据",
+        })
+
+    def selected(self, revision=1, qty=2):
+        return {"accessory": [dict(id="accessory-rate-1", revision=revision, perUnit=qty, price="0.01")]}
+
+    def test_scope_and_mesh_are_independent_of_edit_rights(self):
+        directory = lambda role, **scope: prices.directory(
+            self.db, "nodo", "accessory", role, self.root, None, **scope
+        )["items"][0]
+        self.assertTrue(directory("admin")["meshUrl"].endswith("/mesh"))
+        self.assertIsNone(directory("costing")["meshUrl"])
+        self.assertTrue(directory("costing")["editable"])
+        self.assertFalse(directory("engineering")["editable"])
+        with self.assertRaises(Problem) as failure:
+            directory("sales")
+        self.assertEqual(failure.exception.status, 403)
+        scoped = directory("sales", quote="the-quote", line="the-line")
+        self.assertIn("/mesh?quote=the-quote&line=the-line", scoped["meshUrl"])
+        self.assertFalse(scoped["editable"])
+        self.assertIsNone(prices.asset_path(self.root, "../a-v1", "mesh"))
+
+    def test_catalog_is_company_scoped_and_seed_does_not_replace_edits(self):
+        with self.assertRaises(Problem):
+            prices.import_snapshot(self.db, "other", self.path)
+        self.assertEqual(prices.directory(self.db, "other", "accessory", "admin", self.root, None)["items"], [])
+        self.set_price()
+        prices.import_snapshot(self.db, "nodo", self.path)
+        row = prices.find(self.db, "nodo", "accessory-rate-1")
+        self.assertEqual((row["price"], row["revision"]), ("19.8750", 2))
+        with self.assertRaises(Problem) as error:
+            self.set_price()
+        self.assertEqual(error.exception.status, 409)
+
+    def test_quote_price_is_server_resolved_and_preserved_on_quantity_edit(self):
+        saved = prices.quote_picks(self.db, "nodo", self.selected(), {})
+        self.assertEqual(saved["accessory"][0]["price"], "12.0200")
+        self.set_price()
+        previous = prices.quote_picks(self.db, "nodo", self.selected(qty=3), saved)
+        self.assertEqual((previous["accessory"][0]["price"], previous["accessory"][0]["perUnit"]), ("12.0200", 3))
+        current = prices.quote_picks(self.db, "nodo", self.selected(revision=2), saved)
+        self.assertEqual(current["accessory"][0]["price"], "19.8750")
+        with self.assertRaises(Problem) as error:
+            prices.quote_picks(self.db, "nodo", self.selected(), {})
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual(prices.quote_picks(self.db, "nodo", None, saved), saved)
+
+    def test_material_groups_qty_and_unset_price(self):
+        picked = {"auxiliary": [dict(id="auxiliary-rate-1", revision=1, perUnit=1.125)]}
+        result = prices.quote_picks(self.db, "nodo", picked, {})
+        self.assertEqual(result["auxiliary"][0]["perUnit"], 1.125)
+        self.assertIsNone(result["auxiliary"][0]["price"])
+        with self.assertRaises(Problem):
+            prices.quote_picks(self.db, "nodo", self.selected(qty=1.25), {})
+        with self.assertRaises(Problem):
+            prices.quote_picks(self.db, "nodo", {"accessory": picked["auxiliary"]}, {})
+        picked["auxiliary"][0]["id"] = "auxiliary-model-3"
+        with self.assertRaises(Problem):
+            prices.quote_picks(self.db, "nodo", picked, {})
+
+    def test_rate_maintenance_keeps_precision_and_validates_class_specific_fields(self):
+        base = dict(price="0.0137", basis="业务价", note="供应价档")
+        packing = dict(kind="packaging", **base, details=dict(
+            name="护角", specification="纸质", unit="套", effectiveFrom="2026-12-04",
+        ))
+        row = prices.create_price(self.db, "nodo", packing)
+        self.assertEqual(row["price"], "0.0137")
+        self.assertEqual(prices.metadata_for(row)["unit"], "套")
+        row = prices.update_price(self.db, "nodo", row["id"], {**packing, "revision": 1,
+                                  "details": {**packing["details"], "unit": "件"}})
+        self.assertEqual((row["revision"], prices.metadata_for(row)["unit"]), (2, "件"))
+        with self.assertRaises(Problem) as old:
+            prices.archive_price(self.db, "nodo", row["id"], {"revision": 1})
+        self.assertEqual(old.exception.status, 409)
+        self.assertTrue(prices.directory(self.db, "nodo", "packaging", "costing", None, None)["canMaintain"])
+        self.assertFalse(prices.directory(self.db, "nodo", "packaging", "engineering", None, None)["canMaintain"])
+        with self.assertRaises(Problem):
+            prices.create_price(self.db, "nodo", {**packing, "details": {**packing["details"], "effectiveFrom": "2026-11-31"}})
+        prices.archive_price(self.db, "nodo", row["id"], {"revision": 2})
+        self.assertEqual(prices.directory(self.db, "nodo", "packaging", "admin", None, None)["items"], [])
+
+    def test_selection_material_options_only_project_current_company_grade_and_label(self):
+        self.assertEqual(prices.material_options(self.db, "nodo"), {"configured": False, "items": []})
+        for company, ident, code, effective, archived in [
+            ("nodo", 1, "SECC", "", 0),
+            ("nodo", 2, "SECC", "", 0),
+            ("nodo", 3, "SPCC", "2999-01-01", 0),
+            ("nodo", 4, "Q235B", "", 1),
+            ("other", 5, "SGCC", "", 0),
+        ]:
+            metadata = json.dumps({"code": code, "name": code, "category": "碳钢板", "effectiveFrom": effective})
+            self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",
+                            (company, f"sheet-{ident}", "sheet", metadata, "10", "业务价", "", 1, archived))
+        self.assertEqual(prices.material_options(self.db, "nodo"), {
+            "configured": True, "items": [{"value": "SECC", "label": "碳钢板 · SECC"}],
+        })
+
+    def test_old_sheet_snapshot_can_be_edited_and_archived_without_resurrection(self):
+        catalog = json.loads(self.path.read_text(encoding="utf-8"))
+        catalog["items"].append(dict(id="sheet-1", kind="sheet", name="SPCC", code="SPCC",
+                                     category="冷轧板", specification="退火 · 1.25 mm", unit="kg",
+                                     price="5.002", basis="业务价"))
+        self.path.write_text(json.dumps(catalog), encoding="utf-8")
+        prices.import_snapshot(self.db, "nodo", self.path)
+        row = prices.find(self.db, "nodo", "sheet-1")
+        self.assertEqual((prices.metadata_for(row)["supplyCondition"], prices.metadata_for(row)["thicknessMm"]),
+                         ("退火", "1.25"))
+        request = dict(kind="sheet", price="5.0009", basis="业务价", note="近期到货价", details=dict(
+            category="冷轧板", code="spcc", supplyCondition="退火", thicknessMm="1.250",
+        ))
+        with self.assertRaises(Problem) as duplicate:
+            prices.create_price(self.db, "nodo", request)
+        self.assertEqual(duplicate.exception.status, 409)
+        changed = prices.update_price(self.db, "nodo", "sheet-1", {**request, "revision": 1})
+        self.assertEqual((changed["price"], prices.metadata_for(changed)["specification"]), ("5.0009", "退火 · 1.25 mm"))
+        prices.archive_price(self.db, "nodo", "sheet-1", {"revision": 2})
+        prices.import_snapshot(self.db, "nodo", self.path)
+        self.assertEqual(prices.directory(self.db, "nodo", "sheet", "admin", None, None)["items"], [])
+        self.assertEqual(self.db.execute("SELECT archived FROM price_catalog WHERE id='sheet-1'").fetchone()[0], 1)
+
+    def test_existing_sqlite_schema_accepts_archive_migration(self):
+        self.db.execute("ALTER TABLE price_catalog DROP COLUMN archived")
+        prices.ensure_schema(self.db)
+        prices.ensure_schema(self.db)
+        self.assertEqual(prices.find(self.db, "nodo", "accessory-rate-1")["price"], "12.0200")
+
+    def test_recent_quote_uses_are_scoped_and_read_saved_snapshot(self):
+        self.db.executescript(workbench.SCHEMA)
+        saved = prices.quote_picks(self.db, "nodo", self.selected(), {})
+        raw = json.dumps({"catalogParts": saved})
+        for ix, (company, owner, state) in enumerate((
+            ("other", "lin", "draft"), ("nodo", "other", "draft"), ("nodo", "lin", "draft"),
+            ("nodo", "lin", "submitted"),
+        )):
+            qid = f"q{ix}"
+            self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)", (qid, company, owner, f"S{ix}", "{}"))
+            self.db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
+                            (qid, "line", 0, "{}", raw, state, 1, "", f"2026-12-0{ix+1}T12:00:00Z"))
+            if state == "submitted":
+                snapshot = json.dumps({"line": {"fields": {"catalogParts": saved}}})
+                self.db.execute("INSERT INTO costing VALUES(?,?,?,?,?,?)", ("receipt", qid, "line", 1, snapshot,
+                                                                           "2026-12-04T13:05:00Z"))
+        prices.update_price(self.db, "nodo", "accessory-rate-1", {
+            "revision": 1, "price": "19.321", "basis": "业务价", "note": "新价档", "details": {"specification": "新规格"},
+        })
+
+        def recent(role):
+            return prices.quote_history(self.db, "nodo", "lin", "accessory-rate-1", role)["items"]
+
+        admin = recent("admin")
+        self.assertEqual([row["code"] for row in admin], ["S3", "S2"])
+        self.assertEqual((admin[0]["price"], admin[0]["perUnit"]), ("12.0200", 2))
+        costing = recent("costing")
+        self.assertEqual((len(costing), costing[0]["code"], costing[0]["quoteId"]), (1, "S3", None))
+        with self.assertRaises(Problem) as denied:
+            recent("engineering")
+        self.assertEqual(denied.exception.status, 403)

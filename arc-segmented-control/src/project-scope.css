@@ -17,7 +17,7 @@
   line-height: 18px;
 }
 
-.arc-project-scope > div { padding: var(--scope-inset); }
+.arc-project-scope > div { padding: var(--scope-inset, 2px); }
 .arc-project-scope [data-value] { padding-inline: 6px; }
 .arc-project-scope [data-value] > span:last-child { gap: 4px; }
 .arc-project-scope [data-value]:focus-visible { outline-offset: -2px; }

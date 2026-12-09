@@ -70,8 +70,6 @@
 .home-task-heading h2:focus { outline: none; }
 .home-task-body { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--scroll-thumb) var(--surface); }
 .home-task-panel[data-resizing] .home-task-body { overflow: hidden; }
-.home-task-panel [data-quote-identity] { display: none; }
-.home-task-panel .sales-quote-actions [data-sales-dispatch-status] { flex-basis: 100%; }
 
 .home-task-panel[data-project] .home-task-heading h2 { font-size: 20px; }
 .home-task-panel[data-project] .home-task-reference { order: 0; margin: 6px 0 0; }
@@ -169,28 +167,30 @@
   .home-task-disclosure > summary::after { transition: none; }
 }
 
-@media (min-width: 1280px) {
-  .home-workbench-scroll {
-    --home-page-gutter: 44px;
-    --home-column-gap: 20px;
-    scrollbar-gutter: stable both-edges;
-  }
-  .home-task-layout { grid-template-columns: minmax(0, 1fr) 360px; }
-  /* Keep sticky content within the first grid row, above the full-width pipeline. */
-  #home-task-desktop { align-self: stretch; min-width: 0; }
-  #home-task-desktop > :is(#home-quote-followup, .home-task-panel) { position: sticky; inset-block-start: 0; }
-  .home-task-view { max-height: max(310px, calc(100dvh - 196px)); }
+[data-home-sidebar] .home-workbench-scroll {
+  --home-page-gutter: 44px;
+  --home-column-gap: 20px;
+  scrollbar-gutter: stable both-edges;
 }
 
-@media (width < 1280px) {
-  .home-task-panel {
-    position: absolute;
-    z-index: 1;
-    inset: 0;
-    border-width: 1px 0 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
+[data-home-sidebar] .home-task-layout {
+  --home-sidebar-width: clamp(270px, calc(50vw - 280px), 360px);
+  grid-template-columns: var(--home-sidebar-width) minmax(0, 1fr);
+}
+
+[data-home-sidebar] .home-workbench-primary { grid-area: 1 / 2; }
+/* Keep sticky content within the first grid row, above the full-width pipeline. */
+[data-home-sidebar] #home-task-desktop { grid-area: 1 / 1; align-self: stretch; min-width: 0; }
+[data-home-sidebar] #home-task-desktop > :is(#home-quote-followup, .home-task-panel) { position: sticky; inset-block-start: 0; }
+[data-home-sidebar] .home-task-view { max-height: max(310px, calc(100dvh - 196px)); }
+
+#home-workbench > .home-task-panel {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 #home-create-inquiry {
@@ -212,7 +212,7 @@
   --warning: var(--amber-ink);
   --home-todo-head-height: 34px;
   --home-todo-active-row: color-mix(in oklab, var(--accent) 7%, var(--surface));
-  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-body: var(--workspace-font-body);
   --space-4: var(--home-card-inset);
   --text-sm: 13px;
   --text-xs: 12px;
@@ -240,7 +240,7 @@
   gap: 9px;
   margin: 0;
   color: var(--foreground);
-  font-size: 21px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -256,13 +256,16 @@
   background: var(--green-surface);
 }
 
-.home-todo-filters {
-  --control-height-sm: 28px;
-  --radius-control: 9px;
-  --text-sm: 12px;
+.home-todo-scope {
+  min-height: 29px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--control-text);
+  font-size: 12px;
 }
-
-.home-todo-count { min-width: 1ch; color: var(--text-secondary); font-size: 11px; }
 
 .home-todo-controls {
   display: flex;
@@ -286,6 +289,12 @@
   background: var(--green-surface);
 }
 
+.home-todo-category-bar {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
 .home-todo-table { position: relative; }
 .home-todo-table > div:first-child {
   --column-tint: var(--surface);
@@ -294,7 +303,7 @@
 }
 
 .home-todo-table table { letter-spacing: normal; }
-.home-todo-table th { --text-sm: 12px; --cell-fill: var(--well); color: var(--control-text); font-weight: 600; }
+.home-todo-table th { --text-sm: var(--workspace-caption-size); --cell-fill: var(--well); color: var(--control-text); font-weight: 600; }
 .home-todo-table th[data-sorted] { --foreground: var(--accent); }
 .home-todo-table tbody tr:has(.home-todo-note-trigger[data-active]) {
   --row-fill: var(--home-todo-active-row);
@@ -323,6 +332,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+.home-todo-version { color: var(--muted); font-size: 11px; font-weight: 650; white-space: nowrap; }
+
 .home-todo-context, .home-todo-caption { color: var(--muted); font-size: 12px; line-height: 17px; }
 .home-todo-owner { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
 .home-todo-row-end { display: grid; justify-items: end; gap: 3px; }
@@ -332,8 +343,9 @@
   min-height: 26px;
   align-items: center;
   gap: 5px;
+  border: 0;
   border-radius: 7px;
-  padding-inline: 8px;
+  padding: 0 8px;
   color: var(--text-secondary);
   background: var(--well);
   font-size: 12px;
@@ -346,6 +358,72 @@
 .home-todo-open[data-actionable] { color: var(--green-ink); background: var(--green-surface); }
 .home-todo-open:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--green-ink); background: var(--selected); }
 .home-todo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.home-todo-progress-dialog {
+  --timeline-inset: clamp(14px, 4vw, 24px);
+  --timeline-marker: 28px;
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(640px, calc(100dvh - 24px));
+  overflow: hidden;
+}
+.home-todo-progress-dialog[open] { display: flex; flex-direction: column; }
+.home-todo-progress-dialog .home-todo-progress-heading {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px var(--timeline-inset);
+}
+.home-todo-progress-heading p { margin-top: 4px; color: var(--secondary); font-size: 13px; overflow-wrap: anywhere; }
+.home-todo-progress-heading button { flex: none; }
+.home-todo-progress-scroll {
+  min-height: 0;
+  padding: 16px var(--timeline-inset);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-todo-timeline { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.home-todo-timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.home-todo-timeline > li:not(:last-child)::before {
+  position: absolute;
+  inset-block: 8px -15px;
+  inset-inline-start: calc(var(--timeline-marker) / 2);
+  border-inline-start: 1px solid var(--edge);
+  content: "";
+}
+.home-todo-timeline-marker {
+  z-index: 1;
+  display: grid;
+  width: var(--timeline-marker);
+  height: var(--timeline-marker);
+  margin-block-start: 7px;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--surface);
+}
+.home-todo-timeline-marker:empty::before { width: 5px; height: 5px; border-radius: 50%; background: currentColor; content: ""; }
+.home-todo-timeline [data-state="done"] > .home-todo-timeline-marker { color: var(--green-ink); background: var(--green-surface); }
+.home-todo-timeline [data-state="current"] > .home-todo-timeline-marker {
+  color: var(--green-ink);
+  background: var(--selected);
+  border-color: var(--selected-outline);
+}
+.home-todo-timeline-entry { min-width: 0; padding: 9px 12px; border-radius: 9px; }
+.home-todo-timeline [data-state="current"] > .home-todo-timeline-entry { background: var(--selected); }
+.home-todo-timeline-entry summary { display: flex; align-items: flex-start; gap: 8px; list-style: none; cursor: pointer; }
+.home-todo-timeline-entry summary::-webkit-details-marker { display: none; }
+.home-todo-timeline-entry summary > svg { flex: none; margin-block-start: 3px; color: var(--secondary); }
+.home-todo-timeline-entry[open] summary > svg { transform: rotate(180deg); }
+.home-todo-timeline-heading { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; }
+.home-todo-timeline-heading strong { font-size: 14px; font-weight: 650; }
+.home-todo-timeline-heading span, .home-todo-timeline-heading time { color: var(--secondary); font-size: 12px; }
+.home-todo-timeline-heading time { margin-inline-start: auto; white-space: nowrap; }
+.home-todo-timeline-owner, .home-todo-timeline-entry p { display: block; margin-top: 4px; color: var(--secondary); font-size: 13px; }
 .home-todo-date { color: var(--muted); font-size: 12px; line-height: 15px; white-space: nowrap; }
 .home-todo-type {
   flex: none;
@@ -512,4 +590,11 @@
 
 @media (max-width: 760px) {
   .home-workbench-scroll { --home-card-inset: 12px; padding-block: 12px; }
+}
+
+@media (width < 1050px) {
+  .home-todo-category-bar { order: 2; flex-basis: 100%; margin-inline-start: 0; }
+}
+@media (width < 640px) {
+  .home-todo-category-bar { width: 100%; }
 }

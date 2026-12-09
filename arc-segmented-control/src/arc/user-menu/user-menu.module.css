@@ -40,6 +40,21 @@
 
 .header { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px; }
 .identity { display: grid; min-width: 0; flex: 1; gap: 2px; }
+.identityAction {
+  display: grid;
+  place-items: center;
+  align-self: end;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.identityAction:is(:hover, :focus-visible) { background: var(--well); color: var(--accent); }
+.identityAction:disabled { opacity: .55; cursor: wait; }
 /* The name keeps its room; a long plan or role shrinks and truncates first. */
 .nameRow { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .name { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--foreground); font-size: 13px; font-weight: 600; letter-spacing: -.012em; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }

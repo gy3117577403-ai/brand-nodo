@@ -51,6 +51,7 @@ export interface UserMenuProps {
   themeReadOnly?: boolean;
   /** Account destinations with optional shortcut hints, such as ["⌘", ","]. Keep it to three or four. */
   items?: UserMenuItem[];
+  identityAction?: UserMenuItem;
   onSignOut?: () => void | Promise<unknown>;
   /** Shows the sign-out row when the app has not supplied a handler yet. */
   showSignOut?: boolean;
@@ -146,7 +147,7 @@ function focusStop(stop: HTMLElement | undefined) {
   target?.focus({ preventScroll: true });
 }
 
-export function UserMenu({ user, status: statusProp, defaultStatus = "available", onStatusChange, theme: themeProp, defaultTheme = "system", onThemeChange, showTheme = true, themeReadOnly = false, items = [], onSignOut, showSignOut = false, signOutKeys, align = "end", showName = false, open: openProp, defaultOpen = false, onOpenChange, portal = true, ref, className }: UserMenuProps) {
+export function UserMenu({ user, status: statusProp, defaultStatus = "available", onStatusChange, theme: themeProp, defaultTheme = "system", onThemeChange, showTheme = true, themeReadOnly = false, items = [], identityAction, onSignOut, showSignOut = false, signOutKeys, align = "end", showName = false, open: openProp, defaultOpen = false, onOpenChange, portal = true, ref, className }: UserMenuProps) {
   const id = useId();
   const menuId = `${id}-menu`;
   const triggerId = `${id}-trigger`;
@@ -163,7 +164,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
   const open = openProp ?? innerOpen;
   const showStatus = statusProp !== undefined || onStatusChange !== undefined;
   const showSignOutRow = showSignOut || Boolean(onSignOut);
-  const hasActions = items.length > 0 || showTheme || showStatus || showSignOutRow;
+  const hasActions = Boolean(identityAction || items.length || showTheme || showStatus || showSignOutRow);
   const surfaceRole = hasActions ? "menu" : "dialog";
   const caption = user.email ?? user.caption;
   const status = statusProp ?? innerStatus;
@@ -206,7 +207,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
     reason.current = null;
     if (!why) return;
     const frame = requestAnimationFrame(() => {
-      const stops = getStops(listRef.current);
+      const stops = getStops(surfaceRef.current);
       if (!stops.length) surfaceRef.current?.focus({ preventScroll: true });
       else if (why === "first") focusStop(stops[0]);
       else if (why === "last") focusStop(stops.at(-1));
@@ -319,7 +320,7 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
       return;
     }
     pointerMove.current = false;
-    const stops = getStops(listRef.current);
+    const stops = getStops(surfaceRef.current);
     if (!stops.length) return;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const current = active?.closest<HTMLElement>("[data-stop]") ?? null;
@@ -383,6 +384,12 @@ export function UserMenu({ user, status: statusProp, defaultStatus = "available"
         <div className={styles.nameRow}><span className={styles.name}>{user.name}</span>{user.plan && <span className={styles.plan}>{user.plan}</span>}</div>
         {caption && <span className={styles.email} title={caption}>{caption}</span>}
       </div>
+      {identityAction && <button type="button" role="menuitem" tabIndex={-1} className={styles.identityAction}
+        aria-label={identityAction.label} title={identityAction.title ?? identityAction.label}
+        data-stop={identityAction.disabled ? undefined : "item"} data-label={identityAction.label}
+        disabled={identityAction.disabled} onFocus={() => setHighlight(null)} onClick={identityAction.onSelect}>
+        {identityAction.icon}
+      </button>}
     </motion.div>
     {hasActions && <div ref={listRef} className={styles.list} onFocus={onListFocus} onPointerMove={onListPointerMove} onPointerLeave={onListPointerLeave}>
       <motion.span className={styles.highlight} data-tone={highlight?.tone} aria-hidden="true" initial={false}

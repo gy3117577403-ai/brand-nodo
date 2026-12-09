@@ -75,6 +75,14 @@
   white-space: nowrap;
 }
 
+.pipeline-production-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-width: 0;
+}
+
 .pipeline-content {
   display: grid;
   min-width: 0;
@@ -84,6 +92,11 @@
 }
 
 .pipeline-content-production { grid-template-rows: minmax(0, 1fr); }
+.pipeline-content-production[data-order-view="board"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 0;
+}
 
 .pipeline-stages { --surface: var(--well); }
 .pipeline-stages [role="radio"] {

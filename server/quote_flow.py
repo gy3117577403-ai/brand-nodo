@@ -1,0 +1,395 @@
+"""Approved quotation snapshots, dispatch receipts and customer follow-up."""
+
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+
+from quote_remarks import MAX_REMARK_LENGTH
+from workspace_common import encoded, need, string, uid
+
+BASE = "/api/quote-flow/versions"
+ORDERS = "/api/quote-flow/orders"
+ROLES = {"sales", "admin"}
+CHANNELS = {"email", "wechat", "platform", "other"}
+DECISIONS = {"won", "lost"}
+OUTCOMES = {"received", "negotiating", "drawing_change", "price_change", "other"} | DECISIONS
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS quote_versions(
+    id TEXT PRIMARY KEY, company TEXT NOT NULL, quote_id TEXT NOT NULL REFERENCES quotes(id),
+    number INTEGER NOT NULL, snapshot TEXT NOT NULL, approved_at TEXT NOT NULL,
+    approved_by TEXT NOT NULL, approval_ref TEXT NOT NULL, UNIQUE(company,quote_id,number)
+);
+CREATE TABLE IF NOT EXISTS quote_dispatches(
+    version_id TEXT PRIMARY KEY REFERENCES quote_versions(id), company TEXT NOT NULL,
+    occurred_at TEXT NOT NULL, channel TEXT NOT NULL, recipient TEXT NOT NULL,
+    owner TEXT NOT NULL, recorded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quote_followups(
+    version_id TEXT NOT NULL REFERENCES quote_dispatches(version_id), company TEXT NOT NULL,
+    id TEXT NOT NULL, line_id TEXT, outcome TEXT NOT NULL, note TEXT NOT NULL,
+    next_at TEXT, owner TEXT NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY(version_id,id)
+);
+CREATE INDEX IF NOT EXISTS quote_followups_by_version ON quote_followups(version_id);
+CREATE TABLE IF NOT EXISTS quote_order_sources(company TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS quote_sales_orders(
+    company TEXT NOT NULL, id TEXT NOT NULL, version_id TEXT NOT NULL REFERENCES quote_dispatches(version_id),
+    confirmed_at TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY(company,id)
+);
+CREATE INDEX IF NOT EXISTS quote_sales_orders_by_version ON quote_sales_orders(version_id);
+"""
+
+
+def require_role(role):
+    need(role in ROLES, "当前岗位无权办理或查看报价跟进。", 403)
+
+
+def required_text(value, limit, label):
+    value = string(value, limit)
+    need(value, "请填写" + label + "。")
+    return value
+
+
+def iso_time(value, label):
+    need(isinstance(value, str) and re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})", value
+    ), "请填写有效的" + label + "。")
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat(timespec="milliseconds")
+    except (ValueError, OverflowError):
+        need(False, "请填写有效的" + label + "。")
+
+
+def current_time():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def approved_line_notes(db, quote_id, number, approved_at, prior):
+    if prior:
+        return {line["lineId"]: line["note"] for line in json.loads(prior["snapshot"])["lines"] if "note" in line}
+    review = db.execute(
+        """SELECT submitted_snapshot FROM quote_review_rounds
+           WHERE quote_id=? AND version=? AND submitted_at<=? AND submitted_snapshot IS NOT NULL
+           ORDER BY round DESC LIMIT 1""",
+        (quote_id, f"V{number}", approved_at),
+    ).fetchone()
+    if not review:
+        return {}
+    return {line["key"]: line["fields"]["quoteRemark"]
+            for line in json.loads(review["submitted_snapshot"])["lines"] if "quoteRemark" in line["fields"]}
+
+
+def snapshot_line(db, quote_id, line, notes):
+    need(isinstance(line, dict), "报价明细格式无效。")
+    line_id = uid(line.get("lineId"))
+    need(db.execute("SELECT 1 FROM lines WHERE quote_id=? AND id=?", (quote_id, line_id)).fetchone(),
+         "批准版明细与原报价不匹配。")
+    raw_quantity = line.get("quantity")
+    need(type(raw_quantity) in {int, float, str} and re.fullmatch(r"\d{1,9}(?:\.\d{1,6})?", str(raw_quantity)),
+         "批准版明细数量无效。")
+    quantity = Decimal(str(raw_quantity))
+    price = line.get("unitPriceCents")
+    need(quantity > 0 and type(price) is int and 0 <= price <= 100_000_000_000, "批准版明细数量或单价无效。")
+    amount = int((quantity * price).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    need(amount <= 9_007_199_254_740_991, "批准版明细金额超出范围。")
+    file_id = uid(line["fileId"]) if line.get("fileId") else None
+    if file_id:
+        original = db.execute(
+            "SELECT meta FROM files WHERE id=? AND quote_id=? AND line_id=?", (file_id, quote_id, line_id)
+        ).fetchone()
+        need(original, "批准版图纸与原报价明细不匹配。")
+        drawing = json.loads(original["meta"])["name"]
+    else:
+        drawing = string(line.get("drawing"), 250)
+    display = line.get("quote_display", {})
+    need(isinstance(display, dict), "批准版报价展示信息无效。")
+    note = display.get("remark", line.get("note", line.get("final_remark", notes.get(line_id))))
+    return {
+        "lineId": line_id, "name": required_text(line.get("name"), 200, "明细名称"),
+        "specification": string(line.get("specification"), 350),
+        "quantity": float(quantity), "unit": required_text(line.get("unit"), 24, "计量单位"),
+        "unitPriceCents": price, "amountCents": amount, "drawing": drawing,
+        "revision": string(line.get("revision"), 80), "fileId": file_id,
+        **({"note": string(note, MAX_REMARK_LENGTH)} if note is not None else {}),
+    }
+
+
+def import_approved_versions(db, company, owner, data):
+    """Accept a manifest provided by the workspace operator, outside sales HTTP."""
+    need(isinstance(data, dict) and data.get("schemaVersion") == 1 and isinstance(data.get("versions"), list),
+         "批准报价清单格式无效。")
+    for entry in data["versions"]:
+        need(isinstance(entry, dict), "批准版格式无效。")
+        quote_id = uid(entry.get("quoteId"))
+        quote = db.execute("SELECT code FROM quotes WHERE id=? AND company=? AND owner=?",
+                           (quote_id, company, owner)).fetchone()
+        need(quote, "批准版对应的原报价不存在或不在当前工作区。", 404)
+        number = entry.get("number")
+        need(type(number) is int and 0 < number < 1_000_000, "报价版本号无效。")
+        approval = entry.get("approval")
+        need(isinstance(approval, dict), "请提供批准依据。")
+        approved_at = iso_time(approval.get("at"), "批准时间")
+        need(approved_at <= current_time(), "批准时间晚于当前时间。")
+        approver = required_text(approval.get("by"), 100, "批准人")
+        approval_ref = required_text(approval.get("reference"), 200, "批准记录编号")
+        source_lines = entry.get("lines")
+        need(isinstance(source_lines, list) and 0 < len(source_lines) <= 200, "请提供已批准的报价明细。")
+        prior = db.execute(
+            "SELECT snapshot,approved_at,approved_by,approval_ref FROM quote_versions WHERE company=? AND quote_id=? AND number=?",
+            (company, quote_id, number),
+        ).fetchone()
+        notes = approved_line_notes(db, quote_id, number, approved_at, prior)
+        lines = [snapshot_line(db, quote_id, line, notes) for line in source_lines]
+        if prior:
+            # Older snapshots omitted deliberately empty remarks. Preserve their
+            # original representation when the same approval manifest is replayed.
+            for line in lines:
+                if line["lineId"] not in notes and line.get("note") == "":
+                    line.pop("note")
+        need(len({line["lineId"] for line in lines}) == len(lines), "批准版明细重复。")
+        amount = sum(line["amountCents"] for line in lines)
+        need(amount <= 9_007_199_254_740_991, "批准版金额超出范围。")
+        snapshot = encoded({
+            "customer": required_text(entry.get("customer"), 200, "批准版客户"),
+            "subject": required_text(entry.get("subject"), 200, "报价主题"),
+            "material": string(entry.get("material"), 200), "process": string(entry.get("process"), 200),
+            "validUntil": iso_time(entry["validUntil"], "报价截止时间") if entry.get("validUntil") else None,
+            "lines": lines, "amountCents": amount,
+        })
+        values = (snapshot, approved_at, approver, approval_ref)
+        if prior:
+            need(tuple(prior) == values, "已批准版本不能覆盖，请提供新的版本号。", 409)
+        else:
+            db.execute(
+                "INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
+                (str(uuid.uuid4()), company, quote_id, number, *values),
+            )
+
+
+def version_rows(db, company, owner, version_id=None):
+    sql = """
+        SELECT v.*,q.code,q.owner,q.header FROM quote_versions v JOIN quotes q ON q.id=v.quote_id
+        WHERE v.company=? AND q.company=v.company AND (? IS NULL OR q.owner=?)
+    """
+    if version_id is not None:
+        row = db.execute(sql + " AND v.id=?", (company, owner, owner, uid(version_id))).fetchone()
+        need(row, "找不到此工作区的报价版本。", 404)
+        return row
+    return db.execute(sql + " ORDER BY v.number DESC,v.approved_at DESC,v.id", (company, owner, owner))
+
+
+def dispatch_row(db, row):
+    return db.execute(
+        "SELECT * FROM quote_dispatches WHERE version_id=? AND company=?", (row["id"], row["company"])
+    ).fetchone()
+
+
+def followup_view(row):
+    return {
+        "id": row["id"], "lineId": row["line_id"], "outcome": row["outcome"], "note": row["note"],
+        "nextAt": row["next_at"], "ownerId": row["owner"], "recordedAt": row["recorded_at"],
+    }
+
+
+def version_view(db, row, detail=False):
+    snapshot = json.loads(row["snapshot"])
+    header = json.loads(row["header"])
+    sent = dispatch_row(db, row)
+    followups = [
+        followup_view(item) for item in db.execute(
+            """SELECT * FROM quote_followups WHERE version_id=? AND company=? ORDER BY rowid DESC"""
+            + ("" if detail else " LIMIT 1"), (row["id"], row["company"])
+        )
+    ]
+    first = snapshot["lines"][0]
+    decision = db.execute(
+        """SELECT f.outcome, f.note FROM quote_followups f JOIN quote_versions v ON v.id=f.version_id
+           WHERE v.company=? AND f.company=v.company AND v.quote_id=? AND f.line_id IS NULL
+             AND f.outcome IN ('won','lost') ORDER BY f.recorded_at DESC,f.rowid DESC LIMIT 1""",
+        (row["company"], row["quote_id"]),
+    ).fetchone()
+    first_feedback = db.execute(
+        """SELECT MIN(f.recorded_at) FROM quote_followups f JOIN quote_versions v ON v.id=f.version_id
+           WHERE v.company=? AND f.company=v.company AND v.quote_id=?""",
+        (row["company"], row["quote_id"]),
+    ).fetchone()[0]
+    summary = {
+        "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
+        "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
+        "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
+        "material": snapshot["material"], "process": snapshot["process"], "validUntil": snapshot["validUntil"],
+        "amountCents": snapshot["amountCents"], "lineCount": len(snapshot["lines"]), "firstLine": first,
+        "approvedAt": row["approved_at"], "approvedBy": row["approved_by"], "approvalRef": row["approval_ref"],
+        "approvalRequired": not row["approval_ref"].startswith("DIRECT-"),
+        "dispatch": None if not sent else {
+            "occurredAt": sent["occurred_at"], "channel": sent["channel"], "recipient": sent["recipient"],
+            "ownerId": sent["owner"], "recordedAt": sent["recorded_at"],
+        },
+        "nextFollowup": followups[0] if followups else None,
+        "customerOutcome": decision["outcome"] if decision else None,
+        "customerOutcomeNote": decision["note"] if decision else None,
+        "firstFeedbackAt": first_feedback,
+    }
+    if detail:
+        summary.update({
+            "lines": snapshot["lines"], "followups": followups,
+            "quoteOutput": header.get("versionQuoteOutputs", {}).get(row["id"]),
+        })
+    return summary
+
+
+def versions(db, company, owner):
+    return [version_view(db, row) for row in version_rows(db, company, owner)]
+
+
+def get_version(db, company, owner, version_id):
+    return version_view(db, version_rows(db, company, owner, version_id), detail=True)
+
+
+def sales_orders(db, company, owner=None):
+    if not db.execute("SELECT 1 FROM quote_order_sources WHERE company=?", (company,)).fetchone():
+        return None
+    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner
+             FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
+             JOIN quotes q ON q.id=v.quote_id AND q.company=v.company WHERE o.company=?"""
+    params = (company,) if owner is None else (company, owner)
+    if owner is not None:
+        sql += " AND q.owner=?"
+    result = []
+    for row in db.execute(sql + " ORDER BY o.confirmed_at DESC,o.id", params):
+        snapshot = json.loads(row["snapshot"])
+        if snapshot.pop("cancelled"):
+            continue
+        result.append({
+            **snapshot, "id": row["id"], "owner": row["owner"], "confirmedOn": row["confirmed_at"],
+            "sourceQuote": {"quoteId": row["quote_id"], "code": row["code"], "version": f'V{row["number"]}',
+                            "versionId": row["version_id"]},
+        })
+    return result
+
+
+def import_sales_orders(db, company, manifest):
+    """Record orders that have already been created in the source system."""
+    need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
+         and isinstance(manifest.get("orders"), list), "实际销售订单清单格式无效。")
+    numbers = set()
+    for item in manifest["orders"]:
+        need(isinstance(item, dict), "销售订单格式无效。")
+        order_id = required_text(item.get("id"), 100, "销售订单编号")
+        need(order_id not in numbers, "销售订单编号重复。")
+        numbers.add(order_id)
+        version_id = uid(item.get("versionId"))
+        sent = db.execute(
+            """SELECT d.occurred_at,v.snapshot FROM quote_dispatches d
+               JOIN quote_versions v ON v.id=d.version_id AND v.company=d.company
+               JOIN quotes q ON q.id=v.quote_id AND q.company=v.company
+               WHERE v.id=? AND v.company=?""", (version_id, company),
+        ).fetchone()
+        need(sent, "销售订单须关联已经实际发出的本公司报价版本。")
+        confirmed = iso_time(item.get("confirmedOn"), "订单确认时间")
+        need(sent["occurred_at"] <= confirmed <= current_time(), "订单确认日期须在报价发出后且不晚于当前时间。")
+        stage = item.get("stage", "sales")
+        need(stage in ("sales", "technical", "production", "quality", "delivery", "closed"), "销售订单阶段无效。")
+        amount = item.get("amountCents")
+        need(amount is None or (type(amount) is int and 0 <= amount <= 9_007_199_254_740_991), "实际订单金额无效。")
+        cancelled = item.get("cancelled", False)
+        need(type(cancelled) is bool, "销售订单撤销状态无效。")
+        due = item.get("due", "")
+        if due:
+            need(isinstance(due, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", due), "订单交货日期无效。")
+            datetime.strptime(due, "%Y-%m-%d")
+        quote = json.loads(sent["snapshot"])
+        snapshot = {"name": string(item.get("name"), 200) or quote["subject"], "customer": quote["customer"],
+                    "stage": stage, "amount": amount / 100 if amount is not None else None, "due": due,
+                    "currentNode": string(item.get("currentNode"), 100), "cancelled": cancelled}
+        for field in ("type", "contractNumber"):
+            if field in item:
+                snapshot[field] = string(item[field], 100)
+        if "lines" in item:
+            lines = item["lines"]
+            need(isinstance(lines, list) and len(lines) <= 1000, "订货明细格式无效。")
+            snapshot["lines"] = [sales_order_line(line) for line in lines]
+        previous = db.execute("SELECT version_id FROM quote_sales_orders WHERE company=? AND id=?", (company, order_id)).fetchone()
+        need(not previous or previous["version_id"] == version_id, "已存在相同订单号，来源报价版本不同。", 409)
+        db.execute(
+            """INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot) VALUES(?,?,?,?,?)
+               ON CONFLICT(company,id) DO UPDATE SET confirmed_at=excluded.confirmed_at,snapshot=excluded.snapshot""",
+            (company, order_id, version_id, confirmed, encoded(snapshot)),
+        )
+    db.execute("INSERT OR IGNORE INTO quote_order_sources(company) VALUES(?)", (company,))
+
+
+def sales_order_line(item):
+    need(isinstance(item, dict), "订货明细格式无效。")
+    line = {"name": required_text(item.get("name"), 200, "订货明细物料名称")}
+    for field in ("code", "specification", "material", "color", "packaging", "unit", "due", "drawingVersion", "erpCode", "note"):
+        if field in item:
+            line[field] = string(item[field], 1000 if field == "note" else 200)
+    for field in ("originalQuantity", "cancelledQuantity", "quantity"):
+        if field in item:
+            value = item[field]
+            need(type(value) in (int, float) and 0 <= value <= 999_999_999, "订货数量无效。")
+            line[field] = value
+    for source, field in (("unitPriceCents", "unitPrice"), ("amountCents", "amount")):
+        if source in item:
+            value = item[source]
+            need(type(value) is int and 0 <= value <= 9_007_199_254_740_991, "订货明细金额无效。")
+            line[field] = value / 100
+    return line
+
+
+def register_dispatch(db, company, owner, version_id, data):
+    row = version_rows(db, company, owner, version_id)
+    at = iso_time(data.get("occurredAt"), "实际发出时间")
+    channel = string(data.get("channel"), 20)
+    need(channel in CHANNELS, "请选择发出渠道。")
+    recipient = required_text(data.get("recipient"), 200, "收件人")
+    previous = dispatch_row(db, row)
+    if previous:
+        need((previous["occurred_at"], previous["channel"], previous["recipient"]) == (at, channel, recipient),
+             "该版本已登记发出，请重新打开核对发出记录。", 409)
+    else:
+        recorded = current_time()
+        need(row["approved_at"] <= at <= recorded, "实际发出时间须在批准之后且不晚于当前时间。")
+        db.execute("INSERT INTO quote_dispatches VALUES(?,?,?,?,?,?,?)",
+                   (row["id"], company, at, channel, recipient, owner, recorded))
+    return version_view(db, row, detail=True)
+
+
+def add_followup(db, company, owner, version_id, data):
+    row = version_rows(db, company, owner, version_id)
+    need(dispatch_row(db, row), "请先登记本版报价的实际发出。", 409)
+    entry_id = uid(data.get("id"))
+    line_id = data.get("lineId")
+    if line_id is not None:
+        line_id = uid(line_id)
+        need(any(item["lineId"] == line_id for item in json.loads(row["snapshot"])["lines"]),
+             "请选择本版已批准的明细项。")
+    outcome = string(data.get("outcome"), 30)
+    need(outcome in OUTCOMES, "请选择客户反馈。")
+    need(outcome not in DECISIONS or line_id is None, "中标和失标请登记在整版报价上。")
+    note = required_text(data.get("note"), 2000, "沟通记录")
+    next_at = data.get("nextAt")
+    if next_at is not None:
+        next_at = iso_time(next_at, "下次跟进时间")
+    previous = db.execute(
+        "SELECT id,line_id,outcome,note,next_at FROM quote_followups WHERE version_id=? AND company=? AND id=?",
+        (row["id"], company, entry_id),
+    ).fetchone()
+    if previous:
+        need(tuple(previous) == (entry_id, line_id, outcome, note, next_at), "该次跟进已记录，请重新读取。", 409)
+    else:
+        latest = db.execute(
+            "SELECT id FROM quote_followups WHERE version_id=? AND company=? ORDER BY rowid DESC LIMIT 1",
+            (row["id"], company),
+        ).fetchone()
+        expected = data.get("previousId")
+        if expected is not None:
+            expected = uid(expected)
+        need((latest["id"] if latest else None) == expected, "本版跟进有新记录，请重新读取后再保存。", 409)
+        db.execute(
+            "INSERT INTO quote_followups VALUES(?,?,?,?,?,?,?,?,?)",
+            (row["id"], company, entry_id, line_id, outcome, note, next_at, owner, current_time()),
+        )
+    return version_view(db, row, detail=True)

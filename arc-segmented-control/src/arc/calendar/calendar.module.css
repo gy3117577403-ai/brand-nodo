@@ -42,6 +42,10 @@
 .day.today .dayNumber::after { content: ""; position: absolute; top: calc(100% + 4px); left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 .day.selected, .day.today { font-weight: 500; }
 .day.selected { color: var(--accent-foreground); }
+.day.rangeDay::before { border-radius: var(--radius-control); background: var(--calendar-range-surface, var(--surface-muted)); }
+.day.rangeEnd { color: var(--accent-foreground); font-weight: 500; }
+.day.rangeEnd::before { border-radius: 50%; background: var(--accent); }
+.day.rangeEnd:hover:not(:disabled)::before { background: var(--accent-strong); }
 .day:disabled { cursor: default; color: var(--text-muted); }
 .day:disabled .dayNumber { opacity: .42; }
 .day.outside:disabled .dayNumber { opacity: .3; }

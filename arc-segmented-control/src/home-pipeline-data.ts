@@ -31,13 +31,15 @@ export interface PipelineQuote {
   statusTone: "amber" | "blue" | "green";
   material?: string;
   process?: string;
-  quantity: number;
+  quantity: number | null;
   unitPrice: number | null;
+  amountCents?: number;
   updated: string;
 }
 
 export interface ProductionOrder {
   id: string;
+  salesOrderId?: string;
   customer: string;
   subject: string;
   material: string;
@@ -63,34 +65,6 @@ export interface PipelineRow extends Record<string, unknown> {
   tone: BadgeTone;
 }
 
-// The workbench preview has read-only manufacturing orders with their own source records.
-export const productionOrders: readonly ProductionOrder[] = [
-  {
-    id: "MO-261203-001", customer: "泊汀成套", subject: "储能汇流箱体", material: "SUS304 · 2.0 mm",
-    process: "激光切割 / 折弯 / 焊接", quantity: 18, due: "2026-12-08", amount: 86400,
-    updated: "2026-12-03T10:35:00+08:00",
-    steps: ["备料", "激光切割", "折弯", "焊接", "终检"], completed: 2
-  },
-  {
-    id: "MO-261202-002", customer: "岚泊工控", subject: "户外控制柜打样", material: "SGCC · 1.5 mm",
-    process: "折弯 / 喷粉 / 装配", quantity: 5, due: "2026-12-05", amount: 12400,
-    updated: "2026-12-03T09:58:00+08:00",
-    steps: ["备料", "折弯", "喷粉", "装配", "终检"], completed: 3
-  },
-  {
-    id: "MO-261202-003", customer: "砚栖机电", subject: "变频柜门板", material: "SPCC · 1.5 mm",
-    process: "冲孔 / 折弯 / 喷粉", quantity: 42, due: "2026-12-12", amount: 75600,
-    updated: "2026-12-02T16:44:00+08:00",
-    steps: ["备料", "冲孔", "折弯", "喷粉", "终检"], completed: 1
-  },
-  {
-    id: "MO-261201-004", customer: "屿澜电控", subject: "光伏并网柜底座", material: "Q235B · 3.0 mm",
-    process: "激光切割 / 焊接 / 防腐处理", quantity: 24, due: "2026-12-09", amount: 56320,
-    updated: "2026-12-02T11:38:00+08:00",
-    steps: ["备料", "激光切割", "焊接", "防腐处理", "终检"], completed: 4
-  }
-];
-
 const projectGroups: Partial<Record<string, { stage: PipelineStage; tone: BadgeTone }>> = {
   quote: { stage: "inquiry", tone: "neutral" },
   review: { stage: "inquiry", tone: "warning" },
@@ -103,7 +77,26 @@ export function currentProductionStep(order: ProductionOrder) {
   return order.steps[order.completed] ?? "已完工";
 }
 
-export function collectPipeline(projects: PipelineProject[], quotes: PipelineQuote[], orders = productionOrders) {
+export function groupProductionByStep(openOrders: readonly ProductionOrder[]) {
+  const groups = new Map<string, { step: string; position: number; orders: ProductionOrder[] }>();
+  for (const order of openOrders) {
+    const step = currentProductionStep(order);
+    const group = groups.get(step) ?? { step, position: order.completed, orders: [] };
+    group.position = Math.min(group.position, order.completed);
+    group.orders.push(order);
+    groups.set(step, group);
+  }
+
+  return [...groups.values()]
+    .sort((a, b) => a.position - b.position || a.step.localeCompare(b.step, "zh-CN"))
+    .map(({ step, orders }) => ({
+      step,
+      orders: orders.sort((a, b) => Number(!a.due) - Number(!b.due)
+        || a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
+    }));
+}
+
+export function collectPipeline(projects: PipelineProject[], quotes: PipelineQuote[], orders: readonly ProductionOrder[] = []) {
   const rows: PipelineRow[] = [];
   for (const project of projects) {
     if (!Object.hasOwn(projectGroups, project.stage)) continue;
@@ -118,7 +111,8 @@ export function collectPipeline(projects: PipelineProject[], quotes: PipelineQuo
     rows.push({
       id: quote.id, source: "quote", customer: quote.customer, subject: quote.subject,
       process: [quote.material, quote.process].filter(Boolean).join(" · ") || "—",
-      amount: quote.unitPrice === null ? null : Math.round(quote.unitPrice * quote.quantity * 100) / 100,
+      amount: quote.amountCents !== undefined ? quote.amountCents / 100
+        : quote.unitPrice === null || quote.quantity === null ? null : Math.round(quote.unitPrice * quote.quantity * 100) / 100,
       updated: quote.updated, status: quote.statusLabel, tone: quoteTones[quote.statusTone],
       stage: quote.stage === "sent" ? "quoted" : "inquiry"
     });

@@ -35,8 +35,55 @@ export interface SentQuoteRecord {
   version: string | null;
   customer: string;
   issuedAt: string;
-  unitPrice: number;
-  quantity: number;
+  unitPrice: number | null;
+  quantity: number | null;
+  amountCents?: number;
+  owner?: string | null;
+}
+
+export function sentQuoteAmountCents(quote: Pick<SentQuoteRecord, "amountCents" | "unitPrice" | "quantity">) {
+  return quote.amountCents ?? Math.round((quote.unitPrice ?? 0) * (quote.quantity ?? 0) * 100);
+}
+function firstQuoteIssues<Quote extends SentQuoteRecord>(quotes: Quote[]) {
+  const sentByVersion = new Map<string, { quote: Quote; time: number }>();
+  for (const quote of quotes) {
+    const time = Date.parse(quote.issuedAt);
+    if (!Number.isFinite(time)) continue;
+    const key = JSON.stringify([quote.id, quote.version]);
+    const previous = sentByVersion.get(key);
+    if (!previous || time < previous.time) sentByVersion.set(key, { quote, time });
+  }
+
+  return sentByVersion.values();
+}
+
+export function issuedQuotesInRange<Quote extends SentQuoteRecord>(quotes: Quote[], from: string, through: string) {
+  const range = parseQuoteSentRange(from, through);
+  if (!range) return [];
+  return [...firstQuoteIssues(quotes)].filter(({ time }) => time >= range.start && time < range.end)
+    .sort((a, b) => b.time - a.time).map(({ quote }) => quote);
+}
+
+export function beijingQuoteDayKey(time: number) {
+  return chartDayKey(time + beijingOffset);
+}
+
+export type QuoteActivityPeriod = QuotePeriod | "six-months";
+
+export function quoteActivityWindows(today: string, period: QuoteActivityPeriod) {
+  const end = Date.parse(today + "T00:00:00Z");
+  const date = new Date(end);
+  const byMonth = period === "six-months";
+  const firstMonth = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - (byMonth ? 5 : 0), 1);
+  const start = period === "week" ? end - 6 * quoteDayMs : firstMonth;
+  const windows: { from: string; through: string }[] = [];
+  for (let at = start; at <= end;) {
+    const current = new Date(at);
+    const next = byMonth ? Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + 1, 1) : at + quoteDayMs;
+    windows.push({ from: chartDayKey(at), through: chartDayKey(Math.min(next - quoteDayMs, end)) });
+    at = next;
+  }
+  return windows;
 }
 
 interface CustomerCount {
@@ -46,9 +93,10 @@ interface CustomerCount {
   byDay: number[];
 }
 
-const totalDays = 7;
+export type QuotePeriod = "week" | "month";
 
-export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
+export function recentQuoteData(quotes: SentQuoteRecord[], today: number, period: QuotePeriod = "week") {
+  const totalDays = period === "month" ? Number(chartDayKey(today + beijingOffset).slice(8, 10)) : 7;
   const start = today - (totalDays - 1) * quoteDayMs;
   const days = Array.from({ length: totalDays }, (_, index) => {
     const date = start + index * quoteDayMs + beijingOffset;
@@ -56,27 +104,21 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
     return {
       date, key, axisLabel: formatQuoteDay(key),
       label: Number(key.slice(5, 7)) + "月" + Number(key.slice(8, 10)) + "日",
-      value: 0
+      value: 0, amountCents: 0
     };
   });
-  const sentByVersion = new Map<string, { quote: SentQuoteRecord; time: number }>();
-  for (const quote of quotes) {
-    const time = Date.parse(quote.issuedAt);
-    if (!Number.isFinite(time)) continue;
-    const key = JSON.stringify([quote.id, quote.version]);
-    const previous = sentByVersion.get(key);
-    if (!previous || time < previous.time) sentByVersion.set(key, { quote, time });
-  }
 
   const customers = new Map<string, CustomerCount>();
   let quantity = 0;
   let amountCents = 0;
-  for (const { quote, time } of sentByVersion.values()) {
+  for (const { quote, time } of firstQuoteIssues(quotes)) {
     const index = Math.floor((time - start) / quoteDayMs);
     if (index < 0 || index >= totalDays) continue;
+    const quoteCents = sentQuoteAmountCents(quote);
     days[index].value += 1;
+    days[index].amountCents += quoteCents;
     quantity += 1;
-    amountCents += Math.round(quote.unitPrice * quote.quantity * 100);
+    amountCents += quoteCents;
 
     const label = quote.customer.trim() || "客户待补录";
     let customer = customers.get(label);
@@ -100,5 +142,8 @@ export function recentQuoteData(quotes: SentQuoteRecord[], today: number) {
     });
   }
 
-  return { days, groups, quantity, amount: amountCents / 100 };
+  return {
+    days: days.map(({ amountCents, ...day }) => ({ ...day, amount: amountCents / 100 })),
+    groups, quantity, amount: amountCents / 100
+  };
 }

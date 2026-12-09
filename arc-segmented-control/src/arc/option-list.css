@@ -1,0 +1,108 @@
+/* The selection list also styles browser-backed controls without changing their form behavior. */
+:root {
+  --option-list-radius: 1.25rem;
+  --option-list-padding: 5px;
+  --option-list-gap: 8px;
+  --option-list-max-height: min(300px, 40vh);
+  --option-row-height: 36px;
+  --option-row-inset: 12px;
+}
+
+.nodo-option-panel {
+  box-sizing: border-box;
+  border: 1px solid var(--line, var(--border));
+  border-radius: var(--option-list-radius);
+  padding: var(--option-list-padding);
+  background: var(--raised, var(--surface-raised));
+  color: var(--text, var(--foreground));
+  font-family: var(--workspace-font-body, inherit);
+  box-shadow: var(--shadow-floating, var(--workbench-floating-shadow));
+}
+
+.nodo-option-scroll {
+  max-block-size: var(--option-list-max-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: auto;
+  scrollbar-width: auto !important;
+}
+.nodo-option-scroll::-webkit-scrollbar { display: block !important; width: 8px; }
+.nodo-option-scroll::-webkit-scrollbar-thumb { border-radius: var(--option-list-radius); background: var(--scroll-thumb); }
+.nodo-option-scroll::-webkit-scrollbar-track { background: transparent; }
+
+.nodo-option-item {
+  display: flex;
+  min-block-size: var(--option-row-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--option-row-inset);
+  padding-inline: var(--option-row-inset);
+  border-radius: calc(var(--option-list-radius) - var(--option-list-padding));
+  color: inherit;
+  font-size: var(--workspace-control-size, var(--text-sm));
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+.nodo-option-item:is([data-active="true"], [data-highlighted], :hover, :focus-visible):not([data-disabled], :disabled) {
+  background: var(--well, var(--surface-muted));
+}
+.nodo-option-item > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nodo-option-item:is([data-disabled], :disabled) { opacity: .45; cursor: not-allowed; }
+.nodo-option-check { flex: none; color: inherit; }
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"]),
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"])::picker(select) {
+    appearance: base-select;
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"])::picker(select) {
+    box-sizing: border-box;
+    min-inline-size: anchor-size(width);
+    max-inline-size: min(28rem, calc(100vw - 24px));
+    max-block-size: calc(var(--option-list-max-height) + 2 * var(--option-list-padding) + 2px);
+    margin-block: var(--option-list-gap);
+    padding: var(--option-list-padding);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--scroll-thumb) transparent;
+    scrollbar-width: thin;
+    border: 1px solid var(--line);
+    border-radius: var(--option-list-radius);
+    background: var(--raised);
+    color: var(--text);
+    font: 400 var(--workspace-control-size)/1.4 var(--workspace-font-body);
+    box-shadow: var(--workbench-floating-shadow, 0 8px 24px rgb(var(--shadow-rgb) / .12));
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"]) option {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--option-row-height);
+    gap: var(--option-row-inset);
+    padding: 0 var(--option-row-inset);
+    border-radius: calc(var(--option-list-radius) - var(--option-list-padding));
+    cursor: pointer;
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"]) option:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--well);
+    outline: none;
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"]) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"])::picker-icon {
+    color: var(--muted);
+  }
+  :where(.workspace main, .intake-dialog, .price-modal, .price-drawer-picker, .meeting-dialog)
+    select:not([multiple], [size], [aria-hidden="true"]):open::picker-icon {
+    rotate: 180deg;
+  }
+}

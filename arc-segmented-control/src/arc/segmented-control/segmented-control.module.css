@@ -7,10 +7,19 @@
 .track[data-fade-end] { --fade-end: 20px; }
 /* Items never scale or change weight; only the highlight travels and the label color follows it. */
 .button { position: relative; flex: 0 0 auto; min-height: var(--control-height-sm); border: 0; border-radius: calc(var(--radius-control) - 4px); padding: 0 12px; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color var(--duration-fast) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) { .button:hover { color: var(--foreground); } }
-.button:active, .button[aria-pressed="true"] { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .button:enabled:hover { color: var(--foreground); } }
+.button:enabled:active, .button[aria-pressed="true"] { color: var(--foreground); }
+.button:disabled { color: var(--text-muted); opacity: .6; cursor: default; }
 .selection { position: absolute; z-index: -1; inset: 0; border: 1px solid var(--border); border-radius: inherit; background: var(--surface); box-shadow: var(--shadow-resting); }
 .label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
+[data-segment-style="workbench"] .button {
+  min-inline-size: 5.5rem;
+  padding-inline: var(--space-3);
+  border-radius: calc(var(--radius-control) - 3px);
+}
+[data-segment-style="workbench"] .button[aria-pressed="true"] { color: var(--segment-active-color); font-weight: var(--segment-active-weight); }
+[data-segment-style="workbench"] .label { gap: var(--space-2); }
+[data-segment-style="workbench"][data-full-width] .button { flex: 1 0 auto; }
 /* fullWidth: the frame fills its container and the segments share it equally. A segment never shrinks below its label, so a crowded row still scrolls. */
 .root[data-full-width] { display: flex; width: 100%; }
 .root[data-full-width] .track { flex: 1; }
