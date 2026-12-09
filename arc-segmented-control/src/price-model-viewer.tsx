@@ -1,21 +1,10 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
-import { assetUrl, modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
+import { modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
 import type { CabinetFace, CabinetHole } from "./engineering-api";
-
-type Mesh = { parts: { id?: string }[]; faces?: CabinetFace[]; dimensions?: { width: number; depth: number; height: number } };
-const boardViews = {
-  door: "front", door_right: "front", mount: "front", top: "top",
-  bottom: "bottom", back: "rear", left: "left", right: "right",
-} as const;
-type BoardView = typeof boardViews[keyof typeof boardViews];
-type HoleOverlay = { holes: CabinetHole[]; active: CabinetHole | null; editing: string | null; issue: string };
-export type CabinetDrillView = {
-  face: CabinetFace | null;
-  isolated: boolean;
-  overlay: HoleOverlay;
-};
+import type { CabinetMesh } from "./engineering-board-geometry";
+import { readCabinetMesh } from "./engineering-cabinet-mesh";
 type DoorInspection = {
   id: number;
   camera: {
@@ -29,21 +18,19 @@ type DoorInspection = {
   };
 };
 type ActiveViewer = {
-  update(mesh: Mesh, open: boolean, paused: boolean, reset: number, options: {
+  update(mesh: CabinetMesh, open: boolean, paused: boolean, reset: number, options: {
     catalogPreview: true;
-    parts?: { selected: string[]; hidden?: string[]; pick?: (id: string) => void; clear?: () => void };
-    orientation?: { view?: BoardView; restore?: DoorInspection };
-    holePreview?: HoleOverlay;
+    parts?: { selected: string[]; pick?: (id: string) => void; clear?: () => void };
+    orientation?: { restore: DoorInspection };
   }): void;
   dispose(): void;
 };
-type LiveModel = { viewer: ActiveViewer; mesh: Mesh; reset: number; focusedFace?: string };
+type LiveModel = { viewer: ActiveViewer; mesh: CabinetMesh; reset: number };
 type CabinetControls = {
   doorsOpen: boolean;
   inspectDoor?: number;
   selectedPart?: string | null;
   onPartPick?: (id: string | null) => void;
-  drillView?: CabinetDrillView;
 };
 type AEViewer = {
   mount(host: HTMLElement): ActiveViewer;
@@ -57,17 +44,11 @@ let engine: Promise<AEViewer> | undefined;
 export const legacyHoleIssue = (hole: CabinetHole, face: CabinetFace, others: CabinetHole[]) =>
   window.nodoDrawAE0573?.checkHolePlacement?.(hole, face, others, hole.id) ?? "";
 
-function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, onPartPick, drillView }: CabinetControls) {
+function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, onPartPick }: CabinetControls) {
   const dimensions = model.mesh.dimensions;
-  const focused = drillView?.isolated ? drillView.face : null;
-  const view = focused ? boardViews[focused.id as keyof typeof boardViews] : undefined;
-  if (model.focusedFace !== focused?.id) {
-    model.focusedFace = focused?.id;
-    model.reset += 1;
-  }
   // View the inside face of the right door from the front-left, using the
   // legacy viewer's camera restore rather than changing its orbit controls.
-  const restore: DoorInspection | undefined = !drillView && doorsOpen && inspectDoor && dimensions ? {
+  const restore: DoorInspection | undefined = doorsOpen && inspectDoor && dimensions ? {
     id: inspectDoor,
     camera: {
       position: [dimensions.width * 0.2, -Math.max(dimensions.width, dimensions.depth) * 1.12, dimensions.height * 1.2],
@@ -75,13 +56,10 @@ function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, 
       up: [0, 0, 1], zoom: 1, fov: 34, view: "iso", reset: model.reset,
     },
   } : undefined;
-  const drillFace = drillView?.face;
-  const hidden = focused ? model.mesh.parts.flatMap(part => part.id && part.id !== focused.part ? [part.id] : []) : undefined;
-  model.viewer.update(model.mesh, doorsOpen && !focused, false, model.reset, {
+  model.viewer.update(model.mesh, doorsOpen, false, model.reset, {
     catalogPreview: true,
-    orientation: restore || view ? { restore, view } : undefined,
-    holePreview: drillView?.overlay,
-    parts: drillView ? { selected: drillFace ? [drillFace.part] : [], hidden } : selectedPart || onPartPick ? {
+    orientation: restore ? { restore } : undefined,
+    parts: selectedPart || onPartPick ? {
       selected: selectedPart ? [selectedPart] : [],
       pick: id => onPartPick?.(id),
       clear: () => onPartPick?.(null),
@@ -127,7 +105,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
 }
 
 export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, poster, traveling = false,
-  doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, drillView, onFaces }: {
+  doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, mesh: suppliedMesh }: {
   name: string;
   meshUrl: string | null;
   emptyLabel: string;
@@ -139,20 +117,19 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
   inspectDoor?: number;
   selectedPart?: string | null;
   onPartPick?: (id: string | null) => void;
-  drillView?: CabinetDrillView;
-  onFaces?: (url: string, faces: CabinetFace[]) => void;
+  mesh?: CabinetMesh;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<LiveModel | null>(null);
-  const controls = useRef<CabinetControls>({ doorsOpen, inspectDoor, selectedPart, onPartPick, drillView });
+  const controls = useRef<CabinetControls>({ doorsOpen, inspectDoor, selectedPart, onPartPick });
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
   const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
-    controls.current = { doorsOpen, inspectDoor, selectedPart, onPartPick, drillView };
+    controls.current = { doorsOpen, inspectDoor, selectedPart, onPartPick };
     if (live.current) updateViewer(live.current, controls.current);
-  }, [doorsOpen, inspectDoor, selectedPart, onPartPick, drillView]);
+  }, [doorsOpen, inspectDoor, selectedPart, onPartPick]);
 
   useEffect(() => {
     if (!url || !host.current) return;
@@ -164,18 +141,12 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       try {
         const [runtime, mesh] = await Promise.all([
           loadViewer(),
-          fetch(assetUrl(meshUrl), { signal: request.signal }).then(async (response) => {
-            if (!response.ok) throw new Error("此版三维网格暂不可读取。");
-            const data: Mesh = await response.json();
-            if (!Array.isArray(data.parts) || !data.parts.length) throw new Error("三维网格无可显示的零件。");
-            return data;
-          }),
+          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal),
         ]);
         if (request.signal.aborted) return;
         const viewer = runtime.mount(element);
         live.current = { viewer, mesh, reset: 0 };
         updateViewer(live.current, controls.current);
-        onFaces?.(meshUrl, Array.isArray(mesh.faces) ? mesh.faces : []);
         setState({ busy: false });
       } catch (error) {
         if (!request.signal.aborted) {
@@ -189,7 +160,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       live.current?.viewer.dispose();
       live.current = null;
     };
-  }, [url, retry, onFaces]);
+  }, [url, retry, suppliedMesh]);
 
   return <div className="price-model-block">
     <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
@@ -211,7 +182,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
     {url && <div className="price-viewport-actions">
       <span>拖动旋转 · 滚轮缩放</span>
       <div className="mesh-viewport-buttons">
-        {onToggleDoors && !drillView?.isolated && <Button size="sm" variant="secondary" aria-pressed={doorsOpen}
+        {onToggleDoors && <Button size="sm" variant="secondary" aria-pressed={doorsOpen}
           disabled={traveling || state.busy || Boolean(state.error)} onClick={onToggleDoors}>
           <PanelsTopLeft size={14} aria-hidden="true" />{doorsOpen ? "关闭柜门" : "打开柜门"}
         </Button>}

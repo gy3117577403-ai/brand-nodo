@@ -65,9 +65,19 @@ def validate_faces(mesh, holes, check_dimensions):
                  f"{ident} 超出板面加工范围，请核对坐标和边距。")
 
 
+def linked_holes(mesh):
+    records = [*mesh.get("parameters", {}).get("holes", ()),
+               *(hole for part in mesh["parts"] for hole in part.get("holes", ()))]
+    return {hole["id"] for hole in records if hole.get("ownerAccessory") or hole.get("accessoryUsers")}
+
+
 def verify_cut_mesh(mesh, holes):
-    if not holes:
-        return
+    requested = {hole["id"] for hole in holes}
+    for part in mesh["parts"]:
+        for cut in part.get("holes", ()):
+            ident = cut.get("id", "")
+            if isinstance(ident, str) and HOLE_ID.fullmatch(ident) and not cut.get("ownerAccessory") and ident not in requested:
+                raise ValueError("开孔产物仍含本次已删孔位")
     faces = {face["id"]: face for face in mesh.get("faces", [])}
     parts = {part.get("id"): part for part in mesh["parts"]}
     for hole in holes:

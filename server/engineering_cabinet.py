@@ -245,6 +245,17 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
                           verify_stock=verify_stock)
 
 
+def check_linked_removals(db, archived, holes, *, workspace=False):
+    if not archived or archived["state"] != "ready":
+        return
+    previous = json.loads(archived["payload"])["parameters"].get("holes", [])
+    removed = {hole["id"] for hole in previous} - {hole["id"] for hole in holes}
+    if removed:
+        mesh = json.loads(mesh_bytes(db, archived["task_id"], archived["revision"], workspace=workspace))
+        locked = sorted(removed & openings.linked_holes(mesh))
+        need(not locked, "孔位 " + "、".join(locked) + " 已关联装配，请在装配中调整。", 409)
+
+
 def prepared_model(project_id, input_version, original, requested, parts, holes, prior, *, verify_stock):
     kind = MODELS[original["model"]]
     side = original["doorHinge"] if kind == "single" else ""

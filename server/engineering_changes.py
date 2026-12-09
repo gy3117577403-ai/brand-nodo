@@ -251,6 +251,7 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False):
     }
     candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested}, after, 0, prior,
                                         verify_stock=True, keep_sources=from_draft)
+    cabinet.check_linked_removals(db, current, candidate["parameters"]["holes"])
     if describe_spec(before) != describe_spec(after):
         need(not candidate["parameters"]["holes"], "改变柜型或门向前，请先核对已有板面孔位。")
     diff = differences(before, after, prior, candidate)

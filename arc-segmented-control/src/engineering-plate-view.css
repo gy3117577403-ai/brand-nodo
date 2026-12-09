@@ -1,0 +1,64 @@
+.eng-plate-studio {
+  display: flex; flex: 1; flex-direction: column; gap: 8px;
+  min-height: 0; margin-top: 10px;
+  --plate-steel: var(--eng-card-surface, #fff);
+  --plate-grid: color-mix(in oklab, var(--edge) 64%, transparent);
+  --plate-hole: var(--eng-operation, #246a72);
+  --plate-focus: var(--eng-accent, #655389);
+}
+.eng-plate-tools {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px;
+  min-width: 0; color: var(--muted); font-size: 12px;
+}
+.eng-plate-tools:empty { display: none; }
+.eng-plate-tools strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.eng-plate-drawing { position: relative; display: flex; flex: 1; min-height: 290px; }
+.eng-plate-drawing .eng-import-canvas {
+  flex: 1; height: auto; min-width: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 11px;
+  background: radial-gradient(circle, var(--plate-grid) 1px, transparent 1px)
+    center / 18px 18px var(--well);
+}
+.eng-plate-drawing .eng-import-canvas > svg { position: absolute; inset: 0; }
+.eng-plate-drawing .eng-import-canvas > svg:focus-visible { outline: 2px solid var(--plate-focus); outline-offset: -3px; }
+.eng-plate-drawing .eng-import-canvas-tools { bottom: 10px; right: 10px; gap: 5px; }
+.eng-plate-drawing .eng-import-canvas-tools button { min-width: 32px; padding-inline: 7px; }
+.eng-plate-material { fill: var(--plate-steel); }
+.eng-plate-edge { fill: none; stroke: var(--muted); stroke-width: 1.05; }
+.eng-plate-restored, .eng-plate-drawing [data-state="plate-restored"] { fill: var(--plate-steel); stroke: var(--plate-steel); stroke-width: 1.8; }
+.eng-plate-drawing [data-state="plate-hole"] { fill: var(--well); stroke: var(--plate-hole); stroke-width: 1.45; }
+.eng-plate-drawing [data-state="plate-locked"] { fill: var(--well); stroke: var(--muted); }
+.eng-plate-drawing [data-state="plate-selected"], .eng-plate-original-selection {
+  fill: color-mix(in oklab, var(--plate-focus) 16%, var(--plate-steel)); stroke: var(--plate-focus); stroke-width: 2;
+}
+.eng-plate-measurement { font-family: var(--font-body); font-variant-numeric: tabular-nums; fill: var(--muted); }
+.eng-plate-measurement > path { fill: none; stroke: var(--muted); stroke-width: .95; }
+.eng-plate-dimension-line { opacity: .7; }
+.eng-plate-center-lines path { fill: none; stroke: var(--plate-focus); stroke-dasharray: 4 3; }
+.eng-plate-center-lines .eng-import-marker { stroke-dasharray: none; }
+.eng-plate-center-lines text { fill: var(--plate-focus); paint-order: stroke; stroke: var(--plate-steel); stroke-width: 3; }
+.eng-plate-inspector {
+  position: absolute; top: 10px; right: 10px; width: min(214px, calc(100% - 20px)); box-sizing: border-box;
+  padding: 10px; background: var(--surface); border: 1px solid var(--edge); border-radius: 9px;
+  box-shadow: 0 3px 12px rgb(var(--shadow-rgb) / .08);
+}
+.eng-plate-inspector-title { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px; }
+.eng-plate-inspector-title strong { font-size: 13px; color: var(--plate-focus); }
+.eng-plate-inspector-title span, .eng-plate-locked { color: var(--muted); font-size: 12px; }
+.eng-plate-inspector dl {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  margin: 8px 0 0; padding-block: 8px; border-block-start: 1px solid var(--line);
+}
+.eng-plate-inspector dt { color: var(--muted); font-size: 11px; }
+.eng-plate-inspector dd { margin: 2px 0 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.eng-plate-inspector dd small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.eng-plate-locked { display: inline-flex; align-items: center; gap: 4px; }
+.eng-plate-delete { color: var(--overdue); }
+.eng-plate-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: 12px; }
+.eng-plate-footer [role="alert"] { color: var(--overdue); }
+.eng-plate-empty {
+  display: grid; place-content: center; justify-items: center; gap: 10px; flex: 1;
+  min-height: 290px; margin-top: 10px; border: 1px solid var(--edge); border-radius: 11px; background: var(--well); color: var(--muted);
+}
+@container engineering-cabinet (width < 720px) {
+  .eng-plate-drawing { min-height: 420px; }
+}

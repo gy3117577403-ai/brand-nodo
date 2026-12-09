@@ -137,7 +137,10 @@ export interface CabinetFace {
   width: number;
   height: number;
   margin: number;
+  origin?: [number, number, number];
   uAxis?: [number, number, number];
+  vAxis?: [number, number, number];
+  normal?: [number, number, number];
 }
 
 export interface CabinetPoint {
@@ -193,6 +196,7 @@ export interface CabinetDraft {
   parts: CabinetPart[];
   holes: CabinetHole[];
   lastHoleGroup?: string[];
+  lastHoleRemoval?: { holes: CabinetHole[]; lastHoleGroup?: string[] };
   reason: string;
 }
 

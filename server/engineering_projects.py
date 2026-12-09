@@ -217,6 +217,25 @@ def check_base(value):
     return value
 
 
+def clean_hole_group(group, holes):
+    imported = {hole["id"] for hole in holes if "sourceId" in hole}
+    need(isinstance(group, list) and len(group) <= len(imported)
+         and all(isinstance(ident, str) and ident in imported for ident in group)
+         and len(set(group)) == len(group), "最近导入的孔组无效。")
+    return {"lastHoleGroup": group} if group else {}
+
+
+def clean_hole_undo(removal, holes):
+    if removal is None:
+        return {}
+    need(isinstance(removal, dict), "撤销删除记录格式无效。")
+    deleted = openings.normalize(removal.get("holes"), keep_source=True)
+    restored = [*holes, *deleted]
+    need(deleted and len(restored) <= 300 and len({hole["face"] for hole in deleted}) == 1
+         and len({hole["id"] for hole in restored}) == len(restored), "撤销删除记录与当前孔位不匹配。")
+    return {"lastHoleRemoval": {"holes": deleted, **clean_hole_group(removal.get("lastHoleGroup", []), restored)}}
+
+
 def clean_draft(value):
     if value is None:
         return None
@@ -241,14 +260,10 @@ def clean_draft(value):
              and type(part.get("perUnit")) in (int, float) and 0 < part["perUnit"] <= 10000,
              "草稿选配明细无效。")
     holes = openings.normalize(value.get("holes", []), keep_source=True)
-    group = value.get("lastHoleGroup", [])
-    imported = {hole["id"] for hole in holes if "sourceId" in hole}
-    need(isinstance(group, list) and len(group) <= len(imported)
-         and all(isinstance(ident, str) and ident in imported for ident in group)
-         and len(set(group)) == len(group), "最近导入的孔组无效。")
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
-            **({"lastHoleGroup": group} if group else {}), "reason": string(value.get("reason"), 1600)}
+            **clean_hole_group(value.get("lastHoleGroup", []), holes),
+            **clean_hole_undo(value.get("lastHoleRemoval"), holes), "reason": string(value.get("reason"), 1600)}
 
 
 def draft_state(row, current):
@@ -264,13 +279,17 @@ def save_draft(db, row, task, data):
     need(type(expected) is int and expected >= 0 and "value" in data, "草稿保存请求无效。")
     value = clean_draft(data["value"])
     draft_base = check_base(data.get("base")) if value is not None else None
-    current = basis(task, active_model(db, row, task))
+    active = active_model(db, row, task)
+    current = basis(task, active)
     stored = draft_state(row, current)
     if stored["value"] == value and (value is None or stored["base"] == draft_base):
         return stored
     need(expected == stored["version"], "草稿已在别处更新，请重新载入后继续。", 409)
     if value is not None:
         hole_import.check_sources(db, row["id"], value["holes"])
+        hole_import.check_sources(db, row["id"], value.get("lastHoleRemoval", {}).get("holes", []))
+        if draft_base == current:
+            cabinet.check_linked_removals(db, active, value["holes"], workspace=task is None)
     # A late save may retain the edit under its original drawing. Generation separately checks the live basis.
     db.execute(
         """UPDATE engineering_model_projects SET draft=?,draft_base=?,draft_version=draft_version+1,saved_at=?
@@ -362,6 +381,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         db, row, source_parts, previous, draft["parts"],
     ), local=task is None)
     holes = draft["holes"]
+    cabinet.check_linked_removals(db, active, holes, workspace=task is None)
     if holes:
         need((orig["model"], orig["doorHinge"]) == (proposal["model"], proposal["doorHinge"]),
              "变更柜型或门向时，请先核对并清除旧板面孔位。")

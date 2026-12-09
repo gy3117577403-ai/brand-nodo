@@ -1,4 +1,5 @@
 import base64
+import gzip
 import hashlib
 import json
 import tempfile
@@ -162,6 +163,15 @@ class ModelProjectTest(unittest.TestCase):
         saved["value"]["lastHoleGroup"] = ["H1"]
         saved = self.project(key, "/draft", saved)
         self.assertEqual(saved["value"]["holes"][0]["sourceId"], source_id)
+        undo = {"holes": saved["value"]["holes"], "lastHoleGroup": ["H1"]}
+        saved["value"].update(holes=[], lastHoleGroup=[], lastHoleRemoval=undo)
+        removed = self.project(key, "/draft", saved)
+        self.assertEqual(self.project(key)["workingDraft"]["value"]["lastHoleRemoval"], undo)
+        self.assertEqual(removed["value"]["holes"], [])
+        removed["value"].update(holes=undo["holes"], lastHoleGroup=["H1"])
+        self.denied(422, lambda: self.project(key, "/draft", removed))
+        del removed["value"]["lastHoleRemoval"]
+        saved = self.project(key, "/draft", removed)
         review = self.project(key, "/generate", {"version": saved["version"]})["saveDecision"]
         self.assertEqual([entry["label"] for entry in review["differences"]], ["孔位 H1"])
         self.project(key, "/generate", {"version": saved["version"], "confirmation": review["confirmation"]})
@@ -174,6 +184,35 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(404, lambda: self.project(another["id"], "/hole-imports/" + source_id))
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/hole-imports/" + source_id))
+
+    def test_linked_cut_cannot_be_removed_from_an_archived_model(self):
+        data = self.local_project()
+        key = data["id"]
+        initial = self.request("/model-projects", data)
+        self.project(key, "/generate", {"version": initial["workingDraft"]["version"]})
+        self.finish_cad(key, 1)
+        self.project(key)
+        opening = wb.engineering_cabinet.openings.normalize([
+            {"id": "H1", "face": "door", "u": 50, "v": 80, "type": "circle", "diameter": 10},
+        ])[0]
+        archived = wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]
+        payload = json.loads(archived["payload"])
+        payload["parameters"]["holes"] = [opening]
+        mesh = json.loads(wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True))
+        mesh["parameters"]["holes"] = [{**opening, "accessoryUsers": ["assembly-1"]}]
+        with self.db:
+            self.db.execute(f"UPDATE {wb.engineering_cabinet.WORKSPACE_PREVIEWS} SET payload=?,mesh=? WHERE task_id=?",
+                            (json.dumps(payload), gzip.compress(json.dumps(mesh).encode()), key))
+        baseline = self.project(key)
+        draft = baseline["workingDraft"]
+        draft["value"] = wb.engineering_projects.initial_draft(baseline["source"])
+        self.denied(409, lambda: self.project(key, "/draft", draft))
+        self.assertEqual(self.project(key)["previews"][0]["holes"], [opening])
+
+    def test_cad_mesh_with_a_removed_opening_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "仍含本次已删孔位"):
+            wb.engineering_cabinet.openings.verify_cut_mesh({"parts": [{"id": "door", "holes": [{"id": "H3"}]}]}, [])
+        wb.engineering_cabinet.openings.verify_cut_mesh({"parts": [{"id": "door", "holes": [{"id": "lock"}]}]}, [])
 
     def test_stale_basis_preserves_the_draft_and_blocks_generation(self):
         saved = self.project(self.task, "/draft", self.draft())

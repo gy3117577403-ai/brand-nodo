@@ -65,8 +65,8 @@ async page => {
     const layout = await model.evaluate(node => {
       const card = node.getBoundingClientRect();
       const workspace = node.closest("main").getBoundingClientRect();
-      const canvas = node.querySelector(".price-viewport").getBoundingClientRect();
-      const actions = node.querySelector(".price-viewport-actions").getBoundingClientRect();
+      const canvas = node.querySelector(".price-viewport, .eng-plate-drawing").getBoundingClientRect();
+      const actions = node.querySelector(".price-viewport-actions, .eng-plate-footer").getBoundingClientRect();
       return {
         cardBottom: card.bottom,
         workspaceBottom: workspace.bottom,
