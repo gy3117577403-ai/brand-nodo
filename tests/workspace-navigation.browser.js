@@ -60,6 +60,15 @@ async page => {
     await groupLinks(tab, label).first().waitFor();
   }
 
+  async function verifyGroup(tab, label, expanded) {
+    const row = nav(tab).getByRole("link", { ...exact(label), expanded });
+    await row.waitFor();
+    const arrow = groupToggle(tab, label);
+    check(await arrow.getAttribute("aria-expanded") === String(expanded) &&
+      await arrow.getAttribute("aria-controls") === await row.getAttribute("aria-controls"), label + " 整行与箭头状态同步");
+    await groupLinks(tab, label).first().waitFor({ state: expanded ? "visible" : "hidden" });
+  }
+
   async function layout(tab, width, pageStart = width) {
     await tab.waitForFunction(([wantWidth, wantStart]) => {
       const rail = document.querySelector("#workspace-sidebar");
@@ -126,14 +135,26 @@ async page => {
     const sales = await open(salesUrl + "?view=dashboard");
     check(JSON.stringify(await primary(sales).allTextContents()) === JSON.stringify(["工作台", "项目列表", "销售报价"]), "销售岗位保持原入口范围");
     await selected(sales, "工作台");
-    await nav(sales).getByRole("link", exact("销售报价")).click();
-    await sales.waitForURL(new URL("?role=sales", salesUrl).href);
-    await selected(sales, "销售报价");
-    check(await groupToggle(sales, "销售报价").getAttribute("aria-expanded") === "false", "报价首页不默认选中全部报价");
-    await reveal(sales, "销售报价");
-    await groupLinks(sales, "销售报价").and(nav(sales).getByRole("link", exact("客户管理"))).click();
-    await verifyDestination(sales, "?role=sales&view=customers", "客户管理");
-    results.push("销售岗仍可进入原客户管理且岗位导航范围一致");
+    for (const [label, root, child, route] of [
+      ["项目列表", "", "我的项目", "?scope=mine"],
+      ["销售报价", "?role=sales", "客户管理", "?role=sales&view=customers"]
+    ]) {
+      const row = nav(sales).getByRole("link", exact(label));
+      const rootUrl = new URL(root, salesUrl).href;
+      await row.click();
+      await sales.waitForURL(rootUrl);
+      await verifyGroup(sales, label, true);
+      await selected(sales, label);
+      await row.press("Enter");
+      await verifyGroup(sales, label, false);
+      check(sales.url() === rootUrl, label + " 收起时保留首页");
+      await row.click();
+      await verifyGroup(sales, label, true);
+      await groupLinks(sales, label).and(nav(sales).getByRole("link", exact(child))).click();
+      await verifyDestination(sales, route, child);
+      await selected(sales, child);
+    }
+    results.push("销售岗项目列表和报价整行开合、原项目筛选与客户管理");
 
     const modelRoute = new URL(start.pathname, start.origin);
     modelRoute.searchParams.set("view", "models");
@@ -225,6 +246,32 @@ async page => {
     check(eng.url() === filteredHome && await workbench.getAttribute("aria-expanded") === "true",
       "工作台开合保留现有待办筛选");
     results.push("工作台整行展开和收起、跨模块进首页并展开、保留当前筛选");
+
+    const prices = nav(eng).getByRole("link", exact("价格库"));
+    const priceUrl = new URL("?view=prices", modelRoute).href;
+    await prices.click();
+    await eng.waitForURL(priceUrl);
+    await verifyGroup(eng, "价格库", true);
+    await selected(eng, "价格库");
+    await prices.click();
+    await verifyGroup(eng, "价格库", false);
+    check(eng.url() === priceUrl, "价格库首页原位收起");
+    await prices.press("Enter");
+    await verifyGroup(eng, "价格库", true);
+    await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("喷涂价格"))).click();
+    await verifyDestination(eng, "?view=prices&library=coating", "喷涂价格");
+    await selected(eng, "喷涂价格");
+    const coatingUrl = eng.url();
+    const beforeToggle = await eng.evaluate(() => history.length);
+    await prices.click();
+    await verifyGroup(eng, "价格库", false);
+    await prices.click();
+    await verifyGroup(eng, "价格库", true);
+    await selected(eng, "喷涂价格");
+    await verifyDestination(eng, "?view=prices&library=coating", "喷涂价格");
+    check(eng.url() === coatingUrl && await eng.evaluate(() => history.length) === beforeToggle,
+      "价格库整行开合保留喷涂价格当前视图及历史");
+    results.push("价格库跨模块默认展开、整行和回车开合、保留当前子库与浏览历史");
 
     await nav(eng).getByRole("link", exact("3D 模型配置")).click();
     await model.waitFor();
@@ -339,7 +386,10 @@ async page => {
     await layout(eng, 64);
     await eng.getByRole("button", exact("展开侧栏")).click();
     await layout(eng, 240, 64);
-    await reveal(eng, "价格库");
+    await prices.click();
+    await verifyGroup(eng, "价格库", false);
+    await prices.click();
+    await verifyGroup(eng, "价格库", true);
     await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("包装价格"))).click();
     await verifyDestination(eng, "?view=prices&library=packaging", "包装价格");
     await layout(eng, 64);

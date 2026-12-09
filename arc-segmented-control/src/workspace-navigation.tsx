@@ -73,7 +73,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const [searchOpen, setSearchOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const requestedFocus = useRef<string | null>(null);
-  const workbenchExpansion = useRef<boolean | null>(null);
+  const pendingExpansion = useRef<{ href: string; open: boolean } | null>(null);
   const collapsed = compact ? !narrowOpen : desktopCollapsed;
   const compactSheet = compact && narrowOpen;
 
@@ -87,9 +87,9 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   }, [host, collapsed]);
 
   useLayoutEffect(() => {
-    const requested = workbenchExpansion.current;
-    workbenchExpansion.current = null;
-    const open = current === "dashboard" && requested !== null && !explicitChild ? requested : Boolean(explicitChild);
+    const requested = pendingExpansion.current;
+    pendingExpansion.current = null;
+    const open = requested?.href === location.href ? requested.open : Boolean(explicitChild);
     setExpanded(open ? [current] : []);
   }, [current, explicitChild]);
 
@@ -192,15 +192,19 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     onRouteClick(event);
   }
 
-  function onWorkbenchClick(event: MouseEvent<HTMLAnchorElement>) {
+  function onGroupedModuleClick(event: MouseEvent<HTMLAnchorElement>, item: NavigationItem) {
     if (!plainNavigation(event)) return;
-    if (current !== "dashboard" || explicitChild) {
-      workbenchExpansion.current = !expanded.includes("dashboard");
+    const open = !expanded.includes(item.value);
+    const leavingModule = item.value !== current;
+    const isWorkbench = item.value === "dashboard";
+    if (leavingModule || (isWorkbench && explicitChild)) {
+      pendingExpansion.current = { href: item.href, open: leavingModule || open };
       return;
     }
+    // The workbench link also dismisses its routed detail views.
     const route = new URLSearchParams(location.search);
-    if (!route.has("task") && !route.has("productionOrder")) event.preventDefault();
-    toggleGroup("dashboard");
+    if (!isWorkbench || (!route.has("task") && !route.has("productionOrder"))) event.preventDefault();
+    toggleGroup(item.value, open);
   }
 
   const workbench = items.find(item => item.value === "dashboard");
@@ -215,7 +219,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     const childActive = active && open && children.some(link => link.href === explicitChild);
     const primaryActive = active && !childActive;
     const groupId = id + "-" + item.value;
-    const workbenchRow = item.value === "dashboard" && !collapsed && hasChildren;
+    const groupedRow = !collapsed && hasChildren;
 
     return (
       <li key={item.value} data-rail-module={item.value}>
@@ -223,8 +227,8 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
           <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
             title={collapsed ? item.label : undefined}
             aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
-            aria-expanded={workbenchRow ? open : undefined} aria-controls={workbenchRow ? groupId : undefined}
-            onClick={workbenchRow ? onWorkbenchClick : onModuleClick}>
+            aria-expanded={groupedRow ? open : undefined} aria-controls={groupedRow ? groupId : undefined}
+            onClick={groupedRow ? event => onGroupedModuleClick(event, item) : onModuleClick}>
             <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
             <span className="workspace-nav-label">{item.label}</span>
           </a>
