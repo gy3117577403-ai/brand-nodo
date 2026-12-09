@@ -137,6 +137,7 @@ export interface CabinetFace {
   width: number;
   height: number;
   margin: number;
+  uAxis?: [number, number, number];
 }
 
 export interface CabinetPoint {
@@ -145,7 +146,7 @@ export interface CabinetPoint {
   v: number;
 }
 
-export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: "bottom" } & (
+export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string } & (
   { type: "circle"; diameter: number } |
   { type: "rectangle" | "slot"; width: number; height: number }
 );
@@ -191,6 +192,7 @@ export interface CabinetDraft {
   sheetStock: CabinetStock;
   parts: CabinetPart[];
   holes: CabinetHole[];
+  lastHoleGroup?: string[];
   reason: string;
 }
 
@@ -312,7 +314,7 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
       headers: body instanceof FormData
         ? { "X-NODO-Request": "engineering" }
         : { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
-      body: body instanceof FormData ? body : JSON.stringify(body),
+      body: body instanceof FormData ? body : JSON.stringify(body), signal,
     } : { cache: "no-store", signal });
   } catch {
     throw new Error("暂时无法连接技术交接服务，请重试。");
@@ -339,6 +341,32 @@ export const generateProjectModel = (id: string, version: number, confirmation?:
   request<ModelProjectConfiguration & { saveDecision?: ModelProjectSaveDecision }>(
     projectPath(id) + "/generate", { version, confirmation },
   );
+
+export interface HoleImportDrawing {
+  unit: "" | "mm" | "cm" | "m" | "inch";
+  image?: { width: number; height: number };
+  drawing?: { left: number; top: number; right: number; bottom: number };
+  layers: string[];
+  holes: Array<{ id: number; x: number; y: number; layer: string; layers?: string[]; reference?: boolean } & (
+    { type: "circle"; diameter: number } |
+    { type: "rectangle" | "slot" | "profile"; width: number; height: number }
+  )>;
+  guides?: { horizontal: [number, number, number][]; vertical: [number, number, number][] };
+}
+
+export type HoleImportStatus = { id: string; name: string } & (
+  { state: "ready"; geometry: HoleImportDrawing; preview: boolean } |
+  { state: "pending" | "failed"; message: string }
+);
+
+const holeImportPath = (project: string) => projectPath(project) + "/hole-imports";
+export const holeImportFileUrl = (project: string, id: string, kind: "preview" | "original") =>
+  base + holeImportPath(project) + "/" + encodeURIComponent(id) + "/" + kind;
+export const startHoleImport = (project: string, data: {
+  name: string; content: string; face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+}, signal: AbortSignal) => request<{id: string}>(holeImportPath(project), data, signal);
+export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
+  request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
 
 export const initializeCabinet = (task: string) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });

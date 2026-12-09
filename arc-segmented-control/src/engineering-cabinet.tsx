@@ -8,12 +8,13 @@ import { Textarea } from "./arc/textarea/textarea";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { actOnEngineering, configurationChangeLabel, generateProjectModel, getModelProject, getModelProjects,
   hingeName, hinges, initializeCabinet, submitCabinetChange,
-  type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetModel, type CabinetPreview, type DoorHinge,
+  type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetHole, type CabinetModel, type CabinetPreview, type DoorHinge,
   type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision, type SheetKey } from "./engineering-api";
-import { CabinetHolePanel, useCabinetHoleEditor } from "./engineering-cabinet-holes";
+import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineering-cabinet-holes";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
+import { HoleImportDialog } from "./engineering-hole-import";
 import { useCabinetDraft } from "./engineering-project-draft";
 import { engineeringSelectPopup, LocalProjectDialog, ProjectPicker } from "./engineering-project-picker";
 import { MeshViewport } from "./price-model-viewer";
@@ -131,6 +132,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
   const [revisionReview, setRevisionReview] = useState<RevisionReview | null>(null);
+  const [holeImport, setHoleImport] = useState<{ opener: HTMLButtonElement; meshUrl: string; faceId: string } | null>(null);
   const [saveNotice, setSaveNotice] = useState("");
   const [conclusion, setConclusion] = useState("");
   const [actionError, setActionError] = useState("");
@@ -166,8 +168,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const holes = visibleDraft?.holes ?? selected?.holes ?? [];
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
-  const holeEditor = useCabinetHoleEditor({ faces: visibleFaces, holes, editable: canEditHoles,
-    onChange: next => { setDraft(previous => previous && { ...previous, holes: next }); } });
+  const plate = useCabinetPlate(visibleFaces, holes);
+  const plateName = plate.face ? cabinetFaceName(plate.face, selected?.model, selected?.doorHinge === "right") : "";
+  const matchingGeometry = !visibleDraft || Boolean(selected && selected.model === visibleDraft.model
+    && selected.doorHinge === visibleDraft.doorHinge
+    && dimensionFields.every(([axis]) => selected.dimensions[axis] === Number(visibleDraft.dimensions[axis])));
+  const canImport = Boolean(canRequest && !stale && plate.face && selected?.state === "ready" && matchingGeometry);
+  const importOpen = Boolean(holeImport && canImport && holeImport.meshUrl === selected?.meshUrl
+    && holeImport.faceId === plate.face?.id);
+  useEffect(() => {
+    if (holeImport && !importOpen) setHoleImport(null);
+  }, [holeImport, importOpen]);
   const receiveFaces = useCallback((url: string, faces: CabinetFace[]) => setGeometryFaces({ url, faces }), []);
   const chooseMeshPart = useCallback((id: string | null) => setSelectedPart(id), []);
   const meshParts = selected?.state === "ready" ? (selected.parts ?? []).flatMap(item => item.partId ? [item.partId] : []) : [];
@@ -222,22 +233,39 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if (!window.confirm("放弃本次草稿？")) return;
     setDraft(null);
     setShowDraftModel(false);
-    holeEditor.reset();
+    plate.reset();
     setError("");
     void draftSync.flush();
   }
 
-  function finishHole() {
-    if (holeEditor.draft) {
-      setModelMode("holes");
-      holeEditor.remindDraft();
-      return false;
-    }
-    return true;
+  function applyHoleGroup(added: CabinetHole[]) {
+    if (!canEditHoles || !canImport || !added.length || holes.length + added.length > 300) return;
+    const ids = new Set(holes.map(hole => hole.id));
+    let number = Math.max(0, ...holes.map(hole => Number(hole.id.slice(1))));
+    const batch = added.map(hole => {
+      do { number = number % 9999 + 1; } while (ids.has("H" + number));
+      const id = "H" + number;
+      ids.add(id);
+      return { ...hole, id };
+    });
+    edit({ holes: [...holes, ...batch], lastHoleGroup: batch.map(hole => hole.id) });
+    plate.focus(batch[0].id);
+    setHoleImport(null);
+    setSaveNotice("已应用 " + batch.length + " 个孔位。");
+  }
+
+  function removeHole(id: string) {
+    edit({ holes: holes.filter(hole => hole.id !== id),
+      lastHoleGroup: visibleDraft?.lastHoleGroup?.filter(item => item !== id) });
+  }
+
+  function undoHoleGroup() {
+    const batch = new Set(visibleDraft?.lastHoleGroup);
+    edit({ holes: holes.filter(hole => !batch.has(hole.id)), lastHoleGroup: undefined });
+    setSaveNotice("已撤销上次导入。");
   }
 
   function requestReview() {
-    if (!finishHole()) return;
     setActionError("");
     setAction("change");
   }
@@ -254,7 +282,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   async function generate(confirmed?: RevisionReview) {
-    if (submitting || (!confirmed && (!editing || !finishHole()))) return;
+    if (submitting || (!confirmed && !editing)) return;
     setSubmitting(true);
     setError("");
     setActionError("");
@@ -310,7 +338,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   async function beforeSwitch() {
-    if (switching || !finishHole()) return false;
+    if (switching) return false;
     setSwitching(true);
     try {
       return await draftSync.flush() !== null;
@@ -331,7 +359,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   function openRevision(value: string) {
-    holeEditor.reset();
+    plate.reset();
     setSelectedPart(null);
     setDoorsOpen(false);
     setInspectDoor(0);
@@ -425,10 +453,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       <span>{error || "正在读取工程配置…"}</span>{error && retry}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
       {takeoffMode ? null : <div className="eng-cabinet-side">
-        {holeMode ? <CabinetHolePanel editor={holeEditor} faces={visibleFaces} holes={holes}
-          rightHand={selected?.doorHinge === "right"} editable={canEditHoles} busy={Boolean(busy)}
-          message={selected?.message || workerHint || viewerHint}
-          onRemove={id => edit({ holes: holes.filter(hole => hole.id !== id) })} />
+        {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
+          rightHand={selected?.doorHinge === "right"} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
+          lastBatchSize={visibleDraft?.lastHoleGroup?.length ?? 0}
+          message={selected?.message || workerHint || viewerHint || (!matchingGeometry
+            ? local ? "请先保存柜体规格，再按新版板面导入孔组。" : "请先生成与当前规格一致的草稿三维。" : "")}
+          onImport={opener => {
+            if (!selected?.meshUrl || !plate.face) return;
+            if (!draft) { setShowDraftModel(false); startChange(); }
+            setHoleImport({ opener, meshUrl: selected.meshUrl, faceId: plate.face.id });
+          }}
+          onUndo={undoHoleGroup} onRemove={removeHole} />
         : <>
           <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
             <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
@@ -472,8 +507,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
           <div>
-            <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : draftModel ? "草稿三维" : "整柜三维"}</h2>
-            <p>{dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
+            <h2 id="engineering-viewport-title">{takeoffMode ? "展开与取量" : holeMode && plateName ? plateName
+              : draftModel ? "草稿三维" : "整柜三维"}</h2>
+            <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
+              : dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
             {!local && visibleDraft && working && <Button size="sm" variant="secondary" onClick={() => {
@@ -494,13 +531,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         : <MeshViewport key={selected?.meshUrl ?? "empty"} name={project.name + (task ? " " + task.drawingRevision : "")}
           doorsOpen={doorsOpen} onToggleDoors={() => setDoorsOpen(open => !open)} inspectDoor={inspectDoor}
           selectedPart={selectedPart && meshParts.includes(selectedPart) ? selectedPart : null}
-          onPartPick={chooseMeshPart} onFaces={receiveFaces} drillView={holeMode ? holeEditor.drillView : undefined}
+          onPartPick={chooseMeshPart} onFaces={receiveFaces} drillView={holeMode ? plate.drillView : undefined}
           meshUrl={configuration.viewerAvailable ? selected?.meshUrl ?? null : null}
           emptyLabel={selected?.message || (busy ? "正在生成核对三维" : workerHint || viewerHint ||
             (spec.model === "AE-101" && !spec.doorHinge ? "请确认单开门方向" : "暂无归档三维"))} />}
         {takeoffMode && workflow}
       </section>
     </div>}
+    {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
+      name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}
+      rightHand={selected.doorHinge === "right"}
+      opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApply={applyHoleGroup} />}
     {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}

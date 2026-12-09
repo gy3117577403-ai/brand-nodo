@@ -263,34 +263,30 @@
 
 .eng-cabinet-model-state { flex-wrap: wrap; }
 .eng-holes { padding: 14px 16px; min-width: 0; }
-.eng-holes-heading, .eng-hole-actions, .eng-hole-list-header, .eng-hole-datum {
+.eng-holes-heading, .eng-hole-datum {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
 .eng-holes-heading h2 { margin: 0; font-size: 16px; }
-.eng-holes-heading small {
-  color: var(--accent); background: var(--selected); border-radius: 6px; padding: 3px 6px;
-  font-size: 11px; white-space: nowrap;
+.eng-hole-faces {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px;
 }
-.eng-holes-setup { margin-top: 12px; }
-.eng-hole-datum { flex-wrap: wrap; align-items: center; padding: 8px 0; }
-.eng-hole-datum > div { flex: 1 1 150px; }
-.eng-hole-datum > div > strong, .eng-hole-datum > div > span { display: block; }
-.eng-hole-datum strong { font-size: 13px; }
-.eng-hole-datum > div > span, .eng-hole-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
-.eng-hole-datum button { flex: none; }
+.eng-hole-faces button {
+  font: inherit; font-size: 12px; min-height: 33px; padding: 4px; border: 1px solid var(--line);
+  background: var(--well); color: var(--text); border-radius: 7px; cursor: pointer;
+}
+.eng-hole-faces button:hover { background: var(--hover); }
+.eng-hole-faces button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-outline); color: var(--accent); font-weight: 650; }
+.eng-hole-datum { padding: 9px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.eng-hole-datum small, .eng-hole-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
 .eng-hole-help { margin: 5px 0; }
-.eng-hole-entry { border: 1px solid var(--line); background: var(--well); border-radius: 9px; margin-top: 9px; padding: 9px; }
-.eng-hole-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
-.eng-hole-fields input { min-width: 0; width: 100%; font-variant-numeric: tabular-nums; }
-.eng-hole-actions { justify-content: flex-end; margin-top: 8px; }
-.eng-hole-list-header { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); }
-.eng-hole-list-header h3 { margin: 0; font-size: 13px; }
-.eng-hole-list-header small { margin-inline-start: 2px; color: var(--muted); font-weight: 500; }
+.eng-hole-import-button { width: 100%; }
+.eng-hole-undo { margin-top: 5px; }
+.eng-hole-list-title { margin: 12px 0 4px; font-size: 13px; }
 .eng-hole-list {
   list-style: none; padding: 0; margin: 5px 0; display: grid; gap: 4px;
   max-height: 200px; overflow-y: auto; overscroll-behavior: contain;
 }
-.eng-hole-list li { display: flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 7px; }
+.eng-hole-list li { display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 7px; }
 .eng-hole-list li:hover, .eng-hole-list li[data-current] { background: var(--selected); border-color: var(--selected-outline); }
 .eng-hole-row, .eng-hole-remove {
   appearance: none; border: 0; background: transparent; color: var(--text);
@@ -299,11 +295,11 @@
 .eng-hole-row { flex: 1; display: grid; gap: 3px; padding: 6px 8px; font-size: 12px; }
 .eng-hole-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .eng-hole-row small span { margin-inline-start: 6px; }
-.eng-hole-remove { display: grid; padding: 6px; place-items: center; border-radius: 5px; color: var(--muted); }
-.eng-hole-remove:hover:enabled { color: var(--overdue); }
+.eng-hole-remove { display: grid; padding: 5px; place-items: center; border-radius: 5px; color: var(--muted); }
+.eng-hole-remove:hover { color: var(--accent); }
 .eng-hole-remove:disabled, .eng-hole-row:disabled { cursor: default; }
 .eng-hole-error { margin: 6px 0; font-size: 12px; line-height: 1.5; color: var(--overdue); }
-.eng-hole-footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px; }
+
 
 @container engineering-cabinet (width >= 720px) {
   .eng-cabinet {

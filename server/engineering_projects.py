@@ -9,6 +9,7 @@ import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
 import engineering_handoff as engineering
+import engineering_hole_import as hole_import
 import engineering_openings as openings
 import engineering_stock as stock
 import engineering_takeoff as takeoff
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS engineering_removed_model_projects(
     company TEXT NOT NULL,
     member TEXT NOT NULL
 );
-""" + cabinet.preview_schema(cabinet.WORKSPACE_PREVIEWS, "engineering_model_projects") + takeoff.takeoff_schema(
+""" + hole_import.SCHEMA + cabinet.preview_schema(cabinet.WORKSPACE_PREVIEWS, "engineering_model_projects") + takeoff.takeoff_schema(
     takeoff.WORKSPACE_TAKEOFFS, cabinet.WORKSPACE_PREVIEWS
 )
 
@@ -239,9 +240,15 @@ def clean_draft(value):
              and all(isinstance(part.get(key), str) for key in ("name", "code", "specification", "unit"))
              and type(part.get("perUnit")) in (int, float) and 0 < part["perUnit"] <= 10000,
              "草稿选配明细无效。")
+    holes = openings.normalize(value.get("holes", []), keep_source=True)
+    group = value.get("lastHoleGroup", [])
+    imported = {hole["id"] for hole in holes if "sourceId" in hole}
+    need(isinstance(group, list) and len(group) <= len(imported)
+         and all(isinstance(ident, str) and ident in imported for ident in group)
+         and len(set(group)) == len(group), "最近导入的孔组无效。")
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
-            "sheetStock": sheets, "parts": parts, "holes": openings.normalize(value.get("holes", [])),
-            "reason": string(value.get("reason"), 1600)}
+            "sheetStock": sheets, "parts": parts, "holes": holes,
+            **({"lastHoleGroup": group} if group else {}), "reason": string(value.get("reason"), 1600)}
 
 
 def draft_state(row, current):
@@ -262,6 +269,8 @@ def save_draft(db, row, task, data):
     if stored["value"] == value and (value is None or stored["base"] == draft_base):
         return stored
     need(expected == stored["version"], "草稿已在别处更新，请重新载入后继续。", 409)
+    if value is not None:
+        hole_import.check_sources(db, row["id"], value["holes"])
     # A late save may retain the edit under its original drawing. Generation separately checks the live basis.
     db.execute(
         """UPDATE engineering_model_projects SET draft=?,draft_base=?,draft_version=draft_version+1,saved_at=?
@@ -292,6 +301,35 @@ def clear_draft(db, row):
 
 def editable_sales(db, task):
     return (task["state"] == "working" and not changes.open_change(db, task))
+
+
+def start_hole_import(db, row, task, data, exchange):
+    if task is not None:
+        need(editable_sales(db, task), "当前销售交接仅可回查孔位。", 409)
+    active = active_model(db, row, task)
+    base = basis(task, active)
+    version = data.get("draftVersion")
+    need(row["draft"] and type(version) is int and version == row["draft_version"]
+         and json.loads(row["draft_base"]) == base, "工程草稿已更新，请重新载入后再导入。", 409)
+    face = data.get("face")
+    need(face in openings.FACES, "请选择可加工的板面。")
+    revision = data.get("geometryRevision")
+    use_draft = data.get("draftGeometry")
+    need(type(revision) is int and type(use_draft) is bool, "板面来源无效。")
+    shown = active
+    if use_draft and task is not None:
+        shown = next((preview for preview in cabinet.previews(db, row["id"], workspace=True)
+                      if preview["revision"] == revision and preview["state"] == "ready"), None)
+    need(shown and shown["state"] == "ready" and shown["revision"] == revision,
+         "请先生成整柜三维，再按实际板面导入孔组。", 409)
+    spec = cabinet.preview_summary(shown)
+    draft = json.loads(row["draft"])
+    need(draft["model"] == spec["model"] and draft["doorHinge"] == spec["doorHinge"]
+         and cabinet.dimensions(draft["dimensions"]) == spec["dimensions"],
+         "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], revision, workspace=use_draft or task is None))
+    need(any(board.get("id") == face for board in mesh.get("faces", [])), "当前模型没有该加工面。", 409)
+    return hole_import.start(db, row["id"], face, data, exchange)
 
 
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):

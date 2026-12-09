@@ -194,7 +194,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
                              sheets, double=model == "AE-202"),
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
         "standardParts": payload.get("standardParts"),
-        "holes": params.get("holes", []),
+        "holes": openings.with_sources(payload),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
     }
     if row["state"] == "queued" and status and status.get("state") == "running":
@@ -234,13 +234,13 @@ def view(db, task, member, exchange, viewer_available):
     }
 
 
-def prepare_preview(db, task, data, original, prior, previous_payload, *, verify_stock=False):
+def prepare_preview(db, task, data, original, prior, previous_payload, *, verify_stock=False, keep_sources=False):
     requested = dimensions(data.get("dimensions"))
     parts = assembly.placement(task, original, requested, assembly.selections(
         db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
     ))
-    previous_holes = previous_payload.get("parameters", {}).get("holes", [])
-    holes = previous_holes if "holes" not in data else openings.normalize(data["holes"])
+    previous_holes = openings.with_sources(previous_payload)
+    holes = previous_holes if "holes" not in data else openings.normalize(data["holes"], keep_source=keep_sources)
     return prepared_model(task["id"], str(task["input_revision"]), original, requested, parts, holes, prior,
                           verify_stock=verify_stock)
 
@@ -250,14 +250,16 @@ def prepared_model(project_id, input_version, original, requested, parts, holes,
     side = original["doorHinge"] if kind == "single" else ""
     need(kind != "single" or side in handedness.SIDES, "请确认单开门的铰链方向。", 409)
     material, gauges = stock.cad_parameters(original["sheetStock"])
+    sources = {hole["id"]: hole["sourceId"] for hole in holes if "sourceId" in hole}
     return {
         "operation": "preview", "quantity": 1,
         "source": "brand-nodo/" + project_id, "source_version": input_version,
         "assembly": parts, "doorHinge": side, "sheetStock": original["sheetStock"], "verifyStock": verify_stock,
+        **({"holeSources": sources} if sources else {}),
         "parameters": {
             **requested, "revision": f"V{prior + 1:02}",
             "configuration": {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"},
-            "holes": holes, "accessories": assembly.cad_accessories(parts),
+            "holes": openings.normalize(holes), "accessories": assembly.cad_accessories(parts),
             "materials": material, "thickness": gauges,
         },
     }

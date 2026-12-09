@@ -19,6 +19,7 @@ import customers
 import engineering_cabinet
 import engineering_changes
 import engineering_handoff as engineering
+import engineering_hole_import as hole_import
 import engineering_models
 import engineering_projects
 import engineering_stock
@@ -637,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                 if draft:
                     proposal = {**json.loads(draft["draft"]), "version": task["version"],
                                 "baseRevision": json.loads(draft["draft_base"])["revision"]}
-                engineering_changes.submit(db, task, member, proposal, standard_parts)
+                engineering_changes.submit(db, task, member, proposal, standard_parts, from_draft=bool(draft))
                 if draft:
                     engineering_projects.clear_draft(db, draft)
             else:
@@ -661,7 +662,7 @@ class Handler(BaseHTTPRequestHandler):
 
         reference = uid(steps[1]) if len(steps) > 1 else None
         path = steps[2:]
-        if read and not (len(path) >= 3 and path[0] == "previews"):
+        if read and not (path and path[0] in {"previews", "hole-imports"}):
             need(reference and not path, "工程项目地址无效。", 404)
         data = None
         if not read:
@@ -669,12 +670,15 @@ class Handler(BaseHTTPRequestHandler):
             need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
                  "请求来源无效。", 403)
             length = int(self.headers.get("Content-Length", 0))
-            need(0 < length <= 1024 * 1024, "工程资料过大。", 413)
+            limit = hole_import.MAX_REQUEST if path == ["hole-imports"] else 1024 * 1024
+            need(0 < length <= limit, "工程资料过大。", 413)
             data = json.loads(self.rfile.read(length))
             need(isinstance(data, dict), "工程资料格式无效。", 400)
 
         if path and path[0] == "previews":
             return self.serve_project_preview(db, reference, path, read, member, exchange)
+        if path and path[0] == "hole-imports":
+            return self.serve_hole_import(db, reference, path[1:], read, member, exchange, data)
         if path == ["delete"]:
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -704,6 +708,32 @@ class Handler(BaseHTTPRequestHandler):
         if save_decision is not None:
             result["saveDecision"] = save_decision
         return self.reply(200, encoded(result).encode())
+
+    def serve_hole_import(self, db, reference, path, read, member, exchange, data):
+        row, task = engineering_projects.find(db, COMPANY, member, reference)
+        need(row, "此工程尚无孔组。", 404)
+        if not read:
+            need(not path, "孔组地址无效。", 404)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row, task = engineering_projects.find(db, COMPANY, member, reference)
+                need(row, "此工程尚无可用草稿。", 404)
+                token = engineering_projects.start_hole_import(db, row, task, data, exchange)
+            return self.reply(202, encoded({"id": token}).encode())
+        need(len(path) == 1 or (len(path) == 2 and path[1] in {"preview", "original"}), "孔组地址无效。", 404)
+        source = hole_import.source(db, row["id"], path[0])
+        if len(path) == 1:
+            with db:
+                result = hole_import.status(db, exchange, source)
+            return self.reply(200, encoded(result).encode())
+        if path[1] == "original":
+            content = db.execute("SELECT content FROM engineering_hole_sources WHERE id=?", (source["id"],)).fetchone()
+            need(content, "孔组原图不存在。", 404)
+            return self.reply_file(source["name"], content["content"])
+        body, mime = hole_import.preview(exchange, source)
+        return self.reply(200, body, mime, {
+            "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+        })
 
     def serve_project_preview(self, db, reference, path, read, member, exchange):
         need(len(path) in (3, 4) and re.fullmatch(r"[1-9][0-9]{0,8}", path[1]), "工程修订无效。", 404)

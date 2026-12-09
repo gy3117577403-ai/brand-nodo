@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import tempfile
@@ -74,7 +75,7 @@ class ModelProjectTest(unittest.TestCase):
                 "dimensions": {"width": "1000", "height": "700", "depth": "300"}, "material": "SECC", "thickness": "1.5"}
         return {**data, **changes}
 
-    def finish_cad(self, reference, revision, wrong=False):
+    def finish_cad(self, reference, revision, wrong=False, faces=()):
         parent = self.db.execute(
             "SELECT id FROM engineering_model_projects WHERE id=? OR sales_task=?", (reference, reference),
         ).fetchone()[0]
@@ -94,7 +95,7 @@ class ModelProjectTest(unittest.TestCase):
                   "triangles": [[0, 1, 2]]} for stock in boards for key in mapping.get(stock["key"], (stock["key"],))]
         if wrong:
             parts[0]["thickness"] = 99
-        output = {"parameters": configuration, "parts": parts,
+        output = {"parameters": configuration, "parts": parts, "faces": faces,
                   "dimensions": {axis: configuration[axis] for axis in ("width", "height", "depth")}}
         if not double:
             door = next(part for part in parts if part["id"] == "door")
@@ -116,6 +117,63 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(self.project(self.task)["workingDraft"]["value"]["dimensions"]["height"], "")
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(self.task))
+
+    def test_hole_import_is_scoped_to_a_saved_draft_and_preserves_its_original(self):
+        data = self.local_project()
+        key = data["id"]
+        created = self.request("/model-projects", data)
+        self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
+        self.finish_cad(key, 1, faces=[{"id": "door", "width": 488, "height": 690, "margin": 2}])
+        baseline = self.project(key)
+        draft = baseline["workingDraft"]
+        body = {"name": "门板.dxf", "content": base64.b64encode(b"original drawing").decode(),
+                "face": "door", "draftVersion": draft["version"], "geometryRevision": 1, "draftGeometry": False}
+        self.denied(409, lambda: self.project(key, "/hole-imports", body))
+        draft["value"] = wb.engineering_projects.initial_draft(baseline["source"])
+        saved = self.project(key, "/draft", draft)
+        self.denied(409, lambda: self.project(key, "/hole-imports", {**body, "draftVersion": saved["version"], "face": "top"}))
+        body["draftVersion"] = saved["version"]
+        source_id = self.project(key, "/hole-imports", body)["id"]
+        self.assertEqual(self.project(key, "/hole-imports", body)["id"], source_id)
+        self.assertEqual(self.project(key, "/hole-imports/" + source_id)["state"], "pending")
+        request_dir = self.exchange / source_id
+        request = json.loads((request_dir / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual((request["operation"], request["source_format"], request["content"]),
+                         ("hole_dxf", "dxf", body["content"]))
+        run = "run-" + "1" * 32
+        (request_dir / run).mkdir()
+        hole = {"id": 0, "type": "circle", "layer": "CUT", "x": 80, "y": 90, "diameter": 10}
+        (request_dir / run / "hole-dxf.json").write_text(json.dumps(
+            {"unit": "mm", "layers": ["CUT"], "holes": [hole]},
+        ), encoding="utf-8")
+        (request_dir / "status.json").write_text(json.dumps(
+            {"state": "done", "run": run, "files": {"hole_dxf": "hole-dxf.json"}},
+        ), encoding="utf-8")
+        status = self.project(key, "/hole-imports/" + source_id)
+        self.assertEqual((status["state"], status["geometry"]["holes"], status["preview"]), ("ready", [hole], False))
+        original = self.origin + "/api/engineering/model-projects/" + key + "/hole-imports/" + source_id + "/original"
+        with urlopen(original) as response:
+            self.assertEqual(response.read(), b"original drawing")
+            self.assertIn("attachment;", response.headers["Content-Disposition"])
+        imported = {"id": "H1", "face": "door", "u": 80, "v": 90, "type": "circle", "diameter": 10, "sourceId": source_id}
+        saved["value"]["holes"] = [{**imported, "face": "top"}]
+        self.denied(409, lambda: self.project(key, "/draft", saved))
+        saved["value"]["holes"] = [imported]
+        saved["value"]["lastHoleGroup"] = ["H1"]
+        saved = self.project(key, "/draft", saved)
+        self.assertEqual(saved["value"]["holes"][0]["sourceId"], source_id)
+        review = self.project(key, "/generate", {"version": saved["version"]})["saveDecision"]
+        self.assertEqual([entry["label"] for entry in review["differences"]], ["孔位 H1"])
+        self.project(key, "/generate", {"version": saved["version"], "confirmation": review["confirmation"]})
+        pending = wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]
+        payload = json.loads(pending["payload"])
+        self.assertEqual(payload["holeSources"], {"H1": source_id})
+        self.assertNotIn("sourceId", payload["parameters"]["holes"][0])
+        another = self.local_project(name="另一个工程")
+        self.request("/model-projects", another)
+        self.denied(404, lambda: self.project(another["id"], "/hole-imports/" + source_id))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, "/hole-imports/" + source_id))
 
     def test_stale_basis_preserves_the_draft_and_blocks_generation(self):
         saved = self.project(self.task, "/draft", self.draft())

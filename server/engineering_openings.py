@@ -1,4 +1,4 @@
-"""Validate manual openings and verify that CAD cut them in the specified plates."""
+"""Validate explicit openings and verify that CAD cut them in the specified plates."""
 
 import math
 import re
@@ -9,14 +9,15 @@ from workspace_common import need
 FACES = ("door", "door_right", "top", "bottom", "back", "left", "right", "mount")
 SIZES = {"circle": ("diameter",), "rectangle": ("width", "height"), "slot": ("width", "height")}
 HOLE_ID = re.compile(r"H[1-9][0-9]{0,3}")
+SOURCE_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def measure(value, low, high):
     return type(value) in (int, float) and low <= value <= high
 
 
-def normalize(raw):
-    need(isinstance(raw, list) and len(raw) <= 300, "单柜最多可录入 300 个手工孔位。")
+def normalize(raw, *, keep_source=False):
+    need(isinstance(raw, list) and len(raw) <= 300, "单柜最多可保存 300 个加工孔位。")
     holes = []
     seen = set()
     for row in raw:
@@ -33,10 +34,20 @@ def normalize(raw):
              f"{ident} 的孔尺寸须在 2 至 {maximum} mm 之间。")
         need(kind != "slot" or abs(row["width"] - row["height"]) >= 1e-6,
              f"{ident} 的长圆孔宽高相同时请使用圆孔。")
-        # Only manual cuts are accepted. The legacy engine owns accessory and template openings.
+        # The legacy engine owns accessory and template openings.
         holes.append({"id": ident, "face": face, "type": kind, "u": row["u"], "v": row["v"],
                       "anchor": "left", "anchorV": "bottom", **{key: row[key] for key in SIZES[kind]}})
+        if keep_source and "sourceId" in row:
+            source = row["sourceId"]
+            need(isinstance(source, str) and SOURCE_ID.fullmatch(source), "孔组原图编号无效。")
+            holes[-1]["sourceId"] = source
     return holes
+
+
+def with_sources(payload):
+    sources = payload.get("holeSources", {})
+    return [{**hole, "sourceId": sources[hole["id"]]} if hole["id"] in sources else hole
+            for hole in payload.get("parameters", {}).get("holes", [])]
 
 
 def validate_faces(mesh, holes, check_dimensions):

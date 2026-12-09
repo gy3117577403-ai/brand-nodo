@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { assetUrl, modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
-import type { CabinetFace, CabinetHole, CabinetPoint } from "./engineering-api";
+import type { CabinetFace, CabinetHole } from "./engineering-api";
 
 type Mesh = { parts: { id?: string }[]; faces?: CabinetFace[]; dimensions?: { width: number; depth: number; height: number } };
 const boardViews = {
@@ -11,16 +11,10 @@ const boardViews = {
 } as const;
 type BoardView = typeof boardViews[keyof typeof boardViews];
 type HoleOverlay = { holes: CabinetHole[]; active: CabinetHole | null; editing: string | null; issue: string };
-type DrillInput = {
-  pick: (plane: CabinetPoint | null, surface: CabinetPoint | null, obstructed: boolean) => void;
-  edit: (id: string) => boolean;
-  move: (u: number, v: number) => void;
-};
 export type CabinetDrillView = {
   face: CabinetFace | null;
   isolated: boolean;
   overlay: HoleOverlay;
-  input?: DrillInput;
 };
 type DoorInspection = {
   id: number;
@@ -40,7 +34,6 @@ type ActiveViewer = {
     parts?: { selected: string[]; hidden?: string[]; pick?: (id: string) => void; clear?: () => void };
     orientation?: { view?: BoardView; restore?: DoorInspection };
     holePreview?: HoleOverlay;
-    drilling?: DrillInput & { snap: number };
   }): void;
   dispose(): void;
 };
@@ -88,7 +81,6 @@ function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, 
     catalogPreview: true,
     orientation: restore || view ? { restore, view } : undefined,
     holePreview: drillView?.overlay,
-    drilling: drillView?.input && { ...drillView.input, snap: 0.1 },
     parts: drillView ? { selected: drillFace ? [drillFace.part] : [], hidden } : selectedPart || onPartPick ? {
       selected: selectedPart ? [selectedPart] : [],
       pick: id => onPartPick?.(id),
@@ -217,7 +209,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       </div>}
     </div>
     {url && <div className="price-viewport-actions">
-      <span>{drillView?.input ? "点击板面定位孔中心 · 滚轮缩放" : "拖动旋转 · 滚轮缩放"}</span>
+      <span>拖动旋转 · 滚轮缩放</span>
       <div className="mesh-viewport-buttons">
         {onToggleDoors && !drillView?.isolated && <Button size="sm" variant="secondary" aria-pressed={doorsOpen}
           disabled={traveling || state.busy || Boolean(state.error)} onClick={onToggleDoors}>

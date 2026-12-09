@@ -125,8 +125,12 @@ class EngineeringCabinetTests(unittest.TestCase):
                 {"id": "door_right", "part": "door_right", "width": 495, "height": height - 6, "margin": 4.2,
                  "origin": [997.5, 0, 3], "uAxis": [-1, 0, 0], "vAxis": [0, 0, 1]},
             ]
-            parts.extend({**triangles, "id": face["part"], "valid": True, "solids": 1,
-                          "holes": [cut for cut in cuts if cut["face"] == face["id"]]} for face in faces)
+            for face in faces:
+                part = next((item for item in parts if item.get("id") == face["part"]), None)
+                if part is None:
+                    part = {**triangles, "id": face["part"]}
+                    parts.append(part)
+                part.update(valid=True, solids=1, holes=[cut for cut in cuts if cut["face"] == face["id"]])
         if sheet_parts:
             plates = [key for key in wb.engineering_takeoff.PLATES if key != "brace"]
             plates.extend(f"brace_{position}" for position in range(4))
@@ -465,6 +469,48 @@ class EngineeringCabinetTests(unittest.TestCase):
             "version": view["task"]["version"], "baseRevision": view["activeRevision"],
             "reason": "核对原图后调整", **data,
         })
+
+    def test_imported_hole_source_follows_the_original_sales_change(self):
+        self.claim()
+        started = self.cabinet(data={"action": "initialize"})
+        self.finish_worker(started["previews"][0], boards=True)
+        path = "/model-projects/" + self.task_id
+        view = self.api(path)
+        draft = view["workingDraft"]
+        draft["value"] = wb.engineering_projects.initial_draft(view["source"])
+        saved = self.api(path + "/draft", draft)
+        source = self.api(path + "/hole-imports", {
+            "name": "安装板.dxf", "content": "c291cmNl", "face": "mount",
+            "draftVersion": saved["version"], "geometryRevision": 1, "draftGeometry": False,
+        })["id"]
+        run = "run-" + "3" * 32
+        folder = self.exchange / source
+        (folder / run).mkdir()
+        self.write_json(folder / run / "hole-dxf.json", {"unit": "mm", "layers": ["CUT"], "holes": [
+            {"id": 0, "type": "circle", "layer": "CUT", "x": 80, "y": 90, "diameter": 10},
+        ]})
+        self.write_json(folder / "status.json", {"state": "done", "run": run, "files": {"hole_dxf": "hole-dxf.json"}})
+        self.assertEqual(self.api(path + "/hole-imports/" + source)["state"], "ready")
+        saved["value"]["holes"] = [{**MOUNT_HOLE, "sourceId": source}]
+        saved["value"]["reason"] = "按安装图导入开孔"
+        saved = self.api(path + "/draft", saved)
+        submitted = self.api(f"/{self.task_id}/changes", {"draftVersion": saved["version"]})
+        change = submitted["task"]["change"]
+        self.assertEqual((change["state"], submitted["activeRevision"]), ("pending", 1))
+        self.assertEqual([entry["label"] for entry in change["differences"]], ["孔位 H1"])
+        self.server.role = "sales"
+        approved = self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "approve"})
+        revision = approved["lines"][0]["engineering"]["change"]["revision"]
+        self.server.role = "engineering"
+        candidate = next(item for item in wb.engineering_cabinet.previews(self.db, self.task_id)
+                         if item["revision"] == revision)
+        parameters = json.loads(candidate["payload"])["parameters"]
+        cut = {**parameters["holes"][0], "worldCenter": [107.5, 272.5, 107.5], "removedVolume": 150}
+        self.finish_worker({"revision": revision}, boards=True, cuts=[cut])
+        published = self.api(path)
+        self.assertEqual(published["activeRevision"], revision)
+        self.assertEqual(published["previews"][0]["holes"][0]["sourceId"], source)
+        self.assertEqual(published["previews"][1]["holes"], [])
 
     def test_sales_approval_activates_only_a_verified_revision(self):
         with self.db:

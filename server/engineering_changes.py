@@ -7,6 +7,7 @@ import engineering_assembly as assembly
 import engineering_cabinet as cabinet
 import engineering_handedness as handedness
 import engineering_handoff as engineering
+import engineering_openings as openings
 import engineering_stock as stock
 import price_library
 from workspace_common import encoded, need, string
@@ -105,7 +106,8 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             **{key: stored[key] for key in ("doorHinge", "sheetStock")},
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
-            "parts": assembly.public_parts(stored["assembly"]), "holes": params["holes"], "reason": change["reason"],
+            "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
+            "reason": change["reason"],
         }
     return result
 
@@ -210,7 +212,7 @@ def quotation_parts(db, company, parts, existing):
     return price_library.quote_picks(db, company, selections, existing)
 
 
-def submit(db, task, member, data, standard_parts):
+def submit(db, task, member, data, standard_parts, *, from_draft=False):
     need(task["assignee"] == member, "只有当前技术经办人可申请变更。", 403)
     line = line_record(db, task)
     base = {"base_version": data.get("version"), "base_input_revision": task["input_revision"]}
@@ -247,7 +249,8 @@ def submit(db, task, member, data, standard_parts):
     prior = json.loads(current["payload"]) if current else {
         "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
     }
-    candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested}, after, 0, prior, verify_stock=True)
+    candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested}, after, 0, prior,
+                                        verify_stock=True, keep_sources=from_draft)
     if describe_spec(before) != describe_spec(after):
         need(not candidate["parameters"]["holes"], "改变柜型或门向前，请先核对已有板面孔位。")
     diff = differences(before, after, prior, candidate)
