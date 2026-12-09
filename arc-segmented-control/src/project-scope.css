@@ -34,13 +34,3 @@
 [data-preview="frame"] .arc-project-scope [data-value] > span:last-child {
   background: linear-gradient(var(--frame-mark), var(--frame-mark)) center / 36px 5px no-repeat;
 }
-
-.workspace-account .workspace-account-trigger {
-  height: 34px;
-  gap: 6px;
-  padding-inline: 4px 6px;
-  font-size: var(--workspace-header-font);
-}
-
-.workspace-account-trigger > [data-size="sm"] { --face-size: 22px; }
-.workspace-account-trigger > svg { width: 12px; height: 12px; }

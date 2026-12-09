@@ -24,9 +24,9 @@ async page => {
     return tab;
   };
   const primaryLinks = tab => tab.getByRole("navigation", exact("工作台模块"))
-    .locator(".workspace-nav-top").getByRole("link");
+    .locator("a.workspace-nav-item");
   const waitForLinks = (tab, links) => tab.waitForFunction(expected => JSON.stringify(
-    [...document.querySelectorAll("#workspace-navigation .workspace-nav-top a")].map(link => link.textContent.trim())
+    [...document.querySelectorAll("#workspace-navigation a.workspace-nav-item")].map(link => link.textContent.trim())
   ) === JSON.stringify(expected), links);
 
   try {

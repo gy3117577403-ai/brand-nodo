@@ -33,6 +33,7 @@ export interface NotificationCenterProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   avoidCollisions?: boolean;
+  placement?: "sidebar";
   children?: ReactNode;
   onNavigate?: (event: MouseEvent) => void;
 }
@@ -119,7 +120,7 @@ function NotificationVisual({ item }: { item: NotificationItem }) {
   </span>;
 }
 
-export function NotificationCenter({ notifications: initial, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true, children, onNavigate }: NotificationCenterProps) {
+export function NotificationCenter({ notifications: initial, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true, placement, children, onNavigate }: NotificationCenterProps) {
   const reduce = useReducedMotion();
   const layoutId = useId();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -210,6 +211,7 @@ export function NotificationCenter({ notifications: initial, label = "通知", o
       {/* The trigger anchors the panel, so it gives press feedback with color only; scaling it would shift the panel. */}
       <button className={`${styles.trigger} ${nodo.trigger} arc-workbench-theme`} type="button" aria-label={`${label}${unreadCount ? `，${unreadCount} 条未读` : ""}`}>
         <motion.span animate={{ rotate: isOpen && !reduce ? -12 : 0 }} transition={reduce ? instant : motionTokens.spring.snappy}><Bell size={16} strokeWidth={1.75} aria-hidden="true" /></motion.span>
+        {placement === "sidebar" && <span className="workspace-rail-label" aria-hidden="true">{label}</span>}
         <AnimatePresence initial={false}>{unreadCount > 0 && <motion.span key="badge" className={`${styles.badge} ${nodo.badge}`} aria-hidden="true" initial={reduce ? { opacity: 0 } : { opacity: 0, scale: .6 }} animate={{ opacity: 1, scale: 1 }} exit={reduce ? fadeOut : { opacity: 0, scale: .6, transition: exitFast }} transition={reduce ? instant : motionTokens.spring.snappy}><RollingCount value={unreadCount} display={unreadCount > 9 ? "9+" : String(unreadCount)} reduce={reduce} /></motion.span>}</AnimatePresence>
       </button>
     </PopoverPrimitive.Trigger>
@@ -217,7 +219,8 @@ export function NotificationCenter({ notifications: initial, label = "通知", o
     {/* Register the custom anchor after Radix's temporary trigger anchor. */}
     {children && <PopoverPrimitive.Anchor asChild><span className={nodo.anchor} aria-hidden="true" /></PopoverPrimitive.Anchor>}
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content className={`${styles.panel} ${nodo.panel} arc-workbench-theme`} align={children ? "end" : "center"} side="bottom" sideOffset={10}
+      <PopoverPrimitive.Content className={`${styles.panel} ${nodo.panel} arc-workbench-theme`}
+        align={children || placement ? "end" : "center"} side={placement === "sidebar" ? "right" : "bottom"} sideOffset={10}
         collisionPadding={16} avoidCollisions={avoidCollisions} aria-label={label} aria-hidden={!isOpen || undefined} inert={!isOpen || undefined}
         onCloseAutoFocus={(event) => {
           if (!navigating.current) return;

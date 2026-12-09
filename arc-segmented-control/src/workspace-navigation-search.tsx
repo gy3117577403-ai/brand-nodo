@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { CornerDownLeft, Search, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useIsPresent } from "motion/react";
 
 export interface NavigationSearchResult {
   label: string;
@@ -19,9 +18,8 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
   id: string;
   entries: NavigationSearchResult[];
   onClose: () => void;
-  onNavigate: () => void;
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const present = useIsPresent();
   const field = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState("");
@@ -32,11 +30,8 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
   const listId = id + "-search-results";
 
   useLayoutEffect(() => {
-    if (!present) return;
-    setQuery("");
-    setIndex(0);
     field.current?.focus({ preventScroll: true });
-  }, [present]);
+  }, []);
 
   function onSearchKeys(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || matches.length === 0) return;
@@ -54,7 +49,7 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
   }
 
   return (
-    <div className="workspace-nav-search" inert={!present}>
+    <div className="workspace-nav-search">
       <div className="workspace-nav-search-field">
         <Search size={18} strokeWidth={1.7} aria-hidden="true" />
         <input

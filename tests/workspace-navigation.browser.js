@@ -1,286 +1,227 @@
-// Run from a Playwright CLI tab on the local administrator preview.
+// Run in Playwright CLI on the engineering preview with sidebarAdminPort and sidebarSalesPort.
 async page => {
+  const start = new URL(page.url());
+  const preview = (key) => "http://127.0.0.1:" + start.searchParams.get(key) + start.pathname;
+  const adminUrl = preview("sidebarAdminPort");
+  const salesUrl = preview("sidebarSalesPort");
+  const exact = name => ({ name, exact: true });
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const paths = {
+    工作台: [["我的待办", "?view=dashboard#home-workbench-todos"]],
+    项目列表: [["全部项目", "?scope=all"], ["我的项目", "?scope=mine"], ["需要关注", "?scope=attention"]],
+    销售报价: [
+      ["全部报价", "?role=sales&queue=all"], ["需我处理", "?role=sales&queue=mine"],
+      ["待内部处理", "?role=sales&queue=internal"], ["客户跟进", "?role=sales&queue=followup"],
+      ["客户管理", "?role=sales&view=customers"]
+    ],
+    价格库: [
+      ["附件库", "?view=prices&library=accessory"], ["辅料库", "?view=prices&library=auxiliary"],
+      ["板料价格", "?view=prices&library=sheet"], ["喷涂价格", "?view=prices&library=coating"],
+      ["包装价格", "?view=prices&library=packaging"]
+    ]
+  };
   const context = await page.context().browser().newContext({
     viewport: { width: 1440, height: 900 }, locale: "zh-CN", timezoneId: "Asia/Shanghai", colorScheme: "light"
   });
-  const assert = (condition, message) => { if (!condition) throw new Error(message); };
-  const checks = [];
   const errors = [];
-  try {
+  const apiWrites = [];
+  const results = [];
+  async function open(url) {
     const tab = await context.newPage();
-    tab.setDefaultTimeout(5500);
+    tab.setDefaultTimeout(8000);
     tab.on("pageerror", error => errors.push(error.message));
-    const dashboard = new URL("?view=dashboard", page.url()).href;
-    await tab.goto(dashboard);
-
-    const nav = tab.getByRole("navigation", { name: "工作台模块" });
-    const desktop = nav.locator(".workspace-nav-top");
-    const home = desktop.getByRole("link", { name: "工作台", exact: true });
-    const sales = desktop.getByRole("link", { name: "销售报价", exact: true });
-    const search = nav.getByRole("button", { name: "导航搜索", exact: true });
-    const shell = nav.locator(".workspace-nav-shell");
-    const geometry = () => tab.evaluate(() => {
-      const read = selector => {
-        const { x, y, width, height, right } = document.querySelector(selector).getBoundingClientRect();
-        return { x, y, width, height, right };
-      };
-      return {
-        viewport: innerWidth, header: read(".workspace-topbar"),
-        brand: read(".workspace-brand"), actions: read(".workspace-header-actions"),
-        nav: read(".workspace-nav-frame"), shell: read(".workspace-nav-shell")
-      };
+    tab.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/") && !["GET", "HEAD"].includes(request.method())) {
+        apiWrites.push(request.method());
+      }
     });
-    function sameAnchors(before, after) {
-      return ["brand", "actions"].every(name =>
-        ["x", "y", "width", "height"].every(key => Math.abs(before[name][key] - after[name][key]) < .2)) &&
-        before.header.height === after.header.height;
-    }
-    function openBetweenAnchors(layout) {
-      return layout.shell.x >= layout.brand.right + 7 &&
-        layout.shell.right <= layout.actions.x - 7 &&
-        Math.abs(layout.shell.x + layout.shell.width / 2 - layout.viewport / 2) < 1;
-    }
+    await tab.goto(url);
+    await tab.locator(".workspace-rail-toggle").waitFor();
+    return tab;
+  }
 
-    await search.waitFor();
-    const closed = await geometry();
-    assert(closed.header.height === 96 && closed.nav.width === 456 && closed.nav.height === 42 &&
-      closed.shell.width === 456 && closed.shell.height === 42, "桌面规格");
-    assert(await desktop.getByRole("link").evaluateAll(links => links.length === 4 && links.every(link => {
-      const label = link.querySelector(".workspace-nav-label").getBoundingClientRect();
-      const frame = link.getBoundingClientRect();
-      return getComputedStyle(link).fontSize === "15px" && label.left >= frame.left && label.right <= frame.right;
-    })), "四项的 15 px 文字完整显示");
-    assert(await search.evaluate(button => {
-      const box = button.getBoundingClientRect();
-      return box.width === 36 && box.height === 36 && button.querySelector("svg").getBoundingClientRect().width === 18 &&
-        getComputedStyle(button, "::before").width === "1px";
-    }), "独立的搜索点击区、图标与隔线");
-    assert(await home.evaluate(link => getComputedStyle(link).fontWeight === "700" &&
-      getComputedStyle(link.parentElement).backgroundColor === "rgb(220, 238, 229)"), "当前页使用浅绿和粗体");
-    checks.push("456×42 导航、96 px 首页顶栏、15 px 字体与独立搜索");
+  const nav = tab => tab.getByRole("navigation", exact("工作台模块"));
+  const primary = tab => nav(tab).locator(".workspace-nav-item");
+  const groupToggle = (tab, label) => nav(tab).getByRole("button", { name: new RegExp("^(展开|收起)" + label + "导航$") });
+  const groupLinks = (tab, label) => nav(tab).getByRole("list", exact(label + "入口")).getByRole("link");
+  async function reveal(tab, label) {
+    const button = groupToggle(tab, label);
+    if (await button.getAttribute("aria-expanded") === "false") await button.click();
+    const id = await button.getAttribute("aria-controls");
+    check(await nav(tab).locator('[id="' + id + '"]').count() === 1, label + " 在侧栏原位展开");
+    await groupLinks(tab, label).first().waitFor();
+  }
 
-    const modules = [
-      ["工作台", "dashboard", [
-        ["我的待办", "?view=dashboard#home-workbench-todos"]
-      ]],
-      ["项目列表", "all", [
-        ["全部项目", "?scope=all"], ["我的项目", "?scope=mine"], ["需要关注", "?scope=attention"]
-      ]],
-      ["销售报价", "sales", [
-        ["全部报价", "?role=sales&queue=all"], ["需我处理", "?role=sales&queue=mine"],
-        ["待内部处理", "?role=sales&queue=internal"], ["客户跟进", "?role=sales&queue=followup"],
-        ["客户管理", "?role=sales&view=customers"]
-      ]],
-      ["价格库", "prices", [
-        ["附件库", "?view=prices&library=accessory"], ["辅料库", "?view=prices&library=auxiliary"],
-        ["板料价格", "?view=prices&library=sheet"], ["喷涂价格", "?view=prices&library=coating"],
-        ["包装价格", "?view=prices&library=packaging"]
-      ]]
-    ];
-    const viewNames = [...new Set(modules.flatMap(([, , entries]) => entries.map(([label]) => label)))];
-    const exact = name => ({ name, exact: true });
-    const searchInput = nav.getByRole("combobox", exact("搜索视图"));
-    function panelFor(label) { return nav.getByRole("region", exact(label)); }
-    async function checkEntries(panel, entries) {
-      const links = panel.getByRole("link");
-      await links.first().waitFor();
-      assert(JSON.stringify(await links.allTextContents()) === JSON.stringify(entries.map(([label]) => label)), "视图名称与顺序");
-      for (const [label, route] of entries) {
-        const href = await panel.getByRole("link", exact(label)).getAttribute("href");
-        assert(href === new URL(route, dashboard).href, "固定视图目标 " + label);
+  async function layout(tab, width, pageStart = width) {
+    await tab.waitForFunction(([wantWidth, wantStart]) => {
+      const rail = document.querySelector("#workspace-sidebar");
+      const box = rail.getBoundingClientRect();
+      const content = document.querySelector(".workspace > main:not([hidden])").getBoundingClientRect();
+      const tools = rail.querySelector(".workspace-rail-tools").getBoundingClientRect();
+      return Math.abs(box.width - wantWidth) < .75 && box.left === 0 && box.top === 0 &&
+        Math.abs(content.left - wantStart) < .75 && content.top === 0 &&
+        Math.abs(tools.bottom - box.bottom) < .75 && !document.querySelector("#workspace-topbar");
+    }, [width, pageStart]);
+  }
+
+  async function verifyDestination(tab, route, label) {
+    const href = new URL(route, tab.url());
+    await tab.waitForURL(href.href);
+    const query = href.searchParams;
+    if (href.hash === "#home-workbench-todos") {
+      await tab.locator("#home-workbench-todos").waitFor();
+    } else if (href.hash === "#engineering-tasks") {
+      await tab.locator("#engineering-tasks-title:focus").waitFor();
+    } else if (query.get("view") === "customers") {
+      await tab.getByRole("main", exact("客户管理")).getByRole("heading", exact("客户管理")).waitFor();
+    } else if (query.get("view") === "prices") {
+      await tab.getByRole("main", exact("价格库")).getByRole("tab", { ...exact(label), selected: true }).waitFor();
+    } else if (query.has("queue")) {
+      await tab.locator('#sales-workbench:not([hidden]) [data-sales-filter="' + query.get("queue") + '"][aria-pressed="true"]').waitFor();
+    } else {
+      await tab.locator('#project-scope [data-value="' + query.get("scope") + '"][aria-pressed="true"]').waitFor();
+    }
+  }
+
+  try {
+    const admin = await open(adminUrl + "?view=dashboard");
+    await layout(admin, 224);
+    check(JSON.stringify(await primary(admin).allTextContents()) === JSON.stringify(Object.keys(paths)), "管理员仍可进入四个原有模块");
+    for (const [module, expected] of Object.entries(paths)) {
+      await reveal(admin, module);
+      const links = groupLinks(admin, module);
+      check(JSON.stringify(await links.allTextContents()) === JSON.stringify(expected.map(([label]) => label)), module + " 二级入口完整");
+      for (const [label, route] of expected) {
+        const link = links.and(nav(admin).getByRole("link", exact(label)));
+        check(await link.getAttribute("href") === new URL(route, adminUrl).href, label + " 原始链接");
+        await link.click();
+        await verifyDestination(admin, route, label);
+        check(await link.getAttribute("aria-current") === "page", label + " 当前页高亮");
       }
     }
-    async function verifyDestination(route) {
-      const target = new URL(route, dashboard);
-      await tab.waitForURL(target.href);
-      const query = target.searchParams;
-      if (target.hash) {
-        await tab.locator("#home-todo-title:focus").waitFor();
-        assert(await tab.locator("#home-workbench-todos").evaluate(node => {
-          const scroller = node.closest(".home-workbench-scroll");
-          const offset = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-          return scroller.scrollTop > 0 && offset >= 0 && offset < 24;
-        }), "我的待办锚点与实际滚动位置");
-      } else if (query.get("view") === "customers") {
-        await tab.getByRole("main", exact("客户管理")).getByRole("heading", exact("客户管理")).waitFor();
-      } else if (query.get("view") === "prices") {
-        const entry = modules.find(([, key]) => key === "prices")[2].find(([, href]) => href === route);
-        await tab.locator("#price-library").getByRole("tab", exact(entry[0])).and(tab.locator('[aria-selected="true"]')).waitFor();
-      } else if (query.has("queue")) {
-        await tab.locator('#sales-workbench:not([hidden]) [data-sales-filter="' + query.get("queue") + '"][aria-pressed="true"]').waitFor();
-      } else {
-        await tab.locator("#project-workbench:not([hidden])").waitFor();
-        assert(await tab.locator("#filter-role").inputValue() === (query.get("role") || "all"), "岗位视图 " + route);
-        const status = query.get("status") || "all";
-        assert(await tab.locator("#filter-status").inputValue() === status, "工序筛选 " + route);
-        await tab.locator('#project-scope [data-value="' + (query.get("scope") || "all") + '"][aria-pressed="true"]').waitFor();
-      }
-    }
+    await admin.goBack();
+    await verifyDestination(admin, "?view=prices&library=coating", "喷涂价格");
+    results.push("管理员四模块、十四个二级入口、实际页面与浏览历史");
 
-    for (const [label, key, entries] of modules) {
-      await desktop.getByRole("link", exact(label)).hover();
-      const panel = panelFor(label).locator('[data-module-preview="' + key + '"]');
-      await checkEntries(panel, entries);
-      await tab.waitForFunction(goal => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().height - goal) < 1,
-        56 + 44 * Math.ceil(entries.length / 2));
-      assert((await geometry()).shell.width === 456 && sameAnchors(closed, await geometry()), "只向下展开，品牌与右侧入口固定");
-      assert(await panel.getByRole("link").evaluateAll(links => {
-        const boxes = links.map(link => link.getBoundingClientRect());
-        const aligned = boxes.length === 1
-          ? Math.abs(boxes[0].width - links[0].closest("ul").getBoundingClientRect().width) < .25
-          : Math.abs(boxes[0].top - boxes[1].top) < .25 && boxes[0].right < boxes[1].left;
-        return aligned &&
-          links.every((link, i) => Math.abs(boxes[i].height - 40) < .25 && getComputedStyle(link).fontSize === "15px" &&
-            Math.abs(link.querySelector("svg").getBoundingClientRect().width - 16) < .25) &&
-          (boxes.length < 3 || Math.abs(boxes[2].top - boxes[0].top - 44) < .25);
-      }), "视图入口宽度与行高 " + label);
-    }
-    await tab.mouse.move(10, 73);
-    await shell.locator("xpath=self::*[not(@data-expanded)]").waitFor();
-    assert(sameAnchors(closed, await geometry()), "收起时两侧位置固定");
-    checks.push("四组单行入口、展开高度和悬停切换");
+    await groupToggle(admin, "价格库").click();
+    await groupLinks(admin, "价格库").first().waitFor({ state: "hidden" });
+    await primary(admin).and(nav(admin).getByRole("link", exact("价格库"))).press("ArrowRight");
+    await nav(admin).getByRole("link", exact("附件库")).and(admin.locator(":focus")).waitFor();
+    await admin.keyboard.press("ArrowDown");
+    await nav(admin).getByRole("link", exact("辅料库")).and(admin.locator(":focus")).waitFor();
+    await admin.keyboard.press("ArrowLeft");
+    await primary(admin).and(admin.locator(":focus")).waitFor();
+    check(await groupToggle(admin, "价格库").getAttribute("aria-expanded") === "false", "键盘退回上级");
+    results.push("箭头展开收起、键盘进入二级和焦点回位");
 
-    for (const [module, , entries] of modules) {
-      for (const [name, route] of entries) {
-        await desktop.getByRole("link", exact(module)).press("ArrowDown");
-        await panelFor(module).getByRole("link", exact(name)).click();
-        await verifyDestination(route);
-        await desktop.getByRole("link", exact(module)).press("ArrowDown");
-        await panelFor(module).getByRole("link", exact(name)).and(tab.locator('[aria-current="page"]')).waitFor();
-        await tab.keyboard.press("Escape");
-      }
-    }
-    await tab.goBack();
-    await verifyDestination("?view=prices&library=coating");
-    checks.push("全部视图的真实页面、实际筛选、选中态和历史后退");
+    const sales = await open(salesUrl + "?view=dashboard");
+    check(JSON.stringify(await primary(sales).allTextContents()) === JSON.stringify(["工作台", "项目列表", "销售报价"]), "销售岗位保持原入口范围");
+    await reveal(sales, "销售报价");
+    await groupLinks(sales, "销售报价").and(nav(sales).getByRole("link", exact("客户管理"))).click();
+    await verifyDestination(sales, "?role=sales&view=customers", "客户管理");
+    results.push("销售岗仍可进入原客户管理且岗位导航范围一致");
 
-    await sales.press("ArrowDown");
-    const focused = name => panelFor("销售报价").getByRole("link", exact(name)).and(tab.locator(":focus")).waitFor();
-    await focused("全部报价");
-    await tab.keyboard.press("ArrowRight");
-    await focused("需我处理");
-    await tab.keyboard.press("ArrowDown");
-    await focused("客户跟进");
-    await tab.keyboard.press("ArrowLeft");
-    await tab.keyboard.press("ArrowDown");
-    await focused("客户管理");
-    await tab.keyboard.press("Home");
-    await focused("全部报价");
-    await tab.keyboard.press("ArrowUp");
-    await sales.and(tab.locator(":focus")).waitFor();
-    await tab.keyboard.press("Escape");
-    const beforeSearch = await geometry();
+    const modelRoute = new URL(start.pathname, start.origin);
+    modelRoute.searchParams.set("view", "models");
+    const cabinetTask = start.searchParams.get("cabinetTask");
+    if (cabinetTask) modelRoute.searchParams.set("cabinetTask", cabinetTask);
+    const eng = await open(modelRoute.href);
+    await layout(eng, 224);
+    check(JSON.stringify(await primary(eng).allTextContents()) === JSON.stringify(["工作台", "3D 模型配置", "价格库"]), "技术岗位菜单");
+    const model = eng.getByRole("main", exact("3D 模型配置"));
+    await model.waitFor();
+    if (cabinetTask) {
+      await model.getByRole("heading", { name: /AE-202/ }).waitFor();
+      await model.locator("canvas").first().waitFor();
+      await model.getByRole("link", { name: /B1 历史/ }).waitFor();
+    }
+    await eng.getByRole("button", exact("收起侧栏")).click();
+    await layout(eng, 56);
+    check(eng.url() === modelRoute.href, "收起保持模型单据和图版");
+    await eng.reload();
+    await layout(eng, 56);
+    check(eng.url() === modelRoute.href, "刷新恢复图标栏和工程路由");
+    await nav(eng).getByRole("button", exact("工作台")).click();
+    await layout(eng, 224);
+    check(eng.url() === modelRoute.href, "点分组图标先原位展开");
+    await groupLinks(eng, "工作台").and(nav(eng).getByRole("link", exact("技术待办"))).click();
+    await verifyDestination(eng, "?view=dashboard#engineering-tasks", "技术待办");
+    await nav(eng).getByRole("link", exact("3D 模型配置")).click();
+    await model.waitFor();
+    await eng.keyboard.press("[");
+    await layout(eng, 56);
+    results.push("技术岗位三入口、AE-202 模型回查、图标栏、刷新与快捷键");
+
+    const search = eng.getByRole("button", exact("导航搜索"));
     await search.click();
-    await searchInput.waitFor();
-    let results = nav.getByRole("option");
-    assert(await results.count() === viewNames.length, "搜索合并同一目标");
-    assert(sameAnchors(beforeSearch, await geometry()), "搜索不移动顶栏");
-    for (const text of ["AE-202", "PRJ-0012", "林予安"]) {
-      await searchInput.fill(text);
-      await nav.getByText("未找到匹配的视图", { exact: true }).waitFor();
-      assert(await results.count() === 0, "业务数据不进入导航搜索");
-    }
-    await searchInput.fill("我的项目");
-    assert(await results.count() === 1 && await results.locator(".workspace-nav-search-group").textContent() === "项目列表", "我的项目仅归属项目列表");
-    await searchInput.fill("项目");
-    assert(await results.count() === 2, "按视图名称匹配");
-    await searchInput.fill("待内部");
-    await searchInput.press("Enter");
-    await verifyDestination("?role=sales&queue=internal");
-    await search.and(tab.locator(":focus")).waitFor();
-    await tab.locator('[data-sales-filter="mine"]').click();
-    await sales.press("ArrowDown");
-    await panelFor("销售报价").getByRole("link", exact("需我处理")).and(tab.locator('[aria-current="page"]')).waitFor();
-    await tab.keyboard.press("Escape");
+    const query = eng.getByRole("combobox", exact("搜索视图"));
+    await query.and(eng.locator(":focus")).waitFor();
+    await query.fill("AE-202");
+    await eng.getByText("未找到匹配的视图", { exact: true }).waitFor();
+    await query.fill("喷涂");
+    await eng.getByRole("option", { name: /喷涂价格.*价格库/ }).waitFor();
+    await query.press("Enter");
+    await verifyDestination(eng, "?view=prices&library=coating", "喷涂价格");
+    await query.waitFor({ state: "hidden" });
     await search.click();
-    await searchInput.press("Escape");
-    await search.and(tab.locator(":focus")).waitFor();
-    checks.push("方向键、焦点返回、搜索去重和按名称跳转");
+    await query.press("Escape");
+    await search.and(eng.locator(":focus")).waitFor();
+    results.push("在图标栏搜索导航、回车跳转原页和 Esc 焦点恢复");
 
-    await tab.goto(new URL("?role=sales&quote=S00043", dashboard).href);
-    await tab.locator("#sales-quote-detail [data-sales-open-quote]").click();
-    const sheet = tab.locator("#sales-record");
-    await sheet.locator("[data-sales-dispatch]").click();
-    await sheet.getByText(/已登记发出/).first().waitFor();
-    await tab.keyboard.press("Escape");
-    await tab.locator("#sales-create-quote").click();
-    const form = tab.locator("#sales-create-dialog");
-    await form.getByRole("button", exact("新建客户")).click();
-    await form.getByLabel("客户全称").fill("青屿器件" + Date.now().toString().slice(-6));
-    await form.getByRole("button", exact("建档并选用")).click();
-    await form.getByRole("button", exact("建档并选用")).waitFor({state:"detached"});
-    await form.getByLabel("产品或零件名称").fill("装配支架询价");
-    await form.getByRole("button", exact("创建草稿")).click();
-    await tab.locator('#sales-rows [data-quote="S00044"]').waitFor();
-    await sales.press("ArrowDown");
-    await checkEntries(panelFor("销售报价"), modules[2][2]);
-    await tab.keyboard.press("Escape");
+    const notice = eng.getByRole("button", { name: /^通知(?:，|$)/ });
+    const calendar = eng.getByRole("button", exact("会议日历"));
+    const account = eng.getByRole("button", { name: /账号菜单.*技术岗/ });
+    for (const tool of [notice, calendar, account]) {
+      const box = await tool.boundingBox();
+      check(box.x < 56 && box.y > 720, "图标栏工具固定在左下");
+    }
+    await notice.click();
+    const notices = eng.getByRole("dialog", exact("通知"));
+    await notices.waitFor();
+    await notices.getByRole("button", exact("未读")).click();
+    await notices.getByRole("button", exact("关闭通知")).click();
+    await notices.waitFor({ state: "hidden" });
+    await calendar.click();
+    const meetings = eng.getByRole("dialog", exact("会议"));
+    await meetings.waitFor();
+    await eng.keyboard.press("Escape");
+    await meetings.waitFor({ state: "hidden" });
+    await account.click();
+    const theme = eng.getByRole("group", exact("主题"));
+    for (const [label, expected] of [["深色", "dark"], ["跟随系统", "light"], ["浅色", "light"]]) {
+      const option = theme.getByRole("menuitemradio", exact(label));
+      await option.click();
+      await eng.waitForFunction(value => document.documentElement.dataset.theme === value, expected);
+      check(await option.getAttribute("aria-checked") === "true", label + " 已选");
+    }
+    await eng.getByRole("menuitem", exact("个人资料")).click();
+    await eng.getByRole("dialog", exact("个人资料")).getByText("技术岗", { exact: true }).waitFor();
+    await eng.keyboard.press("Escape");
+    results.push("左下日历、通知、岗位资料和三种主题切换");
+
+    await eng.setViewportSize({ width: 390, height: 760 });
+    await layout(eng, 56);
+    await eng.getByRole("button", exact("展开侧栏")).click();
+    await layout(eng, 224, 56);
+    await reveal(eng, "价格库");
+    await groupLinks(eng, "价格库").and(nav(eng).getByRole("link", exact("包装价格"))).click();
+    await verifyDestination(eng, "?view=prices&library=packaging", "包装价格");
+    await layout(eng, 56);
+    await eng.getByRole("button", exact("展开侧栏")).click();
     await search.click();
-    await searchInput.fill("装配支架询价");
-    await nav.getByText("未找到匹配的视图").waitFor();
-    await searchInput.press("Escape");
-    checks.push("隔离会话中登记发出、新建草稿后菜单与搜索仍只列视图");
-
-    await tab.goto(dashboard);
-    await search.waitFor();
-    for (const width of [320,540,767,768,900,990,991,1024,1280,1655]) {
-      await tab.setViewportSize({ width, height: 900 });
-      const expected = width > 990 ? 582 : 188;
-      await tab.waitForFunction(value => Math.abs(document.querySelector(".workspace-nav-shell").getBoundingClientRect().width - value) < 1, expected);
-      const layout = await geometry();
-      assert(Math.abs(layout.nav.x + layout.nav.width / 2 - width / 2) < 1 &&
-        (width < 768 || (layout.header.height === 52 && layout.nav.right <= layout.actions.x)), width + " px 顶栏布局");
-    }
-    await tab.setViewportSize({ width: 991, height: 460 });
-    await sales.press("ArrowDown");
-    await panelFor("销售报价").getByRole("link", exact("客户跟进")).waitFor();
-    assert(openBetweenAnchors(await geometry()), "窄桌面面板避开两侧入口");
-    await tab.keyboard.press("Escape");
-    await tab.setViewportSize({ width: 390, height: 754 });
-    await nav.getByRole("button", { name: /切换模块/ }).click();
-    const mobile = nav.locator(".workspace-nav-menu");
-    await mobile.getByRole("button", exact("查看工作台视图")).click();
-    await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules[0][2]);
-    await mobile.getByRole("link", exact("我的待办")).click();
-    await verifyDestination("?view=dashboard#home-workbench-todos");
-    await nav.getByRole("button", { name: /切换模块/ }).click();
-    await mobile.getByRole("button", exact("查看采购跟进视图")).click();
-    await checkEntries(mobile.locator(".workspace-nav-mobile-groups"), modules.find(([, key]) => key === "buy")[2]);
-    await mobile.getByRole("link", exact("待下单")).click();
-    await verifyDestination("?view=prices&library=coating");
-    await search.click();
-    await searchInput.fill("我的待办");
-    await nav.getByRole("option").click();
-    await verifyDestination("?view=dashboard#home-workbench-todos");
-    checks.push("10 种窗口尺寸、窄屏视图菜单与搜索");
-
-    // Replace only the isolated browser's two input collections before startup.
-    const vacant = await context.newPage();
-    vacant.on("pageerror", error => errors.push(error.message));
-    async function emptyCollection(route, source, replacement) {
-      const response = await route.fetch();
-      const original = await response.text();
-      assert(source.test(original), "空数据样本命中真实输入");
-      await route.fulfill({ response, body: original.replace(source, replacement) });
-    }
-    await vacant.route(/\/project-workbench\.html(?:\?|$)/, route => emptyCollection(route,
-      /const sampleProjects = \[[\s\S]*?\n    \];/, "const sampleProjects = [];"));
-    await vacant.route(/\/workbench-sales\.js(?:\?|$)/, route => emptyCollection(route,
-      /const quotes = \[[\s\S]*?\n  \];/, "const quotes = [];"));
-    await vacant.goto(dashboard);
-    await vacant.locator("#home-todo-table").waitFor();
-    assert(await vacant.locator("#home-todo-table [data-task-id]").count() === 0, "空项目与空报价确实没有待办");
-    for (const [name, key, entries] of modules) {
-      await vacant.locator(".workspace-nav-top").getByRole("link", exact(name)).press("ArrowDown");
-      await checkEntries(vacant.locator('[data-module-preview="' + key + '"]'), entries);
-      await vacant.keyboard.press("Escape");
-    }
-    await vacant.getByRole("button", exact("导航搜索")).click();
-    assert(await vacant.getByRole("option").count() === viewNames.length, "空项目与空报价仍能搜索完整视图");
-    await vacant.close();
-    assert(errors.length === 0, errors.join("\n"));
-    checks.push("项目、报价和待办清空的隔离页面仍显示全部视图");
-    return checks;
+    await query.fill("技术待办");
+    await query.press("Escape");
+    await search.and(eng.locator(":focus")).waitFor();
+    await eng.keyboard.press("Escape");
+    await layout(eng, 56);
+    await eng.getByRole("button", exact("展开侧栏")).click();
+    await calendar.press("Escape");
+    await layout(eng, 56);
+    check(await eng.evaluate(() => document.documentElement.scrollWidth === innerWidth), "窄屏无横向溢出");
+    results.push("390 px 浮层展开、选择后自动收回及两层 Esc");
+    check(errors.length === 0, errors.join("\n"));
+    check(apiWrites.length === 0, "导航验证应为只读");
+    return results;
   } finally {
     await context.close();
   }

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { CreditCard, Settings, UserRound } from "lucide-react";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import { WorkspaceMeetings } from "./meetings/workspace-meetings";
 
-interface WorkspaceHeaderOptions {
+export interface WorkspaceToolsOptions {
   ownerId: string;
   name: string;
   previewRole?: boolean;
@@ -19,10 +18,10 @@ interface WorkspaceHeaderOptions {
   onNavigate: (event: MouseEvent) => void;
 }
 
-type HeaderSurface = "account" | "notifications" | "meetings";
+type ToolSurface = "account" | "notifications" | "meetings";
 
-function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceHeaderOptions) {
-  const [surface, setSurface] = useState<HeaderSurface | null>(null);
+export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance, onProfile, onNavigate }: WorkspaceToolsOptions) {
+  const [surface, setSurface] = useState<ToolSurface | null>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
   const [initialNotifications] = useState(() => {
     try {
@@ -42,7 +41,7 @@ function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [
     return () => window.removeEventListener("popstate", close);
   }, []);
 
-  function changeSurface(next: HeaderSurface, open: boolean) {
+  function changeSurface(next: ToolSurface, open: boolean) {
     if (open) setSurface(next);
     else setSurface(current => current === next ? null : current);
   }
@@ -56,7 +55,7 @@ function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [
   }
 
   return (
-    <>
+    <div className="workspace-rail-tools" aria-label="工作区工具">
       <WorkspaceMeetings
         ownerId={ownerId}
         ownerName={name}
@@ -64,18 +63,22 @@ function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [
         open={surface === "meetings"}
         onOpenChange={open => changeSurface("meetings", open)}
       />
-      <NotificationCenter
-        notifications={initialNotifications}
-        open={surface === "notifications"}
-        onOpenChange={open => changeSurface("notifications", open)}
-        onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
-        onDismiss={item => rememberNotification(item.id, "dismissed")}
-        onNavigate={onNavigate}
-      >
-        <div className="workspace-account" id="workspace-account">
+      <div className="workspace-rail-notifications">
+        <NotificationCenter
+          notifications={initialNotifications}
+          open={surface === "notifications"}
+          onOpenChange={open => changeSurface("notifications", open)}
+          onReadChange={(item, read) => rememberNotification(item.id, read ? "1" : "0")}
+          onDismiss={item => rememberNotification(item.id, "dismissed")}
+          onNavigate={onNavigate}
+          placement="sidebar"
+        />
+      </div>
+      <div className="workspace-account" id="workspace-account">
           <UserMenu
             className="workspace-account-trigger"
             user={{ name, caption: previewRole ? "岗位预览" : "当前账号" }}
+            align="start"
             showName
             open={surface === "account"}
             onOpenChange={open => changeSurface("account", open)}
@@ -88,12 +91,7 @@ function WorkspaceHeader({ ownerId, name, previewRole = false, meetingPeople = [
               { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
             ]}
           />
-        </div>
-      </NotificationCenter>
-    </>
+      </div>
+    </div>
   );
-}
-
-export function mountWorkspaceHeader(host: HTMLElement, options: WorkspaceHeaderOptions) {
-  createRoot(host).render(<WorkspaceHeader {...options} />);
 }
