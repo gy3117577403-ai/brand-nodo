@@ -200,6 +200,28 @@ async page => {
     check(await groupToggle(eng, "工作台").getAttribute("aria-expanded") === "false", "点工作台退出待办锚点");
     results.push("工作台图标直达、箭头只展开、技术待办独立高亮与前进后退");
 
+    await workbench.click();
+    check(await workbench.getAttribute("aria-expanded") === "true", "点击工作台名称展开");
+    await groupLinks(eng, "工作台").first().waitFor();
+    await selected(eng, "工作台");
+    check(eng.url() === workbenchUrl, "展开保持工作台首页地址");
+    await workbench.press("Enter");
+    check(await workbench.getAttribute("aria-expanded") === "false", "Enter 收起工作台");
+    await groupLinks(eng, "工作台").first().waitFor({ state: "hidden" });
+    await nav(eng).getByRole("link", exact("3D 模型配置")).click();
+    await model.waitFor();
+    await workbench.click();
+    await eng.waitForURL(workbenchUrl);
+    await selected(eng, "工作台");
+    check(await workbench.getAttribute("aria-expanded") === "true", "跨模块返回首页并展开工作台");
+    const filteredHome = workbenchUrl + "&reviewStatus=working";
+    await eng.goto(filteredHome);
+    await workbench.click();
+    await selected(eng, "工作台");
+    check(eng.url() === filteredHome && await workbench.getAttribute("aria-expanded") === "true",
+      "工作台开合保留现有待办筛选");
+    results.push("工作台整行展开和收起、跨模块进首页并展开、保留当前筛选");
+
     await nav(eng).getByRole("link", exact("3D 模型配置")).click();
     await model.waitFor();
     await eng.keyboard.press("[");

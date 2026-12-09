@@ -73,6 +73,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const [searchOpen, setSearchOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const requestedFocus = useRef<string | null>(null);
+  const workbenchExpansion = useRef<boolean | null>(null);
   const collapsed = compact ? !narrowOpen : desktopCollapsed;
   const compactSheet = compact && narrowOpen;
 
@@ -86,7 +87,10 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   }, [host, collapsed]);
 
   useLayoutEffect(() => {
-    setExpanded(explicitChild ? [current] : []);
+    const requested = workbenchExpansion.current;
+    workbenchExpansion.current = null;
+    const open = current === "dashboard" && requested !== null && !explicitChild ? requested : Boolean(explicitChild);
+    setExpanded(open ? [current] : []);
   }, [current, explicitChild]);
 
   useEffect(() => {
@@ -188,6 +192,17 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     onRouteClick(event);
   }
 
+  function onWorkbenchClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (!plainNavigation(event)) return;
+    if (current !== "dashboard" || explicitChild) {
+      workbenchExpansion.current = !expanded.includes("dashboard");
+      return;
+    }
+    const route = new URLSearchParams(location.search);
+    if (!route.has("task") && !route.has("productionOrder")) event.preventDefault();
+    toggleGroup("dashboard");
+  }
+
   return (
     <>
       {compactSheet && <div className="workspace-rail-scrim" aria-hidden="true" onClick={() => dismissCompact(true)} />}
@@ -230,6 +245,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
             const childActive = active && open && children.some(link => link.href === explicitChild);
             const primaryActive = active && !childActive;
             const groupId = id + "-" + item.value;
+            const workbenchRow = item.value === "dashboard" && !collapsed && hasChildren;
 
             return (
               <li key={item.value} data-rail-module={item.value}>
@@ -237,7 +253,8 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
                   <a className="workspace-nav-item" data-workspace-view={item.value} href={item.href}
                     title={collapsed ? item.label : undefined}
                     aria-label={item.label} aria-current={primaryActive ? "page" : undefined}
-                    onClick={onModuleClick}>
+                    aria-expanded={workbenchRow ? open : undefined} aria-controls={workbenchRow ? groupId : undefined}
+                    onClick={workbenchRow ? onWorkbenchClick : onModuleClick}>
                     <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
                     <span className="workspace-nav-label">{item.label}</span>
                   </a>

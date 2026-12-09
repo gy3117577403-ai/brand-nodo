@@ -986,7 +986,7 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=74"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=75"></script>
   <script src="./workbench-queue.js"></script>
   <script src="./workbench-sales.js?v=20"></script>
   <script src="./workbench-home.js?v=20"></script>
@@ -2047,7 +2047,9 @@
       applyWorkspaceLocation();
       return true;
     }
-    workspaceSidebar.addEventListener("click", navigateWorkspace);
+    workspaceSidebar.addEventListener("click", event => {
+      if (!event.defaultPrevented) navigateWorkspace(event);
+    });
     homeView.page.addEventListener("click", navigateWorkspace);
     engineeringView.page.addEventListener("click", navigateWorkspace);
     salesView.page.addEventListener("click", navigateWorkspace);
