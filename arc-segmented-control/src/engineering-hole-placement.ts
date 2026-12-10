@@ -7,6 +7,9 @@ export type Outline = { type: "circle"; diameter: number }
   | { type: "rectangle" | "slot"; width: number; height: number }
   | { type: "profile"; width: number; height: number; contour?: CutContour };
 export type Turn = 0 | 90 | 180 | 270;
+export type HoleAlignment = {
+  from: Point; to: Point; scale: number; turn: Turn; flip: boolean; reverseU?: boolean;
+};
 export const unitScales = { mm: 1, cm: 10, m: 1000, inch: 25.4 };
 export const shapeNames = { circle: "圆孔", rectangle: "矩形孔", slot: "长圆孔", profile: "异形轮廓" };
 export const millimetres = (value: number) => String(Number(value.toFixed(3)));
@@ -41,10 +44,14 @@ export function datumCorners(bounds: Bounds): { label: HoleDatumCorner; point: P
   ];
 }
 
+export function nearPlateDimension(size: number, expected: number, scale: number) {
+  return Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
+}
+
 export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace, scale: number, area: Bounds,
   selected?: ReadonlySet<number>, frameIds?: ReadonlySet<number>): PlateFrame | null {
   if (geometry.image || !Number.isFinite(scale) || scale <= 0) return null;
-  const nearSize = (size: number, expected: number) => Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
+  const nearSize = (size: number, expected: number) => nearPlateDimension(size, expected, scale);
   const ranked: { frame: PlateFrame; score: number }[] = [];
   function consider(frame: PlateFrame, joints = 0) {
     const width = frame.right - frame.left, height = frame.top - frame.bottom;
@@ -107,7 +114,7 @@ export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace
 }
 
 export function automaticPlateFrame(frames: SourceFrame[], geometry: HoleImportDrawing, face: CabinetFace,
-  candidates: Candidate[], scale: number, frameIds?: ReadonlySet<number>): PlateFrame | null {
+  candidates: (Point & { id: number })[], scale: number, frameIds?: ReadonlySet<number>): PlateFrame | null {
   if (!candidates.length || !Number.isFinite(scale) || scale <= 0) return null;
   // A cut contour can cross an edge and still belong to the view containing its center.
   const matching = frames.filter(frame => candidates.every(hole => includesPoint(frame, hole)));
@@ -125,7 +132,7 @@ export function selectableProfile(shape: Outline): shape is Extract<Outline, { t
   return shape.type === "profile" && Boolean(shape.contour && shape.contour.length >= 3 && shape.contour.length <= 128);
 }
 
-export function includeOpening(bounds: Bounds, hole: CabinetHole, point: Point): Bounds {
+export function includeOpening(bounds: Bounds, hole: Outline, point: Point): Bounds {
   const extent = boundsOf(hole, point);
   return { left: Math.min(bounds.left, extent.left), right: Math.max(bounds.right, extent.right),
     bottom: Math.min(bounds.bottom, extent.bottom), top: Math.max(bounds.top, extent.top) };
@@ -196,13 +203,16 @@ function rotate(x: number, y: number, turn: Turn): [number, number] {
   return { 0: [x, y], 90: [-y, x], 180: [-x, -y], 270: [y, -x] }[turn] as [number, number];
 }
 
-function placed(candidate: Candidate, from: Point, to: Point, scale: number, turn: Turn, flip: boolean,
-  reverseU: boolean, face: string, sourceId: string): CabinetHole | null {
-  const direction = flip ? -1 : 1;
+export function alignHolePoint(point: Point, { from, to, scale, turn, flip, reverseU }: HoleAlignment): Point {
+  const [x, y] = rotate((point.x - from.x) * scale * (flip ? -1 : 1), (point.y - from.y) * scale, turn);
   // Placement follows the drawing view. The face's machining axis can run the other way.
-  const uDirection = reverseU ? -1 : 1;
-  const [x, y] = rotate((candidate.x - from.x) * scale * direction, (candidate.y - from.y) * scale, turn);
-  const position = { id: "候选 " + (candidate.id + 1), face, u: to.x + x * uDirection, v: to.y + y,
+  return { x: to.x + x * (reverseU ? -1 : 1), y: to.y + y };
+}
+
+export function projectOpening(candidate: Candidate, alignment: HoleAlignment, face: string, sourceId: string): CabinetHole | null {
+  const { scale, turn, flip, reverseU } = alignment;
+  const { x: u, y: v } = alignHolePoint(candidate, alignment);
+  const position = { id: "候选 " + (candidate.id + 1), face, u, v,
     anchor: "left" as const, anchorV: "bottom" as const, sourceId };
   if (candidate.type === "circle") return { ...position, type: "circle", diameter: candidate.diameter * scale };
   const quarterTurn = turn === 90 || turn === 270;
@@ -210,6 +220,8 @@ function placed(candidate: Candidate, from: Point, to: Point, scale: number, tur
     height: (quarterTurn ? candidate.width : candidate.height) * scale };
   if (candidate.type === "profile") {
     if (!selectableProfile(candidate)) return null;
+    const direction = flip ? -1 : 1;
+    const uDirection = reverseU ? -1 : 1;
     const contour: CutContour = candidate.contour.map(([px, py, bulge]) => {
       const [u, v] = rotate(px * scale * direction, py * scale, turn);
       return [u * uDirection || 0, v || 0, bulge * direction * uDirection || 0];
@@ -257,7 +269,7 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
   const result: Placement[] = [];
   const group: CabinetHole[] = [];
   for (const source of candidates) {
-    const hole = placed(source, from, to, scale, turn, flip, reverseU, face.id, sourceId);
+    const hole = projectOpening(source, { from, to, scale, turn, flip, reverseU }, face.id, sourceId);
     if (!hole) continue;
     const previous = boardHoles.find(item => sameOpening(hole, item));
     if (previous) {

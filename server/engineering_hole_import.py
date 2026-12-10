@@ -203,14 +203,27 @@ def append_cross_layer_contours(path, kind, root, geometry):
                    str(Path(__file__).with_name("engineering_hole_cad.py")), str(root), str(source)]
         output = subprocess.run(command, capture_output=True, check=True, timeout=12,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if len(output.stdout) > MAX_OUTPUT:
+            return False
         recovered = json.loads(output.stdout)
-        if not isinstance(recovered, list) or len(output.stdout) > MAX_OUTPUT:
+        if not isinstance(recovered, dict) or not all(isinstance(recovered.get(key), list) for key in ("holes", "issues")):
             return False
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
+    def contour_key(hole):
+        return (hole["type"], hole["x"], hole["y"], hole.get("diameter"), hole.get("width"), hole.get("height"),
+                tuple(tuple(vertex) for vertex in hole.get("contour", ())))
+
+    seen = {contour_key(hole) for hole in geometry["holes"] if not hole.get("reference")}
     number = max((hole["id"] for hole in geometry["holes"]), default=-1) + 1
-    geometry["holes"].extend({**hole, "id": index} for index, hole in enumerate(recovered, number))
+    for hole in recovered["holes"]:
+        key = contour_key(hole)
+        if key not in seen:
+            geometry["holes"].append({**hole, "id": number})
+            seen.add(key)
+            number += 1
+    geometry["contourIssues"] = [{**issue, "id": index} for index, issue in enumerate(recovered["issues"], number)]
     geometry["crossLayerChecked"] = True
     return True
 
@@ -232,7 +245,7 @@ def status(db, exchange, row, root=None):
                 name, _ = PREVIEWS[row["format"]]
                 geometry["hasPreview"] = name in worker.get("files", {}).values() and (path / name).is_file()
             enriched = False
-            if available and root and row["format"] in ("dwg", "dxf") and not geometry.get("crossLayerChecked"):
+            if available and root and row["format"] in ("dwg", "dxf") and "contourIssues" not in geometry:
                 try:
                     enriched = append_cross_layer_contours(output_folder(folder, worker), row["format"], root, geometry)
                 except (OSError, ValueError):

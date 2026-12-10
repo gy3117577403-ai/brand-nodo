@@ -385,6 +385,11 @@ export const generateProjectModel = (id: string, version: number, confirmation?:
     projectPath(id) + "/generate", { version, confirmation },
   );
 
+export type HoleContourIssue = {
+  id: number; reason: "gap" | "branch" | "multiple";
+  x: number; y: number; width: number; height: number;
+};
+
 export interface HoleImportDrawing {
   unit: "" | "mm" | "cm" | "m" | "inch";
   image?: { width: number; height: number };
@@ -392,12 +397,13 @@ export interface HoleImportDrawing {
   layers: string[];
   holes: Array<{
     id: number; x: number; y: number; layer: string; layers?: string[];
-    reference?: boolean; crossLayerEdges?: number;
+    reference?: boolean; crossLayerEdges?: number; reviewReason?: "branch";
   } & (
     { type: "circle"; diameter: number } |
     { type: "rectangle" | "slot"; width: number; height: number } |
     { type: "profile"; width: number; height: number; contour?: CutContour }
   )>;
+  contourIssues?: HoleContourIssue[];
   guides?: { horizontal: [number, number, number][]; vertical: [number, number, number][] };
 }
 

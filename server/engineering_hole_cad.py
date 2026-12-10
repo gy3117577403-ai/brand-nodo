@@ -1,9 +1,45 @@
-"""Recover verifiable cross-layer contours using the installed CAD reader."""
+"""Recover closed CAD contours and locate connected outlines that need review."""
 
 import json
+import math
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
+
+
+def single_cycle(group):
+    """Remove dangling edges from a component known to have exactly one cycle."""
+    incident = defaultdict(set)
+    for edge in group:
+        incident[edge.start].add(edge)
+        incident[edge.end].add(edge)
+    leaves = deque(point for point, edges in incident.items() if len(edges) == 1)
+    removed = set()
+    while leaves:
+        point = leaves.popleft()
+        if len(incident[point]) != 1:
+            continue
+        edge = incident[point].pop()
+        removed.add(edge)
+        other = edge.end if point == edge.start else edge.start
+        incident[other].remove(edge)
+        if len(incident[other]) == 1:
+            leaves.append(other)
+    return [edge for edge in group if edge not in removed]
+
+
+def review_area(group, reason, ends=()):
+    points = [point for edge in group for point in (edge.start, edge.end, edge.middle) if point]
+    xs, ys = zip(*points)
+    left, right, bottom, top = min(xs), max(xs), min(ys), max(ys)
+    if left == right or bottom == top:
+        return None
+    if reason == "gap":
+        # Localize near-closed chains. Ordinary open drafting strokes remain background.
+        if math.dist(*ends) > math.hypot(right - left, top - bottom) * .12:
+            return None
+    return {"reason": reason, "x": (left + right) / 2, "y": (bottom + top) / 2,
+            "width": right - left, "height": top - bottom}
 
 
 def recover(root, source):
@@ -50,15 +86,43 @@ def recover(root, source):
     for entity in drawing.modelspace():
         visit(entity)
 
-    proposals = []
+    proposals, issues = [], []
     for group, closed in contours(list(edges.values())):
-        if not closed or len(group) < 2 or set.intersection(*(layers[edge] for edge in group)):
+        if len(group) < 2:
             continue
-        shape = recognize(group) or profile_outline(group)
+        ring = group
+        if not closed:
+            degrees = Counter(point for edge in group for point in (edge.start, edge.end))
+            cycles = len(group) - len(degrees) + 1
+            if cycles > 1:
+                issue = review_area(group, "multiple")
+            elif cycles == 1:
+                ring = single_cycle(group)
+                issue = review_area(group, "branch")
+            else:
+                ends = [point for point, degree in degrees.items() if degree == 1]
+                issue = review_area(group, "gap", ends) if len(ends) == 2 and len(group) >= 3 else None
+            if cycles != 1:
+                if issue:
+                    issues.append(issue)
+                continue
+
+        memberships = [layers[edge] for edge in ring]
+        cross_layer = not set.intersection(*memberships)
+        if closed and not cross_layer:
+            continue
+        shape = recognize(ring) or profile_outline(ring)
         if shape:
-            names = sorted(set.union(*(layers[edge] for edge in group)))
-            proposals.append({**shape, "layer": names[0], "layers": names, "crossLayerEdges": len(group)})
-    return proposals
+            names = sorted(set.union(*memberships))
+            candidate = {**shape, "layer": names[0], "layers": names}
+            if cross_layer:
+                candidate["crossLayerEdges"] = len(ring)
+            if not closed:
+                candidate["reviewReason"] = "branch"
+            proposals.append(candidate)
+        elif not closed and issue:
+            issues.append(issue)
+    return {"holes": proposals, "issues": issues}
 
 
 if __name__ == "__main__":

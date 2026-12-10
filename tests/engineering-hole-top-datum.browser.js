@@ -43,7 +43,12 @@ async page => {
   await dialog.locator('input[type="file"]').setInputFiles(drawing);
   await source.locator("image").waitFor({ timeout: 20000 });
   await selectBoard("顶板");
-  const repaired = source.locator('[data-state="cross-layer"]');
+  const link = dialog.getByRole("link", { name: "AE00.600.800.250.dwg", exact: true });
+  const sourceId = (await link.getAttribute("href")).split("/").at(-2);
+  const { geometry } = await (await page.request.get(url.origin + endpoint + "/hole-imports/" + sourceId)).json();
+  const crossLayer = geometry.holes.find(hole => hole.type === "slot" && hole.crossLayerEdges === 4);
+  assert(crossLayer, "原图保留跨图层长圆孔的识别结果");
+  const repaired = source.locator('[data-hole-id="' + crossLayer.id + '"]');
   await repaired.waitFor();
   assert(await repaired.getAttribute("width") === "20" && await repaired.getAttribute("height") === "10",
     "旧识别结果补出 20 × 10 mm 跨层长圆孔");
@@ -54,12 +59,9 @@ async page => {
   await page.mouse.down();
   await page.mouse.move(last.x, last.y, { steps: 8 });
   await page.mouse.up();
-  await dialog.getByText("已选 8 孔", { exact: true }).waitFor();
-  await dialog.getByText("4 段线弧 · 2 个图层", { exact: true }).waitFor();
-  assert(await repaired.isVisible(), "框选跨层轮廓时先等待确认");
-  await capture("engineering-hole-top-cross-layer.jpg");
-  await button("确认选入孔组").click();
   await dialog.getByText("已选 9 孔", { exact: true }).waitFor();
+  assert(await button("确认选入孔组").count() === 0, "闭合跨层长圆孔随框选直接入组");
+  await capture("engineering-hole-top-ready.jpg");
   await button("调整基准").click();
   const before = await source.getAttribute("viewBox");
   await button("定位原图板框").click();

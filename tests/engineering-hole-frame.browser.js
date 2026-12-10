@@ -88,7 +88,7 @@ async page => {
   await list.locator("summary").click();
   const uncertain = list.getByRole("checkbox", { name: "异形轮廓 204 · 用途待确认", exact: true });
   await uncertain.click();
-  check(await dialog.getByText("轮廓接近板框，确认用途。", { exact: true }).isVisible()
+  check(await dialog.getByText("轮廓接近板框，确认用途。").isVisible()
     && await button("作为开口").isVisible(), "单独近板框轮廓可以确认用途");
   await button("用作板框").click();
   check(await uncertain.count() === 0 && await outline(203).getAttribute("data-state") === "frame",

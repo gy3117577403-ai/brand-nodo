@@ -63,7 +63,6 @@ async page => {
     await page.mouse.down();
     await page.mouse.move(...points[1], { steps: 8 });
     await page.mouse.up();
-    await button("确认选入孔组").click();
     await dialog.getByText("已选 9 孔", { exact: true }).waitFor();
     await target.locator('[data-state="new"]').last().waitFor();
     check(await target.locator('[data-state="new"]').count() === 9, "框选后直接显示九个顶板开口");

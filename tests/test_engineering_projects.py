@@ -220,13 +220,16 @@ class ModelProjectTest(unittest.TestCase):
         saved = self.project(key, "/draft", draft)
         source_id = "e" * 32
         contour = {"type": "rectangle", "layer": "AM_0", "x": 0, "y": 0, "width": 488, "height": 690}
+        slot = {**contour, "type": "slot", "width": 20, "height": 10, "crossLayerEdges": 4}
         drawing = {"unit": "mm", "holes": [
             {"id": 1, "type": "circle", "layer": "CUT", "x": 0, "y": 0, "diameter": 1.5},
             {**contour, "id": 2, "width": 300, "height": 40},
             {**contour, "id": 3},
             {**contour, "id": 4, "width": 493, "height": 696},
             {**contour, "id": 5, "x": 650, "width": 450, "height": 650},
-        ]}
+            {**slot, "id": 6, "x": 820},
+            {**slot, "id": 7, "x": 850, "reviewReason": "branch"},
+        ], "contourIssues": [{"id": 8, "reason": "gap", "x": 890, "y": 0, "width": 20, "height": 10}]}
         with self.db:
             self.db.execute(
                 """INSERT INTO engineering_hole_sources(id,project_id,face,name,format,digest,content,result)
@@ -245,23 +248,30 @@ class ModelProjectTest(unittest.TestCase):
         path = "/hole-imports/apply"
         outline = {**door, "sourceContourId": 4, "width": 493, "height": 696, "confirmedOpening": True}
         ambiguous = {**door, "sourceContourId": 5, "width": 450, "height": 650}
+        standard = {**door, "sourceContourId": 6, "type": "slot", "width": 20, "height": 10, "u": 210}
+        branched = {**standard, "sourceContourId": 7, "u": 230}
         self.denied(404, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "sourceId": "0" * 32}]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, outline]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, ambiguous]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, branched]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [
+            mount, {**branched, "sourceContourId": 8, "confirmedOpening": True},
+        ]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "width": 0}]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "width": 301}]}))
         self.assertEqual(self.project(key)["workingDraft"], saved)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 0)
-        request["holes"].append({**ambiguous, "confirmedOpening": True})
+        request["holes"].extend(({**ambiguous, "confirmedOpening": True}, standard, {**branched, "confirmedOpening": True}))
         result = self.project(key, path, request)
         self.assertEqual(result["version"], saved["version"] + 1)
         self.assertEqual(result["value"]["holes"][0], saved["value"]["holes"][0])
         self.assertEqual([(hole["u"], hole.get("diameter"), hole.get("width"), hole.get("height"))
                           for hole in result["value"]["holes"][1:]],
-                         [(-0.5, 1.5, None, None), (180, None, 300, 40), (180, None, 450, 650)])
+                         [(-0.5, 1.5, None, None), (180, None, 300, 40), (180, None, 450, 650),
+                          (210, None, 20, 10), (230, None, 20, 10)])
         self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
-                         [("mount", source_id), ("door", source_id), ("door", source_id)])
-        self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3", "H4"])
+                         [("mount", source_id)] + [("door", source_id)] * 4)
+        self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3", "H4", "H5", "H6"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 1)
         self.denied(409, lambda: self.project(key, path, request))
         self.assertEqual(self.project(key)["workingDraft"], result)

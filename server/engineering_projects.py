@@ -419,7 +419,9 @@ def apply_hole_batch(db, row, task, data):
         need(type(contour) is int and contour in candidates, "孔组缺少可核对的原图轮廓。请重新选孔。")
         candidate = candidates[contour]
         need(contour not in frames and not candidate.get("reference"), "板框和参考线只能用于定位。请重新选孔。")
-        need(contour not in review or raw.get("confirmedOpening") is True, "请先确认该轮廓用作开口。")
+        needs_review = (contour in review or candidate.get("reviewReason")
+                        or (candidate.get("crossLayerEdges") and candidate["type"] == "profile"))
+        need(not needs_review or raw.get("confirmedOpening") is True, "请先确认该轮廓用作开口。")
         need(hole_roles.matches_source(candidate, hole, raw.get("sourceScale")), "开口形状与原图轮廓不符。请重新核对。")
 
     # Source associations and the draft advance together in the caller's transaction.
