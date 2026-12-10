@@ -63,7 +63,10 @@ async page => {
   assert(Number(await ghost.getAttribute("r")) === 11 && !(await action("添加孔位").isEnabled()),
     "打开即有半径 11 mm 的预览，此时还没有孔心");
   await page.mouse.move(...await screen(140, 695));
-  assert(Math.abs(Number(await ghost.getAttribute("cx")) - 140) < 2, "轮廓应随鼠标移动");
+  await page.waitForFunction(x => {
+    const outline = document.querySelector('[data-state="plate-manual-hover"]');
+    return outline && Math.abs(Number(outline.getAttribute("cx")) - x) < 2;
+  }, 140);
   assert(!(await read()).workingDraft.value, "轮廓预览不会产生草稿");
   mark("入场即预览，移动预览不会产生孔位");
 

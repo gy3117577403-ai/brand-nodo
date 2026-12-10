@@ -30,11 +30,14 @@ const project = (event: { clientX: number; clientY: number }, inverse: DOMMatrix
   return { x: point.x, y: -point.y };
 };
 
-type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean };
+export type CanvasHover = { point: Point; radius: number };
+type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean; moved: boolean };
+type HoverFrame = { id: number; client: { clientX: number; clientY: number } };
 const fittedView = { zoom: 1, shift: { x: 0, y: 0 } };
 const scaledZoom = (zoom: number, multiplier: number) => Math.max(.5, Math.min(20, zoom * multiplier));
+const pickRadius = (inverse: DOMMatrix) => Math.hypot(inverse.a, inverse.b) * 12;
 
-export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, focusArea, pending, fitText, wheelZoom,
+export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, renderHover, focusArea, pending, fitText, wheelZoom,
   labeledControls, onKeyDown, boxMode, pickWhilePanning }: {
   label: string;
   bounds: Bounds;
@@ -42,6 +45,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
   onPoint?: (point: Point, radius: number) => void;
   onBox?: (bounds: Bounds) => void;
   onHover?: (point: Point | null, radius: number) => void;
+  renderHover?: (hover: CanvasHover | null, zoom: number) => ReactNode;
   focusArea?: Bounds | null;
   pending?: boolean;
   fitText?: string;
@@ -55,10 +59,16 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
   const [pan, setPan] = useState(false);
   const hand = pan && !boxMode;
   const [box, setBox] = useState<Bounds | null>(null);
+  const [hover, setHover] = useState<CanvasHover | null>(null);
   const drag = useRef<Drag | null>(null);
+  const hoverFrame = useRef<HoverFrame | null>(null);
   const canvas = useRef<SVGSVGElement>(null);
   const centerX = (bounds.left + bounds.right) / 2;
   const centerY = (bounds.top + bounds.bottom) / 2;
+  useEffect(() => () => {
+    if (hoverFrame.current) cancelAnimationFrame(hoverFrame.current.id);
+    hoverFrame.current = null;
+  }, []);
   useEffect(() => {
     const element = canvas.current;
     if (!wheelZoom || !element) return;
@@ -105,29 +115,68 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
   const changed = (event: PointerEvent<SVGSVGElement>, active: Drag) =>
     Math.hypot(event.clientX - active.client.x, event.clientY - active.client.y) >= 5;
 
+  function cancelHoverFrame() {
+    if (hoverFrame.current) cancelAnimationFrame(hoverFrame.current.id);
+    hoverFrame.current = null;
+  }
+
+  function clearHover() {
+    cancelHoverFrame();
+    setHover(null);
+    onHover?.(null, 0);
+  }
+
+  function queueHover(event: PointerEvent<SVGSVGElement>) {
+    const client = { clientX: event.clientX, clientY: event.clientY };
+    if (hoverFrame.current) {
+      hoverFrame.current.client = client;
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      const queued = hoverFrame.current;
+      hoverFrame.current = null;
+      const inverse = canvas.current?.getScreenCTM()?.inverse();
+      if (!queued || !inverse) return;
+      const point = project(queued.client, inverse);
+      const radius = pickRadius(inverse);
+      if (renderHover) setHover({ point, radius });
+      onHover?.(point, radius);
+    });
+    hoverFrame.current = { id, client };
+  }
+
   function pointerDown(event: PointerEvent<SVGSVGElement>) {
     if (drag.current || (event.button !== 0 && event.button !== 1)) return;
     if (event.button === 1) event.preventDefault();
     const matrix = event.currentTarget.getScreenCTM();
     if (!matrix) return;
     const inverse = matrix.inverse();
+    cancelHoverFrame();
     drag.current = { pointer: event.pointerId, inverse, from: project(event, inverse), shift, client: { x: event.clientX, y: event.clientY },
-      pan: hand || event.button === 1 };
+      pan: hand || event.button === 1, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function panTo(active: Drag, at: Point) {
+    const next = { x: active.shift.x + active.from.x - at.x, y: active.shift.y + active.from.y - at.y };
+    setView(view => view.shift.x === next.x && view.shift.y === next.y ? view : { ...view, shift: next });
   }
 
   function pointerMove(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
-    if (!active && !hand && onHover) {
-      const inverse = event.currentTarget.getScreenCTM()?.inverse();
-      if (inverse) onHover(project(event, inverse), Math.hypot(inverse.a, inverse.b) * 12);
+    if (!active && !hand && !event.buttons && (onHover || renderHover)) {
+      queueHover(event);
       return;
     }
-    if (active?.pointer !== event.pointerId || !changed(event, active)) return;
+    if (active?.pointer !== event.pointerId) return;
+    if (!active.moved) {
+      if (!changed(event, active)) return;
+      active.moved = true;
+      clearHover();
+    }
     const at = project(event, active.inverse);
-    if (active.pan) {
-      setView(view => ({ ...view, shift: { x: active.shift.x + active.from.x - at.x, y: active.shift.y + active.from.y - at.y } }));
-    } else if (onBox) setBox(boxBetween(active.from, at));
+    if (active.pan) panTo(active, at);
+    else if (onBox) setBox(boxBetween(active.from, at));
   }
 
   function pointerUp(event: PointerEvent<SVGSVGElement>) {
@@ -135,16 +184,24 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
     if (active?.pointer !== event.pointerId) return;
     drag.current = null;
     setBox(null);
-    if (active.pan && (!pickWhilePanning || event.button !== 0 || changed(event, active))) return;
-    const at = project(event, active.inverse);
-    if (changed(event, active) && onBox) onBox(boxBetween(active.from, at));
-    else if (!changed(event, active) && onPoint) onPoint(at, Math.hypot(active.inverse.a, active.inverse.b) * 12);
+    const far = changed(event, active);
+    if (active.moved || far) {
+      if (!active.moved) clearHover();
+      const at = project(event, active.inverse);
+      if (active.pan) panTo(active, at);
+      else if (far) onBox?.(boxBetween(active.from, at));
+      return;
+    }
+    if (active.pan && (!pickWhilePanning || event.button !== 0)) return;
+    clearHover();
+    onPoint?.(active.from, pickRadius(active.inverse));
   }
 
   function cancelDrag(event: PointerEvent<SVGSVGElement>) {
     if (drag.current?.pointer !== event.pointerId) return;
     drag.current = null;
     setBox(null);
+    clearHover();
   }
 
   return <div className="eng-import-canvas" role="region" aria-label={label}>
@@ -152,14 +209,15 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
       tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={hand || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
       onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
-      onPointerLeave={() => onHover?.(null, 0)}>
+      onPointerLeave={clearHover}>
       {children}
+      {renderHover?.(hover, zoom)}
       {box && <rect className="eng-import-box" x={box.left} y={-box.top} vectorEffect="non-scaling-stroke"
         width={box.right - box.left} height={box.top - box.bottom} />}
     </svg>
     <div className="eng-import-canvas-tools" data-labeled={labeledControls || undefined}>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "平移"} aria-pressed={hand}
-        disabled={boxMode} title={hand ? "退出平移" : "拖动画布"} onClick={() => { onHover?.(null, 0); setPan(value => !value); }}>
+        disabled={boxMode} title={hand ? "退出平移" : "拖动画布"} onClick={() => { clearHover(); setPan(value => !value); }}>
         <Hand size={14} aria-hidden="true" />{labeledControls && "平移"}
       </Button>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "缩小"} disabled={zoom <= .5}

@@ -78,7 +78,9 @@
 .eng-import-dialog-loaded:has(.eng-import-issues) .eng-import-panes .eng-import-canvas {
   height: clamp(165px, calc(100dvh - 565px), 425px);
 }
-.eng-import-canvas > svg { width: 100%; height: 100%; display: block; touch-action: none; }
+.eng-import-canvas > svg {
+  width: 100%; height: 100%; display: block; touch-action: none; user-select: none;
+}
 .eng-import-canvas > svg[data-pick] { cursor: crosshair; }
 .eng-import-canvas > svg[data-pan] { cursor: grab; }
 .eng-import-canvas > svg[data-pan]:active { cursor: grabbing; }

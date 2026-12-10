@@ -6,7 +6,7 @@ import { Select } from "./arc/select/select";
 import { getHoleImport, type CabinetFace, type CabinetHole, type HoleImportStatus, type ManualDatumReference, type ManualHoleBoard } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
 import { mirrorDirections } from "./engineering-cabinet-holes";
-import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
+import { HoleCanvas, HoleOutline, ImportMarker, type CanvasHover } from "./engineering-hole-canvas";
 import { boundsOf, compareHoleDatum, datumCorners, dimensionsOf, drawingHoleReference, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
   shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
 import "./engineering-plate-view.css";
@@ -169,7 +169,6 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   const [selectionIssue, setSelectionIssue] = useState("");
   const [focusArea, focusOn] = useState<Bounds | null>(null);
   const [pickingDatum, setPickingDatum] = useState(false);
-  const [hover, setHover] = useState<{ point: Point; radius: number } | null>(null);
   const material = useMemo(() => {
     if (!surface) return null;
     const screen = (point: Point) => reverse ? { x: face.width - point.x, y: point.y } : point;
@@ -217,8 +216,13 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   const corners = datumCorners({ left: 0, right: face.width, bottom: 0, top: face.height });
 
   function nearCorner(point: Point, radius: number) {
-    return corners.map(corner => ({ ...corner, gap: Math.hypot(corner.point.x - point.x, corner.point.y - point.y) }))
-      .filter(corner => corner.gap <= radius).sort((first, second) => first.gap - second.gap)[0];
+    let nearest: (typeof corners)[number] | undefined;
+    let distance = radius;
+    for (const corner of corners) {
+      const gap = Math.hypot(corner.point.x - point.x, corner.point.y - point.y);
+      if (gap <= distance) { nearest = corner; distance = gap; }
+    }
+    return nearest;
   }
 
   function freeDatum(point: Point, radius: number): ManualDatumReference {
@@ -231,7 +235,6 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   function selectDatum(reference: ManualDatumReference) {
     if (!activeManual) return;
     setPickingDatum(false);
-    setHover(null);
     setSelectionIssue("");
     onManual(chooseManualDatum(activeManual, board, reference));
   }
@@ -316,7 +319,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
 
   function cancelManual() {
     if (!activeManual) return;
-    if (pickingDatum) { setPickingDatum(false); setHover(null); return; }
+    if (pickingDatum) { setPickingDatum(false); return; }
     setSelectionIssue("");
     onManual(hasManualPoint(activeManual) && !activeManual.editing ? clearManualPoint(activeManual) : undefined);
   }
@@ -326,13 +329,11 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     inspect(null);
     setCoincident([]);
     setPickingDatum(false);
-    setHover(null);
     onManual(newManualOpening(hole, edit, !hole?.manualPlacement || sameManualBoard(hole.manualPlacement.board, board)));
   }
 
   function closeManual() {
     setPickingDatum(false);
-    setHover(null);
     setSelectionIssue("");
     onManual(undefined);
   }
@@ -367,23 +368,34 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   const [candidateWidth, candidateHeight] = candidate ? dimensionsOf(candidate) : [0, 0];
   const selectedReference = activeManual?.mode === "datum" ? activeManual.reference ?? defaultManualDatum(board) : defaultManualDatum(board);
   const datumOrigin = real(manualDatumFrame(board, selectedReference).origin);
-  const hoveredCorner = hover && nearCorner(hover.point, hover.radius);
-  const hoveredReference = hoveredCorner ? { kind: "corner" as const, corner: hoveredCorner.label }
-    : pickingDatum && hover ? freeDatum(hover.point, hover.radius) : undefined;
-  const hoveredOrigin = hoveredReference && real(manualDatumFrame(board, hoveredReference).origin);
-  const defaultSize = Math.max(face.width, face.height) * .012;
-  const markerSize = hover ? hover.radius * .65 : defaultSize;
-  const floatingShape = activeManual && !position && !hoveredReference && !pickingDatum && manualShape(activeManual);
-  const floatingPoint = hover?.point ?? { x: face.width / 2, y: face.height / 2 };
+  const markerSize = Math.max(face.width, face.height) * .012;
+  const floatingShape = activeManual && !position && !pickingDatum && manualShape(activeManual);
 
-  function datumMarker(reference: ManualDatumReference, mark: Point, preview: boolean) {
+  function datumMarker(reference: ManualDatumReference, mark: Point, preview: boolean, size: number) {
     const label = reference.kind === "corner" ? reference.corner + "角基点" : "自选基点";
     const left = mark.x < face.width / 2;
     const upper = mark.y > face.height / 2;
     return <g className="eng-manual-datum-marker" data-manual-datum={label} data-datum-preview={preview || undefined}>
-      <ImportMarker point={mark} state={preview ? "manual-datum-preview" : "manual-datum"} size={markerSize} />
-      <text x={mark.x + (left ? 1 : -1) * markerSize * 1.5} y={-mark.y + (upper ? 2.2 : -1.2) * markerSize}
-        textAnchor={left ? "start" : "end"} fontSize={markerSize * 1.55}>{label}</text>
+      <ImportMarker point={mark} state={preview ? "manual-datum-preview" : "manual-datum"} size={size} />
+      <text x={mark.x + (left ? 1 : -1) * size * 1.5} y={-mark.y + (upper ? 2.2 : -1.2) * size}
+        textAnchor={left ? "start" : "end"} fontSize={size * 1.55}>{label}</text>
+    </g>;
+  }
+
+  function renderManualHover(hover: CanvasHover | null, zoom: number) {
+    const corner = hover && nearCorner(hover.point, hover.radius);
+    const hoveredReference = corner ? { kind: "corner" as const, corner: corner.label }
+      : pickingDatum && hover ? freeDatum(hover.point, hover.radius) : undefined;
+    const hoveredOrigin = hoveredReference && real(manualDatumFrame(board, hoveredReference).origin);
+    const floatingPoint = hover?.point ?? { x: face.width / 2, y: face.height / 2 };
+    const size = markerSize / zoom;
+    return <g className="eng-manual-datum-marks" aria-hidden="true">
+      {corners.map(corner => <circle key={corner.label} data-manual-corner={corner.label} cx={corner.point.x} cy={-corner.point.y}
+        r={size * .53} vectorEffect="non-scaling-stroke" />)}
+      {floatingShape && !hoveredReference && <HoleOutline shape={floatingShape} point={floatingPoint} reverseU={reverse} state="plate-manual-hover" />}
+      {(!hoveredOrigin || hoveredOrigin.x !== datumOrigin.x || hoveredOrigin.y !== datumOrigin.y) &&
+        datumMarker(selectedReference, datumOrigin, false, size)}
+      {hover && hoveredOrigin && hoveredReference && datumMarker(hoveredReference, hoveredOrigin, true, hover.radius * .65)}
     </g>;
   }
 
@@ -415,7 +427,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     </div>
     <div className="eng-plate-drawing" data-manual={Boolean(activeManual) || undefined}>
       <HoleCanvas label="二维板面画布" bounds={bounds} onPoint={pick} onBox={activeBatch ? boxSelect : undefined}
-        onHover={activeManual ? (point, radius) => setHover(point ? { point, radius } : null) : undefined}
+        renderHover={activeManual ? renderManualHover : undefined}
         fitText="适应板面" wheelZoom={activeManual ? "pointer" : true} focusArea={focusArea} onKeyDown={keyboard}>
         <path className="eng-plate-material" d={material.area} />
         <path className="eng-plate-edge" d={material.edge} vectorEffect="non-scaling-stroke" />
@@ -448,23 +460,17 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
               (edgeDimensions.vertical.to === "edge" ? (selectedSideY === 0 ? -1 : 1) * candidateHeight / 2 : 0)}`} />
           </>}
         </g>}
-        {floatingShape && <HoleOutline shape={floatingShape} point={floatingPoint} reverseU={reverse} state="plate-manual-hover" />}
         {candidate && position && <HoleOutline shape={candidate} point={position} reverseU={reverse} state="plate-manual-preview" />}
         <PlateMeasurements face={face} reverse={reverse} point={position ?? (!activeManual && point ? real(point) : null)}
           showPointLines={!position || (!guides && activeManual?.mode !== "datum")} />
-        {activeManual && <g className="eng-manual-datum-marks" aria-hidden="true">
-          {corners.map(corner => <circle key={corner.label} data-manual-corner={corner.label} cx={corner.point.x} cy={-corner.point.y}
-            r={markerSize * .53} vectorEffect="non-scaling-stroke" />)}
-          {position && activeManual.mode === "datum" && <path className="eng-manual-datum-offset" vectorEffect="non-scaling-stroke"
-            d={`M ${datumOrigin.x} ${-datumOrigin.y} H ${position.x} V ${-position.y}`} />}
-          {(!hoveredOrigin || hoveredOrigin.x !== datumOrigin.x || hoveredOrigin.y !== datumOrigin.y || !hoveredReference)
-            && datumMarker(selectedReference, datumOrigin, false)}
-          {hoveredOrigin && hoveredReference && datumMarker(hoveredReference, hoveredOrigin, true)}
+        {position && activeManual?.mode === "datum" && <g className="eng-manual-datum-marks" aria-hidden="true">
+          <path className="eng-manual-datum-offset" vectorEffect="non-scaling-stroke"
+            d={`M ${datumOrigin.x} ${-datumOrigin.y} H ${position.x} V ${-position.y}`} />
         </g>}
       </HoleCanvas>
       {activeManual && <ManualOpeningPanel board={board} boardName={name} revision={revision} form={activeManual}
         candidate={candidate} original={editingHole} requiresReview={Boolean(editingHole && needsReview.includes(editingHole))}
-        pickingDatum={pickingDatum} onDatumPick={() => { setPickingDatum(!pickingDatum); setHover(null); }}
+        pickingDatum={pickingDatum} onDatumPick={() => setPickingDatum(!pickingDatum)}
         onCorner={corner => selectDatum({ kind: "corner", corner })}
         onChange={form => { setSelectionIssue(""); onManual(form); }} onClose={closeManual}
         onEscape={cancelManual} onCommit={commitManual} onLocate={() => { if (candidate) locate(candidate); }}
