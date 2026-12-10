@@ -81,7 +81,7 @@ async page => {
   await button("板面开孔").click();
   await chooseBoard("门板");
   await button("手动开孔").click();
-  await field("直径").fill("22");
+  await field("半径").fill("11");
 
   await clickPlatePoint(520, 610);
   assert(Math.abs(Number(await field("中心 U").inputValue()) - 75) < 0.8
@@ -139,8 +139,8 @@ async page => {
   await chooseBoard("安装板");
   await button("手动开孔").click();
   await act("矩形孔").click();
-  await field("孔宽 U").fill("20");
-  await field("孔高 V").fill("30");
+  await field("孔长 U").fill("20");
+  await field("孔宽 V").fill("30");
   await fillCenter(150.125, 210);
   await act("添加孔位").click();
   const rect = (await draftWith(holes => holes.some(item => item.manualPlacement && item.u === 150.125 && item.v === 210)))
@@ -203,7 +203,7 @@ async page => {
   await button("板面开孔").click();
   await chooseBoard("安装板");
   await button("手动开孔").click();
-  await field("直径").fill("1.5");
+  await field("半径").fill("0.75");
   await fillCenter(115, 520);
   await act("添加孔位").click();
   const tiny = (await draftWith(holes => holes.some(item => item.manualPlacement && item.u === 115 && item.v === 520)))

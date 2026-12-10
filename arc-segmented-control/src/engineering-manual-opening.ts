@@ -1,4 +1,5 @@
-import type { CabinetFace, CabinetHole, CabinetModel, DoorHinge, ManualHoleBoard, ManualHoleEdges } from "./engineering-api";
+import type { CabinetFace, CabinetHole, CabinetModel, DoorHinge, ManualDatumReference, ManualHoleBoard, ManualHoleDatum,
+  ManualHoleEdges } from "./engineering-api";
 import { contourContains } from "./engineering-board-geometry";
 import { boundsOf, dimensionsOf, outlineDistance, profilePoints, sameOpening, type Outline, type Point } from "./engineering-hole-placement";
 
@@ -14,6 +15,51 @@ export function sameManualBoard(first: ManualHoleBoard, second: ManualHoleBoard)
 
 export function boardViewPoint(point: Point, board: Pick<ManualHoleBoard, "reverseU" | "width">): Point {
   return board.reverseU ? { x: board.width - point.x, y: point.y } : point;
+}
+
+export function defaultManualDatum(board: ManualHoleBoard): ManualDatumReference {
+  return { kind: "corner", corner: board.reverseU ? "右下" : "左下" };
+}
+
+export function manualDatumFrame(board: ManualHoleBoard, reference: ManualDatumReference) {
+  if (reference.kind === "point") {
+    return { origin: { x: reference.u, y: reference.v }, signU: 1, signV: 1 };
+  }
+  const right = reference.corner.startsWith("右");
+  const top = reference.corner.endsWith("上");
+  return { origin: boardViewPoint({ x: right ? board.width : 0, y: top ? board.height : 0 }, board),
+    signU: right === board.reverseU ? 1 : -1, signV: top ? -1 : 1 };
+}
+
+export function manualDatumDirections(board: ManualHoleBoard, reference: ManualDatumReference) {
+  const frame = manualDatumFrame(board, reference);
+  return { horizontal: frame.signU * (board.reverseU ? -1 : 1) < 0 ? "向左" : "向右",
+    vertical: frame.signV < 0 ? "向下" : "向上" };
+}
+
+export function holePointFromDatum(board: ManualHoleBoard, datum: ManualHoleDatum): Point {
+  const { origin, signU, signV } = manualDatumFrame(board, datum.reference);
+  return { x: origin.x + datum.horizontal * signU, y: origin.y + datum.vertical * signV };
+}
+
+export function holeDatumFromPoint(board: ManualHoleBoard, reference: ManualDatumReference, point: Point): ManualHoleDatum {
+  const { origin, signU, signV } = manualDatumFrame(board, reference);
+  return { reference, horizontal: (point.x - origin.x) * signU, vertical: (point.y - origin.y) * signV };
+}
+
+export function nearestPlatePoint(point: Point, boundary: readonly [Point, Point][], tolerance: number) {
+  let snapped = point;
+  let distance = tolerance;
+  for (const [a, b] of boundary) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = dx * dx + dy * dy;
+    if (!length) continue;
+    const fraction = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
+    const next = { x: a.x + dx * fraction, y: a.y + dy * fraction };
+    const gap = Math.hypot(point.x - next.x, point.y - next.y);
+    if (gap < distance) { snapped = next; distance = gap; }
+  }
+  return snapped;
 }
 
 export function holePointFromEdges(board: ManualHoleBoard, shape: Outline, edges: ManualHoleEdges): Point {

@@ -63,6 +63,29 @@ def manual_board(face, model, hinge):
             "reverseU": hinge == "right" and (face.get("uAxis") or [0])[0] < 0}
 
 
+def manual_datum(value, hole, board):
+    need(isinstance(value, dict) and set(value) == {"reference", "horizontal", "vertical"}
+         and all(finite(value[key]) for key in ("horizontal", "vertical")), "基点定位数值无效。")
+    reference = value["reference"]
+    need(isinstance(reference, dict) and reference.get("kind") in ("corner", "point"), "请选择有效的手动基点。")
+    if reference["kind"] == "corner":
+        need(set(reference) == {"kind", "corner"} and reference["corner"] in ("左下", "右下", "左上", "右上"),
+             "板框基点无效。")
+        right, top = reference["corner"].startswith("右"), reference["corner"].endswith("上")
+        origin_u = 0 if right == board["reverseU"] else board["width"]
+        origin_v = board["height"] if top else 0
+        sign_u, sign_v = (1 if right == board["reverseU"] else -1), (-1 if top else 1)
+    else:
+        need(set(reference) == {"kind", "u", "v"} and all(finite(reference[axis]) for axis in ("u", "v")),
+             "自选基点坐标无效。")
+        origin_u, origin_v = reference["u"], reference["v"]
+        sign_u, sign_v = 1, 1
+    expected = (origin_u + sign_u * value["horizontal"], origin_v + sign_v * value["vertical"])
+    need(all(finite(point) and math.isclose(hole[axis], point, rel_tol=0, abs_tol=1e-6)
+             for axis, point in zip(("u", "v"), expected)), "孔心与手动基点及距离不符。")
+    return value
+
+
 def manual_placement(value, hole):
     need(isinstance(value, dict), "手动孔位的定位记录无效。")
     board = value.get("board")
@@ -75,6 +98,9 @@ def manual_placement(value, hole):
         copied = value["copiedFrom"]
         need(isinstance(copied, str) and HOLE_ID.fullmatch(copied) and copied != hole["id"], "复制孔位编号无效。")
         result["copiedFrom"] = copied
+    if "datum" in value:
+        need("edges" not in value, "请选择基点定位或板边定位。")
+        result["datum"] = manual_datum(value["datum"], hole, board)
     if "edges" in value:
         edges = value["edges"]
         need(isinstance(edges, dict) and set(edges) == {"horizontal", "vertical"}, "板边定位资料不完整。")

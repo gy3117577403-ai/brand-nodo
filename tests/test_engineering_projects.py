@@ -542,6 +542,25 @@ class ModelProjectTest(unittest.TestCase):
         captured = wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]["payload"]
         self.assertNotIn("manualPlacement", json.loads(captured)["parameters"]["holes"][0])
 
+    def test_manual_datum_is_checked_in_the_current_plates_axis_direction(self):
+        normalize = wb.engineering_cabinet.openings.normalize
+        board = {"width": 595, "height": 824, "model": "AE-101", "doorHinge": "right", "reverseU": True}
+        cases = [
+            ({"kind": "corner", "corner": "左上"}, (500, 736)),
+            ({"kind": "corner", "corner": "右上"}, (95, 736)),
+            ({"kind": "corner", "corner": "左下"}, (500, 88)),
+            ({"kind": "corner", "corner": "右下"}, (95, 88)),
+            ({"kind": "point", "u": 200, "v": 300}, (295, 388)),
+        ]
+        for reference, (u, v) in cases:
+            with self.subTest(reference=reference):
+                placement = {"board": board, "datum": {"reference": reference, "horizontal": 95, "vertical": 88}}
+                hole = {"id": "H1", "face": "door", "type": "circle", "diameter": 17, "u": u, "v": v,
+                        "manualPlacement": placement}
+                self.assertEqual(normalize([hole], keep_source=True)[0]["manualPlacement"], placement)
+                with self.assertRaisesRegex(wb.Problem, "孔心与手动基点及距离不符"):
+                    normalize([{**hole, "u": u + .01}], keep_source=True)
+
     def test_local_hole_review_shows_two_decimals_and_keeps_the_original_draft(self):
         key, view, value = self.local_archive()
         circle = {"id": "H1", "face": "door", "type": "circle", "diameter": 1.4999999999999996,

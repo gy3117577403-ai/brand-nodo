@@ -164,7 +164,9 @@ export type ManualHoleEdges = {
   horizontal: HoleEdgeMeasure<"left" | "right">;
   vertical: HoleEdgeMeasure<"bottom" | "top">;
 };
-export type ManualHolePlacement = { board: ManualHoleBoard; edges?: ManualHoleEdges; copiedFrom?: string };
+export type ManualDatumReference = { kind: "corner"; corner: HoleDatumCorner } | { kind: "point"; u: number; v: number };
+export type ManualHoleDatum = { reference: ManualDatumReference; horizontal: number; vertical: number };
+export type ManualHolePlacement = { board: ManualHoleBoard; edges?: ManualHoleEdges; datum?: ManualHoleDatum; copiedFrom?: string };
 
 export type CabinetHole = CabinetPoint & {
   id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
