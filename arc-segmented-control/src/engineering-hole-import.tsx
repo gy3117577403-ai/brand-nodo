@@ -18,7 +18,7 @@ type Ready = Extract<HoleImportStatus, { state: "ready" }>;
 type BoardOption = { id: string; name: string; count: number };
 type Alignment = {
   from: Point | null;
-  target: { u: string; v: string };
+  target: { u: string; v: string } | null;
   turn: Turn;
   flip: boolean;
 };
@@ -29,7 +29,7 @@ type BoardPlacement = {
   focus: number | null;
   profileConfirmed: boolean;
 };
-const emptyAlignment: Alignment = { from: null, target: { u: "", v: "" }, turn: 0, flip: false };
+const emptyAlignment: Alignment = { from: null, target: null, turn: 0, flip: false };
 const emptyPlacement: BoardPlacement = {
   selected: new Set(), manual: null, adjusting: false, focus: null, profileConfirmed: false,
 };
@@ -267,6 +267,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const bounds = useMemo(() => drawingBounds(geometry), [geometry]);
   const board: Bounds = { left: 0, bottom: 0, right: face.width, top: face.height };
   const reverseU = rightHand && (face.uAxis?.[0] ?? 0) < 0;
+  const reverseDoorU = reverseU && face.id === "door";
   const boardView = (point: Point) => reverseU ? { x: face.width - point.x, y: point.y } : point;
   const axes = (rightHand ? face.axes.replace(/[左右]/g, side => side === "左" ? "右" : "左") : face.axes).replace(/；/g, " · ");
   const boardHoles = holes.filter(hole => hole.face === face.id);
@@ -291,11 +292,15 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const frames = useMemo(() => sourcePlateFrames(geometry, face, scale), [geometry, face, scale]);
   const candidates = useMemo(() => geometry.holes.filter(hole => selected.has(hole.id)), [geometry, selected]);
   const automatic = sourcePlateDatum(frames, candidates, scale);
-  const alignment = manual ?? (automatic ? { ...emptyAlignment, from: automatic, target: { u: "0", v: "0" } } : emptyAlignment);
-  const { from, target, turn, flip } = alignment;
+  const alignment = manual ?? { ...emptyAlignment, from: automatic };
+  const { from, turn, flip } = alignment;
+  // With the automatic corner, an explicit flip moves the datum to the opposite edge.
+  const target = alignment.target ?? (automatic
+    ? { u: String(reverseDoorU && !flip ? face.width : 0), v: "0" } : { u: "", v: "" });
   const to = target.u.trim() && target.v.trim() && Number.isFinite(Number(target.u)) && Number.isFinite(Number(target.v))
     ? { x: Number(target.u), y: Number(target.v) } : null;
-  const targetReady = Boolean(to && includesPoint(board, to));
+  const datum = to && includesPoint(board, to) ? boardView(to) : null;
+  const toolsOnLeft = reverseDoorU ? Boolean(datum && datum.x > face.width / 2) : reverseU;
   const shown = geometry.holes.filter(hole => !layer || hole.layer === layer || hole.layers?.includes(layer));
   const eligibleProfile = (hole: Candidate) => selectableProfile(hole)
     && (!scale || Math.max(hole.width, hole.height) * scale <= 250);
@@ -303,8 +308,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
     && (hole.type !== "profile" || (showProfiles || selected.has(hole.id)) && eligibleProfile(hole)));
   const selectableIds = new Set(selectable.map(hole => hole.id));
   const profilesAvailable = !isImage && geometry.holes.some(hole => !hole.reference && eligibleProfile(hole));
-  const placement = from && to && targetReady && scale > 0 && Number.isFinite(scale) ? placeHoleGroup({
-    candidates, sourceId: source.id, from, to, scale, turn, flip, face, existing: holes,
+  const placement = from && to && datum && scale > 0 && Number.isFinite(scale) ? placeHoleGroup({
+    candidates, sourceId: source.id, from, to, scale, turn, flip, reverseU: reverseDoorU, face, existing: holes,
     check: (hole, others) => legacyHoleIssue(hole, face, others),
   }) : [];
   const placed = placement.filter(row => row.state === "new");
@@ -317,7 +322,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
     : selected.size ? "请手动选取两边的对应基准。" : selectable.length ? "拖框选孔，单击可补选。" : "当前图层没有可选轮廓。")
     : isImage && scalePoints.length < 2 ? "在原图上取两个已知距离的点。"
     : !scale ? (isImage ? "填写两点的实际距离。" : "先确认图纸单位。")
-    : !from ? "在原图上点取孔组基准。" : !targetReady ? "在目标板面点取对应基准。" : "核对整组方向和落点。";
+    : !from ? "在原图上点取孔组基准。" : !datum ? "在目标板面点取对应基准。" : "核对整组方向和落点。";
 
   function editAlignment(update: Partial<Alignment>) {
     editPlacement(previous => ({ manual: { ...(previous.manual ?? alignment), ...update } }));
@@ -428,9 +433,10 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
           {from && <small>基准 {millimetres(from.x)} / {millimetres(from.y)}{isImage ? " 像素" : ""}</small>}
         </div>}
       </section>
-      <section className="eng-import-pane" aria-label="目标板面" data-reverse-u={reverseU || undefined}>
+      <section className="eng-import-pane" aria-label="目标板面" data-tools-on-left={toolsOnLeft || undefined}>
         <header><h3>{name}</h3><div>
-          {!manual && automatic && <span className="eng-import-datum-status">自动对齐</span>}
+          {flip ? <span className="eng-import-datum-status">已左右翻转</span> : !manual && automatic &&
+            <span className="eng-import-datum-status" title={reverseDoorU ? "原图左下对齐门板左下" : undefined}>自动对齐</span>}
           <strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
         </div></header>
         <HoleCanvas key={face.id} label="目标板面画布" bounds={board} onPoint={targetPick} pending={adjusting && Boolean(from)}>
@@ -438,7 +444,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
           <rect className="eng-import-margin" x={face.margin} y={-face.height + face.margin} vectorEffect="non-scaling-stroke"
             width={Math.max(0, face.width - 2 * face.margin)} height={Math.max(0, face.height - 2 * face.margin)} />
           {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="archived" />)}
-          {targetReady && to && <ImportMarker point={boardView(to)} size={Math.max(face.width, face.height) / 80} state="datum" />}
+          {datum && <ImportMarker point={datum} size={Math.max(face.width, face.height) / 80} state="datum" />}
           {placement.map(row => <HoleOutline key={row.source.id} shape={row.hole} point={boardView(boardCenter(row.hole))}
             holeId={String(row.source.id)} reverseU={reverseU} state={row.state} />)}
           {inspected && <HoleOutline shape={inspected.hole} point={boardView(boardCenter(inspected.hole))} reverseU={reverseU} state="focus" />}

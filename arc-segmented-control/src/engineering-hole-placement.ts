@@ -121,10 +121,13 @@ function rotate(x: number, y: number, turn: Turn): [number, number] {
   return { 0: [x, y], 90: [-y, x], 180: [-x, -y], 270: [y, -x] }[turn] as [number, number];
 }
 
-function placed(candidate: Candidate, from: Point, to: Point, scale: number, turn: Turn, flip: boolean, face: string, sourceId: string): CabinetHole | null {
+function placed(candidate: Candidate, from: Point, to: Point, scale: number, turn: Turn, flip: boolean,
+  reverseU: boolean, face: string, sourceId: string): CabinetHole | null {
   const direction = flip ? -1 : 1;
+  // Placement follows the drawing view. The face's machining axis can run the other way.
+  const uDirection = reverseU ? -1 : 1;
   const [x, y] = rotate((candidate.x - from.x) * scale * direction, (candidate.y - from.y) * scale, turn);
-  const position = { id: "候选 " + (candidate.id + 1), face, u: rounded(to.x + x), v: rounded(to.y + y),
+  const position = { id: "候选 " + (candidate.id + 1), face, u: rounded(to.x + x * uDirection), v: rounded(to.y + y),
     anchor: "left" as const, anchorV: "bottom" as const, sourceId };
   if (candidate.type === "circle") return { ...position, type: "circle", diameter: rounded(candidate.diameter * scale) };
   const quarterTurn = turn === 90 || turn === 270;
@@ -134,7 +137,7 @@ function placed(candidate: Candidate, from: Point, to: Point, scale: number, tur
     if (!selectableProfile(candidate)) return null;
     const contour: CutContour = candidate.contour.map(([px, py, bulge]) => {
       const [u, v] = rotate(px * scale * direction, py * scale, turn);
-      return [rounded(u), rounded(v), bulge * direction];
+      return [rounded(u * uDirection), rounded(v), bulge * direction * uDirection];
     });
     return { ...position, ...size, type: "profile", contour };
   }
@@ -217,15 +220,15 @@ export function holeSizeText(hole: Outline) {
 
 export type Placement = { source: Candidate; hole: CabinetHole; state: "new" | "existing" | "conflict"; note: string };
 
-export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, face, existing, check }: {
+export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, reverseU = false, face, existing, check }: {
   candidates: Candidate[]; sourceId: string; from: Point; to: Point; scale: number; turn: Turn; flip: boolean;
-  face: CabinetFace; existing: CabinetHole[]; check: (hole: CabinetHole, others: CabinetHole[]) => string;
+  reverseU?: boolean; face: CabinetFace; existing: CabinetHole[]; check: (hole: CabinetHole, others: CabinetHole[]) => string;
 }): Placement[] {
   const boardHoles = existing.filter(hole => hole.face === face.id);
   const result: Placement[] = [];
   const group: CabinetHole[] = [];
   for (const source of candidates) {
-    const hole = placed(source, from, to, scale, turn, flip, face.id, sourceId);
+    const hole = placed(source, from, to, scale, turn, flip, reverseU, face.id, sourceId);
     if (!hole) continue;
     const previous = boardHoles.find(item => sameOpening(hole, item));
     if (previous) {

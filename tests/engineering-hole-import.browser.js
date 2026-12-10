@@ -100,7 +100,7 @@ async page => {
     await uploadDrawing();
     await boxSelect(3);
     await action("使用图纸原点").click();
-    await targetAt(590, 45);
+    await targetAt(10, 45);
     await action("核对尺寸").click();
     await dialog.getByRole("alert").filter({ hasText: "超出板面加工范围" }).waitFor();
     assert(await action("应用孔组").isDisabled(), "越界孔禁止应用");
@@ -180,7 +180,7 @@ async page => {
     const volume = part.holes.reduce((sum, hole) => sum + hole.removedVolume, 0);
     assert(door.uAxis[0] === -1 && part.holes.length === 3 && part.holes.every(hole => hole.removedVolume > 0),
       "实体右门板按右开门坐标切去三个贯穿孔");
-    const expected = [[200, 160], [150, 225], [80, 280]];
+    const expected = [[400, 160], [450, 225], [520, 280]];
     assert(expected.every(([u, v]) => part.holes.some(hole => hole.u === u && hole.v === v)),
       "旋转后孔心与实体取点一致");
     const baseline = await read("/previews/1/mesh");

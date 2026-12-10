@@ -4,6 +4,7 @@ async page => {
   const project = launch.searchParams.get("cabinetProject");
   const file = launch.searchParams.get("originalFixture");
   const evidence = launch.searchParams.get("evidenceDir");
+  const rightDoorOnly = launch.searchParams.get("rightDoorOnly") === "1";
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   assert(launch.hostname === "127.0.0.1" && project && file && launch.searchParams.get("holeProfileFixture") === "1",
     "使用独立隔离预览");
@@ -74,20 +75,24 @@ async page => {
     && Math.abs(shape.x + 2273.030441) < .02 && Math.abs(shape.y - 1203.963304) < .02);
   assert(circle, "原图上选一个偏心圆孔");
   const origin = { x: -2490.154941, y: 876.963304 };
-  const u = circle.x - origin.x, v = circle.y - origin.y;
+  const width = 595, leftDistance = circle.x - origin.x, u = width - leftDistance, v = circle.y - origin.y;
   await zoomSource(circle.x, circle.y);
   await frame([circle.id]);
   await dialog.getByText("自动对齐", { exact: true }).waitFor();
   const placedDoor = target.locator('[data-state="new"][data-hole-id="' + circle.id + '"]');
-  await placedDoor.waitFor();
-  assert(Math.abs(Number(await placedDoor.getAttribute("cx")) - (595 - u)) < .001
-    && Math.abs(Number(await placedDoor.getAttribute("cy")) + v) < .001, "右下原点自动预览偏心孔");
-  const datum = await target.locator('[data-state="datum"]').evaluate(marker => {
-    const box = marker.getBBox();
-    return [box.x + box.width / 2, box.y + box.height / 2];
-  });
-  assert(Math.abs(datum[0] - 595) < .001 && Math.abs(datum[1]) < .001, "右开门板面右下为目标基点");
-  await clickDrawing(target, 595 - u, v);
+  async function checkDoorPreview(x, referenceX) {
+    await placedDoor.waitFor();
+    const datum = await target.locator('[data-state="datum"]').evaluate(marker => {
+      const box = marker.getBBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    });
+    assert(Math.abs(Number(await placedDoor.getAttribute("cx")) - x) < .001
+      && Math.abs(Number(await placedDoor.getAttribute("cy")) + v) < .001
+      && Math.abs(datum[0] - referenceX) < .001 && Math.abs(datum[1]) < .001,
+      "右开门的目标基点和孔位与选择的方向一致");
+  }
+  await checkDoorPreview(leftDistance, 0);
+  await clickDrawing(target, leftDistance, v);
   const review = dialog.locator(".eng-import-review");
   await review.waitFor();
   const coords = (await review.innerText()).match(/U ([\d.]+) \/ V ([\d.]+)/);
@@ -96,16 +101,50 @@ async page => {
   const dialogBounds = await dialog.boundingBox(), applyBounds = await action("应用孔组").boundingBox();
   assert(applyBounds.y + applyBounds.height <= dialogBounds.y + dialogBounds.height, "确认按钮在弹窗范围内");
   assert(!(await read()).workingDraft.value?.holes.length, "框选和核对尚未写入草稿");
-  await capture("engineering-hole-auto-right-door.jpg");
+  await capture("engineering-hole-right-door-left-datum.jpg");
 
   await action("调整基准").click();
+  const flip = action("左右翻转");
+  assert(await flip.getAttribute("aria-pressed") === "false", "默认保留原图左右方向");
+  await flip.click();
+  await dialog.getByText("已左右翻转", { exact: true }).waitFor();
+  await checkDoorPreview(width - leftDistance, width);
+  await flip.click();
+  await dialog.getByText("已左右翻转", { exact: true }).waitFor({ state: "hidden" });
+  await checkDoorPreview(leftDistance, 0);
   await action("原图画布适应画布").click();
   await clickDrawing(source, origin.x, origin.y);
   await clickDrawing(target, 550, 40);
   assert(Math.abs(Number(await dialog.getByLabel("横向 U").inputValue()) - 45) < 1.5
     && Math.abs(Number(await dialog.getByLabel("纵向 V").inputValue()) - 40) < 1.5, "可重新点取两边基准");
   await action("恢复自动对齐").click();
-  await placedDoor.waitFor();
+  await checkDoorPreview(leftDistance, 0);
+
+  async function archiveDoor() {
+    await main.getByText("草稿已暂存", { exact: true }).waitFor();
+    await button("保存修订").click();
+    const confirm = page.getByRole("dialog", { name: "确认配置变更", exact: true });
+    await confirm.getByText("孔位 H1", { exact: true }).waitFor();
+    await confirm.getByRole("button", { name: "确认变更并生成", exact: true }).click();
+    await main.getByRole("combobox", { name: "工程修订", exact: true }).filter({ hasText: "V05" }).waitFor({ timeout: 180000 });
+    const mesh = await read("/previews/5/mesh");
+    const door = mesh.faces.find(face => face.id === "door");
+    const cut = mesh.parts.find(part => part.id === door.part).holes.find(hole => hole.id === "H1");
+    const leftEdge = door.origin[0] + door.width * door.uAxis[0];
+    assert(door.uAxis[0] === -1 && cut?.removedVolume > 0 && Math.abs(cut.u - u) < .001
+      && Math.abs(cut.v - v) < .001 && Math.abs(cut.worldCenter[0] - leftEdge - leftDistance) < .001,
+      "右开门实体切孔的左边距与原图一致");
+    return mesh;
+  }
+
+  if (rightDoorOnly) {
+    await action("应用孔组").click();
+    await dialog.waitFor({ state: "hidden" });
+    await button("门板").getByText("1 孔", { exact: true }).waitFor();
+    await archiveDoor();
+    assert(!errors.length, errors.join("\n"));
+    return { revision: 5, leftDistance, u, v, manualFlipChecked: true };
+  }
   await action("应用并换板").click();
   await dialog.getByRole("heading", { name: "顶板", exact: true }).waitFor();
   const view = await source.getAttribute("viewBox");
@@ -140,18 +179,11 @@ async page => {
   assert(draft.length === 19 && side.length === 18 && side.every((hole, index) =>
     hole.sourceId === sourceId && JSON.stringify(hole.contour) === JSON.stringify(profiles[index].contour)),
     "原始线弧参数在草稿中逐孔保存");
-  await button("保存修订").click();
-  const confirm = page.getByRole("dialog", { name: "确认配置变更", exact: true });
-  await confirm.getByText(/围板左侧 · 异形开口/).first().waitFor();
-  await confirm.getByRole("button", { name: "确认变更并生成", exact: true }).click();
-  await main.getByRole("combobox", { name: "工程修订", exact: true }).filter({ hasText: "V05" }).waitFor({ timeout: 180000 });
-  const mesh = await read("/previews/5/mesh");
+  const mesh = await archiveDoor();
   const part = mesh.parts.find(part => part.id === "wrap");
   const cut = part.holes.filter(hole => hole.face === "right" && hole.type === "profile");
   assert(part.valid && part.solids === 1 && cut.length === 18 && cut.every(hole => hole.removedVolume > 0),
     "围板上有 18 处实际 CAD 贯穿切除");
-  assert(mesh.parts.find(part => part.id === "door").holes.some(hole => hole.face === "door" && hole.removedVolume > 0),
-    "右开门有实际 CAD 孔位");
   await button("出图").click();
   await button("生成本版图纸").click();
   await main.getByText("工程核对版", { exact: true }).waitFor({ timeout: 240000 });

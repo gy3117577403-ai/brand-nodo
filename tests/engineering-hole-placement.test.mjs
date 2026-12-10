@@ -57,3 +57,17 @@ test("原样放置带圆弧的闭合异形孔，转向、镜像和重复核对�
   const [again] = placeHoleGroup({ ...subject, candidates: [profile], flip: true, existing: [result.hole] });
   assert.equal(again.state, "existing");
 });
+
+test("右开门以正视图落孔，机械坐标与用户的左右翻转独立换算", () => {
+  const curve = -.414213562373;
+  const profile = { ...slot, type: "profile", width: 50, height: 10,
+    contour: [[-25, -5, curve], [-15, 5, 0], [15, 5, curve], [25, -5, 0]] };
+  const input = { ...subject, candidates: [profile], from: { x: 0, y: 0 }, turn: 0, reverseU: true };
+  const [aligned] = placeHoleGroup({ ...input, to: { x: face.width, y: 0 } });
+  const [flipped] = placeHoleGroup({ ...input, to: { x: 0, y: 0 }, flip: true });
+  assert.deepEqual([aligned.state, aligned.hole.u, aligned.hole.v], ["new", 495, 35]);
+  assert.deepEqual([flipped.state, flipped.hole.u, flipped.hole.v], ["new", 100, 35]);
+  const visible = result => profilePath(result.hole.contour, { x: face.width - result.hole.u, y: result.hole.v }, true);
+  assert.equal(visible(aligned), profilePath(profile.contour, profile));
+  assert.equal(visible(flipped), profilePath(profile.contour, { x: 495, y: 35 }, true));
+});

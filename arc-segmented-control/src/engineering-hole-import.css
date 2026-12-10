@@ -71,7 +71,7 @@
 .eng-import-canvas > svg[data-pan] { cursor: grab; }
 .eng-import-canvas > svg[data-pan]:active { cursor: grabbing; }
 .eng-import-canvas-tools { display: flex; gap: 3px; position: absolute; right: 7px; bottom: 7px; }
-.eng-import-pane[data-reverse-u] .eng-import-canvas-tools { left: 7px; right: auto; }
+.eng-import-pane[data-tools-on-left] .eng-import-canvas-tools { left: 7px; right: auto; }
 .eng-import-canvas-tools button { padding-inline: 7px; }
 .eng-import-canvas-tools[data-labeled] {
   align-items: center;
