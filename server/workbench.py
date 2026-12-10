@@ -701,13 +701,14 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             task = engineering.find(db, COMPANY, uid(steps[0]), owner=None if submitting else OWNER)
             if submitting:
-                draft = (engineering_projects.check_sent_draft(db, task, member, data["draftVersion"])
-                         if "draftVersion" in data else None)
+                draft, plate_review = (engineering_projects.check_sent_draft(db, task, member, data["draftVersion"])
+                                       if "draftVersion" in data else (None, None))
                 proposal = data
                 if draft:
                     proposal = {**json.loads(draft["draft"]), "version": task["version"],
                                 "baseRevision": json.loads(draft["draft_base"])["revision"]}
-                engineering_changes.submit(db, task, member, proposal, standard_parts, from_draft=bool(draft))
+                engineering_changes.submit(db, task, member, proposal, standard_parts,
+                                           from_draft=bool(draft), plate_review=plate_review)
                 if draft:
                     engineering_projects.clear_draft(db, draft)
             else:
@@ -733,7 +734,7 @@ class Handler(BaseHTTPRequestHandler):
 
         reference = uid(steps[1]) if len(steps) > 1 else None
         path = steps[2:]
-        if read and not (path and path[0] in {"previews", "hole-imports"}):
+        if read and not (path and path[0] in {"previews", "hole-imports", "plate-review"}):
             need(reference and not path, "工程项目地址无效。", 404)
         data = None
         if not read:
@@ -756,6 +757,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_project_preview(db, reference, path, read, member, exchange)
         if path and path[0] == "hole-imports":
             return self.serve_hole_import(db, reference, path[1:], read, member, exchange, data)
+        if read and path and path[0] == "plate-review":
+            need(len(path) == 3 and path[2] == "mesh" and re.fullmatch(r"[1-9][0-9]{0,8}", path[1]),
+                 "板面预览地址无效。", 404)
+            row, _ = engineering_projects.find(db, COMPANY, member, reference)
+            need(row, "此工程尚无板面预览。", 404)
+            return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], int(path[1]), plate_review=True))
         if path == ["delete"]:
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -768,10 +775,12 @@ class Handler(BaseHTTPRequestHandler):
                 if reference is None:
                     reference = engineering_projects.create(db, COMPANY, member, data)
                 else:
-                    need(path in (["draft"], ["generate"]), "工程项目地址无效。", 404)
+                    need(path in (["draft"], ["generate"], ["plate-review"]), "工程项目地址无效。", 404)
                     row, task = engineering_projects.find(db, COMPANY, member, reference, create_sales=True)
                     if path == ["draft"]:
                         saved = engineering_projects.save_draft(db, row, task, data)
+                    elif path == ["plate-review"]:
+                        engineering_projects.start_plate_review(db, row, task, data.get("version"), exchange)
                     else:
                         save_decision = engineering_projects.generate(
                             db, row, task, data.get("version"), exchange, standard_parts,

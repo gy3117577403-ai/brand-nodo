@@ -27,7 +27,7 @@ export function useCabinetPlate(faces: CabinetFace[], holes: CabinetHole[]) {
 }
 
 export function CabinetHolePanel({ plate, faces, project, model, rightHand, editable, canImport, busy, message,
-  lastBatchSize, onImport, onUndo }: {
+  lastBatchSize, pendingFaces, onImport, onUndo }: {
   plate: ReturnType<typeof useCabinetPlate>;
   faces: CabinetFace[];
   project: string;
@@ -38,6 +38,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
   busy: boolean;
   message?: string;
   lastBatchSize: number;
+  pendingFaces: string[];
   onImport: (opener: HTMLButtonElement) => void;
   onUndo: () => void;
 }) {
@@ -55,7 +56,8 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
           return <button key={item.id} type="button" aria-label={label} aria-describedby={description}
             aria-pressed={face.id === item.id} onClick={() => plate.selectFace(item.id)}>
             <span className="eng-hole-face-name">{label}</span>
-            <span className="eng-hole-face-count" id={description} data-has-holes={count > 0 || undefined}>{count} 孔</span>
+            <span className="eng-hole-face-count" id={description} data-has-holes={count > 0 || undefined}>
+              {pendingFaces.includes(item.id) ? "待添加 · " : ""}{count} 孔</span>
           </button>;
         })}
       </div>

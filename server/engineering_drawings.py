@@ -302,7 +302,7 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
         if (paths[key] != f"dwg/{item}.dwg" or paths[key + "p"] != f"preview/{item}.svg"
                 or not entry["validation"]["roundtripGeometryEqual"]):
             raise ValueError("出图清单与回读不符")
-        dwg, preview = file_bytes(output, paths[key]), file_bytes(output, paths[key + "p"], 12 * 1024 * 1024)
+        dwg, preview = file_bytes(output, paths[key]), file_bytes(output, paths[key + "p"])
         if digest(dwg) != entry["sha256"]:
             raise ValueError("出图校验值不符")
         check_svg(preview)

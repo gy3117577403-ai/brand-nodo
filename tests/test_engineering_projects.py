@@ -80,11 +80,13 @@ class ModelProjectTest(unittest.TestCase):
                 "dimensions": {"width": "1000", "height": "700", "depth": "300"}, "material": "SECC", "thickness": "1.5"}
         return {**data, **changes}
 
-    def finish_cad(self, reference, revision, wrong=False, faces=()):
-        parent = self.db.execute(
-            "SELECT id FROM engineering_model_projects WHERE id=? OR sales_task=?", (reference, reference),
-        ).fetchone()[0]
-        row = next(item for item in wb.engineering_cabinet.previews(self.db, parent, workspace=True)
+    def finish_cad(self, reference, revision, wrong=False, faces=(), *, plate_review=False, workspace=True):
+        parent = reference
+        if workspace:
+            parent = self.db.execute(
+                "SELECT id FROM engineering_model_projects WHERE id=? OR sales_task=?", (reference, reference),
+            ).fetchone()[0]
+        row = next(item for item in wb.engineering_cabinet.previews(self.db, parent, workspace=workspace, plate_review=plate_review)
                    if item["revision"] == revision)
         payload = json.loads(row["payload"])
         configuration = payload["parameters"]
@@ -424,6 +426,32 @@ class ModelProjectTest(unittest.TestCase):
         self.assertIsNone(self.project(self.task)["workingDraft"]["value"])
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0]["fields"]["height"], "801")
 
+    def test_sales_approval_keeps_the_reviewed_manual_opening(self):
+        face = {"id": "door", "width": 495, "height": 795, "uAxis": [1, 0, 0]}
+        self.request(f"/{self.task}/cabinet", {"action": "initialize"})
+        self.finish_cad(self.task, 1, faces=[face], workspace=False)
+        before = self.project(self.task)
+        self.assertEqual(before["activeRevision"], 1)
+        draft = wb.engineering_projects.initial_draft(before["source"])
+        draft["reason"] = "补录漏选的图纸孔位"
+        board = {"model": draft["model"], "doorHinge": draft["doorHinge"], "width": 495, "height": 795, "reverseU": False}
+        placement = {"board": board}
+        draft["holes"] = [{"id": "H1", "face": "door", "type": "circle", "diameter": 22,
+                           "u": 42.125, "v": 275, "manualPlacement": placement}]
+        saved = self.project(self.task, "/draft", {**before["workingDraft"], "value": draft})
+        pending = self.request(f"/{self.task}/changes", {"draftVersion": saved["version"]})
+        change = pending["task"]["change"]
+        self.assertEqual(pending["activeRevision"], 1)
+        self.assertEqual(change["state"], "pending")
+        self.assertIn("孔位 H1", {item["label"] for item in change["differences"]})
+        self.server.role = "sales"
+        self.request(f"/{self.task}/changes/{change['id']}", {"action": "approve"})
+        rows = wb.engineering_cabinet.previews(self.db, self.task)
+        candidate = json.loads(rows[0]["payload"])
+        self.assertEqual(rows[0]["state"], "queued")
+        self.assertEqual(candidate["manualHolePlacements"], {"H1": placement})
+        self.assertEqual(candidate["parameters"]["holes"][0]["u"], 42.125)
+
     def test_local_project_retains_independent_ready_revisions(self):
         data = self.local_project()
         self.denied(422, lambda: self.request("/model-projects", {**data, "model": "AE-101"}))
@@ -449,13 +477,13 @@ class ModelProjectTest(unittest.TestCase):
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/previews/2/mesh"))
 
-    def local_archive(self):
+    def local_archive(self, faces=()):
         created = self.request("/model-projects", self.local_project())
         key = created["project"]["id"]
         first = self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
         self.assertNotIn("saveDecision", first)
         self.assertEqual(first["workingPreview"]["revision"], 1)
-        self.finish_cad(key, 1)
+        self.finish_cad(key, 1, faces=faces)
         view = self.project(key)
         self.assertEqual(view["activeRevision"], 1)
         value = wb.engineering_projects.initial_draft(view["source"])
@@ -472,6 +500,47 @@ class ModelProjectTest(unittest.TestCase):
         self.assertIsNone(unchanged["workingDraft"]["value"])
         self.assertEqual([preview["revision"] for preview in unchanged["previews"]], [1])
         self.assertEqual(wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True), archived)
+
+    def test_manual_opening_requires_review_on_new_plate_and_retries_offline(self):
+        face = {"id": "door", "width": 495, "height": 694, "uAxis": [1, 0, 0]}
+        key, view, value = self.local_archive(faces=[face])
+        stamp = {"width": 495, "height": 694, "model": "AE-202", "doorHinge": "", "reverseU": False}
+        edges = {"horizontal": {"from": "right", "to": "center", "distance": 40.125},
+                 "vertical": {"from": "top", "to": "edge", "distance": 80}}
+        hole = {"id": "H1", "face": "door", "type": "circle", "diameter": 22, "u": 454.875, "v": 603,
+                "manualPlacement": {"board": stamp, "edges": edges}}
+        value["holes"] = [{**hole, "v": 614}]
+        self.denied(422, lambda: self.project(key, "/draft", {**view["workingDraft"], "value": value}))
+        value["holes"] = [hole]
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": value})
+        self.assertEqual(saved["value"]["holes"][0]["manualPlacement"], hole["manualPlacement"])
+        value["dimensions"]["height"] = "730"
+        resized = self.project(key, "/draft", {**saved, "value": value})
+        self.denied(409, lambda: self.project(key, "/generate", {"version": resized["version"]}))
+        probe = self.project(key, "/plate-review", {"version": resized["version"]})["plateReview"]
+        self.assertEqual(probe["state"], "queued")
+        self.finish_cad(key, probe["revision"], faces=[{**face, "height": 724}], plate_review=True)
+        read = self.project(key)
+        self.assertEqual(read["activeRevision"], 1)
+        self.assertEqual(read["plateReview"]["state"], "ready")
+        self.denied(409, lambda: self.project(key, "/generate", {"version": resized["version"]}))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, f"/plate-review/{probe['revision']}/mesh"))
+        self.server.engineering_user = "zhou"
+        value["holes"] = [{**hole, "v": 633, "manualPlacement": {"board": {**stamp, "height": 724}, "edges": edges}}]
+        checked = self.project(key, "/draft", {**resized, "value": value})
+        review = self.project(key, "/generate", {"version": checked["version"]})["saveDecision"]
+        self.assertIn("V 633.00", review["differences"][-1]["after"])
+        confirmed = {"version": checked["version"], "confirmation": review["confirmation"]}
+        self.server.cad_exchange = None
+        self.denied(503, lambda: self.project(key, "/generate", confirmed))
+        self.assertEqual(self.project(key)["workingDraft"], checked)
+        self.server.cad_exchange = self.exchange
+        queued = self.project(key, "/generate", confirmed)["workingPreview"]
+        self.assertEqual(queued["revision"], 2)
+        self.assertEqual(queued["holes"][0]["manualPlacement"], value["holes"][0]["manualPlacement"])
+        captured = wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]["payload"]
+        self.assertNotIn("manualPlacement", json.loads(captured)["parameters"]["holes"][0])
 
     def test_local_hole_review_shows_two_decimals_and_keeps_the_original_draft(self):
         key, view, value = self.local_archive()

@@ -151,9 +151,25 @@ export interface CabinetPoint {
 
 export type CutContour = [x: number, y: number, bulge: number][];
 
+export interface ManualHoleBoard {
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  width: number;
+  height: number;
+  reverseU: boolean;
+}
+
+export type HoleEdgeMeasure<Side extends string> = { from: Side; to: "center" | "edge"; distance: number };
+export type ManualHoleEdges = {
+  horizontal: HoleEdgeMeasure<"left" | "right">;
+  vertical: HoleEdgeMeasure<"bottom" | "top">;
+};
+export type ManualHolePlacement = { board: ManualHoleBoard; edges?: ManualHoleEdges; copiedFrom?: string };
+
 export type CabinetHole = CabinetPoint & {
   id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
   sourceDatum?: HoleImportDatum;
+  manualPlacement?: ManualHolePlacement;
 } & (
   { type: "circle"; diameter: number } |
   { type: "rectangle" | "slot"; width: number; height: number } |
@@ -224,6 +240,7 @@ export interface ModelProjectConfiguration extends Omit<CabinetConfiguration, "t
   task: EngineeringTask | null;
   workingDraft: SavedCabinetDraft;
   workingPreview: (CabinetPreview & { draftVersion: number }) | null;
+  plateReview?: CabinetPreview | null;
 }
 
 export type ModelProjectSaveDecision =
@@ -387,6 +404,8 @@ export const generateProjectModel = (id: string, version: number, confirmation?:
   request<ModelProjectConfiguration & { saveDecision?: ModelProjectSaveDecision }>(
     projectPath(id) + "/generate", { version, confirmation },
   );
+export const previewProjectPlates = (id: string, version: number) =>
+  request<ModelProjectConfiguration>(projectPath(id) + "/plate-review", { version });
 
 export type HoleContourIssue = {
   id: number; reason: "gap" | "branch" | "multiple";

@@ -156,7 +156,7 @@ export function profilePath(contour: CutContour, point: Point, reverseU = false)
 
 // Samples are used for pointer hit testing and preliminary collision feedback.
 // The stored and rendered contour still uses the original line and arc edges.
-function profilePoints(contour: CutContour): Point[] {
+export function profilePoints(contour: CutContour): Point[] {
   return contour.flatMap(([x, y, bulge], index) => {
     if (Math.abs(bulge) < 1e-12) return [{ x, y }];
     const [endX, endY] = contour[(index + 1) % contour.length];

@@ -13,6 +13,7 @@ HOLE_ID = re.compile(r"H[1-9][0-9]{0,3}")
 SOURCE_ID = re.compile(r"[0-9a-f]{32}")
 MATERIAL_INTERSECTION = "material-intersection"
 RESULT_LABELS = {"through": "完整贯穿", "edge": "板边缺口", "merged": "相交合并", "outside": "无可切材料"}
+BOARD_MODELS = {"AE-101": ("left", "right"), "AE-202": ("",)}
 
 
 def measure(value, low, high):
@@ -55,6 +56,41 @@ def check_source_placement(candidate, hole, scale, *, reverse_u):
 
 def uses_material_intersection(parameters):
     return parameters.get("openingGeometry") == MATERIAL_INTERSECTION
+
+
+def manual_board(face, model, hinge):
+    return {"model": model, "doorHinge": hinge, "width": face["width"], "height": face["height"],
+            "reverseU": hinge == "right" and (face.get("uAxis") or [0])[0] < 0}
+
+
+def manual_placement(value, hole):
+    need(isinstance(value, dict), "手动孔位的定位记录无效。")
+    board = value.get("board")
+    need(isinstance(board, dict) and set(board) == {"model", "doorHinge", "width", "height", "reverseU"}
+         and isinstance(board["model"], str) and board["doorHinge"] in BOARD_MODELS.get(board["model"], ())
+         and all(finite(board[key]) and board[key] > 0 for key in ("width", "height"))
+         and type(board["reverseU"]) is bool, "手动孔位的板面基准无效。")
+    result = {"board": board}
+    if "copiedFrom" in value:
+        copied = value["copiedFrom"]
+        need(isinstance(copied, str) and HOLE_ID.fullmatch(copied) and copied != hole["id"], "复制孔位编号无效。")
+        result["copiedFrom"] = copied
+    if "edges" in value:
+        edges = value["edges"]
+        need(isinstance(edges, dict) and set(edges) == {"horizontal", "vertical"}, "板边定位资料不完整。")
+        for key, axis, span, sides in (("horizontal", "u", "width", ("left", "right")),
+                                      ("vertical", "v", "height", ("bottom", "top"))):
+            edge = edges[key]
+            need(isinstance(edge, dict) and set(edge) == {"from", "to", "distance"}
+                 and edge["from"] in sides and edge["to"] in ("center", "edge") and finite(edge["distance"]),
+                 "板边定位数值无效。")
+            size = hole["diameter"] if hole["type"] == "circle" else hole[span]
+            distance = edge["distance"] + (size / 2 if edge["to"] == "edge" else 0)
+            from_far_edge = (edge["from"] == sides[1]) != (axis == "u" and board["reverseU"])
+            position = board[span] - distance if from_far_edge else distance
+            need(math.isclose(position, hole[axis], rel_tol=0, abs_tol=1e-6), "孔心与板边定位数值不符。")
+        result["edges"] = edges
+    return result
 
 
 def profile_contour(row, ident):
@@ -113,6 +149,9 @@ def normalize(raw, *, keep_source=False):
                       "anchor": "left", "anchorV": "bottom", **{key: row[key] for key in SIZES[kind]}})
         if kind == "profile":
             holes[-1]["contour"] = profile_contour(row, ident)
+        if keep_source and "manualPlacement" in row:
+            need("sourceId" not in row, "手动孔位与原图导入的来源不可同时填写。")
+            holes[-1]["manualPlacement"] = manual_placement(row["manualPlacement"], holes[-1])
         if keep_source and "sourceId" in row:
             source = row["sourceId"]
             need(isinstance(source, str) and SOURCE_ID.fullmatch(source), "孔组原图编号无效。")
@@ -133,11 +172,12 @@ def with_sources(payload):
     sources = payload.get("holeSources", {})
     contours = payload.get("holeSourceContours", {})
     datums = payload.get("holeSourceDatums", {})
+    manual = payload.get("manualHolePlacements", {})
     return [
-        {**hole, "sourceId": sources[hole["id"]],
+        {**hole, **({"sourceId": sources[hole["id"]]} if hole["id"] in sources else {}),
          **({"sourceContourId": contours[hole["id"]]} if hole["id"] in contours else {}),
-         **({"sourceDatum": datums[hole["id"]]} if hole["id"] in datums else {})}
-        if hole["id"] in sources else hole
+         **({"sourceDatum": datums[hole["id"]]} if hole["id"] in datums else {}),
+         **({"manualPlacement": manual[hole["id"]]} if hole["id"] in manual else {})}
         for hole in payload.get("parameters", {}).get("holes", [])
     ]
 

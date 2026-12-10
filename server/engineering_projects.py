@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS engineering_removed_model_projects(
     company TEXT NOT NULL,
     member TEXT NOT NULL
 );
-""" + hole_import.SCHEMA + cabinet.preview_schema(cabinet.WORKSPACE_PREVIEWS, "engineering_model_projects") + takeoff.takeoff_schema(
+""" + hole_import.SCHEMA + cabinet.preview_schema(cabinet.WORKSPACE_PREVIEWS, "engineering_model_projects") + cabinet.preview_schema(
+    cabinet.PLATE_REVIEWS, "engineering_model_projects"
+) + takeoff.takeoff_schema(
     takeoff.WORKSPACE_TAKEOFFS, cabinet.WORKSPACE_PREVIEWS
 )
 
@@ -199,6 +201,7 @@ def delete_local(db, company, member, reference):
     db.execute("DELETE FROM engineering_drawing_jobs WHERE workspace=1 AND task_id=?", (reference,))
     db.execute(f"DELETE FROM {takeoff.WORKSPACE_TAKEOFFS} WHERE task_id=?", (reference,))
     db.execute(f"DELETE FROM {cabinet.WORKSPACE_PREVIEWS} WHERE task_id=?", (reference,))
+    db.execute(f"DELETE FROM {cabinet.PLATE_REVIEWS} WHERE task_id=?", (reference,))
     db.execute("DELETE FROM engineering_model_projects WHERE id=?", (reference,))
     # Reserve only the ID and its owner so a delayed create cannot resurrect the project.
     db.execute("INSERT INTO engineering_removed_model_projects(id,company,member) VALUES(?,?,?)", scope)
@@ -310,9 +313,11 @@ def check_sent_draft(db, task, member, value):
     row = sales_project(db, task, member)
     need(row and row["draft"] and type(value) is int and value == row["draft_version"],
          "暂存草稿已更新，请重新打开后送审。", 409)
-    current = basis(task, active_model(db, row, task))
+    active = active_model(db, row, task)
+    current = basis(task, active)
     need(json.loads(row["draft_base"]) == current, "当前生效配置已改变，请核对后再送审。", 409)
-    return row
+    _, plate_review = validate_manual_plates(db, row, task, json.loads(row["draft"]), active)
+    return row, plate_review
 
 
 def clear_draft(db, row):
@@ -325,6 +330,62 @@ def clear_draft(db, row):
 
 def editable_sales(db, task):
     return (task["state"] == "working" and not changes.open_change(db, task))
+
+
+def plate_reviews(db, row):
+    return cabinet.previews(db, row["id"], plate_review=True) if row else []
+
+
+def matching_plate_specs(preview, draft):
+    if not preview:
+        return False
+    spec = cabinet.preview_summary(preview)
+    return (spec["model"] == draft["model"] and spec["doorHinge"] == draft["doorHinge"]
+            and spec["dimensions"] == cabinet.dimensions(draft["dimensions"]))
+
+
+def start_plate_review(db, row, task, version, exchange):
+    need(row and row["draft"] and type(version) is int and version == row["draft_version"],
+         "工程草稿已更新，请重新载入后预览板面。", 409)
+    need(task is None or editable_sales(db, task), "当前销售交接仅可回查孔位。", 409)
+    active = active_model(db, row, task)
+    need(active and json.loads(row["draft_base"]) == basis(task, active), "当前工程修订已变化，请重新核对。", 409)
+    draft = json.loads(row["draft"])
+    reviews = plate_reviews(db, row)
+    latest = reviews[0] if reviews else None
+    if matching_plate_specs(active, draft) or (latest and latest["state"] != "failed" and matching_plate_specs(latest, draft)):
+        return
+    original = cabinet.cabinet_specs(task) if task is not None else cabinet.preview_summary(active)
+    sheet = stock.requested(db, row["company"], draft["sheetStock"], original["sheetStock"])
+    sheet.setdefault("body", original["sheetStock"]["body"])
+    dims = cabinet.dimensions(draft["dimensions"])
+    specs = {"kind": "cabinet", "model": draft["model"], "sheetStock": sheet,
+             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
+    proposal = cabinet.cabinet_specs(None, specs)
+    payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
+                                     latest["revision"] if latest else 0, verify_stock=True)
+    cabinet.queue_model(db, row["id"], payload, exchange, reviews, plate_review=True)
+
+
+def validate_manual_plates(db, row, task, draft, active):
+    holes = [hole for hole in draft["holes"] if "manualPlacement" in hole]
+    if not holes:
+        return None, None
+    temporary = not matching_plate_specs(active, draft)
+    shown = active
+    if temporary:
+        shown = next((item for item in plate_reviews(db, row)
+                      if item["state"] == "ready" and matching_plate_specs(item, draft)), None)
+    need(shown and shown["state"] == "ready", "柜体规格已变化，请先预览新规格板面并核对手动孔位。", 409)
+    mesh_data = cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=task is None,
+                                   plate_review=temporary)
+    mesh = json.loads(mesh_data)
+    faces = {face["id"]: face for face in mesh.get("faces", [])}
+    check = [hole["id"] for hole in holes if hole["face"] not in faces or hole["manualPlacement"]["board"]
+             != openings.manual_board(faces[hole["face"]], draft["model"], draft["doorHinge"])]
+    need(not check, "请先核对新板面上的手动孔位 " + "、".join(check) + "。", 409)
+    review = {"subject": shown["task_id"], "revision": shown["revision"]} if temporary else None
+    return mesh_data, review
 
 
 def hole_geometry_revision(db, row, task, data):
@@ -467,9 +528,10 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     ), local=task is None)
     holes = draft["holes"]
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)
-    if holes:
+    if any("manualPlacement" not in hole for hole in holes):
         need((orig["model"], orig["doorHinge"]) == (proposal["model"], proposal["doorHinge"]),
              "变更柜型或门向时，请先核对并清除旧板面孔位。")
+    base_mesh, _ = validate_manual_plates(db, row, task, draft, active)
     if task is not None:
         engineering.download(db, task, engineering.summary(task)["originalFileId"])
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
@@ -488,8 +550,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         if confirmation is None:
             return {"state": "confirm", "revision": revision, "differences": differences, "confirmation": token}
         need(confirmation == token, "变更内容已更新，请返回编辑后重新核对。", 409)
-    base_mesh = None
-    if holes and active:
+    if base_mesh is None and holes and active:
         base_mesh = cabinet.mesh_bytes(db, active["task_id"], active["revision"], workspace=task is None)
     cabinet.queue_model(db, row["id"], payload, exchange, items, workspace=True, base_mesh=base_mesh)
 
@@ -530,4 +591,10 @@ def view(db, row, task, member, exchange, viewer_available, standard_parts, *, c
             "worker": worker, "viewerAvailable": viewer_available,
             "workingDraft": draft_state(row, {"taskVersion": None, "revision": active["revision"] if active else None}),
         }
-    return {**result, "project": reference, "workingPreview": job}
+    reviews = plate_reviews(db, row)
+    review = None
+    if reviews:
+        status, message = cabinet.synchronize(db, reviews[0], exchange, worker, plate_review=True, cad_root=cad_root)
+        newest = plate_reviews(db, row)[0] if reviews[0]["state"] == "queued" else reviews[0]
+        review = cabinet.preview_summary(newest, status, message, mesh_root=root.removesuffix("/previews") + "/plate-review")
+    return {**result, "project": reference, "workingPreview": job, "plateReview": review}

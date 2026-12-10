@@ -228,7 +228,7 @@ def quotation_parts(db, company, parts, existing):
     return price_library.quote_picks(db, company, selections, existing)
 
 
-def submit(db, task, member, data, standard_parts, *, from_draft=False):
+def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_review=None):
     need(task["assignee"] == member, "只有当前技术经办人可申请变更。", 403)
     line = line_record(db, task)
     base = {"base_version": data.get("version"), "base_input_revision": task["input_revision"]}
@@ -269,7 +269,9 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False):
                                         verify_stock=True, keep_sources=from_draft)
     cabinet.check_linked_removals(db, current, candidate["parameters"]["holes"])
     if describe_spec(before) != describe_spec(after):
-        need(not candidate["parameters"]["holes"], "改变柜型或门向前，请先核对已有板面孔位。")
+        holes = candidate["parameters"]["holes"]
+        reviewed = candidate.get("manualHolePlacements", {}) if plate_review else {}
+        need(all(hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
     diff = differences(before, after, prior, candidate)
     need(diff, "当前没有可送审的配置变更。")
     fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
@@ -280,7 +282,8 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False):
            (id,task_id,company,base_version,base_input_revision,author,reason,differences,proposal,state,created)
            VALUES(?,?,?,?,?,?,?,?,?,'pending',?)""",
         (change_id, task["id"], task["company"], task["version"], task["input_revision"], member, reason,
-         encoded(diff), encoded({"preview": candidate, "fields": fields, "baseRevision": data.get("baseRevision")}),
+         encoded(diff), encoded({"preview": candidate, "fields": fields, "baseRevision": data.get("baseRevision"),
+                                **({"plateReview": plate_review} if plate_review else {})}),
          engineering.timestamp()),
     )
 
@@ -299,8 +302,10 @@ def decide(db, task, change_id, owner, data, exchange):
     revision = None
     if action == "approve":
         proposal = json.loads(change["proposal"])
+        review = proposal.get("plateReview")
+        mesh = cabinet.mesh_bytes(db, review["subject"], review["revision"], plate_review=True) if review else None
         revision = cabinet.queue_preview(db, task, proposal["preview"], exchange, cabinet.previews(db, task["id"]),
-                                         base_revision=proposal["baseRevision"])
+                                         base_revision=proposal["baseRevision"], base_mesh=mesh)
         state = "applying"
     else:
         need(note, "请填写退回原因。")

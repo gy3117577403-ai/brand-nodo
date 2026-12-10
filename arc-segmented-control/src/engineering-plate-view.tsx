@@ -1,14 +1,18 @@
-import { LockKeyhole, RotateCcw, ScanLine, Trash2 } from "lucide-react";
+import { Copy, Crosshair, LockKeyhole, Pencil, RotateCcw, ScanLine, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { getHoleImport, type CabinetFace, type CabinetHole, type HoleImportStatus } from "./engineering-api";
+import { Select } from "./arc/select/select";
+import { getHoleImport, type CabinetFace, type CabinetHole, type HoleImportStatus, type ManualHoleBoard } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
 import { mirrorDirections } from "./engineering-cabinet-holes";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, compareHoleDatum, drawingHoleReference, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
+import { boundsOf, compareHoleDatum, dimensionsOf, drawingHoleReference, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
   shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
 import "./engineering-plate-view.css";
+import { boardViewPoint, findManualOpeningConflict, sameManualBoard } from "./engineering-manual-opening";
+import { clearManualPoint, hasManualPoint, manualCandidate, manualPoint, ManualOpeningPanel, manualReferenceText, newManualOpening,
+  placeManualPoint, twoDecimals, type ManualOpeningForm } from "./engineering-manual-opening-panel";
 
 type ApertureSelection = string | number | null;
 const centerOf = (hole: CabinetHole): Point => ({ x: hole.u, y: hole.v });
@@ -20,7 +24,9 @@ const xy = (point: Point) => point.x + " " + -point.y;
 const outlinePath = (points: Point[], display: (point: Point) => Point, close = true) =>
   "M " + points.map(point => xy(display(point))).join(" L ") + (close ? " Z" : "");
 
-function PlateMeasurements({ face, reverse, point }: { face: CabinetFace; reverse: boolean; point: Point | null }) {
+function PlateMeasurements({ face, reverse, point, showPointLines }: {
+  face: CabinetFace; reverse: boolean; point: Point | null; showPointLines: boolean;
+}) {
   const { width, height } = face;
   const offset = Math.max(width, height) * .044;
   const fontSize = offset * .52;
@@ -54,11 +60,13 @@ function PlateMeasurements({ face, reverse, point }: { face: CabinetFace; revers
     <text x={axisX + direction * (leg + fontSize * .5)} y={axisY + fontSize * .35} textAnchor="middle">U</text>
     <text x={axisX} y={axisY - leg - fontSize * .25} textAnchor="middle">V</text>
     {point && value && <g className="eng-plate-center-lines">
-      <path vectorEffect="non-scaling-stroke" d={`M ${point.x} 0 V ${-point.y} H ${origin}`} />
-      {value.u !== 0 && <text x={(point.x + origin) / 2} y={-point.y - fontSize * .36} textAnchor="middle">
-        U {millimetres(value.u)}
-      </text>}
-      {value.v !== 0 && <text x={point.x + fontSize * .46} y={-point.y / 2}>V {millimetres(value.v)}</text>}
+      {showPointLines && <>
+        <path vectorEffect="non-scaling-stroke" d={`M ${point.x} 0 V ${-point.y} H ${origin}`} />
+        {value.u !== 0 && <text x={(point.x + origin) / 2} y={-point.y - fontSize * .36} textAnchor="middle">
+          U {millimetres(value.u)}
+        </text>}
+        {value.v !== 0 && <text x={point.x + fontSize * .46} y={-point.y / 2}>V {millimetres(value.v)}</text>}
+      </>}
       <ImportMarker point={point} state="datum" size={fontSize * .42} />
     </g>}
   </g>;
@@ -118,7 +126,7 @@ function PlateCoordinateComparison({ project, hole, boardHoles, point }: {
         <div><dt>中心 U</dt><dd>{coordinateText(point.x)} <small>mm</small></dd></div>
         <div><dt>中心 V</dt><dd>{coordinateText(point.y)} <small>mm</small></dd></div>
       </dl>
-      <p>{message}</p>
+      {!hole?.manualPlacement && <p>{message}</p>}
     </>}
     {source && <details className="eng-plate-datum-details">
       <summary>基准详情</summary>
@@ -127,12 +135,14 @@ function PlateCoordinateComparison({ project, hole, boardHoles, point }: {
   </div>;
 }
 
-export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, archivedHoles, linked, editable, onRemove, undo, onUndo }: {
+export function CabinetPlateView({ project, mesh, face, name, revision, board, holes, archivedHoles, linked, editable, onRemove, undo, onUndo,
+  manual, onManual, onSaveManual, canUndoManual, onUndoManual }: {
   project: string;
   mesh: CabinetMesh;
   face: CabinetFace;
   name: string;
-  rightHand: boolean;
+  revision: string;
+  board: ManualHoleBoard;
   holes: CabinetHole[];
   archivedHoles: CabinetHole[];
   linked: ReadonlySet<string>;
@@ -140,17 +150,24 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
   onRemove: (ids: string[]) => boolean;
   undo?: { name: string; count: number };
   onUndo: () => void;
+  manual?: ManualOpeningForm;
+  onManual: (form?: ManualOpeningForm) => void;
+  onSaveManual: (hole: CabinetHole) => string | undefined;
+  canUndoManual: boolean;
+  onUndoManual: () => void;
 }) {
   const surface = useMemo(() => projectPlate(mesh, face), [mesh, face]);
   const cuts = useMemo(() => new Map((mesh.parts.find(part => part.id === face.part)?.holes ?? [])
     .map(cut => [cut.id, cut])), [mesh, face.part]);
-  const reverse = rightHand && (face.uAxis?.[0] ?? 0) < 0;
-  const real = (point: Point): Point => reverse ? { x: face.width - point.x, y: point.y } : point;
+  const reverse = board.reverseU;
+  const real = (point: Point) => boardViewPoint(point, board);
   const [inspection, inspect] = useState<ApertureSelection>(null);
+  const [coincident, setCoincident] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [selectionIssue, setSelectionIssue] = useState("");
+  const [focusArea, focusOn] = useState<Bounds | null>(null);
   const material = useMemo(() => {
     if (!surface) return null;
     const screen = (point: Point) => reverse ? { x: face.width - point.x, y: point.y } : point;
@@ -171,9 +188,19 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
   const removed = archived.filter(hole => !linked.has(hole.id)
     && !holes.some(kept => hole.id === kept.id && sameOpening(hole, kept, 0)));
   const available = holes.filter(hole => !linked.has(hole.id));
-  const activeBatch = editable && batch;
+  const activeManual = editable ? manual : undefined;
+  const activeBatch = editable && !activeManual && batch;
   const selectedIds = available.filter(hole => selected.includes(hole.id)).map(hole => hole.id);
   const inspected = holes.find(hole => hole.id === inspection);
+  const editingHole = activeManual?.editing ? holes.find(hole => hole.id === activeManual.editing) : undefined;
+  const needsReview = available.filter(hole => hole.manualPlacement && !sameManualBoard(hole.manualPlacement.board, board));
+  const candidate = activeManual && manualCandidate(activeManual, face.id, board);
+  const conflict = candidate && findManualOpeningConflict(candidate, holes, originalOpenings);
+  const proposedBounds = candidate && boundsOf(candidate, centerOf(candidate));
+  const onEdge = proposedBounds && (proposedBounds.left <= 0 || proposedBounds.bottom <= 0
+    || proposedBounds.right >= face.width || proposedBounds.top >= face.height);
+  const entirelyOutside = proposedBounds && (proposedBounds.right <= 0 || proposedBounds.top <= 0
+    || proposedBounds.left >= face.width || proposedBounds.bottom >= face.height);
   const useArchivedGroup = inspected && archived.some(hole =>
     hole.id === inspected.id && hole.sourceId === inspected.sourceId && sameOpening(hole, inspected, 0));
   const cut = inspected && matchedCut(inspected);
@@ -184,7 +211,7 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
   const annotationSpace = Math.max(face.width, face.height) * .03;
   const bounds = holes.reduce((area, hole) => includeOpening(area, hole, real(centerOf(hole))),
     { left: -annotationSpace, right: face.width + annotationSpace, bottom: -annotationSpace, top: face.height + annotationSpace });
-  const axisText = (rightHand ? mirrorDirections(face.axes) : face.axes).replace(/；/g, " · ");
+  const axisText = (board.doorHinge === "right" ? mirrorDirections(face.axes) : face.axes).replace(/；/g, " · ");
 
   function toggle(id: string) {
     setSelected(before => before.includes(id) ? before.filter(key => key !== id) : [...before, id]);
@@ -192,14 +219,22 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
 
   function pick(displayPoint: Point, tolerance: number) {
     const local = real(displayPoint);
-    const hit = holes.map(hole => ({ hole, distance: outlineDistance(hole, centerOf(hole), local) }))
-      .filter(item => item.distance <= tolerance / 2).sort((a, b) => a.distance - b.distance)[0]?.hole;
+    if (activeManual) {
+      setSelectionIssue("");
+      onManual(placeManualPoint(activeManual, board, { x: Number(twoDecimals(local.x)), y: Number(twoDecimals(local.y)) }));
+      return;
+    }
+    const hits = holes.map(hole => ({ hole, distance: outlineDistance(hole, centerOf(hole), local),
+      toCenter: Math.hypot(hole.u - local.x, hole.v - local.y) })).filter(item => item.distance <= tolerance / 2)
+      .sort((a, b) => a.distance - b.distance || a.toCenter - b.toCenter);
+    const hit = hits[0]?.hole;
     setSelectionIssue("");
     if (activeBatch) {
       if (hit && !linked.has(hit.id)) toggle(hit.id);
       return;
     }
     const originalIndex = originalOpenings.findIndex(contour => contourContains(contour, local));
+    setCoincident(hits.filter(item => item.distance === 0).map(item => item.hole.id));
     inspect(hit?.id ?? (originalIndex >= 0 ? originalIndex : null));
   }
 
@@ -226,15 +261,18 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
       return;
     }
     inspect(null);
+    setCoincident([]);
     leaveBatch();
   }
 
   function keyboard(event: KeyboardEvent<SVGSVGElement>) {
     if (event.key === "Escape") {
-      if (activeBatch) leaveBatch();
+      if (activeManual) cancelManual();
+      else if (activeBatch) leaveBatch();
       else inspect(null);
       return;
     }
+    if (activeManual) return;
     if (event.key === " " && activeBatch && inspected && !linked.has(inspected.id)) {
       event.preventDefault();
       toggle(inspected.id);
@@ -250,10 +288,61 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
     inspect(list[position < 0 ? (step === 1 ? 0 : list.length - 1) : (position + step + list.length) % list.length]);
   }
 
+  function cancelManual() {
+    if (!activeManual) return;
+    setSelectionIssue("");
+    onManual(hasManualPoint(activeManual) && !activeManual.editing ? clearManualPoint(activeManual) : undefined);
+  }
+
+  function beginManual(hole?: CabinetHole, edit = false) {
+    leaveBatch();
+    inspect(null);
+    setCoincident([]);
+    onManual(newManualOpening(hole, edit, !hole?.manualPlacement || sameManualBoard(hole.manualPlacement.board, board)));
+  }
+
+  function commitManual() {
+    if (!candidate || !activeManual || conflict?.duplicate) return;
+    const id = onSaveManual(candidate);
+    if (!id) {
+      setSelectionIssue("孔位尚未添加，请核对当前板面和草稿状态。");
+      return;
+    }
+    setSelectionIssue("");
+    if (activeManual.editing) {
+      onManual(undefined);
+      inspect(id);
+    } else onManual(clearManualPoint(activeManual));
+  }
+
+  function locate(hole: CabinetHole) {
+    const center = real(centerOf(hole));
+    const extent = boundsOf(hole, center);
+    const space = Math.max(12, Math.max(face.width, face.height) / 25);
+    focusOn({ left: extent.left - space, right: extent.right + space, bottom: extent.bottom - space, top: extent.top + space });
+  }
+
+  const guides = activeManual?.mode === "edges" ? activeManual.edges : undefined;
+  const proposedPoint = activeManual && manualPoint(activeManual, board);
+  const position = proposedPoint && real(proposedPoint);
+  const selectedSideX = guides?.horizontal.from === "right" ? face.width : 0;
+  const selectedSideY = guides?.vertical.from === "top" ? face.height : 0;
+  const edgeDimensions = candidate?.manualPlacement?.edges;
+  const [candidateWidth, candidateHeight] = candidate ? dimensionsOf(candidate) : [0, 0];
+
   return <div className="eng-plate-studio">
     <div className="eng-plate-tools">
+      {editable && !activeBatch && <Button size="sm" variant={activeManual ? "primary" : "secondary"}
+        aria-pressed={Boolean(activeManual)} onClick={() => activeManual ? onManual(undefined) : beginManual()}>
+        <Crosshair size={15} aria-hidden="true" />手动开孔
+      </Button>}
+      {editable && !activeBatch && !activeManual && needsReview[0] && <Button size="sm" variant="secondary"
+        onClick={() => beginManual(needsReview[0], true)}>核对本板 {needsReview.length} 孔</Button>}
+      {editable && !activeBatch && canUndoManual && <Button size="sm" variant="ghost" onClick={onUndoManual}>
+        <RotateCcw size={14} aria-hidden="true" />撤销手动开孔
+      </Button>}
       {activeBatch && <span role="status">已选 <strong>{selectedIds.length}</strong> 孔</span>}
-      {undo && !activeBatch && <Button size="sm" variant="secondary" onClick={onUndo} disabled={!editable}>
+      {undo && !activeBatch && !activeManual && <Button size="sm" variant="secondary" onClick={onUndo} disabled={!editable}>
         <RotateCcw size={14} aria-hidden="true" />撤销删除
       </Button>}
       {activeBatch ? <>
@@ -262,14 +351,14 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
         <Button size="sm" variant="danger" disabled={!selectedIds.length} onClick={() => setConfirming(true)}>
           删除所选 {selectedIds.length} 孔
         </Button>
-      </> : editable && available.length > 0 && <Button size="sm" variant="secondary"
+      </> : editable && !activeManual && available.length > 0 && <Button size="sm" variant="secondary"
         onClick={() => { inspect(null); setSelectionIssue(""); setBatch(true); }}>
         <ScanLine size={15} aria-hidden="true" />批量删除
       </Button>}
     </div>
-    <div className="eng-plate-drawing">
+    <div className="eng-plate-drawing" data-manual={Boolean(activeManual) || undefined}>
       <HoleCanvas label="二维板面画布" bounds={bounds} onPoint={pick} onBox={activeBatch ? boxSelect : undefined}
-        fitText="适应板面" wheelZoom onKeyDown={keyboard}>
+        fitText="适应板面" wheelZoom={activeManual ? "pointer" : true} focusArea={focusArea} onKeyDown={keyboard}>
         <path className="eng-plate-material" d={material.area} />
         <path className="eng-plate-edge" d={material.edge} vectorEffect="non-scaling-stroke" />
         {removed.map(hole => {
@@ -281,36 +370,75 @@ export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, 
         {holes.map(hole => {
           const state = matchedCut(hole)?.cutStatus;
           const focused = selectedIds.includes(hole.id) || inspected?.id === hole.id;
+          if (editingHole?.id === hole.id && candidate) return <HoleOutline key={hole.id} shape={hole}
+            point={real(centerOf(hole))} reverseU={reverse} state="plate-manual-reference" />;
           const contour = state && state !== "through";
           return <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
             state={contour ? (focused ? "plate-contour-selected" : "plate-contour")
-              : focused ? "plate-selected" : linked.has(hole.id) ? "plate-locked" : "plate-hole"} />;
+              : focused ? "plate-selected" : linked.has(hole.id) ? "plate-locked"
+              : needsReview.some(item => item.id === hole.id) && editable ? "plate-manual-review"
+              : hole.manualPlacement && !matchedCut(hole) ? "plate-manual-draft" : "plate-hole"} />;
         })}
         {original && <path className="eng-plate-original-selection" d={outlinePath(original, real)} vectorEffect="non-scaling-stroke" />}
-        <PlateMeasurements face={face} reverse={reverse} point={point && real(point)} />
+        {guides && <g className="eng-manual-guides" aria-hidden="true">
+          <path data-manual-edge={guides.horizontal.from} d={`M ${selectedSideX} 0 V ${-face.height}`} />
+          <path data-manual-edge={guides.vertical.from} d={`M 0 ${-selectedSideY} H ${face.width}`} />
+          {position && edgeDimensions && <>
+            <path className="eng-manual-measure" d={`M ${selectedSideX} ${-position.y} H ${position.x +
+              (edgeDimensions.horizontal.to === "edge" ? (selectedSideX === 0 ? -1 : 1) * candidateWidth / 2 : 0)}`} />
+            <path className="eng-manual-measure" d={`M ${position.x} ${-selectedSideY} V ${-position.y -
+              (edgeDimensions.vertical.to === "edge" ? (selectedSideY === 0 ? -1 : 1) * candidateHeight / 2 : 0)}`} />
+          </>}
+        </g>}
+        {candidate && position && <HoleOutline shape={candidate} point={position} reverseU={reverse} state="plate-manual-preview" />}
+        <PlateMeasurements face={face} reverse={reverse} point={position ?? (point && real(point))} showPointLines={!guides || !position} />
       </HoleCanvas>
-      {point && !activeBatch && <aside className="eng-plate-inspector" aria-label="选中孔位" aria-live="polite">
+      {activeManual && <ManualOpeningPanel board={board} boardName={name} revision={revision} form={activeManual}
+        candidate={candidate} original={editingHole} requiresReview={Boolean(editingHole && needsReview.includes(editingHole))}
+        onChange={form => { setSelectionIssue(""); onManual(form); }} onClose={() => { setSelectionIssue(""); onManual(undefined); }}
+        onEscape={cancelManual} onCommit={commitManual} onLocate={() => { if (candidate) locate(candidate); }}
+        blocked={Boolean(conflict?.duplicate)} issue={conflict?.duplicate ? "此处已有相同孔。" : selectionIssue || undefined}>
+        {conflict?.duplicate && <Button size="sm" variant="ghost" onClick={() => { if (conflict.duplicate) locate(conflict.duplicate); }}>
+          定位已有孔 {conflict.duplicate.id}</Button>}
+        {!conflict?.duplicate && conflict?.intersecting && <p className="eng-manual-warning" role="status">与 {conflict.intersecting.id} 的轮廓相交。</p>}
+        {conflict?.structure && <p className="eng-manual-warning" role="status">轮廓接触原有结构开口。</p>}
+        {onEdge && <p className="eng-manual-warning" role="status">{entirelyOutside ? "轮廓位于板面外。" : "轮廓接触或跨出板边。"}</p>}
+      </ManualOpeningPanel>}
+      {point && !activeBatch && !activeManual && <aside className="eng-plate-inspector" aria-label="选中孔位" aria-live="polite">
         <div className="eng-plate-inspector-title">
           <strong>{inspected ? inspected.id + " · " + shapeNames[inspected.type] : "结构开口"}</strong>
           {inspected && <span>{holeSizeText(inspected)}</span>}
         </div>
+        {inspected && coincident.length > 1 && coincident.includes(inspected.id) && <Select label="相交孔位" value={inspected.id}
+          options={holes.filter(hole => coincident.includes(hole.id)).map(hole => ({ value: hole.id,
+            label: hole.id + " · " + shapeNames[hole.type] + " " + holeSizeText(hole) }))} onValueChange={inspect} />}
         <PlateCoordinateComparison key={inspected?.sourceId ?? "no-source"} project={project} hole={inspected}
           boardHoles={useArchivedGroup ? archived : holes} point={point} />
+        {inspected?.manualPlacement && <p className="eng-manual-origin">
+          手动补孔{inspected.manualPlacement.copiedFrom ? " · 复制自 " + inspected.manualPlacement.copiedFrom : ""}
+          {manualReferenceText(inspected) && <small>{manualReferenceText(inspected)}</small>}
+        </p>}
         {cut?.cutStatus && <span className="eng-plate-cut-result">
           {cutLabels[cut.cutStatus]} · 切除 {millimetres(cut.cutArea ?? 0)} mm²
         </span>}
         {locked && <span className="eng-plate-locked"><LockKeyhole size={13} aria-hidden="true" />
           {original ? "只读" : "装配关联 · 只读"}
         </span>}
-        {canRemove && inspected && <Button size="sm" variant="secondary" className="eng-plate-delete"
-          onClick={() => remove([inspected.id])}><Trash2 size={14} aria-hidden="true" />删除此孔</Button>}
+        {inspected && editable && <div className="eng-manual-actions">
+          <Button size="sm" variant="secondary" onClick={() => beginManual(inspected)}><Copy size={14} aria-hidden="true" />复制孔形</Button>
+          {canRemove && inspected.manualPlacement && <Button size="sm" variant="secondary" onClick={() => beginManual(inspected, true)}>
+            <Pencil size={14} aria-hidden="true" />{needsReview.includes(inspected) ? "核对位置" : "编辑孔位"}
+          </Button>}
+          {canRemove && <Button size="sm" variant="secondary" className="eng-plate-delete"
+            onClick={() => remove([inspected.id])}><Trash2 size={14} aria-hidden="true" />删除此孔</Button>}
+        </div>}
       </aside>}
     </div>
     <div className="eng-plate-footer">
       <span>{axisText}</span>
       {activeBatch && <span>拖框选择，单击可补选或取消</span>}
       {undo && !activeBatch && <span role="status">{undo.name} · 已删 {undo.count} 孔</span>}
-      {selectionIssue && <span role="alert">{selectionIssue}</span>}
+      {selectionIssue && !activeManual && <span role="alert">{selectionIssue}</span>}
     </div>
     <Dialog open={confirming && activeBatch} onOpenChange={setConfirming}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
