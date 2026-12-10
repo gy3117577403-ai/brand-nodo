@@ -158,7 +158,7 @@ async page => {
   await align(155, 15);
   await action("核对尺寸").click();
   await target.locator('[data-state="new"]').waitFor();
-  await action("保存本板开孔").click();
+  await action("保存本板 1 孔").click();
   await dialog.getByText("已暂存 2 块板 · 2 孔", { exact: true }).waitFor();
   await selectBoard("门板");
   await target.locator('[data-state="staged"]').waitFor();
@@ -184,7 +184,7 @@ async page => {
   await action("调整基准").click();
   await align(155, 15);
   await action("核对尺寸").click();
-  await action("保存本板开孔").click();
+  await action("保存本板 1 孔").click();
   await dialog.getByText("已暂存 3 块板 · 3 孔", { exact: true }).waitFor();
 
   await page.keyboard.press("Control+Enter");

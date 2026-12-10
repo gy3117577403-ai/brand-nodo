@@ -103,7 +103,7 @@ async page => {
   assert(await preview.locator('[data-state="new"]').count() === 9, "显式翻转后可以恢复原预览");
 
   await button("核对尺寸").click();
-  await button("保存本板开孔").click();
+  await button("保存本板 9 孔").click();
   await button("应用全部孔组").click();
   await dialog.waitFor({ state: "hidden" });
   const saved = (await config()).workingDraft.value.holes;

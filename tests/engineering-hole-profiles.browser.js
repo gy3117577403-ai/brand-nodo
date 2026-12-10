@@ -147,7 +147,7 @@ async page => {
   }
 
   if (rightDoorOnly) {
-    await action("保存本板开孔").click();
+    await action("保存本板 1 孔").click();
     await action("应用全部孔组").click();
     await dialog.waitFor({ state: "hidden" });
     await button("门板").getByText("1 孔", { exact: true }).waitFor();
@@ -176,10 +176,10 @@ async page => {
   assert(paths.every(path => path.includes(" A ") && path.endsWith(" Z")), "预览保留圆弧与闭合轮廓");
   await clickDrawing(target, profiles[0].x + 1571.442663, profiles[0].y - 873.963304);
   await review.getByText(/定位点.*U 157.45.*V 656/).waitFor();
-  assert(await action("保存本板开孔").isDisabled(), "确认贯穿开口前禁止暂存");
   await capture("engineering-hole-profile-left-side.jpg");
-  await dialog.getByRole("checkbox", { name: "确认将 18 个异形轮廓作为贯穿开口", exact: true }).check();
   await action("保存本板开孔").click();
+  await page.getByRole("dialog", { name: "核对本板孔组", exact: true })
+    .getByRole("button", { name: "确认所选并保存 18 孔", exact: true }).click();
   await action("应用全部孔组").click();
   await dialog.waitFor({ state: "hidden" });
   await button("围板左侧").getByText("18 孔", { exact: true }).waitFor();

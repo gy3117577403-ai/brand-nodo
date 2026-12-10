@@ -17,7 +17,7 @@ async page => {
   const button = title => main.getByRole("button", name(title));
   const plateCount = (plate, count) => button(plate).getByText(count + " 孔", { exact: true });
   const dialog = tab.getByRole("dialog", name("导入孔组 · 门板"));
-  const action = title => dialog.getByRole("button", name(title));
+  const action = title => dialog.getByRole("button", title === "保存本板开孔" ? { name: /^保存本板/ } : name(title));
   const source = dialog.getByRole("region", name("原图画布")).locator("svg").first();
   const target = dialog.getByRole("region", name("目标板面画布")).locator("svg").first();
   const output = launch.searchParams.get("evidenceDir") || "output/playwright";

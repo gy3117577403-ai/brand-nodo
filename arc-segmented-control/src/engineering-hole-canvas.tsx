@@ -34,7 +34,8 @@ type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; cl
 const fittedView = { zoom: 1, shift: { x: 0, y: 0 } };
 const scaledZoom = (zoom: number, multiplier: number) => Math.max(.5, Math.min(20, zoom * multiplier));
 
-export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, focusArea, pending, fitText, wheelZoom, labeledControls, onKeyDown }: {
+export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, focusArea, pending, fitText, wheelZoom,
+  labeledControls, onKeyDown, boxMode, pickWhilePanning }: {
   label: string;
   bounds: Bounds;
   children: ReactNode;
@@ -47,9 +48,12 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
   wheelZoom?: boolean | "pointer";
   labeledControls?: boolean;
   onKeyDown?: (event: KeyboardEvent<SVGSVGElement>) => void;
+  boxMode?: boolean;
+  pickWhilePanning?: boolean;
 }) {
   const [{ zoom, shift }, setView] = useState(fittedView);
   const [pan, setPan] = useState(false);
+  const hand = pan && !boxMode;
   const [box, setBox] = useState<Bounds | null>(null);
   const drag = useRef<Drag | null>(null);
   const canvas = useRef<SVGSVGElement>(null);
@@ -108,13 +112,13 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
     if (!matrix) return;
     const inverse = matrix.inverse();
     drag.current = { pointer: event.pointerId, inverse, from: project(event, inverse), shift, client: { x: event.clientX, y: event.clientY },
-      pan: pan || event.button === 1 };
+      pan: hand || event.button === 1 };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
-    if (!active && !pan && onHover) {
+    if (!active && !hand && onHover) {
       const inverse = event.currentTarget.getScreenCTM()?.inverse();
       if (inverse) onHover(project(event, inverse), Math.hypot(inverse.a, inverse.b) * 12);
       return;
@@ -131,7 +135,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
     if (active?.pointer !== event.pointerId) return;
     drag.current = null;
     setBox(null);
-    if (active.pan) return;
+    if (active.pan && (!pickWhilePanning || event.button !== 0 || changed(event, active))) return;
     const at = project(event, active.inverse);
     if (changed(event, active) && onBox) onBox(boxBetween(active.from, at));
     else if (!changed(event, active) && onPoint) onPoint(at, Math.hypot(active.inverse.a, active.inverse.b) * 12);
@@ -145,7 +149,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
 
   return <div className="eng-import-canvas" role="region" aria-label={label}>
     <svg ref={canvas} viewBox={`${x} ${y} ${w} ${h}`} aria-hidden={!onKeyDown}
-      tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={pan || undefined}
+      tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={hand || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
       onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
       onPointerLeave={() => onHover?.(null, 0)}>
@@ -154,8 +158,8 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, f
         width={box.right - box.left} height={box.top - box.bottom} />}
     </svg>
     <div className="eng-import-canvas-tools" data-labeled={labeledControls || undefined}>
-      <Button size="sm" type="button" variant="secondary" aria-label={label + "平移"} aria-pressed={pan}
-        title={pan ? "退出平移" : "拖动画布"} onClick={() => { onHover?.(null, 0); setPan(value => !value); }}>
+      <Button size="sm" type="button" variant="secondary" aria-label={label + "平移"} aria-pressed={hand}
+        disabled={boxMode} title={hand ? "退出平移" : "拖动画布"} onClick={() => { onHover?.(null, 0); setPan(value => !value); }}>
         <Hand size={14} aria-hidden="true" />{labeledControls && "平移"}
       </Button>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "缩小"} disabled={zoom <= .5}

@@ -7,6 +7,8 @@ export type Outline = { type: "circle"; diameter: number }
   | { type: "rectangle" | "slot"; width: number; height: number }
   | { type: "profile"; width: number; height: number; contour?: CutContour };
 export type Turn = 0 | 90 | 180 | 270;
+export const openingCapacity = 300;
+export const openingCapacityMessage = "单柜最多可保存 " + openingCapacity + " 个加工孔位。";
 export type HoleAlignment = {
   from: Point; to: Point; scale: number; turn: Turn; flip: boolean; reverseU?: boolean;
 };
@@ -271,7 +273,7 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
   for (const source of candidates) {
     const hole = projectOpening(source, { from, to, scale, turn, flip, reverseU }, face.id, sourceId);
     if (!hole) continue;
-    const previous = boardHoles.find(item => sameOpening(hole, item));
+    const previous = boardHoles.find(item => sameOpening(hole, item)) ?? group.find(item => sameOpening(hole, item));
     if (previous) {
       result.push({ source, hole: previous, state: "existing", note: previous.id });
       continue;
@@ -279,7 +281,7 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
     const [width, height] = dimensionsOf(hole);
     const geometryIssue = ![width, height, hole.u, hole.v].every(Number.isFinite) || Math.min(width, height) <= 0
       ? "轮廓尺寸或坐标无效。" : "";
-    const capacityIssue = existing.length + group.length >= 300 ? "单柜最多可保存 300 个加工孔位。" : "";
+    const capacityIssue = existing.length + group.length >= openingCapacity ? openingCapacityMessage : "";
     const note = geometryIssue || capacityIssue;
     result.push({ source, hole, state: note ? "conflict" : "new", note });
     if (!note) group.push(hole);

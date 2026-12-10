@@ -28,6 +28,7 @@ async page => {
   await main.getByRole("button", { name: "门板", exact: true }).click();
   await main.getByRole("button", { name: "导入孔组", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /^导入孔组/ });
+  const review = page.getByRole("dialog", { name: "核对本板孔组", exact: true });
   const button = name => dialog.getByRole("button", { name, exact: true });
   await dialog.getByRole("button", { name: /^继续使用固定基准/ }).click();
   const original = dialog.getByRole("link", { name: "AE00.600.800.250.dwg", exact: true });
@@ -88,9 +89,12 @@ async page => {
   await list.locator("summary").click();
   const uncertain = list.getByRole("checkbox", { name: "异形轮廓 204 · 用途待确认", exact: true });
   await uncertain.click();
-  check(await dialog.getByText("轮廓接近板框，确认用途。").isVisible()
-    && await button("作为开口").isVisible(), "单独近板框轮廓可以确认用途");
-  await button("用作板框").click();
+  await button("保存本板开孔").click();
+  check(await review.getByText("轮廓接近板框，确认用途。").isVisible()
+    && await review.getByRole("button", { name: "作为开口", exact: true }).isVisible(), "单独近板框轮廓可以确认用途");
+  await review.getByRole("button", { name: "用作板框", exact: true }).click();
+  await review.getByRole("button", { name: "返回图纸", exact: true }).click();
+  await review.waitFor({ state: "hidden" });
   check(await uncertain.count() === 0 && await outline(203).getAttribute("data-state") === "frame",
     "手动确认的板框仅保留定位用途");
   await list.locator("summary").click();
@@ -111,8 +115,9 @@ async page => {
   check(await target.locator('[data-state="new"][data-hole-id="238"]').getAttribute("d") === position,
     "换板回来后固定基准和异形孔坐标一致");
 
-  await dialog.getByRole("checkbox", { name: "确认将 1 个异形轮廓作为贯穿开口", exact: true }).check();
   await button("保存本板开孔").click();
+  await review.getByRole("button", { name: "确认所选并保存 63 孔", exact: true }).click();
+  await review.waitFor({ state: "hidden" });
   await dialog.getByText("已暂存 1 块板 · 63 孔", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: /^应用全部孔组/ }).click();
   await dialog.waitFor({ state: "hidden" });
