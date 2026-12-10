@@ -200,6 +200,47 @@ class ModelProjectTest(unittest.TestCase):
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/hole-imports/" + source_id))
 
+    def test_batch_hole_import_preserves_prior_holes_and_is_atomic(self):
+        data = self.local_project()
+        key = data["id"]
+        created = self.request("/model-projects", data)
+        self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
+        self.finish_cad(key, 1, faces=[
+            {"id": "door", "width": 488, "height": 690, "margin": 2},
+            {"id": "mount", "width": 450, "height": 650, "margin": 2},
+        ])
+        baseline = self.project(key)
+        draft = baseline["workingDraft"]
+        draft["value"] = wb.engineering_projects.initial_draft(baseline["source"])
+        existing = {"id": "H1", "face": "door", "u": 85, "v": 185, "type": "circle", "diameter": 12}
+        draft["value"]["holes"] = [existing]
+        saved = self.project(key, "/draft", draft)
+        source_id = "e" * 32
+        with self.db:
+            self.db.execute(
+                """INSERT INTO engineering_hole_sources(id,project_id,face,name,format,digest,content,result)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (source_id, key, "door", "整柜.dxf", "dxf", "drawing", b"original", '{"holes":[]}'),
+            )
+        mount = {"face": "mount", "u": 40, "v": 95, "type": "circle", "diameter": 10, "sourceId": source_id}
+        door = {**mount, "face": "door", "u": 180}
+        request = {"holes": [mount, door], "draftVersion": saved["version"],
+                   "geometryRevision": 1, "draftGeometry": False}
+        path = "/hole-imports/apply"
+        self.denied(404, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "sourceId": "0" * 32}]}))
+        self.assertEqual(self.project(key)["workingDraft"], saved)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 0)
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "u": 1}]}))
+        result = self.project(key, path, request)
+        self.assertEqual(result["version"], saved["version"] + 1)
+        self.assertEqual(result["value"]["holes"][0], saved["value"]["holes"][0])
+        self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
+                         [("mount", source_id), ("door", source_id)])
+        self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3"])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 1)
+        self.denied(409, lambda: self.project(key, path, request))
+        self.assertEqual(self.project(key)["workingDraft"], result)
+
     def test_linked_cut_cannot_be_removed_from_an_archived_model(self):
         data = self.local_project()
         key = data["id"]

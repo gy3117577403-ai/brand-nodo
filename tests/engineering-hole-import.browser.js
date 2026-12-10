@@ -103,13 +103,14 @@ async page => {
     await targetAt(10, 45);
     await action("核对尺寸").click();
     await dialog.getByRole("alert").filter({ hasText: "超出板面加工范围" }).waitFor();
-    assert(await action("应用孔组").isDisabled(), "越界孔禁止应用");
+    assert(await action("保存本板开孔").isDisabled() && await action("应用全部孔组").isDisabled(), "越界孔禁止应用");
     await action("调整基准").click();
     await goodPosition();
     await dialog.getByText("新增", { exact: false }).filter({ hasText: "3" }).first().waitFor();
     assert(await target.locator('[data-state="new"]').count() === 3, "右开门图上显示三个放置孔");
     await capture("engineering-hole-group-review.jpg");
-    await action("应用孔组").click();
+    await action("保存本板开孔").click();
+    await action("应用全部孔组").click();
     await plateCount("门板", 3).waitFor();
     await plateCount("安装板", 0).waitFor();
     await button("撤销上次导入（3 孔）").waitFor();
@@ -161,7 +162,8 @@ async page => {
     await boxSelect(3);
     await action("使用图纸原点").click();
     await goodPosition();
-    await action("应用孔组").click();
+    await action("保存本板开孔").click();
+    await action("应用全部孔组").click();
     await button("保存修订").click();
     const review = tab.getByRole("dialog", name("确认配置变更"));
     await review.getByText("孔位 H1", { exact: true }).waitFor();
@@ -195,7 +197,7 @@ async page => {
     await boxSelect(3);
     await action("使用图纸原点").click();
     await goodPosition();
-    assert(await target.locator('[data-state="existing"]').count() === 3 && await action("应用孔组").isDisabled(),
+    assert(await target.locator('[data-state="existing"]').count() === 3 && await action("保存本板开孔").isDisabled(),
       "重复导入全部识别为已存在");
     await action("关闭孔组导入").click();
     await button("保存修订").click();

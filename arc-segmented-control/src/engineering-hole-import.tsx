@@ -1,11 +1,11 @@
 import { ArrowLeft, ArrowRight, Clipboard, FileUp, FlipHorizontal2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
-import { getHoleImport, holeImportFileUrl, startHoleImport,
-  type CabinetFace, type CabinetHole, type HoleImportDrawing, type HoleImportStatus } from "./engineering-api";
+import { applyHoleImports, getHoleImport, holeImportFileUrl, startHoleImport,
+  type CabinetFace, type CabinetHole, type HoleImportDrawing, type HoleImportStatus, type SavedCabinetDraft } from "./engineering-api";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
 import { boundsOf, dimensionsOf, edgeClearance, encloses, holeSizeText, includesPoint, millimetres, outlineDistance,
   placeHoleGroup, selectableProfile, shapeNames, sourcePlateDatum, sourcePlateFrames, unitScales,
@@ -29,6 +29,7 @@ type BoardPlacement = {
   focus: number | null;
   profileConfirmed: boolean;
 };
+type PlacementEdit = Partial<BoardPlacement> | ((previous: BoardPlacement) => Partial<BoardPlacement>);
 const emptyAlignment: Alignment = { from: null, target: null, turn: 0, flip: false };
 const emptyPlacement: BoardPlacement = {
   selected: new Set(), manual: null, adjusting: false, focus: null, profileConfirmed: false,
@@ -88,24 +89,42 @@ function pickedHole(holes: Candidate[], point: Point, tolerance: number) {
 
 const boardCenter = (hole: CabinetHole) => ({ x: hole.u, y: hole.v });
 
-export function HoleImportDialog({ project, face, name, holes, geometryRevision, draftGeometry, rightHand, opener, saveDraft,
-  boards, onBoardChange, onClose, onApply }: {
+export function HoleImportDialog({ project, face, name, holes, geometryRevision, draftGeometry, draftVersion, rightHand, opener, saveDraft,
+  boards, onBoardChange, onClose, onApplied }: {
   project: string; face: CabinetFace; name: string; holes: CabinetHole[];
-  geometryRevision: number; draftGeometry: boolean; rightHand: boolean; opener: HTMLButtonElement;
+  geometryRevision: number; draftGeometry: boolean; draftVersion: number; rightHand: boolean; opener: HTMLButtonElement;
   saveDraft: () => Promise<number | null>;
   boards: BoardOption[];
   onBoardChange: (id: string) => void;
   onClose: () => void;
-  onApply: (holes: CabinetHole[]) => boolean;
+  onApplied: (saved: SavedCabinetDraft, count: number) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const running = useRef<AbortController | null>(null);
   const [source, setSource] = useState<Ready | null>(null);
   const [pending, setPending] = useState("");
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [batch, setBatch] = useState<{ version: number; holes: CabinetHole[] } | null>(null);
+  const [placements, setPlacements] = useState<Record<string, BoardPlacement>>({});
   const nextBoard = boards[boards.findIndex(board => board.id === face.id) + 1];
+  const selection = placements[face.id] ?? emptyPlacement;
+  const staged = batch?.holes ?? [];
+  const staleBatch = Boolean(batch && batch.version !== draftVersion);
+  const pendingBoards = Object.values(placements).filter(board => board.selected.size).length;
+  const counts = new Map<string, number>();
+  for (const hole of staged) counts.set(hole.face, (counts.get(hole.face) ?? 0) + 1);
+  const busy = Boolean(pending) || applying;
+  const canApply = !busy && !staleBatch && staged.length > 0 && pendingBoards === 0;
   useEffect(() => () => { running.current?.abort(); }, []);
+
+  function editPlacement(update: PlacementEdit) {
+    setPlacements(previous => {
+      const active = previous[face.id] ?? emptyPlacement;
+      return { ...previous, [face.id]: { ...active, ...(typeof update === "function" ? update(active) : update) } };
+    });
+  }
 
   async function importFile(file: File) {
     if (running.current) return;
@@ -129,6 +148,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       while (!controller.signal.aborted) {
         const status = await getHoleImport(project, id, controller.signal);
         if (status.state === "ready") {
+          if (status.id !== source?.id) setPlacements({});
           setSource(status);
           return;
         }
@@ -171,49 +191,70 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
     }
   }
 
-  async function applyGroup(added: CabinetHole[], next?: BoardOption) {
-    if (!source || running.current) return false;
-    if (holes.length + added.length > 300) {
-      setError("每个工程最多应用 300 个工艺孔。请减少本次选孔数量。");
-      return false;
-    }
+  function stageBoard(added: CabinetHole[], next?: BoardOption) {
+    if (busy || staleBatch || !added.length || added.some(hole => hole.face !== face.id)) return;
+    setBatch(previous => ({ version: previous?.version ?? draftVersion, holes: [...(previous?.holes ?? []), ...added] }));
+    editPlacement(emptyPlacement);
+    setError("");
+    setNotice(name + "已暂存 " + added.length + " 孔。");
+    if (next) onBoardChange(next.id);
+  }
+
+  function removeStagedBoard() {
+    setBatch(previous => {
+      if (!previous) return null;
+      const holes = previous.holes.filter(hole => hole.face !== face.id);
+      return holes.length ? { ...previous, holes } : null;
+    });
+    setNotice(name + "的暂存孔组已撤回。");
+    setError("");
+  }
+
+  function requestClose() {
+    if (applying) return;
+    if (staged.length && !window.confirm("暂存的孔组还未应用。关闭后将放弃本次暂存，继续关闭？")) return;
+    onClose();
+  }
+
+  const applyBatch = useCallback(async () => {
+    if (!canApply || !batch || running.current) return;
     const controller = new AbortController();
     running.current = controller;
     setError("");
     setNotice("");
-    setPending("正在应用孔组");
+    setApplying(true);
     try {
-      const draftVersion = await saveDraft();
-      if (controller.signal.aborted) return false;
-      if (draftVersion === null) throw new Error("请先完成草稿暂存，再应用孔组。");
-      await startHoleImport(project, { sourceId: source.id, face: face.id,
-        geometryRevision, draftGeometry, draftVersion }, controller.signal);
-      if (controller.signal.aborted) return false;
-      if (!onApply(added)) throw new Error("当前工程配置已变化，请重新核对板面。");
-      if (next) {
-        onBoardChange(next.id);
-        setNotice(name + "已应用 " + added.length + " 孔。");
-      } else onClose();
-      return true;
+      const saved = await applyHoleImports(project, { holes: batch.holes,
+        geometryRevision, draftGeometry, draftVersion: batch.version }, controller.signal);
+      if (!controller.signal.aborted) onApplied(saved, batch.holes.length);
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "应用孔组失败。");
-      return false;
     } finally {
       if (!controller.signal.aborted) {
         running.current = null;
-        setPending("");
+        setApplying(false);
       }
     }
-  }
+  }, [batch, canApply, draftGeometry, geometryRevision, onApplied, project]);
+
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      if (!event.repeat) void applyBatch();
+    }
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [applyBatch]);
 
   const actions = <>
     <Button size="sm" variant={source ? "secondary" : "primary"} onClick={() => input.current?.click()}
-      disabled={Boolean(pending)}><FileUp size={15} aria-hidden="true" />{source ? "更换图纸" : "选择图纸"}</Button>
+      disabled={busy}><FileUp size={15} aria-hidden="true" />{source ? "更换图纸" : "选择图纸"}</Button>
     <Button size="sm" variant="secondary" onClick={() => void pasteImage()}
-      disabled={Boolean(pending)}><Clipboard size={15} aria-hidden="true" />粘贴截图</Button>
+      disabled={busy}><Clipboard size={15} aria-hidden="true" />粘贴截图</Button>
   </>;
 
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+  return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
     <DialogContent className={"arc-workbench-theme eng-theme eng-import-dialog" + (source ? " eng-import-dialog-loaded" : "")}
       title={"导入孔组 · " + name} closeLabel="关闭孔组导入" onPaste={paste}
       onCloseAutoFocus={event => { event.preventDefault(); opener.focus(); }}>
@@ -226,7 +267,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       <div className={source ? "eng-import-filebar" : "eng-import-drop"}
         onDragOver={event => { event.preventDefault(); }}
         onDrop={event => { event.preventDefault(); const file = event.dataTransfer.files[0]; if (file) void importFile(file); }}
-        aria-busy={Boolean(pending)}>
+        aria-busy={busy}>
         {source ? <a href={holeImportFileUrl(project, source.id, "original")} className="eng-import-filename"
           title="下载导入原图" download>{source.name}</a> : <>
           <span className="eng-import-file-icon"><FileUp size={24} aria-hidden="true" /></span>
@@ -235,8 +276,11 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
         <div className="eng-import-buttons">
           {source && <div className="eng-import-board-picker">
             <Select label="目标板面" className="eng-import-board-select" value={face.id}
-              options={boards.map(board => ({ value: board.id, label: board.name + " · " + board.count + " 孔" }))}
-              popupClassName={engineeringSelectPopup} disabled={Boolean(pending)} onValueChange={id => {
+              options={boards.map(board => {
+                const count = counts.get(board.id);
+                return { value: board.id, label: board.name + " · " + board.count + " 孔" + (count ? " · 暂存 " + count + " 孔" : "") };
+              })}
+              popupClassName={engineeringSelectPopup} disabled={busy} onValueChange={id => {
                 setError("");
                 setNotice("");
                 onBoardChange(id);
@@ -246,20 +290,34 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
         </div>
         {!source && <small>也可按 <kbd>Ctrl+V</kbd> 粘贴截图</small>}
       </div>
-      {pending && <p className="eng-import-feedback" role="status">{pending}…</p>}
-      {error && <p className="eng-import-feedback eng-import-error" role="alert">{error}</p>}
+      {busy && <p className="eng-import-feedback" role="status">{applying ? "正在应用全部孔组" : pending}…</p>}
+      {(error || staleBatch) && <p className="eng-import-feedback eng-import-error" role="alert">
+        {staleBatch ? "工程草稿已更新。请撤回本次暂存，按最新孔位重新核对。" : error}
+      </p>}
       {notice && <p className="eng-import-feedback" role="status">{notice}</p>}
       {source ? <PlacementReview key={source.id} source={source} project={project} face={face} name={name} rightHand={rightHand}
-        holes={holes} busy={Boolean(pending)} nextBoard={nextBoard} onApply={applyGroup} />
-        : <footer className="eng-import-footer"><Button variant="secondary" onClick={onClose}>取消</Button></footer>}
+        holes={holes} staged={staged} stagedBoards={counts.size} pendingBoards={pendingBoards}
+        selection={selection} editPlacement={editPlacement} busy={busy} staleBatch={staleBatch}
+        nextBoard={nextBoard} onStage={stageBoard} onUnstage={removeStagedBoard} canApply={canApply} onApply={applyBatch} />
+        : <footer className="eng-import-footer"><Button variant="secondary" onClick={requestClose}>取消</Button></footer>}
     </DialogContent>
   </Dialog>;
 }
 
-function PlacementReview({ source, project, face, name, rightHand, holes, busy, nextBoard, onApply }: {
+function PlacementReview({ source, project, face, name, rightHand, holes, staged, stagedBoards, pendingBoards,
+  selection, editPlacement, busy, staleBatch, nextBoard, onStage, onUnstage, canApply, onApply }: {
   source: Ready; project: string; face: CabinetFace; name: string; rightHand: boolean; holes: CabinetHole[]; busy: boolean;
+  staged: CabinetHole[];
+  stagedBoards: number;
+  pendingBoards: number;
+  selection: BoardPlacement;
+  editPlacement: (update: PlacementEdit) => void;
+  staleBatch: boolean;
   nextBoard?: BoardOption;
-  onApply: (holes: CabinetHole[], next?: BoardOption) => Promise<boolean>;
+  onStage: (holes: CabinetHole[], next?: BoardOption) => void;
+  onUnstage: () => void;
+  canApply: boolean;
+  onApply: () => Promise<void>;
 }) {
   const geometry = source.geometry;
   const isImage = Boolean(geometry.image);
@@ -270,20 +328,14 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const boardView = (point: Point) => reverseU ? { x: face.width - point.x, y: point.y } : point;
   const axes = (rightHand ? face.axes.replace(/[左右]/g, side => side === "左" ? "右" : "左") : face.axes).replace(/；/g, " · ");
   const boardHoles = holes.filter(hole => hole.face === face.id);
+  const stagedHoles = staged.filter(hole => hole.face === face.id);
   const boardCorners = [{ x: 0, y: 0 }, { x: face.width, y: 0 }, { x: 0, y: face.height },
-    { x: face.width, y: face.height }, ...boardHoles.map(boardCenter)];
+    { x: face.width, y: face.height }, ...boardHoles.map(boardCenter), ...stagedHoles.map(boardCenter)];
   const [unit, setUnit] = useState(geometry.unit);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [distance, setDistance] = useState("");
   const [showProfiles, setShowProfiles] = useState(false);
-  const [placements, setPlacements] = useState<Record<string, BoardPlacement>>({});
-  const { selected, manual, adjusting, focus, profileConfirmed } = placements[face.id] ?? emptyPlacement;
-  function editPlacement(update: Partial<BoardPlacement> | ((previous: BoardPlacement) => Partial<BoardPlacement>)) {
-    setPlacements(previous => {
-      const active = previous[face.id] ?? emptyPlacement;
-      return { ...previous, [face.id]: { ...active, ...(typeof update === "function" ? update(active) : update) } };
-    });
-  }
+  const { selected, manual, adjusting, focus, profileConfirmed } = selection;
   const pixelDistance = scalePoints.length === 2 ? Math.hypot(scalePoints[1].x - scalePoints[0].x, scalePoints[1].y - scalePoints[0].y) : 0;
   const scale = isImage ? (pixelDistance > 0 && Number(distance) > 0 ? Number(distance) / pixelDistance : 0)
     : unit ? unitScales[unit] : 0;
@@ -306,7 +358,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const selectableIds = new Set(selectable.map(hole => hole.id));
   const profilesAvailable = !isImage && geometry.holes.some(hole => !hole.reference && eligibleProfile(hole));
   const placement = from && to && datum && scale > 0 && Number.isFinite(scale) ? placeHoleGroup({
-    candidates, sourceId: source.id, from, to, scale, turn, flip, reverseU: reverseDoorU, face, existing: holes,
+    candidates, sourceId: source.id, from, to, scale, turn, flip, reverseU: reverseDoorU, face, existing: [...holes, ...staged],
     check: (hole, others) => legacyHoleIssue(hole, face, others),
   }) : [];
   const placed = placement.filter(row => row.state === "new");
@@ -314,7 +366,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const inspected = placement.find(row => row.source.id === focus) ?? conflicts[0];
   const ready = placement.length > 0;
   const profileCount = placed.filter(row => row.hole.type === "profile").length;
-  const canApply = !busy && placed.length > 0 && conflicts.length === 0 && (!profileCount || profileConfirmed);
+  const canStage = !busy && !staleBatch && placed.length > 0 && conflicts.length === 0 && (!profileCount || profileConfirmed);
   const prompt = !adjusting ? (ready ? (placed.length || conflicts.length ? "点孔核对坐标和净距。" : "当前孔组已存在。")
     : selected.size ? "请手动选取两边的对应基准。" : selectable.length ? "拖框选孔，单击可补选。" : "当前没有可选轮廓。")
     : isImage && scalePoints.length < 2 ? "在原图上取两个已知距离的点。"
@@ -381,8 +433,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const imageUrl = source.preview ? holeImportFileUrl(project, source.id, "preview") : "";
   const markerSize = Math.max(bounds.right - bounds.left, bounds.top - bounds.bottom) / 90;
   const label = (hole: Candidate) => shapeNames[hole.type] + " " + (hole.id + 1);
-  async function apply(next?: BoardOption) {
-    if (canApply && await onApply(placed.map(row => row.hole), next)) editPlacement(emptyPlacement);
+  function stage(next?: BoardOption) {
+    if (canStage) onStage(placed.map(row => row.hole), next);
   }
   return <>
     <div className="eng-import-panes">
@@ -428,6 +480,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
       </section>
       <section className="eng-import-pane" aria-label="目标板面" data-tools-on-left={toolsOnLeft || undefined}>
         <header><h3>{name}</h3><div>
+          {stagedHoles.length > 0 && <Button size="sm" variant="ghost" disabled={busy}
+            onClick={onUnstage}>撤回本板暂存</Button>}
           {flip ? <span className="eng-import-datum-status">已左右翻转</span> : !manual && automatic &&
             <span className="eng-import-datum-status" title={reverseDoorU ? "原图左下对齐门板左下" : undefined}>自动对齐</span>}
           <strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
@@ -437,6 +491,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
           <rect className="eng-import-margin" x={face.margin} y={-face.height + face.margin} vectorEffect="non-scaling-stroke"
             width={Math.max(0, face.width - 2 * face.margin)} height={Math.max(0, face.height - 2 * face.margin)} />
           {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="archived" />)}
+          {stagedHoles.map(hole => <HoleOutline key={hole.sourceId + "|" + hole.id + "|" + hole.u + "|" + hole.v}
+            shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="staged" />)}
           {datum && <ImportMarker point={datum} size={Math.max(face.width, face.height) / 80} state="datum" />}
           {placement.map(row => <HoleOutline key={row.source.id} shape={row.hole} point={boardView(boardCenter(row.hole))}
             holeId={String(row.source.id)} reverseU={reverseU} state={row.state} />)}
@@ -471,6 +527,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
     </div>}
     <footer className="eng-import-footer">
       <div className="eng-import-summary" aria-live="polite">
+        {staged.length > 0 && <strong>已暂存 {stagedBoards} 块板 · {staged.length} 孔</strong>}
         <strong>已选 {selected.size} 孔</strong>
         {ready && <>
           <span>新增 <b>{placed.length}</b></span>
@@ -478,7 +535,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
             <span>已存在 <b>{placement.length - placed.length - conflicts.length}</b></span>}
           {conflicts.length > 0 && <span data-conflict>需处理 <b>{conflicts.length}</b></span>}
         </>}
-        <small>{prompt}</small>
+        <small>{staged.length > 0 && pendingBoards > 0 ? pendingBoards + " 块板面有选孔待保存" : prompt}</small>
       </div>
       <div className="eng-import-buttons">
         {adjusting ? <>
@@ -498,10 +555,16 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
           </label>}
           <Button variant="secondary" disabled={busy || !selected.size}
             onClick={() => editPlacement({ adjusting: true, manual: alignment })}>调整基准</Button>
-          <Button variant={nextBoard ? "secondary" : "primary"} disabled={!canApply} onClick={() => void apply()}>应用孔组</Button>
-          {nextBoard && <Button disabled={!canApply} title={"应用后切到" + nextBoard.name} onClick={() => void apply(nextBoard)}>
-            应用并换板 <ArrowRight size={15} aria-hidden="true" />
+          {selected.size > 0 && !canStage && <Button variant="ghost" disabled={busy}
+            onClick={() => editPlacement(emptyPlacement)}>清空选孔</Button>}
+          <Button variant="secondary" disabled={!canStage} onClick={() => stage()}>保存本板开孔</Button>
+          {nextBoard && <Button variant="secondary" disabled={!canStage} title={"暂存后切到" + nextBoard.name}
+            onClick={() => stage(nextBoard)}>
+            保存并换板 <ArrowRight size={15} aria-hidden="true" />
           </Button>}
+          <Button disabled={!canApply} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void onApply()}>
+            应用全部孔组 <kbd className="eng-import-shortcut" aria-hidden="true">Ctrl＋回车</kbd>
+          </Button>
         </>}
       </div>
     </footer>

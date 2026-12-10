@@ -326,7 +326,7 @@ def editable_sales(db, task):
     return (task["state"] == "working" and not changes.open_change(db, task))
 
 
-def start_hole_import(db, row, task, data, exchange):
+def hole_import_geometry(db, row, task, data):
     if task is not None:
         need(editable_sales(db, task), "当前销售交接仅可回查孔位。", 409)
     active = active_model(db, row, task)
@@ -334,8 +334,6 @@ def start_hole_import(db, row, task, data, exchange):
     version = data.get("draftVersion")
     need(row["draft"] and type(version) is int and version == row["draft_version"]
          and json.loads(row["draft_base"]) == base, "工程草稿已更新，请重新载入后再导入。", 409)
-    face = data.get("face")
-    need(face in openings.FACES, "请选择可加工的板面。")
     revision = data.get("geometryRevision")
     use_draft = data.get("draftGeometry")
     need(type(revision) is int and type(use_draft) is bool, "板面来源无效。")
@@ -351,10 +349,44 @@ def start_hole_import(db, row, task, data, exchange):
          and cabinet.dimensions(draft["dimensions"]) == spec["dimensions"],
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], revision, workspace=use_draft or task is None))
+    return draft, mesh
+
+
+def start_hole_import(db, row, task, data, exchange):
+    face = data.get("face")
+    need(face in openings.FACES, "请选择可加工的板面。")
+    _, mesh = hole_import_geometry(db, row, task, data)
     need(any(board.get("id") == face for board in mesh.get("faces", [])), "当前模型没有该加工面。", 409)
     if "sourceId" in data:
         return hole_import.bind_face(db, row["id"], face, data["sourceId"])
     return hole_import.start(db, row["id"], face, data, exchange)
+
+
+def apply_hole_batch(db, row, task, data):
+    draft, mesh = hole_import_geometry(db, row, task, data)
+    proposed = data.get("holes")
+    need(isinstance(proposed, list) and proposed and len(draft["holes"]) + len(proposed) <= 300,
+         "请选择已暂存的孔组。每个工程最多保存 300 个加工孔位。")
+    need(all(isinstance(hole, dict) and "sourceId" in hole for hole in proposed), "孔组缺少对应的原图。")
+
+    used = {int(hole["id"][1:]) for hole in draft["holes"]}
+    number = max(used, default=0)
+    numbered = []
+    for hole in proposed:
+        number = number % 9999 + 1
+        while number in used:
+            number = number % 9999 + 1
+        used.add(number)
+        numbered.append({**hole, "id": f"H{number}"})
+    added = openings.normalize(numbered, keep_source=True)
+    openings.validate_faces(mesh, added, True)
+
+    # Source associations and the draft advance together in the caller's transaction.
+    for face, source in dict.fromkeys((hole["face"], hole["sourceId"]) for hole in added):
+        hole_import.bind_face(db, row["id"], face, source)
+    value = {**draft, "holes": [*draft["holes"], *added],
+             "lastHoleGroup": [hole["id"] for hole in added], "lastHoleRemoval": None}
+    return save_draft(db, row, task, {"version": data["draftVersion"], "base": json.loads(row["draft_base"]), "value": value})
 
 
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):

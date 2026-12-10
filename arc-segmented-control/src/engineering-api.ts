@@ -408,6 +408,9 @@ export const startHoleImport = (project: string, data: {
   face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
 } & ({ name: string; content: string } | { sourceId: string }), signal: AbortSignal) =>
   request<{id: string}>(holeImportPath(project), data, signal);
+export const applyHoleImports = (project: string, data: {
+  holes: CabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+}, signal: AbortSignal) => request<SavedCabinetDraft>(holeImportPath(project) + "/apply", data, signal);
 export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
   request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
 

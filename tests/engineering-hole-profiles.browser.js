@@ -101,7 +101,7 @@ async page => {
   const coords = (await review.innerText()).match(/U ([\d.]+) \/ V ([\d.]+)/);
   assert(coords && Math.abs(Number(coords[1]) - u) < .001 && Math.abs(Number(coords[2]) - v) < .001,
     "点孔核对坐标与原图相对板框的实距一致");
-  const dialogBounds = await dialog.boundingBox(), applyBounds = await action("应用孔组").boundingBox();
+  const dialogBounds = await dialog.boundingBox(), applyBounds = await action("应用全部孔组").boundingBox();
   assert(applyBounds.y + applyBounds.height <= dialogBounds.y + dialogBounds.height, "确认按钮在弹窗范围内");
   assert(!(await read()).workingDraft.value?.holes.length, "框选和核对尚未写入草稿");
   const candidates = source.locator('[data-state="candidate"]');
@@ -147,14 +147,15 @@ async page => {
   }
 
   if (rightDoorOnly) {
-    await action("应用孔组").click();
+    await action("保存本板开孔").click();
+    await action("应用全部孔组").click();
     await dialog.waitFor({ state: "hidden" });
     await button("门板").getByText("1 孔", { exact: true }).waitFor();
     await archiveDoor();
     assert(!errors.length, errors.join("\n"));
     return { revision: 5, leftDistance, u, v, manualFlipChecked: true };
   }
-  await action("应用并换板").click();
+  await action("保存并换板").click();
   await dialog.getByRole("heading", { name: "顶板", exact: true }).waitFor();
   const view = await source.getAttribute("viewBox");
   await dialog.getByRole("combobox", { name: "目标板面", exact: true }).click();
@@ -175,10 +176,11 @@ async page => {
   assert(paths.every(path => path.includes(" A ") && path.endsWith(" Z")), "预览保留圆弧与闭合轮廓");
   await clickDrawing(target, profiles[0].x + 1571.442663, profiles[0].y - 873.963304);
   await review.getByText(/定位点.*U 157.45.*V 656/).waitFor();
-  assert(await action("应用孔组").isDisabled(), "确认贯穿开口前禁止应用");
+  assert(await action("保存本板开孔").isDisabled(), "确认贯穿开口前禁止暂存");
   await capture("engineering-hole-profile-left-side.jpg");
   await dialog.getByRole("checkbox", { name: "确认将 18 个异形轮廓作为贯穿开口", exact: true }).check();
-  await action("应用孔组").click();
+  await action("保存本板开孔").click();
+  await action("应用全部孔组").click();
   await dialog.waitFor({ state: "hidden" });
   await button("围板左侧").getByText("18 孔", { exact: true }).waitFor();
   await main.getByText("草稿已暂存", { exact: true }).waitFor();

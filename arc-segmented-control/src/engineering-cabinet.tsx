@@ -8,8 +8,9 @@ import { Textarea } from "./arc/textarea/textarea";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { actOnEngineering, configurationChangeLabel, generateProjectModel, getModelProject, getModelProjects,
   hingeName, hinges, initializeCabinet, submitCabinetChange,
-  type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetHole, type CabinetModel, type CabinetPreview, type DoorHinge,
-  type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision, type SheetKey } from "./engineering-api";
+  type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetModel, type CabinetPreview, type DoorHinge,
+  type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision,
+  type SavedCabinetDraft, type SheetKey } from "./engineering-api";
 import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineering-cabinet-holes";
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
@@ -248,20 +249,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     void draftSync.flush();
   }
 
-  function applyHoleGroup(added: CabinetHole[]) {
-    if (!canEditHoles || !canImport || !added.length || holes.length + added.length > 300
-      || added.some(hole => hole.face !== plate.face?.id)) return false;
-    const ids = new Set(holes.map(hole => hole.id));
-    let number = Math.max(0, ...holes.map(hole => Number(hole.id.slice(1))));
-    const batch = added.map(hole => {
-      do { number = number % 9999 + 1; } while (ids.has("H" + number));
-      const id = "H" + number;
-      ids.add(id);
-      return { ...hole, id };
-    });
-    edit({ holes: [...holes, ...batch], lastHoleGroup: batch.map(hole => hole.id), lastHoleRemoval: undefined });
-    setSaveNotice("已应用 " + batch.length + " 个孔位。");
-    return true;
+  function showAppliedHoles(saved: SavedCabinetDraft, count: number) {
+    setConfiguration(previous => previous && previous.workingDraft.version <= saved.version
+      ? { ...previous, workingDraft: saved } : previous);
+    setSaveNotice("已应用 " + count + " 个孔位。");
+    setHoleImport(null);
   }
 
   function undoHoleGroup() {
@@ -583,10 +575,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </div>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
       name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}
+      draftVersion={draftSync.version}
       rightHand={rightHand} boards={visibleFaces.map(face => ({ id: face.id,
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
       onBoardChange={plate.selectFace}
-      opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApply={applyHoleGroup} />}
+      opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApplied={showAppliedHoles} />}
     {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
