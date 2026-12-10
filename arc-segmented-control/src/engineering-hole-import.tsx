@@ -16,6 +16,7 @@ import "./engineering-hole-import.css";
 
 type Ready = Extract<HoleImportStatus, { state: "ready" }>;
 type BoardOption = { id: string; name: string; count: number };
+type PendingBoard = { id: string; name: string; selectedCount: number };
 type Alignment = {
   from: Point | null;
   target: { u: string; v: string } | null;
@@ -112,11 +113,14 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
   const selection = placements[face.id] ?? emptyPlacement;
   const staged = batch?.holes ?? [];
   const staleBatch = Boolean(batch && batch.version !== draftVersion);
-  const pendingBoards = Object.values(placements).filter(board => board.selected.size).length;
+  const pendingBoards = boards.flatMap(({ id, name }) => {
+    const selectedCount = placements[id]?.selected.size ?? 0;
+    return selectedCount ? [{ id, name, selectedCount }] : [];
+  });
   const counts = new Map<string, number>();
   for (const hole of staged) counts.set(hole.face, (counts.get(hole.face) ?? 0) + 1);
   const busy = Boolean(pending) || applying;
-  const canApply = !busy && !staleBatch && staged.length > 0 && pendingBoards === 0;
+  const canApply = !busy && !staleBatch && staged.length > 0;
   useEffect(() => () => { running.current?.abort(); }, []);
 
   function editPlacement(update: PlacementEdit) {
@@ -210,6 +214,12 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
     setError("");
   }
 
+  function selectBoard(id: string) {
+    setError("");
+    setNotice("");
+    onBoardChange(id);
+  }
+
   function requestClose() {
     if (applying) return;
     if (staged.length && !window.confirm("暂存的孔组还未应用。关闭后将放弃本次暂存，继续关闭？")) return;
@@ -236,16 +246,6 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       }
     }
   }, [batch, canApply, draftGeometry, geometryRevision, onApplied, project]);
-
-  useEffect(() => {
-    function keyboard(event: KeyboardEvent) {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
-      event.preventDefault();
-      if (!event.repeat) void applyBatch();
-    }
-    window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
-  }, [applyBatch]);
 
   const actions = <>
     <Button size="sm" variant={source ? "secondary" : "primary"} onClick={() => input.current?.click()}
@@ -280,11 +280,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
                 const count = counts.get(board.id);
                 return { value: board.id, label: board.name + " · " + board.count + " 孔" + (count ? " · 暂存 " + count + " 孔" : "") };
               })}
-              popupClassName={engineeringSelectPopup} disabled={busy} onValueChange={id => {
-                setError("");
-                setNotice("");
-                onBoardChange(id);
-              }} />
+              popupClassName={engineeringSelectPopup} disabled={busy} onValueChange={selectBoard} />
           </div>}
           {actions}
         </div>
@@ -298,24 +294,26 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       {source ? <PlacementReview key={source.id} source={source} project={project} face={face} name={name} rightHand={rightHand}
         holes={holes} staged={staged} stagedBoards={counts.size} pendingBoards={pendingBoards}
         selection={selection} editPlacement={editPlacement} busy={busy} staleBatch={staleBatch}
-        nextBoard={nextBoard} onStage={stageBoard} onUnstage={removeStagedBoard} canApply={canApply} onApply={applyBatch} />
+        nextBoard={nextBoard} onStage={stageBoard} onUnstage={removeStagedBoard} onBoardChange={selectBoard}
+        canApply={canApply} onApply={applyBatch} />
         : <footer className="eng-import-footer"><Button variant="secondary" onClick={requestClose}>取消</Button></footer>}
     </DialogContent>
   </Dialog>;
 }
 
 function PlacementReview({ source, project, face, name, rightHand, holes, staged, stagedBoards, pendingBoards,
-  selection, editPlacement, busy, staleBatch, nextBoard, onStage, onUnstage, canApply, onApply }: {
+  selection, editPlacement, busy, staleBatch, nextBoard, onStage, onUnstage, onBoardChange, canApply, onApply }: {
   source: Ready; project: string; face: CabinetFace; name: string; rightHand: boolean; holes: CabinetHole[]; busy: boolean;
   staged: CabinetHole[];
   stagedBoards: number;
-  pendingBoards: number;
+  pendingBoards: PendingBoard[];
   selection: BoardPlacement;
   editPlacement: (update: PlacementEdit) => void;
   staleBatch: boolean;
   nextBoard?: BoardOption;
   onStage: (holes: CabinetHole[], next?: BoardOption) => void;
   onUnstage: () => void;
+  onBoardChange: (id: string) => void;
   canApply: boolean;
   onApply: () => Promise<void>;
 }) {
@@ -335,6 +333,28 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [distance, setDistance] = useState("");
   const [showProfiles, setShowProfiles] = useState(false);
+  const [reviewPending, setReviewPending] = useState(false);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const boardHeading = useRef<HTMLHeadingElement>(null);
+  const focusBoardAfterReview = useRef(false);
+  const hasPending = pendingBoards.length > 0;
+  const canRequestApply = canApply || (!busy && !staleBatch && hasPending);
+  const requestApply = useCallback(() => {
+    if (!canRequestApply || reviewPending) return;
+    if (hasPending) setReviewPending(true);
+    else void onApply();
+  }, [canRequestApply, hasPending, onApply, reviewPending]);
+
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      if (!event.repeat) requestApply();
+    }
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [requestApply]);
+
   const { selected, manual, adjusting, focus, profileConfirmed } = selection;
   const pixelDistance = scalePoints.length === 2 ? Math.hypot(scalePoints[1].x - scalePoints[0].x, scalePoints[1].y - scalePoints[0].y) : 0;
   const scale = isImage ? (pixelDistance > 0 && Number(distance) > 0 ? Number(distance) / pixelDistance : 0)
@@ -479,7 +499,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
         </div>}
       </section>
       <section className="eng-import-pane" aria-label="目标板面" data-tools-on-left={toolsOnLeft || undefined}>
-        <header><h3>{name}</h3><div>
+        <header><h3 ref={boardHeading} tabIndex={-1}>{name}</h3><div>
           {stagedHoles.length > 0 && <Button size="sm" variant="ghost" disabled={busy}
             onClick={onUnstage}>撤回本板暂存</Button>}
           {flip ? <span className="eng-import-datum-status">已左右翻转</span> : !manual && automatic &&
@@ -535,7 +555,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
             <span>已存在 <b>{placement.length - placed.length - conflicts.length}</b></span>}
           {conflicts.length > 0 && <span data-conflict>需处理 <b>{conflicts.length}</b></span>}
         </>}
-        <small>{staged.length > 0 && pendingBoards > 0 ? pendingBoards + " 块板面有选孔待保存" : prompt}</small>
+        {hasPending && <small>{pendingBoards.length} 块板面有选孔待保存</small>}
+        {(!hasPending || selected.size > 0) && <small>{prompt}</small>}
       </div>
       <div className="eng-import-buttons">
         {adjusting ? <>
@@ -562,11 +583,46 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
             onClick={() => stage(nextBoard)}>
             保存并换板 <ArrowRight size={15} aria-hidden="true" />
           </Button>}
-          <Button disabled={!canApply} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void onApply()}>
-            应用全部孔组 <kbd className="eng-import-shortcut" aria-hidden="true">Ctrl＋回车</kbd>
-          </Button>
         </>}
+        <Button ref={applyButton} disabled={!canRequestApply} aria-haspopup={hasPending ? "dialog" : undefined}
+          aria-keyshortcuts="Control+Enter Meta+Enter" onClick={requestApply}>
+          应用全部孔组 <kbd className="eng-import-shortcut" aria-hidden="true">Ctrl＋回车</kbd>
+        </Button>
       </div>
     </footer>
+    <Dialog open={reviewPending} onOpenChange={setReviewPending}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-import-pending-dialog"
+        title="还有板面未保存" description="点板面继续核对。" closeLabel="关闭待保存提示"
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          const target = focusBoardAfterReview.current ? boardHeading.current : applyButton.current;
+          target?.focus({ preventScroll: true });
+          focusBoardAfterReview.current = false;
+        }}>
+        <ul className="eng-import-pending-list">
+          {pendingBoards.map(board => <li key={board.id}>
+            <button type="button" onClick={() => {
+              focusBoardAfterReview.current = true;
+              setReviewPending(false);
+              onBoardChange(board.id);
+            }}>
+              <strong>{board.name}</strong>
+              <span className="eng-import-pending-count">{board.selectedCount} 孔待保存</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </li>)}
+        </ul>
+        <p className="eng-import-pending-note">{staged.length > 0
+          ? <>已暂存 <strong>{stagedBoards} 块板 · {staged.length} 孔</strong>。只应用暂存时，成功后会清除上面的待保存选孔。</>
+          : "请先保存要应用的板面。"}</p>
+        <footer className="eng-import-pending-actions">
+          <Button variant="secondary" onClick={() => setReviewPending(false)}>返回选孔</Button>
+          {staged.length > 0 && <Button disabled={!canApply} onClick={() => {
+            setReviewPending(false);
+            void onApply();
+          }}>只应用已暂存</Button>}
+        </footer>
+      </DialogContent>
+    </Dialog>
   </>;
 }

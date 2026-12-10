@@ -13,6 +13,8 @@ async page => {
   const requestPath = "/api/engineering/model-projects/" + project;
   const main = page.getByRole("main", { name: "3D 模型配置", exact: true });
   const dialog = page.getByRole("dialog", { name: /^导入孔组/ });
+  const review = page.getByRole("dialog", { name: "还有板面未保存", exact: true });
+  const applyStaged = review.getByRole("button", { name: "只应用已暂存", exact: true });
   const original = dialog.getByRole("region", { name: "原图画布", exact: true });
   const target = dialog.getByRole("region", { name: "目标板面画布", exact: true });
   const svg = original.locator(":scope > svg");
@@ -53,6 +55,11 @@ async page => {
     await action("使用图纸原点").click();
     await dialog.getByLabel("横向 U").fill(String(u));
     await dialog.getByLabel("纵向 V").fill(String(v));
+  }
+
+  async function pickCandidate(index = 0) {
+    const bounds = await svg.locator('[data-state="candidate"]').nth(index).boundingBox();
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   }
 
   const baseline = await configuration();
@@ -124,6 +131,11 @@ async page => {
   await page.mouse.move(first.x + first.width + 7, first.y + first.height + 7, { steps: 8 });
   await page.mouse.up();
   await dialog.getByText("已选 1 孔", { exact: true }).waitFor();
+  await action("应用全部孔组").click();
+  await review.getByRole("button", { name: /门板.*1 孔待保存/ }).waitFor();
+  assert(!await applyStaged.count() && !batches.length, "只有选孔时可以查看板面，不能提交空批次");
+  await page.keyboard.press("Escape");
+  await review.waitFor({ state: "hidden" });
   await action("调整基准").click();
   await align(120, 120);
 
@@ -140,42 +152,79 @@ async page => {
   assert(await sourceLink.getAttribute("href") === attachment, "自动切换到顶板时保留同一份原图");
   assert(!(await configuration()).workingDraft.value.holes.length && !batches.length, "保存并换板只暂存本板");
 
-  const second = await svg.locator('[data-state="candidate"]').last().boundingBox();
-  await page.mouse.click(second.x + second.width / 2, second.y + second.height / 2);
+  await pickCandidate(1);
   await dialog.getByText("已选 1 孔", { exact: true }).waitFor();
   await action("调整基准").click();
   await align(155, 15);
   await action("核对尺寸").click();
   await target.locator('[data-state="new"]').waitFor();
-  assert(await action("应用全部孔组").isDisabled(), "保留清晰的未暂存状态");
   await action("保存本板开孔").click();
   await dialog.getByText("已暂存 2 块板 · 2 孔", { exact: true }).waitFor();
   await selectBoard("门板");
   await target.locator('[data-state="staged"]').waitFor();
   assert((await configuration()).workingDraft.version === beforeBatch && batches.length === 0, "切回门板可核对暂存，草稿仍未写孔");
-  await capture("engineering-hole-batch-ready.jpg");
+  await selectBoard("底板");
+  await pickCandidate();
+  await selectBoard("安装板");
+  await pickCandidate();
+  await pickCandidate();
+  await selectBoard("门板");
+  await action("应用全部孔组").click();
+  const bottom = review.getByRole("button", { name: /底板.*1 孔待保存/ });
+  const mounting = review.getByRole("button", { name: /安装板.*2 孔待保存/ });
+  await bottom.waitFor();
+  await mounting.waitFor();
+  assert(await applyStaged.isEnabled() && !batches.length, "打开确认时列出两块待保存板面与各自孔数");
+  await capture("engineering-hole-pending-review.jpg");
+  await bottom.click();
+  await review.waitFor({ state: "hidden" });
+  await dialog.getByRole("heading", { name: "底板", exact: true }).waitFor();
+  await dialog.getByText("已选 1 孔", { exact: true }).waitFor();
+  await dialog.getByText("请手动选取两边的对应基准。", { exact: true }).waitFor();
+  await action("调整基准").click();
+  await align(155, 15);
+  await action("核对尺寸").click();
+  await action("保存本板开孔").click();
+  await dialog.getByText("已暂存 3 块板 · 3 孔", { exact: true }).waitFor();
+
   await page.keyboard.press("Control+Enter");
+  await mounting.waitFor();
+  await page.keyboard.press("Control+Enter");
+  assert(!await bottom.count() && await mounting.isVisible() && !batches.length, "快捷键打开确认，重复按键不会提交");
+  const failure = "验收模拟写入失败。";
+  await page.route("**" + requestPath + "/hole-imports/apply",
+    route => route.fulfill({ status: 503, json: { error: failure } }), { times: 1 });
+  await applyStaged.click();
+  await dialog.getByText(failure, { exact: true }).waitFor();
+  assert((await configuration()).workingDraft.version === beforeBatch, "失败时草稿保持原版本");
+  await action("应用全部孔组").click();
+  await mounting.waitFor();
+  await review.getByText("3 块板 · 3 孔", { exact: true }).waitFor();
+  await applyStaged.click();
   await dialog.waitFor({ state: "hidden" });
   await main.getByText("草稿已暂存", { exact: true }).waitFor();
 
   const saved = await configuration();
-  const [firstHole, secondHole] = saved.workingDraft.value.holes;
-  assert(firstHole.face === "door" && secondHole.face === "top" && saved.workingDraft.value.holes.length === 2,
-    "两块板分别保存一孔");
+  const savedHoles = saved.workingDraft.value.holes;
+  const appliedFaces = savedHoles.map(hole => hole.face);
+  const [firstHole, secondHole] = savedHoles;
+  assert(appliedFaces.join() === "door,top,bottom", "只有已暂存的三块板分别保存一孔");
   assert(firstHole.sourceId === secondHole.sourceId && attachment.includes(firstHole.sourceId)
     && firstHole.u !== secondHole.u, "同原图关联各自的板面孔");
   assert(posted.length === 2 && posted.every(item => item.content)
-    && batches.length === 1 && batches[0].holes.length === 2 && batches[0].draftVersion === beforeBatch
+    && batches.length === 2 && batches.every(batch => batch.holes.map(hole => hole.face).join() === appliedFaces.join()
+      && batch.draftVersion === beforeBatch)
     && saved.workingDraft.version === beforeBatch + 1,
-    "两板共用一次 DXF 解析，快捷键只提交一次批量请求");
+    "确认时只发送已暂存的孔，失败重试仅成功写入一次");
   await page.reload();
   await main.getByRole("button", { name: "板面开孔", exact: true }).click();
-  for (const name of ["门板", "顶板"]) {
+  for (const name of ["门板", "顶板", "底板"]) {
     await main.getByRole("button", { name, exact: true }).getByText("1 孔", { exact: true }).waitFor();
   }
-  await main.getByRole("button", { name: "撤销上次导入（2 孔）", exact: true }).click();
+  await main.getByRole("button", { name: "安装板", exact: true }).getByText("0 孔", { exact: true }).waitFor();
+  await main.getByRole("button", { name: "撤销上次导入（3 孔）", exact: true }).click();
   await main.getByText("草稿已暂存", { exact: true }).waitFor();
   assert(!(await configuration()).workingDraft.value.holes.length, "撤销一次移除两个板面的本批孔位");
   assert(!errors.length, errors.join("\n"));
-  return { boards: [firstHole.face, secondHole.face], savedHoles: 2, submissions: batches.length, undoPassed: true, errors };
+  return { appliedFaces, skippedFace: "安装板", versionWrites: 1, retryPassed: true, undoPassed: true, errors };
 }

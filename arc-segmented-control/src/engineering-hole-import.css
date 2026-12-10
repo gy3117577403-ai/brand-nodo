@@ -157,6 +157,30 @@
   font: inherit; font-size: .85em; opacity: .8; border: 1px solid currentColor;
   border-radius: 4px; padding: 0 4px; white-space: nowrap;
 }
+[data-state]:has(+ .eng-import-pending-dialog) {
+  z-index: 52; background: oklch(16% .018 290 / .28);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.eng-import-pending-dialog.arc-workbench-theme { z-index: 53; width: min(calc(100% - 30px), 430px); }
+.eng-import-pending-list {
+  display: grid; gap: 6px; padding: 0; margin: 0; list-style: none;
+}
+.eng-import-pending-list button {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px;
+  width: 100%; min-height: 42px; padding: 6px 11px; border: 1px solid var(--edge); border-radius: 9px;
+  background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.eng-import-pending-list button:hover { background: var(--selected); }
+.eng-import-pending-list button:focus-visible { outline: 2px solid var(--eng-accent); outline-offset: 2px; }
+.eng-import-pending-list button strong { font-weight: 650; }
+.eng-import-pending-count { color: var(--eng-accent); white-space: nowrap; }
+.eng-import-pending-list button > svg { color: var(--secondary); }
+.eng-import-pending-note { margin: 12px 0 0; color: var(--secondary); }
+.eng-import-pending-note strong { color: var(--text); }
+.eng-import-pending-actions {
+  display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap;
+  border-top: 1px solid var(--edge); margin-top: 13px; padding-top: 12px;
+}
 @media (max-width: 670px) {
   .eng-import-dialog-loaded.arc-workbench-theme { width: calc(100% - 24px); }
   .eng-import-panes { grid-template-columns: 1fr; }
