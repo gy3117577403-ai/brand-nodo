@@ -116,7 +116,11 @@ export function selectableProfile(shape: Outline): shape is Extract<Outline, { t
   return shape.type === "profile" && Boolean(shape.contour && shape.contour.length >= 3 && shape.contour.length <= 128);
 }
 
-const rounded = (value: number) => Number(value.toFixed(6));
+export function includeOpening(bounds: Bounds, hole: CabinetHole, point: Point): Bounds {
+  const extent = boundsOf(hole, point);
+  return { left: Math.min(bounds.left, extent.left), right: Math.max(bounds.right, extent.right),
+    bottom: Math.min(bounds.bottom, extent.bottom), top: Math.max(bounds.top, extent.top) };
+}
 const boardPoint = (hole: CabinetHole) => ({ x: hole.u, y: hole.v });
 
 export function profilePath(contour: CutContour, point: Point, reverseU = false) {
@@ -189,69 +193,23 @@ function placed(candidate: Candidate, from: Point, to: Point, scale: number, tur
   // Placement follows the drawing view. The face's machining axis can run the other way.
   const uDirection = reverseU ? -1 : 1;
   const [x, y] = rotate((candidate.x - from.x) * scale * direction, (candidate.y - from.y) * scale, turn);
-  const position = { id: "候选 " + (candidate.id + 1), face, u: rounded(to.x + x * uDirection), v: rounded(to.y + y),
+  const position = { id: "候选 " + (candidate.id + 1), face, u: to.x + x * uDirection, v: to.y + y,
     anchor: "left" as const, anchorV: "bottom" as const, sourceId };
-  if (candidate.type === "circle") return { ...position, type: "circle", diameter: rounded(candidate.diameter * scale) };
+  if (candidate.type === "circle") return { ...position, type: "circle", diameter: candidate.diameter * scale };
   const quarterTurn = turn === 90 || turn === 270;
-  const size = { width: rounded((quarterTurn ? candidate.height : candidate.width) * scale),
-    height: rounded((quarterTurn ? candidate.width : candidate.height) * scale) };
+  const size = { width: (quarterTurn ? candidate.height : candidate.width) * scale,
+    height: (quarterTurn ? candidate.width : candidate.height) * scale };
   if (candidate.type === "profile") {
     if (!selectableProfile(candidate)) return null;
     const contour: CutContour = candidate.contour.map(([px, py, bulge]) => {
       const [u, v] = rotate(px * scale * direction, py * scale, turn);
-      return [rounded(u * uDirection), rounded(v), bulge * direction * uDirection];
+      return [u * uDirection || 0, v || 0, bulge * direction * uDirection || 0];
     });
     return { ...position, ...size, type: "profile", contour };
   }
-  return { ...position, ...size, type: candidate.type };
-}
-
-// Treat a circle or long slot as the sweep of a disk along its straight centerline.
-function core(hole: CabinetHole) {
-  const [width, height] = dimensionsOf(hole);
-  const radius = hole.type === "rectangle" ? 0 : Math.min(width, height) / 2;
-  return { left: hole.u - width / 2 + radius, right: hole.u + width / 2 - radius,
-    bottom: hole.v - height / 2 + radius, top: hole.v + height / 2 - radius, radius };
-}
-
-function footprint(hole: CabinetHole): Point[] {
-  if (hole.type === "profile") return profilePoints(hole.contour).map(({ x, y }) => ({ x: x + hole.u, y: y + hole.v }));
-  const [width, height] = dimensionsOf(hole);
-  const x = width / 2, y = height / 2;
-  let contour: CutContour = [[-x, -y, 0], [x, -y, 0], [x, y, 0], [-x, y, 0]];
-  if (hole.type === "circle") contour = [[x, 0, 1], [-x, 0, 1]];
-  if (hole.type === "slot") {
-    const r = Math.min(x, y), d = Math.abs(x - y);
-    contour = [[-d, -r, 0], [d, -r, 1], [d, r, 0], [-d, r, 1]];
-    if (height > width) contour = contour.map(([u, v, bulge]) => [-v, u, bulge]);
-  }
-  return profilePoints(contour).map(({ x, y }) => ({ x: x + hole.u, y: y + hole.v }));
-}
-
-function footprintsOverlap(first: CabinetHole, second: CabinetHole) {
-  const a = footprint(first), b = footprint(second);
-  if (contains(a, b[0]) || contains(b, a[0])) return true;
-  const side = (p: Point, q: Point, r: Point) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  return a.some((start, index) => {
-    const end = a[(index + 1) % a.length];
-    return b.some((other, index) => {
-      const next = b[(index + 1) % b.length];
-      return segmentDistance(other, start, end) < 1e-6 || segmentDistance(start, other, next) < 1e-6
-        || (side(start, end, other) * side(start, end, next) < 0 && side(other, next, start) * side(other, next, end) < 0);
-    });
-  });
-}
-
-function intersects(first: CabinetHole, second: CabinetHole) {
-  if (first.type === "profile" || second.type === "profile") {
-    const a = boundsOf(first, boardPoint(first)), b = boundsOf(second, boardPoint(second));
-    return a.left <= b.right && a.right >= b.left && a.bottom <= b.top && a.top >= b.bottom
-      && footprintsOverlap(first, second);
-  }
-  const a = core(first), b = core(second);
-  const x = Math.max(a.left - b.right, b.left - a.right);
-  const y = Math.max(a.bottom - b.top, b.bottom - a.top);
-  return Math.hypot(Math.max(x, 0), Math.max(y, 0)) <= a.radius + b.radius + 1e-6;
+  return candidate.type === "slot" && size.width === size.height
+    ? { ...position, diameter: size.width, type: "circle" }
+    : { ...position, ...size, type: candidate.type };
 }
 
 function contourKey(contour: CutContour) {
@@ -262,7 +220,7 @@ function contourKey(contour: CutContour) {
   }).sort().join(";");
 }
 
-export function sameOpening(first: CabinetHole, second: CabinetHole, tolerance = .01) {
+export function sameOpening(first: CabinetHole, second: CabinetHole, tolerance = 1e-8) {
   if (first.type !== second.type) return false;
   const a = dimensionsOf(first), b = dimensionsOf(second);
   return Math.hypot(first.u - second.u, first.v - second.v) <= tolerance
@@ -282,9 +240,9 @@ export function holeSizeText(hole: Outline) {
 
 export type Placement = { source: Candidate; hole: CabinetHole; state: "new" | "existing" | "conflict"; note: string };
 
-export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, reverseU = false, face, existing, check }: {
+export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, reverseU = false, face, existing }: {
   candidates: Candidate[]; sourceId: string; from: Point; to: Point; scale: number; turn: Turn; flip: boolean;
-  reverseU?: boolean; face: CabinetFace; existing: CabinetHole[]; check: (hole: CabinetHole, others: CabinetHole[]) => string;
+  reverseU?: boolean; face: CabinetFace; existing: CabinetHole[];
 }): Placement[] {
   const boardHoles = existing.filter(hole => hole.face === face.id);
   const result: Placement[] = [];
@@ -298,14 +256,10 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
       continue;
     }
     const [width, height] = dimensionsOf(hole);
-    const maximum = hole.type === "circle" ? 200 : 250;
-    const sizeIssue = Math.min(width, height) < 2 ? "小于最小孔尺寸 2 mm。"
-      : Math.max(width, height) > maximum ? "超过最大孔尺寸 " + maximum + " mm。" : "";
-    const marginIssue = Math.min(...edgeClearance(hole, face)) < face.margin
-      ? "超出板面加工范围，板边须预留 " + millimetres(face.margin) + " mm。" : "";
-    const overlapIssue = [...boardHoles, ...group].some(item => intersects(hole, item)) ? "与其他孔位重叠。" : "";
+    const geometryIssue = ![width, height, hole.u, hole.v].every(Number.isFinite) || Math.min(width, height) <= 0
+      ? "轮廓尺寸或坐标无效。" : "";
     const capacityIssue = existing.length + group.length >= 300 ? "单柜最多可保存 300 个加工孔位。" : "";
-    const note = sizeIssue || marginIssue || overlapIssue || capacityIssue || check(hole, [...boardHoles, ...group]);
+    const note = geometryIssue || capacityIssue;
     result.push({ source, hole, state: note ? "conflict" : "new", note });
     if (!note) group.push(hole);
   }

@@ -246,6 +246,8 @@ export interface CabinetSheetRow {
   quantity: number;
   area: number;
   weight: number;
+  cutArea?: number;
+  netArea?: number;
   areaSource: "original" | "derived" | "pending";
   needsReview: boolean;
   imageUrl: string;

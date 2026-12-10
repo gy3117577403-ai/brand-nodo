@@ -63,6 +63,8 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
           <dl className="eng-flat-specs">
             <div><dt>单件展开</dt><dd>{areaText(selected.area)} m²</dd></div>
             <div><dt>每台理论重量</dt><dd>{weightText(selected.weight)} kg</dd></div>
+            {selected.cutArea !== undefined && <div><dt>单件开孔切除</dt><dd>{selected.cutArea.toFixed(3)} mm²</dd></div>}
+            {selected.netArea !== undefined && <div><dt>单件净板面积</dt><dd>{areaText(selected.netArea)} m²</dd></div>}
           </dl>
           <DialogContent className="eng-flat-dialog" title={selected.name + "展开图"}
             description={label + " · " + selected.code} closeLabel="关闭展开图">

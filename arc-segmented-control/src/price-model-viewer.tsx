@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
-import type { CabinetFace, CabinetHole } from "./engineering-api";
 import type { CabinetMesh } from "./engineering-board-geometry";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 type DoorInspection = {
@@ -34,16 +33,12 @@ type CabinetControls = {
 };
 type AEViewer = {
   mount(host: HTMLElement): ActiveViewer;
-  checkHolePlacement?: (hole: CabinetHole, face: CabinetFace, others: CabinetHole[], editing?: string) => string;
 };
 declare global {
   interface Window { nodoDrawAE0573?: AEViewer }
 }
 
 let engine: Promise<AEViewer> | undefined;
-export const legacyHoleIssue = (hole: CabinetHole, face: CabinetFace, others: CabinetHole[]) =>
-  window.nodoDrawAE0573?.checkHolePlacement?.(hole, face, others, hole.id) ?? "";
-
 function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, onPartPick }: CabinetControls) {
   const dimensions = model.mesh.dimensions;
   // View the inside face of the right door from the front-left, using the

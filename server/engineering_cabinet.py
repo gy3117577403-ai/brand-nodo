@@ -11,6 +11,7 @@ import uuid
 import engineering_assembly as assembly
 import engineering_handedness as handedness
 import engineering_handoff as engineering
+import engineering_opening_jobs as opening_jobs
 import engineering_openings as openings
 import engineering_stock as stock
 from workspace_common import Problem, encoded, need
@@ -135,7 +136,8 @@ def read_mesh(folder, status, payload):
                        for part in model["parts"])):
         raise ValueError("模型与工程规格不符")
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
-    openings.verify_cut_mesh(model, params.get("holes", ()))
+    openings.verify_cut_mesh(model, params.get("holes", ()),
+                             material_intersection=openings.uses_material_intersection(params))
     if request.get("verifyStock"):
         stock.verify_mesh(model, params)
     side = request.get("doorHinge", "")
@@ -145,16 +147,17 @@ def read_mesh(folder, status, payload):
     return gzip.compress(raw, compresslevel=4, mtime=0)
 
 
-def synchronize(db, preview, exchange, worker, *, workspace=False):
+def synchronize(db, preview, exchange, worker, *, workspace=False, cad_root=None):
     if not preview or preview["state"] != "queued" or exchange is None:
         return {}, ""
-    folder = exchange / preview["token"]
+    parameters = json.loads(preview["payload"])["parameters"]
+    material = openings.uses_material_intersection(parameters)
+    folder = opening_jobs.job_folder(exchange, preview["token"]) if material else exchange / preview["token"]
     status = worker_json(folder / "status.json")
     state = status.get("state")
     if state in ("done", "failed"):
         mesh = None
-        has_holes = bool(json.loads(preview["payload"])["parameters"].get("holes"))
-        message = openings.failure_message(status) if has_holes else "模型生成失败，请核对规格后重试。"
+        message = openings.failure_message(status) if parameters.get("holes") else "模型生成失败，请核对规格后重试。"
         if state == "done" and not status.get("issues"):
             try:
                 mesh = read_mesh(folder, status, preview["payload"])
@@ -171,9 +174,14 @@ def synchronize(db, preview, exchange, worker, *, workspace=False):
         return {}, ""
     if worker == "online":
         try:
-            queue_file(folder, preview["payload"])
+            if material:
+                opening_jobs.launch(folder, opening_jobs.legacy_root(exchange, cad_root), exchange, preview["payload"])
+            else:
+                queue_file(folder, preview["payload"])
         except OSError:
             return status, "计算目录暂不可写，等待连接恢复。"
+        except ValueError as error:
+            return status, str(error)
     return status, ""
 
 
@@ -202,11 +210,11 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
     return result
 
 
-def view(db, task, member, exchange, viewer_available):
+def view(db, task, member, exchange, viewer_available, *, cad_root=None):
     original = cabinet_specs(task)
     worker = worker_state(exchange)
     items = previews(db, task["id"])
-    status, message = synchronize(db, items[0] if items else None, exchange, worker)
+    status, message = synchronize(db, items[0] if items else None, exchange, worker, cad_root=cad_root)
     items = previews(db, task["id"])
     versions = db.execute(
         """SELECT t.id,t.packet,t.state FROM engineering_tasks t
@@ -271,6 +279,7 @@ def prepared_model(project_id, input_version, original, requested, parts, holes,
             **requested, "revision": f"V{prior + 1:02}",
             "configuration": {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"},
             "holes": openings.normalize(holes), "accessories": assembly.cad_accessories(parts),
+            **({"openingGeometry": openings.MATERIAL_INTERSECTION} if holes else {}),
             "materials": material, "thickness": gauges,
         },
     }
@@ -294,8 +303,7 @@ def queue_model(db, project_id, payload, exchange, items, *, workspace=False, ba
             need(base, "请先生成整柜三维，再按实际板面定位孔位。", 409)
             base_mesh = mesh_bytes(db, project_id, base["revision"], workspace=workspace)
         mesh = json.loads(base_mesh)
-        requested = {key: params[key] for key in DIMENSIONS}
-        openings.validate_faces(mesh, holes, mesh.get("dimensions") == requested)
+        openings.validate_faces(mesh, holes)
     revision = (latest["revision"] if latest else 0) + 1
     params["revision"] = f"V{revision:02}"
     table = WORKSPACE_PREVIEWS if workspace else PREVIEWS

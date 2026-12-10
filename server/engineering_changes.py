@@ -80,9 +80,9 @@ def initialize(db, task, exchange):
     cabinet.queue_preview(db, task, payload, exchange, items)
 
 
-def verification_view(db, task, member, exchange, viewer_available, standard_parts):
-    task = refresh(db, task, exchange, standard_parts)
-    result = cabinet.view(db, task, member, exchange, viewer_available)
+def verification_view(db, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):
+    task = refresh(db, task, exchange, standard_parts, cad_root=cad_root)
+    result = cabinet.view(db, task, member, exchange, viewer_available, cad_root=cad_root)
     rows = versions(db, task)
     allowed = {row["revision"] for row in rows}
     active = baseline(db, task, rows, result["source"])
@@ -300,7 +300,7 @@ def decide(db, task, change_id, owner, data, exchange):
     )
 
 
-def refresh(db, task, exchange, standard_parts):
+def refresh(db, task, exchange, standard_parts, *, cad_root=None):
     change = open_change(db, task)
     if not change or change["state"] != "applying":
         return task
@@ -308,7 +308,7 @@ def refresh(db, task, exchange, standard_parts):
     candidate = next((row for row in items if row["revision"] == change["candidate_revision"]), None)
     if not candidate:
         return task
-    cabinet.synchronize(db, candidate, exchange, cabinet.worker_state(exchange))
+    cabinet.synchronize(db, candidate, exchange, cabinet.worker_state(exchange), cad_root=cad_root)
     with db:
         db.execute("BEGIN IMMEDIATE")
         task = engineering.find(db, task["company"], task["id"])

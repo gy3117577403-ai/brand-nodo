@@ -6,12 +6,13 @@ import type { CabinetFace, CabinetHole } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
 import { mirrorDirections } from "./engineering-cabinet-holes";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, encloses, holeSizeText, millimetres, outlineDistance, sameOpening,
+import { boundsOf, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
   shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
 import "./engineering-plate-view.css";
 
 type ApertureSelection = string | number | null;
 const centerOf = (hole: CabinetHole): Point => ({ x: hole.u, y: hole.v });
+const cutLabels = { through: "完整贯穿", edge: "板边缺口", merged: "相交合并", outside: "无可切材料" };
 const xy = (point: Point) => point.x + " " + -point.y;
 const outlinePath = (points: Point[], display: (point: Point) => Point, close = true) =>
   "M " + points.map(point => xy(display(point))).join(" L ") + (close ? " Z" : "");
@@ -51,10 +52,10 @@ function PlateMeasurements({ face, reverse, point }: { face: CabinetFace; revers
     <text x={axisX} y={axisY - leg - fontSize * .25} textAnchor="middle">V</text>
     {point && value && <g className="eng-plate-center-lines">
       <path vectorEffect="non-scaling-stroke" d={`M ${point.x} 0 V ${-point.y} H ${origin}`} />
-      {value.u > 0 && <text x={(point.x + origin) / 2} y={-point.y - fontSize * .36} textAnchor="middle">
+      {value.u !== 0 && <text x={(point.x + origin) / 2} y={-point.y - fontSize * .36} textAnchor="middle">
         U {millimetres(value.u)}
       </text>}
-      {value.v > 0 && <text x={point.x + fontSize * .46} y={-point.y / 2}>V {millimetres(value.v)}</text>}
+      {value.v !== 0 && <text x={point.x + fontSize * .46} y={-point.y / 2}>V {millimetres(value.v)}</text>}
       <ImportMarker point={point} state="datum" size={fontSize * .42} />
     </g>}
   </g>;
@@ -74,6 +75,8 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
   onUndo: () => void;
 }) {
   const surface = useMemo(() => projectPlate(mesh, face), [mesh, face]);
+  const cuts = useMemo(() => new Map((mesh.parts.find(part => part.id === face.part)?.holes ?? [])
+    .map(cut => [cut.id, cut])), [mesh, face.part]);
   const reverse = rightHand && (face.uAxis?.[0] ?? 0) < 0;
   const real = (point: Point): Point => reverse ? { x: face.width - point.x, y: point.y } : point;
   const [inspection, inspect] = useState<ApertureSelection>(null);
@@ -93,6 +96,9 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
     return <div className="eng-plate-empty" role="status">此版暂缺 {name} 的二维加工面。</div>;
   }
   const archived = archivedHoles.filter(hole => hole.face === face.id);
+  function matchedCut(hole: CabinetHole) {
+    return archived.some(item => item.id === hole.id && sameOpening(item, hole, 0)) ? cuts.get(hole.id) : undefined;
+  }
   const originalOpenings = surface.openings.filter(contour =>
     !archived.some(hole => contourContains(contour, centerOf(hole))));
   const removed = archived.filter(hole => !linked.has(hole.id)
@@ -101,13 +107,14 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
   const activeBatch = editable && batch;
   const selectedIds = available.filter(hole => selected.includes(hole.id)).map(hole => hole.id);
   const inspected = holes.find(hole => hole.id === inspection);
+  const cut = inspected && matchedCut(inspected);
   const original = typeof inspection === "number" ? originalOpenings[inspection] : undefined;
   const point = inspected ? centerOf(inspected) : original ? contourCenter(original) : null;
   const locked = Boolean(original || (inspected && linked.has(inspected.id)));
   const canRemove = editable && !locked && Boolean(inspected);
   const annotationSpace = Math.max(face.width, face.height) * .03;
-  const bounds = { left: -annotationSpace, right: face.width + annotationSpace,
-    bottom: -annotationSpace, top: face.height + annotationSpace };
+  const bounds = holes.reduce((area, hole) => includeOpening(area, hole, real(centerOf(hole))),
+    { left: -annotationSpace, right: face.width + annotationSpace, bottom: -annotationSpace, top: face.height + annotationSpace });
   const axisText = (rightHand ? mirrorDirections(face.axes) : face.axes).replace(/；/g, " · ");
 
   function toggle(id: string) {
@@ -202,9 +209,14 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
             vectorEffect="non-scaling-stroke" />
             : <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} state="plate-restored" />;
         })}
-        {holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
-          state={selectedIds.includes(hole.id) || inspected?.id === hole.id ? "plate-selected"
-            : linked.has(hole.id) ? "plate-locked" : "plate-hole"} />)}
+        {holes.map(hole => {
+          const state = matchedCut(hole)?.cutStatus;
+          const focused = selectedIds.includes(hole.id) || inspected?.id === hole.id;
+          const contour = state && state !== "through";
+          return <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
+            state={contour ? (focused ? "plate-contour-selected" : "plate-contour")
+              : focused ? "plate-selected" : linked.has(hole.id) ? "plate-locked" : "plate-hole"} />;
+        })}
         {original && <path className="eng-plate-original-selection" d={outlinePath(original, real)} vectorEffect="non-scaling-stroke" />}
         <PlateMeasurements face={face} reverse={reverse} point={point && real(point)} />
       </HoleCanvas>
@@ -217,6 +229,9 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
           <div><dt>中心 U</dt><dd>{millimetres(point.x)} <small>mm</small></dd></div>
           <div><dt>中心 V</dt><dd>{millimetres(point.y)} <small>mm</small></dd></div>
         </dl>
+        {cut?.cutStatus && <span className="eng-plate-cut-result">
+          {cutLabels[cut.cutStatus]} · 切除 {millimetres(cut.cutArea ?? 0)} mm²
+        </span>}
         {locked && <span className="eng-plate-locked"><LockKeyhole size={13} aria-hidden="true" />
           {original ? "只读" : "装配关联 · 只读"}
         </span>}

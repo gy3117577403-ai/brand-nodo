@@ -2,7 +2,8 @@ import type { CabinetFace } from "./engineering-api";
 import type { Point } from "./engineering-hole-placement";
 
 type Vector = [number, number, number];
-type MeshOpening = { id: string; ownerAccessory?: string; accessoryUsers?: string[] };
+type MeshOpening = { id: string; ownerAccessory?: string; accessoryUsers?: string[];
+  cutStatus?: "through" | "edge" | "merged" | "outside"; cutArea?: number };
 type Triangle = [Point, Point, Point];
 type Segment = [Point, Point];
 

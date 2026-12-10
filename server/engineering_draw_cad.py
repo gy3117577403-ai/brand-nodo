@@ -8,11 +8,20 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 
 
 def publish(path, value):
     temporary = path.with_suffix(".pending")
     temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    # On Windows, a status poll can briefly prevent replacing the open file.
+    if os.name == "nt":
+        for delay in (.02, .05, .1, .2, .4):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                time.sleep(delay)
     os.replace(temporary, path)
 
 
@@ -48,7 +57,32 @@ class OrientationImports(MetaPathFinder):
         return spec
 
 
-def right_hand(source, width):
+def install_adapters(source, *groups):
+    adapters = {}
+    for group in groups:
+        for name, configure in group.items():
+            adapters.setdefault(name, []).append(configure)
+
+    def stack(configs):
+        def configure(module):
+            for apply in configs:
+                apply(module)
+        return configure
+
+    adapter = OrientationImports(source, {name: stack(configs) for name, configs in adapters.items()})
+    sys.meta_path.insert(0, adapter)
+    # The pinned CADGen runtime gives its source-tracing loader precedence
+    # within @step/@dxf. Adapt its result as well, retaining byte tracing.
+    from cadgen._internal import generation_runner
+
+    class AdaptedSource(generation_runner._FirstPartyFromSource):
+        def find_spec(self, fullname, path=None, target=None):
+            return adapter.orient_spec(fullname, super().find_spec(fullname, path, target))
+
+    generation_runner._FirstPartyFromSource = AdaptedSource
+
+
+def right_hand(width):
     """Apply the saved single-door orientation before applying drawing layouts."""
     import cadgen
     from cadgen import build123d as bd
@@ -180,30 +214,24 @@ def right_hand(source, width):
         # The original left-hand sheets remain available as design references.
         module.original_sheet = lambda *_: None
 
-    adapter = OrientationImports(source, {
+    return {
         "incremental": components, "geometry": geometry, "accessory_checks": accessory_checks,
         "assembly_template": assembly_template, "formed_template": formed_template, "flats": flats,
         "hole_schedule": hole_schedule, "reference_assets": reference_assets,
-    })
-    sys.meta_path.insert(0, adapter)
+    }
 
-    # The pinned CADGen runtime gives its source-tracing loader precedence
-    # within @step/@dxf. Adapt its result as well, retaining byte tracing.
-    from cadgen._internal import generation_runner
 
-    class OrientedSource(generation_runner._FirstPartyFromSource):
-        def find_spec(self, fullname, path=None, target=None):
-            return adapter.orient_spec(fullname, super().find_spec(fullname, path, target))
-
-    generation_runner._FirstPartyFromSource = OrientedSource
+def runtime_paths(legacy):
+    engine = legacy / ".nodo-draw" / "engineering" / "ae-cabinet"
+    sys.path[:0] = [str(legacy / "scripts" / "draw"), str(engine), str(engine / "src"),
+                    str(Path(__file__).resolve().parent)]
+    os.environ.update(CADGEN_DAEMON="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    return engine
 
 
 def run(legacy, folder):
-    engine = legacy / ".nodo-draw" / "engineering" / "ae-cabinet"
-    source = engine / "src"
-    sys.path[:0] = [str(legacy / "scripts" / "draw"), str(engine), str(source)]
-    os.environ.update(CADGEN_DAEMON="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
-    import build_cabinet
+    engine = runtime_paths(legacy)
+    from engineering_openings import uses_material_intersection
     import worker
 
     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
@@ -217,8 +245,15 @@ def run(legacy, folder):
             raise ValueError("CAD 完整出图资源或 DWG 转换器尚未配置。")
         parameters = request["parameters"]
         failure = "model"
+        adapters = []
+        if uses_material_intersection(parameters):
+            from engineering_opening_cad import ADAPTERS
+            adapters.append(ADAPTERS)
         if request.get("doorHinge") == "right":
-            right_hand(source, parameters["width"])
+            adapters.append(right_hand(parameters["width"]))
+        if adapters:
+            install_adapters(engine / "src", *adapters)
+        import build_cabinet
         worker.install_assets(work, parameters)
         component_root = work / "component-cache"
         if (work / "library").exists():

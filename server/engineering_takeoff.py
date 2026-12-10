@@ -13,6 +13,8 @@ import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
 import engineering_handoff as engineering
+import engineering_opening_jobs as opening_jobs
+import engineering_openings as openings
 from workspace_common import Problem, encoded, need
 
 
@@ -124,7 +126,11 @@ def native_source(db, job, *, workspace):
     return model, origin, mirrored
 
 
-def queue_operations(db, exchange, job, *, workspace=False):
+def operation_folder(exchange, token, material):
+    return opening_jobs.job_folder(exchange, token) if material else exchange / token
+
+
+def queue_operations(db, exchange, job, material, cad_root, *, workspace):
     folder, model_path = source_paths(exchange, job)
     # Publish one completed model input for both existing CAD operations.
     if not (folder / "status.json").is_file() or not model_path.is_file():
@@ -135,7 +141,12 @@ def queue_operations(db, exchange, job, *, workspace=False):
             "state": "done", "run": model_path.parent.name, "files": {"mesh": "mesh.json"},
         }).encode())
     for field, operation, _ in OPERATIONS:
-        cabinet.queue_file(exchange / job[field], encoded({"operation": operation, "model_token": job["model_token"]}))
+        folder = operation_folder(exchange, job[field], material)
+        request = encoded({"operation": operation, "model_token": job["model_token"]})
+        if material:
+            opening_jobs.launch(folder, opening_jobs.legacy_root(exchange, cad_root), exchange, request)
+        else:
+            cabinet.queue_file(folder, request)
 
 
 def output_folder(root, status):
@@ -197,6 +208,13 @@ def sheet_result(data, groups, model):
             raise ValueError("展开取量与归档板件不符")
         result[key] = {name: row[name] for name in ("key", "name", "code", "material", "thickness", "quantity", "area", "weight")}
         result[key].update(areaSource=method, needsReview=method != "original")
+        if openings.uses_material_intersection(model["parameters"]):
+            cuts = [cut["cutArea"] for part in expected.values() for cut in part.get("holes", ())
+                    if openings.HOLE_ID.fullmatch(cut["id"])]
+            if cuts:
+                if not near(row.get("cutArea"), sum(cuts)) or not openings.finite(row.get("netArea")) or row["netArea"] <= 0:
+                    raise ValueError("展开净料与归档实体切除量不符")
+                result[key].update(cutArea=row["cutArea"], netArea=row["netArea"])
     values = list(result.values())
     pieces = sum(row["quantity"] for row in values)
     area = sum(row["area"] * row["quantity"] for row in values)
@@ -262,8 +280,9 @@ def collect(db, exchange, job, statuses, *, workspace):
     sheet_files = {"usage": "usage.json", **{key: key + ".svg" for key in groups}}
     if sheet_status.get("files") != sheet_files or coating_status.get("files") != {"mesh": "mesh.json", "coating": "coating.json"}:
         raise ValueError("取量产物清单不完整")
-    sheet = output_folder(exchange / job["sheet_token"], sheet_status)
-    paint = output_folder(exchange / job["coating_token"], coating_status)
+    material = openings.uses_material_intersection(model["parameters"])
+    sheet = output_folder(operation_folder(exchange, job["sheet_token"], material), sheet_status)
+    paint = output_folder(operation_folder(exchange, job["coating_token"], material), coating_status)
     data = {"sheet": sheet_result(json.loads(read_output(sheet, "usage.json")), groups, model),
             "coating": coating_result(json.loads(read_output(paint, "coating.json")), groups, model)}
     if mirrored:
@@ -273,15 +292,20 @@ def collect(db, exchange, job, statuses, *, workspace):
     return data, gzip.compress(encoded(flats).encode(), mtime=0)
 
 
-def reconcile(db, job, exchange, worker, *, workspace=False):
+def reconcile(db, job, exchange, worker, *, workspace=False, cad_root=None):
     if exchange is None:
         return "queued", "CAD 计算目录尚未配置。"
-    statuses = [cabinet.worker_json(exchange / job[field] / "status.json") for field, _, _ in OPERATIONS]
+    previews = cabinet.WORKSPACE_PREVIEWS if workspace else cabinet.PREVIEWS
+    source = db.execute(f"SELECT payload FROM {previews} WHERE task_id=? AND revision=?",
+                        (job["task_id"], job["revision"])).fetchone()
+    material = source and openings.uses_material_intersection(json.loads(source["payload"])["parameters"])
+    statuses = [cabinet.worker_json(operation_folder(exchange, job[field], material) / "status.json")
+                for field, _, _ in OPERATIONS]
     states = [status.get("state") for status in statuses]
     if not all(state in ("done", "failed") for state in states):
         if worker == "online":
             try:
-                queue_operations(db, exchange, job, workspace=workspace)
+                queue_operations(db, exchange, job, material, cad_root, workspace=workspace)
             except OSError:
                 return "queued", "计算目录暂不可写，等待连接恢复。"
             except (Problem, ValueError, KeyError, TypeError):
@@ -309,13 +333,13 @@ def reconcile(db, job, exchange, worker, *, workspace=False):
     return None, ""
 
 
-def view(db, task, revision, exchange, *, workspace=False, root=None, editable=True):
+def view(db, task, revision, exchange, *, workspace=False, root=None, editable=True, cad_root=None):
     require_model(db, task, revision, workspace=workspace)
     worker = cabinet.worker_state(exchange)
     job = lookup(db, task["id"], revision, workspace=workspace)
     state, message = None, ""
     if job and job["state"] == "queued":
-        state, message = reconcile(db, job, exchange, worker, workspace=workspace)
+        state, message = reconcile(db, job, exchange, worker, workspace=workspace, cad_root=cad_root)
         job = lookup(db, task["id"], revision, workspace=workspace)
     data = json.loads(job["summary"]) if job and job["state"] == "ready" else None
     if data:

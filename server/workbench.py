@@ -576,7 +576,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, content, "image/svg+xml; charset=utf-8", {
                     "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
                 })
-        return self.reply(200, encoded(engineering_takeoff.view(db, task, revision, exchange)).encode())
+        result = engineering_takeoff.view(db, task, revision, exchange, cad_root=getattr(self.server, "cad_drawing_root", None))
+        return self.reply(200, encoded(result).encode())
 
     def serve_drawings(self, db, reference, revision, asset, member, exchange, *, workspace):
         read = self.command in ("GET", "HEAD")
@@ -680,7 +681,8 @@ class Handler(BaseHTTPRequestHandler):
                      "此修订尚未发布。", 404)
                 return self.reply(200, engineering_cabinet.mesh_bytes(db, task_id, int(steps[2])))
             need(len(steps) == 2, "柜体工程地址无效。", 404)
-        result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts)
+        result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts,
+                                                       cad_root=getattr(self.server, "cad_drawing_root", None))
         return self.reply(200, encoded(result).encode())
 
     def serve_configuration_change(self, db, steps, origin, role, member):
@@ -714,9 +716,11 @@ class Handler(BaseHTTPRequestHandler):
             viewer = getattr(self.server, "price_viewer", None)
             result = engineering_changes.verification_view(
                 db, task, member, exchange, bool(viewer and viewer.is_file()), standard_parts,
+                cad_root=getattr(self.server, "cad_drawing_root", None),
             )
         else:
-            engineering_changes.refresh(db, task, exchange, standard_parts)
+            engineering_changes.refresh(db, task, exchange, standard_parts,
+                                        cad_root=getattr(self.server, "cad_drawing_root", None))
             result = documents(db, task["quote_id"])
         return self.reply(200, encoded(result).encode())
 
@@ -775,7 +779,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, encoded(saved).encode())
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         viewer = getattr(self.server, "price_viewer", None)
-        result = engineering_projects.view(db, row, task, member, exchange, bool(viewer and viewer.is_file()), standard_parts)
+        result = engineering_projects.view(db, row, task, member, exchange, bool(viewer and viewer.is_file()),
+                                           standard_parts, cad_root=getattr(self.server, "cad_drawing_root", None))
         if save_decision is not None:
             result["saveDecision"] = save_decision
         return self.reply(200, encoded(result).encode())
@@ -836,7 +841,8 @@ class Handler(BaseHTTPRequestHandler):
                 "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
             })
         root = f"{engineering.BASE}{engineering_projects.PATH}/{reference}/previews/{revision}/takeoff"
-        result = engineering_takeoff.view(db, row, revision, exchange, workspace=True, root=root, editable=editable)
+        result = engineering_takeoff.view(db, row, revision, exchange, workspace=True, root=root, editable=editable,
+                                         cad_root=getattr(self.server, "cad_drawing_root", None))
         return self.reply(200, encoded(result).encode())
 
     def serve_engineering(self, route, origin):
@@ -1114,7 +1120,8 @@ class Handler(BaseHTTPRequestHandler):
                     ).fetchall()
                     for row in applying:
                         task = engineering.find(db, COMPANY, row["id"], owner=OWNER)
-                        engineering_changes.refresh(db, task, getattr(self.server, "cad_exchange", None), standard_parts)
+                        engineering_changes.refresh(db, task, getattr(self.server, "cad_exchange", None), standard_parts,
+                                                    cad_root=getattr(self.server, "cad_drawing_root", None))
                     result = (
                         documents(db, quote_id)
                         if rest

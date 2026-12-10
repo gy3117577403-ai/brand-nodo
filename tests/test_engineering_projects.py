@@ -2,18 +2,21 @@ import base64
 import gzip
 import hashlib
 import json
+import os
 import tempfile
 import threading
 import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import unquote
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from engineering_handoff_fixture import QUOTE, quotation, wb
+import engineering_draw_cad
 
 
 class ModelProjectTest(unittest.TestCase):
@@ -230,10 +233,14 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(404, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "sourceId": "0" * 32}]}))
         self.assertEqual(self.project(key)["workingDraft"], saved)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 0)
-        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "u": 1}]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "diameter": 0}]}))
+        mount.update(u=-0.5, diameter=1.5)
+        door.update(type="rectangle", width=300, height=40)
         result = self.project(key, path, request)
         self.assertEqual(result["version"], saved["version"] + 1)
         self.assertEqual(result["value"]["holes"][0], saved["value"]["holes"][0])
+        self.assertEqual([(hole["u"], hole.get("diameter"), hole.get("width"), hole.get("height"))
+                          for hole in result["value"]["holes"][1:]], [(-0.5, 1.5, None, None), (180, None, 300, 40)])
         self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
                          [("mount", source_id), ("door", source_id)])
         self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3"])
@@ -456,6 +463,24 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(404, lambda: urlopen(original_url, timeout=3))
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, v2))
+
+    @unittest.skipUnless(os.name == "nt", "Windows 状态文件占用回归")
+    def test_drawing_status_publish_retries_an_open_file(self):
+        status = self.exchange / "status.json"
+        status.write_text('{"state":"running"}', encoding="utf-8")
+        replace = os.replace
+        attempts = []
+
+        def replace_when_available(source, destination):
+            attempts.append(destination)
+            if len(attempts) == 1:
+                raise PermissionError("status file is being read")
+            replace(source, destination)
+
+        with patch.object(os, "replace", side_effect=replace_when_available):
+            engineering_draw_cad.publish(status, {"state": "done"})
+        self.assertEqual(attempts, [status, status])
+        self.assertEqual(json.loads(status.read_text(encoding="utf-8")), {"state": "done"})
 
     def test_drawings_keep_failure_reason_and_scope_it_to_the_revision(self):
         key, _, _ = self.local_archive()

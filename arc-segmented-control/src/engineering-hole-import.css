@@ -99,7 +99,6 @@
   font-variant-numeric: tabular-nums;
 }
 .eng-import-board { fill: var(--surface-raised); stroke: var(--muted); stroke-width: 1; }
-.eng-import-margin { fill: none; stroke: var(--edge); stroke-dasharray: 4 3; }
 .eng-import-outline { fill: transparent; stroke: var(--import-purple); stroke-width: 1.3; }
 .eng-import-outline[data-state="candidate"] { stroke-dasharray: 4 2; opacity: .76; }
 .eng-import-outline[data-state="reference"] { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .45; }

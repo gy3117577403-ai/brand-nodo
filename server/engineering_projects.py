@@ -379,7 +379,7 @@ def apply_hole_batch(db, row, task, data):
         used.add(number)
         numbered.append({**hole, "id": f"H{number}"})
     added = openings.normalize(numbered, keep_source=True)
-    openings.validate_faces(mesh, added, True)
+    openings.validate_faces(mesh, added)
 
     # Source associations and the draft advance together in the caller's transaction.
     for face, source in dict.fromkeys((hole["face"], hole["sourceId"]) for hole in added):
@@ -453,19 +453,20 @@ def revision_view(row, status, message, root):
     return result
 
 
-def view(db, row, task, member, exchange, viewer_available, standard_parts):
+def view(db, row, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):
     reference = project_reference(db, row, task)
     root = f"{engineering.BASE}{PATH}/{reference['id']}/previews"
     worker = cabinet.worker_state(exchange)
     items = cabinet.previews(db, row["id"], workspace=True) if row is not None else []
-    status, message = cabinet.synchronize(db, items[0] if items else None, exchange, worker, workspace=True)
+    status, message = cabinet.synchronize(db, items[0] if items else None, exchange, worker,
+                                         workspace=True, cad_root=cad_root)
     if items and items[0]["state"] == "queued":
         items = cabinet.previews(db, row["id"], workspace=True)
     previews = [revision_view(item, status if index == 0 else None, message if index == 0 else "", root)
                 for index, item in enumerate(items)]
     job = previews[0] if previews else None
     if task is not None:
-        result = changes.verification_view(db, task, member, exchange, viewer_available, standard_parts)
+        result = changes.verification_view(db, task, member, exchange, viewer_available, standard_parts, cad_root=cad_root)
         current = {"taskVersion": result["task"]["version"], "revision": result["activeRevision"]}
         result["workingDraft"] = draft_state(row, current)
     else:

@@ -247,11 +247,14 @@ def verify_model(archived, built, payload):
             raise ValueError("出图实体与归档三维不符")
     if payload.get("doorHinge") == "right" and built["hinge"][0] <= built["dimensions"]["width"] / 2:
         raise ValueError("出图门向与归档三维不符")
-    openings.verify_cut_mesh({**built, "faces": archived["faces"]}, payload["parameters"]["holes"])
+    parameters = payload["parameters"]
+    openings.verify_cut_mesh({**built, "faces": archived["faces"]}, parameters["holes"],
+                             material_intersection=openings.uses_material_intersection(parameters))
 
 
 def verify_hole_records(mesh, drawings, coordinates, expected_holes):
-    centers = {hole["id"]: hole["worldCenter"] for part in mesh["parts"] for hole in part.get("holes", ())}
+    cuts = {hole["id"]: hole for part in mesh["parts"] for hole in part.get("holes", ())}
+    centers = {ident: hole["worldCenter"] for ident, hole in cuts.items()}
     rows = list(csv.DictReader(io.StringIO(coordinates.decode("utf-8-sig"))))
     registered = {row["孔号"]: row for row in rows}
     if len(rows) != len(registered) or any(hole["id"] not in registered for hole in expected_holes):
@@ -263,6 +266,10 @@ def verify_hole_records(mesh, drawings, coordinates, expected_holes):
     for ident, row in registered.items():
         if ident not in centers or not equal([float(row["世界" + a]) for a in "XYZ"], centers[ident]):
             raise ValueError("孔位表与归档三维坐标不符")
+        if "cutArea" in cuts[ident] and openings.HOLE_ID.fullmatch(ident):
+            if (row.get("切除状态") != openings.RESULT_LABELS[cuts[ident]["cutStatus"]]
+                    or not math.isclose(float(row.get("实际切除面积/mm²") or "nan"), cuts[ident]["cutArea"], abs_tol=1e-6)):
+                raise ValueError("孔位表与归档实际切除量不符")
     for drawing in drawings:
         for annotation in [*drawing.get("holeAnnotations", ()), *([] if drawing["category"] != "schedule" else drawing["coordinates"])]:
             if not equal(annotation["worldCenter"], centers[annotation["id"]]):

@@ -7,11 +7,10 @@ import { Select } from "./arc/select/select";
 import { applyHoleImports, getHoleImport, holeImportFileUrl, startHoleImport,
   type CabinetFace, type CabinetHole, type HoleImportDrawing, type HoleImportStatus, type SavedCabinetDraft } from "./engineering-api";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, datumCorners, dimensionsOf, edgeClearance, encloses, holeSizeText, includesPoint, millimetres, outlineDistance,
+import { boundsOf, datumCorners, dimensionsOf, edgeClearance, encloses, holeSizeText, includeOpening, includesPoint, millimetres, outlineDistance,
   placeHoleGroup, selectableProfile, shapeNames, sourcePlateDatum, sourcePlateFrames, suggestPlateFrame, unitScales,
   type Bounds, type Candidate, type Placement, type PlateFrame, type Point, type Turn } from "./engineering-hole-placement";
 import { engineeringSelectPopup } from "./engineering-project-picker";
-import { legacyHoleIssue } from "./price-model-viewer";
 import "./engineering-hole-import.css";
 
 type Ready = Extract<HoleImportStatus, { state: "ready" }>;
@@ -423,10 +422,9 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     ? { u: String(reverseDoorU && !flip ? face.width : 0), v: "0" } : { u: "", v: "" });
   const to = target.u.trim() && target.v.trim() && Number.isFinite(Number(target.u)) && Number.isFinite(Number(target.v))
     ? { x: Number(target.u), y: Number(target.v) } : null;
-  const datum = to && includesPoint(board, to) ? boardView(to) : null;
+  const datum = to ? boardView(to) : null;
   const toolsOnLeft = reverseDoorU ? Boolean(datum && datum.x > face.width / 2) : reverseU;
-  const eligibleProfile = (hole: Candidate) => selectableProfile(hole)
-    && (!scale || Math.max(hole.width, hole.height) * scale <= 250);
+  const eligibleProfile = selectableProfile;
   const selectable = geometry.holes.filter(hole => !hole.reference && !frames.some(frame => frame.id === hole.id)
     && (hole.type !== "profile" || (showProfiles || selected.has(hole.id) || hole.crossLayerEdges) && eligibleProfile(hole)));
   const selectableIds = new Set(selectable.map(hole => hole.id));
@@ -434,9 +432,10 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   const placement = from && to && datum && scale > 0 && Number.isFinite(scale) ? placeHoleGroup({
     candidates, sourceId: source.id, from, to, scale, turn, flip,
     reverseU: reverseDoorU || Boolean(reverseU && alignment.viewAligned), face, existing: [...holes, ...staged],
-    check: (hole, others) => legacyHoleIssue(hole, face, others),
   }) : [];
   const placed = placement.filter(row => row.state === "new");
+  const targetBounds = [...boardHoles, ...stagedHoles, ...placed.map(row => row.hole)]
+    .reduce((area, hole) => includeOpening(area, hole, boardView(boardCenter(hole))), board);
   const conflicts = placement.filter(row => row.state === "conflict");
   const inspected = placement.find(row => row.source.id === focus) ?? conflicts[0];
   const ready = placement.length > 0;
@@ -543,7 +542,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
       const corner = cornerAt(point, targetCorners, radius);
       const datum = corner ? boardView(corner.point) : snap(coordinate, boardCorners, radius);
       if (corner) return setTargetPoint(datum, true);
-      if (includesPoint(board, datum)) setTargetPoint(datum);
+      setTargetPoint(datum);
     } else if (!adjusting) {
       // Let closely spaced holes win over the tolerance area around their neighbours.
       const nearest = placement.map(row => ({ row, distance: outlineDistance(row.hole, boardCenter(row.hole), coordinate) }))
@@ -647,12 +646,10 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
             <span className="eng-import-datum-status" title={reverseDoorU ? "原图左下对齐门板左下" : undefined}>自动对齐</span>}
           <strong>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
         </div></header>
-        <HoleCanvas key={face.id} label="目标板面画布" bounds={board} onPoint={targetPick} pending={adjusting} focusArea={targetFocus}
+        <HoleCanvas key={face.id} label="目标板面画布" bounds={targetBounds} onPoint={targetPick} pending={adjusting} focusArea={targetFocus}
           onHover={adjusting ? (point, radius) =>
             setTargetHover(point ? cornerAt(point, targetCorners, radius)?.label ?? "" : "") : undefined}>
           <rect className="eng-import-board" x={0} y={-face.height} width={face.width} height={face.height} vectorEffect="non-scaling-stroke" />
-          <rect className="eng-import-margin" x={face.margin} y={-face.height + face.margin} vectorEffect="non-scaling-stroke"
-            width={Math.max(0, face.width - 2 * face.margin)} height={Math.max(0, face.height - 2 * face.margin)} />
           {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="archived" />)}
           {stagedHoles.map(hole => <HoleOutline key={hole.sourceId + "|" + hole.id + "|" + hole.u + "|" + hole.v}
             shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="staged" />)}

@@ -96,7 +96,13 @@ class EngineeringCabinetTests(unittest.TestCase):
             "SELECT token,payload FROM engineering_cabinet_previews WHERE task_id=? AND revision=?",
             (self.task_id, item["revision"]),
         ).fetchone()
-        folder = self.exchange / job["token"]
+        payload = json.loads(job["payload"])
+        parameters = payload["parameters"]
+        cabinet = wb.engineering_cabinet
+        material_intersection = cabinet.openings.uses_material_intersection(parameters)
+        folder = (cabinet.opening_jobs.job_folder(self.exchange, job["token"])
+                  if material_intersection else self.exchange / job["token"])
+        folder.mkdir(parents=True, exist_ok=True)
         if fails:
             self.write_json(folder / "status.json", {"state": "failed"})
             return
@@ -105,8 +111,6 @@ class EngineeringCabinetTests(unittest.TestCase):
         triangles = {"vertices": [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "triangles": [[0, 1, 2]]}
         faces = []
         parts = [triangles]
-        payload = json.loads(job["payload"])
-        parameters = payload["parameters"]
         if payload.get("verifyStock"):
             selected = wb.engineering_cabinet.stock.rows(parameters["materials"], parameters["thickness"], {}, double=True)
             ids = {"door": ("door", "door_right"),
@@ -130,7 +134,12 @@ class EngineeringCabinetTests(unittest.TestCase):
                 if part is None:
                     part = {**triangles, "id": face["part"]}
                     parts.append(part)
-                part.update(valid=True, solids=1, holes=[cut for cut in cuts if cut["face"] == face["id"]])
+                face["thickness"] = part.get("thickness", 1.5)
+                records = [cut for cut in cuts if cut["face"] == face["id"]]
+                if material_intersection:
+                    records = [{"cutArea": cut["removedVolume"] / face["thickness"],
+                                "cutStatus": "through", **cut} for cut in records]
+                part.update(valid=True, solids=1, holes=records)
         if sheet_parts:
             plates = [key for key in wb.engineering_takeoff.PLATES if key != "brace"]
             plates.extend(f"brace_{position}" for position in range(4))
@@ -313,18 +322,23 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual({part["id"] for part in mesh["parts"] if part.get("holes")}, {"mount", "door_right"})
         self.assertEqual(self.generate(newest["revision"], height=700)["previews"][0]["revision"], newest["revision"])
 
-    def test_openings_require_a_plate_and_safe_dimensions(self):
+    def test_openings_require_a_plate_and_finite_positive_dimensions(self):
         self.claim()
         self.assert_geometry_error(409, lambda: self.drill([MOUNT_HOLE], 0))
         base = self.generate(height=700)["previews"][0]
         self.finish_worker(base, height=700, boards=True)
         self.assertEqual(self.cabinet()["previews"][0]["state"], "ready")
-        for holes in ([{**MOUNT_HOLE, "u": 1}], [{**MOUNT_HOLE, "face": "a1n1_model"}],
+        for holes in ([{**MOUNT_HOLE, "face": "a1n1_model"}], [{**MOUNT_HOLE, "diameter": 0}],
                       [{**MOUNT_HOLE, "diameter": True}], [DOOR_HOLE, DOOR_HOLE],
-                      [{**DOOR_HOLE, "type": "slot", "width": 22}]):
+                      [{**DOOR_HOLE, "type": "slot", "width": -22}]):
             with self.subTest(holes=holes):
                 self.assert_geometry_error(422, lambda: self.drill(holes, base["revision"]))
         self.assertEqual(len(self.cabinet()["previews"]), 1)
+        trial = self.drill([{**MOUNT_HOLE, "u": -30, "diameter": 1.5},
+                            {**DOOR_HOLE, "type": "rectangle", "width": 300, "height": 40}],
+                           base["revision"])["previews"][0]
+        self.assertEqual(trial["holes"][0]["u"], -30)
+        self.assertEqual(trial["holes"][1]["width"], 300)
 
     def test_worker_without_matching_through_cut_does_not_archive(self):
         self.claim()

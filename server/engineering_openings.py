@@ -11,10 +11,23 @@ SIZES = {"circle": ("diameter",), "rectangle": ("width", "height"),
          "slot": ("width", "height"), "profile": ("width", "height")}
 HOLE_ID = re.compile(r"H[1-9][0-9]{0,3}")
 SOURCE_ID = re.compile(r"[0-9a-f]{32}")
+MATERIAL_INTERSECTION = "material-intersection"
+RESULT_LABELS = {"through": "完整贯穿", "edge": "板边缺口", "merged": "相交合并", "outside": "无可切材料"}
 
 
 def measure(value, low, high):
     return type(value) in (int, float) and low <= value <= high
+
+
+def finite(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def uses_material_intersection(parameters):
+    return parameters.get("openingGeometry") == MATERIAL_INTERSECTION
 
 
 def profile_contour(row, ident):
@@ -22,7 +35,7 @@ def profile_contour(row, ident):
     need(isinstance(vertices, list) and 3 <= len(vertices) <= 128,
          f"{ident} 的异形轮廓须包含 3 至 128 个节点。")
     need(all(isinstance(vertex, list) and len(vertex) == 3
-             and all(measure(value, -125.001, 125.001) for value in vertex[:2])
+             and all(finite(value) for value in vertex[:2])
              and measure(vertex[2], -1, 1) for vertex in vertices),
          f"{ident} 的异形轮廓节点或圆弧无效。")
     need(len({tuple(vertex[:2]) for vertex in vertices}) == len(vertices), f"{ident} 的轮廓有重复节点。")
@@ -32,7 +45,7 @@ def profile_contour(row, ident):
         end_x, end_y, _ = vertices[(index + 1) % len(vertices)]
         dx, dy = end_x - x, end_y - y
         chord = math.hypot(dx, dy)
-        need(chord >= 1e-6, f"{ident} 的轮廓有零长度边。")
+        need(finite(chord) and chord > 0, f"{ident} 的轮廓边长无效。")
         if abs(bulge) < 1e-12:
             continue
         offset = (1 - bulge * bulge) / (4 * bulge)
@@ -61,13 +74,13 @@ def normalize(raw, *, keep_source=False):
              "孔位编号无效或重复。")
         seen.add(ident)
         need(face in FACES and kind in tuple(SIZES), f"{ident} 的板面或孔型无效。")
-        need(all(measure(row.get(axis), 0, 10000) for axis in ("u", "v")),
+        need(all(finite(row.get(axis)) for axis in ("u", "v")),
              f"{ident} 的孔中心坐标须为有效毫米数。")
-        maximum = 200 if kind == "circle" else 250
-        need(all(measure(row.get(key), 2, maximum) for key in SIZES[kind]),
-             f"{ident} 的孔尺寸须在 2 至 {maximum} mm 之间。")
-        need(kind != "slot" or abs(row["width"] - row["height"]) >= 1e-6,
-             f"{ident} 的长圆孔宽高相同时请使用圆孔。")
+        need(all(finite(row.get(key)) and row[key] > 0 for key in SIZES[kind]),
+             f"{ident} 的孔尺寸须为有效正数。")
+        if kind == "slot" and row["width"] == row["height"]:
+            row = {**row, "diameter": row["width"]}
+            kind = "circle"
         # The legacy engine owns accessory and template openings.
         holes.append({"id": ident, "face": face, "type": kind, "u": row["u"], "v": row["v"],
                       "anchor": "left", "anchorV": "bottom", **{key: row[key] for key in SIZES[kind]}})
@@ -86,19 +99,12 @@ def with_sources(payload):
             for hole in payload.get("parameters", {}).get("holes", [])]
 
 
-def validate_faces(mesh, holes, check_dimensions):
+def validate_faces(mesh, holes):
     faces = {face["id"]: face for face in mesh.get("faces", [])}
     for hole in holes:
         ident = hole["id"]
         face = faces.get(hole["face"])
         need(face, f"{ident} 对应的加工板面不可用。")
-        if check_dimensions:
-            width, height = ((hole["diameter"],) * 2 if hole["type"] == "circle"
-                             else (hole["width"], hole["height"]))
-            margin = face["margin"]
-            need(margin + width / 2 <= hole["u"] <= face["width"] - margin - width / 2
-                 and margin + height / 2 <= hole["v"] <= face["height"] - margin - height / 2,
-                 f"{ident} 超出板面加工范围，请核对坐标和边距。")
 
 
 def linked_holes(mesh):
@@ -107,7 +113,7 @@ def linked_holes(mesh):
     return {hole["id"] for hole in records if hole.get("ownerAccessory") or hole.get("accessoryUsers")}
 
 
-def verify_cut_mesh(mesh, holes):
+def verify_cut_mesh(mesh, holes, *, material_intersection=False):
     requested = {hole["id"] for hole in holes}
     for part in mesh["parts"]:
         for cut in part.get("holes", ()):
@@ -121,21 +127,38 @@ def verify_cut_mesh(mesh, holes):
         part = parts.get(face["part"], {}) if face else {}
         actual = next((cut for cut in part.get("holes", ()) if cut.get("id") == hole["id"]), {})
         if not (part.get("valid") and part.get("solids") == 1
-                and all(actual.get(key) == value for key, value in hole.items())
-                and measure(actual.get("removedVolume"), 1e-9, 1e9)):
+                and all(actual.get(key) == value for key, value in hole.items())):
+            raise ValueError("开孔产物缺少指定板面的实体切孔")
+        volume = actual.get("removedVolume")
+        if material_intersection:
+            area, mode = actual.get("cutArea"), actual.get("cutStatus")
+            if (mode not in RESULT_LABELS or not finite(volume) or volume < 0 or not finite(area) or area < 0
+                    or (mode in ("through", "edge") and area <= 0) or (mode == "outside" and area != 0)
+                    or not finite(face.get("thickness"))
+                    or not math.isclose(volume, area * face["thickness"], rel_tol=1e-6, abs_tol=1e-6)):
+                raise ValueError("孔位实际切除面积或状态无效")
+        elif not measure(volume, 1e-9, 1e9):
             raise ValueError("开孔产物缺少指定板面的实体切孔")
         center = actual.get("worldCenter")
         expected = [origin + hole["u"] * u + hole["v"] * v
                     for origin, u, v in zip(face["origin"], face["uAxis"], face["vAxis"])]
         if not (isinstance(center, list) and len(center) == 3 and all(
-                measure(value, -30000, 30000) and math.isclose(value, target, abs_tol=1e-5)
+                finite(value) and math.isclose(value, target, abs_tol=1e-5)
                 for value, target in zip(center, expected))):
             raise ValueError("开孔产物的实体坐标与板面基准不符")
 
 
 def failure_message(status):
+    error = status.get("error")
+    if isinstance(error, str) and re.fullmatch(
+        r"(?:实体开孔计算(?:超时|未能启动)|孔 H[1-9][0-9]{0,3} 的轮廓无法生成有效几何|"
+        r"板面 [^\r\n]{1,24} 缺少可计算的实体平面|板件 [^\r\n]{1,24} "
+        r"(?:被孔组完全切除|被孔组切断或无法形成有效实体|的实体切除量与板面交集不符|的展开切除量与板面交集不符|的开孔结果无法形成单件展开轮廓))。",
+        error,
+    ):
+        return error
     issues = status.get("issues")
     for issue in issues if isinstance(issues, list) else []:
         if isinstance(issue, str) and re.fullmatch(r"孔 H[1-9][0-9]{0,3} · 安装孔[^\r\n]{1,80}（预留区冲突）", issue):
             return issue
-    return "CAD 未完成实体开孔，请核对孔位与板件边界、结构预留区或其他孔的关系。"
+    return "CAD 未完成实体开孔，请核对轮廓或检查计算进程。"

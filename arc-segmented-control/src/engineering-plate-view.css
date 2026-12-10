@@ -26,6 +26,11 @@
 .eng-plate-edge { fill: none; stroke: var(--muted); stroke-width: 1.05; }
 .eng-plate-restored, .eng-plate-drawing [data-state="plate-restored"] { fill: var(--plate-steel); stroke: var(--plate-steel); stroke-width: 1.8; }
 .eng-plate-drawing [data-state="plate-hole"] { fill: var(--well); stroke: var(--plate-hole); stroke-width: 1.45; }
+.eng-plate-drawing [data-state="plate-contour"], .eng-plate-drawing [data-state="plate-contour-selected"] {
+  fill: none; stroke: var(--plate-hole); stroke-width: 1.45; stroke-dasharray: 4 3;
+}
+.eng-plate-drawing [data-state="plate-contour-selected"] { stroke-width: 2.5; }
+.eng-plate-cut-result { color: var(--muted); font-size: 12px; }
 .eng-plate-drawing [data-state="plate-locked"] { fill: var(--well); stroke: var(--muted); }
 .eng-plate-drawing [data-state="plate-selected"], .eng-plate-original-selection {
   fill: color-mix(in oklab, var(--plate-focus) 16%, var(--plate-steel)); stroke: var(--plate-focus); stroke-width: 2;
