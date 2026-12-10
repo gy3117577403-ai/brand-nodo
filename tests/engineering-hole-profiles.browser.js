@@ -71,6 +71,9 @@ async page => {
   assert((await dialog.boundingBox()).width >= 1240 && (await source.boundingBox()).height >= 460, "大弹窗和原图画布");
   const sourceId = (await original.getAttribute("href")).split("/").at(-2);
   const { geometry } = await read("/hole-imports/" + sourceId);
+  assert(geometry.layers.length > 1 && await source.locator("[data-hole-id]").count() === geometry.holes.length
+    && await dialog.getByRole("combobox", { name: "图层", exact: true }).count() === 0,
+    "多图层原图直接显示全图，弹窗没有图层下拉");
   const circle = geometry.holes.find(shape => shape.type === "circle" && !shape.reference
     && Math.abs(shape.x + 2273.030441) < .02 && Math.abs(shape.y - 1203.963304) < .02);
   assert(circle, "原图上选一个偏心圆孔");
@@ -101,6 +104,12 @@ async page => {
   const dialogBounds = await dialog.boundingBox(), applyBounds = await action("应用孔组").boundingBox();
   assert(applyBounds.y + applyBounds.height <= dialogBounds.y + dialogBounds.height, "确认按钮在弹窗范围内");
   assert(!(await read()).workingDraft.value?.holes.length, "框选和核对尚未写入草稿");
+  const candidates = source.locator('[data-state="candidate"]');
+  const ordinaryCount = await candidates.count();
+  await action("异形轮廓").click();
+  assert(await candidates.count() > ordinaryCount, "异形轮廓开关仍可扩展选孔范围");
+  await checkDoorPreview(leftDistance, 0);
+  await action("异形轮廓").click();
   await capture("engineering-hole-right-door-left-datum.jpg");
 
   await action("调整基准").click();

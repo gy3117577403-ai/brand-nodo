@@ -34,7 +34,6 @@ const emptyPlacement: BoardPlacement = {
   selected: new Set(), manual: null, adjusting: false, focus: null, profileConfirmed: false,
 };
 const sourceLimit = 5 * 1024 * 1024;
-const allLayers = "";
 const rotations = [0, 90, 180, 270] as const;
 const measurementUnits = [
   { value: "mm", label: "毫米" }, { value: "cm", label: "厘米" },
@@ -273,7 +272,6 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const boardHoles = holes.filter(hole => hole.face === face.id);
   const boardCorners = [{ x: 0, y: 0 }, { x: face.width, y: 0 }, { x: 0, y: face.height },
     { x: face.width, y: face.height }, ...boardHoles.map(boardCenter)];
-  const [layer, setLayer] = useState(allLayers);
   const [unit, setUnit] = useState(geometry.unit);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [distance, setDistance] = useState("");
@@ -301,10 +299,9 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
     ? { x: Number(target.u), y: Number(target.v) } : null;
   const datum = to && includesPoint(board, to) ? boardView(to) : null;
   const toolsOnLeft = reverseDoorU ? Boolean(datum && datum.x > face.width / 2) : reverseU;
-  const shown = geometry.holes.filter(hole => !layer || hole.layer === layer || hole.layers?.includes(layer));
   const eligibleProfile = (hole: Candidate) => selectableProfile(hole)
     && (!scale || Math.max(hole.width, hole.height) * scale <= 250);
-  const selectable = shown.filter(hole => !hole.reference && !frames.some(frame => frame.id === hole.id)
+  const selectable = geometry.holes.filter(hole => !hole.reference && !frames.some(frame => frame.id === hole.id)
     && (hole.type !== "profile" || (showProfiles || selected.has(hole.id)) && eligibleProfile(hole)));
   const selectableIds = new Set(selectable.map(hole => hole.id));
   const profilesAvailable = !isImage && geometry.holes.some(hole => !hole.reference && eligibleProfile(hole));
@@ -319,7 +316,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
   const profileCount = placed.filter(row => row.hole.type === "profile").length;
   const canApply = !busy && placed.length > 0 && conflicts.length === 0 && (!profileCount || profileConfirmed);
   const prompt = !adjusting ? (ready ? (placed.length || conflicts.length ? "点孔核对坐标和净距。" : "当前孔组已存在。")
-    : selected.size ? "请手动选取两边的对应基准。" : selectable.length ? "拖框选孔，单击可补选。" : "当前图层没有可选轮廓。")
+    : selected.size ? "请手动选取两边的对应基准。" : selectable.length ? "拖框选孔，单击可补选。" : "当前没有可选轮廓。")
     : isImage && scalePoints.length < 2 ? "在原图上取两个已知距离的点。"
     : !scale ? (isImage ? "填写两点的实际距离。" : "先确认图纸单位。")
     : !from ? "在原图上点取孔组基准。" : !datum ? "在目标板面点取对应基准。" : "核对整组方向和落点。";
@@ -393,10 +390,6 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
         <header><h3>原图</h3><div className="eng-import-buttons">
           {!adjusting && profilesAvailable && <Button size="sm" variant="secondary" aria-pressed={showProfiles} disabled={busy}
             onClick={() => setShowProfiles(value => !value)}>异形轮廓</Button>}
-          {!adjusting && !isImage && geometry.layers.length > 0 &&
-            <Select label="图层" className="eng-import-inline-select" value={layer || "all-layers"} popupClassName={engineeringSelectPopup}
-              options={[{ value: "all-layers", label: "全部图层" }, ...geometry.layers.map(layer => ({ value: layer, label: layer }))]}
-              onValueChange={value => setLayer(value === "all-layers" ? allLayers : value)} />}
           {adjusting && !isImage && <Select label="图纸单位" className="eng-import-inline-select" value={unit || "unknown"}
             options={[{ value: "unknown", label: "选择图纸单位" }, ...measurementUnits]} popupClassName={engineeringSelectPopup}
             onValueChange={value => setUnit(value === "unknown" ? "" : value as keyof typeof unitScales)} />}
@@ -405,7 +398,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, busy, 
           onPoint={sourcePick} onBox={adjusting ? undefined : boxSelect}>
           {imageUrl && <image href={imageUrl} x={bounds.left} y={-bounds.top}
             width={bounds.right - bounds.left} height={bounds.top - bounds.bottom} preserveAspectRatio="none" />}
-          {shown.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
+          {geometry.holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
             state={inspected?.source.id === hole.id ? "focus" : selected.has(hole.id) ? "selected"
               : selectableIds.has(hole.id) ? "candidate" : "reference"} />)}
           {adjusting && scalePoints.map((point, index) =>
