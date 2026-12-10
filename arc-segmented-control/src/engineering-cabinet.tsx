@@ -565,7 +565,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
           model={model} disabled={submitting || switching} onRevision={openRevision} />
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face ? <CabinetPlateView key={selected?.meshUrl + "|" + plate.face.id}
-          mesh={modelMesh.mesh} face={plate.face} name={plateName} rightHand={rightHand}
+          project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} rightHand={rightHand}
           holes={plate.faceHoles} archivedHoles={selected?.holes ?? []} linked={linkedHoles} editable={canImport}
           onRemove={removePlateHoles} undo={deletionUndo} onUndo={undoPlateRemoval} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>

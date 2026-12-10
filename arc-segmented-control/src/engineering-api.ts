@@ -151,7 +151,9 @@ export interface CabinetPoint {
 
 export type CutContour = [x: number, y: number, bulge: number][];
 
-export type CabinetHole = CabinetPoint & { id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string } & (
+export type CabinetHole = CabinetPoint & {
+  id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
+} & (
   { type: "circle"; diameter: number } |
   { type: "rectangle" | "slot"; width: number; height: number } |
   { type: "profile"; width: number; height: number; contour: CutContour }

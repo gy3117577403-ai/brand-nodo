@@ -90,13 +90,22 @@ def normalize(raw, *, keep_source=False):
             source = row["sourceId"]
             need(isinstance(source, str) and SOURCE_ID.fullmatch(source), "孔组原图编号无效。")
             holes[-1]["sourceId"] = source
+            if "sourceContourId" in row:
+                contour_id = row["sourceContourId"]
+                need(type(contour_id) is int and contour_id >= 0, "孔组原图轮廓编号无效。")
+                holes[-1]["sourceContourId"] = contour_id
     return holes
 
 
 def with_sources(payload):
     sources = payload.get("holeSources", {})
-    return [{**hole, "sourceId": sources[hole["id"]]} if hole["id"] in sources else hole
-            for hole in payload.get("parameters", {}).get("holes", [])]
+    contours = payload.get("holeSourceContours", {})
+    return [
+        {**hole, "sourceId": sources[hole["id"]],
+         **({"sourceContourId": contours[hole["id"]]} if hole["id"] in contours else {})}
+        if hole["id"] in sources else hole
+        for hole in payload.get("parameters", {}).get("holes", [])
+    ]
 
 
 def validate_faces(mesh, holes):

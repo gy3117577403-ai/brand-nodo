@@ -251,6 +251,46 @@ export function sameOpening(first: CabinetHole, second: CabinetHole, tolerance =
     && (first.type !== "profile" || second.type === "profile" && contourKey(first.contour) === contourKey(second.contour));
 }
 
+export function drawingHoleCenter(drawing: HoleImportDrawing, hole: CabinetHole, boardHoles: CabinetHole[]): Point | undefined {
+  const candidates = drawing.holes.filter(candidate => !candidate.reference);
+  if (hole.sourceContourId !== undefined) return candidates.find(candidate => candidate.id === hole.sourceContourId);
+
+  // Older revisions only saved the file. Recover a center when the entire group agrees on a source placement.
+  const peers = boardHoles.filter(other => other.id !== hole.id && other.face === hole.face && other.sourceId === hole.sourceId);
+  const origin = { x: 0, y: 0 };
+  const tolerance = 1e-6;
+  let center: Point | undefined;
+  for (const turn of [0, 90, 180, 270] as const) {
+    const swapped = turn === 90 || turn === 270;
+    const scales = drawing.image
+      ? new Set(candidates.filter(candidate => candidate.type === hole.type)
+        .map(candidate => dimensionsOf(hole)[0] / dimensionsOf(candidate)[swapped ? 1 : 0]))
+      : Object.values(unitScales);
+    for (const scale of scales) {
+      if (!Number.isFinite(scale) || scale <= 0) continue;
+      for (const flip of [false, true]) {
+        const alignment = { from: origin, to: origin, scale, turn, flip };
+        const projected = candidates.flatMap(candidate => {
+          const placed = projectOpening(candidate, alignment, hole.face, hole.sourceId ?? "");
+          return placed ? [{ candidate, placed }] : [];
+        });
+        for (const { candidate, placed } of projected) {
+          if (!sameOpening(hole, { ...placed, u: hole.u, v: hole.v }, tolerance)) continue;
+          const matched = peers.every(peer => {
+            const point = { ...peer, u: peer.u - hole.u + placed.u, v: peer.v - hole.v + placed.v };
+            return projected.some(item => (peer.sourceContourId === undefined || peer.sourceContourId === item.candidate.id)
+              && sameOpening(point, item.placed, tolerance));
+          });
+          if (!matched) continue;
+          if (center && (center.x !== candidate.x || center.y !== candidate.y)) return undefined;
+          center = { x: candidate.x, y: candidate.y };
+        }
+      }
+    }
+  }
+  return center;
+}
+
 export function edgeClearance(hole: CabinetHole, face: CabinetFace) {
   const box = boundsOf(hole, boardPoint(hole));
   return [box.left, face.width - box.right, box.bottom, face.height - box.top];

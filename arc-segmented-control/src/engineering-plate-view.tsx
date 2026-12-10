@@ -1,18 +1,19 @@
 import { LockKeyhole, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import type { CabinetFace, CabinetHole } from "./engineering-api";
+import { getHoleImport, type CabinetFace, type CabinetHole, type HoleImportStatus } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
 import { mirrorDirections } from "./engineering-cabinet-holes";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
-import { boundsOf, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
+import { boundsOf, drawingHoleCenter, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
   shapeNames, type Bounds, type Point } from "./engineering-hole-placement";
 import "./engineering-plate-view.css";
 
 type ApertureSelection = string | number | null;
 const centerOf = (hole: CabinetHole): Point => ({ x: hole.u, y: hole.v });
 const cutLabels = { through: "完整贯穿", edge: "板边缺口", merged: "相交合并", outside: "无可切材料" };
+const coordinateText = (value: number) => value.toFixed(2).replace(/^-0\.00$/, "0.00");
 const xy = (point: Point) => point.x + " " + -point.y;
 const outlinePath = (points: Point[], display: (point: Point) => Point, close = true) =>
   "M " + points.map(point => xy(display(point))).join(" L ") + (close ? " Z" : "");
@@ -61,7 +62,40 @@ function PlateMeasurements({ face, reverse, point }: { face: CabinetFace; revers
   </g>;
 }
 
-export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedHoles, linked, editable, onRemove, undo, onUndo }: {
+function PlateSourceCoordinates({ project, hole, boardHoles }: {
+  project: string; hole?: CabinetHole; boardHoles: CabinetHole[];
+}) {
+  const sourceId = hole?.sourceId;
+  const [status, setStatus] = useState<HoleImportStatus | "unavailable" | null>(null);
+  useEffect(() => {
+    if (!sourceId) return;
+    const request = new AbortController();
+    getHoleImport(project, sourceId, request.signal).then(result => {
+      if (!request.signal.aborted) setStatus(result);
+    }, () => {
+      if (!request.signal.aborted) setStatus("unavailable");
+    });
+    return () => request.abort();
+  }, [project, sourceId]);
+  const source = status && status !== "unavailable" && status.state === "ready" ? status : null;
+  const center = useMemo(() => source && hole && drawingHoleCenter(source.geometry, hole, boardHoles),
+    [source, hole, boardHoles]);
+  const unit = source?.geometry.image ? "像素" : source?.geometry.unit === "inch" ? "英寸" : source?.geometry.unit || "图纸单位";
+  const message = !sourceId ? "无关联原图" : status === null ? "读取中…" : !source ? "原图暂不可读" : "未能唯一定位孔位";
+  return <div className="eng-plate-source">
+    <div className="eng-plate-source-heading">
+      <strong>原图坐标</strong>
+      {source && <span title={source.name}>{source.name}</span>}
+    </div>
+    {center ? <dl>
+      <div><dt>X</dt><dd>{coordinateText(center.x)} <small>{unit}</small></dd></div>
+      <div><dt>Y</dt><dd>{coordinateText(center.y)} <small>{unit}</small></dd></div>
+    </dl> : <p>{message}</p>}
+  </div>;
+}
+
+export function CabinetPlateView({ project, mesh, face, name, rightHand, holes, archivedHoles, linked, editable, onRemove, undo, onUndo }: {
+  project: string;
   mesh: CabinetMesh;
   face: CabinetFace;
   name: string;
@@ -107,6 +141,8 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
   const activeBatch = editable && batch;
   const selectedIds = available.filter(hole => selected.includes(hole.id)).map(hole => hole.id);
   const inspected = holes.find(hole => hole.id === inspection);
+  const useArchivedGroup = inspected && archived.some(hole =>
+    hole.id === inspected.id && hole.sourceId === inspected.sourceId && sameOpening(hole, inspected, 0));
   const cut = inspected && matchedCut(inspected);
   const original = typeof inspection === "number" ? originalOpenings[inspection] : undefined;
   const point = inspected ? centerOf(inspected) : original ? contourCenter(original) : null;
@@ -226,9 +262,11 @@ export function CabinetPlateView({ mesh, face, name, rightHand, holes, archivedH
           {inspected && <span>{holeSizeText(inspected)}</span>}
         </div>
         <dl>
-          <div><dt>中心 U</dt><dd>{millimetres(point.x)} <small>mm</small></dd></div>
-          <div><dt>中心 V</dt><dd>{millimetres(point.y)} <small>mm</small></dd></div>
+          <div><dt>中心 U</dt><dd>{coordinateText(point.x)} <small>mm</small></dd></div>
+          <div><dt>中心 V</dt><dd>{coordinateText(point.y)} <small>mm</small></dd></div>
         </dl>
+        <PlateSourceCoordinates key={inspected?.sourceId ?? "no-source"} project={project} hole={inspected}
+          boardHoles={useArchivedGroup ? archived : holes} />
         {cut?.cutStatus && <span className="eng-plate-cut-result">
           {cutLabels[cut.cutStatus]} · 切除 {millimetres(cut.cutArea ?? 0)} mm²
         </span>}

@@ -83,11 +83,12 @@ async page => {
     await main.getByText(/U 从门板右边向左/).waitFor();
     await svg.press("ArrowLeft");
     await inspector.getByText("结构开口", { exact: true }).waitFor();
+    await inspector.getByText("无关联原图", { exact: true }).waitFor();
     assert(await inspector.getByRole("button", { name: "删除此孔" }).count() === 0, "结构开口是只读的");
     await outline("H1").click();
     await inspector.getByText("H1 · 圆孔", { exact: true }).waitFor();
-    await inspector.getByText("200 mm", { exact: true }).waitFor();
-    await inspector.getByText("160 mm", { exact: true }).waitFor();
+    await inspector.getByText("200.00 mm", { exact: true }).waitFor();
+    await inspector.getByText("160.00 mm", { exact: true }).waitFor();
     await svg.getByText("U 200", { exact: true }).waitFor();
     await svg.getByText("V 160", { exact: true }).waitFor();
     await capture("engineering-plate-2d-center.jpg");

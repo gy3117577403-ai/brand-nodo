@@ -130,17 +130,24 @@ def update_datum(db, project, face, drawing, surface, data, previous):
 
 def check_sources(db, project, holes):
     verified = set()
+    contour_ids = {}
     for hole in holes:
         reference = hole.get("sourceId")
         key = (reference, hole["face"])
-        if not reference or key in verified:
+        if not reference:
             continue
-        row = source(db, project, reference)
-        bound = row["face"] == hole["face"] or db.execute(
-            "SELECT 1 FROM engineering_hole_source_faces WHERE source_id=? AND face=?", key,
-        ).fetchone()
-        need(bound and row["result"], "孔组原图与当前板面不匹配。", 409)
-        verified.add(key)
+        if key not in verified:
+            row = source(db, project, reference)
+            bound = row["face"] == hole["face"] or db.execute(
+                "SELECT 1 FROM engineering_hole_source_faces WHERE source_id=? AND face=?", key,
+            ).fetchone()
+            need(bound and row["result"], "孔组原图与当前板面不匹配。", 409)
+            verified.add(key)
+        if "sourceContourId" in hole:
+            if reference not in contour_ids:
+                geometry = ready_geometry(db, project, reference)
+                contour_ids[reference] = {shape["id"] for shape in geometry["holes"] if not shape.get("reference")}
+            need(hole["sourceContourId"] in contour_ids[reference], "孔组原图轮廓不存在。", 409)
 
 
 def bind_face(db, project, face, reference):

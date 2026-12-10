@@ -42,7 +42,7 @@
 .eng-plate-center-lines .eng-import-marker { stroke-dasharray: none; }
 .eng-plate-center-lines text { fill: var(--plate-focus); paint-order: stroke; stroke: var(--plate-steel); stroke-width: 3; }
 .eng-plate-inspector {
-  position: absolute; top: 10px; right: 10px; width: min(214px, calc(100% - 20px)); box-sizing: border-box;
+  position: absolute; top: 10px; right: 10px; width: min(240px, calc(100% - 20px)); box-sizing: border-box;
   padding: 10px; background: var(--surface); border: 1px solid var(--edge); border-radius: 9px;
   box-shadow: 0 3px 12px rgb(var(--shadow-rgb) / .08);
 }
@@ -56,6 +56,13 @@
 .eng-plate-inspector dt { color: var(--muted); font-size: 11px; }
 .eng-plate-inspector dd { margin: 2px 0 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .eng-plate-inspector dd small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.eng-plate-source { border-block-start: 1px solid var(--line); padding-block: 7px; }
+.eng-plate-source-heading { display: flex; align-items: baseline; gap: 8px; }
+.eng-plate-source-heading strong { flex: none; font-size: 12px; }
+.eng-plate-source-heading span { min-width: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-plate-source p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.eng-plate-source dl { margin: 5px 0 0; padding: 0; border: 0; }
+.eng-plate-source dd { font-size: 14px; overflow-wrap: anywhere; }
 .eng-plate-locked { display: inline-flex; align-items: center; gap: 4px; }
 .eng-plate-delete { color: var(--overdue); }
 .eng-plate-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: 12px; }

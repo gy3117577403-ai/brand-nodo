@@ -271,10 +271,19 @@ class ModelProjectTest(unittest.TestCase):
                           (210, None, 20, 10), (230, None, 20, 10)])
         self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
                          [("mount", source_id)] + [("door", source_id)] * 4)
+        self.assertEqual([hole["sourceContourId"] for hole in result["value"]["holes"][1:]], [1, 2, 5, 6, 7])
         self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3", "H4", "H5", "H6"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 1)
         self.denied(409, lambda: self.project(key, path, request))
         self.assertEqual(self.project(key)["workingDraft"], result)
+        wrong = {**result["value"], "holes": [*result["value"]["holes"][:-1],
+                 {**result["value"]["holes"][-1], "sourceContourId": 8}]}
+        self.denied(409, lambda: self.project(key, "/draft", {**result, "value": wrong}))
+        review = self.project(key, "/generate", {"version": result["version"]})["saveDecision"]
+        queued = self.project(key, "/generate", {"version": result["version"], "confirmation": review["confirmation"]})
+        self.assertEqual(queued["workingPreview"]["holes"], result["value"]["holes"])
+        payload = json.loads(wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]["payload"])
+        self.assertNotIn("sourceContourId", payload["parameters"]["holes"][1])
 
     def test_fixed_datum_is_per_plate_and_invalidates_changed_sources_and_surfaces(self):
         created = self.request("/model-projects", self.local_project(model="AE-101", doorHinge="right"))
