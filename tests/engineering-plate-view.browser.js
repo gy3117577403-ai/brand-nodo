@@ -87,8 +87,15 @@ async page => {
     assert(await inspector.getByRole("button", { name: "删除此孔" }).count() === 0, "结构开口是只读的");
     await outline("H1").click();
     await inspector.getByText("H1 · 圆孔", { exact: true }).waitFor();
-    await inspector.getByText("200.00 mm", { exact: true }).waitFor();
-    await inspector.getByText("160.00 mm", { exact: true }).waitFor();
+    if (baseline.previews[0].holes.find(hole => hole.id === "H1")?.sourceId) {
+      const details = inspector.getByText("基准详情", { exact: true });
+      await details.click();
+      await inspector.getByText("U 200.00 / V 160.00 mm", { exact: true }).waitFor();
+      await details.click();
+    } else {
+      await inspector.getByText("200.00 mm", { exact: true }).waitFor();
+      await inspector.getByText("160.00 mm", { exact: true }).waitFor();
+    }
     await svg.getByText("U 200", { exact: true }).waitFor();
     await svg.getByText("V 160", { exact: true }).waitFor();
     await capture("engineering-plate-2d-center.jpg");

@@ -153,6 +153,7 @@ export type CutContour = [x: number, y: number, bulge: number][];
 
 export type CabinetHole = CabinetPoint & {
   id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
+  sourceDatum?: HoleImportDatum;
 } & (
   { type: "circle"; diameter: number } |
   { type: "rectangle" | "slot"; width: number; height: number } |
@@ -416,7 +417,7 @@ export type HoleImportStatus = { id: string; name: string } & (
 
 export type HoleContourRoles = { frames: number[]; review: number[] };
 export type ImportedCabinetHole = CabinetHole & {
-  sourceId: string; sourceContourId: number; sourceScale: number; confirmedOpening: boolean;
+  sourceId: string; sourceContourId: number; sourceScale: number; sourceDatum: HoleImportDatum; confirmedOpening: boolean;
 };
 
 export type HoleDatumCorner = "左下" | "右下" | "左上" | "右上";
@@ -429,6 +430,7 @@ export type HoleDatum = {
   sourceCorner: HoleDatumCorner | null;
   targetCorner: HoleDatumCorner | null;
 };
+export type HoleImportDatum = HoleDatum & { reverseU: boolean };
 export type HoleDatumState = { state: "empty"; version: null } | {
   version: string; sourceId: string; sourceName: string;
 } & ({ state: "fixed"; datum: HoleDatum } | { state: "stale"; reason: "drawing" | "surface" });

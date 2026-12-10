@@ -26,6 +26,33 @@ def finite(value):
         return False
 
 
+def normalize_datum(value):
+    need(isinstance(value, dict), "请先确认图纸和板面的基准。")
+    for key in ("from", "to"):
+        point = value.get(key)
+        need(isinstance(point, dict) and set(point) == {"x", "y"} and all(map(finite, point.values())),
+             "基准坐标无效。")
+    scale, turn = value.get("scale"), value.get("turn")
+    need(finite(scale) and scale > 0 and type(turn) is int and turn in (0, 90, 180, 270)
+         and type(value.get("flip")) is bool, "基准比例或方向无效。")
+    corners = ("左下", "右下", "左上", "右上", None)
+    need(value.get("sourceCorner") in corners and value.get("targetCorner") in corners, "基准角点无效。")
+    return {key: value.get(key) for key in ("from", "to", "scale", "turn", "flip", "sourceCorner", "targetCorner")}
+
+
+def check_source_placement(candidate, hole, scale, *, reverse_u):
+    datum = hole.get("sourceDatum")
+    if datum is None:
+        return
+    need(datum["reverseU"] == reverse_u and datum["scale"] == scale, "孔位的基准比例或板面方向已变化，请重新核对。")
+    x = (candidate["x"] - datum["from"]["x"]) * scale * (-1 if datum["flip"] else 1)
+    y = (candidate["y"] - datum["from"]["y"]) * scale
+    u, v = ((x, y), (-y, x), (-x, -y), (y, -x))[datum["turn"] // 90]
+    expected = (datum["to"]["x"] + u * (-1 if reverse_u else 1), datum["to"]["y"] + v)
+    need(all(math.isclose(hole[axis], point, rel_tol=0, abs_tol=1e-6) for axis, point in zip(("u", "v"), expected)),
+         "孔位与选定基准不符，请重新核对。")
+
+
 def uses_material_intersection(parameters):
     return parameters.get("openingGeometry") == MATERIAL_INTERSECTION
 
@@ -94,15 +121,22 @@ def normalize(raw, *, keep_source=False):
                 contour_id = row["sourceContourId"]
                 need(type(contour_id) is int and contour_id >= 0, "孔组原图轮廓编号无效。")
                 holes[-1]["sourceContourId"] = contour_id
+            if "sourceDatum" in row:
+                datum = normalize_datum(row["sourceDatum"])
+                reverse_u = row["sourceDatum"].get("reverseU")
+                need("sourceContourId" in row and type(reverse_u) is bool, "孔组原图基准缺少轮廓或板面方向。")
+                holes[-1]["sourceDatum"] = {**datum, "reverseU": reverse_u}
     return holes
 
 
 def with_sources(payload):
     sources = payload.get("holeSources", {})
     contours = payload.get("holeSourceContours", {})
+    datums = payload.get("holeSourceDatums", {})
     return [
         {**hole, "sourceId": sources[hole["id"]],
-         **({"sourceContourId": contours[hole["id"]]} if hole["id"] in contours else {})}
+         **({"sourceContourId": contours[hole["id"]]} if hole["id"] in contours else {}),
+         **({"sourceDatum": datums[hole["id"]]} if hole["id"] in datums else {})}
         if hole["id"] in sources else hole
         for hole in payload.get("parameters", {}).get("holes", [])
     ]

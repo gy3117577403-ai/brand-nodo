@@ -92,20 +92,6 @@ def datum_status(row, drawing, surface):
     return {**result, "state": "fixed", "datum": json.loads(row["datum"])}
 
 
-def valid_datum(value):
-    need(isinstance(value, dict), "请先确认图纸和板面的基准。")
-    for key in ("from", "to"):
-        point = value.get(key)
-        need(isinstance(point, dict) and set(point) == {"x", "y"} and all(map(openings.finite, point.values())),
-             "基准坐标无效。")
-    scale, turn = value.get("scale"), value.get("turn")
-    need(openings.finite(scale) and scale > 0 and type(turn) is int and turn in (0, 90, 180, 270)
-         and type(value.get("flip")) is bool, "基准比例或方向无效。")
-    corners = ("左下", "右下", "左上", "右上", None)
-    need(value.get("sourceCorner") in corners and value.get("targetCorner") in corners, "基准角点无效。")
-    return {key: value.get(key) for key in ("from", "to", "scale", "turn", "flip", "sourceCorner", "targetCorner")}
-
-
 def update_datum(db, project, face, drawing, surface, data, previous):
     current = datum_status(previous, drawing, surface)
     action = data["action"]
@@ -117,7 +103,7 @@ def update_datum(db, project, face, drawing, surface, data, previous):
         need(current["state"] == "fixed", "当前板面的固定基准已变化，请重新确认。", 409)
         db.execute("DELETE FROM engineering_hole_datums WHERE project_id=? AND face=?", (project, face))
         return datum_status(None, drawing, surface)
-    datum = valid_datum(data.get("datum"))
+    datum = openings.normalize_datum(data.get("datum"))
     db.execute(
         """INSERT INTO engineering_hole_datums(project_id,face,source_id,surface,version,datum)
            VALUES(?,?,?,?,?,?)

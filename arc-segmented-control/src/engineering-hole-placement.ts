@@ -1,4 +1,4 @@
-import type { CabinetFace, CabinetHole, CutContour, HoleDatumCorner, HoleImportDrawing } from "./engineering-api";
+import type { CabinetFace, CabinetHole, CutContour, HoleDatumCorner, HoleImportDatum, HoleImportDrawing } from "./engineering-api";
 
 export type Point = { x: number; y: number };
 export type Bounds = { left: number; right: number; bottom: number; top: number };
@@ -251,15 +251,22 @@ export function sameOpening(first: CabinetHole, second: CabinetHole, tolerance =
     && (first.type !== "profile" || second.type === "profile" && contourKey(first.contour) === contourKey(second.contour));
 }
 
-export function drawingHoleCenter(drawing: HoleImportDrawing, hole: CabinetHole, boardHoles: CabinetHole[]): Point | undefined {
-  const candidates = drawing.holes.filter(candidate => !candidate.reference);
-  if (hole.sourceContourId !== undefined) return candidates.find(candidate => candidate.id === hole.sourceContourId);
+type DrawingHoleReference = { center: Point; datum?: HoleImportDatum; recovered?: true };
 
-  // Older revisions only saved the file. Recover a center when the entire group agrees on a source placement.
+export function drawingHoleReference(drawing: HoleImportDrawing, hole: CabinetHole, boardHoles: CabinetHole[]): DrawingHoleReference | undefined {
+  const candidates = drawing.holes.filter(candidate => !candidate.reference);
+  const recorded = candidates.find(candidate => candidate.id === hole.sourceContourId);
+  if (hole.sourceContourId !== undefined && !recorded) return undefined;
+  if (recorded && hole.sourceDatum) {
+    return { center: { x: recorded.x, y: recorded.y }, datum: hole.sourceDatum };
+  }
+
+  // Recover the effective transform only when the archived group identifies one placement.
   const peers = boardHoles.filter(other => other.id !== hole.id && other.face === hole.face && other.sourceId === hole.sourceId);
   const origin = { x: 0, y: 0 };
   const tolerance = 1e-6;
-  let center: Point | undefined;
+  let matched: { center: Point; alignment: HoleAlignment } | undefined;
+  let ambiguousDatum = false;
   for (const turn of [0, 90, 180, 270] as const) {
     const swapped = turn === 90 || turn === 270;
     const scales = drawing.image
@@ -275,20 +282,36 @@ export function drawingHoleCenter(drawing: HoleImportDrawing, hole: CabinetHole,
           return placed ? [{ candidate, placed }] : [];
         });
         for (const { candidate, placed } of projected) {
+          if (recorded && candidate.id !== recorded.id) continue;
           if (!sameOpening(hole, { ...placed, u: hole.u, v: hole.v }, tolerance)) continue;
-          const matched = peers.every(peer => {
+          const aligned = peers.every(peer => {
             const point = { ...peer, u: peer.u - hole.u + placed.u, v: peer.v - hole.v + placed.v };
             return projected.some(item => (peer.sourceContourId === undefined || peer.sourceContourId === item.candidate.id)
               && sameOpening(point, item.placed, tolerance));
           });
-          if (!matched) continue;
-          if (center && (center.x !== candidate.x || center.y !== candidate.y)) return undefined;
-          center = { x: candidate.x, y: candidate.y };
+          if (!aligned) continue;
+          if (matched) {
+            if (matched.center.x !== candidate.x || matched.center.y !== candidate.y) return undefined;
+            const prior = matched.alignment;
+            if (prior.turn !== turn || prior.flip !== flip || prior.scale !== scale) ambiguousDatum = true;
+          } else matched = { center: { x: candidate.x, y: candidate.y }, alignment };
         }
       }
     }
   }
-  return center;
+  if (!matched) return recorded ? { center: { x: recorded.x, y: recorded.y } } : undefined;
+  const { center, alignment } = matched;
+  if (ambiguousDatum || !peers.some(peer => Math.hypot(peer.u - hole.u, peer.v - hole.v) > tolerance)) return { center };
+  const { turn, flip, scale } = alignment;
+  const [x, y] = rotate(hole.u, hole.v, ((360 - turn) % 360) as Turn);
+  const from = { x: center.x - x * (flip ? -1 : 1) / scale, y: center.y - y / scale };
+  return { center, datum: { ...alignment, from, sourceCorner: null, targetCorner: null, reverseU: false }, recovered: true };
+}
+
+export function compareHoleDatum(hole: CabinetHole, center: Point, datum: HoleImportDatum) {
+  const expected = alignHolePoint(center, { ...datum, to: { x: 0, y: 0 } });
+  const actual = { x: hole.u - datum.to.x, y: hole.v - datum.to.y };
+  return { expected, actual, difference: { x: actual.x - expected.x, y: actual.y - expected.y } };
 }
 
 export function edgeClearance(hole: CabinetHole, face: CabinetFace) {

@@ -407,6 +407,8 @@ def apply_hole_batch(db, row, task, data):
     added = openings.normalize(numbered, keep_source=True)
     openings.validate_faces(mesh, added)
 
+    reverse_faces = {face["id"] for face in mesh.get("faces", [])
+                     if draft["doorHinge"] == "right" and (face.get("uAxis") or [0])[0] < 0}
     sources = {}
     for raw, hole in zip(proposed, added):
         source = hole["sourceId"]
@@ -422,7 +424,9 @@ def apply_hole_batch(db, row, task, data):
         needs_review = (contour in review or candidate.get("reviewReason")
                         or (candidate.get("crossLayerEdges") and candidate["type"] == "profile"))
         need(not needs_review or raw.get("confirmedOpening") is True, "请先确认该轮廓用作开口。")
-        need(hole_roles.matches_source(candidate, hole, raw.get("sourceScale")), "开口形状与原图轮廓不符。请重新核对。")
+        scale = raw.get("sourceScale")
+        need(hole_roles.matches_source(candidate, hole, scale), "开口形状与原图轮廓不符。请重新核对。")
+        openings.check_source_placement(candidate, hole, scale, reverse_u=hole["face"] in reverse_faces)
 
     # Source associations and the draft advance together in the caller's transaction.
     for face, source in dict.fromkeys((hole["face"], hole["sourceId"]) for hole in added):

@@ -116,6 +116,8 @@ function pickedHole(holes: Candidate[], point: Point, tolerance: number) {
 const boardCenter = (hole: CabinetHole) => ({ x: hole.u, y: hole.v });
 
 type DatumCorners = ReturnType<typeof datumCorners>;
+const cornerAtDatum = (point: Point, corners: DatumCorners) =>
+  corners.find(corner => Math.hypot(point.x - corner.point.x, point.y - corner.point.y) < 1e-6)?.label ?? null;
 
 function cornerAt(point: Point, corners: DatumCorners, radius: number) {
   const nearest = snap(point, corners.map(corner => corner.point), radius);
@@ -622,6 +624,10 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   const profilesAvailable = !isImage && openingCandidates.some(selectableProfile);
   const transform = datumState && from && to && scale > 0 && Number.isFinite(scale)
     ? { from, to, scale, turn, flip, reverseU } : null;
+  const placementDatum = transform && { ...transform,
+    sourceCorner: fixed ? fixed.sourceCorner : cornerAtDatum(transform.from, sourceCorners),
+    targetCorner: fixed ? fixed.targetCorner : cornerAtDatum(boardView(transform.to), targetCorners),
+  };
   const datumAvailable = Boolean(transform);
   const existing = [...holes, ...staged];
   const profileNeedsReview = (shape: Candidate) => shape.type === "profile" && !confirmedOpenings.has(shape.id);
@@ -716,11 +722,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
       }
       editPlacement({ manual: { from: fixed.from, target: { u: String(fixed.to.x), v: String(fixed.to.y) },
         turn: fixed.turn, flip: fixed.flip }, adjusting: false });
-    } else if (datumAvailable && from && to) {
-      const cornerAtDatum = (point: Point, corners: DatumCorners) =>
-        corners.find(corner => Math.hypot(point.x - corner.point.x, point.y - corner.point.y) < 1e-6)?.label ?? null;
-      if (await onChangeDatum({ from, to, scale, turn, flip, sourceCorner: cornerAtDatum(from, sourceCorners),
-        targetCorner: cornerAtDatum(boardView(to), targetCorners) })) {
+    } else if (placementDatum) {
+      if (await onChangeDatum(placementDatum)) {
         editPlacement({ adjusting: false });
       }
     }
@@ -806,7 +809,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
       } else setFrameMiss(true);
       return;
     }
-    const datum = cornerAt(point, sourceCorners, radius)?.point ?? snap(point, sourceDatums(geometry), radius);
+    const { x, y } = cornerAt(point, sourceCorners, radius)?.point ?? snap(point, sourceDatums(geometry), radius);
+    const datum = { x, y };
     if (isImage && !imageScale && scalePoints.length < 2) {
       if (!scalePoints.length || Math.hypot(datum.x - scalePoints[0].x, datum.y - scalePoints[0].y) > 1e-6) {
         setScalePoints(points => [...points, datum]);
@@ -934,9 +938,9 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   ];
 
   function saveHoles(rows: Placement[], approved: ReadonlySet<number>, next?: BoardOption) {
-    if (!canStage || !rows.length) return;
+    if (!canStage || !placementDatum || !rows.length) return;
     onStage(rows.map(row => ({
-      ...row.hole, sourceId: source.id, sourceContourId: row.source.id, sourceScale: scale,
+      ...row.hole, sourceId: source.id, sourceContourId: row.source.id, sourceScale: scale, sourceDatum: placementDatum,
       confirmedOpening: approved.has(row.source.id) || confirmedOpenings.has(row.source.id),
     })), placement.filter(row => row.state === "existing").map(row => row.source.id), next);
     if (next) saveTrigger.current = boardHeading.current;

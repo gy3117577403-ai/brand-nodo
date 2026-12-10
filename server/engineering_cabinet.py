@@ -271,12 +271,14 @@ def prepared_model(project_id, input_version, original, requested, parts, holes,
     material, gauges = stock.cad_parameters(original["sheetStock"])
     sources = {hole["id"]: hole["sourceId"] for hole in holes if "sourceId" in hole}
     contours = {hole["id"]: hole["sourceContourId"] for hole in holes if "sourceContourId" in hole}
+    datums = {hole["id"]: hole["sourceDatum"] for hole in holes if "sourceDatum" in hole}
     return {
         "operation": "preview", "quantity": 1,
         "source": "brand-nodo/" + project_id, "source_version": input_version,
         "assembly": parts, "doorHinge": side, "sheetStock": original["sheetStock"], "verifyStock": verify_stock,
         **({"holeSources": sources} if sources else {}),
         **({"holeSourceContours": contours} if contours else {}),
+        **({"holeSourceDatums": datums} if datums else {}),
         "parameters": {
             **requested, "revision": f"V{prior + 1:02}",
             "configuration": {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"},

@@ -240,6 +240,9 @@ class ModelProjectTest(unittest.TestCase):
                  "sourceId": source_id, "sourceContourId": 1, "sourceScale": 1}
         door = {**mount, "face": "door", "u": 180, "type": "rectangle", "width": 300, "height": 40,
                 "sourceContourId": 2}
+        mount_datum = {"from": {"x": 25, "y": 15}, "to": {"x": -25.5, "y": 110}, "scale": 1,
+                       "turn": 0, "flip": True, "reverseU": False, "sourceCorner": None, "targetCorner": None}
+        mount["sourceDatum"] = mount_datum
         request = {"holes": [mount, door], "draftVersion": saved["version"],
                    "geometryRevision": 1, "draftGeometry": False}
         self.assertEqual(self.project(key, "/hole-imports/roles", {
@@ -250,6 +253,9 @@ class ModelProjectTest(unittest.TestCase):
         ambiguous = {**door, "sourceContourId": 5, "width": 450, "height": 650}
         standard = {**door, "sourceContourId": 6, "type": "slot", "width": 20, "height": 10, "u": 210}
         branched = {**standard, "sourceContourId": 7, "u": 230}
+        door_datum = {**mount_datum, "from": {"x": 800, "y": 10}, "to": {"x": 230, "y": 105}}
+        standard["sourceDatum"] = door_datum
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [{**mount, "u": 1}, door]}))
         self.denied(404, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "sourceId": "0" * 32}]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, outline]}))
         self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, ambiguous]}))
@@ -272,6 +278,8 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
                          [("mount", source_id)] + [("door", source_id)] * 4)
         self.assertEqual([hole["sourceContourId"] for hole in result["value"]["holes"][1:]], [1, 2, 5, 6, 7])
+        self.assertEqual(result["value"]["holes"][1]["sourceDatum"], mount_datum)
+        self.assertEqual(result["value"]["holes"][4]["sourceDatum"], door_datum)
         self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3", "H4", "H5", "H6"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 1)
         self.denied(409, lambda: self.project(key, path, request))
@@ -284,6 +292,8 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(queued["workingPreview"]["holes"], result["value"]["holes"])
         payload = json.loads(wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]["payload"])
         self.assertNotIn("sourceContourId", payload["parameters"]["holes"][1])
+        self.assertNotIn("sourceDatum", payload["parameters"]["holes"][1])
+        self.assertEqual(payload["holeSourceDatums"], {"H2": mount_datum, "H5": door_datum})
 
     def test_fixed_datum_is_per_plate_and_invalidates_changed_sources_and_surfaces(self):
         created = self.request("/model-projects", self.local_project(model="AE-101", doorHinge="right"))

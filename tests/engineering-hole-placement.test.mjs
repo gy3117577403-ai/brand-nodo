@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { automaticPlateFrame, datumCorners, drawingHoleCenter, edgeClearance, outlineDistance, placeHoleGroup, profilePath, projectOpening,
+import { automaticPlateFrame, compareHoleDatum, datumCorners, drawingHoleReference, edgeClearance, outlineDistance, placeHoleGroup, profilePath, projectOpening,
   sourcePlateFrames, suggestPlateFrame } from "../arc-segmented-control/src/engineering-hole-placement.ts";
 
 const face = { id: "door", width: 595, height: 794, margin: 2 };
@@ -12,10 +12,23 @@ const subject = { candidates: [circle, slot], sourceId: "8".repeat(32), face, ex
 test("新孔按原图轮廓编号读取中心，编号零也可用", () => {
   const overlap = { ...circle, id: 9, x: 400 };
   const drawing = { unit: "mm", holes: [overlap, circle], layers: [] };
-  const hole = { ...projectOpening(circle, subject, face.id, subject.sourceId), sourceContourId: 0 };
-  const point = drawingHoleCenter(drawing, hole, [hole]);
-  assert.deepEqual([point.x, point.y], [40, 35]);
-  assert.equal(drawingHoleCenter(drawing, { ...hole, sourceContourId: 99 }, [hole]), undefined);
+  const sourceDatum = { from: subject.from, to: subject.to, scale: subject.scale, turn: subject.turn, flip: false,
+    reverseU: false, sourceCorner: null, targetCorner: null };
+  const hole = { ...projectOpening(circle, subject, face.id, subject.sourceId), sourceContourId: 0, sourceDatum };
+  const match = drawingHoleReference(drawing, hole, [hole]);
+  assert.deepEqual(match, { center: { x: 40, y: 35 }, datum: sourceDatum });
+  assert.equal(drawingHoleReference(drawing, { ...hole, sourceContourId: 99 }, [hole]), undefined);
+});
+
+test("相对基点对照重用旋转翻转和板面方向，原始偏差独立计算", () => {
+  const source = { ...circle, x: 100, y: 120 };
+  const datum = { from: { x: 75, y: 95 }, to: { x: 250, y: 300 }, scale: 2, turn: 90, flip: true,
+    reverseU: true, sourceCorner: null, targetCorner: null };
+  const hole = projectOpening(source, datum, face.id, subject.sourceId);
+  const compared = compareHoleDatum({ ...hole, u: hole.u + .125, v: hole.v - 1.25 }, source, datum);
+  assert.deepEqual(compared, {
+    expected: { x: 50, y: -50 }, actual: { x: 50.125, y: -51.25 }, difference: { x: .125, y: -1.25 },
+  });
 });
 
 test("历史孔组用整组形状和相对位置核对旋转翻转前的坐标", () => {
@@ -26,8 +39,13 @@ test("历史孔组用整组形状和相对位置核对旋转翻转前的坐标",
   const alignment = { ...subject, scale: 25.4, flip: true, reverseU: true };
   const board = [profile, circle, other].map(candidate => projectOpening(candidate, alignment, face.id, subject.sourceId));
   const drawing = { unit: "inch", holes: [decoy, circle, other, profile], layers: [] };
-  assert.deepEqual(drawingHoleCenter(drawing, board[0], board), { x: 100, y: 35 });
-  assert.equal(drawingHoleCenter(drawing, board[0], [board[0]]), undefined);
+  const match = drawingHoleReference(drawing, board[0], board);
+  assert.deepEqual(match.center, { x: 100, y: 35 });
+  assert.equal(match.recovered, true);
+  assert.deepEqual(match.datum.to, { x: 0, y: 0 });
+  const compared = compareHoleDatum(board[0], match.center, match.datum);
+  assert.ok(Math.hypot(compared.difference.x, compared.difference.y) < 1e-9);
+  assert.equal(drawingHoleReference(drawing, board[0], [board[0]]), undefined);
 });
 
 test("历史截图保留像素坐标，相同图案重复时不给出猜测的孔位", () => {
@@ -35,9 +53,15 @@ test("历史截图保留像素坐标，相同图案重复时不给出猜测的�
   const originals = [circle, slot, { ...circle, id: 2, x: 90, y: 70, diameter: 9 }];
   const board = originals.map(candidate => projectOpening(candidate, alignment, face.id, subject.sourceId));
   const drawing = { unit: "", image: { width: 900, height: 400 }, holes: originals, layers: [] };
-  assert.deepEqual(drawingHoleCenter(drawing, board[1], board), { x: 100, y: 35 });
+  assert.deepEqual(drawingHoleReference(drawing, board[1], board).center, { x: 100, y: 35 });
   const duplicate = originals.map(candidate => ({ ...candidate, id: candidate.id + 20, x: candidate.x + 300 }));
-  assert.equal(drawingHoleCenter({ ...drawing, holes: [...originals, ...duplicate] }, board[1], board), undefined);
+  assert.equal(drawingHoleReference({ ...drawing, holes: [...originals, ...duplicate] }, board[1], board), undefined);
+});
+
+test("原图轮廓已知且历史配对基点无法复原时只返回原图孔心", () => {
+  const hole = { ...projectOpening(circle, subject, face.id, subject.sourceId), sourceContourId: 0 };
+  const drawing = { unit: "mm", holes: [circle], layers: [] };
+  assert.deepEqual(drawingHoleReference(drawing, hole, [hole]), { center: { x: 40, y: 35 } });
 });
 
 test("整组转向后保留圆孔中心和长圆孔宽高，按板面基准计算净距", () => {
