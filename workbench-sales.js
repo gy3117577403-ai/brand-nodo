@@ -11,8 +11,16 @@ const completedQuoteSteps = { selection: 0, costing: 1, approval: 2, approved: 3
 const issuedQuoteDateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
 });
+const salesDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
+const salesFeedbackLabels = {
+  received: "客户已收到", negotiating: "议价中", drawing_change: "要求改图", price_change: "要求改价",
+  won: "中标", lost: "失标", other: "其他反馈"
+};
 
 function getSalesQuoteFlow(stage) {
+  if (stage === "revision") {
+    return { steps: ["选型", "核算", "修改", "批准", "发出"], current: 2, completed: 2 };
+  }
   const completed = completedQuoteSteps[stage];
   if (!Number.isInteger(completed)) return null;
   return { steps: salesQuoteSteps, current: Math.min(completed, salesQuoteSteps.length - 1), completed };
@@ -39,7 +47,7 @@ function projectApprovedQuote(approved) {
   const single = approved.lineCount === 1;
   return {
     id: approved.code, requestId: approved.quoteId, versionId: approved.id, version: approved.version,
-    customer: approved.customer, subject: approved.subject, owner: approved.owner, isTask: true,
+    customer: approved.customer, subject: approved.subject, owner: approved.owner, ownerId: approved.ownerId, isTask: true,
     stage: approved.dispatch ? "sent" : "approved", updated: approved.dispatch?.occurredAt ?? approved.approvedAt,
     lastPendingUpdate: approved.approvedAt, issuedAt: approved.dispatch?.occurredAt,
     quantity: single ? first.quantity : null, unit: single ? first.unit : undefined,
@@ -47,17 +55,17 @@ function projectApprovedQuote(approved) {
     product: first.name, specification: first.specification, drawing: { file: first.drawing, revision: first.revision },
     unitPrice: single ? first.unitPriceCents / 100 : null, amountCents: approved.amountCents,
     material: approved.material, process: approved.process, validUntil: approved.validUntil,
-    nextFollowup: approved.nextFollowup, approved,
+    nextFollowup: approved.nextFollowup, customerOutcome: approved.customerOutcome, approved,
   };
 }
 
 function salesQuoteAmount(quote) {
-  if (quote.amountCents !== undefined) return quote.amountCents / 100;
+  if (quote.amountCents !== undefined) return quote.amountCents === null ? null : quote.amountCents / 100;
   return quote.unitPrice === null || quote.quantity === null ? null : quote.unitPrice * quote.quantity;
 }
 
 function selectionLines(quote) {
-  return quote.intake?.kind === "quote" && ["selection", "costing"].includes(quote.stage)
+  return quote.intake?.kind === "quote" && (quote.selection?.review || ["selection", "costing"].includes(quote.stage))
     ? quote.selection?.lines ?? quote.intake.lines : null;
 }
 
@@ -65,37 +73,50 @@ function firstOpenLine(lines) {
   return lines?.find(line => line.status !== "submitted") ?? lines?.[0];
 }
 
+function exampleRequestId(code) {
+  return "f5e21d49-9249-4b4a-a90e-" + code.slice(1).padStart(12, "0");
+}
+
 function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, onQuoteChanged, intakeOptions) {
+  const supervisor = Boolean(intakeOptions.supervisor);
+  const canUseSales = intakeOptions.canUseSales !== false;
+  let salesScope = supervisor ? "all" : "mine";
+  const ownsQuote = quote => Boolean(quote) &&
+    (quote.selection?.ownerId ?? quote.intake?.ownerId ?? quote.ownerId ?? intakeOptions.ownerId) === intakeOptions.ownerId;
+  const inScope = quote => salesScope === "all" || ownsQuote(quote);
   const stages = {
     selection: {
       label: "待选型", taskTitle: "报价选型", group: "mine", tone: "amber",
-      processor: salesperson, amountLabel: "对客报价", action: "查看选型资料",
+      processor: salesperson, amountLabel: "对客报价",
       next: "核对原图、柜体规格和选配，确认后提交核算。"
     },
     costing: {
       label: "待核算", taskTitle: "报价核算", group: "internal", tone: "blue",
-      processor: "核算岗", amountLabel: "拟报价（含税）", action: "查看核算资料",
-      next: "等待核对成本和拟报价。"
+      processor: salesperson, amountLabel: "拟报价（含税）",
+      next: "在「报价」页签提交核算，计算报价。"
     },
     approval: {
       label: "待批准", taskTitle: "报价审批进度", group: "internal", tone: "blue",
-      processor: "批准岗", amountLabel: "拟报价（含税）", action: "查看待批准报价",
+      processor: "批准岗", amountLabel: "拟报价（含税）",
       next: "批准岗核对本版报价、规格和图纸，批准后进入待发出。"
+    },
+    revision: {
+      label: "待修改", group: "mine", tone: "amber", amountLabel: "拟报价（含税）"
     },
     approved: {
       label: "已批准待发出", taskTitle: "报价发出登记", group: "mine", tone: "green",
-      processor: salesperson, amountLabel: "对客报价（含税）", action: "查看批准版",
+      processor: salesperson, amountLabel: "对客报价（含税）",
       next: "核对批准版与原图，发送后在原报价登记发出。"
     },
     sent: {
       label: "已发出", taskTitle: "报价发出记录", group: "followup", tone: "green",
-      processor: salesperson, amountLabel: "对客报价（含税）", action: "查看已发出报价",
+      processor: salesperson, amountLabel: "对客报价（含税）",
       next: "报价已登记发出，跟进客户反馈。"
     }
   };
 
   const trackedQuote = { ...approvedQuoteExample, isTask: true };
-  const quotes = [
+  const quotes = canUseSales ? [
     {
       id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜询价", stage: "selection",
       product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
@@ -119,15 +140,20 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       material: "5052 铝板", process: "冲孔、折弯、阳极氧化",
       updated: "2026-11-28T16:10:00+08:00", validUntil: "2026-12-05T18:00:00+08:00"
     }
-  ];
-  for (const example of quotes) example.isExample = true;
+  ] : [];
+  for (const example of quotes) {
+    example.isExample = true;
+    example.owner = "林予安";
+    example.ownerId = "lin";
+  }
+  const deletedDrafts = new Set();
   let published = [];
   let publishedRun = 0;
   let publishedSignature = "";
-  let quoteServiceUnavailable = false;
+  let quoteServiceUnavailable = !canUseSales;
 
   function workingQuotes() {
-    return quotes.filter(quote => !published.some(version =>
+    return quotes.filter(quote => !quote.selection?.hasOfficialVersion && !published.some(version =>
       quote.isExample ? version.id === quote.id : version.requestId === quote.intake?.requestId && quote.stage !== "selection"
     ));
   }
@@ -149,7 +175,25 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   }
 
   const search = page.querySelector("#sales-search");
-  const filters = [...page.querySelectorAll("[data-sales-filter]")];
+  const ownerFilter = page.querySelector("#sales-owner");
+  const period = page.querySelector("#sales-period");
+  const exportButton = page.querySelector("#sales-export");
+  const filters = [
+    { value: "all", label: "全部" },
+    { value: "draft", label: "草稿" },
+    { value: "approval", label: "待审批" },
+    { value: "revision", label: stages.revision.label },
+    { value: "sent", label: "已发送" },
+    { value: "pending", label: "待反馈" },
+    { value: "lost", label: "失标" },
+    { value: "mine", label: "需我处理", routeOnly: true },
+    { value: "internal", label: "等待内部处理", routeOnly: true },
+    { value: "followup", label: "客户跟进", routeOnly: true },
+  ];
+  const isSalesFilter = value => filters.some(option => option.value === value && !option.disabled);
+  const renderFilters = window.WorkbenchArcScope?.mount(page.querySelector("#sales-filters"), filterQuotes, {
+    label: "报价状态筛选", controls: "sales-rows", fullWidth: false, variant: "workbench",
+  });
   const rows = page.querySelector("#sales-rows");
   const count = page.querySelector("#sales-count");
   const queueTitle = page.querySelector("#sales-queue-title");
@@ -157,42 +201,205 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const sentRangePanel = page.querySelector("#sales-sent-range");
   const sentRangeText = page.querySelector("#sales-sent-range-text");
   const empty = page.querySelector("#sales-empty");
-  const detail = page.querySelector("#sales-quote-detail");
-  const announcement = page.querySelector("#sales-selection-status");
+  const announcement = page.querySelector("#sales-list-status");
   const rowTemplate = page.querySelector("#sales-row-template").content;
-  const detailTemplate = page.querySelector("#sales-detail-template").content;
   const quoteSheetTemplate = page.querySelector("#sales-quote-sheet-template").content;
+  const workspaceTemplate = page.querySelector("#sales-workspace-template").content;
   const recordPage = document.getElementById("sales-record");
   const recordBody = recordPage.querySelector("#sales-record-body");
+  const recordContent = recordPage.querySelector("#sales-record-content");
+  const recordCode = recordPage.querySelector("#sales-record-code");
   const recordLine = recordPage.querySelector("#sales-record-line");
+  const recordLineSeparator = recordPage.querySelector("[data-record-line]");
+  const previewBackLink = document.createElement("a");
+  previewBackLink.title = "报价详情";
+  const outputBar = recordPage.querySelector("#sales-output-bar");
+  const outputGenerate = recordPage.querySelector("#sales-output-generate");
+  const outputPrintMenu = recordPage.querySelector("#sales-output-print-menu");
+  const outputReview = recordPage.querySelector("#sales-output-review");
+  const outputReviewButton = outputReview.querySelector("button");
+  const approveQuote = recordPage.querySelector("#sales-review-approve");
+  const returnQuote = recordPage.querySelector("#sales-review-return");
+  const approvalDialog = recordPage.querySelector("#sales-approval-dialog");
+  let approvalAction;
+  let approvalPending = false;
+  const outputSaveReview = recordPage.querySelector("#sales-output-save-review");
+  const outputProgress = recordPage.querySelector("#sales-output-progress");
+  const outputNavigation = [...recordPage.querySelectorAll("[data-output-nav]")];
+  const outputMenus = [...recordPage.querySelectorAll(".sales-output-menu")];
+  const outputRelated = recordPage.querySelector("#sales-output-related-dialog");
+  const outputDelete = recordPage.querySelector("#sales-output-delete");
+  const deleteDialog = recordPage.querySelector("#sales-output-delete-dialog");
+  const deleteCancel = deleteDialog.querySelector("#sales-output-delete-cancel");
+  const deleteConfirm = deleteDialog.querySelector("#sales-output-delete-confirm");
+  const deleteStatus = deleteDialog.querySelector("#sales-output-delete-status");
+  const outputRefresh = recordPage.querySelector("#sales-output-refresh");
+  const outputMessage = recordPage.querySelector("#sales-output-message");
+  const selectionItems = [...recordPage.querySelectorAll("[data-selection-action]")];
+  const outputDocument = recordPage.querySelector("#sales-output-document");
+  const outputBack = recordPage.querySelector("#sales-output-back");
+  const outputSave = recordPage.querySelector("#sales-output-save");
+  const outputSaveStatus = recordPage.querySelector("#sales-output-save-status");
+  const outputPrint = recordPage.querySelector("#sales-output-print");
+  const outputExport = recordPage.querySelector("#sales-output-export");
+  const outputNatureDialog = recordPage.querySelector("#sales-output-nature");
+  const outputNatureForm = outputNatureDialog?.querySelector("form");
+  const outputNatureMessage = outputNatureDialog?.querySelector("#sales-output-nature-message");
+  const outputNatureConfirm = outputNatureDialog?.querySelector("#sales-output-nature-confirm");
+  const outputNatureCancel = outputNatureDialog?.querySelector("#sales-output-nature-cancel");
+  const outputTitle = recordPage.querySelector("#sales-output-title");
+  const outputMeta = recordPage.querySelector("#sales-output-meta");
+  const outputLines = recordPage.querySelector("#sales-output-lines");
+  const outputTotal = recordPage.querySelector("#sales-output-total");
+  const outputAudit = recordPage.querySelector("#sales-output-audit");
+  const auditFactorFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const documentSheet = createQuoteSheet();
   let activeRecordKey = null;
+  let activeReviewStatus;
+  let reviewControls;
+  let selectionControls;
   let disposeRecord;
-  let recordsLoaded = false;
+  let outputQuote = null;
+  let deleteTarget = null;
+  let deletingDraft = false;
+  let outputPrecheck;
+  let outputError = "";
+  let outputScrollTop = 0;
+  let outputSheet;
+  let outputEditors = [];
+  let outputNatureAction;
+  let savingOutput = false;
+  let exportingOutput = false;
+  let recordPath = { code: "", label: "" };
+  let disposeDrawing;
+  const stagedPreviewByQuote = new Map();
+  let recordsLoaded = !canUseSales;
   let restoreFailed = false;
   let filter = "all";
   let sentRange = null;
   let selected;
+  let visibleQuotes = [];
+  let checkedFileLocation;
+
+  function useLocalQuoteService(noticeHost) {
+    if (location.protocol !== "file:" || checkedFileLocation === location.href) return;
+    const source = new URL(location.href);
+    if (source.searchParams.has("layout")) return;
+    checkedFileLocation = source.href;
+    const local = new URL("http://127.0.0.1:53252/project-workbench.html");
+    local.search = source.search;
+    local.hash = source.hash;
+
+    // Probe a public page before navigating. Quote data is fetched only from the app's own origin.
+    fetch(local, { method: "HEAD", mode: "no-cors", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(2500) })
+      .then(() => {
+        if (location.href === source.href) location.replace(local.href);
+      })
+      .catch(() => {
+        if (location.href !== source.href) return;
+        if (noticeHost.querySelector("[data-local-quote-service-notice]")) return;
+        const note = document.createElement("p");
+        note.className = "sales-sent-range";
+        note.dataset.localQuoteServiceNotice = "";
+        note.textContent = "当前显示文件预览。启动本地服务后即可查看实时报价。";
+        const link = document.createElement("a");
+        link.href = local.href;
+        link.textContent = "打开本地报价";
+        note.append(" ", link);
+        noticeHost.prepend(note);
+      });
+  }
+
+  function feedbackFor(quote) {
+    if (quote.stage !== "sent" || !quote.versionId) return { label: "—" };
+    if (quote.customerOutcome) return { label: salesFeedbackLabels[quote.customerOutcome],
+      tone: quote.customerOutcome === "won" ? "teal" : "amber" };
+    const followup = quote.nextFollowup;
+    if (!followup) return { label: "待反馈", tone: "amber" };
+    return { label: salesFeedbackLabels[followup.outcome] ?? "已记录反馈", tone: "blue" };
+  }
+
+  function matchesFilter(quote, scope) {
+    if (scope === "all") return true;
+    if (scope === "draft") return quote.stage === "selection";
+    if (scope === "approval") return quote.stage === "approval";
+    if (scope === "revision") return quote.stage === "revision";
+    if (scope === "sent") return quote.stage === "sent";
+    if (scope === "lost") return quote.customerOutcome === "lost";
+    if (scope === "pending") return quote.stage === "sent" && Boolean(quote.versionId) && !quote.nextFollowup;
+    return stages[quote.stage].group === scope;
+  }
+
+  function listFields(quote, showSentDate = false) {
+    const timestamp = showSentDate ? quote.updated : quote.intake?.createdAt ?? quote.approved?.approvedAt ?? quote.updated;
+    const when = new Date(timestamp);
+    return {
+      id: quote.id, customer: quote.customer, subject: quote.subject, version: quote.version ?? "草稿",
+      date: showSentDate ? issuedQuoteDateFormat.format(when).replaceAll("/", "-") : salesDayFormat.format(when),
+      stageNote: quote.stage === "selection" ? stages.selection.label : "",
+      feedback: feedbackFor(quote).label, owner: quote.owner ?? salesperson,
+      amount: salesQuoteAmount(quote) === null ? "—" : formatAmount(salesQuoteAmount(quote)),
+      timestamp
+    };
+  }
+
+  function listStage(quote) {
+    if (quote.stage === "selection") return { label: "草稿", tone: "gray" };
+    if (quote.stage === "approval") return { label: "待审批", tone: "violet" };
+    if (quote.stage === "approved") return { label: quote.approved?.approvalRequired === false ? "已定稿待发出" : stages.approved.label, tone: "teal" };
+    if (quote.stage === "sent") return { label: "已发送报价单", tone: "teal" };
+    return stages[quote.stage];
+  }
+
+  function renderStatistics() {
+    const now = Date.now();
+    const today = salesDayFormat.format(now);
+    const from = period.value === "week" ? salesDayFormat.format(now - 6 * 86_400_000)
+      : period.value === "month" ? today.slice(0, 7) + "-01" : "";
+    const sent = currentSentQuotes().filter(quote => {
+      if (!inScope(quote)) return false;
+      const day = salesDayFormat.format(new Date(quote.issuedAt));
+      return day >= from && day <= today;
+    }).length;
+    page.querySelector("#sales-conversion-base").textContent = recordsLoaded && !quoteServiceUnavailable ? "已发出 " + sent + " 份" : "订单待接入";
+  }
+
+  function exportList() {
+    const escapeCell = value => '"' + String(value ?? "").replace(/^(?=\s*[=+@-])/u, "'").replaceAll('"', '""') + '"';
+    const headers = ["报价编号", "版本", "客户", "项目", sentRange ? "发出时间" : "报价日期", "报价阶段", "客户反馈", "报价金额", "负责人"];
+    const data = visibleQuotes.map(quote => {
+      const fields = listFields(quote, Boolean(sentRange));
+      return [fields.id, fields.version, fields.customer, fields.subject, fields.date, listStage(quote).label,
+        fields.feedback === "—" ? "" : fields.feedback, salesQuoteAmount(quote), fields.owner];
+    });
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + [headers, ...data].map(row => row.map(escapeCell).join(",")).join("\r\n")],
+      { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "报价列表-" + salesDayFormat.format(Date.now()) + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
 
   function makeRow(quote, showSentDate) {
     const row = rowTemplate.firstElementChild.cloneNode(true);
-    const stage = stages[quote.stage];
     row.dataset.quote = quote.id;
     const requestId = quote.requestId ?? quote.intake?.requestId;
     if (requestId) row.dataset.requestId = requestId;
     if (quote.versionId) row.dataset.version = quote.version;
-    row.querySelector(".sales-line-link").href = salesRecordUrl(quote).href;
-    fillQueueFields(row, {
-      id: quote.id, customer: quote.customer, subject: quote.subject,
-      version: quote.version ?? "草稿", processor: quote.owner ?? stage.processor,
-      date: showSentDate
-        ? issuedQuoteDateFormat.format(new Date(quote.updated)).replaceAll("/", "-")
-        : formatQueueDate(quote.updated)
-    });
-    row.querySelector("time").dateTime = quote.updated;
-    row.querySelector(".queue-row-trigger").title = quote.customer + " · " + quote.subject;
-    setQueueStatus(row, stage);
-    setQueueRowSelection(row, quote === selected);
+    const link = row.querySelector(".queue-row-trigger");
+    link.href = salesRecordUrl(quote).href;
+    const action = row.querySelector(".sales-view-link");
+    action.href = link.href;
+    action.setAttribute("aria-label", "查看 " + quote.id);
+    const fields = listFields(quote, showSentDate);
+    fillQueueFields(row, fields);
+    row.querySelector("time").dateTime = fields.timestamp;
+    row.querySelector("[data-field=stageNote]").hidden = !fields.stageNote;
+    link.title = quote.customer + " · " + quote.subject;
+    setQueueStatus(row, listStage(quote));
+    const feedback = feedbackFor(quote);
+    if (feedback.tone) row.querySelector("[data-field=feedback]").classList.add("status", feedback.tone);
     return row;
   }
 
@@ -209,32 +416,35 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     };
   }
 
-  function addIntakeDetails(panel, record, quote) {
-    panel.hidden = !record;
-    panel.replaceChildren();
-    if (!record) return;
-    const title = document.createElement("h3");
-    title.textContent = "需求明细与原图";
+  function appendIntakeContext(panel, record) {
+    if (record.customerId) {
+      const masterLink = document.createElement("a");
+      masterLink.href = workspaceDestination({ role:"sales", view:"customers", customer:record.customerId });
+      masterLink.textContent = "查看客户档案";
+      panel.append(masterLink);
+    }
     const context = document.createElement("p");
     const customerContact = record.customerSnapshot?.contact;
     context.textContent = [customerContact && "本单联系人 " + [customerContact.name, customerContact.phone].filter(Boolean).join(" · "),
       record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
       record.source && "来源 " + record.source, record.due && "期望交期 " + record.due].filter(Boolean).join("　/　");
+    if (context.textContent) panel.append(context);
+  }
+
+  function addIntakeDetails(panel, record) {
+    panel.hidden = !record;
+    panel.replaceChildren();
+    if (!record) return;
+    const title = document.createElement("h3");
+    title.textContent = "需求明细与原图";
+    panel.append(title);
+    appendIntakeContext(panel, record);
     const list = document.createElement("ul");
     for (const line of record.lines) {
       const row = document.createElement("li");
       const name = document.createElement("strong");
       name.textContent = String(line.number).padStart(2, "0") + "　" + line.name + "　·　" + line.quantity + " " + line.unit;
-      if (quote && selectionLines(quote)) {
-        const link = document.createElement("a");
-        link.className = "sales-line-link";
-        link.href = salesRecordUrl(quote, line.key).href;
-        link.setAttribute("aria-label", "打开明细：" + line.name);
-        link.append(name);
-        row.append(link);
-      } else {
-        row.append(name);
-      }
+      row.append(name);
       const specs = [line.material, line.thickness && line.thickness + " mm", line.requirements,
         line.revision && "图版 " + line.revision].filter(Boolean);
       if (specs.length) {
@@ -257,110 +467,88 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       }
       list.append(row);
     }
-    panel.append(title);
-    if (record.customerId) {
-      const masterLink = document.createElement("a");
-      masterLink.href = workspaceDestination({ role:"sales", view:"customers", customer:record.customerId });
-      masterLink.textContent = "查看客户档案";
-      panel.append(masterLink);
-    }
-    if (context.textContent) panel.append(context);
     panel.append(list);
   }
 
-  function selectQuote(quote, refresh = false) {
-    if (quote === selected && !refresh) return;
+  function selectQuote(quote) {
     selected = quote;
     for (const row of rows.children) {
       setQueueRowSelection(row, row.dataset.quote === quote?.id
         && row.dataset.requestId === (quote?.requestId ?? quote?.intake?.requestId)
         && row.dataset.version === (quote?.versionId ? quote.version : undefined));
     }
-    if (!quote) {
-      const message = document.createElement("p");
-      message.className = "queue-empty";
-      message.textContent = "当前没有可查看的报价";
-      detail.replaceChildren(message);
-      announcement.textContent = "";
-      return;
-    }
-
-    const stage = stages[quote.stage];
-    const content = detailTemplate.cloneNode(true);
-    let revision = "等待补齐图纸资料";
-    if (quote.drawing) {
-      revision = quote.drawing.revision ? "图版 " + quote.drawing.revision : "图版待确认";
-      if (quote.version) revision += " · 对应报价 " + quote.version;
-    }
-    fillQueueFields(content, {
-      ...quoteFields(quote),
-      reference: quote.id + " / " + (quote.version ?? "草稿"),
-      customer: quote.customer + " · 销售 " + (quote.owner ?? salesperson),
-      quantityTitle: quote.intake ? "需求数量" : "柜体数量", quantity: quote.quantityLabel ?? quote.quantity + " 台",
-      revision, processor: stage.processor, action: stage.action, next: quote.intake ? "核对各项需求的数量、规格和客户原图，再进入核算。" : stage.next
-    });
-    setQueueStatus(content, stage);
-    content.querySelector('[data-field="amount"]').toggleAttribute("data-unpriced", salesQuoteAmount(quote) === null);
-    const flow = getSalesQuoteFlow(quote.stage);
-    content.querySelector(".sales-progress").replaceChildren(...flow.steps.map((name, index) => {
-      const step = document.createElement("li");
-      step.textContent = name;
-      if (index < flow.completed) step.dataset.complete = "";
-      else if (index === flow.current) step.setAttribute("aria-current", "step");
-      return step;
-    }));
-    addIntakeDetails(content.querySelector("[data-intake-summary]"), quote.intake, quote);
-    content.querySelector(".queue-document-section").hidden = Boolean(quote.intake);
-    detail.replaceChildren(content);
-    announcement.textContent = "已打开 " + quote.id + "，" + stage.label;
   }
 
-  function renderQueue(preferred = selected, refresh = false) {
+  function renderQueue(preferred = selected) {
+    const title = page.querySelector("#sales-queue-title");
+    if (title) title.textContent = salesScope === "all" ? "全部报价" : "我的报价";
+    const focused = rows.contains(document.activeElement) && document.activeElement;
+    const focusedHref = focused?.href;
+    const focusSelector = focused?.classList?.contains("sales-view-link") ? ".sales-view-link" : ".queue-row-trigger";
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const range = filter === "followup" ? sentRange : null;
     const source = range ? currentSentQuotes()
       : filter === "followup" ? [...published, ...workingQuotes()] : currentQuotes();
+    const owner = ownerFilter.value;
+    const availableOwners = [...new Set([...currentQuotes(), ...published].filter(inScope).map(quote => quote.owner ?? quote.intake?.owner ?? salesperson))]
+      .sort((a, b) => a.localeCompare(b, "zh-CN"));
+    if (availableOwners.join() !== [...ownerFilter.options].slice(1).map(option => option.value).join()) {
+      ownerFilter.replaceChildren(new Option("全部负责人", ""), ...availableOwners.map(name => new Option(name, name)));
+      if (availableOwners.includes(owner)) ownerFilter.value = owner;
+    }
     const visible = source.filter(quote => {
-      const stage = stages[quote.stage];
-      if (filter !== "all" && stage.group !== filter) return false;
+      if (!inScope(quote)) return false;
+      if (!matchesFilter(quote, filter)) return false;
+      if (ownerFilter.value && ownerFilter.value !== (quote.owner ?? quote.intake?.owner ?? salesperson)) return false;
       if (range) {
         const issuedAt = Date.parse(quote.updated);
         if (!(issuedAt >= range.start && issuedAt < range.end)) return false;
       }
-      const searchable = [quote.customer, quote.subject, quote.id, quote.version, stage.label, quote.product].join(" ").toLowerCase();
+      const searchable = [quote.customer, quote.subject, quote.id, quote.version, stages[quote.stage].label, quote.product].join(" ").toLowerCase();
       return terms.every(term => searchable.includes(term));
     });
-    if (range) visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+    visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
+    visibleQuotes = visible;
     rows.replaceChildren(...visible.map(quote => makeRow(quote, Boolean(range))));
-    count.textContent = visible.length + " 条";
+    count.textContent = visible.length + " 条报价";
     queueTitle.textContent = range ? "已发出报价" : "报价列表";
-    dateColumn.textContent = range ? "发出时间" : "最近更新";
+    dateColumn.textContent = range ? "发出时间" : "报价日期";
     sentRangePanel.hidden = !range;
     if (range) sentRangeText.textContent = "发出时间 · " +
       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
     empty.hidden = visible.length > 0;
-    empty.textContent = range
+    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : range
       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
       : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的待办");
-    const choice = preferred && visible.find(quote => preferred.versionId ? quote.versionId === preferred.versionId : quote === preferred);
-    selectQuote(choice ?? visible[0] ?? null, refresh);
-  }
-
-  function applyFilter(next) {
-    filter = next;
-    for (const button of filters) {
-      button.setAttribute("aria-pressed", String(button.dataset.salesFilter === filter));
+    if (renderFilters) {
+      const quotes = currentQuotes();
+      renderFilters(filter, filters.filter(option => !option.routeOnly || option.value === filter)
+        .map(({ routeOnly, ...option }) => {
+          const counted = option.value === "followup" ? [...published, ...workingQuotes()] : quotes;
+          return { ...option, count: option.disabled ? "—" : counted.filter(quote => inScope(quote) && matchesFilter(quote, option.value)).length };
+        }));
+    }
+    exportButton.disabled = !visible.length;
+    renderStatistics();
+    const choice = preferred && visible.find(quote => preferred.versionId ? quote.versionId === preferred.versionId :
+      !quote.versionId && quote.id === preferred.id && quote.intake?.requestId === preferred.intake?.requestId);
+    selectQuote(choice);
+    if (focusedHref) {
+      const link = [...rows.querySelectorAll(focusSelector)].find(item => item.href === focusedHref);
+      (link ?? search).focus({ preventScroll: true });
     }
   }
 
-  for (const button of filters) {
-    button.addEventListener("click", () => {
-      if (button.dataset.salesFilter === filter) return;
-      applyFilter(button.dataset.salesFilter);
-      renderQueue();
-    });
+  function filterQuotes(next) {
+    if (next === filter || !isSalesFilter(next)) return;
+    filter = next;
+    renderQueue();
   }
+
   search.addEventListener("input", () => renderQueue());
+  ownerFilter.addEventListener("change", () => renderQueue());
+  period.addEventListener("change", renderStatistics);
+  exportButton.addEventListener("click", exportList);
   function findQuote(id, requestId, version = null) {
     if (version) return published.find(item => item.id === id && item.version === version && (!requestId || item.requestId === requestId));
     return currentQuotes().find(item => requestId ? (item.requestId ?? item.intake?.requestId) === requestId : item.id === id);
@@ -369,9 +557,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     return quotes.find(item => requestId ? item.intake?.requestId === requestId : item.id === id);
   }
 
-  bindQueueRows(rows, row => selectQuote(row.dataset.version
-    ? findQuote(row.dataset.quote, row.dataset.requestId, row.dataset.version)
-    : findDraft(row.dataset.quote, row.dataset.requestId)));
+  bindQueueRows(rows);
 
   function createQuoteSheet() {
     const element = quoteSheetTemplate.firstElementChild.cloneNode(true);
@@ -379,7 +565,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
 
     function render(quote) {
       const stage = stages[quote.stage];
-      fillQueueFields(element, { ...quoteFields(quote), id: quote.id, stageLabel: stage.label });
+      const fields = quoteFields(quote);
+      if (quote.drawing?.revision) fields.drawing += " · 图版 " + quote.drawing.revision;
+      fillQueueFields(element, { ...fields, id: quote.id, stageLabel: stage.label,
+        quantityTitle: quote.intake ? "需求数量" : "柜体数量", quantity: quote.quantityLabel ?? (quote.quantity === null ? "—" : quote.quantity + " 台") });
       addIntakeDetails(element.querySelector("[data-intake-summary]"), quote.intake);
       for (const field of ["product", "specification", "drawing"]) {
         const value = element.querySelector('[data-field="' + field + '"]');
@@ -397,12 +586,334 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     return { element, render };
   }
 
-  detail.addEventListener("click", event => {
-    if (!selected || !event.target.closest("[data-sales-open-quote]")) return;
-    openWorkspaceDestination(salesRecordUrl(selected));
-  });
+  function mountWorkspaceDrawings(element, quote, addProduct) {
+    const api = window.WorkbenchArcScope;
+    // Example quotes have no intake UUID. Give them a stable identity distinct from saved drafts.
+    const drawingKey = quote.intake?.requestId ?? exampleRequestId(quote.id);
+    const choose = element.querySelector("[data-workspace-drawing-choose]");
+    const addFromPanel = element.querySelector("[data-workspace-config-add]");
+    const input = element.querySelector("[data-workspace-drawing-input]");
+    const download = element.querySelector("[data-workspace-drawing-download]");
+    const replace = element.querySelector("[data-workspace-drawing-replace]");
+    const history = element.querySelector("[data-workspace-drawing-history]");
+    const select = element.querySelector("[data-workspace-drawing-select]");
+    const status = element.querySelector("[data-workspace-drawing-status]");
+    const label = element.querySelector("[data-workspace-drawing-label]");
+    const empty = element.querySelector("[data-workspace-drawing-empty]");
+    const notice = empty.querySelector("[data-field=drawingNotice]");
+    const pdf = element.querySelector("[data-workspace-drawing-pdf]");
+    const drawingView = empty.parentElement;
+    const image = element.querySelector("[data-workspace-drawing-image]");
+    const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+    let drawings = [];
+    let replacement;
+    let objectUrl;
+    let preview;
+    let disposePdf;
+    let disposeImage;
+    let disposed = false;
+
+    function showHistory(files) {
+      if (!history) return;
+      history.hidden = files.length === 0;
+      history.querySelector("ul").replaceChildren(...[...files].reverse().map(file => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = api.selectionFileUrl(file.id);
+        link.download = file.name;
+        link.textContent = [file.name, file.revisionLabel].filter(Boolean).join(" · ");
+        item.append(link);
+        return item;
+      }));
+    }
+
+    function showPdf(file) {
+      pdf.hidden = false;
+      drawingView.hidden = true;
+      disposePdf = api.mountDraftDrawingPreview(pdf, file, notice.textContent);
+    }
+
+    function report(message, error = false) {
+      status.textContent = message;
+      status.toggleAttribute("data-error", error);
+    }
+
+    function clearPreview() {
+      preview?.abort();
+      disposePdf?.();
+      disposePdf = undefined;
+      disposeImage?.();
+      disposeImage = undefined;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = undefined;
+      pdf.hidden = true;
+      drawingView.hidden = false;
+      image.hidden = true;
+      image.removeAttribute("src");
+    }
+
+    async function showDrawing(file) {
+      clearPreview();
+      stagedPreviewByQuote.set(drawingKey, file.id);
+      label.textContent = file.name;
+      download.href = api.selectionFileUrl(file.id);
+      download.download = file.name;
+      download.hidden = false;
+      if (replace) replace.hidden = false;
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (ext === "pdf") {
+        showPdf(file);
+        return;
+      }
+      const load = new AbortController();
+      preview = load;
+      empty.hidden = false;
+      notice.textContent = "正在载入图纸…";
+      try {
+        const response = await fetch(api.selectionFileUrl(file.id), { signal: load.signal });
+        if (!response.ok) throw new Error("图纸读取失败");
+        const blob = await response.blob();
+        if (load.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob.slice(0, blob.size, types[ext]));
+        image.src = objectUrl;
+        await image.decode();
+        if (load.signal.aborted) return;
+        image.hidden = false;
+        disposeImage = api.attachDraftImageNavigation(image);
+        empty.hidden = true;
+      } catch {
+        if (!load.signal.aborted) notice.textContent = "图纸已保存，暂时无法预览。";
+      }
+    }
+
+    function setDrawings(files, selected = files.at(-1)?.id) {
+      drawings = files;
+      select.replaceChildren(...files.map(file => new Option(file.name, file.id)));
+      select.hidden = files.length < 2;
+      if (selected) {
+        select.value = selected;
+        void showDrawing(files.find(file => file.id === selected));
+      } else {
+        download.hidden = true;
+        download.removeAttribute("href");
+        if (replace) replace.hidden = true;
+      }
+    }
+
+    if (quote.intake && !quote.intake.lines.length) showPdf();
+    choose.disabled = true;
+    void api.draftQuoteDrawings(drawingKey).then(files => {
+      if (!disposed) setDrawings(files);
+    }).catch(() => {
+      if (!disposed) report("暂时无法读取已上传的图纸。", true);
+    }).finally(() => { if (!disposed) choose.disabled = false; });
+    void api.draftDrawingHistory(drawingKey).then(files => { if (!disposed) showHistory(files); }).catch(() => {});
+    select.addEventListener("change", () => void showDrawing(drawings.find(file => file.id === select.value)));
+    choose.addEventListener("click", () => { replacement = undefined; input.click(); });
+    replace?.addEventListener("click", () => {
+      replacement = drawings.find(file => file.id === select.value);
+      if (replacement) input.click();
+    });
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      const previous = replacement;
+      replacement = undefined;
+      input.value = "";
+      if (!file || choose.disabled) return;
+      choose.disabled = addProduct.disabled = true;
+      if (replace) replace.disabled = true;
+      if (addFromPanel) addFromPanel.disabled = true;
+      report(previous ? "正在替换图纸…" : "正在上传图纸…");
+      try {
+        const result = await (previous ? api.replaceDraftDrawing(drawingKey, previous, file) : api.uploadDraftQuoteDrawing(drawingKey, file));
+        if (!disposed) {
+          setDrawings(result.files, result.uploaded);
+          if (result.previousDrawings) showHistory(result.previousDrawings);
+          report(previous ? "已替换图纸，旧版可从版本记录下载。" :
+            quote.intake ? "图纸已保存。添加产品后可在图纸窗口关联。" : "图纸已保存到当前报价。");
+        }
+      } catch (error) {
+        if (!disposed) report(error.message || "图纸上传失败，请重试。", true);
+      } finally {
+        if (!disposed) {
+          choose.disabled = addProduct.disabled = false;
+          if (replace) replace.disabled = false;
+          if (addFromPanel) addFromPanel.disabled = false;
+        }
+      }
+    });
+    return () => {
+      disposed = true;
+      clearPreview();
+    };
+  }
+
+  function showLegacyWorkspace(quote, openAccessoryInitially) {
+    const api = window.WorkbenchArcScope;
+    const element = workspaceTemplate.firstElementChild.cloneNode(true);
+    const panels = [...element.querySelectorAll("[role=tabpanel]")];
+    const tabs = [...element.querySelectorAll("[role=tab]")];
+    const base = quoteFields(quote);
+    const emptyDraft = quote.intake?.kind === "quote" && quote.intake.lines.length === 0;
+    const dimensions = quote.specification?.match(/(\d+(?:\.\d+)?)\s*×\s*(\d+(?:\.\d+)?)\s*×\s*(\d+(?:\.\d+)?)\s*mm/i);
+    const model = quote.product?.match(/\bAE-(101|202)\b/)?.[1];
+    const editableExample = quote.isExample && quote.stage === "selection" && Boolean(model);
+    const calculation = element.querySelector("[data-legacy-calculation]");
+    if (calculation) calculation.hidden = !emptyDraft && !editableExample;
+    const initialSelection = {
+      kind: model ? "cabinet" : "", model: model ? "AE-" + model : "",
+      width: dimensions?.[1] ?? "", depth: dimensions?.[2] ?? "", height: dimensions?.[3] ?? "",
+      quantity: String(quote.quantity ?? 1), unit: quote.unit ?? "台",
+      material: quote.material ?? "", thickness: "", finish: "", color: "", frontDoor: "", rearDoor: "",
+      drawingNo: "", baseHeight: "", structure: "", requirements: "", evidence: {}, extras: [],
+    };
+    const amount = salesQuoteAmount(quote);
+    const fields = { ...base, lineCount: emptyDraft ? "0 项" : "1 项", owner: quote.owner ?? salesperson, stageLabel: stages[quote.stage].label,
+      quantity: quote.quantityLabel ?? (quote.quantity === null ? "—" : quote.quantity + " " + (quote.unit ?? "台")),
+      drawing: base.drawing + (quote.drawing?.revision ? " · 图版 " + quote.drawing.revision : ""),
+      drawingNotice: quote.drawing?.file ? "当前记录只有图纸名称，文件待接入。" : "暂无图纸",
+      series: model ? "AE（历史产品）" : "—", configQuantity: quote.quantity ?? "—",
+      width: dimensions?.[1] ?? "—", depth: dimensions?.[2] ?? "—", height: dimensions?.[3] ?? "—",
+      configMaterial: quote.material || "—",
+      thickness: quote.specification?.match(/·\s*(\d+(?:\.\d+)?)\s*mm/i)?.[1] ?? "—",
+      configColor: quote.color || "—", configFrontDoor: "—", configRearDoor: "—",
+      finish: quote.process?.split("、").find(step => /^(喷粉|喷塑|喷漆)$/.test(step)) ?? "—",
+      quoteTotal: amount === null ? "—" : formatAmount(amount) };
+    fillQueueFields(element, fields);
+    element.querySelector("[data-workspace-config-empty]").hidden = !emptyDraft;
+    if (emptyDraft) element.querySelector("[data-workspace-config-readout]").hidden = true;
+    element.querySelector("[data-workspace-product]").hidden = emptyDraft;
+    const addProduct = element.querySelector("[data-workspace-add-product]");
+    addProduct.hidden = !emptyDraft && !editableExample;
+    const addFromPanel = element.querySelector("[data-workspace-config-add]");
+    const productRail = element.querySelector(".sales-workspace-products");
+    let productEntry;
+    let disposeConfig;
+    const originalKey = "ab81ab67-1462-451f-a81d-" + quote.id.slice(1).padStart(12, "0");
+    const openSavedQuote = (doc, lineKey, picker) => {
+      const saved = acceptSelection(doc);
+      renderQueue(saved);
+      onQuoteChanged();
+      onDraftCreated(saved.id, doc.id, "quote", lineKey, picker);
+      try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
+      catch { /* Other tabs can refresh from the service. */ }
+    };
+    if (emptyDraft || editableExample) {
+      const host = productRail.querySelector("[data-workspace-product-entry]") ?? productRail.appendChild(document.createElement("div"));
+      productEntry = api.mountQuoteProductEntry(host, async product => {
+        if (addProduct.disabled) throw new Error("请等待当前图纸上传完成。");
+        const doc = await (emptyDraft ? api.openSelection({
+          id: quote.id, customer: quote.customer, subject: quote.intake.project?.name || product.name,
+          intake: { ...quote.intake, drawingAssignments: [],
+            lines: [{ ...product, number: 1, revision: "", files: [] }],
+          },
+        }) : prepareExample(initialSelection));
+        const saved = doc.lines.some(item => item.key === product.key) ? doc : await api.appendQuoteProduct(doc.id, product);
+        openSavedQuote(saved, product.key);
+      });
+    }
+    function prepareExample(configuration) {
+      const requestId = exampleRequestId(quote.id);
+      return api.openSelection({
+        id: quote.id, customer: quote.customer, subject: quote.subject,
+        intake: {
+          requestId, kind: "quote", companyId: intakeOptions.companyId, ownerId: intakeOptions.ownerId,
+          owner: salesperson, company: intakeOptions.company, customer: quote.customer,
+          createdAt: quote.updated, source: "", project: null, due: "",
+          lines: [{
+            key: originalKey, number: 1, name: quote.product, quantity: String(quote.quantity), unit: initialSelection.unit,
+            material: initialSelection.material, thickness: initialSelection.thickness, requirements: "",
+            revision: quote.drawing?.revision ?? "", files: [], selectionFields: configuration,
+          }],
+        },
+      });
+    }
+    if (editableExample) {
+      element.querySelector("[data-workspace-config-readout]").hidden = true;
+      async function saveConfiguration(configuration, picker) {
+        const doc = await prepareExample(configuration);
+        const saved = doc.lines.find(line => line.key === originalKey);
+        if (!saved || (!openAccessoryInitially && Object.entries(configuration).some(([field, value]) =>
+          typeof value === "string" && (saved.fields[field] ?? "") !== value.trim()))) {
+          throw new Error("这张报价已有选型记录，请刷新后继续编辑。");
+        }
+        openSavedQuote(doc, originalKey, picker);
+      }
+      const accessoryHref = location.protocol === "file:" ? new URL("/project-workbench.html", "http://127.0.0.1:53252") : null;
+      if (accessoryHref) {
+        accessoryHref.search = salesRecordUrl(quote).search;
+        accessoryHref.searchParams.set("picker", "accessory");
+      }
+      disposeConfig = api.mountInlineQuoteSelection(element.querySelector("[data-workspace-config-editor]"), initialSelection, {
+        onSave: configuration => saveConfiguration(configuration),
+        onAddAccessory: configuration => saveConfiguration(configuration, "accessory"),
+        accessoryHref: accessoryHref?.href,
+        openAccessoryInitially: openAccessoryInitially && !accessoryHref,
+      });
+    }
+    addProduct.addEventListener("click", () => productEntry?.open(addProduct));
+    addFromPanel?.addEventListener("click", () => productEntry?.open(addFromPanel));
+
+    const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
+    const productType = api.productDiscountType(initialSelection);
+    const disposeDiscounts = api.mountQuoteProductDiscounts(element.querySelector("[data-workspace-discounts]"), {
+      quoteKey, selectedKey: originalKey,
+      lines: emptyDraft ? [] : [{ key: originalKey, name: quote.product, fields: initialSelection }],
+    });
+    const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
+      lines: emptyDraft ? [] : [{
+        id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
+        material: initialSelection.material || quote.material,
+        unit: quote.unit ?? "台", quantity: quote.quantity ?? undefined,
+        type: productType?.label,
+        unitPrice: quote.unitPrice ?? undefined, amount: amount ?? undefined,
+      }],
+      total: amount ?? undefined, formatAmount,
+    });
+    const disposeCoefficients = window.WorkbenchArcScope.mountQuoteCoefficients(
+      element.querySelector("[data-workspace-coefficients]"), quoteKey
+    );
+    disposeRecord = () => {
+      productEntry?.dispose();
+      disposeConfig?.();
+      disposeDiscounts();
+      disposeCoefficients();
+      details.dispose();
+    };
+    disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct);
+
+    const selectWorkspaceTab = (active, focus = false) => {
+      tabs.forEach((tab, index) => {
+        const selected = tab === active;
+        tab.setAttribute("aria-selected", selected);
+        tab.tabIndex = selected ? 0 : -1;
+        panels[index].hidden = !selected;
+        if (selected && focus) tab.focus();
+      });
+    };
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectWorkspaceTab(tab));
+      tab.addEventListener("keydown", event => {
+        const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+          Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        selectWorkspaceTab(tabs[next], true);
+      });
+    });
+    recordContent.append(element);
+    element.querySelector(".sales-workspace-products h2").focus({ preventScroll: true });
+    renderOutputAvailability();
+  }
+
   function rememberDraft(draft) {
-    if (quotes.some(item => item.intake?.requestId === draft.intake.requestId)) return false;
+    if (deletedDrafts.has(draft.intake.requestId)) return false;
+    const existing = quotes.find(item => item.intake?.requestId === draft.intake.requestId);
+    if (existing) {
+      if (existing.intake.lines.length || !draft.intake.lines.length) return false;
+      Object.assign(existing, draft);
+      return true;
+    }
     quotes.unshift(draft);
     return true;
   }
@@ -412,6 +923,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const lines = doc.lines.map(line => ({ ...line, revision:line.revisionLabel,
       files:line.files.map(file=>({ ...file, remoteFileId:file.id })) }));
     if (!quote) {
+      const example = quotes.find(item => item.isExample && item.stage === "selection" && exampleRequestId(item.id) === doc.id);
       const first = lines[0];
       const sameUnit = lines.every(l=>l.unit===first.unit);
       const quantity = sameUnit ? lines.reduce((n,l)=>n+Number(l.quantity),0) : null;
@@ -419,23 +931,41 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         quantity, quantityLabel:sameUnit?quantity+" "+first.unit:lines.length+" 项明细",
         drawing:first.files[0]?{file:first.files[0].name,revision:first.revision}:null, specification:[first.material,first.thickness&&first.thickness+" mm"].filter(Boolean).join(" · ") || "待确认",
         intake:{ ...doc,requestId:doc.id,kind:"quote" }, stage:"selection",updated:doc.createdAt };
-      rememberDraft(quote);
+      if (example) {
+        Object.assign(example, quote, { isExample: false, discountScope: "example-" + example.id });
+        quote = example;
+      } else {
+        rememberDraft(quote);
+      }
     }
     if (quote.id !== doc.code && quote.intake.key) {
       void window.WorkbenchArcScope.rememberQuoteCode(quote.intake, doc.code).catch(() => {});
     }
     quote.id = doc.code;
     quote.customer = doc.customer;
+    if (!quote.intake.lines.length && lines.length) {
+      quote.subject = doc.subject;
+      quote.product = lines[0].name;
+    }
     if (doc.customerId) Object.assign(quote.intake, { customer:doc.customer, customerId:doc.customerId,
       contactId:doc.contactId, customerSnapshot:doc.customerSnapshot });
     quote.intake.lines = lines;
+    quote.owner = doc.owner;
+    quote.ownerId = doc.ownerId;
     quote.selection = doc;
-    quote.stage = doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection";
+    quote.stage = doc.review?.status ?? (doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection");
     quote.updated = doc.lines.reduce((time,l)=>Date.parse(l.updated)>Date.parse(time)?l.updated:time,doc.createdAt);
+    if (doc.review) {
+      quote.version = doc.review.version;
+      quote.amountCents = doc.review.totalCents ?? undefined;
+      quote.updated = [doc.review.submittedAt, doc.review.returnedAt].reduce((time, stamp) =>
+        Date.parse(stamp) > Date.parse(time) ? stamp : time, quote.updated);
+      quote.isExample = doc.source === "本地退回示例";
+    }
     return quote;
   }
   const draftSignal = "brand-nodo.intake.changed";
-  const intake = window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
+  const intake = canUseSales ? window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
     company: intakeOptions.company, companyId: intakeOptions.companyId,
     owner: salesperson, ownerId: intakeOptions.ownerId,
     getInquiries: () => quotes.filter(item => item.intake?.kind === "inquiry"),
@@ -444,19 +974,40 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       rememberDraft(draft);
       const created = selection ? acceptSelection(selection) : draft;
       search.value = "";
-      applyFilter("all");
+      ownerFilter.value = "";
+      filter = "all";
       renderQueue(created);
       onQuoteChanged();
-      onDraftCreated(created.id);
+      onDraftCreated(created.id, created.intake.requestId, created.intake.kind);
       try { localStorage.setItem(draftSignal, draft.intake.requestId); }
       catch { /* The IndexedDB transaction already committed. */ }
     }
-  });
+  }) : null;
 
   const selectionSignal = "brand-nodo.selection.changed";
   let restoreRun = 0;
+  let orderRun = 0;
+  let orderSourceState = canUseSales ? "loading" : "restricted";
+
+  async function refreshOrders() {
+    if (!canUseSales) return false;
+    const run = ++orderRun;
+    try {
+      const { orders } = await window.WorkbenchArcScope.listSalesOrders();
+      if (run !== orderRun) return false;
+      workbenchData.salesOrders = orders;
+      orderSourceState = orders === null ? "unconnected" : "ready";
+    } catch {
+      if (run !== orderRun) return false;
+      orderSourceState = "unavailable";
+    }
+    renderStatistics();
+    intakeOptions.onOrdersChanged?.();
+    return orderSourceState !== "unavailable";
+  }
 
   async function readPublished() {
+    if (!canUseSales) return false;
     const run = ++publishedRun;
     try {
       const versions = await window.WorkbenchArcScope.listQuoteVersions();
@@ -482,89 +1033,828 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     publishedSignature = "";
     quoteServiceUnavailable = false;
     const changed = projectApprovedQuote(summary);
-    published = published.map(quote => quote.versionId === changed.versionId ? changed : quote);
-    renderQueue(selected, true);
+    published = published.map(quote => quote.versionId === changed.versionId ? changed :
+      quote.requestId === changed.requestId ? { ...quote, customerOutcome: changed.customerOutcome,
+        approved: { ...quote.approved, customerOutcome: changed.customerOutcome,
+          customerOutcomeNote: changed.approved.customerOutcomeNote, firstFeedbackAt: changed.approved.firstFeedbackAt } } : quote);
+    renderQueue();
     if (activeRecordKey === changed.versionId) {
-      setRecordPath(changed.id, changed.version + " · " + stages[changed.stage].label);
+      setRecordPath(changed.id, changed.version + " · " + listStage(changed).label);
+      showOutputActions(changed);
     }
     onQuoteChanged();
   }
 
   async function restoreDrafts() {
+    if (!intake) return false;
     const run = ++restoreRun;
-    const [local, shared, releases] = await Promise.allSettled([
-      intake.load(), window.WorkbenchArcScope.selectionQuotes(), readPublished()
+    const [local, shared, releases, deleted, orders] = await Promise.allSettled([
+      intake.load(), window.WorkbenchArcScope.selectionQuotes(), readPublished(),
+      window.WorkbenchArcScope.deletedQuoteDrafts(), refreshOrders()
     ]);
     if (run !== restoreRun) return;
     let added = releases.status === "fulfilled" && releases.value;
+    if (deleted.status === "fulfilled") {
+      for (const id of deleted.value) deletedDrafts.add(id);
+      for (let i = quotes.length - 1; i >= 0; i--) {
+        if (!deletedDrafts.has(draftDeletionId(quotes[i]))) continue;
+        quotes.splice(i, 1);
+        added = true;
+      }
+    }
     if (local.status === "fulfilled") {
       for (const draft of local.value.reverse()) if (rememberDraft(draft)) added = true;
     } else {
       announcement.textContent = "无法读取此浏览器保存的报价草稿";
     }
     if (shared.status === "fulfilled") {
-      for (const doc of shared.value) { acceptSelection(doc); added = true; }
+      for (const doc of shared.value) {
+        if (deletedDrafts.has(doc.id)) continue;
+        acceptSelection(doc);
+        added = true;
+      }
     }
     restoreFailed = shared.status === "rejected" || local.status === "rejected";
     recordsLoaded = true;
     if (added) {
-      renderQueue(selected, true);
+      renderQueue();
       onQuoteChanged();
     }
+    renderStatistics();
     intakeOptions.onRestored();
+    renderOutputAvailability();
+    return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value;
   }
 
   function setRecordPath(code, label) {
-    recordPage.querySelector("#sales-record-code").textContent = code;
-    recordLine.textContent = label;
-    recordLine.hidden = !label;
-    recordPage.querySelector("[data-record-line]").hidden = !label;
-    document.title = [label, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
+    recordPath = { code, label };
+    renderRecordPath();
+  }
+
+  function renderRecordPath() {
+    const { code, label } = recordPath;
+    const preview = !outputDocument.hidden;
+    if (preview) {
+      previewBackLink.href = location.href;
+      previewBackLink.textContent = code;
+      previewBackLink.setAttribute("aria-label", code + "，报价详情");
+      if (previewBackLink.parentElement !== recordCode) recordCode.replaceChildren(previewBackLink);
+    } else {
+      recordCode.textContent = code;
+    }
+    const current = preview ? "报价单" : label;
+    recordLine.textContent = current;
+    recordLine.hidden = !current;
+    recordLineSeparator.hidden = !current;
+    document.title = [current, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
+  }
+
+  function renderOutputAvailability() {
+    const approved = Boolean(outputQuote?.versionId && outputQuote.approved.lineCount > 0);
+    const draft = !outputQuote?.versionId && outputQuote?.intake?.kind === "quote" &&
+      !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion
+      ? selectionControls?.draftOutput : undefined;
+    const readable = approved || Boolean(draft?.generate);
+    const generateReason = readable || !outputQuote ? "" : draft?.reason
+      || (outputQuote.stage === "approval" ? "本版正在审核，批准后可生成正式报价单。"
+        : outputQuote.stage === "revision" ? "本版已退回，请修改并重新提交审核。"
+        : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先添加产品，再提交报价核算。"
+        : "当前还没有可生成报价单的整单核算结果或批准版本。");
+    const busy = Boolean(outputPrecheck);
+    const writable = ownsQuote(outputQuote);
+    const canApprove = supervisor && !writable && outputQuote?.selection?.review?.status === "approval";
+    if (approveQuote) approveQuote.hidden = returnQuote.hidden = !canApprove;
+    outputBar.hidden = !outputQuote || !outputDocument.hidden;
+    outputProgress.hidden = outputBar.hidden;
+    const deleteReason = draftDeletionReason(outputQuote);
+    outputDelete.disabled = Boolean(deleteReason) || deletingDraft;
+    outputDelete.parentElement.title = deleteReason || "删除报价草稿";
+    recordPage.querySelector("#sales-output-delete-reason").textContent = deleteReason;
+    outputGenerate.disabled = !readable || busy;
+    outputGenerate.title = generateReason || (approved ? "生成已批准的报价单" : "生成未审核的报价单草稿");
+    outputPrintMenu.title = outputGenerate.title;
+    outputPrintMenu.disabled = outputGenerate.disabled;
+    const revising = outputQuote?.stage === "revision";
+    outputSaveReview.hidden = !revising || !writable;
+    outputSaveReview.disabled = !reviewControls?.save;
+    outputReview.hidden = !writable || Boolean(outputQuote?.versionId);
+    outputReviewButton.disabled = !writable || (revising ? !reviewControls?.open : !draft?.submit);
+    outputReviewButton.textContent = revising ? "重新提交审核" : "提交审核";
+    outputReview.title = revising ? reviewControls?.reason ?? "正在读取退回报价。"
+      : outputQuote?.stage === "approval" ? "本版已提交，等待销售主管审核。"
+        : ["selection", "costing"].includes(outputQuote?.stage)
+          ? draft?.reason ?? "正在读取报价。"
+          : "当前版本已批准。";
+    outputGenerate.textContent = outputPrecheck ? "生成中…" : "生成报价单";
+    const step = { selection:0, costing:0, approval:2, revision:1, approved:1, sent:1 }[outputQuote?.stage];
+    [...outputProgress.children].forEach((item, index) => {
+      if (step === index) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+    renderOutputNavigation(busy);
+    const inReview = Boolean(outputQuote?.selection?.review);
+    for (const item of selectionItems) {
+      const key = item.dataset.selectionAction;
+      const action = selectionControls?.actions[key];
+      item.hidden = !selectionControls || (key === "reload" ? !action : inReview && (!revising || !writable || key === "save"));
+      item.disabled = !action;
+    }
+    const feedback = inReview ? reviewControls?.feedback : selectionControls?.feedback;
+    outputMessage.toggleAttribute("data-error", Boolean(outputError || feedback?.error));
+    outputMessage.textContent = outputError || (outputPrecheck ? "正在预检整单报价…"
+      : [feedback?.text, generateReason].filter(Boolean).join(" "));
+  }
+
+  function renderOutputNavigation(busy) {
+    const available = currentQuotes().filter(quote => quote.intake?.kind !== "inquiry")
+      .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+    const requestId = outputQuote?.requestId ?? outputQuote?.intake?.requestId;
+    const index = available.findIndex(quote => requestId
+      ? (quote.requestId ?? quote.intake?.requestId) === requestId
+      : quote.id === outputQuote?.id);
+    recordPage.querySelector("#sales-output-position").textContent = index < 0 ? "—" : (index + 1) + " / " + available.length;
+    const positions = { first: 0, previous: index - 1, next: index + 1, last: available.length - 1 };
+    for (const entry of outputNavigation) {
+      const target = positions[entry.dataset.outputNav];
+      const valid = !busy && index >= 0 && target !== index && Boolean(available[target]);
+      if (valid) entry.href = salesRecordUrl(available[target]).href;
+      else entry.removeAttribute("href");
+      entry.setAttribute("aria-disabled", String(!valid));
+    }
+  }
+
+  function showOutputActions(quote) {
+    outputQuote = quote.intake?.kind === "inquiry" ? null : quote;
+    renderOutputAvailability();
+  }
+
+  outputReviewButton.addEventListener("click", () => {
+    if (outputQuote?.stage === "revision") reviewControls?.open?.(outputReviewButton);
+    else selectionControls?.draftOutput?.submit?.(outputReviewButton);
+  });
+  outputSaveReview.addEventListener("click", () => reviewControls?.save?.());
+
+  if (approvalDialog) {
+    const form = approvalDialog.querySelector("form");
+    const reason = form.elements.namedItem("reason");
+    const summary = approvalDialog.querySelector("#sales-approval-summary");
+    const confirmation = approvalDialog.querySelector("#sales-approval-confirm");
+    const cancel = approvalDialog.querySelector("#sales-approval-cancel");
+    const error = approvalDialog.querySelector("#sales-approval-error");
+    const openApproval = decision => {
+      const review = outputQuote?.selection?.review;
+      if (!supervisor || ownsQuote(outputQuote) || review?.status !== "approval" || approvalPending) return;
+      approvalAction = { id: outputQuote.selection.id, round: review.round, decision };
+      const returning = decision === "return";
+      approvalDialog.querySelector("#sales-approval-title").textContent = returning ? "退回修改" : "批准报价";
+      summary.textContent = outputQuote.id + " · " + review.version + " · " + outputQuote.customer;
+      reason.closest("label").hidden = !returning;
+      reason.required = returning;
+      reason.value = error.textContent = "";
+      confirmation.textContent = returning ? "确认退回" : "确认批准";
+      confirmation.disabled = returning;
+      approvalDialog.showModal();
+      (returning ? reason : cancel).focus();
+    };
+    approveQuote.addEventListener("click", () => openApproval("approve"));
+    returnQuote.addEventListener("click", () => openApproval("return"));
+    cancel.addEventListener("click", () => { if (!approvalPending) approvalDialog.close(); });
+    approvalDialog.addEventListener("cancel", event => { if (approvalPending) event.preventDefault(); });
+    reason.addEventListener("input", () => { confirmation.disabled = !reason.value.trim() || approvalPending; });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const action = approvalAction;
+      if (!action || approvalPending || (action.decision === "return" && !reason.value.trim())) return;
+      approvalPending = confirmation.disabled = cancel.disabled = true;
+      error.textContent = "";
+      try {
+        await window.WorkbenchArcScope.decideQuoteReview(action.id, action.round, action.decision, reason.value.trim());
+        approvalDialog.close();
+        try { localStorage.setItem(selectionSignal, crypto.randomUUID()); } catch { /* Other tabs can refresh manually. */ }
+        await restoreDrafts();
+      } catch (failure) {
+        error.textContent = failure.message || "审批暂时无法提交，请重试。";
+      } finally {
+        approvalPending = confirmation.disabled = cancel.disabled = false;
+      }
+    });
+  }
+
+  function draftDeletionId(quote) {
+    return quote.intake?.requestId ?? (quote.isExample ? exampleRequestId(quote.id) : null);
+  }
+
+  function draftDeletionReason(quote) {
+    if (!quote) return "仅未使用的报价草稿可删除。";
+    if (!ownsQuote(quote)) return "只能删除自己建立的报价草稿。";
+    if (quote.intake?.requestId && (quote.selection?.lines.some(line => line.status === "submitted" || line.receipt)
+      || quote.stage === "costing")) return "已有明细提交核算，不能删除整份报价。";
+    const id = draftDeletionId(quote);
+    if (quote.stage !== "selection" || quote.version || !id || published.some(item => item.requestId === id)) {
+      return "仅未使用的报价草稿可删除。";
+    }
+    return "";
+  }
+
+  function reportDeletion(message, error = false) {
+    deleteStatus.textContent = message;
+    deleteStatus.toggleAttribute("data-error", error);
+  }
+
+  function dismissDeleteDialog() {
+    deleteTarget = null;
+    if (deleteDialog.open) deleteDialog.close();
+  }
+
+  outputDelete.addEventListener("click", async () => {
+    const quote = outputQuote;
+    if (draftDeletionReason(quote) || deletingDraft || deleteDialog.open) return;
+    const target = { id: draftDeletionId(quote), code: quote.id };
+    deleteTarget = target;
+    deleteConfirm.disabled = true;
+    deleteConfirm.textContent = "删除草稿";
+    deleteCancel.disabled = false;
+    deleteDialog.querySelector("#sales-output-delete-code").textContent = target.code;
+    reportDeletion("正在核对草稿状态…");
+    deleteDialog.showModal();
+    try {
+      const check = await window.WorkbenchArcScope.checkQuoteDraftDeletion(target.id);
+      if (deleteTarget !== target) return;
+      const displayed = quote.selection?.lines ?? [];
+      if (check.lines.length !== displayed.length || check.lines.some(({ key, revision }) =>
+        !displayed.some(line => line.key === key && line.revision === revision)
+      )) {
+        reportDeletion("报价已更新，请刷新后重新确认删除。", true);
+        return;
+      }
+      target.token = check.token;
+      deleteConfirm.disabled = false;
+      reportDeletion("");
+    } catch (error) {
+      if (deleteTarget === target) reportDeletion(error.message, true);
+    }
+  });
+
+  deleteCancel.addEventListener("click", dismissDeleteDialog);
+  deleteDialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!deletingDraft) dismissDeleteDialog();
+  });
+  deleteConfirm.addEventListener("click", async () => {
+    const target = deleteTarget;
+    if (!target?.token || deletingDraft) return;
+    deletingDraft = true;
+    deleteCancel.disabled = true;
+    deleteConfirm.disabled = true;
+    deleteConfirm.textContent = "删除中…";
+    reportDeletion("正在删除报价草稿…");
+    const api = window.WorkbenchArcScope;
+    try {
+      await api.deleteQuoteDraft(target.id, target.token);
+    } catch (error) {
+      if (deleteTarget === target) {
+        deleteCancel.disabled = false;
+        deleteConfirm.disabled = [403, 409, 410].includes(error.status);
+        deleteConfirm.textContent = "删除草稿";
+        reportDeletion(error.message, true);
+        deleteCancel.focus();
+      }
+      return;
+    } finally {
+      deletingDraft = false;
+    }
+
+    deletedDrafts.add(target.id);
+    const index = quotes.findIndex(quote => draftDeletionId(quote) === target.id);
+    if (index >= 0) quotes.splice(index, 1);
+    try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
+    catch { /* The service already recorded the deletion. */ }
+    const workspace = { ...intakeOptions, owner: salesperson };
+    void api.forgetQuoteDraft(workspace, target.id).catch(() => {
+      // The server prevents a stale copy from reappearing or being saved again.
+    });
+    const returnToList = deleteTarget === target;
+    dismissDeleteDialog();
+    renderQueue();
+    onQuoteChanged();
+    if (returnToList) intakeOptions.onDeleted();
+    announcement.textContent = "已删除报价草稿 " + target.code;
+  });
+
+  function renderOutputAudit(sheet) {
+    if (!outputAudit) return;
+    const { headings, rows, incomplete } = window.WorkbenchArcScope.quotePriceAuditTable(sheet);
+    const table = outputAudit.querySelector("table");
+    const header = table.tHead.rows[0];
+    const body = table.tBodies[0];
+    outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete;
+    outputAudit.querySelector("#sales-output-audit-edit-hint").hidden =
+      !outputEditors.some(({ line }) => sheet.priceAudit?.[line.key]);
+    table.style.setProperty("--audit-products", headings.length);
+    while (header.cells.length > 1) header.deleteCell(-1);
+    for (const name of headings) {
+      const title = document.createElement("th");
+      title.scope = "col";
+      title.textContent = name;
+      header.append(title);
+    }
+    body.replaceChildren();
+    for (const { label, kind, component, values } of rows) {
+      const row = body.insertRow();
+      row.toggleAttribute("data-sale-unit", kind === "sale-unit");
+      const title = document.createElement("th");
+      title.scope = "row";
+      title.textContent = label;
+      row.append(title);
+      for (let index = 0; index < headings.length; index++) {
+        const value = values[index];
+        const cell = row.insertCell();
+        cell.className = "tabular";
+        cell.textContent = value === undefined ? "—"
+          : kind === "factor" ? auditFactorFormat.format(value) : formatAmount(value / 100);
+        const editor = outputEditors[index];
+        if (!editor) continue;
+        if (kind === "sale-unit") editor.auditUnit = cell;
+        if (kind === "original-unit") editor.auditOriginal = cell;
+        if (!component || value === undefined) continue;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.inputMode = "decimal";
+        input.className = "sales-output-edit-control";
+        input.value = (value / 100).toFixed(2);
+        input.setAttribute("aria-label", headings[index] + " " + label + "金额");
+        cell.replaceChildren(input);
+        editor.components.push({ key: component, input, saved: value, label });
+        input.addEventListener("input", () => {
+          editor.priceSource = "components";
+          updateQuoteOutputPreview();
+        });
+      }
+    }
+  }
+
+  function showGeneratedQuote(version, draft) {
+    version = { ...version, lines: version.lines.map(line => ({
+      ...line, specification: line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
+    })) };
+    outputSheet = version;
+    outputEditors = [];
+    outputBack.hidden = draft;
+    if (outputSave) outputSave.hidden = !ownsQuote(outputQuote);
+    if (outputSaveStatus) outputSaveStatus.textContent = "";
+    outputTitle.textContent = "报价单详情 · " + version.version;
+    recordPage.querySelector("#sales-output-code").textContent = version.code;
+    recordPage.querySelector("#sales-output-customer").textContent = version.customer;
+    const dateField = recordPage.querySelector("#sales-output-date");
+    if (dateField) {
+      const stamp = draft ? (outputQuote.selection?.createdAt ?? outputQuote.intake?.createdAt) : version.approvedAt;
+      const date = new Date(stamp ?? "");
+      dateField.textContent = Number.isFinite(date.getTime()) ? salesDayFormat.format(date) : "—";
+    } else {
+      // The archived workbench layouts use the same script with their original sheet.
+      outputMeta.textContent = version.code + " · " + version.customer;
+      const supplier = recordPage.querySelector("#sales-output-supplier");
+      if (supplier) supplier.textContent = intakeOptions.company;
+      const validUntil = recordPage.querySelector("#sales-output-valid-until");
+      if (validUntil) validUntil.textContent = version.validUntil ? salesDayFormat.format(new Date(version.validUntil)) : "—";
+      recordPage.querySelector(".sales-output-total > span").textContent = draft ? "整单报价合计" : "整单含税合计";
+    }
+    outputTotal.textContent = formatAmount(version.amountCents / 100);
+    outputLines.replaceChildren();
+    for (const [index, line] of version.lines.entries()) {
+      const row = outputLines.insertRow();
+      row.insertCell().textContent = index + 1;
+      const product = document.createElement("th");
+      product.scope = "row";
+      product.textContent = line.name;
+      row.append(product);
+      row.insertCell().textContent = line.specification || "—";
+      row.insertCell().textContent = line.quantity;
+      row.cells[3].className = "tabular";
+      row.insertCell().textContent = line.unit;
+      const priceCell = row.insertCell();
+      const amountCell = row.insertCell();
+      const noteCell = row.insertCell();
+      priceCell.className = amountCell.className = "tabular";
+      priceCell.textContent = formatAmount(line.unitPriceCents / 100);
+      amountCell.textContent = formatAmount(line.amountCents / 100);
+      noteCell.textContent = line.note || "—";
+      if (draft && outputNatureDialog) {
+        const price = document.createElement("input");
+        price.type = "text";
+        price.inputMode = "decimal";
+        price.value = (line.unitPriceCents / 100).toFixed(2);
+        price.setAttribute("aria-label", "第 " + (index + 1) + " 项 " + line.name + "折后单价");
+        const note = document.createElement("textarea");
+        note.rows = 2;
+        note.value = line.note ?? "";
+        note.setAttribute("aria-label", "第 " + (index + 1) + " 项 " + line.name + "备注");
+        const editor = { line, price, note, amountCell, components: [] };
+        price.addEventListener("input", () => { editor.priceSource = "unit"; });
+        const priceText = mountQuoteOutputEditor(priceCell, price);
+        const noteText = mountQuoteOutputEditor(noteCell, note);
+        outputEditors.push(Object.assign(editor, { priceText, noteText }));
+      }
+    }
+    renderOutputAudit(version);
+    outputScrollTop = recordBody.scrollTop;
+    recordContent.hidden = true;
+    outputDocument.hidden = false;
+    renderRecordPath();
+    recordBody.scrollTop = 0;
+    outputTitle.focus({ preventScroll: true });
+  }
+
+  async function generateOutput(print = false) {
+    if (outputGenerate.disabled || !outputQuote) return;
+    const quote = outputQuote;
+    const draft = !quote.versionId;
+    const precheck = new AbortController();
+    outputPrecheck = precheck;
+    outputError = "";
+    recordContent.inert = true;
+    renderOutputAvailability();
+    try {
+      const version = draft ? await selectionControls.draftOutput.generate()
+        : await window.WorkbenchArcScope.readQuoteVersion(quote.versionId, precheck.signal);
+      if (outputPrecheck !== precheck) return;
+      if ((!draft && version.id !== quote.versionId) || version.quoteId !== (quote.requestId ?? quote.intake?.requestId) || !version.lines?.length) {
+        throw new Error("未读取到本报价版本的完整明细。");
+      }
+      const invalid = version.lines.find(line => !line.name || !line.unit || !Number.isFinite(line.quantity) || line.quantity <= 0
+        || !Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 0
+        || !Number.isSafeInteger(line.amountCents) || line.amountCents < 0);
+      if (invalid) throw new Error((invalid.name || "报价明细") + "的数量、单位或金额待核对。");
+      if (version.lines.reduce((total, line) => total + line.amountCents, 0) !== version.amountCents) {
+        throw new Error("报价明细金额与整单合计不一致，请核对本版报价。");
+      }
+      showGeneratedQuote(version, draft);
+      if (print) printQuoteOutput();
+    } catch (error) {
+      if (outputPrecheck === precheck) outputError = error instanceof Error ? error.message : "预检失败，请重试。";
+    } finally {
+      if (outputPrecheck === precheck) {
+        outputPrecheck = undefined;
+        recordContent.inert = false;
+        renderOutputAvailability();
+        if (outputError) outputGenerate.focus();
+      }
+    }
+  }
+  outputGenerate.addEventListener("click", () => void generateOutput());
+  outputPrintMenu.addEventListener("click", () => void generateOutput(true));
+  for (const item of selectionItems) {
+    item.addEventListener("click", () => selectionControls?.actions[item.dataset.selectionAction]?.());
+  }
+  outputBar.addEventListener("click", event => {
+    if (event.target.closest(".sales-output-menu > div button")) {
+      const menu = event.target.closest(".sales-output-menu");
+      menu.open = false;
+      menu.querySelector("summary").focus({ preventScroll: true });
+    }
+  }, { capture: true });
+  for (const menu of outputMenus) {
+    menu.addEventListener("toggle", () => {
+      if (!menu.open) return;
+      for (const other of outputMenus) if (other !== menu) other.open = false;
+      const panel = menu.lastElementChild;
+      panel.style.translate = "";
+      const width = panel.getBoundingClientRect().right - innerWidth + 8;
+      if (width > 0) panel.style.translate = -width + "px";
+    });
+    menu.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  }
+  recordPage.addEventListener("pointerdown", event => {
+    if (!event.target.closest(".sales-output-menu")) outputMenus.forEach(menu => { menu.open = false; });
+  });
+  recordPage.querySelector("#sales-output-related").addEventListener("click", () => {
+    if (!outputQuote) return;
+    const facts = outputRelated.querySelector("#sales-output-related-facts");
+    const intake = outputQuote.intake;
+    const contact = intake?.customerSnapshot?.contact;
+    facts.replaceChildren();
+    for (const [name, value] of [["报价单号", outputQuote.id], ["客户", outputQuote.customer],
+      ["项目", outputQuote.subject], ["负责人", outputQuote.owner ?? salesperson],
+      ["报价版本", outputQuote.version ?? "草稿"], ["销售订单", "待接入"],
+      ["需求来源", intake?.source], ["期望交期", intake?.due],
+      ["本单联系人", contact && [contact.name, contact.phone].filter(Boolean).join(" · ")],
+      ["来源询价", intake?.originInquiryId], ["关联项目", intake?.project?.name]]) {
+      if (!value) continue;
+      const row = document.createElement("div");
+      const label = document.createElement("dt");
+      const detail = document.createElement("dd");
+      label.textContent = name;
+      detail.textContent = value;
+      if (name === "客户" && intake?.customerId) {
+        const link = document.createElement("a");
+        link.href = workspaceDestination({ role:"sales", view:"customers", customer:intake.customerId });
+        link.textContent = value;
+        detail.replaceChildren(link);
+      }
+      row.append(label, detail);
+      facts.append(row);
+    }
+    outputRelated.showModal();
+  });
+  recordPage.querySelector("#sales-output-close-related").addEventListener("click", () => outputRelated.close());
+  outputRefresh.addEventListener("click", async () => {
+    outputRefresh.disabled = true;
+    try { await restoreDrafts(); }
+    finally { outputRefresh.disabled = false; }
+  });
+
+  function returnToQuoteDetails() {
+    outputDocument.hidden = true;
+    outputSheet = undefined;
+    outputEditors = [];
+    recordContent.hidden = false;
+    renderRecordPath();
+    renderOutputAvailability();
+    recordBody.scrollTop = outputScrollTop;
+    outputGenerate.focus({ preventScroll: true });
+  }
+  previewBackLink.addEventListener("click", event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    returnToQuoteDetails();
+  });
+  outputBack.addEventListener("click", returnToQuoteDetails);
+  outputPrint.addEventListener("click", printQuoteOutput);
+  outputExport?.addEventListener("click", () => {
+    if (!outputSheet || savingOutput || exportingOutput) return;
+    try {
+      if (collectQuoteOutputEdits().length) {
+        outputSaveStatus.textContent = "请先保存修改，再导出 Excel。";
+        outputSave.focus();
+        return;
+      }
+      if (outputSheet.quoteOutput?.orderNature) void exportQuoteOutput(outputSheet);
+      else openOrderNature("export");
+    } catch (error) {
+      outputSaveStatus.textContent = error.message;
+    }
+  });
+  outputSave?.addEventListener("click", () => openOrderNature("save"));
+  outputNatureCancel?.addEventListener("click", () => outputNatureDialog.close());
+  outputNatureDialog?.addEventListener("cancel", event => {
+    if (savingOutput) event.preventDefault();
+  });
+  outputNatureForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!savingOutput) void confirmQuoteOutput();
+  });
+
+  function mountQuoteOutputEditor(cell, control) {
+    const printValue = document.createElement("span");
+    printValue.className = "sales-output-edit-value";
+    printValue.textContent = cell.textContent;
+    control.className = "sales-output-edit-control";
+    cell.replaceChildren(control, printValue);
+    control.addEventListener("input", updateQuoteOutputPreview);
+    return printValue;
+  }
+
+  function updateQuoteOutputPreview() {
+    outputSaveStatus.textContent = "";
+    try { collectQuoteOutputEdits(); }
+    catch { /* Save validates prices after the user finishes editing. */ }
+  }
+
+  function readQuotePrice(input, label) {
+    const value = input.value.trim();
+    if (!/^(?:[0-9]{1,10}(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$/.test(value) || Number(value) > 1_000_000_000) {
+      throw new Error(label + "无效，请输入最多两位小数的非负金额。");
+    }
+    return Math.round(Number(value) * 100);
+  }
+
+  function collectQuoteOutputEdits() {
+    const edits = [];
+    let total = 0;
+    for (const editor of outputEditors) {
+      const { line, price, note, amountCell } = editor;
+      const change = { key: line.key, revision: line.revision };
+      const componentPrices = {};
+      let componentsChanged = false;
+      for (const component of editor.components) {
+        const cents = readQuotePrice(component.input, line.name + "的" + component.label + "金额");
+        componentsChanged ||= cents !== component.saved;
+        if (cents !== component.saved || line.componentPrices?.[component.key] !== undefined) {
+          componentPrices[component.key] = cents;
+        }
+      }
+      if (componentsChanged) change.componentPrices = componentPrices;
+      const audit = outputSheet.priceAudit?.[line.key];
+      const calculated = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, change.componentPrices ?? line.componentPrices);
+      if (editor.priceSource === "components") {
+        const cents = componentsChanged ? calculated.finalUnitCents : line.unitPriceCents;
+        price.value = (cents / 100).toFixed(2);
+      }
+      const cents = readQuotePrice(price, line.name + "的折后单价");
+      const amount = cents === line.unitPriceCents ? line.amountCents : Math.round(cents * line.quantity);
+      total += amount;
+      amountCell.textContent = formatAmount(amount / 100);
+      if (editor.auditUnit) editor.auditUnit.textContent = formatAmount(cents / 100);
+      if (calculated && editor.auditOriginal) editor.auditOriginal.textContent = formatAmount(calculated.originalUnitCents / 100);
+      if (cents !== line.unitPriceCents || change.componentPrices) change.unitPriceCents = cents;
+      if (note.value !== (line.note ?? "")) change.note = note.value;
+      if ("unitPriceCents" in change || "note" in change) edits.push(change);
+    }
+    if (!Number.isSafeInteger(total)) throw new Error("整单报价金额超出可保存范围，请核对单价。");
+    if (outputEditors.length) outputTotal.textContent = formatAmount(total / 100);
+    return edits;
+  }
+
+  function openOrderNature(action) {
+    if (!outputSheet || !outputNatureDialog || outputNatureDialog.open || savingOutput) return;
+    outputNatureAction = action;
+    outputNatureMessage.textContent = "";
+    const previous = outputSheet.quoteOutput?.orderNature;
+    for (const option of outputNatureForm.elements.orderNature) option.checked = option.value === previous;
+    outputNatureConfirm.textContent = { print: "确认并打印", export: "确认并导出" }[action] ?? "保存";
+    outputNatureDialog.showModal();
+  }
+
+  function printQuoteOutput() {
+    if (!outputNatureDialog) {
+      window.print();
+      return;
+    }
+    if (!outputSheet || savingOutput) return;
+    try {
+      if (collectQuoteOutputEdits().length) {
+        outputSaveStatus.textContent = "请先保存修改，再打印报价单。";
+        outputSave.focus();
+        return;
+      }
+      if (outputSheet.quoteOutput?.orderNature) window.print();
+      else openOrderNature("print");
+    } catch (error) {
+      outputSaveStatus.textContent = error.message;
+    }
+  }
+
+  async function exportQuoteOutput(sheet) {
+    exportingOutput = true;
+    outputExport.disabled = true;
+    outputSaveStatus.textContent = "正在导出 Excel…";
+    const date = recordPage.querySelector("#sales-output-date")?.textContent;
+    const snapshot = { ...sheet, date, lines: sheet.lines.map(line => ({ ...line })) };
+    try {
+      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=156");
+      if (outputSheet !== sheet) return;
+      const data = await buildQuoteExcel(snapshot);
+      if (outputSheet !== sheet) return;
+      const url = URL.createObjectURL(new Blob([data], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }));
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = quoteExcelFilename(snapshot);
+      document.body.append(download);
+      download.click();
+      download.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      outputSaveStatus.textContent = "已生成 Excel 文件。";
+    } catch (error) {
+      if (outputSheet === sheet) outputSaveStatus.textContent = "无法导出 Excel，请重试。";
+      console.error("Quote Excel export failed", error);
+    } finally {
+      exportingOutput = false;
+      outputExport.disabled = false;
+    }
+  }
+
+  async function confirmQuoteOutput() {
+    const sheet = outputSheet;
+    if (!sheet) return;
+    const printing = outputNatureAction === "print";
+    const exporting = outputNatureAction === "export";
+    const data = new FormData(outputNatureForm);
+    const orderNature = data.get("orderNature");
+    savingOutput = true;
+    const controls = [outputNatureConfirm, outputNatureCancel];
+    controls.forEach(control => { control.disabled = true; });
+    outputNatureMessage.textContent = "";
+    try {
+      const edits = collectQuoteOutputEdits();
+      const result = await window.WorkbenchArcScope.saveQuoteOutput(sheet.quoteId, {
+        versionId: sheet.id ?? null, revision: sheet.quoteOutput?.revision ?? 0, orderNature, edits,
+      });
+      if (outputSheet !== sheet) return;
+      sheet.quoteOutput = result;
+      const changes = new Map(edits.map(edit => [edit.key, edit]));
+      for (const editor of outputEditors) {
+        const { line, priceText, noteText, components } = editor;
+        const edit = changes.get(line.key);
+        if (edit?.unitPriceCents !== undefined) {
+          if (line.unitPriceCents !== edit.unitPriceCents) line.amountCents = Math.round(edit.unitPriceCents * line.quantity);
+          line.unitPriceCents = edit.unitPriceCents;
+        }
+        if (edit?.componentPrices) {
+          line.componentPrices = edit.componentPrices;
+          for (const component of components) {
+            component.saved = edit.componentPrices[component.key] ?? component.saved;
+          }
+        }
+        editor.priceSource = undefined;
+        if (edit?.note !== undefined) line.note = edit.note;
+        priceText.textContent = formatAmount(line.unitPriceCents / 100);
+        noteText.textContent = line.note || "—";
+      }
+      if (outputEditors.length) sheet.amountCents = sheet.lines.reduce((sum, line) => sum + line.amountCents, 0);
+      if (!sheet.id) selectionControls?.draftOutput?.saved(result);
+      outputNatureDialog.close();
+      outputSaveStatus.textContent = printing || exporting ? "" : "报价单已保存。";
+      if (printing) window.print();
+      if (exporting) void exportQuoteOutput(sheet);
+    } catch (error) {
+      if (outputSheet !== sheet) return;
+      if (outputNatureDialog.open) outputNatureMessage.textContent = error instanceof Error ? error.message : "暂时无法保存报价单。";
+      else outputSaveStatus.textContent = "暂时无法打开打印窗口，请重试。";
+    } finally {
+      savingOutput = false;
+      controls.forEach(control => { control.disabled = false; });
+    }
   }
 
   function closeRecord() {
     disposeRecord?.();
     disposeRecord = undefined;
     activeRecordKey = null;
-    recordBody.replaceChildren();
+    activeReviewStatus = undefined;
+    reviewControls = undefined;
+    selectionControls = undefined;
+    outputPrecheck?.abort();
+    outputPrecheck = undefined;
+    outputQuote = null;
+    outputError = "";
+    outputSheet = undefined;
+    outputEditors = [];
+    if (outputNatureDialog?.open) outputNatureDialog.close();
+    if (approvalDialog?.open && !approvalPending) approvalDialog.close();
+    disposeDrawing?.();
+    disposeDrawing = undefined;
+    if (outputRelated.open) outputRelated.close();
+    dismissDeleteDialog();
+    outputMenus.forEach(menu => { menu.open = false; });
+    if (!outputDocument.hidden) {
+      outputDocument.hidden = true;
+      renderRecordPath();
+    }
+    outputLines.replaceChildren();
+    recordContent.hidden = false;
+    recordContent.inert = false;
+    recordContent.replaceChildren();
+    renderOutputAvailability();
   }
 
   function openRecord(route) {
+    useLocalQuoteService(recordBody);
     const id = route.get("quote");
     const requestId = route.get("rid");
     const version = route.get("version");
-    const quote = route.has("line") && !version ? findDraft(id, requestId) : findQuote(id, requestId, version);
+    const official = requestId && published.find(item => item.requestId === requestId);
+    const draft = route.has("line") && !version ? findDraft(id, requestId) : undefined;
+    const quote = draft ? (draft.selection?.hasOfficialVersion ? official : draft) : findQuote(id, requestId, version);
     const lines = quote && selectionLines(quote);
     const line = route.has("line") ? lines?.find(item => item.key === route.get("line"))
       : firstOpenLine(lines);
-    if (!quote || (route.has("line") && !line)) {
+    if (!quote || (route.has("line") && !line && !quote.versionId)) {
       closeRecord();
       setRecordPath(id, "");
       const message = document.createElement("p");
       message.className = "sales-record-notice";
       message.setAttribute("role", "status");
-      message.textContent = !recordsLoaded ? "正在读取报价…" : !quote && (version ? quoteServiceUnavailable : restoreFailed)
+      message.textContent = !canUseSales ? "当前账号无权查看销售报价"
+        : !recordsLoaded ? "正在读取报价…" : !quote && (version ? quoteServiceUnavailable : restoreFailed)
         ? "暂时无法读取这张报价，请恢复连接后刷新。" : quote ? "这张报价中找不到指定明细。"
           : version ? "找不到指定的报价版本。" : "找不到这张报价。";
-      recordBody.append(message);
+      recordContent.append(message);
       return;
     }
 
     if (quote.versionId) {
-      setRecordPath(quote.id, quote.version + " · " + stages[quote.stage].label);
+      setRecordPath(quote.id, quote.version + " · " + listStage(quote).label);
       if (activeRecordKey === quote.versionId) return;
       closeRecord();
       activeRecordKey = quote.versionId;
       recordBody.scrollTop = 0;
+      showOutputActions(quote);
       const focusFollowup = location.hash === "#customer-followup";
-      disposeRecord = window.WorkbenchArcScope.mountQuoteFlow(recordBody, {
+      disposeRecord = window.WorkbenchArcScope.mountQuoteFlow(recordContent, {
         version: quote.approved,
         versions: published.filter(item => item.requestId === quote.requestId)
           .sort((a, b) => a.approved.number - b.approved.number).map(item => ({
             label: item.version, href: salesRecordUrl(item, undefined, focusFollowup).href,
             current: item.versionId === quote.versionId
           })),
-        focusFollowup, formatAmount, onChanged: publishChange
+        focusFollowup, formatAmount, onChanged: publishChange, readOnly: !ownsQuote(quote)
       });
       return;
     }
@@ -573,31 +1863,56 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     function syncAddress(currentLine) {
       const address = salesRecordUrl(quote, currentLine?.key);
       if (address.href !== location.href) history.replaceState(history.state, "", address);
-      setRecordPath(quote.id, currentLine?.name ?? stages[quote.stage].label);
+      setRecordPath(quote.id, quote.selection?.review ? listStage(quote).label : currentLine?.name ?? stages[quote.stage].label);
     }
+    const openAccessoryInitially = route.get("picker") === "accessory";
     syncAddress(line);
-    if (activeRecordKey === keyFor(line?.key)) return;
+    const reviewStatus = quote.selection?.review?.status;
+    if (activeRecordKey === keyFor(line?.key) && activeReviewStatus === reviewStatus) return;
     closeRecord();
     activeRecordKey = keyFor(line?.key);
+    activeReviewStatus = reviewStatus;
+    showOutputActions(quote);
     if (!line) {
+      if (quote.intake?.kind !== "inquiry") {
+        showLegacyWorkspace(quote, openAccessoryInitially);
+        return;
+      }
       documentSheet.render(quote);
-      recordBody.append(documentSheet.element);
+      recordContent.append(documentSheet.element);
       documentSheet.element.querySelector("h1").focus({ preventScroll: true });
       return;
     }
-    disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordBody, {
-      quote, initialLine: line.key,
+    disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
+      quote, initialLine: line.key, openAccessoryInitially, formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
+      readOnly: !ownsQuote(quote),
+      initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
+      onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),
+      versions: published.filter(item => item.requestId === quote.intake.requestId)
+        .sort((a, b) => b.approved.number - a.approved.number)
+        .map(item => ({ label: item.version, href: salesRecordUrl(item).href })),
+      onReviewControls(controls) {
+        reviewControls = controls;
+        renderOutputAvailability();
+      },
+      onSelectionControls(controls) {
+        selectionControls = controls;
+        renderOutputAvailability();
+      },
       onChanged(doc, notifyOtherTabs) {
         const updated = acceptSelection(doc);
+        activeReviewStatus = doc.review?.status;
         const currentLine = doc.lines.find(item => keyFor(item.key) === activeRecordKey);
         if (currentLine) syncAddress(currentLine);
         else setRecordPath(quote.id, "");
-        renderQueue(selected || updated, true);
+        showOutputActions(updated);
+        renderQueue(selected || updated);
         onQuoteChanged();
         if (notifyOtherTabs) {
           try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
           catch { /* Other tabs can refresh from the service. */ }
         }
+        if (doc.hasOfficialVersion) void restoreDrafts();
       },
       onLine(key) {
         const nextLine = selectionLines(quote)?.find(item => item.key === key);
@@ -608,23 +1923,53 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     });
   }
 
-  function openCreate({ inquiry = false, customer } = {}) { intake.open(inquiry ? "inquiry" : "quote", customer); }
-  page.querySelector("#sales-create-quote").addEventListener("click", () => openCreate());
+  function openCreate({ inquiry = false, customer, customerName } = {}) {
+    intake?.open(inquiry ? "inquiry" : "quote", customer, customerName);
+  }
+  const createQuote = page.querySelector("#sales-create-quote");
+  createQuote.disabled = !canUseSales;
+  if (!canUseSales) createQuote.title = "当前账号无权新建报价";
+  createQuote.addEventListener("click", () => openCreate());
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
   });
-  window.addEventListener("focus", () => {
-    if (recordsLoaded) void restoreDrafts();
+  window.addEventListener("focus", async () => {
+    if (!recordsLoaded || !await readPublished()) return;
+    renderQueue();
+    onQuoteChanged();
+    intakeOptions.onRestored();
   });
   void restoreDrafts();
 
-  renderQueue(trackedQuote);
+  renderQueue();
   return {
     openCreate, openRecord, closeRecord,
+    refresh: restoreDrafts, refreshOrders,
+    get orderSourceState() { return orderSourceState; },
     get recordsLoaded() { return recordsLoaded; },
     get quoteServiceUnavailable() { return quoteServiceUnavailable; },
-    closeCreate: intake.close,
+    closeCreate: () => intake?.close(),
     get homeQuotes() { return workbenchRecords(currentQuotes()).filter(quote => quote.isTask); },
+    get reportQuotes() {
+      const sources = new Map(quotes.filter(quote => quote.selection?.id).map(quote => [quote.selection.id, quote.selection]));
+      const records = new Map();
+      const versions = new Map();
+      for (const quote of published) {
+        const count = versions.get(quote.requestId) ?? 0;
+        versions.set(quote.requestId, count + 1);
+      }
+      for (const quote of currentQuotes()) {
+        const key = quote.requestId ?? quote.selection?.id;
+        if (key && (quote.versionId || quote.selection) && !records.has(key)) records.set(key, quote);
+      }
+      return [...records].map(([key, quote]) => {
+        const source = sources.get(key);
+        const fields = source?.lines[0]?.fields;
+        return { ...quote, reportProductKind: fields?.kind, reportProductSeries: fields?.series,
+          reportCustomerId: source?.customerId, reportCustomerIndustry: source?.customerIndustry,
+          reportApprovedVersions: versions.get(key) };
+      });
+    },
     get pipelineQuotes() {
       const byCode = new Map(workbenchRecords(currentQuotes()).map(quote => [quote.id, quote]));
       return [...byCode.values()].map(quote => ({
@@ -634,31 +1979,43 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     },
     get sentQuotes() { return currentSentQuotes(); },
     get currentFilter() { return filter; },
-    listPosition() {
-      return { filter, search: search.value, id: selected?.id, requestId: selected?.requestId ?? selected?.intake?.requestId,
-        version: selected?.versionId ? selected.version : null,
-        top: rows.closest(".queue-table-scroll").scrollTop, pageTop: page.scrollTop };
+    get currentScope() { return salesScope; },
+    listPosition(link) {
+      const row = link?.closest("#sales-rows tr");
+      const scroll = rows.closest(".queue-table-scroll");
+      return { filter, search: search.value, owner: ownerFilter.value, id: row?.dataset.quote ?? selected?.id,
+        requestId: row ? row.dataset.requestId : selected?.requestId ?? selected?.intake?.requestId,
+        version: row ? row.dataset.version : selected?.versionId ? selected.version : null,
+        action: Boolean(link?.classList.contains("sales-view-link")),
+        top: scroll.scrollTop, left: scroll.scrollLeft, pageTop: page.scrollTop };
     },
     restoreList(position) {
-      if (filters.some(button => button.dataset.salesFilter === position.filter)) applyFilter(position.filter);
+      if (isSalesFilter(position.filter)) filter = position.filter;
       search.value = position.search;
+      ownerFilter.value = position.owner ?? "";
       renderQueue(findQuote(position.id, position.requestId, position.version));
-      rows.closest(".queue-table-scroll").scrollTop = position.top;
+      rows.closest(".queue-table-scroll").scrollTo(position.left ?? 0, position.top);
       page.scrollTop = position.pageTop;
-      rows.querySelector('.queue-row-trigger[aria-pressed="true"]')?.focus({ preventScroll: true });
+      const trigger = position.action ? ".sales-view-link" : ".queue-row-trigger";
+      (rows.querySelector('tr[data-selected="true"] ' + trigger) ?? search).focus({ preventScroll: true });
     },
-    openRoute(id, requestedFilter, range = null, requestId = null) {
-      const hadRange = Boolean(sentRange);
+    openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
+      useLocalQuoteService(rows.closest(".queue-panel"));
+      const nextScope = supervisor && scope !== "mine" ? "all" : "mine";
+      const scopeChanged = nextScope !== salesScope;
+      salesScope = nextScope;
+      const rangeChanged = range?.from !== sentRange?.from || range?.through !== sentRange?.through;
       sentRange = range;
       const routeFilter = range ? "followup" : requestedFilter;
-      const validFilter = filters.some(button => button.dataset.salesFilter === routeFilter);
-      if (validFilter || hadRange) {
+      const validFilter = isSalesFilter(routeFilter);
+      if (scopeChanged || rangeChanged || (validFilter && routeFilter !== filter)) {
         search.value = "";
-        applyFilter(validFilter ? routeFilter : "all");
+        ownerFilter.value = "";
+        filter = validFilter ? routeFilter : "all";
         renderQueue();
       }
       const quote = findQuote(id, requestId);
-      if (!quote) return false;
+      if (!quote || !inScope(quote)) return false;
       const requestKey = quote.requestId ?? quote.intake?.requestId;
       const rowSelector = (requestKey ? '[data-request-id="' + CSS.escape(requestKey) + '"]'
         : '[data-quote="' + CSS.escape(quote.id) + '"]')
@@ -669,7 +2026,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       } else {
         if (sentRange) return false;
         search.value = "";
-        applyFilter("all");
+        ownerFilter.value = "";
+        filter = "all";
         renderQueue(quote);
       }
       rows.querySelector(position)?.focus({ preventScroll: true });

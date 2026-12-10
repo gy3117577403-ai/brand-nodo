@@ -1,0 +1,76 @@
+.workspace-role-error {
+  position: absolute;
+  z-index: 12;
+  inset: 100% 0 auto auto;
+  inline-size: max-content;
+  max-inline-size: min(340px, 90vw);
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+}
+.supervisor-layout { display: grid; gap: var(--panel-gap); padding: 20px var(--workspace-gutter); min-width: 0; }
+.supervisor-heading, .supervisor-card-heading, .supervisor-controls,
+.supervisor-actions, .supervisor-total {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.supervisor-layout :is(h1, h2), .supervisor-dialog h3 { margin: 0; }
+.supervisor-layout :is(h1, h2) { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 700; }
+.supervisor-heading label { display: flex; align-items: center; gap: 8px; color: var(--secondary); }
+.supervisor-layout select {
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+}
+.supervisor-card, .supervisor-metrics {
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 2px 7px rgb(var(--shadow-rgb) / .06);
+  overflow: hidden;
+}
+.supervisor-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); padding: 12px 0; }
+.supervisor-metrics > div { border-inline-end: 1px solid var(--line); padding: 0 16px; }
+.supervisor-metrics > div:last-child { border-inline-end: 0; }
+.supervisor-metrics dt { color: var(--secondary); font-weight: 600; }
+.supervisor-metrics dd { margin: 6px 0 0; font-size: 26px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.supervisor-card-heading { padding: 14px 16px; border-block-end: 1px solid var(--line); }
+.supervisor-insights { display: grid; grid-template-columns: minmax(0, 316px) minmax(0, 1fr); gap: var(--panel-gap); align-items: start; }
+.supervisor-insights > * { min-inline-size: 0; }
+.supervisor-table-wrap { overflow: auto; }
+.supervisor-table { width: 100%; border-collapse: collapse; }
+.supervisor-table :is(th, td) { text-align: start; padding: 10px 14px; border-block-end: 1px solid var(--line); }
+.supervisor-table th { background: var(--well); color: var(--secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.supervisor-table td { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.supervisor-table small { display: block; color: var(--secondary); font-size: 12px; }
+.supervisor-code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 17px; }
+.supervisor-sent-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.supervisor-sent-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 16px; border-block-end: 1px solid var(--line); }
+.supervisor-sent-list a, .supervisor-review-line a { color: var(--accent); }
+.supervisor-sent-list span, .supervisor-message, .supervisor-empty { color: var(--secondary); }
+.supervisor-message { margin: 0; padding: 10px 16px; }
+.supervisor-empty { margin: 0; padding: 25px 16px; text-align: center; }
+.supervisor-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; }
+.supervisor-dialog-body { display: grid; gap: 12px; }
+.supervisor-review-line { display: grid; gap: 4px; padding: 10px 0; border-block-end: 1px solid var(--line); }
+.supervisor-review-line h3 { font-size: var(--workspace-section-size); }
+.supervisor-review-line p { color: var(--secondary); margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.supervisor-return-note { background: var(--hover); padding: 10px 12px; margin: 0; white-space: pre-wrap; }
+.supervisor-total strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+.supervisor-actions { justify-content: flex-end; }
+.supervisor-reason { display: grid; gap: 6px; }
+.supervisor-reason textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 8px; resize: vertical; }
+
+@media (max-width: 820px) {
+  .supervisor-insights { grid-template-columns: minmax(0, 1fr); }
+}

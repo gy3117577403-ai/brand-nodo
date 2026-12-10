@@ -38,6 +38,7 @@ export interface SentQuoteRecord {
   unitPrice: number | null;
   quantity: number | null;
   amountCents?: number;
+  owner?: string | null;
 }
 
 export function sentQuoteAmountCents(quote: Pick<SentQuoteRecord, "amountCents" | "unitPrice" | "quantity">) {

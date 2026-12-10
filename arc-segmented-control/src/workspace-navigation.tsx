@@ -15,7 +15,7 @@ const icons = {
 };
 
 const moduleIcons: Record<string, typeof House> = {
-  dashboard: House, all: FolderKanban, sales: FileText, models: DraftingCompass, prices: Package
+  dashboard: House, all: FolderKanban, sales: FileText, orders: ClipboardList, models: DraftingCompass, prices: Package
 };
 
 interface NavigationItem {

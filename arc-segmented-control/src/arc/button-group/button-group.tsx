@@ -25,6 +25,9 @@ export interface ButtonGroupItem {
   iconOnly?: boolean;
   /** Visible content in place of the label, such as a live value. The label stays the accessible name. */
   content?: ReactNode;
+  /** When the segment opens a panel, expose the panel relationship to assistive technology. */
+  controls?: string;
+  expanded?: boolean;
   onSelect?: () => void;
   /** Renders the segment as a link. */
   href?: string;
@@ -308,6 +311,8 @@ export function ButtonGroup({ items, menu, label, variant = "outline", size = "m
       "data-quiet": quiet(index),
       "data-collapsible": item.icon && !item.iconOnly && item.content === undefined ? "" : undefined,
       "aria-label": named ? item.label : undefined,
+      "aria-controls": item.controls,
+      "aria-expanded": item.expanded,
       title: item.iconOnly || (compact && item.icon) ? item.label : undefined,
     };
     const body = <span className={styles.content}><SegmentContent item={item} reduced={reduced} /></span>;

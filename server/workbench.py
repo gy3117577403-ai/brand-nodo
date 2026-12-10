@@ -9,12 +9,14 @@ import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+import contracts
 import customers
 import engineering_cabinet
 import engineering_changes
@@ -26,7 +28,10 @@ import engineering_stock
 import engineering_takeoff
 import engineering_drawings
 import price_library
+import quick_quote
+import quote_calculation
 import quote_flow
+import quote_remarks
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,12 +40,23 @@ CUSTOMERS = "/api/customers"
 WORKBENCH_PAGE = "/project-workbench.html"
 WORKSPACE_ROLE_META = b'<meta name="nodo-workspace-role" content="preview">'
 COMPANY, OWNER = "nodo", "lin"
+WORKSPACE = "/api/workspace"
+SUPERVISOR = "销售主管"
+SUPERVISOR_OWNER = "sales-supervisor"
 MAX_BODY = 128 * 1024 * 1024
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, company TEXT NOT NULL, owner TEXT NOT NULL, code TEXT NOT NULL, header TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(quote_id TEXT NOT NULL REFERENCES quotes(id), id TEXT NOT NULL, ordinal INTEGER NOT NULL, seed TEXT NOT NULL, fields TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(quote_id,id));
 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, meta TEXT NOT NULL, content BLOB NOT NULL, FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
 CREATE TABLE IF NOT EXISTS costing(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id), FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
+CREATE TABLE IF NOT EXISTS draft_drawings(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, company TEXT NOT NULL, owner TEXT NOT NULL, meta TEXT NOT NULL, content BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS draft_drawings_quote ON draft_drawings(company,owner,quote_id);
+CREATE TABLE IF NOT EXISTS deleted_quote_drafts(company TEXT NOT NULL, owner TEXT NOT NULL, id TEXT NOT NULL, token TEXT NOT NULL, PRIMARY KEY(company,owner,id));
+CREATE TABLE IF NOT EXISTS quote_review_rounds(
+    quote_id TEXT NOT NULL REFERENCES quotes(id), round INTEGER NOT NULL, version TEXT NOT NULL,
+    reason TEXT NOT NULL, reviewer TEXT NOT NULL, returned_at TEXT NOT NULL, previous_snapshot TEXT NOT NULL,
+    submitted_at TEXT, submitted_snapshot TEXT, PRIMARY KEY(quote_id,round)
+);
 """
 STATIC = {
     WORKBENCH_PAGE,
@@ -48,10 +64,12 @@ STATIC = {
     "/workbench-theme.css",
     "/workbench-home.js",
     "/workbench-sales.js",
+    "/workbench-sales-orders.js",
     "/workbench-sales.css",
     "/workbench-queue.js",
     "/workbench-queue.css",
     "/arc-segmented-control/dist/project-scope.js",
+    "/arc-segmented-control/dist/quote-excel.js",
     "/arc-segmented-control/dist/project-scope.css",
     "/assets/brand/space-grotesk-nodo-700.woff2",
 }
@@ -76,6 +94,8 @@ FIELD_NAMES = (
     "color",
     "requirements",
     "drawingNo",
+    "frontDoor",
+    "rearDoor",
     "baseHeight",
     "structure",
     "doorHinge",
@@ -94,8 +114,15 @@ def positive(value):
         return False
 
 
-def connect(path):
-    db = sqlite3.connect(path, timeout=12)
+class WorkspaceConnection(sqlite3.Connection):
+    owner = OWNER
+    team_read = False
+
+
+def connect(path, *, owner=OWNER, team_read=False):
+    db = sqlite3.connect(path, timeout=12, factory=WorkspaceConnection)
+    db.owner = owner
+    db.team_read = team_read
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db
@@ -108,7 +135,7 @@ def init(path):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA)
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -120,41 +147,82 @@ def init(path):
 
 def record(db, qid):
     row = db.execute(
-        "SELECT * FROM quotes WHERE id=? AND company=? AND owner=?", (qid, COMPANY, OWNER)
+        "SELECT * FROM quotes WHERE id=? AND company=? AND (? OR owner=?)", (qid, COMPANY, db.team_read, db.owner)
     ).fetchone()
     need(row, "未找到此工作区的报价。", 404)
     return row
 
 
 def documents(db, qid):
-    header = json.loads(record(db, qid)["header"])
+    quote = record(db, qid)
     handoffs = engineering.quote_statuses(db, qid)
     files = {}
+    previous_drawings = {}
     for row in db.execute("SELECT line_id,meta FROM files WHERE quote_id=? ORDER BY rowid", (qid,)):
-        files.setdefault(row["line_id"], []).append(json.loads(row["meta"]))
+        meta = json.loads(row["meta"])
+        collection = previous_drawings if meta.get("supersededBy") else files
+        collection.setdefault(row["line_id"], []).append(meta)
     lines = []
+    review = latest_review(db, qid)
+    has_official_version = db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone() is not None
+    if review and has_official_version:
+        review = None
     for row in db.execute(
         "SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c ON c.quote_id=l.quote_id AND c.line_id=l.id WHERE l.quote_id=? ORDER BY ordinal",
         (qid,),
     ):
-        lines.append(
-            {
-                **json.loads(row["seed"]),
-                "key": row["id"],
-                "fields": json.loads(row["fields"]),
-                "status": row["status"],
-                "revision": row["revision"],
-                "reason": row["reason"],
-                "updated": row["updated"],
-                "receipt": row["receipt"],
-                "files": files.get(row["id"], []),
-            }
-        )
+        fields = json.loads(row["fields"])
+        price = fields.pop("reviewUnitPriceCents", None)
+        line = {
+            **json.loads(row["seed"]),
+            "key": row["id"],
+            "fields": fields,
+            "status": row["status"],
+            "revision": row["revision"],
+            "reason": row["reason"],
+            "updated": row["updated"],
+            "receipt": row["receipt"],
+            "files": files.get(row["id"], []),
+        }
+        if ("quoteRemark" not in fields and row["status"] in ("draft", "missing")
+                and not (review and review["submitted_at"])):
+            line["suggestedQuoteRemark"] = quote_remarks.configuration_remark(fields)
+        if price is not None:
+            line["unitPriceCents"] = price
+        if row["id"] in previous_drawings:
+            line["previousDrawings"] = previous_drawings[row["id"]]
         history = handoffs.get(row["id"], [])
         if history:
-            lines[-1]["engineering"] = history[0]
-            lines[-1]["engineeringHistory"] = history[1:]
-    return {**header, "lines": lines}
+            line["engineering"] = history[0]
+            line["engineeringHistory"] = history[1:]
+        lines.append(line)
+    doc = {
+        **json.loads(quote["header"]),
+        "lines": lines,
+        "draftDrawings": list_draft_drawings(db, qid),
+        "previousDraftDrawings": list_draft_drawings(db, qid, historical=True),
+    }
+    doc["ownerId"] = quote["owner"]
+    doc["hasOfficialVersion"] = has_official_version
+    doc["customerIndustry"] = customers.report_industry(db, quote["company"], doc.get("customerId"))
+    if review:
+        snapshot = review_snapshot(doc)
+        changed = snapshot != json.loads(review["previous_snapshot"])
+        amount = review_total(lines)
+        doc["review"] = {
+            "round": review["round"],
+            "version": review["version"],
+            "status": "approval" if review["submitted_at"] else "revision",
+            "reason": review["reason"],
+            "quick": bool(doc.get("salesApprovalFlow")),
+            "reviewer": review["reviewer"],
+            "returnedAt": review["returned_at"],
+            "submittedAt": review["submitted_at"],
+            "totalCents": amount,
+            "changed": changed,
+            "ready": changed and amount is not None and all(line["status"] in ("confirmed", "submitted") for line in lines),
+        }
+    return doc
 
 
 def initial_fields(seed):
@@ -171,15 +239,17 @@ def register(db, header, parts):
     need(
         header.get("kind") == "quote"
         and header.get("companyId") == COMPANY
-        and header.get("ownerId") == OWNER,
+        and header.get("ownerId") == db.owner,
         "只能办理当前销售工作区的报价。",
         403,
     )
+    need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
     if db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone():
         return documents(db, qid)
     rows = header.get("lines")
     need(isinstance(rows, list) and 0 < len(rows) <= 1000, "报价需要有效的需求明细。")
     keys, numbers = set(), set()
+    revisions = {}
     for row in rows:
         need(isinstance(row, dict), "需求明细格式无效。")
         key, number = uid(row.get("key")), row.get("number")
@@ -189,13 +259,15 @@ def register(db, header, parts):
         )
         keys.add(key)
         numbers.add(number)
+        revisions[key] = string(row.get("revisionLabel"))
     info = {
         k: string(header.get(k), 500)
         for k in ("code", "customer", "subject", "due", "source", "owner", "company", "createdAt")
     }
     if "customerId" in header:
         need(header["customerId"], "请从客户档案选择报价客户。")
-        info.update(customers.quotation_party(db, COMPANY, header["customerId"], header.get("contactId")))
+        info.update(customers.quotation_party(db, COMPANY, header["customerId"], header.get("contactId"),
+                                              owner=None if db.owner == SUPERVISOR_OWNER else db.owner))
     need(re.fullmatch(r"S[0-9]{1,15}", info["code"]) and info["customer"] not in ("", "客户待补录"), "需要有效的报价单号与客户。")
     info["originInquiryId"] = string(header.get("originInquiryId"), 100)
     project = header.get("project")
@@ -210,45 +282,16 @@ def register(db, header, parts):
             "SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM quotes WHERE company=?", (COMPANY,)
         ).fetchone()[0]
         info["code"] = "S" + str(max(int(given_code[1:]), highest or 0) + 1).zfill(5)
-    info.update({"id": qid, "companyId": COMPANY, "ownerId": OWNER})
+    if db.owner == SUPERVISOR_OWNER:
+        info["owner"] = SUPERVISOR
+    info.update({"id": qid, "companyId": COMPANY, "ownerId": db.owner})
     db.execute(
-        "INSERT INTO quotes VALUES(?,?,?,?,?)", (qid, COMPANY, OWNER, info["code"], encoded(info))
+        "INSERT INTO quotes VALUES(?,?,?,?,?)", (qid, COMPANY, db.owner, info["code"], encoded(info))
     )
     for row in rows:
         key = uid(row["key"])
-        seed = {
-            k: string(row.get(k))
-            for k in (
-                "name",
-                "quantity",
-                "unit",
-                "material",
-                "thickness",
-                "requirements",
-                "revisionLabel",
-            )
-        }
-        seed["number"] = row["number"]
-        if row.get("originLineKey"):
-            seed["originLineKey"] = uid(row["originLineKey"])
-        need(
-            seed["name"] and positive(seed["quantity"]) and seed["unit"],
-            "原需求名称、数量和单位不完整。",
-        )
-        db.execute(
-            "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
-            (
-                qid,
-                key,
-                row["number"],
-                encoded(seed),
-                encoded(initial_fields(seed)),
-                "draft",
-                0,
-                "",
-                now(),
-            ),
-        )
+        seed = line_seed(row, row["number"])
+        insert_draft_line(db, qid, key, seed, row.get("selectionFields"))
         for item in row.get("files", []):
             name = string(item.get("name"), 450)
             part = parts.pop(item.get("part"), None)
@@ -263,12 +306,29 @@ def register(db, header, parts):
             }
             db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, key, encoded(meta), part))
     need(not parts, "收到未关联到明细的文件。")
+    assignments = header.get("drawingAssignments", [])
+    need(isinstance(assignments, list) and len(assignments) <= 1000, "图纸关联格式无效。")
+    for assignment in assignments:
+        need(isinstance(assignment, dict), "图纸关联格式无效。")
+        line_key = uid(assignment.get("lineKey"))
+        need(line_key in keys, "请选择本报价中的产品明细。")
+        attach_draft_drawing(db, qid, line_key, uid(assignment.get("drawingId")), revisions[line_key])
     return documents(db, qid)
 
 
 def checked_fields(data, files, confirm):
     need(isinstance(data, dict), "选型字段无效。")
     fields = {k: string(data.get(k)) for k in FIELD_NAMES}
+    if series := string(data.get("series"), 100):
+        variant = string(data.get("variantCode"), 32)
+        need((not variant and not series.startswith("JC:")) or
+             (variant in ("STANDARD", "LUXURY") and series == "JC:" + variant and fields["model"] == "JC_EXP"),
+             "产品分型无效。")
+        fields.update(series=series, variantCode=variant)
+        if confirm:
+            need(fields["model"], "请选择该系列支持的门型。")
+    need(fields["frontDoor"] in ("", "SINGLE", "DOUBLE"), "前门选项无效。")
+    need(fields["rearDoor"] in ("", "PANEL", "SINGLE", "DOUBLE"), "后门选项无效。")
     extras = data.get("extras", [])
     need(isinstance(extras, list) and len(extras) <= 300, "附件清单无效。")
     cleaned = []
@@ -284,7 +344,17 @@ def checked_fields(data, files, confirm):
     ev = data.get("evidence", {})
     need(isinstance(ev, dict) and set(ev) <= set(FIELD_NAMES), "原图依据字段无效。")
     for point in ev.values():
-        drawing_point(point, files)
+        need(
+            isinstance(point, dict)
+            and point.get("file") in files
+            and type(point.get("page")) is int
+            and point["page"] > 0,
+            "原图依据不属于当前明细。",
+        )
+        need(
+            all(type(point.get(k)) in (float, int) and 0 <= point[k] <= 1 for k in ("x", "y")),
+            "原图定位无效。",
+        )
     fields["evidence"] = ev
     if fields["kind"] != "cabinet" or fields["model"].strip().upper() != "AE-101":
         fields["doorHinge"] = ""
@@ -295,9 +365,8 @@ def checked_fields(data, files, confirm):
         need(positive(fields["quantity"]) and fields["unit"], "请核对数量和单位。")
         if fields["kind"] == "cabinet":
             need(
-                fields["model"]
-                and all(positive(fields[k]) for k in ("width", "depth", "height", "thickness")),
-                "请核对柜型、宽、深、柜体高和板厚。",
+                all(positive(fields[k]) for k in ("width", "depth", "height", "thickness")),
+                "请核对宽、深、柜体高和板厚。",
             )
             if fields["model"].strip().upper() == "AE-101":
                 need(fields["doorHinge"], "请确认单开门的铰链方向。")
@@ -318,9 +387,12 @@ def checked_fields(data, files, confirm):
 
 def save_line(db, qid, lid, data):
     doc = documents(db, qid)
+    need(not doc["hasOfficialVersion"], "此报价已有正式版本。", 409)
+    review = doc.get("review")
+    require_review_editable(review)
     line = next((line for line in doc["lines"] if line["key"] == lid), None)
     need(line, "此报价没有这项明细。", 404)
-    need(line["status"] != "submitted", "这项明细已交核算，交接记录只读。", 409)
+    need(review or line["status"] != "submitted", "这项明细已交核算，交接记录只读。", 409)
     need(
         type(data.get("revision")) is int and data["revision"] == line["revision"],
         "此明细已更新，请重新载入再核对。",
@@ -331,18 +403,15 @@ def save_line(db, qid, lid, data):
     reason = string(data.get("reason"))
     if status == "missing":
         need(reason, "请填写待补资料。")
-    fields = checked_fields(data.get("fields"), {x["id"] for x in line["files"]}, status == "confirmed")
-    fields["catalogParts"] = price_library.quote_picks(
-        db, COMPANY, data["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
-    )
-    if fields["kind"] == "cabinet":
-        fields["sheetStock"] = engineering_stock.requested(
-            db, COMPANY, data["fields"].get("sheetStock"), line["fields"].get("sheetStock"),
-        )
-        body = fields["sheetStock"].get("body")
-        if body:
-            fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
-            fields["thickness"] = format(body["thickness"], "g")
+    quick_review = bool(review and review["quick"])
+    fields = selection_fields(db, line, data.get("fields"), status == "confirmed" and not quick_review)
+    if status == "confirmed" and quick_review:
+        check_sales_review_fields(fields)
+    quote_remarks.set_remark(fields, data["fields"], line["fields"])
+    if review:
+        price = data.get("unitPriceCents", line.get("unitPriceCents"))
+        need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的拟报价单价。")
+        fields["reviewUnitPriceCents"] = price
     engineering.before_selection_change(db, qid, lid, doc["owner"])
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
@@ -381,21 +450,52 @@ def uploaded_files(header, parts, limit):
     return uploads
 
 
-def add_originals(db, qid, lid, header, parts):
+def add_originals(db, qid, lid, header, parts, *, replace_id=None):
     doc = documents(db, qid)
+    review = doc.get("review")
+    require_review_editable(review)
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
     need(line, "明细不存在。", 404)
     need(
-        line["status"] != "submitted"
+        (review or line["status"] != "submitted")
         and type(header.get("revision")) is int
         and line["revision"] == header["revision"],
         "此明细已更新或已提交，请重新载入。",
         409,
     )
-    uploads = uploaded_files(header, parts, 100)
+    items = header.get("files")
+    staged = header.get("draftDrawingIds", [])
+    need(
+        isinstance(items, list) and isinstance(staged, list) and 0 < len(items) + len(staged) <= 100,
+        "请选择原件。",
+    )
     revision = string(header.get("revisionLabel"), 80)
+    replaced = None
+    if replace_id is not None:
+        replaced = next((item for item in line["files"] if item["id"] == replace_id), None)
+        need(replaced, "该图纸已替换或不属于此明细，请刷新后重试。", 409)
+        need(len(items) == 1 and not staged, "每次请选择一份新图纸。")
+        revision = revision or replaced.get("revisionLabel") or line["revisionLabel"]
+    uploads = [(string(item.get("name"), 450), parts.get(item.get("part")))
+               for item in items if isinstance(item, dict) and isinstance(item.get("part"), str)]
+    need(len(uploads) == len(items) and all(name and content for name, content in uploads), "文件内容为空。")
+    for file_id in staged:
+        drawing = db.execute(
+            "SELECT meta,content FROM draft_drawings WHERE id=? AND quote_id=? AND company=? AND owner=?",
+            (uid(file_id), qid, COMPANY, db.owner),
+        ).fetchone()
+        need(drawing, "待关联图纸已变化，请刷新报价后重试。", 409)
+        uploads.append((json.loads(drawing["meta"])["name"], drawing["content"]))
     engineering.before_new_originals(db, doc, line, revision, uploads)
-    for name, content in uploads:
+    for item in items:
+        need(isinstance(item, dict) and isinstance(item.get("part"), str), "原件信息无效。")
+        name = string(item.get("name"), 450)
+        content = parts.pop(item.get("part"), None)
+        need(name and content, "文件内容为空。")
+        if replaced:
+            need(Path(name).suffix.lower() in {".pdf", ".dwg", ".dxf", ".step", ".stp", ".png", ".jpg", ".jpeg", ".webp"},
+                 "请选择 PDF、图片或 CAD 原件。")
+            need(len(content) <= 50 * 1024 * 1024, "新图纸不得超过 50 MiB。", 413)
         fid = str(uuid.uuid4())
         meta = {
             "id": fid,
@@ -405,6 +505,13 @@ def add_originals(db, qid, lid, header, parts):
             "sha256": hashlib.sha256(content).hexdigest(),
         }
         db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, lid, encoded(meta), content))
+        if replaced:
+            previous = {**replaced, "supersededBy": fid}
+            db.execute("UPDATE files SET meta=? WHERE id=? AND quote_id=? AND line_id=?",
+                       (encoded(previous), replace_id, qid, lid))
+    need(not parts, "存在未关联的原件。")
+    for file_id in staged:
+        attach_draft_drawing(db, qid, lid, uid(file_id), revision or line["revisionLabel"])
     seed = json.loads(
         db.execute("SELECT seed FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()[0]
     )
@@ -412,7 +519,12 @@ def add_originals(db, qid, lid, header, parts):
         seed["revisionLabel"] = revision
     state = "missing" if line["status"] == "missing" else "draft"
     fields = line["fields"].copy()
-    if revision and revision != line["revisionLabel"]:
+    if "unitPriceCents" in line:
+        fields["reviewUnitPriceCents"] = line["unitPriceCents"]
+    if replaced:
+        fields["evidence"] = {key: point for key, point in fields.get("evidence", {}).items()
+                              if point["file"] != replace_id}
+    elif revision and revision != line["revisionLabel"]:
         fields["evidence"] = {}
     db.execute(
         "UPDATE lines SET seed=?,fields=?,status=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
@@ -423,6 +535,7 @@ def add_originals(db, qid, lid, header, parts):
 
 def submit(db, qid, data):
     doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
     selected = data.get("lines")
     need(isinstance(selected, list) and 0 < len(selected) <= len(doc["lines"]), "请选择已确认的明细。")
     by_key = {line["key"]: line for line in doc["lines"]}
@@ -484,6 +597,563 @@ def submit(db, qid, data):
     return documents(db, qid)
 
 
+def deleted_draft_token(db, qid):
+    row = db.execute(
+        "SELECT token FROM deleted_quote_drafts WHERE company=? AND owner=? AND id=?", (COMPANY, db.owner, qid)
+    ).fetchone()
+    return row["token"] if row else None
+
+
+def draft_deletion(db, qid):
+    need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
+    quote = db.execute("SELECT company,owner,header FROM quotes WHERE id=?", (qid,)).fetchone()
+    need(not quote or (quote["company"], quote["owner"]) == (COMPANY, db.owner), "无权删除此报价。", 403)
+    need(
+        not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+        "报价已有正式版本，不能删除。", 409,
+    )
+    need(not latest_review(db, qid), "报价已有审核记录，不能删除。", 409)
+    need(not engineering.quote_statuses(db, qid), "已有技术交接记录，不能删除整份报价。", 409)
+    lines = list(db.execute(
+        "SELECT id,revision,status FROM lines WHERE quote_id=? ORDER BY ordinal", (qid,)
+    ))
+    need(
+        all(line["status"] in ("draft", "confirmed", "missing") for line in lines)
+        and not db.execute("SELECT 1 FROM costing WHERE quote_id=?", (qid,)).fetchone(),
+        "已有明细提交核算，不能删除整份报价。", 409,
+    )
+    # Product edits, attached drawings and costing handoffs all advance the line revision.
+    versions = [{"key": line["id"], "revision": line["revision"]} for line in lines]
+    staged = [file["id"] for file in list_draft_drawings(db, qid)]
+    token = hashlib.sha256(encoded([qid, quote["header"] if quote else None, versions, staged]).encode()).hexdigest()
+    return {"token": token, "lines": versions}
+
+
+def delete_draft(db, qid, data):
+    token = data.get("token")
+    need(isinstance(token, str) and re.fullmatch(r"[0-9a-f]{64}", token), "请先核对待删除的草稿。", 400)
+    if deleted_draft_token(db, qid) == token:
+        return {"id": qid}
+    need(draft_deletion(db, qid)["token"] == token, "报价已更新，请刷新后重新确认删除。", 409)
+    db.execute("DELETE FROM draft_drawings WHERE quote_id=? AND company=? AND owner=?", (qid, COMPANY, db.owner))
+    db.execute("DELETE FROM files WHERE quote_id=?", (qid,))
+    db.execute("DELETE FROM lines WHERE quote_id=?", (qid,))
+    db.execute("DELETE FROM quotes WHERE id=? AND company=? AND owner=?", (qid, COMPANY, db.owner))
+    db.execute("INSERT INTO deleted_quote_drafts VALUES(?,?,?,?)", (COMPANY, db.owner, qid, token))
+    return {"id": qid}
+
+
+def latest_review(db, qid):
+    return db.execute(
+        "SELECT * FROM quote_review_rounds WHERE quote_id=? ORDER BY round DESC LIMIT 1", (qid,)
+    ).fetchone()
+
+
+def review_snapshot(doc):
+    return {
+        "code": doc["code"], "customer": doc["customer"],
+        "lines": [
+            {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
+            for line in doc["lines"]
+        ],
+    }
+
+
+def review_total(lines):
+    total = 0
+    for line in lines:
+        price = line.get("unitPriceCents")
+        qty = line["fields"]["quantity"]
+        if price is None or not re.fullmatch(r"\d{1,9}(?:\.\d{1,6})?", qty) or not positive(qty):
+            return None
+        total += int((Decimal(qty) * price).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return total if total <= 9_007_199_254_740_991 else None
+
+
+def record_review_return(db, qid, version, reason, reviewer):
+    """Record the review decision supplied by the workspace operator."""
+    doc = documents(db, qid)
+    current = latest_review(db, qid)
+    need(not current or current["submitted_at"], "此报价已退回修改。", 409)
+    need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+         "已批准报价需通过修订处理。", 409)
+    version, reason, reviewer = string(version, 80), string(reason, 2000), string(reviewer, 100)
+    need(version and reason and reviewer, "请提供退回版本、审核人和退回意见。")
+    db.execute(
+        "INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,previous_snapshot) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (qid, current["round"] + 1 if current else 1, version, reason, reviewer, now(),
+         encoded(review_snapshot(doc))),
+    )
+    return documents(db, qid)
+
+
+def resubmit_quote_review(db, qid, data):
+    doc = documents(db, qid)
+    review = doc.get("review")
+    need(review and type(data.get("round")) is int and data["round"] == review["round"],
+         "审核记录已变化，请刷新报价。", 409)
+    revisions = data.get("lines")
+    need(isinstance(revisions, list) and len(revisions) == len(doc["lines"])
+         and all(isinstance(item, dict) and type(item.get("revision")) is int for item in revisions),
+         "提交范围无效。")
+    need({uid(item.get("key")): item["revision"] for item in revisions}
+         == {line["key"]: line["revision"] for line in doc["lines"]},
+         "报价已更新，请刷新并核对修改。", 409)
+    if review["status"] == "approval":
+        return doc
+    need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+         "报价已有正式版本，请刷新。", 409)
+    need(review["ready"], "请保存修改并核对整单选型和报价单价。", 409)
+    for line in doc["lines"]:
+        if review["quick"]:
+            check_sales_review_fields(line["fields"])
+        else:
+            checked_fields(line["fields"], {file["id"] for file in line["files"]}, True)
+    db.execute(
+        "UPDATE quote_review_rounds SET submitted_at=?,submitted_snapshot=? WHERE quote_id=? AND round=?",
+        (now(), encoded(review_snapshot(doc)), qid, review["round"]),
+    )
+    return documents(db, qid)
+
+
+def require_review_editable(review):
+    need(not review or review["status"] != "approval", "报价正在审核，送审内容只读。", 409)
+
+
+def check_sales_review_fields(fields):
+    need(fields.get("series") in {"JA", "JE"}, "请选择可核价的产品系列。")
+    need(bool(fields.get("material")), "请选择材质。")
+    for key, label in quick_quote.DIMENSIONS:
+        quick_quote.positive_field(fields, key, label)
+    quantity = quick_quote.positive_field(fields, "quantity", "数量")
+    need(quantity == int(quantity) and fields.get("unit") == "台", "柜体数量须按台填写正整数。")
+
+
+def submit_sales_review(db, qid, data):
+    quote = record(db, qid)
+    doc = documents(db, qid)
+    need(not doc.get("review") and not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+         "当前报价已进入审核或已有批准版本。", 409)
+    settings = doc.get("draftQuoteOutput", {})
+    need(type(data.get("outputRevision")) is int and settings.get("revision", 0) == data["outputRevision"],
+         "报价单已更新，请重新核对后提交。", 409)
+    checked = []
+    for line, item in calculation_rows(doc, data.get("lines")):
+        if line.get("engineering"):
+            engineering.costing_review(db, qid, line)
+        configuration = item.get("configuration")
+        if line["status"] == "submitted":
+            configuration = line["fields"]
+        need(isinstance(configuration, dict), "报价配置无效。")
+        fields = selection_fields(db, line, configuration)
+        quote_remarks.set_remark(fields, configuration, line["fields"])
+        fields["unit"] = "台"
+        check_sales_review_fields(fields)
+        # Verify the exact saved catalogue selections, using the sales price path only.
+        priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", [])}
+        checked.append((line, {"fields": priced_fields, "factor": item["factor"]}))
+    result = quick_quote.calculate_sales(db, COMPANY, checked)
+    at = now()
+    for (line, item), row in zip(checked, result["lines"]):
+        fields = {key: value for key, value in item["fields"].items() if key != "accessories"}
+        edits = settings.get("edits", {}).get(line["key"], {})
+        unit = int((Decimal(str(row["amount"])) * 100 / row["quantity"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        fields["reviewUnitPriceCents"] = edits.get("unitPriceCents", unit)
+        if "note" in edits:
+            fields["quoteRemark"] = edits["note"]
+            fields["quoteRemarkManual"] = True
+        if line.get("engineering"):
+            need(all(fields.get(key) == line["fields"].get(key) for key in
+                     ("kind", "model", "doorHinge", "width", "height", "depth", "sheetStock", "catalogParts")),
+                 "技术核对后的配置有变更，请先重新交技术核对。", 409)
+        if line["status"] == "submitted" or line.get("engineering"):
+            db.execute("UPDATE lines SET fields=?,updated=? WHERE quote_id=? AND id=?",
+                       (encoded(fields), at, qid, line["key"]))
+        else:
+            db.execute("UPDATE lines SET fields=?,status='confirmed',revision=revision+1,reason='',updated=? WHERE quote_id=? AND id=?",
+                       (encoded(fields), at, qid, line["key"]))
+    updated = documents(db, qid)
+    need(review_total(updated["lines"]) is not None, "整单报价金额无效。")
+    snapshot = review_snapshot(updated)
+    header = json.loads(quote["header"])
+    header["salesApprovalFlow"] = True
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    encoded_snapshot = encoded(snapshot)
+    db.execute("INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,"
+               "previous_snapshot,submitted_at,submitted_snapshot) VALUES(?,?,?,?,?,?,?,?,?)",
+               (qid, 1, "V1", "", "", at, encoded_snapshot, at, encoded_snapshot))
+    return documents(db, qid)
+
+
+def list_draft_drawings(db, qid, *, historical=False):
+    drawings = [
+        json.loads(row["meta"])
+        for row in db.execute(
+            "SELECT meta FROM draft_drawings WHERE company=? AND (? OR owner=?) AND quote_id=? ORDER BY rowid",
+            (COMPANY, db.team_read, db.owner, qid),
+        )
+    ]
+    return [drawing for drawing in drawings if bool(drawing.get("supersededBy")) == historical]
+
+
+def save_draft_drawing(db, qid, header, parts, *, replace_id=None):
+    need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
+    registered = db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone()
+    if replace_id is not None and registered:
+        record(db, qid)
+        review = latest_review(db, qid)
+        need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
+    elif registered:
+        raise Problem(409, "本单已有明细，请刷新后在对应明细里补充原图。")
+    name = string(header.get("name"), 450)
+    content = parts.pop("file", None)
+    need(content and not parts, "请选择一份有效的图纸。")
+    suffix = Path(name).suffix.lower()
+    signatures = {
+        ".pdf": b"%PDF-" in content[:1024],
+        ".png": content.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": content.startswith(b"\xff\xd8\xff"),
+        ".jpeg": content.startswith(b"\xff\xd8\xff"),
+        ".webp": content.startswith(b"RIFF") and content[8:12] == b"WEBP",
+    }
+    need(signatures.get(suffix), "请选择有效的 PDF、PNG、JPG 或 WebP 图纸。")
+    checksum = hashlib.sha256(content).hexdigest()
+    drawings = list_draft_drawings(db, qid)
+    replaced = next((drawing for drawing in drawings if drawing["id"] == replace_id), None)
+    if replace_id is not None:
+        need(replaced, "该图纸已换版、已关联或不属于此报价。请刷新。", 409)
+        need(len(content) <= 50 * 1024 * 1024, "新图纸不得超过 50 MiB。", 413)
+    elif existing := next((file for file in drawings if file["name"] == name and file["sha256"] == checksum), None):
+        return {"files": drawings, "uploaded": existing["id"]}
+    fid = str(uuid.uuid4())
+    meta = {"id": fid, "name": name, "size": len(content), "sha256": checksum}
+    if replaced:
+        revision = string(header.get("revisionLabel"), 80) or replaced.get("revisionLabel")
+        if revision:
+            meta["revisionLabel"] = revision
+    db.execute(
+        "INSERT INTO draft_drawings VALUES(?,?,?,?,?,?)",
+        (fid, qid, COMPANY, db.owner, encoded(meta), content),
+    )
+    if replaced:
+        db.execute("UPDATE draft_drawings SET meta=? WHERE id=? AND quote_id=? AND company=? AND owner=?",
+                   (encoded({**replaced, "supersededBy": fid}), replace_id, qid, COMPANY, db.owner))
+        drawings = [drawing for drawing in drawings if drawing["id"] != replace_id]
+    return {"files": drawings + [meta], "uploaded": fid,
+            "previousDrawings": list_draft_drawings(db, qid, historical=True)}
+
+
+def attach_draft_drawing(db, qid, lid, fid, revision_label):
+    scope = (fid, qid, COMPANY, db.owner)
+    drawing = db.execute(
+        "SELECT meta FROM draft_drawings WHERE id=? AND quote_id=? AND company=? AND owner=?",
+        scope,
+    ).fetchone()
+    previous_meta = json.loads(drawing["meta"]) if drawing else {}
+    need(drawing and not previous_meta.get("supersededBy"), "待关联图纸已变化，请刷新报价后重试。", 409)
+    meta = {**previous_meta, "revisionLabel": revision_label or previous_meta.get("revisionLabel", "")}
+    db.execute(
+        "INSERT INTO files SELECT id,quote_id,?,?,content FROM draft_drawings "
+        "WHERE id=? AND quote_id=? AND company=? AND owner=?",
+        (lid, encoded(meta), *scope),
+    )
+    db.execute("DELETE FROM draft_drawings WHERE id=? AND quote_id=? AND company=? AND owner=?", scope)
+
+
+def line_seed(row, number):
+    seed = {
+        key: string(row.get(key))
+        for key in ("name", "quantity", "unit", "material", "thickness", "requirements", "revisionLabel")
+    }
+    seed["number"] = number
+    if row.get("originLineKey"):
+        seed["originLineKey"] = uid(row["originLineKey"])
+    need(seed["name"] and positive(seed["quantity"]) and seed["unit"], "请填写产品名称、有效数量和单位。")
+    return seed
+
+
+def insert_draft_line(db, qid, key, seed, configuration=None):
+    fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
+    if configuration and "catalogParts" in configuration:
+        fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {})
+    quote_remarks.set_remark(fields, configuration or {}, {})
+    db.execute(
+        "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
+        (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", now()),
+    )
+
+
+def append_product(db, qid, data):
+    record(db, qid)
+    review = latest_review(db, qid)
+    need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
+    key = uid(data.get("key"))
+    existing = db.execute("SELECT ordinal,seed FROM lines WHERE quote_id=? AND id=?", (qid, key)).fetchone()
+    if existing:
+        old_seed = json.loads(existing["seed"])
+        retry_seed = line_seed(data, existing["ordinal"])
+        need(
+            all(old_seed[field] == retry_seed[field] for field in ("name", "quantity", "unit")),
+            "该产品已保存，请刷新后再添加。", 409,
+        )
+        return documents(db, qid)
+    need(
+        not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=? AND company=?", (qid, COMPANY)).fetchone(),
+        "报价已有批准版，新增产品需先通过报价修订。", 409,
+    )
+    count, last = db.execute(
+        "SELECT COUNT(*), COALESCE(MAX(ordinal), 0) FROM lines WHERE quote_id=?", (qid,)
+    ).fetchone()
+    need(count < 1000, "本报价最多支持 1000 项产品。")
+    insert_draft_line(db, qid, key, line_seed(data, last + 1))
+    return documents(db, qid)
+
+
+def selection_fields(db, line, data, confirm=False):
+    fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
+    fields["catalogParts"] = price_library.quote_picks(
+        db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {})
+    )
+    if fields["kind"] == "cabinet":
+        fields["sheetStock"] = engineering_stock.requested(
+            db, COMPANY, data.get("sheetStock"), line["fields"].get("sheetStock"),
+        )
+        body = fields["sheetStock"].get("body")
+        if body:
+            fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
+            fields["thickness"] = format(body["thickness"], "g")
+    return fields
+
+
+def preview_remark(db, qid, lid, data):
+    doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
+    line = next((item for item in doc["lines"] if item["key"] == lid), None)
+    need(line, "此报价没有这项明细。", 404)
+    need(line["revision"] == data.get("revision"), "此明细已更新，请重新载入。", 409)
+    return {"remark": quote_remarks.configuration_remark(selection_fields(db, line, data.get("fields")))}
+
+
+def save_quote_output(db, qid, data):
+    quote = record(db, qid)
+    header = json.loads(quote["header"])
+    version_id = data.get("versionId")
+    edits = data.get("edits")
+    need(isinstance(edits, list), "报价单明细格式无效。")
+    nature = data.get("orderNature")
+    need(nature in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+    if version_id is None:
+        doc = documents(db, qid)
+        require_review_editable(doc.get("review"))
+        need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+             "报价已有批准版本，请重新打开。", 409)
+        existing = header.get("draftQuoteOutput", {})
+    else:
+        version_id = uid(version_id)
+        need(db.execute("SELECT 1 FROM quote_versions WHERE id=? AND quote_id=?", (version_id, qid)).fetchone(),
+             "未找到对应的报价版本。", 404)
+        need(not edits, "已批准版本的单价和备注只读。", 409)
+        outputs = header.setdefault("versionQuoteOutputs", {})
+        existing = outputs.get(version_id, {})
+
+    previous = existing.get("revision", 0)
+    need(type(data.get("revision")) is int and data["revision"] == previous,
+         "报价单已被更新，请返回详情后重新生成。", 409)
+    changes = dict(existing.get("edits", {}))
+    if edits:
+        lines = {line["key"]: line for line in doc["lines"]}
+        keys = set()
+        for edit in edits:
+            need(isinstance(edit, dict) and set(edit) <= {"key", "revision", "unitPriceCents", "note", "componentPrices"}, "报价单明细格式无效。")
+            key = uid(edit.get("key"))
+            line = lines.get(key)
+            need(line and key not in keys and type(edit.get("revision")) is int and edit["revision"] == line["revision"],
+                 "产品明细已变化，请返回详情后重新生成报价单。", 409)
+            keys.add(key)
+            row = dict(changes.get(key, {}))
+            if "unitPriceCents" in edit:
+                price = edit["unitPriceCents"]
+                need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的折后单价。")
+                row["unitPriceCents"] = price
+            if "componentPrices" in edit:
+                prices = edit["componentPrices"]
+                need("unitPriceCents" in edit and isinstance(prices, dict) and len(prices) <= 301,
+                     "调价分项与折后单价须一起保存。")
+                for component, price in prices.items():
+                    need(component == "cabinet" or (component.startswith("attachment:") and
+                         price_library.ITEM_KEY.fullmatch(component.removeprefix("attachment:"))),
+                         "核价分项无效。")
+                    need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的分项金额。")
+                row["componentPrices"] = prices
+            if "note" in edit:
+                note = edit["note"]
+                need(isinstance(note, str) and len(note) <= quote_remarks.MAX_REMARK_LENGTH, "报价单备注格式无效或过长。")
+                row["note"] = note
+            if row:
+                changes[key] = row
+
+    updated = {"revision": previous + 1, "orderNature": nature, "edits": changes}
+    if version_id is None:
+        header["draftQuoteOutput"] = updated
+    else:
+        outputs[version_id] = updated
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    return updated
+
+
+def calculation_rows(doc, submitted):
+    need(isinstance(submitted, list) and len(submitted) == len(doc["lines"])
+         and all(isinstance(item, dict) for item in submitted),
+         "请选择需要核算的整单产品。")
+    by_key = {uid(item.get("key")): item for item in submitted}
+    need(doc["lines"] and set(by_key) == {line["key"] for line in doc["lines"]}, "报价明细已变化，请刷新。", 409)
+    for line in doc["lines"]:
+        item = by_key[line["key"]]
+        need(type(item.get("revision")) is int and item["revision"] == line["revision"], "选型已更新，请刷新。", 409)
+        factor = item.get("factor")
+        need(type(factor) in (int, float) and 0 <= factor <= 1, "折扣系数无效。")
+        yield line, item
+
+
+def calculate_quote(db, qid, data):
+    doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
+    coefficients = data.get("coefficients")
+    need(isinstance(coefficients, dict) and len(coefficients) <= 11
+         and all(type(value) in (int, float) and math.isfinite(value) and value >= 0
+                 for value in coefficients.values()), "报价系数无效。")
+    checked = []
+    for line, item in calculation_rows(doc, data.get("lines")):
+        fields = checked_fields(item.get("fields"), {file["id"] for file in line["files"]}, True)
+        fields["catalogParts"] = price_library.quote_picks(
+            db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
+        )
+        entry = {"id": line["key"], "name": line["name"], "fields": fields, "factor": item["factor"]}
+        if fields.get("series"):
+            entry.update(product_code=fields["model"], variant_code=fields["variantCode"])
+        checked.append(entry)
+    return quote_calculation.calculate({"quoteId": qid, "code": doc["code"], "coefficients": coefficients, "lines": checked})
+
+
+def calculate_sales_price(db, qid, data):
+    doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
+    return quick_quote.calculate_sales(db, COMPANY, list(calculation_rows(doc, data.get("lines"))))
+
+
+def supervisor_queue(db, owners):
+    placeholders = ",".join("?" for _ in owners)
+    rows = db.execute(
+        f"""SELECT q.id,q.owner,q.code,q.header,r.round,r.version,r.reason,r.returned_at,
+                   r.submitted_at,r.submitted_snapshot
+            FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
+            WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
+              AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
+              AND NOT EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id)
+            ORDER BY r.submitted_at, q.code""",
+        (COMPANY, SUPERVISOR_OWNER, *owners),
+    )
+    items = []
+    for row in rows:
+        header = json.loads(row["header"])
+        snapshot = json.loads(row["submitted_snapshot"]) if row["submitted_at"] else None
+        items.append({
+            "id": row["id"], "code": row["code"], "ownerId": row["owner"],
+            "owner": header.get("owner", row["owner"]), "customer": header.get("customer", ""),
+            "subject": header.get("subject", ""), "version": row["version"], "round": row["round"],
+            "submittedAt": row["submitted_at"], "returnedAt": row["returned_at"] if row["reason"] else None,
+            "reason": row["reason"], "status": "approval" if snapshot else "revision",
+            "amountCents": review_total(snapshot["lines"]) if snapshot else None,
+        })
+    return items
+
+
+def supervisor_review(db, qid, owners):
+    quote = db.execute("SELECT * FROM quotes WHERE id=? AND company=?", (qid, COMPANY)).fetchone()
+    need(quote and quote["owner"] in owners and quote["owner"] != SUPERVISOR_OWNER, "找不到可审批的销售人员报价。", 404)
+    review = latest_review(db, qid)
+    need(review and review["submitted_at"] and review["submitted_snapshot"] and
+         not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+         "当前报价已处理，请刷新待审批列表。", 409)
+    return quote, review, json.loads(review["submitted_snapshot"])
+
+
+def team_quote_records(db, owners):
+    placeholders = ",".join("?" for _ in owners)
+    rows = db.execute(
+        f"""SELECT q.id,q.code,q.owner,q.header,
+              (SELECT l.fields FROM lines l WHERE l.quote_id=q.id ORDER BY l.ordinal LIMIT 1) AS first_fields,
+              EXISTS(SELECT 1 FROM lines l WHERE l.quote_id=q.id)
+                AND NOT EXISTS(SELECT 1 FROM lines l WHERE l.quote_id=q.id AND l.status!='submitted') AS in_costing
+            FROM quotes q WHERE q.company=? AND q.owner IN ({placeholders})""",
+        (COMPANY, *owners),
+    )
+    records = []
+    for row in rows:
+        header = json.loads(row["header"])
+        fields = json.loads(row["first_fields"] or "{}")
+        records.append({
+            "key": row["id"], "code": row["code"], "ownerId": row["owner"],
+            "owner": header.get("owner") or row["owner"], "customer": header.get("customer", ""),
+            "customerId": header.get("customerId"),
+            "customerIndustry": customers.report_industry(db, COMPANY, header.get("customerId")),
+            "subject": header.get("subject", ""), "createdAt": header.get("createdAt", ""),
+            "stage": "待核算" if row["in_costing"] else "草稿",
+            "projectType": "钣金" if fields.get("kind") in ("cabinet", "sheet") else "",
+            "productSeries": fields.get("series", ""), "productKind": fields.get("kind", ""),
+        })
+    return records
+
+
+def decide_supervisor_review(db, qid, owners, data):
+    quote, review, snapshot = supervisor_review(db, qid, owners)
+    need(type(data.get("round")) is int and data["round"] == review["round"], "送审版本已变化，请重新打开。", 409)
+    at = now()
+    decision = data.get("decision")
+    if decision == "return":
+        reason = quote_flow.required_text(data.get("reason"), 2000, "退回意见")
+        db.execute(
+            "INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,previous_snapshot) VALUES(?,?,?,?,?,?,?)",
+            (qid, review["round"] + 1, review["version"], reason, SUPERVISOR, at, review["submitted_snapshot"]),
+        )
+        return {"status": "revision"}
+    need(decision == "approve", "请选择审批操作。")
+    version = re.fullmatch(r"V([1-9][0-9]{0,5})", review["version"])
+    need(version, "送审版本号无效。", 409)
+    save_official_quote(db, quote, snapshot, int(version[1]), at)
+    return {"status": "approved"}
+
+
+def save_official_quote(db, quote, snapshot, number, at):
+    qid = quote["id"]
+    header = json.loads(quote["header"])
+    lines = []
+    for line in snapshot["lines"]:
+        fields = line["fields"]
+        dimensions = [fields.get(key) or "" for key in ("width", "depth", "height")]
+        original = next(iter(line["files"]), {})
+        lines.append({
+            "lineId": line["key"], "name": line["name"],
+            "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
+            "quantity": fields["quantity"], "unit": fields["unit"], "unitPriceCents": line["unitPriceCents"],
+            "note": fields.get("quoteRemark") if "quoteRemark" in fields else quote_remarks.configuration_remark(fields),
+            "fileId": original.get("id"), "drawing": original.get("name"), "revision": original.get("revisionLabel"),
+        })
+    approved = {"schemaVersion": 1, "versions": [{
+        "quoteId": qid, "number": number, "customer": snapshot["customer"], "subject": header.get("subject") or quote["code"],
+        "material": snapshot["lines"][0]["fields"].get("material"),
+        "approval": {"at": at, "by": SUPERVISOR, "reference": "APP-" + str(uuid.uuid4())},
+        "lines": lines,
+    }]}
+    quote_flow.import_approved_versions(db, COMPANY, quote["owner"], approved)
+    nature = header.get("draftQuoteOutput", {}).get("orderNature")
+    if nature:
+        version_id = db.execute("SELECT id FROM quote_versions WHERE quote_id=? AND number=?", (qid, number)).fetchone()["id"]
+        header.setdefault("versionQuoteOutputs", {})[version_id] = {"revision": 1, "orderNature": nature, "edits": {}}
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -506,16 +1176,35 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_quote_flow(self, path, origin):
         quote_flow.require_role(self.server.role)
-        suffix = path[len(quote_flow.BASE):]
-        parts = suffix[1:].split("/") if suffix else []
+        owner = OWNER
+        read_owner = None if self.server.role == "admin" else owner
         db = connect(self.server.db_path)
         try:
+            if path == quote_flow.ORDERS:
+                if self.command == "POST":
+                    need(self.server.role == "admin", "只有销售主管可以导入销售订单。", 403)
+                    need(origin == f"http://127.0.0.1:{self.server.server_port}"
+                         and self.headers.get("X-NODO-Request") == "quote-flow", "请求来源无效。", 403)
+                    length = int(self.headers.get("Content-Length", 0))
+                    need(0 < length <= 2 * 1024 * 1024, "订单清单文件大小须在 2 MB 以内。", 413)
+                    data = json.loads(self.rfile.read(length))
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        quote_flow.import_sales_orders(db, COMPANY, data)
+                    return self.reply(200, encoded({"count": len(data["orders"])}).encode())
+                need(self.command == "GET", "订单记录接口不支持此操作。", 405)
+                with db:
+                    db.execute("BEGIN")
+                    orders = quote_flow.sales_orders(db, COMPANY, read_owner)
+                return self.reply(200, encoded({"orders": orders}).encode())
+            suffix = path[len(quote_flow.BASE):]
+            parts = suffix[1:].split("/") if suffix else []
             if self.command == "GET":
                 need(len(parts) <= 1, "报价版本接口不存在。", 404)
                 with db:
                     db.execute("BEGIN")
-                    result = (quote_flow.get_version(db, COMPANY, OWNER, parts[0]) if parts
-                              else quote_flow.versions(db, COMPANY, OWNER))
+                    result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
+                              else quote_flow.versions(db, COMPANY, read_owner))
             else:
                 need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups"},
                      "报价版本接口不存在。", 404)
@@ -528,8 +1217,72 @@ class Handler(BaseHTTPRequestHandler):
                 apply = quote_flow.register_dispatch if parts[1] == "dispatch" else quote_flow.add_followup
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    result = apply(db, COMPANY, OWNER, parts[0], data)
+                    result = apply(db, COMPANY, owner, parts[0], data)
             self.reply(200, encoded(result).encode())
+        finally:
+            db.close()
+
+    def workspace_post(self, origin):
+        need(self.command == "POST" and origin == f"http://127.0.0.1:{self.server.server_port}"
+             and self.headers.get("X-NODO-Request") == "sales-workspace", "请求来源无效。", 403)
+        length = int(self.headers.get("Content-Length", 0))
+        need(0 < length <= 16_384, "请求格式无效。")
+        data = json.loads(self.rfile.read(length))
+        need(isinstance(data, dict), "请求格式无效。")
+        return data
+
+    def serve_sales_workspace(self, path, origin):
+        need(self.server.role == "admin", "当前岗位无权查看或处理团队审批。", 403)
+        db = connect(self.server.db_path)
+        try:
+            owners = tuple(dict.fromkeys((OWNER, SUPERVISOR_OWNER, *(row["owner"] for row in db.execute(
+                "SELECT DISTINCT owner FROM quotes WHERE company=? ORDER BY owner", (COMPANY,)
+            )))))
+            if path == WORKSPACE + "/supervisor" and self.command == "GET":
+                with db:
+                    db.execute("BEGIN")
+                    reviews = supervisor_queue(db, owners)
+                    quotes = [{**version, "ownerId": owner} for owner in owners for version in quote_flow.versions(db, COMPANY, owner)]
+                    records = team_quote_records(db, owners)
+                    orders = quote_flow.sales_orders(db, COMPANY)
+                return self.reply(200, encoded({"reviews": reviews, "versions": quotes, "quotes": records, "teamOwners": owners,
+                                                 "orders": orders}).encode())
+            if path.startswith(WORKSPACE + "/versions/") and self.command == "GET":
+                version_id = uid(path.rsplit("/", 1)[1])
+                with db:
+                    db.execute("BEGIN")
+                    row = db.execute(
+                        "SELECT q.owner FROM quote_versions v JOIN quotes q ON q.id=v.quote_id WHERE v.id=? AND v.company=? AND q.company=?",
+                        (version_id, COMPANY, COMPANY),
+                    ).fetchone()
+                    need(row and row["owner"] in owners, "该版本不在授权团队。", 404)
+                    result = quote_flow.get_version(db, COMPANY, row["owner"], version_id)
+                return self.reply(200, encoded(result).encode())
+            match = re.fullmatch(re.escape(WORKSPACE) + r"/reviews/([^/]+)(?:/drawings/([^/]+))?", path)
+            need(match, "接口不存在。", 404)
+            qid = uid(match[1])
+            with db:
+                if self.command == "POST" and not match[2]:
+                    data = self.workspace_post(origin)
+                    db.execute("BEGIN IMMEDIATE")
+                    result = decide_supervisor_review(db, qid, owners, data)
+                else:
+                    need(self.command == "GET", "接口不存在。", 404)
+                    db.execute("BEGIN")
+                    record_row, review, snapshot = supervisor_review(db, qid, owners)
+                    if match[2]:
+                        file = uid(match[2])
+                        need(any(item["id"] == file for line in snapshot["lines"] for item in line["files"]),
+                             "原图不在本次送审明细中。", 404)
+                        row = db.execute("SELECT meta,content FROM files WHERE id=? AND quote_id=?", (file, qid)).fetchone()
+                        need(row, "原图不可读取。", 404)
+                        return self.reply(200, row["content"], "application/octet-stream", extra={
+                            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(json.loads(row["meta"])["name"], safe=""),
+                        })
+                    preview = {**snapshot, "subject": json.loads(record_row["header"]).get("subject", ""), "version": review["version"],
+                               "round": review["round"], "reason": review["reason"], "amountCents": review_total(snapshot["lines"])}
+                    result = preview
+            return self.reply(200, encoded(result).encode())
         finally:
             db.close()
 
@@ -1052,10 +1805,24 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
-        if path == quote_flow.BASE or path.startswith(quote_flow.BASE + "/"):
+        if path.startswith(WORKSPACE + "/"):
+            return self.serve_sales_workspace(path, origin)
+        if path in (quote_flow.BASE, quote_flow.ORDERS) or path.startswith(quote_flow.BASE + "/"):
             return self.serve_quote_flow(path, origin)
         if path == engineering.BASE or path.startswith(engineering.BASE + "/"):
             return self.serve_engineering(route, origin)
+        if path == contracts.BASE:
+            need(self.server.role in {"sales", "admin"}, "当前岗位无权查看合同资料。", 403)
+            need(self.command == "GET", "合同资料接口不支持此操作。", 405)
+            db = connect(self.server.db_path)
+            try:
+                rows = contracts.list_documents(db, COMPANY, None if self.server.role == "admin" else OWNER)
+            finally:
+                db.close()
+            return self.reply(200, encoded({"contracts": rows}).encode())
+        if path == "/api/products/catalog" and self.command == "GET":
+            need(self.server.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)
+            return self.reply(200, encoded(quote_calculation.product_catalog()).encode())
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)
@@ -1111,6 +1878,9 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("BEGIN IMMEDIATE")
                     result = customers.save(db, COMPANY, OWNER, data, updating=updating)
                     db.commit()
+            elif path == BASE + "/materials" and self.command == "GET":
+                need(self.server.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)
+                result = price_library.material_options(db, COMPANY)
             elif path == BASE + "/inbox" and self.command == "GET":
                 result = [
                     json.loads(row[0])
@@ -1125,6 +1895,11 @@ class Handler(BaseHTTPRequestHandler):
                     "SELECT f.meta,f.content FROM files f JOIN quotes q ON q.id=f.quote_id WHERE f.id=? AND q.company=? AND (q.owner=? OR EXISTS(SELECT 1 FROM costing c WHERE c.quote_id=f.quote_id AND c.line_id=f.line_id))",
                     (ident, COMPANY, OWNER if self.server.role in {"sales", "admin"} else ""),
                 ).fetchone()
+                if not row and self.server.role in {"sales", "admin"}:
+                    row = db.execute(
+                        "SELECT meta,content FROM draft_drawings WHERE id=? AND company=? AND owner=?",
+                        (ident, COMPANY, OWNER),
+                    ).fetchone()
                 need(row, "原件不存在或不可读取。", 404)
                 return self.reply_file(json.loads(row["meta"])["name"], row["content"])
             else:
@@ -1132,8 +1907,21 @@ class Handler(BaseHTTPRequestHandler):
                 prefix = BASE + "/quotes"
                 need(path == prefix or path.startswith(prefix + "/"), "接口不存在。", 404)
                 rest = path[len(prefix) :].strip("/").split("/") if path != prefix else []
+                draft_drawings = len(rest) == 2 and rest[1] == "drawings"
+                draft_history = len(rest) == 3 and rest[1:] == ["drawings", "history"]
+                replace_staged = len(rest) == 3 and rest[1:] == ["drawings", "replace"]
+                deletion = len(rest) == 2 and rest[1] == "deletion"
                 if self.command == "GET":
-                    need(len(rest) <= 1, "地址无效。", 404)
+                    need(draft_drawings or draft_history or deletion or len(rest) <= 1, "地址无效。", 404)
+                    if deletion:
+                        return self.reply(200, encoded(draft_deletion(db, uid(rest[0]))).encode())
+                    if rest == ["deleted-drafts"]:
+                        keys = [row["id"] for row in db.execute(
+                            "SELECT id FROM deleted_quote_drafts WHERE company=? AND owner=?", (COMPANY, OWNER)
+                        )]
+                        return self.reply(200, encoded(keys).encode())
+                    if draft_drawings or draft_history:
+                        return self.reply(200, encoded(list_draft_drawings(db, uid(rest[0]), historical=draft_history)).encode())
                     quote_id = uid(rest[0]) if rest else None
                     applying = db.execute(
                         """SELECT t.id FROM engineering_configuration_changes c
@@ -1167,22 +1955,47 @@ class Handler(BaseHTTPRequestHandler):
                     length = int(self.headers.get("Content-Length", 0))
                     need(0 < length <= MAX_BODY, "本次原图和表单合计须小于 128 MiB。", 413)
                     body = self.rfile.read(length)
-                    if self.command == "POST" and (
-                        not rest or (len(rest) == 4 and rest[1] == "lines" and rest[3] == "files")
-                    ):
+                    line_files = len(rest) == 4 and rest[1] == "lines" and rest[3] == "files"
+                    replace_drawing = len(rest) == 5 and rest[1] == "lines" and rest[3:] == ["files", "replace"]
+                    if self.command == "POST" and (draft_drawings or replace_staged or not rest or line_files or replace_drawing):
                         header, parts = self.multipart(body)
                         db.execute("BEGIN IMMEDIATE")
-                        result = (
-                            register(db, header, parts)
-                            if not rest
-                            else add_originals(db, uid(rest[0]), uid(rest[2]), header, parts)
-                        )
+                        if draft_drawings or replace_staged:
+                            replace_id = uid(header.get("replaceId")) if replace_staged else None
+                            result = save_draft_drawing(db, uid(rest[0]), header, parts, replace_id=replace_id)
+                        elif rest:
+                            replace_id = uid(header.get("replaceId")) if replace_drawing else None
+                            result = add_originals(db, uid(rest[0]), uid(rest[2]), header, parts, replace_id=replace_id)
+                        else:
+                            result = register(db, header, parts)
                     else:
                         data = json.loads(body)
                         need(isinstance(data, dict), "请求格式无效。", 400)
-                        db.execute("BEGIN IMMEDIATE")
-                        if len(rest) == 2 and rest[1] == "submit" and self.command == "POST":
+                        calculating = len(rest) == 2 and rest[1] == "calculate" and self.command == "POST"
+                        sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
+                        remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
+                        if sales_pricing or remark_preview:
+                            db.execute("BEGIN")
+                        elif not calculating:
+                            db.execute("BEGIN IMMEDIATE")
+                        if calculating:
+                            result = calculate_quote(db, uid(rest[0]), data)
+                        elif sales_pricing:
+                            result = calculate_sales_price(db, uid(rest[0]), data)
+                        elif remark_preview:
+                            result = preview_remark(db, uid(rest[0]), uid(rest[2]), data)
+                        elif len(rest) == 2 and rest[1] == "submit" and self.command == "POST":
                             result = submit(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "submit-review" and self.command == "POST":
+                            result = submit_sales_review(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "resubmit-review" and self.command == "POST":
+                            result = resubmit_quote_review(db, uid(rest[0]), data)
+                        elif deletion and self.command == "POST":
+                            result = delete_draft(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "quote-output" and self.command == "PUT":
+                            result = save_quote_output(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "lines" and self.command == "POST":
+                            result = append_product(db, uid(rest[0]), data)
                         elif len(rest) == 3 and rest[1] == "lines" and self.command == "PUT":
                             result = save_line(db, uid(rest[0]), uid(rest[2]), data)
                         else:
@@ -1229,6 +2042,8 @@ def main():
     parser.add_argument("--cad-drawing-root", type=Path, help="旧版 NODO 出图资源所在的本机项目目录")
     parser.add_argument("--price-covers", type=Path, help="可选的高清封面目录，含 thumbnails")
     parser.add_argument("--approved-quotes", type=Path, help="由工作区运维提供，关联原报价的已批准版本清单")
+    parser.add_argument("--sales-orders", type=Path, help="导入来源系统已生成的销售订单清单")
+    parser.add_argument("--contract-documents", type=Path, help="导入待核对的合同资料清单")
     args = parser.parse_args()
     init(args.database)
     if args.approved_quotes:
@@ -1241,6 +2056,17 @@ def main():
                 )
         finally:
             db.close()
+    for path, importer in ((args.sales_orders, quote_flow.import_sales_orders),
+                           (args.contract_documents, contracts.import_documents)):
+        if path:
+            manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+            db = connect(args.database)
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    importer(db, COMPANY, manifest)
+            finally:
+                db.close()
     if args.price_catalog:
         db = connect(args.database)
         try:

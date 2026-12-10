@@ -1,0 +1,217 @@
+import { Fragment, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
+import "./quote-detail-tabs.css";
+
+export interface QuoteDetailLine {
+  id: string;
+  number?: number;
+  name: string;
+  specification?: string;
+  material?: string;
+  unit?: string;
+  quantity?: string | number;
+  type?: string;
+  costUnit?: number;
+  costTotal?: number;
+  discount?: boolean | "partial";
+  unitPrice?: number;
+  amount?: number;
+}
+
+export const costCategories = ["材料成本", "辅材成本", "制造成本", "人工成本", "附件成本", "喷涂费用", "管理费用", "税费", "运费"] as const;
+
+export interface QuoteCostLine {
+  id: string;
+  lineId?: string;
+  category: typeof costCategories[number];
+  name: string;
+  specification?: string;
+  formula?: string;
+  unit?: string;
+  unitPrice?: number;
+  amount?: number;
+  note?: string;
+}
+
+const accessoryComponents = ["材料成本", "喷塑成本", "辅材成本", "人工费用"] as const;
+
+interface AccessoryCost {
+  formula: string;
+  amount: number;
+}
+
+export interface QuoteAccessory {
+  id: string;
+  lineId?: string;
+  name: string;
+  specification?: string;
+  type?: "自制件" | "外购件";
+  cost?: number;
+  price?: number;
+  components?: Partial<Record<typeof accessoryComponents[number], AccessoryCost>>;
+}
+
+interface Props {
+  lines: QuoteDetailLine[];
+  accessories?: QuoteAccessory[];
+  costs?: QuoteCostLine[];
+  formatAmount: (amount: number) => string;
+  total?: number;
+  className?: string;
+}
+
+const quoteColumns = ["序号", "物料名称", "规格", "材质", "销售数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
+const costColumns = ["序号", "物料名称", "规格", "计算公式", "单位", "单价", "金额", "备注"];
+const accessoryColumns = ["序号", "附件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
+
+interface DetailRow {
+  id: string;
+  cells: ReactNode[];
+}
+
+function columnProps(column: string) {
+  return {
+    "data-numeric": /数量|单价|总价|金额|大小|^成本$|^报价$/.test(column) || undefined,
+    "data-center": /^(序号|折扣)$/.test(column) || undefined,
+    "data-wrap": /^(计算公式|备注)$/.test(column) || accessoryComponents.some(item => item === column) || undefined,
+  };
+}
+
+interface ProductGroup {
+  id: string;
+  title: string;
+  sections: { category?: string; rows: DetailRow[] }[];
+}
+
+function DetailTable({ label, columns, groups, empty, total }: {
+  label: string;
+  columns: string[];
+  groups: ProductGroup[];
+  empty: string;
+  total?: string;
+}) {
+  const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
+  return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
+    <table className="quote-detail-table">
+      <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
+      {groups.map(group => <tbody key={group.id} aria-label={group.title}>
+        <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>
+        {group.sections.length ? group.sections.map(section => <Fragment key={section.category ?? group.id}>
+          {section.category && <tr className="quote-detail-category"><th colSpan={columns.length}>{section.category}</th></tr>}
+          {section.category && !section.rows.length && <tr className="quote-detail-group-empty">
+            <td colSpan={columns.length}>暂无明细</td>
+          </tr>}
+          {section.rows.map(row => <tr key={row.id}>
+            {row.cells.map((cell, index) => <td key={index} {...columnProps(columns[index])}>{cell ?? "—"}</td>)}
+          </tr>)}
+        </Fragment>) : emptyRow}
+      </tbody>)}
+      {!groups.length && <tbody>{emptyRow}</tbody>}
+      {total !== undefined && <tfoot><tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
+        <td data-numeric>{total}</td><td /></tr></tfoot>}
+    </table>
+  </div>;
+}
+
+function DiscountIndicator({ eligible }: { eligible?: boolean | "partial" }) {
+  if (eligible === undefined) return <span title="折扣资格待确认">—</span>;
+  if (eligible === "partial") return <span title="部分金额参与折扣">部分</span>;
+  const label = eligible ? "可打折" : "不可打折";
+  return <span className="quote-discount-indicator" data-eligible={eligible} role="img" aria-label={label} title={label}>
+    {eligible ? "✓" : "×"}
+  </span>;
+}
+
+function quoteSpecification(line: QuoteDetailLine) {
+  const specification = line.specification?.trim();
+  const material = line.material?.trim();
+  // Earlier sales calculations saved cabinet dimensions and the material code together.
+  const legacy = specification?.match(/^(\d+(?:\.\d+)? × \d+(?:\.\d+)? × \d+(?:\.\d+)? mm) · (SECC|SUS304|SUS316)$/i);
+  if (legacy) return { specification: legacy[1], material: material || legacy[2] };
+  return { specification, material };
+}
+
+function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteDetailLine[], items: T[]) {
+  const groups = new Map(lines.map(line => [line.id, [] as T[]]));
+  const unassigned: T[] = [];
+  for (const item of items) {
+    const owner = item.lineId ?? item.id.split(":", 1)[0];
+    (groups.get(owner) ?? unassigned).push(item);
+  }
+  return { groups, unassigned };
+}
+
+export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmount, total, className = "" }: Props) {
+  const money = (amount?: number) => amount === undefined ? null : formatAmount(amount);
+  const products = lines.map((line, index) => ({
+    id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
+  }));
+  const priceGroups = lines.map((line, index) => {
+    const { specification, material } = quoteSpecification(line);
+    const row = {
+      id: line.id, cells: [
+        line.number ?? index + 1, line.name, specification || undefined, material || undefined,
+        line.quantity === undefined ? undefined : [line.quantity, line.unit].filter(value => value != null).join(" "),
+        line.type, money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
+        <DiscountIndicator eligible={line.discount} />,
+      ],
+    };
+    return { ...products[index], sections: [{ rows: [row] }] };
+  });
+  function costSections(items: QuoteCostLine[]) {
+    let number = 0;
+    return costCategories.map(category => {
+      const rows = items.filter(line => line.category === category).map(line => ({
+        id: line.id, cells: [++number, line.name, line.specification, line.formula, line.unit,
+          money(line.unitPrice), money(line.amount), line.note],
+      }));
+      return { category, rows };
+    });
+  }
+  const accessorySections = (items: QuoteAccessory[]) => items.length ? [{ rows: items.map((item, index) => ({
+    id: item.id, cells: [
+      index + 1, item.name, item.specification, item.type, money(item.price), money(item.cost),
+      ...accessoryComponents.map(name => {
+        if (item.type === "外购件") return <span aria-label="不适用" />;
+        const detail = item.type === "自制件" ? item.components?.[name] : undefined;
+        return detail?.formula.trim() ? <div className="quote-formula-value">
+          <span>{detail.formula}</span><strong>{formatAmount(detail.amount)}</strong>
+        </div> : null;
+      }),
+    ],
+  })) }] : [];
+  function sectionsByProduct<T extends { id: string; lineId?: string }>(
+    items: T[], sections: (items: T[]) => ProductGroup["sections"],
+  ) {
+    const { groups, unassigned } = groupByProduct(lines, items);
+    const result = products.map(product => ({ ...product, sections: sections(groups.get(product.id)!) }));
+    if (unassigned.length) result.push({ id: "unassigned", title: "归属待核对", sections: sections(unassigned) });
+    return result;
+  }
+  return <section className={"quote-detail-section arc-workbench-theme " + className} aria-label="底部明细">
+    <Tabs defaultValue="quote">
+      <TabsList aria-label="底部明细页签">
+        <TabsTrigger value="quote">报价明细</TabsTrigger>
+        <TabsTrigger value="cost">成本明细</TabsTrigger>
+        <TabsTrigger value="files">附件清单</TabsTrigger>
+      </TabsList>
+      <TabsContent value="quote">
+        <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
+          total={total === undefined ? undefined : formatAmount(total)} />
+      </TabsContent>
+      <TabsContent value="cost">
+        <DetailTable label="成本明细" columns={costColumns} groups={sectionsByProduct(costs, costSections)} empty="暂无成本数据" />
+      </TabsContent>
+      <TabsContent value="files">
+        <DetailTable label="附件清单" columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无附件明细" />
+      </TabsContent>
+    </Tabs>
+  </section>;
+}
+
+export function mountQuoteDetailTabs(host: HTMLElement, props: Props) {
+  const root = createRoot(host);
+  root.render(<QuoteDetailTabs {...props} />);
+  return { dispose: () => root.unmount() };
+}

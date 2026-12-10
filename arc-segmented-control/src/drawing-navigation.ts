@@ -1,0 +1,125 @@
+type NavigationOptions = {
+  sheet: () => HTMLElement | null;
+  zoomBy: (factor: number) => void;
+  allowPan?: boolean;
+};
+
+export function resetDrawingPosition(frame: HTMLElement) {
+  frame.removeAttribute("data-pan-room");
+  frame.scrollTo(0, 0);
+}
+
+// Give a fitted sheet room on every side without moving the point being viewed.
+function makePanRoom(frame: HTMLElement, sheet: HTMLElement) {
+  if (frame.hasAttribute("data-pan-room")) return;
+  const before = sheet.getBoundingClientRect();
+  frame.style.setProperty("--pan-x", Math.ceil(frame.clientWidth / 2) + "px");
+  frame.style.setProperty("--pan-y", Math.ceil(frame.clientHeight / 2) + "px");
+  frame.setAttribute("data-pan-room", "");
+  const after = sheet.getBoundingClientRect();
+  frame.scrollBy(after.left - before.left, after.top - before.top);
+}
+
+export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, allowPan = true }: NavigationOptions) {
+  const abort = new AbortController();
+  const options = { signal: abort.signal };
+  let pointer: number | null = null;
+  let timer = 0;
+  let x = 0, y = 0;
+  let dragging = false;
+
+  function release() {
+    window.clearTimeout(timer);
+    const id = pointer;
+    pointer = null;
+    dragging = false;
+    frame.removeAttribute("data-panning");
+    if (id !== null && frame.hasPointerCapture(id)) frame.releasePointerCapture(id);
+  }
+
+  frame.addEventListener("wheel", event => {
+    const page = sheet();
+    if (!page || !event.deltaY) return;
+    event.preventDefault();
+    const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
+    const delta = Math.max(-240, Math.min(240, event.deltaY * step));
+    makePanRoom(frame, page);
+    const before = page.getBoundingClientRect();
+    const u = (event.clientX - before.left) / before.width;
+    const v = (event.clientY - before.top) / before.height;
+    zoomBy(Math.exp(-delta * 0.002));
+    const after = page.getBoundingClientRect();
+    frame.scrollBy(after.left + u * after.width - event.clientX, after.top + v * after.height - event.clientY);
+  }, { ...options, passive: false });
+
+  frame.addEventListener("pointerdown", event => {
+    if (!allowPan || pointer !== null || event.pointerType !== "mouse" || event.button !== 0 || !sheet()) return;
+    if ((event.target as Element).closest("a, button, input, select, textarea, [contenteditable=true], .annotationEditor")) return;
+    pointer = event.pointerId;
+    x = event.clientX;
+    y = event.clientY;
+    timer = window.setTimeout(() => {
+      const page = sheet();
+      if (!page || pointer === null) return;
+      makePanRoom(frame, page);
+      frame.setPointerCapture(pointer);
+      frame.setAttribute("data-panning", "");
+      dragging = true;
+    }, 250);
+  }, options);
+  frame.addEventListener("pointermove", event => {
+    if (event.pointerId !== pointer) return;
+    const dx = event.clientX - x, dy = event.clientY - y;
+    if (!dragging) {
+      // A quick drag still selects PDF text. Only a stationary hold takes the hand tool.
+      if (Math.hypot(dx, dy) > 5) release();
+      return;
+    }
+    event.preventDefault();
+    frame.scrollBy(-dx, -dy);
+    x = event.clientX;
+    y = event.clientY;
+  }, options);
+  frame.addEventListener("pointerleave", () => { if (!dragging) release(); }, options);
+  const endPointer = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
+  window.addEventListener("pointerup", endPointer, { ...options, capture: true });
+  window.addEventListener("pointercancel", endPointer, options);
+  frame.addEventListener("lostpointercapture", endPointer, options);
+  window.addEventListener("blur", release, options);
+  return () => { release(); abort.abort(); };
+}
+
+// Drafts without a product use an image element instead of the selection canvas.
+export function attachDraftImageNavigation(image: HTMLImageElement) {
+  const frame = document.createElement("div");
+  frame.className = "draft-image-frame";
+  const stage = document.createElement("div");
+  stage.className = "draft-image-stage";
+  image.before(frame);
+  frame.append(stage);
+  stage.append(image);
+  image.draggable = false;
+  let zoom = 1;
+  function sizeImage() {
+    const fit = Math.min(frame.clientWidth / image.naturalWidth, frame.clientHeight / image.naturalHeight);
+    image.style.width = Math.max(1, image.naturalWidth * fit * zoom) + "px";
+    image.style.height = Math.max(1, image.naturalHeight * fit * zoom) + "px";
+  }
+  sizeImage();
+  const resize = new ResizeObserver(sizeImage);
+  resize.observe(frame);
+  const detach = attachDrawingNavigation(frame, {
+    sheet: () => image,
+    zoomBy: factor => {
+      zoom = Math.max(0.5, Math.min(4, zoom * factor));
+      sizeImage();
+    },
+  });
+  return () => {
+    detach();
+    resize.disconnect();
+    frame.replaceWith(image);
+    image.style.removeProperty("width");
+    image.style.removeProperty("height");
+  };
+}

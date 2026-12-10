@@ -9,6 +9,7 @@ import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floati
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { HomeNextFollowup } from "./home-next-followup";
 import { HomeQuoteFunnel } from "./home-quote-funnel";
+import type { WorkbenchContract, WorkbenchOrder } from "./home-order-data";
 import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
 import type { QuoteFollowup } from "./quote-flow-api";
 import "./home-quote-followup.css";
@@ -23,12 +24,16 @@ export interface SentQuote extends SentQuoteRecord {
   process?: string;
   validUntil?: string | null;
   nextFollowup?: QuoteFollowup | null;
+  customerOutcome?: "won" | "lost" | null;
+  ownerId?: string;
 }
 
 interface QuoteLinks {
   quoteHref: (quote: SentQuote, followup?: boolean) => string;
   formatAmount: (amount: number) => string;
   detailsHref: (from: string, through: string) => string;
+  salesperson?: string | { id: string; name: string };
+  team?: boolean;
 }
 
 const reminderDays = 3;
@@ -164,17 +169,25 @@ function EstimateForm() {
   </form>;
 }
 
-function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[] } & QuoteLinks) {
+export type QuoteHistoryProps = Pick<QuoteLinks, "quoteHref" | "formatAmount"> & {
+  quotes: SentQuote[];
+  pending?: boolean;
+  unavailable?: boolean;
+};
+
+export function QuoteHistory({ quotes, quoteHref, formatAmount, pending, unavailable }: QuoteHistoryProps) {
   const [query, setQuery] = useState("");
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = quotes.filter(quote => {
     const text = [quote.material, quote.process, quote.specification, quote.subject, quote.customer, quote.id].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   });
+  const emptyMessage = pending ? "正在读取报价…" : unavailable ? "暂时无法读取已发出报价"
+    : query.trim() ? "没有匹配的报价" : "暂无已发出报价";
   return <div className="form-body">
     <label className="field">
       <span>搜索已发出报价</span>
-      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索材质、工艺、型号或单号" />
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索材质、工艺、型号、客户或单号" />
     </label>
     {matches.length > 0 ? <ul className="quote-history-results" aria-label="历史报价">
       {matches.map(quote => <li key={quote.versionId ?? quote.id}>
@@ -187,7 +200,7 @@ function QuoteHistory({ quotes, quoteHref, formatAmount }: { quotes: SentQuote[]
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       </li>)}
-    </ul> : <p className="quote-tool-description" role="status">{query.trim() ? "没有匹配的报价" : "暂无已发出报价"}</p>}
+    </ul> : <p className="quote-tool-description" role="status">{emptyMessage}</p>}
   </div>;
 }
 
@@ -197,13 +210,19 @@ const salesToolActions: FloatingButtonGroupItem[] = [
   { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
 ];
 
-function HomeQuoteFollowup({ quotes, unavailable, ...links }: { quotes: SentQuote[]; unavailable: boolean } & QuoteLinks) {
+function HomeQuoteFollowup({ quotes, unavailable, orders, contracts, sellers, ...links }: {
+  quotes: SentQuote[]; unavailable: boolean;
+  orders: readonly WorkbenchOrder[] | null; contracts: readonly WorkbenchContract[] | null;
+  sellers: readonly { id: string; name: string }[];
+} & QuoteLinks) {
   const [now, setNow] = useState(Date.now);
   const [activeTab, setActiveTab] = useState("business");
   const estimateDialog = useRef<HTMLDialogElement>(null);
   const historyDialog = useRef<HTMLDialogElement>(null);
   const expiring = expiringQuotes(quotes, now);
   const planned = quotes.filter(quote => quote.nextFollowup?.nextAt).length;
+  const person = typeof links.salesperson === "object" ? links.salesperson :
+    { id: quotes[0]?.ownerId ?? "", name: links.salesperson || quotes[0]?.owner || "本人" };
 
   useEffect(() => {
     const syncTime = () => setNow(Date.now());
@@ -226,9 +245,9 @@ function HomeQuoteFollowup({ quotes, unavailable, ...links }: { quotes: SentQuot
       <section className="home-quote-card home-quote-alerts" aria-label="工作台预警">
         <Tabs className="home-quote-tabs arc-workbench-theme" value={activeTab} onValueChange={setActiveTab}>
           <div className="home-quote-tab-heading">
-            <TabsList aria-label="预警类型">
-              <TabsTrigger className="home-quote-tab" value="business">业务预警</TabsTrigger>
-              <TabsTrigger className="home-quote-tab" value="customer">客户预警</TabsTrigger>
+            <TabsList aria-label="预警类型" variant="workbench">
+              <TabsTrigger value="business">业务预警</TabsTrigger>
+              <TabsTrigger value="customer">客户预警</TabsTrigger>
             </TabsList>
             <span className="home-quote-count tabular" aria-live="polite">
               {unavailable ? "—" : (activeTab === "business" ? expiring.length : planned) + " 项"}
@@ -256,7 +275,8 @@ function HomeQuoteFollowup({ quotes, unavailable, ...links }: { quotes: SentQuot
           </TabsContent>
         </Tabs>
       </section>
-      <HomeQuoteFunnel quotes={quotes} now={now} unavailable={unavailable} detailsHref={links.detailsHref} />
+      <HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
+        salespeople={links.team ? sellers : [person]} team={Boolean(links.team)} formatAmount={links.formatAmount} quoteHref={links.quoteHref} />
       <section className="home-quote-card home-quote-tools" aria-labelledby="home-quote-tools-title">
         <h2 id="home-quote-tools-title">快捷入口</h2>
         <FloatingButtonGroup
@@ -276,5 +296,7 @@ function HomeQuoteFollowup({ quotes, unavailable, ...links }: { quotes: SentQuot
 
 export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks) {
   const root = createRoot(host);
-  return (quotes: SentQuote[], unavailable = false) => root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} {...links} />);
+  return (quotes: SentQuote[], unavailable = false, orders: readonly WorkbenchOrder[] | null = null,
+    contracts: readonly WorkbenchContract[] | null = null, sellers: readonly { id: string; name: string }[] = []) =>
+    root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} orders={orders} contracts={contracts} sellers={sellers} {...links} />);
 }

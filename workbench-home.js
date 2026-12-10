@@ -4,6 +4,7 @@
 const workbenchData = {
   projectTasks: [],
   productionOrders: null,
+  salesOrders: null,
   contracts: null,
   engineeringReviews: null,
   deliveryRisks: null,
@@ -25,6 +26,7 @@ function getQuoteTask(quote, currentOwner) {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
     costing: "等待核算岗核对成本和拟报价。",
     approval: "等待批准岗核对本版报价。",
+    revision: "查看退回意见，修改报价后重新提交。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
     sent: "跟进客户对本版报价的反馈。"
   };
@@ -169,7 +171,7 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
   const receivedDay = quote => workbenchDay.format(new Date(quote.inquiryReceivedAt));
   const newCount = inquiries.filter(quote => receivedDay(quote) === today).length;
   const warnings = inquiries.filter(quote => quote.slaWarning).length;
-  const contracts = (data.contracts ?? []).filter(item => item.signedOn.slice(0, 7) === today.slice(0, 7));
+  const contracts = (data.contracts ?? []).filter(item => item.signedOn?.slice(0, 7) === today.slice(0, 7) && Number.isFinite(item.amount));
   const signedAmount = contracts.reduce((sum, item) => sum + item.amount, 0);
   const signingGoal = data.monthlySigningGoal;
   const tenThousands = amount => (amount / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
@@ -188,7 +190,7 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
       rows: inquiries.map(quote => ({
         id: quote.id, title: quote.subject, description: quote.customer + " · " + receivedDay(quote) + " 收到",
         value: quote.slaWarning ? "SLA 预警" : "待响应", tone: quote.slaWarning ? "danger" : "neutral",
-        href: destination({ role: "sales", quote: quote.id })
+        href: salesRecordUrl(quote).href
       }))
     },
     {

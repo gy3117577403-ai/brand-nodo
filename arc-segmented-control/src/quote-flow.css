@@ -10,7 +10,9 @@
   --success: var(--green-ink);
   --radius-control: 8px;
   --control-height-md: 36px;
-  --text-sm: 13px;
+  --font-body: var(--workspace-font-body);
+  --font-display: var(--workspace-font-body);
+  --text-sm: var(--workspace-control-size);
 }
 
 .quote-flow { max-width: 1120px; margin: 0 auto; padding: 18px clamp(16px, 3vw, 40px) 32px; }

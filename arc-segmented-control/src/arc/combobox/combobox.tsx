@@ -33,6 +33,7 @@ export interface ComboboxProps
   placeholder?: string;
   emptyMessage?: string;
   className?: string;
+  allowCustomValue?: boolean;
 }
 
 /** Follows the listbox height with a critically damped spring, so filtering never snaps the menu. */
@@ -59,6 +60,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     description,
     placeholder = "Search or select…",
     emptyMessage = "No matches found",
+    allowCustomValue = false,
     id,
     className,
     disabled,
@@ -81,6 +83,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   const [activeIndex, setActiveIndex] = useState(-1);
   const selectedValue = controlledValue ?? uncontrolledValue;
   const selectedOption = options.find((option) => option.value === selectedValue);
+  const hasValue = Boolean(selectedOption || (allowCustomValue && selectedValue));
 
   useImperativeHandle(forwardedRef, () => inputRef.current as HTMLInputElement);
 
@@ -154,7 +157,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   };
 
   const openMenu = () => {
-    if (disabled) return;
+    if (disabled || open) return;
     setOpen(true);
     setQuery("");
     setActiveIndex(-1);
@@ -172,14 +175,16 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
       const currentPosition = enabledIndices.indexOf(activeIndex);
       const nextPosition = event.key === "ArrowDown"
         ? (currentPosition + 1) % enabledIndices.length
+        : currentPosition < 0 ? enabledIndices.length - 1
         : (currentPosition - 1 + enabledIndices.length) % enabledIndices.length;
       setActiveIndex(enabledIndices[nextPosition]!);
       return;
     }
-    if (event.key === "Enter" && open && activeIndex >= 0) {
+    if (event.key === "Enter" && open && (activeIndex >= 0 || allowCustomValue)) {
       event.preventDefault();
       const option = filteredOptions[activeIndex];
       if (option) choose(option);
+      else { setOpen(false); setQuery(""); }
       return;
     }
     if (event.key === "Escape" && open) {
@@ -190,11 +195,13 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     }
   };
 
-  const inputValue = open ? query : selectedOption?.label ?? "";
+  const inputValue = allowCustomValue ? selectedValue : open ? query : selectedOption?.label ?? "";
   const activeOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined;
 
   return (
-    <div ref={rootRef} className={styles.field}>
+    <div ref={rootRef} className={styles.field} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setQuery(""); }
+    }}>
       <label htmlFor={controlId}>{label}</label>
       <div className={[styles.control, open ? styles.open : "", disabled ? styles.disabled : "", className ?? ""].filter(Boolean).join(" ")}>
         <Search className={styles.searchIcon} size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -219,14 +226,16 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           }}
           onClick={openMenu}
           onChange={(event) => {
-            setQuery(event.target.value);
+            const next = event.target.value;
+            setQuery(next);
+            if (allowCustomValue) { setUncontrolledValue(next); onValueChange?.(next); }
             setOpen(true);
             setActiveIndex(-1);
           }}
           onKeyDown={handleKeyDown}
         />
         <AnimatePresence initial={false}>
-          {selectedOption && !disabled && (
+          {hasValue && !disabled && (
             <motion.button
               type="button"
               className={styles.clear}
@@ -242,26 +251,35 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
             </motion.button>
           )}
         </AnimatePresence>
-        <ChevronDown className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden="true" />
+        <button type="button" className={styles.toggle} disabled={disabled} tabIndex={-1}
+          aria-label={(open ? "收起" : "展开") + label} aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => {
+            if (open) { setOpen(false); setQuery(""); }
+            else { inputRef.current?.focus(); openMenu(); }
+          }}>
+          <ChevronDown className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       </div>
       {description && <span id={hintId} className={styles.hint}>{description}</span>}
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
-            className={styles.popover}
+            className={`${styles.popover} nodo-option-panel`}
             initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1, transition: reduceMotion ? { duration: motionTokens.duration.instant } : { ...motionTokens.spring.snappy, opacity: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] } } }}
             exit={{ opacity: 0, ...(reduceMotion ? {} : { y: -4, scale: 0.98 }), transition: { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] } }}
             role="presentation"
           >
             <AutoHeight reduceMotion={reduceMotion}>
-            <div id={listboxId} className={styles.listbox} role="listbox" aria-label={`${label} options`}>
+            <div id={listboxId} className="nodo-option-scroll" role="listbox" aria-label={`${label} options`}>
               {filteredOptions.length ? filteredOptions.map((option, index) => (
                 <div
                   key={option.value}
                   ref={(element) => { optionRefs.current[option.value] = element; }}
                   id={`${controlId}-option-${option.value}`}
-                  className={styles.option}
+                  className="nodo-option-item"
                   data-active={index === activeIndex ? "true" : undefined}
                   data-disabled={option.disabled ? "true" : undefined}
                   role="option"
@@ -272,7 +290,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   onClick={() => choose(option)}
                 >
                   <span>{option.label}</span>
-                  {option.value === selectedValue && <Check className={styles.check} size={16} strokeWidth={1.75} aria-hidden="true" />}
+                  {option.value === selectedValue && <Check className="nodo-option-check" size={16} strokeWidth={1.75} aria-hidden="true" />}
                 </div>
               )) : <motion.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</motion.div>}
             </div>

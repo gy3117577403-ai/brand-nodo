@@ -25,6 +25,8 @@ export type SpecKey =
   | "thickness"
   | "finish"
   | "color"
+  | "frontDoor"
+  | "rearDoor"
   | "width"
   | "depth"
   | "height"
@@ -34,6 +36,10 @@ export type SpecKey =
   | "doorHinge"
   | "structure";
 export type Specs = Record<SpecKey, string> & {
+  series?: string;
+  variantCode?: string;
+  quoteRemark?: string;
+  quoteRemarkManual?: boolean;
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
@@ -51,16 +57,45 @@ export interface SelectionLine {
   requirements: string;
   revisionLabel: string;
   fields: Specs;
+  suggestedQuoteRemark?: string;
   files: Original[];
+  previousDrawings?: Original[];
   revision: number;
   status: LineStatus;
   updated: string;
   reason: string;
   receipt: string | null;
+  unitPriceCents?: number;
   engineering?: EngineeringSummary;
   engineeringHistory?: EngineeringSummary[];
 }
+export interface QuoteReview {
+  quick?: boolean;
+  round: number;
+  version: string;
+  status: "revision" | "approval";
+  reason: string;
+  reviewer: string;
+  returnedAt: string;
+  submittedAt: string | null;
+  totalCents: number | null;
+  changed: boolean;
+  ready: boolean;
+}
+export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componentPrices?: Record<string, number> };
+export type QuoteOutputSettings = {
+  revision: number;
+  orderNature: "INTERNAL" | "EXTERNAL";
+  edits: Partial<Record<string, QuoteOutputEdit>>;
+};
+export type QuoteOutputUpdate = {
+  versionId: string | null;
+  revision: number;
+  orderNature: QuoteOutputSettings["orderNature"];
+  edits: (QuoteOutputEdit & { key: string; revision: number })[];
+};
 export interface SelectionDoc {
+  draftQuoteOutput?: QuoteOutputSettings;
   id: string;
   code: string;
   subject: string;
@@ -73,6 +108,11 @@ export interface SelectionDoc {
   source: string;
   createdAt: string;
   lines: SelectionLine[];
+  draftDrawings?: Original[];
+  previousDraftDrawings?: Original[];
+  review?: QuoteReview;
+  hasOfficialVersion?: boolean;
+  customerIndustry?: string;
 }
 export interface Receipt extends Omit<SelectionDoc, "lines"> {
   line: SelectionLine;
@@ -92,10 +132,30 @@ export const kindNames: Record<string, string> = { cabinet: "成套柜体", shee
 export const workspaceApiOrigin = location.origin === "http://127.0.0.1:53251" ? "http://127.0.0.1:53252" : location.origin;
 const origin = workspaceApiOrigin;
 const base = origin + "/api/selection";
-export const pdfAssets = base + "/pdf-assets/";
-export const selectionFileUrl = (id: string) => base + "/files/" + encodeURIComponent(id);
 export const costingUrl = (id?: string | null) =>
   origin + "/costing" + (id ? "?receipt=" + encodeURIComponent(id) : "");
+export type CatalogProduct = { product_code: string; product_name: string; models: string[] };
+let supportsSeriesFields: boolean | undefined;
+export async function productCatalog(): Promise<CatalogProduct[]> {
+  const response = await fetch(origin + "/api/products/catalog", { cache: "no-store" });
+  supportsSeriesFields = response.status !== 404;
+  if (!response.ok) throw new Error("暂未连接产品目录。");
+  const data = await response.json();
+  if (!Array.isArray(data.items)) throw new Error("产品目录格式不正确。");
+  return data.items.flatMap((item: Record<string, unknown>) =>
+    typeof item?.product_code === "string" && item.product_code &&
+    typeof item.product_name === "string" && item.product_name ? [{
+      product_code: item.product_code, product_name: item.product_name,
+      models: Array.isArray(item.models) ? item.models.filter(model => typeof model === "string") : [],
+    }] : []);
+}
+async function requireSeriesFields(fields?: Specs) {
+  if (!fields?.series) return;
+  if (supportsSeriesFields === undefined) await productCatalog().catch(() => {});
+  if (supportsSeriesFields === false) throw new Error("当前本地服务版本较旧。重启本地服务后即可保存产品系列。");
+}
+export const pdfAssets = base + "/pdf-assets/";
+export const selectionFileUrl = (id: string) => base + "/files/" + encodeURIComponent(id);
 class ApiError extends Error {
   constructor(
     message: string,
@@ -122,12 +182,52 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
     throw new Error("未连接到选型服务。请恢复连接后重试。");
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 404 && data.error === "接口不存在。" &&
+      (path.endsWith("/files/replace") || path.endsWith("/calculate") || path.endsWith("/calculate-sales") || path.endsWith("/quote-output"))) {
+    throw new ApiError("当前本地服务版本较旧。重启本地服务后重试。", res.status);
+  }
   if (!res.ok) throw new ApiError(data.error || "选型服务暂时不可用。", res.status);
   return data;
 }
+export function selectionMaterialOptions() {
+  return request<{ configured: boolean; items: { value: string; label: string }[] }>("/materials");
+}
+
 export const selectionQuotes = () => request<SelectionDoc[]>("/quotes");
+export const deletedQuoteDrafts = () => request<string[]>("/quotes/deleted-drafts");
+export const checkQuoteDraftDeletion = (id: string) =>
+  request<{ token: string; lines: Pick<SelectionLine, "key" | "revision">[] }>("/quotes/" + id + "/deletion");
+export const deleteQuoteDraft = (id: string, token: string) =>
+  request<{ id: string }>("/quotes/" + id + "/deletion", "POST", { token });
 export const getSelection = (id: string) => request<SelectionDoc>("/quotes/" + id);
+export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
+  request<QuoteOutputSettings>("/quotes/" + id + "/quote-output", "PUT", data);
+export const calculateQuote = (id: string, input: CalculationInput) =>
+  request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
+export const calculateSalesQuote = (id: string, lines: SalesPriceLine[]) =>
+  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines });
+export const draftQuoteDrawings = (id: string) => request<Original[]>("/quotes/" + id + "/drawings");
+export const draftDrawingHistory = (id: string) => request<Original[]>("/quotes/" + id + "/drawings/history");
+type DraftDrawingUpdate = { files: Original[]; uploaded: string; previousDrawings?: Original[] };
+function sendDraftDrawing(id: string, file: File, replaced?: { id: string; revisionLabel: string }) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("quote", JSON.stringify({ name: file.name, replaceId: replaced?.id, revisionLabel: replaced?.revisionLabel }));
+  return request<DraftDrawingUpdate>("/quotes/" + id + "/drawings" + (replaced ? "/replace" : ""), "POST", form);
+}
+export const uploadDraftQuoteDrawing = (id: string, file: File) => sendDraftDrawing(id, file);
+export async function replaceDraftDrawing(id: string, replaced: Original, file: File, revisionLabel = "") {
+  try { await draftDrawingHistory(id); }
+  catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new Error("当前本地服务版本较旧。重启本地服务后即可替换图纸。");
+    throw error;
+  }
+  return sendDraftDrawing(id, file, { id: replaced.id, revisionLabel });
+}
 export const costingReceipts = () => request<Receipt[]>("/inbox");
+export interface NewQuoteProduct { key: string; name: string; quantity: string; unit: string }
+export const appendQuoteProduct = (id: string, product: NewQuoteProduct) =>
+  request<SelectionDoc>("/quotes/" + id + "/lines", "POST", product);
 export async function openSelection(
   quote: Pick<SalesDraft, "id" | "intake" | "customer" | "subject"> & { selection?: SelectionDoc },
 ) {
@@ -140,6 +240,7 @@ export async function openSelection(
   }
   const form = new FormData();
   let index = 0;
+  for (const line of record.lines) await requireSeriesFields(line.selectionFields);
   const lines = record.lines.map((line) => ({
     ...line,
     revisionLabel: line.revision,
@@ -163,19 +264,25 @@ export async function openSelection(
   );
   return request<SelectionDoc>("/quotes", "POST", form);
 }
-export function saveSelection(
+export function previewQuoteRemark(id: string, lineId: string, revision: number, fields: Specs) {
+  return request<{ remark: string }>("/quotes/" + id + "/lines/" + lineId + "/remark-preview", "POST", { revision, fields });
+}
+export async function saveSelection(
   id: string,
   line: SelectionLine,
   fields: Specs,
   status: Exclude<LineStatus, "submitted">,
   reason: string,
   revision = line.revision,
+  unitPriceCents?: number,
 ) {
+  await requireSeriesFields(fields);
   return request<SelectionDoc>("/quotes/" + id + "/lines/" + line.key, "PUT", {
     revision,
     fields,
     status,
     reason,
+    unitPriceCents,
   });
 }
 export function sendToCosting(id: string, lines: SelectionLine[]) {
@@ -183,14 +290,48 @@ export function sendToCosting(id: string, lines: SelectionLine[]) {
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
-export function supplement(id: string, line: SelectionLine, files: File[], revisionLabel: string) {
+export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[]) {
+  return request<SelectionDoc>("/quotes/" + id + "/resubmit-review", "POST", {
+    round,
+    lines: lines.map(({ key, revision }) => ({ key, revision })),
+  });
+}
+export function submitQuoteReview(id: string, outputRevision: number, lines: (SalesPriceLine & { configuration: Specs })[]) {
+  return request<SelectionDoc>("/quotes/" + id + "/submit-review", "POST", { outputRevision, lines });
+}
+export function supplement(id: string, line: SelectionLine, files: File[], revisionLabel: string, draftDrawingIds: string[], replaceId?: string) {
   const form = new FormData();
   const manifest = files.map((file, i) => {
     const part = "f" + i;
     form.append(part, file, file.name);
     return { part, name: file.name };
   });
-  form.append("quote", JSON.stringify({ revision: line.revision, revisionLabel, files: manifest }));
-  return request<SelectionDoc>("/quotes/" + id + "/lines/" + line.key + "/files", "POST", form);
+  form.append("quote", JSON.stringify({ revision: line.revision, revisionLabel, files: manifest, draftDrawingIds, replaceId }));
+  return request<SelectionDoc>("/quotes/" + id + "/lines/" + line.key + "/files" + (replaceId ? "/replace" : ""), "POST", form);
 }
 export const explain = (e: unknown) => (e instanceof Error ? e.message : "无法完成操作，请重试。");
+import type { QuoteAccessory, QuoteCostLine, QuoteDetailLine } from "./quote-detail-tabs";
+
+export type CalculationInput = {
+  coefficients: Record<string, number>;
+  lines: { key: string; revision: number; fields: Specs; factor: number }[];
+};
+export type SalesPriceLine = {
+  key: string;
+  revision: number;
+  factor: number;
+  fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
+    accessories?: Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[];
+  };
+};
+export type PriceBreakdownLine = { lineId?: string; name: string; specification?: string; amount?: number };
+export type SalesPriceResult = {
+  quote: number; freight?: number; total: number;
+  fixed: PriceBreakdownLine[];
+  discounted: PriceBreakdownLine[];
+  lines: QuoteDetailLine[]; accessories: QuoteAccessory[];
+  priceAudit?: Record<string, import("./quote-price-audit").QuotePriceAudit>;
+};
+export type CalculationResult = SalesPriceResult & {
+  freight: number; costSummary: Record<string, number>; costs: QuoteCostLine[];
+};

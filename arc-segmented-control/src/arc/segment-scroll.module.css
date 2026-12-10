@@ -1,0 +1,15 @@
+.shell { position: relative; display: inline-flex; max-width: 100%; min-width: 0; align-items: center; isolation: isolate; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+.viewport { min-width: 0; overflow-x: auto; border-radius: inherit; scrollbar-width: none; overscroll-behavior-x: contain; }
+.viewport::-webkit-scrollbar { display: none; }
+.list { isolation: isolate; display: inline-flex; width: max-content; align-items: center; gap: var(--space-1); padding: var(--space-1); }
+.shell[data-full-width] { display: flex; width: 100%; }
+.shell[data-full-width] .viewport { flex: 1; }
+.shell[data-full-width] .list { min-width: 100%; }
+.shell[data-left="true"] .viewport { mask-image: linear-gradient(to right, transparent, black 35px, black); }
+.shell[data-right="true"] .viewport { mask-image: linear-gradient(to right, black, black calc(100% - 35px), transparent); }
+.shell[data-left="true"][data-right="true"] .viewport { mask-image: linear-gradient(to right, transparent, black 35px, black calc(100% - 35px), transparent); }
+.scrollButton { position: absolute; z-index: 2; inset-block: 0; display: grid; width: 33px; place-items: center; border: 0; background: var(--surface-muted); color: var(--foreground); }
+.scrollLeft { inset-inline-start: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.scrollRight { inset-inline-end: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.scrollButton:disabled { opacity: 0; pointer-events: none; }
+.scrollButton:focus-visible { --focus-outline-offset: -3px; }

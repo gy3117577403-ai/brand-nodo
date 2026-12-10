@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -150,3 +151,93 @@ class QuoteFlowTest(unittest.TestCase):
         with urlopen(url) as response:
             self.assertEqual(json.load(response), detail)
         self.assertEqual(detail["dispatch"]["recipient"], self.dispatch["recipient"])
+
+    def test_sales_submission_requires_a_separate_approver(self):
+        from selection_fixture import fixture
+
+        header, files = fixture()
+        header.update(id=str(uuid.uuid4()), code="S00052")
+        header["lines"] = header["lines"][:1]
+        with self.db:
+            doc = wb.register(self.db, header, {"p": files["p"]})
+        line = doc["lines"][0]
+        configuration = {
+            **line["fields"], "kind": "cabinet", "series": "JA", "model": "JA_SINGLE",
+            "width": "600", "height": "800", "depth": "250", "material": "SECC",
+            "thickness": "1.5", "finish": "平光", "frontDoor": "SINGLE", "rearDoor": "PANEL",
+        }
+        data = {
+            "outputRevision": 0,
+            "lines": [{"key": line["key"], "revision": line["revision"], "factor": .8, "configuration": configuration}],
+        }
+        face_prices = self.path.with_name("face-prices.json")
+        face_prices.write_text(json.dumps({"rows": [{
+            "series": "JA", "material": "SECC", "width": 600, "height": 800, "depth": 250,
+            "unitPrice": 2500, "serial": 1,
+        }]}), encoding="utf-8")
+        with self.db, patch.object(wb.quick_quote, "FACE_PRICES", face_prices):
+            submitted = wb.submit_sales_review(self.db, doc["id"], data)
+        self.assertEqual(submitted["review"]["status"], "approval")
+        self.assertEqual(submitted["review"]["totalCents"], 400_000)
+        self.assertEqual(len(flow.versions(self.db, *self.scope)), 2)
+        self.assert_problem(409, wb.save_line, self.db, doc["id"], line["key"], {
+            "status": "draft", "revision": submitted["lines"][0]["revision"], "fields": configuration,
+        })
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
+        origin = f"http://127.0.0.1:{server.server_port}"
+        server.db_path, server.origins, server.role = self.path, {origin}, "sales"
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+        review = origin + wb.WORKSPACE + "/reviews/" + doc["id"]
+        headers = {"Content-Type": "application/json", "X-NODO-Request": "sales-workspace", "Origin": origin}
+
+        def decision(round_, action):
+            return Request(review, json.dumps({"round": round_, "decision": action, "reason": "复核折扣"}).encode(), headers)
+
+        with self.assertRaises(HTTPError) as denied:
+            urlopen(decision(1, "approve"), timeout=3)
+        self.assertEqual(denied.exception.code, 403)
+        denied.exception.close()
+
+        server.role = "admin"
+        with urlopen(decision(1, "return"), timeout=3) as response:
+            self.assertEqual(json.load(response), {"status": "revision"})
+        revised = wb.documents(self.db, doc["id"])
+        self.assertEqual(revised["review"]["round"], 2)
+        self.assertEqual(revised["review"]["reason"], "复核折扣")
+        with self.db:
+            revised = wb.save_line(self.db, doc["id"], line["key"], {
+                "status": "confirmed", "revision": revised["lines"][0]["revision"], "fields": configuration,
+                "unitPriceCents": 210_000,
+            })
+            revised = wb.resubmit_quote_review(self.db, doc["id"], {
+                "round": 2, "lines": [{"key": line["key"], "revision": revised["lines"][0]["revision"]}],
+            })
+        self.assertEqual(revised["review"]["status"], "approval")
+        with urlopen(decision(2, "approve"), timeout=3) as response:
+            self.assertEqual(json.load(response), {"status": "approved"})
+        approved = next(row for row in flow.versions(self.db, *self.scope) if row["quoteId"] == doc["id"])
+        self.assertEqual(approved["version"], "V1")
+        self.assertEqual(approved["amountCents"], 420_000)
+
+    def test_sales_orders_keep_the_approved_version_and_owner(self):
+        self.assertIsNone(flow.sales_orders(self.db, *self.scope))
+        order = {
+            "id": "SO-0048", "versionId": self.v1["id"],
+            "confirmedOn": datetime.now(timezone.utc).isoformat(), "stage": "technical",
+            "lines": [{"name": "双门控制柜", "quantity": 2, "unit": "台"}],
+        }
+        payload = {"schemaVersion": 1, "orders": [order]}
+        self.assert_problem(422, flow.import_sales_orders, self.db, wb.COMPANY, payload)
+        self.record_dispatch()
+        with self.db:
+            flow.import_sales_orders(self.db, wb.COMPANY, payload)
+        records = flow.sales_orders(self.db, *self.scope)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["sourceQuote"]["versionId"], self.v1["id"])
+        self.assertEqual(records[0]["lines"][0]["quantity"], 2)
+        self.assertEqual(flow.sales_orders(self.db, wb.COMPANY, "other"), [])

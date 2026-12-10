@@ -14,15 +14,6 @@
   box-shadow: var(--home-card-shadow);
 }
 
-.home-quote-alerts .home-quote-tabs {
-  --border: var(--line);
-  --surface-muted: var(--well);
-  --accent-strong: var(--green-ink);
-  --control-height-sm: 30px;
-  --radius-control: 10px;
-  --text-sm: 13px;
-}
-
 .home-quote-tab-heading {
   display: flex;
   justify-content: space-between;
@@ -31,7 +22,6 @@
   padding: 9px var(--quote-panel-padding);
   border-bottom: 1px solid var(--line);
 }
-.home-quote-tab[data-state="active"] { font-weight: 650; }
 .home-quote-alerts .home-quote-tab-panel { margin-top: 0; }
 .home-quote-count {
   padding: 3px 7px;
@@ -183,7 +173,7 @@
   padding: 10px var(--quote-panel-padding);
   background: color-mix(in srgb, var(--surface) 72%, var(--canvas));
 }
-.home-quote-tools h2 { margin-bottom: 7px; color: var(--text); font-size: 16px; line-height: 21px; font-weight: 700; }
+.home-quote-tools h2 { margin-bottom: 7px; color: var(--text); font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 700; }
 
 .home-quote-tools .home-quote-tool-group {
   --fbg-h: 36px;

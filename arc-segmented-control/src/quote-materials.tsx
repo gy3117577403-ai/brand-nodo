@@ -136,12 +136,14 @@ export function QuotePartsList({ items, base, change, remove }: {
   </>;
 }
 
-export function QuoteMaterials({ parts, context, base, disabled, onChange }: {
+export function QuoteMaterials({ parts, context, base, disabled, onChange, openAccessoryInitially }: {
   parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
+  openAccessoryInitially?: boolean;
 }) {
-  const [picking, setPicking] = useState<MaterialPicking>();
-  const sequence = useRef(0);
+  const [picking, setPicking] = useState<MaterialPicking | undefined>(() =>
+    openAccessoryInitially && onChange && !disabled ? { kind: "accessory", sequence: 1 } : undefined);
+  const sequence = useRef(1);
   const trigger = useRef<HTMLElement>(null);
   const data = parts ?? {};
   function open(kind: ModelKind, initial?: PricePart) {

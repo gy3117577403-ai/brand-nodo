@@ -6,8 +6,8 @@ import { BarChart } from "./arc/bar-chart/bar-chart";
 import { BrushChart } from "./arc/brush-chart/brush-chart";
 import { DonutChart } from "./arc/donut-chart/donut-chart";
 import { LineChart } from "./arc/line-chart/line-chart";
-import { MorphSelect } from "./arc/morph-select/morph-select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { Select } from "./arc/select/select";
 import { SlopeChart } from "./arc/slope-chart/slope-chart";
 import { Streamgraph } from "./arc/streamgraph/streamgraph";
 import { WaffleChart } from "./arc/waffle-chart/waffle-chart";
@@ -16,6 +16,7 @@ import {
   type QuoteActivityPeriod, type QuotePeriod, type SentQuoteRecord
 } from "./recent-quote-data";
 import { activityPeriods, QuoteActivity } from "./home-quote-activity";
+import type { WorkbenchOrder } from "./home-order-data";
 import "./home-recent-quotes.css";
 
 const charts = {
@@ -45,6 +46,9 @@ const activityModes = [
 
 interface RecentQuoteLinks {
   detailsHref: (from: string, through: string) => string;
+  orderDetailsHref?: (from: string, through: string) => string;
+  salesperson?: string;
+  byOwner?: boolean;
   formatAmount: (amount: number) => string;
 }
 
@@ -111,9 +115,10 @@ function RecentQuoteChart({ kind, data, range, onRangeChange, emptyLabel }: Char
   }
 }
 
-function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
+export function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount, orders, orderDetailsHref, salesperson, byOwner = false }: {
   quotes: SentQuoteRecord[];
   available: boolean;
+  orders: readonly WorkbenchOrder[] | null;
 } & RecentQuoteLinks) {
   const [mode, setMode] = useState("activity");
   const [activityPeriod, setActivityPeriod] = useState<QuoteActivityPeriod>("week");
@@ -170,7 +175,7 @@ function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
     <header className="quote-activity-heading">
       <h2 id="recent-quotes-title">报价与订单动态</h2>
       <div className="quote-activity-tools">
-        <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="动态视图"
+        <SegmentedControl className="arc-workbench-theme" variant="workbench" label="动态视图"
           options={activityModes} value={mode} onValueChange={setMode} />
         {mode === "activity" && <select className="quote-activity-period" aria-label="业务动态统计时间"
           value={activityPeriod} onChange={event => setActivityPeriod(event.target.value as QuoteActivityPeriod)}>
@@ -179,8 +184,9 @@ function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
       </div>
     </header>
     <div hidden={mode !== "activity"}>
-      <QuoteActivity quotes={quotes} available={available} today={beijingQuoteDayKey(today)}
-        period={activityPeriod} detailsHref={detailsHref} formatAmount={formatAmount} />
+      <QuoteActivity key={activityPeriod} quotes={quotes} available={available} today={beijingQuoteDayKey(today)}
+        period={activityPeriod} detailsHref={detailsHref} formatAmount={formatAmount}
+        orders={orders} salesperson={salesperson ?? ""} byOwner={byOwner} orderDetailsHref={orderDetailsHref} />
     </div>
     <div hidden={mode !== "charts"}>
       <div className="recent-quotes-heading">
@@ -199,8 +205,7 @@ function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
           <div><dt className="sr-only">报价合计</dt><dd className="tabular">{available ? formatAmount(data.amount) : "—"}</dd></div>
         </dl>
         <div className="recent-quotes-picker arc-workbench-theme">
-          <MorphSelect label="切换图表" hideLabel align="end" panelWidth={220}
-            items={options} value={kind}
+          <Select label="切换图表" hideLabel align="end" options={options} value={kind}
             onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
         </div>
       </div>
@@ -235,5 +240,6 @@ function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount }: {
 
 export function mountHomeRecentQuotes(host: HTMLElement, links: RecentQuoteLinks) {
   const root = createRoot(host);
-  return (quotes: SentQuoteRecord[], available: boolean) => root.render(<HomeRecentQuotes quotes={quotes} available={available} {...links} />);
+  return (quotes: SentQuoteRecord[], available: boolean, orders: readonly WorkbenchOrder[] | null = null) =>
+    root.render(<HomeRecentQuotes quotes={quotes} available={available} orders={orders} {...links} />);
 }

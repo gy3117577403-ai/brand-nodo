@@ -1,0 +1,27 @@
+:root [data-segment-style="workbench"] {
+  --border: var(--line);
+  --surface-muted: var(--well);
+  --surface: var(--neutral-0);
+  --foreground: var(--text);
+  --text-muted: var(--muted);
+  --control-height-sm: 30px;
+  --radius-control: 10px;
+  --text-sm: var(--workspace-control-size);
+  --focus-outline: var(--focus);
+  --segment-active-color: var(--focus);
+  --segment-active-weight: 650;
+  border-color: var(--border);
+  font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
+}
+
+:root[data-theme="dark"] [data-segment-style="workbench"] { --surface: var(--raised); }
+
+[data-segment-pointer] [data-value]:focus-visible { outline: none; }
+
+[data-segment-style="workbench"] .nodo-segment-count {
+  min-inline-size: 1ch;
+  color: var(--secondary);
+  font: 500 11px/var(--workspace-body-leading) var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
+}
+[data-segment-style="workbench"] [aria-pressed="true"] .nodo-segment-count { color: inherit; }

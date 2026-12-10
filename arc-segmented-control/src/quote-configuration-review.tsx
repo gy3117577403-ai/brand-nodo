@@ -5,8 +5,9 @@ import { Textarea } from "./arc/textarea/textarea";
 import { configurationChangeLabel, decideCabinetChange, type EngineeringSummary } from "./engineering-api";
 import { explain, type SelectionDoc } from "./selection-api";
 
-export function QuoteConfigurationReview({ review, onDecided }: {
+export function QuoteConfigurationReview({ review, onDecided, readOnly = false }: {
   review: EngineeringSummary;
+  readOnly?: boolean;
   onDecided: (doc: SelectionDoc) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,7 +33,7 @@ export function QuoteConfigurationReview({ review, onDecided }: {
     }
   }
 
-  const pending = change.state === "pending" && review.state === "working";
+  const pending = !readOnly && change.state === "pending" && review.state === "working";
   return <div className="sel-change-status" aria-label="工程变更">
     <span>{configurationChangeLabel[change.state]}</span>
     <Button size="sm" variant={pending ? "primary" : "secondary"} onClick={() => {
