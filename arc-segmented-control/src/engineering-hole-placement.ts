@@ -30,12 +30,74 @@ export function encloses(bounds: Bounds, shape: Bounds) {
 }
 
 type SourceFrame = Bounds & { id: number };
+export type PlateFrame = Bounds & { fromGuides?: boolean };
+
+export function datumCorners(bounds: Bounds) {
+  return [
+    { label: "左下", point: { x: bounds.left, y: bounds.bottom } },
+    { label: "右下", point: { x: bounds.right, y: bounds.bottom } },
+    { label: "左上", point: { x: bounds.left, y: bounds.top } },
+    { label: "右上", point: { x: bounds.right, y: bounds.top } },
+  ];
+}
+
+export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace, scale: number, area: Bounds): PlateFrame | null {
+  if (geometry.image || !Number.isFinite(scale) || scale <= 0) return null;
+  const nearSize = (size: number, expected: number) => Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
+  const ranked: { frame: PlateFrame; score: number }[] = [];
+  function consider(frame: PlateFrame, joints = 0) {
+    const width = frame.right - frame.left, height = frame.top - frame.bottom;
+    if (nearSize(width, face.width) && nearSize(height, face.height) && encloses(frame, area)) {
+      ranked.push({ frame, score: Math.abs(width * scale - face.width) + Math.abs(height * scale - face.height) + joints });
+    }
+  }
+
+  for (const shape of geometry.holes) {
+    if (!shape.reference && !shape.crossLayerEdges && (shape.type === "rectangle" || shape.type === "profile")) {
+      consider(boundsOf(shape, shape));
+    }
+  }
+
+  // Long straight sides can bound the manufacturing view even when the corners are chamfered.
+  const reach = 8 / scale;
+  const band = (value: number, min: number, max: number, expected: number) =>
+    value >= min - expected * 1.12 / scale - reach && value <= max + expected * 1.12 / scale + reach;
+  const horizontals = (geometry.guides?.horizontal ?? []).filter(([y, start, end]) => nearSize(end - start, face.width)
+    && start - reach <= area.left && end + reach >= area.right && band(y, area.bottom, area.top, face.height));
+  const verticals = (geometry.guides?.vertical ?? []).filter(([x, start, end]) => nearSize(end - start, face.height)
+    && start - reach <= area.bottom && end + reach >= area.top && band(x, area.left, area.right, face.width));
+  if (horizontals.length <= 48 && verticals.length <= 48) {
+    const tops = horizontals.filter(([y]) => y >= area.top);
+    for (const [bottom, lowLeft, lowRight] of horizontals.filter(([y]) => y <= area.bottom)) {
+      for (const [top, highLeft, highRight] of tops) {
+        if (!nearSize(top - bottom, face.height)) continue;
+        const sides = (first: number, second: number) => verticals.flatMap(([x, start, end]) => {
+          const gaps = [x - first, x - second, start - bottom, end - top].map(Math.abs);
+          return gaps.every(gap => gap <= reach) ? [{ x, gap: gaps.reduce((sum, gap) => sum + gap, 0) }] : [];
+        });
+        for (const left of sides(lowLeft, highLeft)) {
+          for (const right of sides(lowRight, highRight)) {
+            consider({ left: left.x, right: right.x, bottom, top, fromGuides: true }, (left.gap + right.gap) * scale);
+          }
+        }
+      }
+    }
+  }
+  ranked.sort((a, b) => a.score - b.score);
+  const best = ranked[0];
+  if (!best) return null;
+  const edges = ["left", "right", "bottom", "top"] as const;
+  const ambiguous = ranked.some(({ score, frame }) => score < best.score + 1 &&
+    edges.some(edge => Math.abs(frame[edge] - best.frame[edge]) * scale > .2));
+  return ambiguous ? null : best.frame;
+}
 
 export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace, scale: number): SourceFrame[] {
   if (geometry.image || !Number.isFinite(scale) || scale <= 0) return [];
   // Match a closed board outline in physical units, independent of view zoom.
   return geometry.holes.flatMap(shape => {
-    if (shape.type !== "rectangle" && !(shape.type === "profile" && shape.contour?.length)) return [];
+    if (shape.reference || shape.crossLayerEdges ||
+        (shape.type !== "rectangle" && !(shape.type === "profile" && shape.contour?.length))) return [];
     if (Math.abs(shape.width * scale - face.width) > .2 || Math.abs(shape.height * scale - face.height) > .2) return [];
     return [{ ...boundsOf(shape, shape), id: shape.id }];
   });
@@ -237,8 +299,8 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
     }
     const [width, height] = dimensionsOf(hole);
     const maximum = hole.type === "circle" ? 200 : 250;
-    const sizeIssue = Math.min(width, height) < 2 || Math.max(width, height) > maximum
-      ? "孔尺寸须在 2 至 " + maximum + " mm 之间。" : "";
+    const sizeIssue = Math.min(width, height) < 2 ? "小于最小孔尺寸 2 mm。"
+      : Math.max(width, height) > maximum ? "超过最大孔尺寸 " + maximum + " mm。" : "";
     const marginIssue = Math.min(...edgeClearance(hole, face)) < face.margin
       ? "超出板面加工范围，板边须预留 " + millimetres(face.margin) + " mm。" : "";
     const overlapIssue = [...boardHoles, ...group].some(item => intersects(hole, item)) ? "与其他孔位重叠。" : "";

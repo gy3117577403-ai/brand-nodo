@@ -798,7 +798,8 @@ class Handler(BaseHTTPRequestHandler):
         source = hole_import.source(db, row["id"], path[0])
         if len(path) == 1:
             with db:
-                result = hole_import.status(db, exchange, source)
+                root = engineering_drawings.legacy_root(exchange, getattr(self.server, "cad_drawing_root", None))
+                result = hole_import.status(db, exchange, source, root)
             return self.reply(200, encoded(result).encode())
         if path[1] == "original":
             content = db.execute("SELECT content FROM engineering_hole_sources WHERE id=?", (source["id"],)).fetchone()

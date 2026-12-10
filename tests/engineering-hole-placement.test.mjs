@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { edgeClearance, outlineDistance, placeHoleGroup, profilePath, sourcePlateDatum,
-  sourcePlateFrames } from "../arc-segmented-control/src/engineering-hole-placement.ts";
+import { datumCorners, edgeClearance, outlineDistance, placeHoleGroup, profilePath, sourcePlateDatum,
+  sourcePlateFrames, suggestPlateFrame } from "../arc-segmented-control/src/engineering-hole-placement.ts";
 
 const face = { id: "door", width: 595, height: 794, margin: 2 };
 const circle = { id: 0, x: 40, y: 35, layer: "CUT", type: "circle", diameter: 12 };
@@ -41,6 +41,19 @@ test("框选孔组只从包含全部选孔的唯一同尺寸板框取左下基�
   const ambiguous = sourcePlateFrames({ ...drawing, holes: [panel, { ...other, x: 398.5 }] }, face, 1);
   assert.equal(sourcePlateDatum(ambiguous, [aperture], 1), null);
   assert.deepEqual(sourcePlateFrames({ ...drawing, image: { width: 1350, height: 900 } }, face, 1), []);
+});
+
+test("顶板有倒角和尺寸差时可定位边线交点，同名画面角点用于毫米对齐", () => {
+  const top = { id: "top", width: 597, height: 225.9, margin: 2 };
+  const board = { unit: "mm", layers: [], holes: [], guides: {
+    horizontal: [[20, 102, 698], [250, 102, 698], [255, 102, 698]],
+    vertical: [[100, 22, 248], [700, 22, 248]],
+  } };
+  const frame = suggestPlateFrame(board, top, 1, { left: 110, right: 690, bottom: 30, top: 240 });
+  assert.deepEqual(frame, { left: 100, right: 700, bottom: 20, top: 250, fromGuides: true });
+  assert.deepEqual(datumCorners(frame).find(corner => corner.label === "右下").point, { x: 700, y: 20 });
+  assert.deepEqual(sourcePlateFrames(board, top, 1), []);
+  assert.equal(suggestPlateFrame(board, top, 1, { left: 50, right: 75, bottom: 90, top: 95 }), null);
 });
 
 test("原样放置带圆弧的闭合异形孔，转向、镜像和重复核对保留曲线", () => {

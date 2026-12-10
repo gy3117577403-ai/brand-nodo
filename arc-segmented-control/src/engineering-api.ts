@@ -388,7 +388,10 @@ export interface HoleImportDrawing {
   image?: { width: number; height: number };
   drawing?: { left: number; top: number; right: number; bottom: number };
   layers: string[];
-  holes: Array<{ id: number; x: number; y: number; layer: string; layers?: string[]; reference?: boolean } & (
+  holes: Array<{
+    id: number; x: number; y: number; layer: string; layers?: string[];
+    reference?: boolean; crossLayerEdges?: number;
+  } & (
     { type: "circle"; diameter: number } |
     { type: "rectangle" | "slot"; width: number; height: number } |
     { type: "profile"; width: number; height: number; contour?: CutContour }

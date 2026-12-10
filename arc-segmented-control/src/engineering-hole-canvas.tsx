@@ -34,12 +34,14 @@ type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; cl
 const fittedView = { zoom: 1, shift: { x: 0, y: 0 } };
 const scaledZoom = (zoom: number, multiplier: number) => Math.max(.5, Math.min(20, zoom * multiplier));
 
-export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, fitText, wheelZoom, labeledControls, onKeyDown }: {
+export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, focusArea, pending, fitText, wheelZoom, labeledControls, onKeyDown }: {
   label: string;
   bounds: Bounds;
   children: ReactNode;
   onPoint?: (point: Point, radius: number) => void;
   onBox?: (bounds: Bounds) => void;
+  onHover?: (point: Point | null, radius: number) => void;
+  focusArea?: Bounds | null;
   pending?: boolean;
   fitText?: string;
   wheelZoom?: boolean | "pointer";
@@ -81,6 +83,17 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, f
   const width = Math.max(1, bounds.right - bounds.left);
   const height = Math.max(1, bounds.top - bounds.bottom);
   const padding = Math.max(width, height) * .07;
+  useEffect(() => {
+    if (!focusArea) return;
+    const localWidth = Math.max(1, focusArea.right - focusArea.left);
+    const localHeight = Math.max(1, focusArea.top - focusArea.bottom);
+    const localPadding = Math.max(localWidth, localHeight) * .12;
+    setView({ zoom: scaledZoom(1, Math.min((width + padding * 2) / (localWidth + localPadding * 2),
+      (height + padding * 2) / (localHeight + localPadding * 2))), shift: {
+      x: (focusArea.left + focusArea.right) / 2 - centerX, y: (focusArea.bottom + focusArea.top) / 2 - centerY,
+    } });
+    setPan(false);
+  }, [focusArea, width, height, padding, centerX, centerY]);
   const w = (width + 2 * padding) / zoom;
   const h = (height + 2 * padding) / zoom;
   const x = centerX + shift.x - w / 2;
@@ -101,6 +114,11 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, f
 
   function pointerMove(event: PointerEvent<SVGSVGElement>) {
     const active = drag.current;
+    if (!active && !pan && onHover) {
+      const inverse = event.currentTarget.getScreenCTM()?.inverse();
+      if (inverse) onHover(project(event, inverse), Math.hypot(inverse.a, inverse.b) * 12);
+      return;
+    }
     if (active?.pointer !== event.pointerId || !changed(event, active)) return;
     const at = project(event, active.inverse);
     if (active.pan) {
@@ -129,14 +147,15 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, pending, f
     <svg ref={canvas} viewBox={`${x} ${y} ${w} ${h}`} aria-hidden={!onKeyDown}
       tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={pan || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
-      onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
+      onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
+      onPointerLeave={() => onHover?.(null, 0)}>
       {children}
       {box && <rect className="eng-import-box" x={box.left} y={-box.top} vectorEffect="non-scaling-stroke"
         width={box.right - box.left} height={box.top - box.bottom} />}
     </svg>
     <div className="eng-import-canvas-tools" data-labeled={labeledControls || undefined}>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "平移"} aria-pressed={pan}
-        title={pan ? "退出平移" : "拖动画布"} onClick={() => setPan(value => !value)}>
+        title={pan ? "退出平移" : "拖动画布"} onClick={() => { onHover?.(null, 0); setPan(value => !value); }}>
         <Hand size={14} aria-hidden="true" />{labeledControls && "平移"}
       </Button>
       <Button size="sm" type="button" variant="secondary" aria-label={label + "缩小"} disabled={zoom <= .5}

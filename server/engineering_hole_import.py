@@ -5,7 +5,9 @@ import binascii
 import hashlib
 import json
 import re
+import subprocess
 import uuid
+from pathlib import Path
 
 import engineering_cabinet as cabinet
 from engineering_takeoff import output_folder, read_output
@@ -110,28 +112,57 @@ def start(db, project, face, data, exchange):
     return reference
 
 
-def status(db, exchange, row):
+def append_cross_layer_contours(path, kind, root, geometry):
+    if not (root / "scripts/draw/dxf_holes.py").is_file():
+        return False
+    try:
+        source = (path / ("converted/source.dxf" if kind == "dwg" else "source.dxf")).resolve(strict=True)
+        if not source.is_relative_to(path) or not source.is_file() or not 0 < source.stat().st_size <= 32 * 1024 * 1024:
+            return False
+        command = ["uv", "tool", "run", "--offline", "--no-config", "--managed-python", "--python", "3.13",
+                   "--from", "cadgen==0.7.26", "python", "-I", "-B",
+                   str(Path(__file__).with_name("engineering_hole_cad.py")), str(root), str(source)]
+        output = subprocess.run(command, capture_output=True, check=True, timeout=12,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        recovered = json.loads(output.stdout)
+        if not isinstance(recovered, list) or len(output.stdout) > MAX_OUTPUT:
+            return False
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+    number = max((hole["id"] for hole in geometry["holes"]), default=-1) + 1
+    geometry["holes"].extend({**hole, "id": index} for index, hole in enumerate(recovered, number))
+    geometry["crossLayerChecked"] = True
+    return True
+
+
+def status(db, exchange, row, root=None):
     result = {"id": row["id"], "name": row["name"]}
     folder = exchange / row["id"] if exchange else None
     worker = cabinet.worker_json(folder / "status.json") if folder else {}
     available = worker.get("state") == "done"
-    if row["result"]:
-        geometry = json.loads(row["result"])
-        return {**result, "state": "ready", "geometry": geometry, "preview": available and geometry["hasPreview"]}
-    if available:
+    if row["result"] or available:
         try:
-            path = output_folder(folder, worker)
-            geometry = json.loads(read_output(path, "hole-dxf.json", MAX_OUTPUT))
-            if not isinstance(geometry, dict) or not isinstance(geometry.get("holes"), list):
-                raise ValueError("Invalid drawing result")
-            name, _ = PREVIEWS[row["format"]]
-            has_preview = name in worker.get("files", {}).values() and (path / name).is_file()
-            geometry["hasPreview"] = has_preview
-            db.execute("UPDATE engineering_hole_sources SET result=? WHERE id=?",
-                       (encoded(geometry), row["id"]))
+            if row["result"]:
+                geometry = json.loads(row["result"])
+            else:
+                path = output_folder(folder, worker)
+                geometry = json.loads(read_output(path, "hole-dxf.json", MAX_OUTPUT))
+                if not isinstance(geometry, dict) or not isinstance(geometry.get("holes"), list):
+                    raise ValueError("Invalid drawing result")
+                name, _ = PREVIEWS[row["format"]]
+                geometry["hasPreview"] = name in worker.get("files", {}).values() and (path / name).is_file()
+            enriched = False
+            if available and root and row["format"] in ("dwg", "dxf") and not geometry.get("crossLayerChecked"):
+                try:
+                    enriched = append_cross_layer_contours(output_folder(folder, worker), row["format"], root, geometry)
+                except (OSError, ValueError):
+                    pass
+            if not row["result"] or enriched:
+                db.execute("UPDATE engineering_hole_sources SET result=? WHERE id=?", (encoded(geometry), row["id"]))
         except (OSError, ValueError, AttributeError):
             return {**result, "state": "failed", "message": "图纸识别结果无法读取，请重新导入。"}
-        return {**result, "state": "ready", "geometry": geometry, "preview": has_preview}
+        return {**result, "state": "ready", "geometry": geometry, "preview": available and geometry["hasPreview"]}
     if worker.get("state") == "failed":
         message = failure_message(worker.get("error", ""), row["format"])
         return {**result, "state": "failed", "message": message}
