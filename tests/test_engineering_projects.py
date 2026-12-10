@@ -454,6 +454,36 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual([preview["revision"] for preview in unchanged["previews"]], [1])
         self.assertEqual(wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True), archived)
 
+    def test_local_hole_review_shows_two_decimals_and_keeps_the_original_draft(self):
+        key, view, value = self.local_archive()
+        circle = {"id": "H1", "face": "door", "type": "circle", "diameter": 1.4999999999999996,
+                  "u": 350.0005000000001, "v": 34.999999999999886}
+        slot = {"id": "H2", "face": "top", "type": "slot", "width": 18.2359, "height": 8.0099,
+                "u": 0, "v": -0.001}
+        value["holes"] = [circle, slot]
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": value})
+        pending = self.project(key, "/generate", {"version": saved["version"]})
+        self.assertEqual(pending["saveDecision"]["differences"], [
+            {"label": "孔位 H1", "before": "未设置", "after": "左门板 · 圆孔 · Ø1.50 mm · U 350.00 / V 35.00"},
+            {"label": "孔位 H2", "before": "未设置", "after": "顶板 · 长圆孔 · 18.24 × 8.01 mm · U 0.00 / V 0.00"},
+        ])
+        self.assertEqual(pending["workingDraft"]["value"]["holes"], [
+            {**hole, "anchor": "left", "anchorV": "bottom"} for hole in value["holes"]
+        ])
+        self.assertEqual(pending["workingPreview"]["revision"], 1)
+
+    def test_hole_review_preserves_a_change_smaller_than_its_display_precision(self):
+        _, view, _ = self.local_archive()
+        spec = view["source"]
+        hole = {"id": "H1", "face": "door", "type": "circle", "diameter": 1.5, "u": 100.001, "v": 35}
+        previous = {"assembly": [], "parameters": {"holes": [hole]}}
+        proposal = {"assembly": [], "parameters": {"holes": [{**hole, "u": 100.002}]}}
+        summary = "左门板 · 圆孔 · Ø1.50 mm · U 100.00 / V 35.00"
+        self.assertEqual(wb.engineering_changes.differences(spec, spec, previous, proposal, round_hole_measurements=True), [
+            {"label": "孔位 H1", "before": summary, "after": summary + " · 原始值有变动"},
+        ])
+        self.assertEqual(wb.engineering_changes.differences(spec, spec, previous, previous, round_hole_measurements=True), [])
+
     def test_local_changes_must_be_confirmed_against_the_exact_saved_draft(self):
         key, view, value = self.local_archive()
         value["dimensions"]["height"] = "700.0001"

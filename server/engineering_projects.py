@@ -475,7 +475,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
         revision = active["revision"]
-        differences = changes.differences(orig, proposal, baseline, payload)
+        differences = changes.differences(orig, proposal, baseline, payload, round_hole_measurements=True)
         if not differences:
             clear_draft(db, row)
             return {"state": "unchanged", "revision": revision}

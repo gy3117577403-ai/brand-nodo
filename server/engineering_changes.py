@@ -138,7 +138,12 @@ def describe_part(part):
     return f'{part["code"] or part["name"]} · {number_text(part["perUnit"])} {part["unit"]}/台' + version + position
 
 
-def describe_hole(hole, spec):
+def two_decimal_measurement(value):
+    text = f"{value:.2f}"
+    return "0.00" if text == "-0.00" else text
+
+
+def describe_hole(hole, spec, *, measurement=number_text):
     if not hole:
         return "未设置"
     kind = {"circle": "圆孔", "rectangle": "矩形孔", "slot": "长圆孔", "profile": "异形开口"}[hole["type"]]
@@ -147,10 +152,10 @@ def describe_hole(hole, spec):
     face = faces[hole["face"]]
     if spec["doorHinge"] == "right":
         face = face.translate(str.maketrans("左右", "右左"))
-    size = "Ø" + number_text(hole["diameter"]) if "diameter" in hole else (
-        number_text(hole["width"]) + " × " + number_text(hole["height"])
+    size = "Ø" + measurement(hole["diameter"]) if "diameter" in hole else (
+        measurement(hole["width"]) + " × " + measurement(hole["height"])
     )
-    return f'{face} · {kind} · {size} mm · U {number_text(hole["u"])} / V {number_text(hole["v"])}'
+    return f'{face} · {kind} · {size} mm · U {measurement(hole["u"])} / V {measurement(hole["v"])}'
 
 
 def describe_stock_reference(choice):
@@ -160,7 +165,7 @@ def describe_stock_reference(choice):
     return f'板材库 · {grade} · 版本 {choice["revision"]}'
 
 
-def differences(before, after, previous, proposal):
+def differences(before, after, previous, proposal, *, round_hole_measurements=False):
     entries = []
 
     def append(label, old, new):
@@ -197,8 +202,15 @@ def differences(before, after, previous, proposal):
     for key in dict.fromkeys([*old_holes, *new_holes]):
         old, new = old_holes.get(key), new_holes.get(key)
         old_text, new_text = describe_hole(old, before), describe_hole(new, after)
-        if old and new and old_text == new_text and old.get("contour") != new.get("contour"):
-            new_text += " · 轮廓已调整"
+        same_measurements = old_text == new_text
+        contour_changed = old is not None and new is not None and old.get("contour") != new.get("contour")
+        if same_measurements and not contour_changed:
+            continue
+        if round_hole_measurements:
+            old_text = describe_hole(old, before, measurement=two_decimal_measurement)
+            new_text = describe_hole(new, after, measurement=two_decimal_measurement)
+        if old_text == new_text:
+            new_text += " · 轮廓已调整" if same_measurements else " · 原始值有变动"
         append("孔位 " + key, old_text, new_text)
     return entries
 
