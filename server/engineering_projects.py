@@ -326,14 +326,10 @@ def editable_sales(db, task):
     return (task["state"] == "working" and not changes.open_change(db, task))
 
 
-def hole_import_geometry(db, row, task, data):
+def hole_geometry_revision(db, row, task, data):
     if task is not None:
         need(editable_sales(db, task), "当前销售交接仅可回查孔位。", 409)
     active = active_model(db, row, task)
-    base = basis(task, active)
-    version = data.get("draftVersion")
-    need(row["draft"] and type(version) is int and version == row["draft_version"]
-         and json.loads(row["draft_base"]) == base, "工程草稿已更新，请重新载入后再导入。", 409)
     revision = data.get("geometryRevision")
     use_draft = data.get("draftGeometry")
     need(type(revision) is int and type(use_draft) is bool, "板面来源无效。")
@@ -343,13 +339,36 @@ def hole_import_geometry(db, row, task, data):
                       if preview["revision"] == revision and preview["state"] == "ready"), None)
     need(shown and shown["state"] == "ready" and shown["revision"] == revision,
          "请先生成整柜三维，再按实际板面导入孔组。", 409)
+    return active, shown, use_draft or task is None
+
+
+def hole_import_geometry(db, row, task, data):
+    active, shown, workspace = hole_geometry_revision(db, row, task, data)
+    version = data.get("draftVersion")
+    need(row["draft"] and type(version) is int and version == row["draft_version"]
+         and json.loads(row["draft_base"]) == basis(task, active), "工程草稿已更新，请重新载入后再导入。", 409)
     spec = cabinet.preview_summary(shown)
     draft = json.loads(row["draft"])
     need(draft["model"] == spec["model"] and draft["doorHinge"] == spec["doorHinge"]
          and cabinet.dimensions(draft["dimensions"]) == spec["dimensions"],
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
-    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], revision, workspace=use_draft or task is None))
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
     return draft, mesh
+
+
+def hole_datum(db, row, task, data):
+    action, face_id = data.get("action"), data.get("face")
+    need(action in ("read", "lock", "unlock") and face_id in openings.FACES, "板面基准请求无效。")
+    project = row["id"]
+    previous = hole_import.fixed_datum(db, project, face_id)
+    drawing = hole_import.source(db, project, data["sourceId"]) if "sourceId" in data else None
+    if action == "read" and previous is None:
+        return hole_import.datum_status(None, drawing, None)
+    _, shown, workspace = hole_geometry_revision(db, row, task, data)
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
+    face = next((face for face in mesh.get("faces", []) if face["id"] == face_id), None)
+    need(face, "当前模型没有该加工面。", 409)
+    return hole_import.update_datum(db, project, face_id, drawing, hole_import.surface_key(mesh, face), data, previous)
 
 
 def start_hole_import(db, row, task, data, exchange):

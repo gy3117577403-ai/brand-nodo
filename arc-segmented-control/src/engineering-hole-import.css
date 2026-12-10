@@ -56,6 +56,12 @@
   padding: 3px 7px; border-radius: 5px; color: var(--import-purple); background: var(--selected);
   font-size: 12px; white-space: nowrap;
 }
+.eng-import-datum-status[data-stale] { color: var(--import-alert); background: var(--well); }
+.eng-import-pane > header > div { flex-wrap: wrap; justify-content: flex-end; }
+.eng-import-datum-notice {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  padding: 0 10px 7px; color: var(--import-alert); font-size: 12px;
+}
 .eng-import-pane header button[aria-pressed="true"] { color: var(--import-purple); background: var(--selected); }
 .eng-import-pane header div:has(> .eng-import-inline-select), .eng-import-review div:has(> .eng-import-inline-select) {
   display: flex; flex-direction: row; align-items: center; gap: 6px;

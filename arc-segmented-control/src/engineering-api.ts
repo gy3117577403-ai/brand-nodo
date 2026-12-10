@@ -406,6 +406,23 @@ export type HoleImportStatus = { id: string; name: string } & (
   { state: "pending" | "failed"; message: string }
 );
 
+export type HoleDatumCorner = "左下" | "右下" | "左上" | "右上";
+export type HoleDatum = {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  scale: number;
+  turn: 0 | 90 | 180 | 270;
+  flip: boolean;
+  sourceCorner: HoleDatumCorner | null;
+  targetCorner: HoleDatumCorner | null;
+};
+export type HoleDatumState = { state: "empty"; version: null } | {
+  version: string; sourceId: string; sourceName: string;
+} & ({ state: "fixed"; datum: HoleDatum } | { state: "stale"; reason: "drawing" | "surface" });
+type HoleDatumAction = { action: "read"; sourceId?: string } |
+  { action: "unlock"; sourceId: string; version: string } |
+  { action: "lock"; sourceId: string; version: string | null; datum: HoleDatum };
+
 const holeImportPath = (project: string) => projectPath(project) + "/hole-imports";
 export const holeImportFileUrl = (project: string, id: string, kind: "preview" | "original") =>
   base + holeImportPath(project) + "/" + encodeURIComponent(id) + "/" + kind;
@@ -418,6 +435,10 @@ export const applyHoleImports = (project: string, data: {
 }, signal: AbortSignal) => request<SavedCabinetDraft>(holeImportPath(project) + "/apply", data, signal);
 export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
   request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
+export const requestHoleDatum = (project: string, data: {
+  face: string; geometryRevision: number; draftGeometry: boolean;
+} & HoleDatumAction, signal: AbortSignal) =>
+  request<HoleDatumState>(holeImportPath(project) + "/datum", data, signal);
 
 export const initializeCabinet = (task: string) =>
   request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });

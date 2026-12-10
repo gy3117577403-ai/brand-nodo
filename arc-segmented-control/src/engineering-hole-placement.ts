@@ -1,4 +1,4 @@
-import type { CabinetFace, CabinetHole, CutContour, HoleImportDrawing } from "./engineering-api";
+import type { CabinetFace, CabinetHole, CutContour, HoleDatumCorner, HoleImportDrawing } from "./engineering-api";
 
 export type Point = { x: number; y: number };
 export type Bounds = { left: number; right: number; bottom: number; top: number };
@@ -32,7 +32,7 @@ export function encloses(bounds: Bounds, shape: Bounds) {
 type SourceFrame = Bounds & { id: number };
 export type PlateFrame = Bounds & { fromGuides?: boolean };
 
-export function datumCorners(bounds: Bounds) {
+export function datumCorners(bounds: Bounds): { label: HoleDatumCorner; point: Point }[] {
   return [
     { label: "左下", point: { x: bounds.left, y: bounds.bottom } },
     { label: "右下", point: { x: bounds.right, y: bounds.bottom } },
@@ -41,7 +41,8 @@ export function datumCorners(bounds: Bounds) {
   ];
 }
 
-export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace, scale: number, area: Bounds): PlateFrame | null {
+export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace, scale: number, area: Bounds,
+  selected?: ReadonlySet<number>): PlateFrame | null {
   if (geometry.image || !Number.isFinite(scale) || scale <= 0) return null;
   const nearSize = (size: number, expected: number) => Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
   const ranked: { frame: PlateFrame; score: number }[] = [];
@@ -53,7 +54,8 @@ export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace
   }
 
   for (const shape of geometry.holes) {
-    if (!shape.reference && !shape.crossLayerEdges && (shape.type === "rectangle" || shape.type === "profile")) {
+    if (!selected?.has(shape.id) && !shape.reference && !shape.crossLayerEdges
+        && (shape.type === "rectangle" || shape.type === "profile")) {
       consider(boundsOf(shape, shape));
     }
   }
@@ -103,13 +105,19 @@ export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace
   });
 }
 
-export function sourcePlateDatum(frames: SourceFrame[], candidates: Candidate[], scale: number): Point | null {
-  if (!candidates.length) return null;
-  const boxes = candidates.map(hole => boundsOf(hole, hole));
-  const matching = frames.filter(frame => boxes.every(box => encloses(frame, box)));
+export function automaticPlateFrame(frames: SourceFrame[], geometry: HoleImportDrawing, face: CabinetFace,
+  candidates: Candidate[], scale: number): PlateFrame | null {
+  if (!candidates.length || !Number.isFinite(scale) || scale <= 0) return null;
+  // A cut contour can cross an edge and still belong to the view containing its center.
+  const matching = frames.filter(frame => candidates.every(hole => includesPoint(frame, hole)));
   const first = matching[0];
-  if (!first || matching.some(frame => Math.hypot(frame.left - first.left, frame.bottom - first.bottom) * scale > .02)) return null;
-  return { x: first.left, y: first.bottom };
+  if (first) {
+    return matching.some(frame => Math.hypot(frame.left - first.left, frame.bottom - first.bottom) * scale > .02) ? null : first;
+  }
+  const x = candidates.map(hole => hole.x), y = candidates.map(hole => hole.y);
+  return suggestPlateFrame(geometry, face, scale, {
+    left: Math.min(...x), right: Math.max(...x), bottom: Math.min(...y), top: Math.max(...y),
+  }, new Set(candidates.map(hole => hole.id)));
 }
 
 export function selectableProfile(shape: Outline): shape is Extract<Outline, { type: "profile" }> & { contour: CutContour } {

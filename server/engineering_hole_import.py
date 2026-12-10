@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 import engineering_cabinet as cabinet
+import engineering_openings as openings
 from engineering_takeoff import output_folder, read_output
 from workspace_common import encoded, need, string
 
@@ -36,6 +37,15 @@ CREATE TABLE IF NOT EXISTS engineering_hole_source_faces(
     face TEXT NOT NULL,
     PRIMARY KEY(source_id,face)
 );
+CREATE TABLE IF NOT EXISTS engineering_hole_datums(
+    project_id TEXT NOT NULL REFERENCES engineering_model_projects(id) ON DELETE CASCADE,
+    face TEXT NOT NULL,
+    source_id TEXT NOT NULL REFERENCES engineering_hole_sources(id) ON DELETE CASCADE,
+    surface TEXT NOT NULL,
+    version TEXT NOT NULL,
+    datum TEXT NOT NULL,
+    PRIMARY KEY(project_id,face)
+);
 """
 PREVIEWS = {
     "dxf": ("source-preview.svg", "image/svg+xml"),
@@ -48,11 +58,74 @@ PREVIEWS = {
 def source(db, project, reference):
     need(isinstance(reference, str) and re.fullmatch(r"[0-9a-f]{32}", reference), "孔组原图不存在。", 404)
     row = db.execute(
-        """SELECT id, face, name, format, result FROM engineering_hole_sources
+        """SELECT id, face, name, format, digest, result FROM engineering_hole_sources
            WHERE id=? AND project_id=?""", (reference, project),
     ).fetchone()
     need(row, "孔组原图不存在。", 404)
     return row
+
+
+def fixed_datum(db, project, face):
+    return db.execute(
+        """SELECT d.*,s.name,s.format,s.digest FROM engineering_hole_datums d
+           JOIN engineering_hole_sources s ON s.id=d.source_id
+           WHERE d.project_id=? AND d.face=?""", (project, face),
+    ).fetchone()
+
+
+def surface_key(mesh, face):
+    # A new cut revision can reuse the datum while the registered plane stays the same.
+    fields = ("part", "width", "height", "origin", "uAxis", "vAxis", "normal", "thickness")
+    geometry = mesh.get("parameters", {}).get("configuration", {})
+    spec = [mesh.get("doorHinge", ""), geometry.get("templateId"), *[face.get(key) for key in fields]]
+    return hashlib.sha256(encoded(spec).encode()).hexdigest()
+
+
+def datum_status(row, drawing, surface):
+    if row is None:
+        return {"state": "empty", "version": None}
+    result = {"version": row["version"], "sourceId": row["source_id"], "sourceName": row["name"]}
+    if drawing is not None and (drawing["format"], drawing["digest"]) != (row["format"], row["digest"]):
+        return {**result, "state": "stale", "reason": "drawing"}
+    if row["surface"] != surface:
+        return {**result, "state": "stale", "reason": "surface"}
+    return {**result, "state": "fixed", "datum": json.loads(row["datum"])}
+
+
+def valid_datum(value):
+    need(isinstance(value, dict), "请先确认图纸和板面的基准。")
+    for key in ("from", "to"):
+        point = value.get(key)
+        need(isinstance(point, dict) and set(point) == {"x", "y"} and all(map(openings.finite, point.values())),
+             "基准坐标无效。")
+    scale, turn = value.get("scale"), value.get("turn")
+    need(openings.finite(scale) and scale > 0 and type(turn) is int and turn in (0, 90, 180, 270)
+         and type(value.get("flip")) is bool, "基准比例或方向无效。")
+    corners = ("左下", "右下", "左上", "右上", None)
+    need(value.get("sourceCorner") in corners and value.get("targetCorner") in corners, "基准角点无效。")
+    return {key: value.get(key) for key in ("from", "to", "scale", "turn", "flip", "sourceCorner", "targetCorner")}
+
+
+def update_datum(db, project, face, drawing, surface, data, previous):
+    current = datum_status(previous, drawing, surface)
+    action = data["action"]
+    if action == "read":
+        return current
+    need(drawing is not None and drawing["result"], "请先载入原图。", 409)
+    need("version" in data and data["version"] == current["version"], "固定基准已更新，请重新读取后再操作。", 409)
+    if action == "unlock":
+        need(current["state"] == "fixed", "当前板面的固定基准已变化，请重新确认。", 409)
+        db.execute("DELETE FROM engineering_hole_datums WHERE project_id=? AND face=?", (project, face))
+        return datum_status(None, drawing, surface)
+    datum = valid_datum(data.get("datum"))
+    db.execute(
+        """INSERT INTO engineering_hole_datums(project_id,face,source_id,surface,version,datum)
+           VALUES(?,?,?,?,?,?)
+           ON CONFLICT(project_id,face) DO UPDATE SET source_id=excluded.source_id,surface=excluded.surface,
+           version=excluded.version,datum=excluded.datum""",
+        (project, face, drawing["id"], surface, uuid.uuid4().hex, encoded(datum)),
+    )
+    return datum_status(fixed_datum(db, project, face), drawing, surface)
 
 
 def check_sources(db, project, holes):

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { datumCorners, edgeClearance, outlineDistance, placeHoleGroup, profilePath, sourcePlateDatum,
+import { automaticPlateFrame, datumCorners, edgeClearance, outlineDistance, placeHoleGroup, profilePath,
   sourcePlateFrames, suggestPlateFrame } from "../arc-segmented-control/src/engineering-hole-placement.ts";
 
 const face = { id: "door", width: 595, height: 794, margin: 2 };
@@ -46,10 +46,12 @@ test("框选孔组只从包含全部选孔的唯一同尺寸板框取左下基�
   const other = { ...panel, id: 8, x: 1200 };
   const drawing = { unit: "mm", layers: [], holes: [panel, other] };
   const frames = sourcePlateFrames(drawing, face, 1);
-  assert.deepEqual(sourcePlateDatum(frames, [aperture], 1), { x: 100, y: 200 });
-  assert.equal(sourcePlateDatum(frames, [aperture, { ...aperture, x: 1200 }], 1), null);
+  const matched = automaticPlateFrame(frames, drawing, face, [aperture], 1);
+  assert.deepEqual(datumCorners(matched)[0].point, { x: 100, y: 200 });
+  assert.equal(automaticPlateFrame(frames, drawing, face, [aperture, { ...aperture, x: 1200 }], 1), null);
   const ambiguous = sourcePlateFrames({ ...drawing, holes: [panel, { ...other, x: 398.5 }] }, face, 1);
-  assert.equal(sourcePlateDatum(ambiguous, [aperture], 1), null);
+  assert.equal(automaticPlateFrame(ambiguous, drawing, face, [aperture], 1), null);
+  assert.equal(automaticPlateFrame(frames, drawing, face, [{ ...aperture, x: 102 }], 1)?.left, 100);
   assert.deepEqual(sourcePlateFrames({ ...drawing, image: { width: 1350, height: 900 } }, face, 1), []);
 });
 
@@ -61,6 +63,9 @@ test("顶板有倒角和尺寸差时可定位边线交点，同名画面角点�
   } };
   const frame = suggestPlateFrame(board, top, 1, { left: 110, right: 690, bottom: 30, top: 240 });
   assert.deepEqual(frame, { left: 100, right: 700, bottom: 20, top: 250, fromGuides: true });
+  const throughEdge = { ...circle, x: 690, y: 30, diameter: 40 };
+  const selected = automaticPlateFrame([], board, top, [throughEdge], 1);
+  assert.deepEqual(selected, frame);
   assert.deepEqual(datumCorners(frame).find(corner => corner.label === "右下").point, { x: 700, y: 20 });
   assert.deepEqual(sourcePlateFrames(board, top, 1), []);
   assert.equal(suggestPlateFrame(board, top, 1, { left: 50, right: 75, bottom: 90, top: 95 }), null);

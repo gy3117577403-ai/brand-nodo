@@ -248,6 +248,62 @@ class ModelProjectTest(unittest.TestCase):
         self.denied(409, lambda: self.project(key, path, request))
         self.assertEqual(self.project(key)["workingDraft"], result)
 
+    def test_fixed_datum_is_per_plate_and_invalidates_changed_sources_and_surfaces(self):
+        created = self.request("/model-projects", self.local_project(model="AE-101", doorHinge="right"))
+        key = created["project"]["id"]
+        plate = {"id": "top", "part": "top", "name": "顶板", "width": 597, "height": 225.9,
+                 "origin": [1.5, 248.4, 800], "uAxis": [1, 0, 0], "vAxis": [0, -1, 0], "normal": [0, 0, 1]}
+        door = {"id": "door", "part": "door", "name": "门板", "width": 595, "height": 794,
+                "origin": [2.5, 0, 3], "uAxis": [1, 0, 0], "vAxis": [0, 0, 1], "normal": [0, -1, 0]}
+        self.project(key, "/generate", {"version": created["workingDraft"]["version"]})
+        self.finish_cad(key, 1, faces=[plate, door])
+        first_view = self.project(key)
+        path = "/hole-imports/datum"
+        a, same, other = ("a" * 32, "b" * 32, "c" * 32)
+        with self.db:
+            self.db.executemany(
+                """INSERT INTO engineering_hole_sources(id,project_id,face,name,format,digest,content,result)
+                   VALUES(?,?,?,?,'dwg',?,?,'{"holes":[]}')""",
+                [(a, key, "top", "顶板原图.dwg", "original", b"original"),
+                 (same, key, "door", "顶板原图.dwg", "original", b"original"),
+                 (other, key, "top", "新版.dwg", "new", b"new")],
+            )
+        full = {"face": "top", "geometryRevision": 1, "draftGeometry": False}
+        read = {"action": "read", **full}
+        point = {"from": {"x": -1895.324385, "y": 1959.98354}, "to": {"x": 0, "y": 0}, "scale": 1,
+                 "turn": 0, "flip": False, "sourceCorner": "右下", "targetCorner": "右下"}
+        self.assertEqual(self.project(key, path, read)["state"], "empty")
+        locked = self.project(key, path, {**full, "action": "lock", "sourceId": a, "version": None, "datum": point})
+        self.assertEqual((locked["state"], locked["datum"]), ("fixed", point))
+        self.assertEqual(self.project(key, path, read), locked)
+        self.assertEqual(self.project(key, path, {**read, "sourceId": same}), locked)
+        self.assertEqual(self.project(key, path, {**read, "face": "door"})["state"], "empty")
+        changed = self.project(key, path, {**read, "sourceId": other})
+        self.assertEqual((changed["state"], changed["reason"]), ("stale", "drawing"))
+        self.assertNotIn("datum", changed)
+        self.denied(409, lambda: self.project(key, path, {**full, "action": "unlock", "sourceId": a, "version": "0" * 32}))
+        self.assertEqual(self.project(key)["workingDraft"], first_view["workingDraft"])
+
+        draft = first_view["workingDraft"]
+        draft["value"] = wb.engineering_projects.initial_draft(first_view["source"])
+        draft["value"]["dimensions"]["width"] = "1020"
+        draft = self.project(key, "/draft", draft)
+        review = self.project(key, "/generate", {"version": draft["version"]})["saveDecision"]
+        self.project(key, "/generate", {"version": draft["version"], "confirmation": review["confirmation"]})
+        self.finish_cad(key, 2, faces=[{**plate, "width": 1017}, door])
+        self.assertEqual(self.project(key)["activeRevision"], 2)
+        revised = {**full, "geometryRevision": 2, "sourceId": a}
+        mismatch = self.project(key, path, {**revised, "action": "read"})
+        self.assertEqual((mismatch["state"], mismatch["reason"]), ("stale", "surface"))
+        self.assertNotIn("datum", mismatch)
+        self.denied(409, lambda: self.project(key, path, {**full, "action": "unlock",
+                                                        "sourceId": a, "version": locked["version"]}))
+        reset = self.project(key, path, {**revised, "action": "lock", "version": mismatch["version"], "datum": point})
+        self.assertNotEqual(reset["version"], locked["version"])
+        self.assertEqual(self.project(key, path, {**revised, "action": "unlock", "version": reset["version"]})["state"], "empty")
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, path, {**revised, "action": "read"}))
+
     def test_linked_cut_cannot_be_removed_from_an_archived_model(self):
         data = self.local_project()
         key = data["id"]

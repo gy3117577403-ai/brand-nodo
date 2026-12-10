@@ -744,6 +744,7 @@ class Handler(BaseHTTPRequestHandler):
             limit = {
                 ("hole-imports",): hole_import.MAX_REQUEST,
                 ("hole-imports", "apply"): 4 * 1024 * 1024,
+                ("hole-imports", "datum"): 4096,
                 ("draft",): 4 * 1024 * 1024,
             }.get(tuple(path), 1024 * 1024)
             need(0 < length <= limit, "工程资料过大。", 413)
@@ -787,6 +788,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_hole_import(self, db, reference, path, read, member, exchange, data):
         row, task = engineering_projects.find(db, COMPANY, member, reference)
+        if not read and path == ["datum"]:
+            if data.get("action") == "read":
+                result = engineering_projects.hole_datum(db, row, task, data) if row else {"state": "empty", "version": None}
+            else:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    row, task = engineering_projects.find(db, COMPANY, member, reference)
+                    need(row, "请先导入工程原图。", 409)
+                    result = engineering_projects.hole_datum(db, row, task, data)
+            return self.reply(200, encoded(result).encode())
         need(row, "此工程尚无孔组。", 404)
         if not read:
             need(not path or path == ["apply"], "孔组地址无效。", 404)
