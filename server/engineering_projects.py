@@ -10,6 +10,7 @@ import engineering_changes as changes
 import engineering_handedness as handedness
 import engineering_handoff as engineering
 import engineering_hole_import as hole_import
+import engineering_hole_roles as hole_roles
 import engineering_openings as openings
 import engineering_stock as stock
 import engineering_takeoff as takeoff
@@ -381,6 +382,12 @@ def start_hole_import(db, row, task, data, exchange):
     return hole_import.start(db, row["id"], face, data, exchange)
 
 
+def hole_import_roles(db, row, task, data):
+    _, shown, workspace = hole_geometry_revision(db, row, task, data)
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
+    return hole_roles.classify(hole_import.ready_geometry(db, row["id"], data.get("sourceId")), mesh.get("faces", []))
+
+
 def apply_hole_batch(db, row, task, data):
     draft, mesh = hole_import_geometry(db, row, task, data)
     proposed = data.get("holes")
@@ -399,6 +406,21 @@ def apply_hole_batch(db, row, task, data):
         numbered.append({**hole, "id": f"H{number}"})
     added = openings.normalize(numbered, keep_source=True)
     openings.validate_faces(mesh, added)
+
+    sources = {}
+    for raw, hole in zip(proposed, added):
+        source = hole["sourceId"]
+        if source not in sources:
+            drawing = hole_import.ready_geometry(db, row["id"], source)
+            roles = hole_roles.classify(drawing, mesh.get("faces", []))
+            sources[source] = ({shape["id"]: shape for shape in drawing["holes"]}, set(roles["frames"]), set(roles["review"]))
+        candidates, frames, review = sources[source]
+        contour = raw.get("sourceContourId")
+        need(type(contour) is int and contour in candidates, "孔组缺少可核对的原图轮廓。请重新选孔。")
+        candidate = candidates[contour]
+        need(contour not in frames and not candidate.get("reference"), "板框和参考线只能用于定位。请重新选孔。")
+        need(contour not in review or raw.get("confirmedOpening") is True, "请先确认该轮廓用作开口。")
+        need(hole_roles.matches_source(candidate, hole, raw.get("sourceScale")), "开口形状与原图轮廓不符。请重新核对。")
 
     # Source associations and the draft advance together in the caller's transaction.
     for face, source in dict.fromkeys((hole["face"], hole["sourceId"]) for hole in added):

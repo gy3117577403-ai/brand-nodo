@@ -42,7 +42,7 @@ export function datumCorners(bounds: Bounds): { label: HoleDatumCorner; point: P
 }
 
 export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace, scale: number, area: Bounds,
-  selected?: ReadonlySet<number>): PlateFrame | null {
+  selected?: ReadonlySet<number>, frameIds?: ReadonlySet<number>): PlateFrame | null {
   if (geometry.image || !Number.isFinite(scale) || scale <= 0) return null;
   const nearSize = (size: number, expected: number) => Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
   const ranked: { frame: PlateFrame; score: number }[] = [];
@@ -54,7 +54,7 @@ export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace
   }
 
   for (const shape of geometry.holes) {
-    if (!selected?.has(shape.id) && !shape.reference && !shape.crossLayerEdges
+    if (!selected?.has(shape.id) && (frameIds ? frameIds.has(shape.id) : !shape.reference) && !shape.crossLayerEdges
         && (shape.type === "rectangle" || shape.type === "profile")) {
       consider(boundsOf(shape, shape));
     }
@@ -94,11 +94,12 @@ export function suggestPlateFrame(geometry: HoleImportDrawing, face: CabinetFace
   return ambiguous ? null : best.frame;
 }
 
-export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace, scale: number): SourceFrame[] {
+export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace, scale: number,
+  frameIds?: ReadonlySet<number>): SourceFrame[] {
   if (geometry.image || !Number.isFinite(scale) || scale <= 0) return [];
   // Match a closed board outline in physical units, independent of view zoom.
   return geometry.holes.flatMap(shape => {
-    if (shape.reference || shape.crossLayerEdges ||
+    if ((frameIds ? !frameIds.has(shape.id) : shape.reference) || shape.crossLayerEdges ||
         (shape.type !== "rectangle" && !(shape.type === "profile" && shape.contour?.length))) return [];
     if (Math.abs(shape.width * scale - face.width) > .2 || Math.abs(shape.height * scale - face.height) > .2) return [];
     return [{ ...boundsOf(shape, shape), id: shape.id }];
@@ -106,7 +107,7 @@ export function sourcePlateFrames(geometry: HoleImportDrawing, face: CabinetFace
 }
 
 export function automaticPlateFrame(frames: SourceFrame[], geometry: HoleImportDrawing, face: CabinetFace,
-  candidates: Candidate[], scale: number): PlateFrame | null {
+  candidates: Candidate[], scale: number, frameIds?: ReadonlySet<number>): PlateFrame | null {
   if (!candidates.length || !Number.isFinite(scale) || scale <= 0) return null;
   // A cut contour can cross an edge and still belong to the view containing its center.
   const matching = frames.filter(frame => candidates.every(hole => includesPoint(frame, hole)));
@@ -117,7 +118,7 @@ export function automaticPlateFrame(frames: SourceFrame[], geometry: HoleImportD
   const x = candidates.map(hole => hole.x), y = candidates.map(hole => hole.y);
   return suggestPlateFrame(geometry, face, scale, {
     left: Math.min(...x), right: Math.max(...x), bottom: Math.min(...y), top: Math.max(...y),
-  }, new Set(candidates.map(hole => hole.id)));
+  }, new Set(candidates.map(hole => hole.id)), frameIds);
 }
 
 export function selectableProfile(shape: Outline): shape is Extract<Outline, { type: "profile" }> & { contour: CutContour } {

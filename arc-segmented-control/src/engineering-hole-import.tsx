@@ -4,8 +4,8 @@ import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
-import { applyHoleImports, getHoleImport, holeImportFileUrl, requestHoleDatum, startHoleImport, type CabinetFace,
-  type CabinetHole, type HoleDatum, type HoleDatumState, type HoleImportDrawing, type HoleImportStatus,
+import { applyHoleImports, getHoleContourRoles, getHoleImport, holeImportFileUrl, requestHoleDatum, startHoleImport, type CabinetFace,
+  type CabinetHole, type HoleDatum, type HoleDatumState, type HoleImportDrawing, type HoleImportStatus, type ImportedCabinetHole,
   type SavedCabinetDraft } from "./engineering-api";
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
 import { automaticPlateFrame, boundsOf, datumCorners, dimensionsOf, edgeClearance, encloses, holeSizeText, includeOpening, includesPoint,
@@ -14,7 +14,10 @@ import { automaticPlateFrame, boundsOf, datumCorners, dimensionsOf, edgeClearanc
 import { engineeringSelectPopup } from "./engineering-project-picker";
 import "./engineering-hole-import.css";
 
-type Ready = Extract<HoleImportStatus, { state: "ready" }>;
+type Ready = Extract<HoleImportStatus, { state: "ready" }> & {
+  frames: ReadonlySet<number>;
+  review: ReadonlySet<number>;
+};
 type BoardOption = { id: string; name: string; count: number };
 type PendingBoard = { id: string; name: string; selectedCount: number };
 type Alignment = {
@@ -26,6 +29,8 @@ type Alignment = {
 type BoardPlacement = {
   selected: Set<number>;
   reviewContours: Set<number>;
+  confirmedOpenings: Set<number>;
+  confirmedFrames: Set<number>;
   sourceFrame: PlateFrame | null;
   manual: Alignment | null;
   adjusting: boolean;
@@ -36,6 +41,7 @@ type PlacementEdit = Partial<BoardPlacement> | ((previous: BoardPlacement) => Pa
 const emptyAlignment: Alignment = { from: null, target: null, turn: 0, flip: false };
 const emptyPlacement: BoardPlacement = {
   selected: new Set(), reviewContours: new Set(), sourceFrame: null,
+  confirmedOpenings: new Set(), confirmedFrames: new Set(),
   manual: null, adjusting: false, focus: null, profileConfirmed: false,
 };
 const sourceLimit = 5 * 1024 * 1024;
@@ -138,7 +144,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [batch, setBatch] = useState<{ version: number; holes: CabinetHole[] } | null>(null);
+  const [batch, setBatch] = useState<{ version: number; holes: ImportedCabinetHole[] } | null>(null);
   const [placements, setPlacements] = useState<Record<string, BoardPlacement>>({});
   const [datumLookup, setDatumLookup] = useState<{ key: string; result?: HoleDatumState; error?: string }>();
   const [datumRetry, retryDatum] = useState(0);
@@ -186,8 +192,10 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       const status = await getHoleImport(project, id, controller.signal);
       if (controller.signal.aborted) return;
       if (status.state === "ready") {
+        const roles = await getHoleContourRoles(project, { sourceId: id, geometryRevision, draftGeometry }, controller.signal);
+        if (controller.signal.aborted) return;
         if (status.id !== sourceId) setPlacements({});
-        setSource(status);
+        setSource({ ...status, frames: new Set(roles.frames), review: new Set(roles.review) });
         return;
       }
       if (status.state === "failed") throw new Error(status.message);
@@ -284,10 +292,12 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
     }
   }
 
-  function stageBoard(added: CabinetHole[], next?: BoardOption) {
+  function stageBoard(added: ImportedCabinetHole[], next?: BoardOption) {
     if (busy || staleBatch || !added.length || added.some(hole => hole.face !== face.id)) return;
     setBatch(previous => ({ version: previous?.version ?? draftVersion, holes: [...(previous?.holes ?? []), ...added] }));
-    editPlacement(emptyPlacement);
+    editPlacement(previous => ({
+      ...emptyPlacement, confirmedOpenings: previous.confirmedOpenings, confirmedFrames: previous.confirmedFrames,
+    }));
     setError("");
     setNotice(name + "已暂存 " + added.length + " 孔。");
     if (next) onBoardChange(next.id);
@@ -415,7 +425,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   datumState?: HoleDatumState;
   onChangeDatum: (datum: HoleDatum | null) => Promise<boolean>;
   nextBoard?: BoardOption;
-  onStage: (holes: CabinetHole[], next?: BoardOption) => void;
+  onStage: (holes: ImportedCabinetHole[], next?: BoardOption) => void;
   onUnstage: () => void;
   onBoardChange: (id: string) => void;
   canApply: boolean;
@@ -469,17 +479,22 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     return () => window.removeEventListener("keydown", keyboard);
   }, [requestApply]);
 
-  const { selected, manual, focus, profileConfirmed, reviewContours } = selection;
+  const { selected, manual, focus, profileConfirmed, reviewContours, confirmedOpenings, confirmedFrames } = selection;
   const adjusting = selection.adjusting && !fixed;
   const pixelDistance = scalePoints.length === 2 ? Math.hypot(scalePoints[1].x - scalePoints[0].x, scalePoints[1].y - scalePoints[0].y) : 0;
   const estimatedScale = isImage ? (pixelDistance > 0 && Number(distance) > 0 ? Number(distance) / pixelDistance : imageScale)
     : unit ? unitScales[unit] : 0;
   const scale = fixed?.scale ?? estimatedScale;
-  const frames = useMemo(() => sourcePlateFrames(geometry, face, scale), [geometry, face, scale]);
+  const frameIds = useMemo(() => new Set([...source.frames, ...confirmedFrames]), [source.frames, confirmedFrames]);
+  const possibleFrameIds = useMemo(() => new Set([
+    ...frameIds, ...[...source.review].filter(id => !confirmedOpenings.has(id)),
+  ]), [frameIds, source.review, confirmedOpenings]);
+  const frames = useMemo(() => sourcePlateFrames(geometry, face, scale, frameIds), [geometry, face, scale, frameIds]);
   const candidates = useMemo(() => geometry.holes.filter(hole => selected.has(hole.id)), [geometry, selected]);
   const awaitingContours = geometry.holes.filter(hole => reviewContours.has(hole.id));
-  const sourceFrame = useMemo(() => selection.sourceFrame ?? automaticPlateFrame(frames, geometry, face, candidates, scale),
-    [selection.sourceFrame, frames, geometry, face, candidates, scale]);
+  const sourceFrame = useMemo(() => selection.sourceFrame ??
+    automaticPlateFrame(frames, geometry, face, candidates, scale, possibleFrameIds),
+    [selection.sourceFrame, frames, geometry, face, candidates, scale, possibleFrameIds]);
   useEffect(() => {
     if (datumState && !fixed && sourceFrame && !selection.sourceFrame) {
       editPlacement({ sourceFrame });
@@ -503,11 +518,11 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     ? { x: Number(target.u), y: Number(target.v) } : null;
   const datum = to ? boardView(to) : null;
   const toolsOnLeft = reverseDoorU ? Boolean(datum && datum.x > face.width / 2) : reverseU;
-  const eligibleProfile = selectableProfile;
-  const selectable = geometry.holes.filter(hole => !hole.reference && !frames.some(frame => frame.id === hole.id)
-    && (hole.type !== "profile" || (showProfiles || selected.has(hole.id) || hole.crossLayerEdges) && eligibleProfile(hole)));
+  const openingCandidates = geometry.holes.filter(hole => !hole.reference && !frameIds.has(hole.id));
+  const selectable = openingCandidates.filter(hole => hole.type !== "profile" ||
+    (showProfiles || selected.has(hole.id) || hole.crossLayerEdges) && selectableProfile(hole));
   const selectableIds = new Set(selectable.map(hole => hole.id));
-  const profilesAvailable = !isImage && geometry.holes.some(hole => !hole.reference && eligibleProfile(hole));
+  const profilesAvailable = !isImage && openingCandidates.some(selectableProfile);
   const datumAvailable = Boolean(datumState && from && to && scale > 0 && Number.isFinite(scale));
   const placement = datumAvailable && from && to ? placeHoleGroup({
     candidates, sourceId: source.id, from, to, scale, turn, flip,
@@ -528,6 +543,15 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     : isImage && !imageScale && scalePoints.length < 2 ? "在原图上取两个已知距离的点。"
     : !scale ? (isImage ? "填写两点的实际距离。" : "先确认图纸单位。")
     : !from ? "在原图上点取孔组基准。" : !datum ? "在目标板面点取对应基准。" : "核对整组方向和落点。";
+
+  function outlineState(hole: Candidate) {
+    if (frameIds.has(hole.id)) return "frame";
+    if (inspected?.source.id === hole.id) return "focus";
+    if (selected.has(hole.id)) return "selected";
+    if (!selectableIds.has(hole.id)) return "reference";
+    if (reviewContours.has(hole.id) || hole.crossLayerEdges) return "cross-layer";
+    return source.review.has(hole.id) && !confirmedOpenings.has(hole.id) ? "possible-frame" : "candidate";
+  }
 
   function editAlignment(update: Partial<Alignment>) {
     if (!fixed) editPlacement(previous => ({ manual: { ...(previous.manual ?? emptyAlignment), ...update } }));
@@ -559,25 +583,43 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     }
   }
 
-  function toggle(id: number) {
+  function excludeContour(id: number) {
     editPlacement(previous => {
-      const next = new Set(previous.selected);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return { selected: next, focus: next.has(id) ? id : null, profileConfirmed: false };
+      const selected = new Set(previous.selected);
+      const reviewContours = new Set(previous.reviewContours);
+      selected.delete(id);
+      reviewContours.delete(id);
+      return { selected, reviewContours, focus: previous.focus === id ? null : previous.focus, profileConfirmed: false };
     });
   }
 
-  function queueContour(hole: Candidate) {
-    editPlacement(previous => ({ reviewContours: new Set([...previous.reviewContours, hole.id]) }));
+  function addContours(hits: Candidate[], focus: number | null = null) {
+    if (!hits.length) return;
+    editPlacement(previous => {
+      const selected = new Set(previous.selected);
+      const reviewContours = new Set(previous.reviewContours);
+      for (const hole of hits) {
+        if ((source.review.has(hole.id) || hole.crossLayerEdges) && !previous.confirmedOpenings.has(hole.id)) {
+          reviewContours.add(hole.id);
+        } else selected.add(hole.id);
+      }
+      return { selected, reviewContours, focus, profileConfirmed: false };
+    });
   }
 
-  function settleContour(id: number, include: boolean) {
+  function settleContour(hole: Candidate, purpose: "opening" | "frame") {
+    const { id } = hole;
     editPlacement(previous => {
       const reviewContours = new Set(previous.reviewContours);
       reviewContours.delete(id);
-      return include ? { reviewContours, selected: new Set([...previous.selected, id]), focus: id, profileConfirmed: false }
-        : { reviewContours };
+      if (purpose === "frame") return {
+        reviewContours, confirmedFrames: new Set([...previous.confirmedFrames, id]), sourceFrame: boundsOf(hole, hole),
+      };
+      return {
+        reviewContours, confirmedOpenings: new Set([...previous.confirmedOpenings, id]),
+        selected: new Set([...previous.selected, id]), focus: id, profileConfirmed: false,
+        ...(source.review.has(id) ? { sourceFrame: null } : {}),
+      };
     });
   }
 
@@ -604,13 +646,13 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     if (!adjusting) {
       const hole = pickedHole(selectable, point, radius / 4);
       if (hole && selected.has(hole.id)) editPlacement({ focus: hole.id });
-      else if (hole?.crossLayerEdges) queueContour(hole);
-      else if (hole) toggle(hole.id);
+      else if (hole) addContours([hole], hole.id);
       return;
     }
     if (!includesPoint(bounds, point)) return;
     if (pickingFrame) {
-      const located = suggestPlateFrame(geometry, face, scale, { left: point.x, right: point.x, bottom: point.y, top: point.y });
+      const located = suggestPlateFrame(geometry, face, scale, { left: point.x, right: point.x, bottom: point.y, top: point.y },
+        selected, possibleFrameIds);
       if (located) {
         editPlacement({ sourceFrame: located });
         setSourceFocus({ ...located });
@@ -628,14 +670,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
 
   function boxSelect(box: Bounds) {
     if (busy) return;
-    const hits = selectable.filter(hole => encloses(box, boundsOf(hole, hole)));
-    const unselected = hits.filter(hole => !selected.has(hole.id));
-    if (!unselected.length) return;
-    editPlacement(previous => ({
-      selected: new Set([...previous.selected, ...unselected.filter(hole => !hole.crossLayerEdges).map(hole => hole.id)]),
-      reviewContours: new Set([...previous.reviewContours, ...unselected.filter(hole => hole.crossLayerEdges).map(hole => hole.id)]),
-      focus: null, profileConfirmed: false,
-    }));
+    addContours(selectable.filter(hole => !selected.has(hole.id) && !reviewContours.has(hole.id) &&
+      encloses(box, boundsOf(hole, hole))));
   }
 
   function setTargetPoint(point: Point) {
@@ -678,7 +714,10 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     setTargetFocus({ ...board });
   }
   function stage(next?: BoardOption) {
-    if (canStage) onStage(placed.map(row => row.hole), next);
+    if (canStage) onStage(placed.map(row => ({
+      ...row.hole, sourceId: source.id, sourceContourId: row.source.id, sourceScale: scale,
+      confirmedOpening: confirmedOpenings.has(row.source.id),
+    })), next);
   }
   return <>
     <div className="eng-import-panes" data-adjusting={adjusting || undefined}>
@@ -700,8 +739,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
           {imageUrl && <image href={imageUrl} x={bounds.left} y={-bounds.top}
             width={bounds.right - bounds.left} height={bounds.top - bounds.bottom} preserveAspectRatio="none" />}
           {geometry.holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
-            state={inspected?.source.id === hole.id ? "focus" : selected.has(hole.id) ? "selected"
-              : selectableIds.has(hole.id) ? (hole.crossLayerEdges ? "cross-layer" : "candidate") : "reference"} />)}
+            state={outlineState(hole)} />)}
           {adjusting && sourceFrame && <>
             <rect className="eng-import-source-frame" x={sourceFrame.left} y={-sourceFrame.top}
               width={sourceFrame.right - sourceFrame.left} height={sourceFrame.top - sourceFrame.bottom}
@@ -718,9 +756,9 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
           <summary>轮廓列表 <small>{selectable.length} 个可选</small></summary>
           <div className="eng-import-candidate-list">
             {selectable.map(hole => <label key={hole.id}>
-              <input type="checkbox" checked={selected.has(hole.id)} disabled={busy}
-                onChange={() => hole.crossLayerEdges && !selected.has(hole.id) ? queueContour(hole) : toggle(hole.id)} />
-              {label(hole)}{hole.crossLayerEdges && " · 跨层"}
+              <input type="checkbox" checked={selected.has(hole.id) || reviewContours.has(hole.id)} disabled={busy}
+                onChange={event => event.currentTarget.checked ? addContours([hole], hole.id) : excludeContour(hole.id)} />
+              {label(hole)}{source.review.has(hole.id) ? " · 用途待确认" : hole.crossLayerEdges && " · 跨层"}
             </label>)}
           </div>
         </details>}
@@ -813,7 +851,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
         U {millimetres(inspected.hole.u)} / V {millimetres(inspected.hole.v)}</span>
       <small>U 起边 / 末边、V 起边 / 末边净距 {edgeClearance(inspected.hole, face).map(millimetres).join(" / ")} mm</small>
       {inspected.state === "conflict" && <span role="alert" className="eng-import-error">{inspected.note}</span>}
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => toggle(inspected.source.id)}>排除此孔</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => excludeContour(inspected.source.id)}>排除此孔</Button>
     </div>}
     <footer className="eng-import-footer">
       {awaitingContours.length > 0 && <section className="eng-import-contour-review" aria-label="待确认轮廓">
@@ -822,9 +860,14 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
             <Scan size={14} aria-hidden="true" />
             <strong>待确认轮廓 · {shapeNames[hole.type]} {scale ? dimensionsOf(hole).map(value => millimetres(value * scale)).join(" × ") + " mm" : ""}</strong>
           </button>
-          <small>{hole.crossLayerEdges} 段线弧 · {hole.layers?.length ?? 2} 个图层</small>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => settleContour(hole.id, false)}>排除轮廓</Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => settleContour(hole.id, true)}>确认选入孔组</Button>
+          <small>{source.review.has(hole.id) ? "轮廓接近板框，确认用途。"
+            : `${hole.crossLayerEdges} 段线弧 · ${hole.layers?.length ?? 2} 个图层`}</small>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => excludeContour(hole.id)}>排除轮廓</Button>
+          {source.review.has(hole.id) && <Button size="sm" variant="secondary" disabled={busy}
+            onClick={() => settleContour(hole, "frame")}>用作板框</Button>}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => settleContour(hole, "opening")}>
+            {source.review.has(hole.id) ? "作为开口" : "确认选入孔组"}
+          </Button>
         </div>)}
       </section>}
       {showIssues && conflicts.length > 0 && <section className="eng-import-issues" aria-label="需处理的孔位">
@@ -837,7 +880,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
               <small>U{millimetres(row.hole.u)} / V{millimetres(row.hole.v)}</small>
             </button>
             <Button size="sm" variant="ghost" disabled={busy} aria-label={"排除" + label(row.source)}
-              onClick={() => toggle(row.source.id)}>排除</Button>
+              onClick={() => excludeContour(row.source.id)}>排除</Button>
           </li>)}
         </ul>
       </section>}
@@ -873,7 +916,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
           <Button variant="secondary" disabled={busy || Boolean(fixed) || !selected.size}
             onClick={() => editPlacement({ adjusting: true })}>调整基准</Button>
           {(selected.size > 0 || reviewContours.size > 0) && !canStage && <Button variant="ghost" disabled={busy}
-            onClick={() => editPlacement(emptyPlacement)}>清空选孔</Button>}
+            onClick={() => editPlacement({ ...emptyPlacement, confirmedOpenings, confirmedFrames })}>清空选孔</Button>}
           <Button variant="secondary" disabled={!canStage} onClick={() => stage()}>保存本板开孔</Button>
           {nextBoard && <Button variant="secondary" disabled={!canStage} title={"暂存后切到" + nextBoard.name}
             onClick={() => stage(nextBoard)}>

@@ -219,31 +219,49 @@ class ModelProjectTest(unittest.TestCase):
         draft["value"]["holes"] = [existing]
         saved = self.project(key, "/draft", draft)
         source_id = "e" * 32
+        contour = {"type": "rectangle", "layer": "AM_0", "x": 0, "y": 0, "width": 488, "height": 690}
+        drawing = {"unit": "mm", "holes": [
+            {"id": 1, "type": "circle", "layer": "CUT", "x": 0, "y": 0, "diameter": 1.5},
+            {**contour, "id": 2, "width": 300, "height": 40},
+            {**contour, "id": 3},
+            {**contour, "id": 4, "width": 493, "height": 696},
+            {**contour, "id": 5, "x": 650, "width": 450, "height": 650},
+        ]}
         with self.db:
             self.db.execute(
                 """INSERT INTO engineering_hole_sources(id,project_id,face,name,format,digest,content,result)
                    VALUES(?,?,?,?,?,?,?,?)""",
-                (source_id, key, "door", "整柜.dxf", "dxf", "drawing", b"original", '{"holes":[]}'),
+                (source_id, key, "door", "整柜.dxf", "dxf", "drawing", b"original", json.dumps(drawing)),
             )
-        mount = {"face": "mount", "u": 40, "v": 95, "type": "circle", "diameter": 10, "sourceId": source_id}
-        door = {**mount, "face": "door", "u": 180}
+        mount = {"face": "mount", "u": -0.5, "v": 95, "type": "circle", "diameter": 1.5,
+                 "sourceId": source_id, "sourceContourId": 1, "sourceScale": 1}
+        door = {**mount, "face": "door", "u": 180, "type": "rectangle", "width": 300, "height": 40,
+                "sourceContourId": 2}
         request = {"holes": [mount, door], "draftVersion": saved["version"],
                    "geometryRevision": 1, "draftGeometry": False}
+        self.assertEqual(self.project(key, "/hole-imports/roles", {
+            "sourceId": source_id, "geometryRevision": 1, "draftGeometry": False,
+        }), {"frames": [3, 4], "review": [5]})
         path = "/hole-imports/apply"
+        outline = {**door, "sourceContourId": 4, "width": 493, "height": 696, "confirmedOpening": True}
+        ambiguous = {**door, "sourceContourId": 5, "width": 450, "height": 650}
         self.denied(404, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "sourceId": "0" * 32}]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, outline]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, ambiguous]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "width": 0}]}))
+        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "width": 301}]}))
         self.assertEqual(self.project(key)["workingDraft"], saved)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 0)
-        self.denied(422, lambda: self.project(key, path, {**request, "holes": [mount, {**door, "diameter": 0}]}))
-        mount.update(u=-0.5, diameter=1.5)
-        door.update(type="rectangle", width=300, height=40)
+        request["holes"].append({**ambiguous, "confirmedOpening": True})
         result = self.project(key, path, request)
         self.assertEqual(result["version"], saved["version"] + 1)
         self.assertEqual(result["value"]["holes"][0], saved["value"]["holes"][0])
         self.assertEqual([(hole["u"], hole.get("diameter"), hole.get("width"), hole.get("height"))
-                          for hole in result["value"]["holes"][1:]], [(-0.5, 1.5, None, None), (180, None, 300, 40)])
+                          for hole in result["value"]["holes"][1:]],
+                         [(-0.5, 1.5, None, None), (180, None, 300, 40), (180, None, 450, 650)])
         self.assertEqual([(hole["face"], hole["sourceId"]) for hole in result["value"]["holes"][1:]],
-                         [("mount", source_id), ("door", source_id)])
-        self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3"])
+                         [("mount", source_id), ("door", source_id), ("door", source_id)])
+        self.assertEqual(result["value"]["lastHoleGroup"], ["H2", "H3", "H4"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM engineering_hole_source_faces").fetchone()[0], 1)
         self.denied(409, lambda: self.project(key, path, request))
         self.assertEqual(self.project(key)["workingDraft"], result)

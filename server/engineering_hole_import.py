@@ -151,6 +151,12 @@ def bind_face(db, project, face, reference):
     return row["id"]
 
 
+def ready_geometry(db, project, reference):
+    row = source(db, project, reference)
+    need(row["result"], "请等待原图识别完成后再应用孔组。", 409)
+    return json.loads(row["result"])
+
+
 def start(db, project, face, data, exchange):
     name = string(data.get("name"), 180)
     suffix = name.rsplit(".", 1)[-1].lower()

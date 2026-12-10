@@ -108,6 +108,8 @@
 .eng-import-outline { fill: transparent; stroke: var(--import-purple); stroke-width: 1.3; }
 .eng-import-outline[data-state="candidate"] { stroke-dasharray: 4 2; opacity: .76; }
 .eng-import-outline[data-state="reference"] { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .45; }
+.eng-import-outline[data-state="frame"] { stroke: var(--muted); opacity: .68; }
+.eng-import-outline[data-state="possible-frame"] { stroke: var(--muted); stroke-dasharray: 5 3; opacity: .74; }
 .eng-import-outline[data-state="archived"], .eng-import-outline[data-state="existing"] {
   fill: var(--well); stroke: var(--muted);
 }

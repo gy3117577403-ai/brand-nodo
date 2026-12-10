@@ -406,6 +406,11 @@ export type HoleImportStatus = { id: string; name: string } & (
   { state: "pending" | "failed"; message: string }
 );
 
+export type HoleContourRoles = { frames: number[]; review: number[] };
+export type ImportedCabinetHole = CabinetHole & {
+  sourceId: string; sourceContourId: number; sourceScale: number; confirmedOpening: boolean;
+};
+
 export type HoleDatumCorner = "左下" | "右下" | "左上" | "右上";
 export type HoleDatum = {
   from: { x: number; y: number };
@@ -431,10 +436,13 @@ export const startHoleImport = (project: string, data: {
 } & ({ name: string; content: string } | { sourceId: string }), signal: AbortSignal) =>
   request<{id: string}>(holeImportPath(project), data, signal);
 export const applyHoleImports = (project: string, data: {
-  holes: CabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+  holes: ImportedCabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
 }, signal: AbortSignal) => request<SavedCabinetDraft>(holeImportPath(project) + "/apply", data, signal);
 export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
   request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
+export const getHoleContourRoles = (project: string, data: {
+  sourceId: string; geometryRevision: number; draftGeometry: boolean;
+}, signal: AbortSignal) => request<HoleContourRoles>(holeImportPath(project) + "/roles", data, signal);
 export const requestHoleDatum = (project: string, data: {
   face: string; geometryRevision: number; draftGeometry: boolean;
 } & HoleDatumAction, signal: AbortSignal) =>
