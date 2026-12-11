@@ -115,6 +115,17 @@ def cabinet_quantity(fields):
     return float(total)
 
 
+def review_total(lines):
+    total = 0
+    for line in lines:
+        price = line.get("unitPriceCents")
+        qty = line["fields"]["quantity"]
+        if price is None or not re.fullmatch(r"\d{1,9}(?:\.\d{1,6})?", qty) or Decimal(qty) <= 0:
+            return None
+        total += int((Decimal(qty) * price).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return total if total <= 9_007_199_254_740_991 else None
+
+
 def approved_review(db, quote_id, number, approved_at):
     return db.execute(
         """SELECT submitted_at,submitted_snapshot FROM quote_review_rounds

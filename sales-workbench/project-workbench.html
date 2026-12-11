@@ -1064,7 +1064,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-grid-1">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
   <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
 </head>
 <body>
@@ -1102,13 +1102,25 @@
         <h1 id="sales-title" class="workspace-title">报价管理</h1>
       </header>
       <section class="queue-panel quote-grid-panel" aria-labelledby="sales-queue-title">
-        <h2 class="sr-only" id="sales-queue-title">我的报价</h2>
-        <div class="quote-grid-toolbar">
+        <span class="sr-only" id="sales-queue-title">我的报价</span>
+        <div class="quote-grid-toolbar" aria-label="报价管理工具栏">
           <div class="sales-tools" aria-label="报价操作">
             <button type="button" class="button primary" id="sales-create-quote">
               <span class="icon icon-plus" aria-hidden="true"></span>新建报价
             </button>
+            <button type="button" class="button" data-ledger-command="import" hidden>导入</button>
             <button type="button" class="button" id="sales-export">导出列表</button>
+            <button type="button" class="button" data-ledger-command="change" disabled hidden>删除</button>
+            <details class="quote-grid-menu" data-ledger-office hidden>
+              <summary class="button">批量操作</summary>
+              <div class="quote-grid-popover quote-ledger-batch">
+                <button type="button" class="button" data-ledger-command="archive" disabled>归档报价</button>
+                <button type="button" class="button" data-ledger-command="clear" disabled>取消勾选</button>
+              </div>
+            </details>
+            <button type="button" class="button" data-ledger-command="history" hidden>操作记录</button>
+            <button type="button" class="button" data-ledger-command="trash" aria-pressed="false" hidden>回收站</button>
+            <button type="button" class="button" data-ledger-command="archived" aria-pressed="false" hidden>归档</button>
             <span class="quote-grid-picked" id="quote-grid-picked" role="status" hidden></span>
           </div>
           <div class="sales-tools sales-list-tools quote-grid-controls">
@@ -1141,6 +1153,12 @@
                 <button type="button" class="button" id="quote-grid-reset-columns">恢复默认</button>
               </div>
             </details>
+            <button type="button" class="button ledger-icon-button" data-ledger-command="refresh" aria-label="刷新报价" title="刷新报价" hidden>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5.3"/></svg>
+            </button>
+            <button type="button" class="button ledger-icon-button" data-ledger-command="focus" aria-label="全屏显示报价" title="全屏显示报价" aria-pressed="false" hidden>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+            </button>
             <details class="quote-grid-menu">
               <summary class="button">统计</summary>
               <div class="quote-grid-popover sales-statistics">
@@ -1227,6 +1245,7 @@
           </table>
           <p class="queue-empty" id="sales-empty" hidden></p>
         </div>
+        <p class="quote-ledger-notice" data-ledger-notice role="status" hidden></p>
         <footer class="quote-grid-footer" aria-label="报价列表分页">
           <div class="quote-grid-footer-group">
             <select id="quote-grid-page-size" aria-label="每页条数">
@@ -1258,6 +1277,58 @@
           <td data-quote-column="submitted" data-field="submitted"></td>
         </tr>
       </template>
+
+      <dialog class="quote-ledger-dialog quote-ledger-drawer" data-ledger-drawer aria-labelledby="quote-ledger-drawer-title">
+        <header class="quote-ledger-dialog-header">
+          <div><span data-ledger-drawer-code class="tabular"></span><h2 id="quote-ledger-drawer-title">报价详情</h2><p data-ledger-drawer-customer></p></div>
+          <button type="button" class="button ledger-close" data-ledger-close aria-label="关闭报价详情" title="关闭报价详情">×</button>
+        </header>
+        <section class="quote-ledger-statusbar" aria-label="报价状态栏">
+          <div class="quote-ledger-statusline">
+            <strong data-ledger-stage></strong><span data-ledger-owner></span>
+            <label data-ledger-version-label hidden>版本 <select data-ledger-version aria-label="报价版本"></select></label>
+          </div>
+          <ol class="quote-ledger-steps" aria-label="报价办理步骤">
+            <li>选型</li><li>核算</li><li>审批</li><li>发出</li>
+          </ol>
+        </section>
+        <div class="quote-ledger-dialog-body">
+          <p class="quote-ledger-notice" data-ledger-drawer-note role="status" hidden></p>
+          <dl class="quote-ledger-facts" data-ledger-facts></dl>
+          <div data-ledger-lines></div>
+          <div data-ledger-review hidden>
+            <label class="quote-ledger-return" hidden>退回原因<textarea data-ledger-review-reason rows="3" maxlength="1000"></textarea></label>
+          </div>
+        </div>
+        <footer class="quote-ledger-dialog-footer">
+          <div class="quote-ledger-adjacent" aria-label="当前列表切换报价">
+            <button type="button" class="button ledger-icon-button" data-ledger-previous aria-label="上一条报价" title="上一条报价">‹</button>
+            <span data-ledger-position class="tabular"></span>
+            <button type="button" class="button ledger-icon-button" data-ledger-next aria-label="下一条报价" title="下一条报价">›</button>
+          </div>
+          <div class="quote-ledger-dialog-actions">
+            <button type="button" class="button" data-ledger-drawer-history>操作记录</button>
+            <button type="button" class="button" data-ledger-drawer-action hidden></button>
+            <button type="button" class="button" data-ledger-return hidden>退回修改</button>
+            <button type="button" class="button primary" data-ledger-approve hidden>批准报价</button>
+            <a class="button primary" data-ledger-open hidden>打开报价原单</a>
+          </div>
+        </footer>
+      </dialog>
+      <dialog class="quote-ledger-dialog quote-ledger-operation" data-ledger-operation aria-labelledby="quote-ledger-operation-title">
+        <header class="quote-ledger-dialog-header">
+          <h2 id="quote-ledger-operation-title"></h2>
+          <button type="button" class="button ledger-close" data-ledger-close aria-label="关闭操作窗口" title="关闭操作窗口">×</button>
+        </header>
+        <div class="quote-ledger-dialog-body">
+          <p class="quote-ledger-notice" data-ledger-operation-note role="status" hidden></p>
+          <div data-ledger-operation-body></div>
+        </div>
+        <footer class="quote-ledger-dialog-footer">
+          <button type="button" class="button" data-ledger-close>关闭</button>
+          <button type="button" class="button primary" data-ledger-confirm hidden></button>
+        </footer>
+      </dialog>
 
       <template id="sales-workspace-template">
         <article class="sales-workspace">
@@ -1429,6 +1500,7 @@
             <li data-quote-step="dispatched">报价发出</li><li data-quote-step="contract">合同</li><li data-quote-step="order">销售订单</li>
           </ol>
           <span class="sales-output-state" id="sales-output-state" role="status" hidden></span>
+          <span id="sales-output-record-meta" class="sales-output-record-meta" hidden></span>
         </div>
       </div>
       <section class="sales-output-bar" id="sales-output-bar" aria-label="报价输出操作栏" hidden>
@@ -1478,12 +1550,12 @@
       <dialog id="sales-output-delete-dialog" aria-labelledby="sales-output-delete-title" aria-describedby="sales-output-delete-description">
         <header class="form-heading"><h2 id="sales-output-delete-title">删除报价草稿</h2></header>
         <div class="form-body">
-          <p id="sales-output-delete-description">确认永久删除报价 <strong id="sales-output-delete-code" class="tabular"></strong>？此操作无法撤销。</p>
+          <p id="sales-output-delete-description">报价 <strong id="sales-output-delete-code" class="tabular"></strong><span id="sales-output-delete-impact"></span></p>
           <p id="sales-output-delete-status" role="status"></p>
         </div>
         <footer class="form-actions">
           <button type="button" class="button" id="sales-output-delete-cancel" autofocus>取消</button>
-          <button type="button" class="button" id="sales-output-delete-confirm" disabled>删除草稿</button>
+          <button type="button" class="button" id="sales-output-delete-confirm" disabled>移入回收站</button>
         </footer>
       </dialog>
       <dialog id="sales-approval-dialog" aria-labelledby="sales-approval-title">
@@ -1981,7 +2053,8 @@
   </dialog>
   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-grid-1"></script>
+  <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
   <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
   <script>
     "use strict";
@@ -4710,7 +4783,9 @@
     const navigationViews = {
       dashboard: [
         viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
-        ...(isSalesSupervisor ? [viewLink("待我审批", "quote", { view: "dashboard", todo: "approval" }, todoAnchor)] : [])
+        ...(isSalesSupervisor ? [viewLink("待我审批", "quote", workspaceAccount
+          ? { role: "sales", scope: "all", queue: "approval" } : { view: "dashboard", todo: "approval" },
+          workspaceAccount ? "" : todoAnchor)] : [])
       ],
       all: [
         ...(supervisorLayout ? [viewLink("全部订单", "projects", { scope: "all" })] : []),
@@ -4759,6 +4834,9 @@
       if (activeView === salesView || activeView === salesRecordView) {
         const listRoute = activeView === salesRecordView && history.state?.salesListHref
           ? new URL(history.state.salesListHref, location.href).searchParams : route;
+        if (workspaceAccount && isSalesSupervisor && listRoute.get("queue") === "approval" && listRoute.get("scope") === "all") {
+          return navigationViews.dashboard[1].href;
+        }
         const requestedScope = listRoute.get("scope") ?? salesWorkbench.currentScope;
         const scope = supervisorLayout && requestedScope !== "mine" ? "all" : "mine";
         return workspaceDestination({ role: "sales", scope, queue: "all" });
@@ -4937,6 +5015,11 @@
       returningFromTask = false;
       returningFromProductionOrder = false;
       let route = new URLSearchParams(location.search);
+      if (workspaceAccount && isSalesSupervisor && route.get("view") === "dashboard" && route.get("todo") === "approval") {
+        const destination = new URL(workspaceDestination({ role: "sales", scope: "all", queue: "approval" }));
+        history.replaceState(history.state, "", destination);
+        route = destination.searchParams;
+      }
       if (!framePreview && !canUseSales) {
         const view = route.get("view");
         const salesOrderView = view === "order-sales"
@@ -4994,6 +5077,7 @@
           for (const dialog of page.querySelectorAll("dialog[open]")) dialog.close();
         }
         salesWorkbench?.closeCreate();
+        if (activeView === salesView) salesWorkbench.leaveList();
         activeView = nextView;
         homeView.page.hidden = activeView !== homeView;
         salesView.page.hidden = activeView !== salesView;
@@ -5171,7 +5255,7 @@
 
     function navigateWorkspace(event) {
       const link = event.target.closest("a");
-      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.defaultPrevented || !link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!orderRecord.page.hidden && (link === orderRecord.breadcrumb || link.dataset.workspaceView === "all")) {
         event.preventDefault();
         returnToOrderList();

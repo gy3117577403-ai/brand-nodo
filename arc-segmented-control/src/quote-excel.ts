@@ -311,3 +311,5 @@ export function quoteExcelFilename(quote: Pick<QuoteExcel, "code" | "customer">)
   const safe = (value: string) => value.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").trim().replace(/[. ]+$/g, "");
   return `${safe(quote.code)}_${safe(quote.customer).slice(0, 90) || "客户"}_双报价单.xlsx`;
 }
+
+export { readQuoteGridWorkbook, writeQuoteGridWorkbook } from "./quote-grid-workbook";

@@ -1281,3 +1281,136 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .quote-grid-popover { position: fixed; top: 145px; right: 8px; max-width: calc(100vw - 18px); }
   .quote-grid-footer { flex-wrap: wrap; }
 }
+
+/* Quotation list and record share the workbench type and spacing scale. */
+#sales-workbench {
+  --ledger-control: 32px;
+  --ledger-row: 36px;
+  --ledger-text: 13px;
+  --ledger-caption: 12px;
+  --ledger-title: 18px;
+}
+#sales-workbench > .sales-heading { width: 100%; margin-inline: 0; }
+#sales-workbench .sales-heading h1 { font-size: 20px; line-height: 1.35; text-align: start; }
+#sales-workbench .quote-grid-toolbar { padding-block: 7px; min-height: 48px; gap: 6px 10px; }
+#sales-workbench .quote-grid-toolbar .sales-tools { flex-wrap: wrap; gap: 5px; }
+#sales-workbench .quote-grid-toolbar :is(.button, .sales-search) {
+  min-height: var(--ledger-control);
+  font-size: var(--ledger-text);
+}
+#sales-workbench :is(.quote-grid-toolbar .button.primary, .quote-ledger-dialog .button.primary) {
+  background: var(--action-bottom);
+  color: var(--action-ink);
+  border-color: var(--action-outline);
+}
+#sales-workbench .quote-grid-toolbar .button.primary { min-height: var(--ledger-control); border-radius: 7px; }
+#sales-workbench .ledger-icon-button { width: var(--ledger-control); padding-inline: 0; justify-content: center; }
+#sales-workbench .quote-grid-toolbar [aria-pressed=true] { color: var(--accent); background: var(--selected); }
+#sales-workbench .quote-ledger-batch { min-width: 130px; width: max-content; inset-inline: 0 auto; }
+#sales-workbench .quote-grid-table :is(th, td) { height: var(--ledger-row); font-size: var(--ledger-text); }
+#sales-workbench .quote-grid-table tbody tr:focus-within > td { background: var(--well); }
+#sales-workbench .quote-grid-table :is(a, button, input):focus-visible,
+#sales-workbench .quote-ledger-dialog :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#sales-workbench .quote-grid-table :is(.queue-row-trigger, .quote-grid-sort):focus-visible { outline-offset: -2px; }
+#sales-workbench .quote-ledger-notice {
+  flex: none; color: var(--secondary); font-size: var(--ledger-caption); margin: 6px 0; line-height: 1.45;
+}
+#sales-workbench .quote-ledger-notice[data-error] { color: var(--danger, #9a362d); }
+#sales-workbench[data-ledger-focus]:not([hidden]) {
+  position: fixed; z-index: 75; inset: 0; background: var(--raised);
+}
+
+#sales-workbench .quote-ledger-dialog {
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 400 var(--ledger-text)/1.5 var(--workspace-font-body);
+  box-shadow: 0 12px 36px rgba(23,18,41,.18);
+}
+#sales-workbench .quote-ledger-dialog[open] { display: flex; flex-direction: column; }
+.quote-ledger-dialog::backdrop { background: rgba(24,21,35,.34); }
+#sales-workbench .quote-ledger-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(592px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 12px 0 0 12px;
+}
+#sales-workbench .quote-ledger-operation { width: min(760px, calc(100vw - 24px)); max-height: min(84dvh, 740px); }
+.quote-ledger-dialog-header, .quote-ledger-dialog-footer {
+  display: flex; align-items: center; justify-content: space-between; flex: none; gap: 10px; padding: 12px 16px;
+}
+.quote-ledger-dialog-header { align-items: flex-start; border-bottom: 1px solid var(--line); }
+.quote-ledger-dialog-header > div { min-width: 0; overflow-wrap: anywhere; }
+.quote-ledger-dialog-header h2 { margin: 0; font-size: var(--ledger-title); font-weight: 650; line-height: 1.35; }
+.quote-ledger-dialog-header :is(p, [data-ledger-drawer-code]) { margin: 3px 0 0; color: var(--secondary); font-size: var(--ledger-caption); }
+.quote-ledger-dialog-header .ledger-close { margin-inline-start: auto; min-width: 32px; font-size: 19px; line-height: 1; }
+.quote-ledger-dialog-body { min-height: 0; overflow: auto; padding: 12px 16px 16px; scrollbar-gutter: stable; }
+.quote-ledger-drawer .quote-ledger-dialog-body { flex: 1; }
+.quote-ledger-statusbar { flex: none; padding: 10px 16px; background: var(--well); border-bottom: 1px solid var(--line); }
+.quote-ledger-statusline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--secondary); }
+.quote-ledger-statusline strong {
+  border-radius: 5px; padding: 2px 7px; font-size: var(--ledger-caption);
+  color: var(--accent); background: var(--selected);
+}
+.quote-ledger-statusline label { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; font-size: var(--ledger-caption); }
+.quote-ledger-dialog :is(select, input:not([type=checkbox]):not([type=file]), textarea) {
+  color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  font: inherit; min-height: 30px; padding: 4px 7px; max-width: 100%;
+}
+.quote-ledger-statusline select:disabled { opacity: 1; appearance: none; color: var(--secondary); }
+.quote-ledger-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 8px 0 0; list-style: none; }
+.quote-ledger-steps li { border-block-start: 2px solid var(--line); padding: 5px 0 0; font-size: var(--ledger-caption); color: var(--secondary); }
+.quote-ledger-steps li:is([data-done], [aria-current=step]) { border-color: var(--accent); }
+.quote-ledger-steps li[aria-current=step] { color: var(--accent); font-weight: 650; }
+.quote-ledger-dialog-footer {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  flex-wrap: wrap;
+  padding-block-end: max(12px, env(safe-area-inset-bottom));
+}
+.quote-ledger-operation .quote-ledger-dialog-footer { justify-content: flex-end; }
+.quote-ledger-adjacent, .quote-ledger-dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.quote-ledger-adjacent span { color: var(--secondary); font-size: var(--ledger-caption); margin-inline: 2px; }
+#sales-workbench .quote-ledger-dialog .button { min-height: var(--ledger-control); font-size: var(--ledger-text); }
+.quote-ledger-dialog-footer a.button { text-decoration: none; }
+.quote-ledger-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(132px,1fr)); gap: 10px 14px; margin: 0 0 8px; }
+.quote-ledger-facts :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
+.quote-ledger-facts dt { color: var(--secondary); font-size: var(--ledger-caption); }
+.quote-ledger-facts dd { font-weight: 550; font-variant-numeric: tabular-nums; }
+.quote-ledger-dialog-body h3 { margin: 13px 0 6px; font-size: 14px; }
+#sales-workbench .quote-ledger-dialog .quote-ledger-data-table {
+  width: 100%; min-width: 0; max-width: 100%; table-layout: fixed;
+  border-collapse: collapse; font-size: var(--ledger-caption); line-height: 1.4;
+}
+.quote-ledger-data-table :is(th,td) { text-align: start; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.quote-ledger-data-table th { color: var(--secondary); background: var(--well); font-weight: 600; }
+.quote-ledger-data-table a { color: var(--accent); }
+.quote-ledger-drawing-links { display: grid; gap: 4px; }
+.quote-ledger-return { display: grid; gap: 5px; margin-top: 12px; }
+.quote-ledger-mapping, .quote-ledger-file-controls {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
+}
+.quote-ledger-mapping label { display: grid; gap: 4px; min-width: 120px; font-size: var(--ledger-caption); color: var(--secondary); }
+.quote-ledger-file-controls + .quote-ledger-mapping, .quote-ledger-import-results:not(:empty) { margin-top: 11px; }
+.quote-ledger-import-results input { margin-inline-end: 5px; accent-color: var(--accent); }
+.quote-ledger-operation [data-ledger-operation-body] > p { margin: 0 0 8px; }
+.sales-output-record-meta { color: var(--secondary); font: var(--sales-label-type); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  #sales-workbench .quote-grid-toolbar .sales-tools { gap: 4px; }
+  #sales-workbench .quote-grid-toolbar .button { padding-inline: 7px; }
+  #sales-workbench .quote-grid-toolbar .ledger-icon-button { padding-inline: 0; }
+  #sales-workbench .quote-ledger-drawer { border-radius: 0; }
+  .quote-ledger-dialog-header, .quote-ledger-dialog-body, .quote-ledger-dialog-footer, .quote-ledger-statusbar { padding-inline: 10px; }
+  .quote-ledger-data-table :is(th,td) { padding: 6px 4px; }
+}
+@media print { .sales-output-record-meta { display: none; } }

@@ -355,6 +355,13 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   let gridSort = null;
   let gridQuery = "";
   let checkedFileLocation;
+  let quoteLedger;
+  let ledgerMode = "active";
+  let managedQuotes = [];
+  let teamQuotes = [];
+  let teamVersions = [];
+  let lastLedgerRoute = "";
+  const ledgerEnabled = Boolean(intakeOptions.office && canUseSales && typeof mountQuoteLedger === "function");
 
   function useLocalQuoteService(noticeHost) {
     if (location.protocol !== "file:" || checkedFileLocation === location.href) return;
@@ -410,7 +417,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const when = new Date(timestamp);
     return {
       id: quote.id, customer: quote.customer, subject: quote.subject, version: quote.version ?? "草稿",
-      date: showSentDate ? issuedQuoteDateFormat.format(when).replaceAll("/", "-") : salesDayFormat.format(when),
+      date: !Number.isFinite(when.valueOf()) ? "" : showSentDate
+        ? issuedQuoteDateFormat.format(when).replaceAll("/", "-") : salesDayFormat.format(when),
       stageNote: quote.stage === "selection" ? stages.selection.label : "",
       feedback: feedbackFor(quote).label, owner: quote.owner ?? salesperson,
       amount: salesQuoteAmount(quote) === null ? "—" : formatAmount(salesQuoteAmount(quote)),
@@ -439,11 +447,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     page.querySelector("#sales-conversion-base").textContent = recordsLoaded && !quoteServiceUnavailable ? "已发出 " + sent + " 份" : "订单待接入";
   }
 
-  function exportList() {
+  function exportList(exported = checkedQuotes().length ? checkedQuotes() : visibleQuotes) {
     const escapeCell = value => '"' + String(value ?? "").replace(/^(?=\s*[=+@-])/u, "'").replaceAll('"', '""') + '"';
     const headers = ["报价编号", "版本", "客户", "项目", sentRange ? "发出时间" : "报价日期", "报价阶段", "客户反馈", "报价金额", "负责人"];
-    const exported = gridSelection.size
-      ? visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote))) : visibleQuotes;
     const data = exported.map(quote => {
       const fields = listFields(quote, Boolean(sentRange));
       return [fields.id, fields.version, fields.customer, fields.subject, fields.date, listStage(quote).label,
@@ -459,9 +465,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   }
 
   function quoteGridFields(quote) {
-    const detail = quote.approved ?? quote.selection ?? quote.intake;
+    const detail = quote.approved ?? quote.selection ?? quote.ledgerCard ?? quote.intake;
     const price = salesQuoteAmount(quote);
-    const sent = quote.approved ? quote.approved.submittedAt : quote.selection?.review?.submittedAt;
+    const sent = quote.approved?.submittedAt ?? quote.selection?.review?.submittedAt ?? quote.ledgerCard?.submittedAt;
     return {
       customer: quote.customer ?? "", alias: detail?.customerAlias ?? "", subject: quote.subject ?? "",
       assignee: "", cost: null, cabinetQuantity: detail?.cabinetQuantity ?? null, calculator: "",
@@ -491,7 +497,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       submitted: fields.submitted ? gridDateTime.format(new Date(fields.submitted)) : "",
     });
     const link = row.querySelector(".queue-row-trigger");
-    link.href = salesRecordUrl(quote).href;
+    link.href = quoteLedger && (ledgerMode !== "active" || quote.teamRead)
+      ? ledgerQuoteUrl(quote).href : salesRecordUrl(quote).href;
     link.setAttribute("aria-label", "查看 " + quote.id + (fields.subject ? "，" + fields.subject : ""));
     link.title = [fields.subject, quote.id, quote.version].filter(Boolean).join(" · ");
     row.querySelector("[data-quote-check]").setAttribute("aria-label", "勾选 " + quote.id);
@@ -537,6 +544,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     pickedCount.hidden = !gridSelection.size;
     pickedCount.textContent = "已选 " + gridSelection.size + " 条";
     exportButton.textContent = gridSelection.size ? "导出所选" : "导出列表";
+    quoteLedger?.update(ledgerMode, gridSelection.size);
   }
 
   function renderQuoteGrid(visible, reveal, restorePage) {
@@ -753,15 +761,84 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
   }
 
+  function checkedQuotes() {
+    return visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote)));
+  }
+
+  function ledgerQuoteId(quote) {
+    return quote.requestId ?? quote.intake?.requestId;
+  }
+
+  function ledgerQuoteUrl(quote) {
+    const url = new URL("?role=sales", location.href);
+    url.searchParams.set("scope", salesScope);
+    if (filter !== "all") url.searchParams.set("queue", filter);
+    if (ledgerMode !== "active") url.searchParams.set("quoteView", ledgerMode);
+    url.searchParams.set("ledgerQuote", ledgerQuoteId(quote));
+    return url;
+  }
+
+  function ledgerProjection(card, teamRead = false) {
+    if (card.approved) return { ...projectApprovedQuote(card.approved), teamRead, ledgerCard: card };
+    return { id: card.code, requestId: card.id ?? card.key, customer: card.customer, subject: card.subject,
+      owner: card.owner, ownerId: card.ownerId, stage: card.stage, version: card.version,
+      updated: card.updated ?? card.createdAt, unitPrice: null, amountCents: card.amountCents ?? undefined,
+      teamRead, ledgerCard: card };
+  }
+
+  function acceptTeamQuotes(team) {
+    const scope = team.quotes.filter(record => record.ownerId !== intakeOptions.ownerId);
+    const reviews = new Map(team.reviews.map(item => [item.id, item]));
+    const publishedIds = new Set(team.versions.map(version => version.quoteId));
+    teamQuotes = scope.filter(record => !publishedIds.has(record.key)).map(record => {
+      const review = reviews.get(record.key);
+      return ledgerProjection({ ...record, id: record.key, amountCents: review?.amountCents,
+        version: review?.version, submittedAt: review?.submittedAt,
+        updated: review?.submittedAt ?? review?.returnedAt ?? record.createdAt,
+        stage: review?.status ?? (record.stage === "待核算" ? "costing" : "selection") }, true);
+    });
+    teamVersions = team.versions.filter(version => version.ownerId !== intakeOptions.ownerId)
+      .map(version => ({ ...projectApprovedQuote(version), teamRead: true }));
+  }
+
+  function quoteGridSource(range = null, includePast = false) {
+    if (ledgerMode !== "active") return managedQuotes.filter(quote => quote.ledgerCard.state === ledgerMode);
+    const hide = new Set(managedQuotes.map(ledgerQuoteId));
+    const own = range ? currentSentQuotes() : includePast ? [...published, ...workingQuotes()] : currentQuotes();
+    const versions = new Map();
+    for (const quote of teamVersions) {
+      if (!versions.has(quote.requestId) || quote.approved.number > versions.get(quote.requestId).approved.number) {
+        versions.set(quote.requestId, quote);
+      }
+    }
+    const others = salesScope === "all" ? [...(range || includePast ? teamVersions : versions.values()), ...teamQuotes] : [];
+    return [...own, ...others].filter(quote => !hide.has(ledgerQuoteId(quote)) && (!range || quote.stage === "sent"));
+  }
+
+  function applyLedgerMode(next) {
+    if (next === ledgerMode) return;
+    ledgerMode = next;
+    const url = new URL(location.href);
+    if (next === "active") url.searchParams.delete("quoteView");
+    else url.searchParams.set("quoteView", next);
+    url.searchParams.delete("ledgerQuote");
+    url.searchParams.set("queue", "all");
+    history.replaceState(history.state, "", url);
+    filter = "all";
+    search.value = "";
+    ownerFilter.value = "";
+    sentRange = null;
+    renderQueue();
+  }
+
   function renderQueue(preferred = selected, { reveal = false, restorePage } = {}) {
     const focused = rows.contains(document.activeElement) && document.activeElement;
     const focusedHref = focused?.href;
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const range = filter === "followup" ? sentRange : null;
-    const source = range ? currentSentQuotes()
-      : filter === "followup" ? [...published, ...workingQuotes()] : currentQuotes();
+    const source = quoteGridSource(range, filter === "followup");
     const owner = ownerFilter.value;
-    const availableOwners = [...new Set([...currentQuotes(), ...published].filter(inScope).map(quote => quote.owner ?? quote.intake?.owner ?? salesperson))]
+    const availableOwners = [...new Set(quoteGridSource(null, true).filter(inScope).map(quote => quote.owner ?? quote.intake?.owner ?? salesperson))]
       .sort((a, b) => a.localeCompare(b, "zh-CN"));
     if (availableOwners.join() !== [...ownerFilter.options].slice(1).map(option => option.value).join()) {
       ownerFilter.replaceChildren(new Option("全部负责人", ""), ...availableOwners.map(name => new Option(name, name)));
@@ -770,6 +847,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const visible = source.filter(quote => {
       if (!inScope(quote)) return false;
       if (!matchesFilter(quote, filter)) return false;
+      if (ledgerEnabled && ledgerMode === "active" && salesScope === "all" && filter === "approval" && ownsQuote(quote)) return false;
       if (ownerFilter.value && ownerFilter.value !== (quote.owner ?? quote.intake?.owner ?? salesperson)) return false;
       if (range) {
         const issuedAt = Date.parse(quote.updated);
@@ -782,8 +860,13 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
     sortQuoteGrid(visible);
     visibleQuotes = visible;
-    queueTitle.textContent = range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
-    const query = JSON.stringify([salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
+    const approvalView = ledgerEnabled && salesScope === "all" && filter === "approval";
+    const tableTitle = ledgerMode === "trash" ? "回收站" : ledgerMode === "archived" ? "数据归档"
+      : approvalView ? "待我审批" : range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
+    queueTitle.textContent = tableTitle;
+    page.querySelector("#sales-title").textContent = ledgerMode !== "active" || approvalView ? tableTitle : "报价管理";
+    page.querySelector("#sales-create-quote").hidden = ledgerMode !== "active";
+    const query = JSON.stringify([ledgerMode, salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
     if (query !== gridQuery) {
       gridQuery = query;
       gridPage = 1;
@@ -799,20 +882,25 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (range) sentRangeText.textContent = "发出时间 · " +
       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
     empty.hidden = visible.length > 0;
-    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…" : range
+    const inactiveEmpty = ledgerMode === "trash" ? "回收站中没有匹配的草稿" : "归档中没有匹配的报价";
+    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…"
+      : ledgerMode !== "active" ? inactiveEmpty : range
       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
       : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的报价");
     if (renderFilters) {
-      const quotes = currentQuotes();
+      const quotes = quoteGridSource();
       renderFilters(filter, filters.filter(option => !option.routeOnly || option.value === filter)
         .map(({ routeOnly, ...option }) => {
-          const counted = option.value === "followup" ? [...published, ...workingQuotes()] : quotes;
-          return { ...option, count: option.disabled ? "—" : counted.filter(quote => inScope(quote) && matchesFilter(quote, option.value)).length };
+          const counted = option.value === "followup" ? quoteGridSource(null, true) : quotes;
+          return { ...option, count: option.disabled ? "—" : counted.filter(quote => inScope(quote)
+            && matchesFilter(quote, option.value)
+            && !(ledgerEnabled && ledgerMode === "active" && salesScope === "all" && option.value === "approval" && ownsQuote(quote))).length };
         }));
     }
     exportButton.disabled = !visible.length;
     renderStatistics();
     selectQuote(choice);
+    if (ledgerEnabled && recordsLoaded) openLedgerRoute();
     if (focusedHref) {
       const link = [...rows.querySelectorAll(".queue-row-trigger")].find(item => item.href === focusedHref);
       (link ?? search).focus({ preventScroll: true });
@@ -828,7 +916,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   search.addEventListener("input", () => renderQueue());
   ownerFilter.addEventListener("change", () => renderQueue());
   period.addEventListener("change", renderStatistics);
-  exportButton.addEventListener("click", exportList);
+  exportButton.addEventListener("click", () => quoteLedger ? quoteLedger.exportQuotes() : exportList());
   function findQuote(id, requestId, version = null) {
     if (version) {
       const matches = item => item.id === id && item.version === version && (!requestId || item.requestId === requestId);
@@ -842,6 +930,25 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   }
 
   bindQueueRows(rows);
+  rows.addEventListener("click", event => {
+    if (!quoteLedger || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const row = event.target.closest(".queue-row-trigger")?.closest("tr");
+    const quote = row && visibleQuotes.find(item => quoteGridKey(item) === row.dataset.quoteGridKey);
+    if (!quote || !ledgerQuoteId(quote) || !(quote.selection || quote.versionId || quote.ledgerCard)) return;
+    event.preventDefault();
+    quoteLedger.showQuote(quote);
+  });
+
+  function openLedgerRoute() {
+    if (page.hidden || !quoteLedger) return;
+    const id = new URLSearchParams(location.search).get("ledgerQuote");
+    if (!id) { lastLedgerRoute = ""; return; }
+    if (lastLedgerRoute === location.href) return;
+    const requested = visibleQuotes.find(quote => ledgerQuoteId(quote) === id);
+    if (!requested) return;
+    lastLedgerRoute = location.href;
+    quoteLedger.showQuote(requested);
+  }
 
   function createQuoteSheet() {
     const element = quoteSheetTemplate.firstElementChild.cloneNode(true);
@@ -1230,6 +1337,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     quote.owner = doc.owner;
     quote.ownerId = doc.ownerId;
     quote.selection = doc;
+    quote.version = doc.review?.version ?? null;
+    quote.amountCents = doc.review?.totalCents ?? undefined;
     quote.stage = doc.review?.status ?? (doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection");
     quote.updated = doc.lines.reduce((time,l)=>Date.parse(l.updated)>Date.parse(time)?l.updated:time,doc.createdAt);
     if (doc.review) {
@@ -1326,13 +1435,16 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   async function restoreDrafts() {
     if (!intake) return false;
     const run = ++restoreRun;
-    const [local, shared, releases, deleted, orders] = await Promise.allSettled([
+    const [local, shared, releases, deleted, orders, managed, team] = await Promise.allSettled([
       intake.load(), window.WorkbenchArcScope.selectionQuotes(), readPublished(),
-      window.WorkbenchArcScope.deletedQuoteDrafts(), refreshOrders()
+      window.WorkbenchArcScope.deletedQuoteDrafts(), refreshOrders(),
+      ledgerEnabled && quoteWorkspaceJson(ledgerEndpoint, { query: { scope: supervisor ? "all" : "mine" } }),
+      ledgerEnabled && supervisor && quoteWorkspaceJson("/api/workspace/supervisor")
     ]);
     if (run !== restoreRun) return;
     let added = releases.status === "fulfilled" && releases.value;
     if (deleted.status === "fulfilled") {
+      deletedDrafts.clear();
       for (const id of deleted.value) deletedDrafts.add(id);
       for (let i = quotes.length - 1; i >= 0; i--) {
         if (!deletedDrafts.has(draftDeletionId(quotes[i]))) continue;
@@ -1352,6 +1464,17 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         added = true;
       }
     }
+    if (managed.status === "fulfilled" && managed.value) {
+      managedQuotes = managed.value.records.map(card => ledgerProjection(card, card.ownerId !== intakeOptions.ownerId));
+      added = true;
+    }
+    if (team.status === "fulfilled" && team.value) {
+      acceptTeamQuotes(team.value);
+      added = true;
+    }
+    if (managed.status === "rejected" || team.status === "rejected") {
+      quoteLedger?.notifyList("部分报价视图暂时无法读取，请点刷新重试。", true);
+    }
     restoreFailed = shared.status === "rejected" || local.status === "rejected";
     recordsLoaded = true;
     if (added) {
@@ -1361,7 +1484,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     renderStatistics();
     intakeOptions.onRestored();
     renderOutputAvailability();
-    return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value;
+    return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value
+      && managed.status === "fulfilled" && team.status === "fulfilled";
   }
 
   function setRecordPath(code, label) {
@@ -1405,9 +1529,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         ? "客户已确认" : "待客户反馈"), failure };
     }
     if (version) return { step: "review", label: "待发出" };
-    if (quote?.stage === "approval") return { step: "review" };
+    if (quote?.stage === "approval") return { step: "review", label: "待审批" };
     if (quote?.stage === "revision") return { step: "revision", label: "待修改" };
-    return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft" };
+    return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft",
+      label: quote?.stage === "costing" ? "待核算" : quote ? "待选型" : "" };
   }
 
   function renderOutputAvailability() {
@@ -1457,6 +1582,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       outputState.textContent = label ?? "";
       outputState.toggleAttribute("data-failure", Boolean(failure));
     }
+    const metadata = recordPage.querySelector("#sales-output-record-meta");
+    metadata.hidden = !outputQuote;
+    metadata.textContent = outputQuote ? [outputQuote.version ?? "草稿", outputQuote.owner ?? outputQuote.intake?.owner].filter(Boolean).join(" · ") : "";
     const order = linkedSalesOrder(outputQuote);
     const version = outputQuote?.approved;
     if (outputDispatch) {
@@ -1631,9 +1759,11 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const target = { id: draftDeletionId(quote), code: quote.id };
     deleteTarget = target;
     deleteConfirm.disabled = true;
-    deleteConfirm.textContent = "删除草稿";
+    deleteConfirm.textContent = intakeOptions.office ? "移入回收站" : "删除草稿";
     deleteCancel.disabled = false;
     deleteDialog.querySelector("#sales-output-delete-code").textContent = target.code;
+    const impact = deleteDialog.querySelector("#sales-output-delete-impact");
+    impact.textContent = "";
     reportDeletion("正在核对草稿状态…");
     deleteDialog.showModal();
     try {
@@ -1647,6 +1777,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         return;
       }
       target.token = check.token;
+      target.recoverable = check.recoverable;
+      impact.textContent = check.recoverable ? " 将进入回收站，可恢复草稿和原图。" : " 仅保存在本机。删除后无法恢复。";
+      deleteConfirm.textContent = check.recoverable ? "移入回收站" : "删除本机草稿";
       deleteConfirm.disabled = false;
       reportDeletion("");
     } catch (error) {
@@ -1674,7 +1807,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       if (deleteTarget === target) {
         deleteCancel.disabled = false;
         deleteConfirm.disabled = [403, 409, 410].includes(error.status);
-        deleteConfirm.textContent = "删除草稿";
+        deleteConfirm.textContent = target.recoverable ? "移入回收站" : "删除本机草稿";
         reportDeletion(error.message, true);
         deleteCancel.focus();
       }
@@ -1697,6 +1830,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     renderQueue();
     onQuoteChanged();
     if (returnToList) intakeOptions.onDeleted();
+    if (quoteLedger) void restoreDrafts();
     announcement.textContent = "已删除报价草稿 " + target.code;
   });
 
@@ -2390,16 +2524,47 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
   });
   window.addEventListener("focus", async () => {
+    if (ledgerEnabled && recordsLoaded) { void restoreDrafts(); return; }
     if (!recordsLoaded || !await readPublished()) return;
     renderQueue();
     onQuoteChanged();
     intakeOptions.onRestored();
   });
+  if (ledgerEnabled) {
+    const initialView = new URLSearchParams(location.search).get("quoteView");
+    if (initialView === "trash" || initialView === "archived") ledgerMode = initialView;
+    quoteLedger = mountQuoteLedger(page, {
+      ownerId: intakeOptions.ownerId, supervisor,
+      scope: () => salesScope, setMode: applyLedgerMode,
+      visible: () => visibleQuotes, selected: checkedQuotes, fields: quoteGridFields, exportCsv: exportList,
+      onChanged: restoreDrafts,
+      clearSelection() { gridSelection.clear(); paintQuoteChecks(); },
+      focusRow(id) {
+        const match = [...rows.children].find(row => row.dataset.requestId === id);
+        if (match) { match.querySelector(".queue-row-trigger").focus({ preventScroll: true }); return; }
+        const target = visibleQuotes.find(quote => ledgerQuoteId(quote) === id);
+        if (target) renderQueue(target, { reveal: true });
+        ([...rows.children].find(row => row.dataset.requestId === id)?.querySelector(".queue-row-trigger") ?? search).focus();
+      },
+      original(record) {
+        if (record.salesOrder && record.state === "active") {
+          return { href: workspaceDestination({ project: record.salesOrder }), label: "查看销售订单" };
+        }
+        const released = record.approved;
+        const quote = released ? projectApprovedQuote(released)
+          : { id: record.code, requestId: record.id, intake: { kind: "quote", lines: [] } };
+        const labels = { selection: "办理选型", costing: "查看核算", revision: "继续修改",
+          approval: "查看审批进度", approved: "查看并发出", sent: "登记客户反馈" };
+        return { href: salesRecordUrl(quote, record.firstLineId, record.state === "active" && record.stage === "sent"),
+          label: record.state === "archived" ? "查看报价原单" : labels[record.stage] };
+      }
+    });
+  }
   void restoreDrafts();
 
   renderQueue();
   return {
-    openCreate, openRecord, closeRecord,
+    openCreate, openRecord, closeRecord, leaveList: () => quoteLedger?.leave(),
     refresh: restoreDrafts, refreshOrders,
     get orderSourceState() { return orderSourceState; },
     get recordsLoaded() { return recordsLoaded; },
@@ -2462,7 +2627,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
       useLocalQuoteService(rows.closest(".queue-panel"));
       const nextScope = supervisor && scope !== "mine" ? "all" : "mine";
-      const scopeChanged = nextScope !== salesScope;
+      const view = quoteLedger ? new URLSearchParams(location.search).get("quoteView") : "";
+      const nextMode = view === "trash" || view === "archived" ? view : "active";
+      const scopeChanged = nextScope !== salesScope || nextMode !== ledgerMode;
+      ledgerMode = nextMode;
       salesScope = nextScope;
       const rangeChanged = range?.from !== sentRange?.from || range?.through !== sentRange?.through;
       sentRange = range;
@@ -2474,6 +2642,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         filter = validFilter ? routeFilter : "all";
         renderQueue();
       }
+      openLedgerRoute();
       const quote = findQuote(id, requestId);
       if (!quote || !inScope(quote)) return false;
       const requestKey = quote.requestId ?? quote.intake?.requestId;

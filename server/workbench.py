@@ -35,6 +35,7 @@ import price_library
 import quick_quote
 import quote_calculation
 import quote_flow
+import quote_ledger
 import quote_remarks
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
 
@@ -84,6 +85,7 @@ OFFICE_SALES_ASSETS = {
     "/sales-workbench/workbench-theme.css",
     "/sales-workbench/workbench-home.js",
     "/sales-workbench/workbench-sales.js",
+    "/sales-workbench/workbench-quote-ledger.js",
     "/sales-workbench/workbench-sales.css",
     "/sales-workbench/workbench-queue.js",
     "/sales-workbench/workbench-queue.css",
@@ -155,7 +157,7 @@ def init(path):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA)
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -167,7 +169,9 @@ def init(path):
 
 def record(db, qid):
     row = db.execute(
-        "SELECT * FROM quotes WHERE id=? AND company=? AND (? OR owner=?)", (qid, COMPANY, db.team_read, db.owner)
+        """SELECT * FROM quotes WHERE id=? AND company=? AND (? OR owner=?)
+           AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=quotes.id AND s.state='trash')""",
+        (qid, COMPANY, db.team_read, db.owner),
     ).fetchone()
     need(row, "未找到此工作区的报价。", 404)
     return row
@@ -231,7 +235,7 @@ def documents(db, qid):
     if review:
         snapshot = review_snapshot(doc)
         changed = snapshot != json.loads(review["previous_snapshot"])
-        amount = review_total(lines)
+        amount = quote_flow.review_total(lines)
         doc["review"] = {
             "round": review["round"],
             "version": review["version"],
@@ -669,7 +673,7 @@ def draft_deletion(db, qid):
     versions = [{"key": line["id"], "revision": line["revision"]} for line in lines]
     staged = [file["id"] for file in list_draft_drawings(db, qid)]
     token = hashlib.sha256(encoded([qid, quote["header"] if quote else None, versions, staged]).encode()).hexdigest()
-    return {"token": token, "lines": versions}
+    return {"token": token, "lines": versions, "recoverable": bool(quote)}
 
 
 def delete_draft(db, qid, data):
@@ -678,11 +682,14 @@ def delete_draft(db, qid, data):
     if deleted_draft_token(db, qid) == token:
         return {"id": qid}
     need(draft_deletion(db, qid)["token"] == token, "报价已更新，请刷新后重新确认删除。", 409)
-    db.execute("DELETE FROM draft_drawings WHERE quote_id=? AND company=? AND owner=?", (qid, COMPANY, db.owner))
-    db.execute("DELETE FROM files WHERE quote_id=?", (qid,))
-    db.execute("DELETE FROM lines WHERE quote_id=?", (qid,))
-    db.execute("DELETE FROM office_quote_teams WHERE quote_id=?", (qid,))
-    db.execute("DELETE FROM quotes WHERE id=? AND company=? AND owner=?", (qid, COMPANY, db.owner))
+    registered = db.execute("SELECT 1 FROM quotes WHERE id=? AND company=? AND owner=?",
+                            (qid, COMPANY, db.owner)).fetchone()
+    if registered:
+        quote_ledger.change_state(db, qid, "trash")
+        quote_ledger.log(db, qid, "移入回收站", "active", "trash")
+    else:
+        db.execute("DELETE FROM draft_drawings WHERE quote_id=? AND company=? AND owner=?",
+                   (qid, COMPANY, db.owner))
     db.execute("INSERT INTO deleted_quote_drafts VALUES(?,?,?,?)", (COMPANY, db.owner, qid, token))
     return {"id": qid}
 
@@ -701,17 +708,6 @@ def review_snapshot(doc):
             for line in doc["lines"]
         ],
     }
-
-
-def review_total(lines):
-    total = 0
-    for line in lines:
-        price = line.get("unitPriceCents")
-        qty = line["fields"]["quantity"]
-        if price is None or not re.fullmatch(r"\d{1,9}(?:\.\d{1,6})?", qty) or not positive(qty):
-            return None
-        total += int((Decimal(qty) * price).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    return total if total <= 9_007_199_254_740_991 else None
 
 
 def record_review_return(db, qid, version, reason, reviewer):
@@ -829,7 +825,7 @@ def submit_sales_review(db, qid, data):
             db.execute("UPDATE lines SET fields=?,status='confirmed',revision=revision+1,reason='',updated=? WHERE quote_id=? AND id=?",
                        (encoded(fields), at, qid, line["key"]))
     updated = documents(db, qid)
-    need(review_total(updated["lines"]) is not None, "整单报价金额无效。")
+    need(quote_flow.review_total(updated["lines"]) is not None, "整单报价金额无效。")
     snapshot = review_snapshot(updated)
     header = json.loads(quote["header"])
     header["salesApprovalFlow"] = True
@@ -838,6 +834,8 @@ def submit_sales_review(db, qid, data):
     db.execute("INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,"
                "previous_snapshot,submitted_at,submitted_snapshot) VALUES(?,?,?,?,?,?,?,?,?)",
                (qid, 1, "V1", "", "", at, encoded_snapshot, at, encoded_snapshot))
+    if db.principal:
+        accounts.audit(db, db.owner, "提交报价审批", qid)
     return documents(db, qid)
 
 
@@ -1147,7 +1145,7 @@ def supervisor_queue(db, owners, quote_ids):
             "subject": header.get("subject", ""), "version": row["version"], "round": row["round"],
             "submittedAt": row["submitted_at"], "returnedAt": row["returned_at"] if row["reason"] else None,
             "reason": row["reason"], "status": "approval" if snapshot else "revision",
-            "amountCents": review_total(snapshot["lines"]) if snapshot else None,
+            "amountCents": quote_flow.review_total(snapshot["lines"]) if snapshot else None,
         })
     return items
 
@@ -1171,10 +1169,12 @@ def team_quote_records(db, owners, quote_ids):
     placeholders = ",".join("?" for _ in owners)
     rows = db.execute(
         f"""SELECT q.id,q.code,q.owner,q.header,
+              (SELECT json_group_array(json(l.fields)) FROM lines l WHERE l.quote_id=q.id) AS all_fields,
               (SELECT l.fields FROM lines l WHERE l.quote_id=q.id ORDER BY l.ordinal LIMIT 1) AS first_fields,
               EXISTS(SELECT 1 FROM lines l WHERE l.quote_id=q.id)
                 AND NOT EXISTS(SELECT 1 FROM lines l WHERE l.quote_id=q.id AND l.status!='submitted') AS in_costing
-            FROM quotes q WHERE q.company=? AND q.owner IN ({placeholders})""",
+            FROM quotes q WHERE q.company=? AND q.owner IN ({placeholders})
+              AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')""",
         (COMPANY, *owners),
     )
     records = []
@@ -1183,11 +1183,13 @@ def team_quote_records(db, owners, quote_ids):
             continue
         header = json.loads(row["header"])
         fields = json.loads(row["first_fields"] or "{}")
+        profile = customers.report_profile(db, COMPANY, header.get("customerId"))
         records.append({
             "key": row["id"], "code": row["code"], "ownerId": row["owner"],
             "owner": header.get("owner") or row["owner"], "customer": header.get("customer", ""),
             "customerId": header.get("customerId"),
-            "customerIndustry": customers.report_industry(db, COMPANY, header.get("customerId")),
+            "customerIndustry": profile["industry"], "customerAlias": profile["alias"],
+            "cabinetQuantity": quote_flow.cabinet_quantity(json.loads(row["all_fields"])),
             "subject": header.get("subject", ""), "createdAt": header.get("createdAt", ""),
             "stage": "待核算" if row["in_costing"] else "草稿",
             "projectType": "钣金" if fields.get("kind") in ("cabinet", "sheet") else "",
@@ -1460,14 +1462,47 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
 
-    def workspace_post(self, origin):
+    def workspace_post(self, origin, *, limit=16_384):
         need(self.command == "POST" and origin in self.server.origins
              and self.headers.get("X-NODO-Request") == "sales-workspace", "请求来源无效。", 403)
         length = int(self.headers.get("Content-Length", 0))
-        need(0 < length <= 16_384, "请求格式无效。")
+        need(0 < length <= limit, "请求内容过大或格式无效。", 413)
         data = json.loads(self.rfile.read(length))
         need(isinstance(data, dict), "请求格式无效。")
         return data
+
+    def serve_quote_ledger(self, route, origin):
+        quote_flow.require_role(self.role)
+        suffix = route.path.removeprefix(quote_ledger.BASE).strip("/")
+        params = parse_qs(route.query)
+        with closing(self.connect_workspace()) as db, db:
+            if self.command == "GET":
+                team_access = params.get("scope", ["mine"])[0] == "all"
+                need(not team_access or self.can_review_quotes, "当前岗位无权查看团队报价。", 403)
+                db.execute("BEGIN")
+                if not suffix:
+                    result = {"records": quote_ledger.state_view(db, COMPANY, team_access)}
+                elif suffix == "history":
+                    offset = int(params.get("offset", ["0"])[0])
+                    need(0 <= offset <= 100_000, "记录页码无效。")
+                    quote_id = params.get("quote", [None])[0]
+                    if quote_id:
+                        quote_id = quote_ledger.record(db, COMPANY, quote_id, team_access)["id"]
+                    result = quote_ledger.history(db, COMPANY, team_access, quote_id, offset)
+                else:
+                    version = params.get("version", [None])[0]
+                    result = quote_ledger.detail(db, COMPANY, team_access, suffix, uid(version) if version else None)
+            else:
+                need(suffix in {"changes", "import"}, "报价管理接口不存在。", 404)
+                data = self.workspace_post(origin, limit=1024 * 1024 if suffix == "import" else 128 * 1024)
+                db.execute("BEGIN IMMEDIATE" if data.get("apply") is True else "BEGIN")
+                if suffix == "changes":
+                    team_access = data.get("scope") == "all"
+                    need(not team_access or self.can_review_quotes, "当前岗位无权处理团队报价。", 403)
+                    result = quote_ledger.changes(db, COMPANY, team_access, data, draft_deletion, delete_draft)
+                else:
+                    result = quote_ledger.import_rows(db, COMPANY, data, register)
+        return self.reply(200, encoded(result).encode())
 
     def serve_sales_workspace(self, path, origin):
         if path == WORKSPACE + "/order-rectifications":
@@ -1536,7 +1571,7 @@ class Handler(BaseHTTPRequestHandler):
                             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(json.loads(row["meta"])["name"], safe=""),
                         })
                     preview = {**snapshot, "subject": json.loads(record_row["header"]).get("subject", ""), "version": review["version"],
-                               "round": review["round"], "reason": review["reason"], "amountCents": review_total(snapshot["lines"])}
+                               "round": review["round"], "reason": review["reason"], "amountCents": quote_flow.review_total(snapshot["lines"])}
                     result = preview
             return self.reply(200, encoded(result).encode())
         finally:
@@ -2087,6 +2122,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
+        if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
+            return self.serve_quote_ledger(route, origin)
         if path.startswith(WORKSPACE + "/"):
             return self.serve_sales_workspace(path, origin)
         if path in (quote_flow.BASE, quote_flow.ORDERS) or path.startswith(quote_flow.BASE + "/"):
@@ -2197,7 +2234,9 @@ class Handler(BaseHTTPRequestHandler):
                 row = self.selection_file(db, ident)
                 if not row and self.role in {"sales", "admin"}:
                     row = db.execute(
-                        "SELECT meta,content FROM draft_drawings WHERE id=? AND company=? AND owner=?",
+                        """SELECT meta,content FROM draft_drawings WHERE id=? AND company=? AND owner=?
+                           AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s
+                                          WHERE s.quote_id=draft_drawings.quote_id AND s.state='trash')""",
                         (ident, COMPANY, self.owner),
                     ).fetchone()
                 need(row, "原件不存在或不可读取。", 404)
@@ -2240,7 +2279,9 @@ class Handler(BaseHTTPRequestHandler):
                         else [
                             documents(db, row[0])
                             for row in db.execute(
-                                "SELECT id FROM quotes WHERE company=? AND owner=? ORDER BY rowid DESC",
+                                """SELECT id FROM quotes WHERE company=? AND owner=? AND NOT EXISTS(
+                                   SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=quotes.id AND s.state='trash')
+                                   ORDER BY rowid DESC""",
                                 (COMPANY, self.owner),
                             )
                         ]
@@ -2311,7 +2352,9 @@ class Handler(BaseHTTPRequestHandler):
             db.close()
 
     def selection_file(self, db, ident):
-        base = "SELECT f.meta,f.content FROM files f JOIN quotes q ON q.id=f.quote_id WHERE f.id=? AND q.company=?"
+        base = """SELECT f.meta,f.content FROM files f JOIN quotes q ON q.id=f.quote_id
+                  WHERE f.id=? AND q.company=? AND NOT EXISTS(
+                    SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')"""
         params = (ident, COMPANY)
         if self.principal and self.role == "sales":
             return db.execute(base + " AND q.owner=?", (*params, self.owner)).fetchone()

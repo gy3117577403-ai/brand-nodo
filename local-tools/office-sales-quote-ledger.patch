@@ -1,0 +1,783 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1064,7 +1064,7 @@
+     }
+   </style>
+   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
+-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-grid-1">
++  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
+   <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
+ </head>
+ <body>
+@@ -1102,13 +1102,25 @@
+         <h1 id="sales-title" class="workspace-title">报价管理</h1>
+       </header>
+       <section class="queue-panel quote-grid-panel" aria-labelledby="sales-queue-title">
+-        <h2 class="sr-only" id="sales-queue-title">我的报价</h2>
+-        <div class="quote-grid-toolbar">
++        <span class="sr-only" id="sales-queue-title">我的报价</span>
++        <div class="quote-grid-toolbar" aria-label="报价管理工具栏">
+           <div class="sales-tools" aria-label="报价操作">
+             <button type="button" class="button primary" id="sales-create-quote">
+               <span class="icon icon-plus" aria-hidden="true"></span>新建报价
+             </button>
++            <button type="button" class="button" data-ledger-command="import" hidden>导入</button>
+             <button type="button" class="button" id="sales-export">导出列表</button>
++            <button type="button" class="button" data-ledger-command="change" disabled hidden>删除</button>
++            <details class="quote-grid-menu" data-ledger-office hidden>
++              <summary class="button">批量操作</summary>
++              <div class="quote-grid-popover quote-ledger-batch">
++                <button type="button" class="button" data-ledger-command="archive" disabled>归档报价</button>
++                <button type="button" class="button" data-ledger-command="clear" disabled>取消勾选</button>
++              </div>
++            </details>
++            <button type="button" class="button" data-ledger-command="history" hidden>操作记录</button>
++            <button type="button" class="button" data-ledger-command="trash" aria-pressed="false" hidden>回收站</button>
++            <button type="button" class="button" data-ledger-command="archived" aria-pressed="false" hidden>归档</button>
+             <span class="quote-grid-picked" id="quote-grid-picked" role="status" hidden></span>
+           </div>
+           <div class="sales-tools sales-list-tools quote-grid-controls">
+@@ -1141,6 +1153,12 @@
+                 <button type="button" class="button" id="quote-grid-reset-columns">恢复默认</button>
+               </div>
+             </details>
++            <button type="button" class="button ledger-icon-button" data-ledger-command="refresh" aria-label="刷新报价" title="刷新报价" hidden>
++              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 5.3"/></svg>
++            </button>
++            <button type="button" class="button ledger-icon-button" data-ledger-command="focus" aria-label="全屏显示报价" title="全屏显示报价" aria-pressed="false" hidden>
++              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
++            </button>
+             <details class="quote-grid-menu">
+               <summary class="button">统计</summary>
+               <div class="quote-grid-popover sales-statistics">
+@@ -1227,6 +1245,7 @@
+           </table>
+           <p class="queue-empty" id="sales-empty" hidden></p>
+         </div>
++        <p class="quote-ledger-notice" data-ledger-notice role="status" hidden></p>
+         <footer class="quote-grid-footer" aria-label="报价列表分页">
+           <div class="quote-grid-footer-group">
+             <select id="quote-grid-page-size" aria-label="每页条数">
+@@ -1258,6 +1277,58 @@
+           <td data-quote-column="submitted" data-field="submitted"></td>
+         </tr>
+       </template>
++
++      <dialog class="quote-ledger-dialog quote-ledger-drawer" data-ledger-drawer aria-labelledby="quote-ledger-drawer-title">
++        <header class="quote-ledger-dialog-header">
++          <div><span data-ledger-drawer-code class="tabular"></span><h2 id="quote-ledger-drawer-title">报价详情</h2><p data-ledger-drawer-customer></p></div>
++          <button type="button" class="button ledger-close" data-ledger-close aria-label="关闭报价详情" title="关闭报价详情">×</button>
++        </header>
++        <section class="quote-ledger-statusbar" aria-label="报价状态栏">
++          <div class="quote-ledger-statusline">
++            <strong data-ledger-stage></strong><span data-ledger-owner></span>
++            <label data-ledger-version-label hidden>版本 <select data-ledger-version aria-label="报价版本"></select></label>
++          </div>
++          <ol class="quote-ledger-steps" aria-label="报价办理步骤">
++            <li>选型</li><li>核算</li><li>审批</li><li>发出</li>
++          </ol>
++        </section>
++        <div class="quote-ledger-dialog-body">
++          <p class="quote-ledger-notice" data-ledger-drawer-note role="status" hidden></p>
++          <dl class="quote-ledger-facts" data-ledger-facts></dl>
++          <div data-ledger-lines></div>
++          <div data-ledger-review hidden>
++            <label class="quote-ledger-return" hidden>退回原因<textarea data-ledger-review-reason rows="3" maxlength="1000"></textarea></label>
++          </div>
++        </div>
++        <footer class="quote-ledger-dialog-footer">
++          <div class="quote-ledger-adjacent" aria-label="当前列表切换报价">
++            <button type="button" class="button ledger-icon-button" data-ledger-previous aria-label="上一条报价" title="上一条报价">‹</button>
++            <span data-ledger-position class="tabular"></span>
++            <button type="button" class="button ledger-icon-button" data-ledger-next aria-label="下一条报价" title="下一条报价">›</button>
++          </div>
++          <div class="quote-ledger-dialog-actions">
++            <button type="button" class="button" data-ledger-drawer-history>操作记录</button>
++            <button type="button" class="button" data-ledger-drawer-action hidden></button>
++            <button type="button" class="button" data-ledger-return hidden>退回修改</button>
++            <button type="button" class="button primary" data-ledger-approve hidden>批准报价</button>
++            <a class="button primary" data-ledger-open hidden>打开报价原单</a>
++          </div>
++        </footer>
++      </dialog>
++      <dialog class="quote-ledger-dialog quote-ledger-operation" data-ledger-operation aria-labelledby="quote-ledger-operation-title">
++        <header class="quote-ledger-dialog-header">
++          <h2 id="quote-ledger-operation-title"></h2>
++          <button type="button" class="button ledger-close" data-ledger-close aria-label="关闭操作窗口" title="关闭操作窗口">×</button>
++        </header>
++        <div class="quote-ledger-dialog-body">
++          <p class="quote-ledger-notice" data-ledger-operation-note role="status" hidden></p>
++          <div data-ledger-operation-body></div>
++        </div>
++        <footer class="quote-ledger-dialog-footer">
++          <button type="button" class="button" data-ledger-close>关闭</button>
++          <button type="button" class="button primary" data-ledger-confirm hidden></button>
++        </footer>
++      </dialog>
+
+       <template id="sales-workspace-template">
+         <article class="sales-workspace">
+@@ -1429,6 +1500,7 @@
+             <li data-quote-step="dispatched">报价发出</li><li data-quote-step="contract">合同</li><li data-quote-step="order">销售订单</li>
+           </ol>
+           <span class="sales-output-state" id="sales-output-state" role="status" hidden></span>
++          <span id="sales-output-record-meta" class="sales-output-record-meta" hidden></span>
+         </div>
+       </div>
+       <section class="sales-output-bar" id="sales-output-bar" aria-label="报价输出操作栏" hidden>
+@@ -1478,12 +1550,12 @@
+       <dialog id="sales-output-delete-dialog" aria-labelledby="sales-output-delete-title" aria-describedby="sales-output-delete-description">
+         <header class="form-heading"><h2 id="sales-output-delete-title">删除报价草稿</h2></header>
+         <div class="form-body">
+-          <p id="sales-output-delete-description">确认永久删除报价 <strong id="sales-output-delete-code" class="tabular"></strong>？此操作无法撤销。</p>
++          <p id="sales-output-delete-description">报价 <strong id="sales-output-delete-code" class="tabular"></strong><span id="sales-output-delete-impact"></span></p>
+           <p id="sales-output-delete-status" role="status"></p>
+         </div>
+         <footer class="form-actions">
+           <button type="button" class="button" id="sales-output-delete-cancel" autofocus>取消</button>
+-          <button type="button" class="button" id="sales-output-delete-confirm" disabled>删除草稿</button>
++          <button type="button" class="button" id="sales-output-delete-confirm" disabled>移入回收站</button>
+         </footer>
+       </dialog>
+       <dialog id="sales-approval-dialog" aria-labelledby="sales-approval-title">
+@@ -1981,7 +2053,8 @@
+   </dialog>
+   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+-  <script src="/sales-workbench/workbench-sales.js?v=quote-grid-1"></script>
++  <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
++  <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
+   <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
+   <script>
+     "use strict";
+@@ -4710,7 +4783,9 @@
+     const navigationViews = {
+       dashboard: [
+         viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
+-        ...(isSalesSupervisor ? [viewLink("待我审批", "quote", { view: "dashboard", todo: "approval" }, todoAnchor)] : [])
++        ...(isSalesSupervisor ? [viewLink("待我审批", "quote", workspaceAccount
++          ? { role: "sales", scope: "all", queue: "approval" } : { view: "dashboard", todo: "approval" },
++          workspaceAccount ? "" : todoAnchor)] : [])
+       ],
+       all: [
+         ...(supervisorLayout ? [viewLink("全部订单", "projects", { scope: "all" })] : []),
+@@ -4759,6 +4834,9 @@
+       if (activeView === salesView || activeView === salesRecordView) {
+         const listRoute = activeView === salesRecordView && history.state?.salesListHref
+           ? new URL(history.state.salesListHref, location.href).searchParams : route;
++        if (workspaceAccount && isSalesSupervisor && listRoute.get("queue") === "approval" && listRoute.get("scope") === "all") {
++          return navigationViews.dashboard[1].href;
++        }
+         const requestedScope = listRoute.get("scope") ?? salesWorkbench.currentScope;
+         const scope = supervisorLayout && requestedScope !== "mine" ? "all" : "mine";
+         return workspaceDestination({ role: "sales", scope, queue: "all" });
+@@ -4937,6 +5015,11 @@
+       returningFromTask = false;
+       returningFromProductionOrder = false;
+       let route = new URLSearchParams(location.search);
++      if (workspaceAccount && isSalesSupervisor && route.get("view") === "dashboard" && route.get("todo") === "approval") {
++        const destination = new URL(workspaceDestination({ role: "sales", scope: "all", queue: "approval" }));
++        history.replaceState(history.state, "", destination);
++        route = destination.searchParams;
++      }
+       if (!framePreview && !canUseSales) {
+         const view = route.get("view");
+         const salesOrderView = view === "order-sales"
+@@ -4994,6 +5077,7 @@
+           for (const dialog of page.querySelectorAll("dialog[open]")) dialog.close();
+         }
+         salesWorkbench?.closeCreate();
++        if (activeView === salesView) salesWorkbench.leaveList();
+         activeView = nextView;
+         homeView.page.hidden = activeView !== homeView;
+         salesView.page.hidden = activeView !== salesView;
+@@ -5171,7 +5255,7 @@
+
+     function navigateWorkspace(event) {
+       const link = event.target.closest("a");
+-      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
++      if (event.defaultPrevented || !link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+       if (!orderRecord.page.hidden && (link === orderRecord.breadcrumb || link.dataset.workspaceView === "all")) {
+         event.preventDefault();
+         returnToOrderList();
+--- a/workbench-sales.css
++++ b/workbench-sales.css
+@@ -1281,3 +1281,136 @@
+   .quote-grid-popover { position: fixed; top: 145px; right: 8px; max-width: calc(100vw - 18px); }
+   .quote-grid-footer { flex-wrap: wrap; }
+ }
++
++/* Quotation list and record share the workbench type and spacing scale. */
++#sales-workbench {
++  --ledger-control: 32px;
++  --ledger-row: 36px;
++  --ledger-text: 13px;
++  --ledger-caption: 12px;
++  --ledger-title: 18px;
++}
++#sales-workbench > .sales-heading { width: 100%; margin-inline: 0; }
++#sales-workbench .sales-heading h1 { font-size: 20px; line-height: 1.35; text-align: start; }
++#sales-workbench .quote-grid-toolbar { padding-block: 7px; min-height: 48px; gap: 6px 10px; }
++#sales-workbench .quote-grid-toolbar .sales-tools { flex-wrap: wrap; gap: 5px; }
++#sales-workbench .quote-grid-toolbar :is(.button, .sales-search) {
++  min-height: var(--ledger-control);
++  font-size: var(--ledger-text);
++}
++#sales-workbench :is(.quote-grid-toolbar .button.primary, .quote-ledger-dialog .button.primary) {
++  background: var(--action-bottom);
++  color: var(--action-ink);
++  border-color: var(--action-outline);
++}
++#sales-workbench .quote-grid-toolbar .button.primary { min-height: var(--ledger-control); border-radius: 7px; }
++#sales-workbench .ledger-icon-button { width: var(--ledger-control); padding-inline: 0; justify-content: center; }
++#sales-workbench .quote-grid-toolbar [aria-pressed=true] { color: var(--accent); background: var(--selected); }
++#sales-workbench .quote-ledger-batch { min-width: 130px; width: max-content; inset-inline: 0 auto; }
++#sales-workbench .quote-grid-table :is(th, td) { height: var(--ledger-row); font-size: var(--ledger-text); }
++#sales-workbench .quote-grid-table tbody tr:focus-within > td { background: var(--well); }
++#sales-workbench .quote-grid-table :is(a, button, input):focus-visible,
++#sales-workbench .quote-ledger-dialog :is(a, button, input, select, textarea):focus-visible {
++  outline: 2px solid var(--focus);
++  outline-offset: 2px;
++}
++#sales-workbench .quote-grid-table :is(.queue-row-trigger, .quote-grid-sort):focus-visible { outline-offset: -2px; }
++#sales-workbench .quote-ledger-notice {
++  flex: none; color: var(--secondary); font-size: var(--ledger-caption); margin: 6px 0; line-height: 1.45;
++}
++#sales-workbench .quote-ledger-notice[data-error] { color: var(--danger, #9a362d); }
++#sales-workbench[data-ledger-focus]:not([hidden]) {
++  position: fixed; z-index: 75; inset: 0; background: var(--raised);
++}
++
++#sales-workbench .quote-ledger-dialog {
++  padding: 0;
++  color: var(--ink);
++  background: var(--surface);
++  border: 1px solid var(--line);
++  border-radius: 12px;
++  font: 400 var(--ledger-text)/1.5 var(--workspace-font-body);
++  box-shadow: 0 12px 36px rgba(23,18,41,.18);
++}
++#sales-workbench .quote-ledger-dialog[open] { display: flex; flex-direction: column; }
++.quote-ledger-dialog::backdrop { background: rgba(24,21,35,.34); }
++#sales-workbench .quote-ledger-drawer {
++  position: fixed;
++  inset: 0 0 0 auto;
++  margin: 0;
++  width: min(592px, 100vw);
++  max-width: 100vw;
++  height: 100dvh;
++  max-height: 100dvh;
++  border-radius: 12px 0 0 12px;
++}
++#sales-workbench .quote-ledger-operation { width: min(760px, calc(100vw - 24px)); max-height: min(84dvh, 740px); }
++.quote-ledger-dialog-header, .quote-ledger-dialog-footer {
++  display: flex; align-items: center; justify-content: space-between; flex: none; gap: 10px; padding: 12px 16px;
++}
++.quote-ledger-dialog-header { align-items: flex-start; border-bottom: 1px solid var(--line); }
++.quote-ledger-dialog-header > div { min-width: 0; overflow-wrap: anywhere; }
++.quote-ledger-dialog-header h2 { margin: 0; font-size: var(--ledger-title); font-weight: 650; line-height: 1.35; }
++.quote-ledger-dialog-header :is(p, [data-ledger-drawer-code]) { margin: 3px 0 0; color: var(--secondary); font-size: var(--ledger-caption); }
++.quote-ledger-dialog-header .ledger-close { margin-inline-start: auto; min-width: 32px; font-size: 19px; line-height: 1; }
++.quote-ledger-dialog-body { min-height: 0; overflow: auto; padding: 12px 16px 16px; scrollbar-gutter: stable; }
++.quote-ledger-drawer .quote-ledger-dialog-body { flex: 1; }
++.quote-ledger-statusbar { flex: none; padding: 10px 16px; background: var(--well); border-bottom: 1px solid var(--line); }
++.quote-ledger-statusline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--secondary); }
++.quote-ledger-statusline strong {
++  border-radius: 5px; padding: 2px 7px; font-size: var(--ledger-caption);
++  color: var(--accent); background: var(--selected);
++}
++.quote-ledger-statusline label { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; font-size: var(--ledger-caption); }
++.quote-ledger-dialog :is(select, input:not([type=checkbox]):not([type=file]), textarea) {
++  color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
++  font: inherit; min-height: 30px; padding: 4px 7px; max-width: 100%;
++}
++.quote-ledger-statusline select:disabled { opacity: 1; appearance: none; color: var(--secondary); }
++.quote-ledger-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 8px 0 0; list-style: none; }
++.quote-ledger-steps li { border-block-start: 2px solid var(--line); padding: 5px 0 0; font-size: var(--ledger-caption); color: var(--secondary); }
++.quote-ledger-steps li:is([data-done], [aria-current=step]) { border-color: var(--accent); }
++.quote-ledger-steps li[aria-current=step] { color: var(--accent); font-weight: 650; }
++.quote-ledger-dialog-footer {
++  border-top: 1px solid var(--line);
++  background: var(--surface);
++  flex-wrap: wrap;
++  padding-block-end: max(12px, env(safe-area-inset-bottom));
++}
++.quote-ledger-operation .quote-ledger-dialog-footer { justify-content: flex-end; }
++.quote-ledger-adjacent, .quote-ledger-dialog-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
++.quote-ledger-adjacent span { color: var(--secondary); font-size: var(--ledger-caption); margin-inline: 2px; }
++#sales-workbench .quote-ledger-dialog .button { min-height: var(--ledger-control); font-size: var(--ledger-text); }
++.quote-ledger-dialog-footer a.button { text-decoration: none; }
++.quote-ledger-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(132px,1fr)); gap: 10px 14px; margin: 0 0 8px; }
++.quote-ledger-facts :is(dt, dd) { margin: 0; overflow-wrap: anywhere; }
++.quote-ledger-facts dt { color: var(--secondary); font-size: var(--ledger-caption); }
++.quote-ledger-facts dd { font-weight: 550; font-variant-numeric: tabular-nums; }
++.quote-ledger-dialog-body h3 { margin: 13px 0 6px; font-size: 14px; }
++#sales-workbench .quote-ledger-dialog .quote-ledger-data-table {
++  width: 100%; min-width: 0; max-width: 100%; table-layout: fixed;
++  border-collapse: collapse; font-size: var(--ledger-caption); line-height: 1.4;
++}
++.quote-ledger-data-table :is(th,td) { text-align: start; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
++.quote-ledger-data-table th { color: var(--secondary); background: var(--well); font-weight: 600; }
++.quote-ledger-data-table a { color: var(--accent); }
++.quote-ledger-drawing-links { display: grid; gap: 4px; }
++.quote-ledger-return { display: grid; gap: 5px; margin-top: 12px; }
++.quote-ledger-mapping, .quote-ledger-file-controls {
++  display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
++}
++.quote-ledger-mapping label { display: grid; gap: 4px; min-width: 120px; font-size: var(--ledger-caption); color: var(--secondary); }
++.quote-ledger-file-controls + .quote-ledger-mapping, .quote-ledger-import-results:not(:empty) { margin-top: 11px; }
++.quote-ledger-import-results input { margin-inline-end: 5px; accent-color: var(--accent); }
++.quote-ledger-operation [data-ledger-operation-body] > p { margin: 0 0 8px; }
++.sales-output-record-meta { color: var(--secondary); font: var(--sales-label-type); white-space: nowrap; }
++
++@media (max-width: 640px) {
++  #sales-workbench .quote-grid-toolbar .sales-tools { gap: 4px; }
++  #sales-workbench .quote-grid-toolbar .button { padding-inline: 7px; }
++  #sales-workbench .quote-grid-toolbar .ledger-icon-button { padding-inline: 0; }
++  #sales-workbench .quote-ledger-drawer { border-radius: 0; }
++  .quote-ledger-dialog-header, .quote-ledger-dialog-body, .quote-ledger-dialog-footer, .quote-ledger-statusbar { padding-inline: 10px; }
++  .quote-ledger-data-table :is(th,td) { padding: 6px 4px; }
++}
++@media print { .sales-output-record-meta { display: none; } }
+--- a/workbench-sales.js
++++ b/workbench-sales.js
+@@ -355,6 +355,13 @@
+   let gridSort = null;
+   let gridQuery = "";
+   let checkedFileLocation;
++  let quoteLedger;
++  let ledgerMode = "active";
++  let managedQuotes = [];
++  let teamQuotes = [];
++  let teamVersions = [];
++  let lastLedgerRoute = "";
++  const ledgerEnabled = Boolean(intakeOptions.office && canUseSales && typeof mountQuoteLedger === "function");
+
+   function useLocalQuoteService(noticeHost) {
+     if (location.protocol !== "file:" || checkedFileLocation === location.href) return;
+@@ -410,7 +417,8 @@
+     const when = new Date(timestamp);
+     return {
+       id: quote.id, customer: quote.customer, subject: quote.subject, version: quote.version ?? "草稿",
+-      date: showSentDate ? issuedQuoteDateFormat.format(when).replaceAll("/", "-") : salesDayFormat.format(when),
++      date: !Number.isFinite(when.valueOf()) ? "" : showSentDate
++        ? issuedQuoteDateFormat.format(when).replaceAll("/", "-") : salesDayFormat.format(when),
+       stageNote: quote.stage === "selection" ? stages.selection.label : "",
+       feedback: feedbackFor(quote).label, owner: quote.owner ?? salesperson,
+       amount: salesQuoteAmount(quote) === null ? "—" : formatAmount(salesQuoteAmount(quote)),
+@@ -439,11 +447,9 @@
+     page.querySelector("#sales-conversion-base").textContent = recordsLoaded && !quoteServiceUnavailable ? "已发出 " + sent + " 份" : "订单待接入";
+   }
+
+-  function exportList() {
++  function exportList(exported = checkedQuotes().length ? checkedQuotes() : visibleQuotes) {
+     const escapeCell = value => '"' + String(value ?? "").replace(/^(?=\s*[=+@-])/u, "'").replaceAll('"', '""') + '"';
+     const headers = ["报价编号", "版本", "客户", "项目", sentRange ? "发出时间" : "报价日期", "报价阶段", "客户反馈", "报价金额", "负责人"];
+-    const exported = gridSelection.size
+-      ? visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote))) : visibleQuotes;
+     const data = exported.map(quote => {
+       const fields = listFields(quote, Boolean(sentRange));
+       return [fields.id, fields.version, fields.customer, fields.subject, fields.date, listStage(quote).label,
+@@ -459,9 +465,9 @@
+   }
+
+   function quoteGridFields(quote) {
+-    const detail = quote.approved ?? quote.selection ?? quote.intake;
++    const detail = quote.approved ?? quote.selection ?? quote.ledgerCard ?? quote.intake;
+     const price = salesQuoteAmount(quote);
+-    const sent = quote.approved ? quote.approved.submittedAt : quote.selection?.review?.submittedAt;
++    const sent = quote.approved?.submittedAt ?? quote.selection?.review?.submittedAt ?? quote.ledgerCard?.submittedAt;
+     return {
+       customer: quote.customer ?? "", alias: detail?.customerAlias ?? "", subject: quote.subject ?? "",
+       assignee: "", cost: null, cabinetQuantity: detail?.cabinetQuantity ?? null, calculator: "",
+@@ -491,7 +497,8 @@
+       submitted: fields.submitted ? gridDateTime.format(new Date(fields.submitted)) : "",
+     });
+     const link = row.querySelector(".queue-row-trigger");
+-    link.href = salesRecordUrl(quote).href;
++    link.href = quoteLedger && (ledgerMode !== "active" || quote.teamRead)
++      ? ledgerQuoteUrl(quote).href : salesRecordUrl(quote).href;
+     link.setAttribute("aria-label", "查看 " + quote.id + (fields.subject ? "，" + fields.subject : ""));
+     link.title = [fields.subject, quote.id, quote.version].filter(Boolean).join(" · ");
+     row.querySelector("[data-quote-check]").setAttribute("aria-label", "勾选 " + quote.id);
+@@ -537,6 +544,7 @@
+     pickedCount.hidden = !gridSelection.size;
+     pickedCount.textContent = "已选 " + gridSelection.size + " 条";
+     exportButton.textContent = gridSelection.size ? "导出所选" : "导出列表";
++    quoteLedger?.update(ledgerMode, gridSelection.size);
+   }
+
+   function renderQuoteGrid(visible, reveal, restorePage) {
+@@ -753,15 +761,84 @@
+     }
+   }
+
++  function checkedQuotes() {
++    return visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote)));
++  }
++
++  function ledgerQuoteId(quote) {
++    return quote.requestId ?? quote.intake?.requestId;
++  }
++
++  function ledgerQuoteUrl(quote) {
++    const url = new URL("?role=sales", location.href);
++    url.searchParams.set("scope", salesScope);
++    if (filter !== "all") url.searchParams.set("queue", filter);
++    if (ledgerMode !== "active") url.searchParams.set("quoteView", ledgerMode);
++    url.searchParams.set("ledgerQuote", ledgerQuoteId(quote));
++    return url;
++  }
++
++  function ledgerProjection(card, teamRead = false) {
++    if (card.approved) return { ...projectApprovedQuote(card.approved), teamRead, ledgerCard: card };
++    return { id: card.code, requestId: card.id ?? card.key, customer: card.customer, subject: card.subject,
++      owner: card.owner, ownerId: card.ownerId, stage: card.stage, version: card.version,
++      updated: card.updated ?? card.createdAt, unitPrice: null, amountCents: card.amountCents ?? undefined,
++      teamRead, ledgerCard: card };
++  }
++
++  function acceptTeamQuotes(team) {
++    const scope = team.quotes.filter(record => record.ownerId !== intakeOptions.ownerId);
++    const reviews = new Map(team.reviews.map(item => [item.id, item]));
++    const publishedIds = new Set(team.versions.map(version => version.quoteId));
++    teamQuotes = scope.filter(record => !publishedIds.has(record.key)).map(record => {
++      const review = reviews.get(record.key);
++      return ledgerProjection({ ...record, id: record.key, amountCents: review?.amountCents,
++        version: review?.version, submittedAt: review?.submittedAt,
++        updated: review?.submittedAt ?? review?.returnedAt ?? record.createdAt,
++        stage: review?.status ?? (record.stage === "待核算" ? "costing" : "selection") }, true);
++    });
++    teamVersions = team.versions.filter(version => version.ownerId !== intakeOptions.ownerId)
++      .map(version => ({ ...projectApprovedQuote(version), teamRead: true }));
++  }
++
++  function quoteGridSource(range = null, includePast = false) {
++    if (ledgerMode !== "active") return managedQuotes.filter(quote => quote.ledgerCard.state === ledgerMode);
++    const hide = new Set(managedQuotes.map(ledgerQuoteId));
++    const own = range ? currentSentQuotes() : includePast ? [...published, ...workingQuotes()] : currentQuotes();
++    const versions = new Map();
++    for (const quote of teamVersions) {
++      if (!versions.has(quote.requestId) || quote.approved.number > versions.get(quote.requestId).approved.number) {
++        versions.set(quote.requestId, quote);
++      }
++    }
++    const others = salesScope === "all" ? [...(range || includePast ? teamVersions : versions.values()), ...teamQuotes] : [];
++    return [...own, ...others].filter(quote => !hide.has(ledgerQuoteId(quote)) && (!range || quote.stage === "sent"));
++  }
++
++  function applyLedgerMode(next) {
++    if (next === ledgerMode) return;
++    ledgerMode = next;
++    const url = new URL(location.href);
++    if (next === "active") url.searchParams.delete("quoteView");
++    else url.searchParams.set("quoteView", next);
++    url.searchParams.delete("ledgerQuote");
++    url.searchParams.set("queue", "all");
++    history.replaceState(history.state, "", url);
++    filter = "all";
++    search.value = "";
++    ownerFilter.value = "";
++    sentRange = null;
++    renderQueue();
++  }
++
+   function renderQueue(preferred = selected, { reveal = false, restorePage } = {}) {
+     const focused = rows.contains(document.activeElement) && document.activeElement;
+     const focusedHref = focused?.href;
+     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+     const range = filter === "followup" ? sentRange : null;
+-    const source = range ? currentSentQuotes()
+-      : filter === "followup" ? [...published, ...workingQuotes()] : currentQuotes();
++    const source = quoteGridSource(range, filter === "followup");
+     const owner = ownerFilter.value;
+-    const availableOwners = [...new Set([...currentQuotes(), ...published].filter(inScope).map(quote => quote.owner ?? quote.intake?.owner ?? salesperson))]
++    const availableOwners = [...new Set(quoteGridSource(null, true).filter(inScope).map(quote => quote.owner ?? quote.intake?.owner ?? salesperson))]
+       .sort((a, b) => a.localeCompare(b, "zh-CN"));
+     if (availableOwners.join() !== [...ownerFilter.options].slice(1).map(option => option.value).join()) {
+       ownerFilter.replaceChildren(new Option("全部负责人", ""), ...availableOwners.map(name => new Option(name, name)));
+@@ -770,6 +847,7 @@
+     const visible = source.filter(quote => {
+       if (!inScope(quote)) return false;
+       if (!matchesFilter(quote, filter)) return false;
++      if (ledgerEnabled && ledgerMode === "active" && salesScope === "all" && filter === "approval" && ownsQuote(quote)) return false;
+       if (ownerFilter.value && ownerFilter.value !== (quote.owner ?? quote.intake?.owner ?? salesperson)) return false;
+       if (range) {
+         const issuedAt = Date.parse(quote.updated);
+@@ -782,8 +860,13 @@
+     visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
+     sortQuoteGrid(visible);
+     visibleQuotes = visible;
+-    queueTitle.textContent = range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
+-    const query = JSON.stringify([salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
++    const approvalView = ledgerEnabled && salesScope === "all" && filter === "approval";
++    const tableTitle = ledgerMode === "trash" ? "回收站" : ledgerMode === "archived" ? "数据归档"
++      : approvalView ? "待我审批" : range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
++    queueTitle.textContent = tableTitle;
++    page.querySelector("#sales-title").textContent = ledgerMode !== "active" || approvalView ? tableTitle : "报价管理";
++    page.querySelector("#sales-create-quote").hidden = ledgerMode !== "active";
++    const query = JSON.stringify([ledgerMode, salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
+     if (query !== gridQuery) {
+       gridQuery = query;
+       gridPage = 1;
+@@ -799,20 +882,25 @@
+     if (range) sentRangeText.textContent = "发出时间 · " +
+       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
+     empty.hidden = visible.length > 0;
+-    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…" : range
++    const inactiveEmpty = ledgerMode === "trash" ? "回收站中没有匹配的草稿" : "归档中没有匹配的报价";
++    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…"
++      : ledgerMode !== "active" ? inactiveEmpty : range
+       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
+       : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的报价");
+     if (renderFilters) {
+-      const quotes = currentQuotes();
++      const quotes = quoteGridSource();
+       renderFilters(filter, filters.filter(option => !option.routeOnly || option.value === filter)
+         .map(({ routeOnly, ...option }) => {
+-          const counted = option.value === "followup" ? [...published, ...workingQuotes()] : quotes;
+-          return { ...option, count: option.disabled ? "—" : counted.filter(quote => inScope(quote) && matchesFilter(quote, option.value)).length };
++          const counted = option.value === "followup" ? quoteGridSource(null, true) : quotes;
++          return { ...option, count: option.disabled ? "—" : counted.filter(quote => inScope(quote)
++            && matchesFilter(quote, option.value)
++            && !(ledgerEnabled && ledgerMode === "active" && salesScope === "all" && option.value === "approval" && ownsQuote(quote))).length };
+         }));
+     }
+     exportButton.disabled = !visible.length;
+     renderStatistics();
+     selectQuote(choice);
++    if (ledgerEnabled && recordsLoaded) openLedgerRoute();
+     if (focusedHref) {
+       const link = [...rows.querySelectorAll(".queue-row-trigger")].find(item => item.href === focusedHref);
+       (link ?? search).focus({ preventScroll: true });
+@@ -828,7 +916,7 @@
+   search.addEventListener("input", () => renderQueue());
+   ownerFilter.addEventListener("change", () => renderQueue());
+   period.addEventListener("change", renderStatistics);
+-  exportButton.addEventListener("click", exportList);
++  exportButton.addEventListener("click", () => quoteLedger ? quoteLedger.exportQuotes() : exportList());
+   function findQuote(id, requestId, version = null) {
+     if (version) {
+       const matches = item => item.id === id && item.version === version && (!requestId || item.requestId === requestId);
+@@ -842,6 +930,25 @@
+   }
+
+   bindQueueRows(rows);
++  rows.addEventListener("click", event => {
++    if (!quoteLedger || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
++    const row = event.target.closest(".queue-row-trigger")?.closest("tr");
++    const quote = row && visibleQuotes.find(item => quoteGridKey(item) === row.dataset.quoteGridKey);
++    if (!quote || !ledgerQuoteId(quote) || !(quote.selection || quote.versionId || quote.ledgerCard)) return;
++    event.preventDefault();
++    quoteLedger.showQuote(quote);
++  });
++
++  function openLedgerRoute() {
++    if (page.hidden || !quoteLedger) return;
++    const id = new URLSearchParams(location.search).get("ledgerQuote");
++    if (!id) { lastLedgerRoute = ""; return; }
++    if (lastLedgerRoute === location.href) return;
++    const requested = visibleQuotes.find(quote => ledgerQuoteId(quote) === id);
++    if (!requested) return;
++    lastLedgerRoute = location.href;
++    quoteLedger.showQuote(requested);
++  }
+
+   function createQuoteSheet() {
+     const element = quoteSheetTemplate.firstElementChild.cloneNode(true);
+@@ -1230,6 +1337,8 @@
+     quote.owner = doc.owner;
+     quote.ownerId = doc.ownerId;
+     quote.selection = doc;
++    quote.version = doc.review?.version ?? null;
++    quote.amountCents = doc.review?.totalCents ?? undefined;
+     quote.stage = doc.review?.status ?? (doc.lines.every(l=>l.status==="submitted") ? "costing" : "selection");
+     quote.updated = doc.lines.reduce((time,l)=>Date.parse(l.updated)>Date.parse(time)?l.updated:time,doc.createdAt);
+     if (doc.review) {
+@@ -1326,13 +1435,16 @@
+   async function restoreDrafts() {
+     if (!intake) return false;
+     const run = ++restoreRun;
+-    const [local, shared, releases, deleted, orders] = await Promise.allSettled([
++    const [local, shared, releases, deleted, orders, managed, team] = await Promise.allSettled([
+       intake.load(), window.WorkbenchArcScope.selectionQuotes(), readPublished(),
+-      window.WorkbenchArcScope.deletedQuoteDrafts(), refreshOrders()
++      window.WorkbenchArcScope.deletedQuoteDrafts(), refreshOrders(),
++      ledgerEnabled && quoteWorkspaceJson(ledgerEndpoint, { query: { scope: supervisor ? "all" : "mine" } }),
++      ledgerEnabled && supervisor && quoteWorkspaceJson("/api/workspace/supervisor")
+     ]);
+     if (run !== restoreRun) return;
+     let added = releases.status === "fulfilled" && releases.value;
+     if (deleted.status === "fulfilled") {
++      deletedDrafts.clear();
+       for (const id of deleted.value) deletedDrafts.add(id);
+       for (let i = quotes.length - 1; i >= 0; i--) {
+         if (!deletedDrafts.has(draftDeletionId(quotes[i]))) continue;
+@@ -1352,6 +1464,17 @@
+         added = true;
+       }
+     }
++    if (managed.status === "fulfilled" && managed.value) {
++      managedQuotes = managed.value.records.map(card => ledgerProjection(card, card.ownerId !== intakeOptions.ownerId));
++      added = true;
++    }
++    if (team.status === "fulfilled" && team.value) {
++      acceptTeamQuotes(team.value);
++      added = true;
++    }
++    if (managed.status === "rejected" || team.status === "rejected") {
++      quoteLedger?.notifyList("部分报价视图暂时无法读取，请点刷新重试。", true);
++    }
+     restoreFailed = shared.status === "rejected" || local.status === "rejected";
+     recordsLoaded = true;
+     if (added) {
+@@ -1361,7 +1484,8 @@
+     renderStatistics();
+     intakeOptions.onRestored();
+     renderOutputAvailability();
+-    return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value;
++    return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value
++      && managed.status === "fulfilled" && team.status === "fulfilled";
+   }
+
+   function setRecordPath(code, label) {
+@@ -1405,9 +1529,10 @@
+         ? "客户已确认" : "待客户反馈"), failure };
+     }
+     if (version) return { step: "review", label: "待发出" };
+-    if (quote?.stage === "approval") return { step: "review" };
++    if (quote?.stage === "approval") return { step: "review", label: "待审批" };
+     if (quote?.stage === "revision") return { step: "revision", label: "待修改" };
+-    return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft" };
++    return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft",
++      label: quote?.stage === "costing" ? "待核算" : quote ? "待选型" : "" };
+   }
+
+   function renderOutputAvailability() {
+@@ -1457,6 +1582,9 @@
+       outputState.textContent = label ?? "";
+       outputState.toggleAttribute("data-failure", Boolean(failure));
+     }
++    const metadata = recordPage.querySelector("#sales-output-record-meta");
++    metadata.hidden = !outputQuote;
++    metadata.textContent = outputQuote ? [outputQuote.version ?? "草稿", outputQuote.owner ?? outputQuote.intake?.owner].filter(Boolean).join(" · ") : "";
+     const order = linkedSalesOrder(outputQuote);
+     const version = outputQuote?.approved;
+     if (outputDispatch) {
+@@ -1631,9 +1759,11 @@
+     const target = { id: draftDeletionId(quote), code: quote.id };
+     deleteTarget = target;
+     deleteConfirm.disabled = true;
+-    deleteConfirm.textContent = "删除草稿";
++    deleteConfirm.textContent = intakeOptions.office ? "移入回收站" : "删除草稿";
+     deleteCancel.disabled = false;
+     deleteDialog.querySelector("#sales-output-delete-code").textContent = target.code;
++    const impact = deleteDialog.querySelector("#sales-output-delete-impact");
++    impact.textContent = "";
+     reportDeletion("正在核对草稿状态…");
+     deleteDialog.showModal();
+     try {
+@@ -1647,6 +1777,9 @@
+         return;
+       }
+       target.token = check.token;
++      target.recoverable = check.recoverable;
++      impact.textContent = check.recoverable ? " 将进入回收站，可恢复草稿和原图。" : " 仅保存在本机。删除后无法恢复。";
++      deleteConfirm.textContent = check.recoverable ? "移入回收站" : "删除本机草稿";
+       deleteConfirm.disabled = false;
+       reportDeletion("");
+     } catch (error) {
+@@ -1674,7 +1807,7 @@
+       if (deleteTarget === target) {
+         deleteCancel.disabled = false;
+         deleteConfirm.disabled = [403, 409, 410].includes(error.status);
+-        deleteConfirm.textContent = "删除草稿";
++        deleteConfirm.textContent = target.recoverable ? "移入回收站" : "删除本机草稿";
+         reportDeletion(error.message, true);
+         deleteCancel.focus();
+       }
+@@ -1697,6 +1830,7 @@
+     renderQueue();
+     onQuoteChanged();
+     if (returnToList) intakeOptions.onDeleted();
++    if (quoteLedger) void restoreDrafts();
+     announcement.textContent = "已删除报价草稿 " + target.code;
+   });
+
+@@ -2390,16 +2524,47 @@
+     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
+   });
+   window.addEventListener("focus", async () => {
++    if (ledgerEnabled && recordsLoaded) { void restoreDrafts(); return; }
+     if (!recordsLoaded || !await readPublished()) return;
+     renderQueue();
+     onQuoteChanged();
+     intakeOptions.onRestored();
+   });
++  if (ledgerEnabled) {
++    const initialView = new URLSearchParams(location.search).get("quoteView");
++    if (initialView === "trash" || initialView === "archived") ledgerMode = initialView;
++    quoteLedger = mountQuoteLedger(page, {
++      ownerId: intakeOptions.ownerId, supervisor,
++      scope: () => salesScope, setMode: applyLedgerMode,
++      visible: () => visibleQuotes, selected: checkedQuotes, fields: quoteGridFields, exportCsv: exportList,
++      onChanged: restoreDrafts,
++      clearSelection() { gridSelection.clear(); paintQuoteChecks(); },
++      focusRow(id) {
++        const match = [...rows.children].find(row => row.dataset.requestId === id);
++        if (match) { match.querySelector(".queue-row-trigger").focus({ preventScroll: true }); return; }
++        const target = visibleQuotes.find(quote => ledgerQuoteId(quote) === id);
++        if (target) renderQueue(target, { reveal: true });
++        ([...rows.children].find(row => row.dataset.requestId === id)?.querySelector(".queue-row-trigger") ?? search).focus();
++      },
++      original(record) {
++        if (record.salesOrder && record.state === "active") {
++          return { href: workspaceDestination({ project: record.salesOrder }), label: "查看销售订单" };
++        }
++        const released = record.approved;
++        const quote = released ? projectApprovedQuote(released)
++          : { id: record.code, requestId: record.id, intake: { kind: "quote", lines: [] } };
++        const labels = { selection: "办理选型", costing: "查看核算", revision: "继续修改",
++          approval: "查看审批进度", approved: "查看并发出", sent: "登记客户反馈" };
++        return { href: salesRecordUrl(quote, record.firstLineId, record.state === "active" && record.stage === "sent"),
++          label: record.state === "archived" ? "查看报价原单" : labels[record.stage] };
++      }
++    });
++  }
+   void restoreDrafts();
+
+   renderQueue();
+   return {
+-    openCreate, openRecord, closeRecord,
++    openCreate, openRecord, closeRecord, leaveList: () => quoteLedger?.leave(),
+     refresh: restoreDrafts, refreshOrders,
+     get orderSourceState() { return orderSourceState; },
+     get recordsLoaded() { return recordsLoaded; },
+@@ -2462,7 +2627,10 @@
+     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
+       useLocalQuoteService(rows.closest(".queue-panel"));
+       const nextScope = supervisor && scope !== "mine" ? "all" : "mine";
+-      const scopeChanged = nextScope !== salesScope;
++      const view = quoteLedger ? new URLSearchParams(location.search).get("quoteView") : "";
++      const nextMode = view === "trash" || view === "archived" ? view : "active";
++      const scopeChanged = nextScope !== salesScope || nextMode !== ledgerMode;
++      ledgerMode = nextMode;
+       salesScope = nextScope;
+       const rangeChanged = range?.from !== sentRange?.from || range?.through !== sentRange?.through;
+       sentRange = range;
+@@ -2474,6 +2642,7 @@
+         filter = validFilter ? routeFilter : "all";
+         renderQueue();
+       }
++      openLedgerRoute();
+       const quote = findQuote(id, requestId);
+       if (!quote || !inScope(quote)) return false;
+       const requestKey = quote.requestId ?? quote.intake?.requestId;
+--- a/arc-segmented-control/src/quote-excel.ts
++++ b/arc-segmented-control/src/quote-excel.ts
+@@ -311,3 +311,5 @@
+   const safe = (value: string) => value.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").trim().replace(/[. ]+$/g, "");
+   return `${safe(quote.code)}_${safe(quote.customer).slice(0, 90) || "客户"}_双报价单.xlsx`;
+ }
++
++export { readQuoteGridWorkbook, writeQuoteGridWorkbook } from "./quote-grid-workbook";

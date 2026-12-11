@@ -57,13 +57,15 @@ def build(source_repo, staging, reuse):
         )
         (source / path).write_bytes(contents)
     for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
-                 "office-sales-quote-grid.patch"):
+                 "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch"):
         patch = Path(__file__).with_name(name)
         subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
     # Both workbenches use the same controls for navigation and its footer.
     for path in SIDEBAR:
         relative = Path("arc-segmented-control", "src", path)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
+    workbook = Path("arc-segmented-control/src/quote-grid-workbook.ts")
+    shutil.copyfile(SERVER_ROOT / workbook, source / workbook)
     face_prices = subprocess.check_output(
         ["git", "-C", str(source_repo), "show", f"{FACE_PRICE_REVISION}:{FACE_PRICE_DATA}"],
     )
