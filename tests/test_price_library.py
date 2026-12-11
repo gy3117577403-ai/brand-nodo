@@ -70,6 +70,26 @@ class PriceCatalogTest(unittest.TestCase):
             self.set_price()
         self.assertEqual(error.exception.status, 409)
 
+    def test_explicit_import_validates_assets_before_inserting(self):
+        snapshot = json.loads(self.path.read_text(encoding="utf-8"))
+        snapshot["items"].extend((
+            dict(id="packaging-6", kind="packaging", name="纸护角", unit="件", price="3.25", basis="业务价"),
+            dict(id="accessory-model-5", kind="accessory", name="盖板", unit="件", price=None,
+                 basis="参考价", version=2, asset="cover-v2", thumbnail=True),
+        ))
+        self.path.write_text(json.dumps(snapshot), encoding="utf-8")
+        with self.assertRaisesRegex(Problem, "缺少封面"):
+            prices.import_snapshot(self.db, "nodo", self.path, assets=self.root)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM price_catalog").fetchone()[0], 3)
+        (self.root / "thumbnails").mkdir()
+        (self.root / "thumbnails/cover-v2.png").write_bytes(b"preview")
+        self.set_price()
+        report = prices.import_snapshot(self.db, "nodo", self.path, assets=self.root)
+        self.assertEqual(report, {"records": 5, "inserted": 2, "retained": 3})
+        self.assertEqual(prices.find(self.db, "nodo", "accessory-rate-1")["price"], "19.8750")
+        report = prices.import_snapshot(self.db, "nodo", self.path, assets=self.root)
+        self.assertEqual(report, {"records": 5, "inserted": 0, "retained": 5})
+
     def test_quote_price_is_server_resolved_and_preserved_on_quantity_edit(self):
         saved = prices.quote_picks(self.db, "nodo", self.selected(), {})
         self.assertEqual(saved["accessory"][0]["price"], "12.0200")

@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 import accounts
+import price_library
 import quote_flow
 import workbench
 from workspace_common import Problem, encoded, need, uid
@@ -91,10 +92,19 @@ def main():
     approved = actions.add_parser("import-approved")
     approved.add_argument("username")
     approved.add_argument("source", type=Path)
+    prices = actions.add_parser("import-prices", help="校验模型文件并导入价格目录")
+    prices.add_argument("source", type=Path)
+    prices.add_argument("--assets", type=Path, required=True)
     args = parser.parse_args()
     actor = "operator:" + os.environ.get("SUDO_USER", getpass.getuser())
     try:
         password = prompt_password() if args.action in {"add", "reset"} else None
+        if args.action == "import-prices":
+            need(args.database.is_file(), "工作台数据库不存在。", 404)
+            with closing(workbench.connect(args.database)) as db:
+                report = price_library.import_snapshot(db, workbench.COMPANY, args.source, assets=args.assets)
+            print(encoded(report))
+            return
         workbench.init(args.database)
         with closing(workbench.connect(args.database)) as db, db:
             db.execute("BEGIN IMMEDIATE")

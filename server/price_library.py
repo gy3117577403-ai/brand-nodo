@@ -61,16 +61,22 @@ def normalized_price(value, may_be_empty):
     return format(Decimal(value), ".4f")
 
 
-def import_snapshot(db, company, path):
+def import_snapshot(db, company, path, *, assets=None):
+    if assets is not None:
+        need(assets.is_dir(), "价格库模型目录不存在。")
     snapshot = json.loads(path.read_text(encoding="utf-8"))
     need(snapshot.get("company") == company, "价格资料不属于当前工作区。", 403)
     rows = snapshot.get("items")
     need(isinstance(rows, list) and len(rows) <= 20000, "价格目录格式无效。")
     records = []
+    keys = set()
     for item in rows:
+        need(isinstance(item, dict), "价格档案格式无效。")
         key, kind = item.get("id"), item.get("kind")
         need(isinstance(key, str) and ITEM_KEY.fullmatch(key) and kind in KINDS and key.startswith(kind + "-"),
              "价格档案标识无效。")
+        need(key not in keys, f"价格档案重复：{key}。")
+        keys.add(key)
         asset = item.get("asset")
         need(asset is None or isinstance(asset, str) and ASSET_KEY.fullmatch(asset), "模型版本标识无效。")
         metadata = {
@@ -80,15 +86,20 @@ def import_snapshot(db, company, path):
         metadata.update(asset=asset, version=item.get("version"), thumbnail=item.get("thumbnail") is True,
                         mesh=item.get("mesh") is True, selectable=item.get("selectable") is True)
         need(metadata["name"] and metadata["unit"], "价格档案缺少名称或单位。")
+        if assets is not None:
+            for preview, label in (("mesh", "三维网格"), ("thumbnail", "封面")):
+                if metadata[preview]:
+                    need(asset_path(assets, asset, preview), f"价格档案 {key} 缺少{label}资源。")
         price = normalized_price(item.get("price"), kind in MODEL_KINDS)
         basis = item.get("basis")
         need(basis in BASIS, "价格性质无效。")
         records.append((company, key, kind, encoded(metadata), price, basis, string(item.get("note"), 240), 1))
     with db:
-        db.executemany(
+        inserted = db.executemany(
             "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
             records,
-        )
+        ).rowcount
+    return {"records": len(records), "inserted": inserted, "retained": len(records) - inserted}
 
 
 def find(db, company, key):
