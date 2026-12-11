@@ -18,7 +18,7 @@ export type CustomerEntry = Customer & { unfiled?: true };
 const money = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 const day = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 const month = new Intl.DateTimeFormat("en", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" });
-const displayDate = (value?: string | null) => value && Number.isFinite(Date.parse(value))
+export const displayDate = (value?: string | null) => value && Number.isFinite(Date.parse(value))
   ? /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : day.format(new Date(value)) : "—";
 export const amountText = (amount?: number | null) =>
   typeof amount === "number" && Number.isFinite(amount) ? money.format(amount) : "—";

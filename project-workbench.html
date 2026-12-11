@@ -640,8 +640,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
-  <link rel="stylesheet" href="./workbench-sales.css?v=157">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=157">
+  <link rel="stylesheet" href="./workbench-sales.css?v=159">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=159">
 </head>
 <body>
   <div class="workspace">
@@ -1259,11 +1259,11 @@
       <button type="submit" class="button ghost">退出登录</button>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=158"></script>
-  <script src="./workbench-queue.js"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=159"></script>
+  <script src="./workbench-queue.js?v=159"></script>
   <script src="./workbench-sales.js?v=157"></script>
-  <script src="./workbench-sales-orders.js?v=157"></script>
-  <script src="./workbench-home.js?v=157"></script>
+  <script src="./workbench-sales-orders.js?v=159"></script>
+  <script src="./workbench-home.js?v=159"></script>
   <script>
     "use strict";
 
@@ -1856,7 +1856,13 @@
       });
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
-        () => getHomeWorkbenchMetrics({ quotes: salesWorkbench.homeQuotes, destination: workspaceDestination, formatAmount }),
+        () => getHomeWorkbenchMetrics({
+          quotes: salesWorkbench.homeQuotes,
+          tasks: homeTasks,
+          quotesAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
+          orderHref: order => workspaceDestination({ view: "orders", order: order.id }),
+          formatAmount
+        }),
         () => ({
           quotes: salesWorkbench.sentQuotes, publishedAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
           orders: workbenchData.salesOrders,

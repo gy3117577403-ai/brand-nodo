@@ -6,7 +6,7 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { CustomerEditor } from "./customer-editor";
 import { defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
-import { CustomerProfile, ReadField, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
+import { CustomerProfile, ReadField, displayDate, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
 type DirectoryOptions = {
@@ -77,7 +77,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
     { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
     { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },
-    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1) || "—" },
+    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => displayDate(ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1)) },
     { key: "actions", label: "操作", sortable:false, render: (_,c) => <button type="button" className="customer-text-button" onClick={() => open(c)}>查看档案 <ChevronRight size={14} /></button> }
   ];
   const onSaved = (c: Customer) => { setEditing(null); setSaved(c); select(c.id); void reload(); };

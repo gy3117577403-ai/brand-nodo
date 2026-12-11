@@ -190,6 +190,9 @@
 
 .home-kpi-note { min-width: 0; }
 .home-kpi-card[data-metric="delivery"] .home-kpi-note { color: var(--warning); font-weight: 600; }
+.home-kpi-card[data-metric="overdue"] :is(.home-kpi-open-mark, .home-kpi-value > span:first-child) {
+  color: var(--overdue, var(--destructive));
+}
 
 .home-kpi-dialog:not([data-returning]) { width: min(540px, calc(100vw - 32px)); }
 .home-kpi-dialog:not([data-returning]) h2 { max-width: calc(100% - 50px); }

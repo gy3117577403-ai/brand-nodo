@@ -270,6 +270,9 @@ export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[],
       return;
     }
     const { monthlyMetrics, outcomes } = salesMetrics(getSalesData());
-    root.render(<HomeKpiStrip metrics={[...monthlyMetrics, ...getMetrics(), ...outcomes]} onNavigate={onNavigate} />);
+    const metrics = [...monthlyMetrics, ...getMetrics(), ...outcomes];
+    const attention: Record<string, number> = { overdue: 0, revise: 1, followup: 2 };
+    metrics.sort((a, b) => (attention[a.id] ?? 3) - (attention[b.id] ?? 3));
+    root.render(<HomeKpiStrip metrics={metrics} onNavigate={onNavigate} />);
   };
 }

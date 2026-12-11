@@ -241,3 +241,39 @@ class QuoteFlowTest(unittest.TestCase):
         self.assertEqual(records[0]["sourceQuote"]["versionId"], self.v1["id"])
         self.assertEqual(records[0]["lines"][0]["quantity"], 2)
         self.assertEqual(flow.sales_orders(self.db, wb.COMPANY, "other"), [])
+
+    def test_sales_order_details_keep_previous_fields_and_approved_snapshot(self):
+        self.record_dispatch()
+        confirmed = datetime.now(timezone.utc).isoformat()
+        base = {"id": "SO-DETAIL", "versionId": self.v1["id"], "confirmedOn": confirmed, "stage": "technical"}
+        details = {
+            "contract": {"amountCents": 123_400, "deliveryTerms": "随货交接", "signedOn": "2026-12-01"},
+            "handoff": {"technicalOwner": "工程岗", "needsDrawing": False, "drawings": ["AE-202.pdf"]},
+            "procurement": {"stockConfirmed": False},
+            "activity": [{"label": "技术交接", "startedAt": confirmed}],
+            "changeLog": [{"at": confirmed, "owner": "销售一", "action": "更新交期", "changes": [
+                {"label": "承诺交期", "before": "2026-12-05", "after": "2026-12-08"}
+            ]}],
+            "comments": [{"at": confirmed, "owner": "销售一", "text": "待确认交付地点"}],
+        }
+        with self.db:
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [{**base, **details}]})
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [
+                {**base, "handoff": {"drawingStatus": "资料齐全"}}
+            ]})
+        record, = flow.sales_orders(self.db, *self.scope)
+        self.assertEqual(record["contract"]["amount"], 1234)
+        self.assertEqual(record["contract"]["deliveryTerms"], "随货交接")
+        self.assertEqual(record["handoff"], {"technicalOwner": "工程岗", "needsDrawing": False,
+                                            "drawings": ["AE-202.pdf"], "drawingStatus": "资料齐全"})
+        self.assertFalse(record["procurement"]["stockConfirmed"])
+        self.assertEqual(record["activity"][0]["label"], "技术交接")
+        self.assertEqual(record["changeLog"][0]["changes"][0]["after"], "2026-12-08")
+        self.assertEqual(record["comments"][0]["text"], "待确认交付地点")
+        self.assertEqual(record["sourceQuote"]["versionId"], self.v1["id"])
+        retained = next(version for version in flow.versions(self.db, *self.scope) if version["id"] == self.v1["id"])
+        self.assertEqual(retained["amountCents"], self.v1["amountCents"])
+        self.assertEqual(flow.sales_orders(self.db, wb.COMPANY, "other"), [])
+        self.assert_problem(422, flow.import_sales_orders, self.db, wb.COMPANY, {
+            "schemaVersion": 1, "orders": [{**base, "contract": {"signedOn": "2026-11-31"}}]
+        })

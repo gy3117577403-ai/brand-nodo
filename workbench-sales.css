@@ -1145,4 +1145,12 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-order-detail > h2 { margin: 16px 0 8px; font-size: 16px; }
 .sales-order-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
 .sales-order-meta dt { margin-block-end: 4px; color: var(--secondary); }
-.sales-order-meta dd { margin: 0; }
+.sales-order-meta dd { margin: 0; overflow-wrap: anywhere; }
+.sales-orders-table tr:has(.sales-order-link) { cursor: pointer; }
+.sales-orders-table tr:has(.sales-order-link):is(:hover, :focus-within) { background: var(--hover); }
+.sales-order-section { border-block-start: 1px solid var(--line); margin-block-start: 18px; padding-block-start: 14px; }
+.sales-order-section h3 { margin: 0 0 10px; font-size: 14px; }
+.sales-order-section p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sales-order-timeline, .sales-order-related { display: grid; gap: 9px; margin: 0; padding-inline-start: 22px; }
+.sales-order-timeline small { display: block; margin-block-start: 4px; color: var(--secondary); }
+.sales-order-timeline ul { margin-block: 4px 0; padding-inline-start: 18px; }

@@ -4,10 +4,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 
-const context = vm.createContext({});
+const context = vm.createContext({ salesRecordUrl: quote => ({ href: "?quote=" + quote.id }) });
 vm.runInContext(readFileSync(path.join(__dirname, "..", "workbench-home.js"), "utf8"), context);
 const metricInputs = {
-  now: new Date("2026-12-01T01:00:00+08:00"), destination: ({ quote }) => "?quote=" + quote,
+  now: new Date("2026-12-01T01:00:00+08:00"),
   formatAmount: String, quotes: []
 };
 
@@ -44,4 +44,31 @@ test("按记录来源排除示例；按北京时间分别汇总待响应询价�
   assert.equal(signing.progress.target, 40000);
   assert.equal(reviews.note, "平均等待 1.5 小时");
   assert.equal(deliveries.note, "外协喷涂延期 1 单");
+});
+
+test("销售提醒和明细引用同一条待办或实际订单", () => {
+  const tasks = [
+    { id: "revise", activity: "revision", title: "退回报价", label: "待修改", stageHref: "?quote=Q1&task=current" },
+    { id: "followup:V2", activity: "followup", title: "确认反馈", label: "跟进逾期",
+      href: "?quote=Q2#customer-followup", dueAt: Date.parse("2026-11-30T16:59:59Z") },
+    { id: "followup:V3", activity: "followup", title: "到点跟进", label: "今日跟进",
+      href: "?quote=Q3#customer-followup", dueAt: metricInputs.now.getTime() },
+    { id: "demo", activity: "revision", isExample: true },
+  ];
+  const salesOrders = [
+    { id: "SO-1", name: "逾期订单", due: "2026-11-30", stage: "production" },
+    { id: "SO-2", name: "当日到期", due: "2026-12-01", stage: "delivery" },
+    { id: "SO-3", name: "已完成订单", due: "2026-11-30", stage: "closed" },
+  ];
+  const results = context.getHomeWorkbenchMetrics({
+    ...metricInputs, tasks, quotesAvailable: true, data: { salesOrders },
+    orderHref: order => "?view=orders&order=" + order.id,
+  });
+  const byId = id => results.find(metric => metric.id === id);
+  assert.equal(byId("revise").value, "1");
+  assert.equal(byId("revise").rows[0].href, "?quote=Q1&task=current");
+  assert.equal(byId("followup").value, "2");
+  assert.equal(byId("overdue").value, "2");
+  assert.deepEqual(Array.from(byId("overdue").rows, row => row.href),
+    ["?quote=Q2#customer-followup", "?view=orders&order=SO-1"]);
 });

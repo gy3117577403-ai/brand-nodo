@@ -106,7 +106,7 @@ function getHomeWorkbenchTasks({
       title: quote.subject + " · 跟进", context: quote.customer + " · " + quote.subject, customer: quote.customer,
       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
       label: nextAt < now ? "跟进逾期" : "今日跟进", tone: nextAt < now ? "amber" : "green",
-      assignee: currentOwner, updated: plan.recordedAt,
+      assignee: currentOwner, updated: plan.recordedAt, dueAt: nextAt,
       next: plan.note || "查看本版报价并记录客户反馈。",
       href: salesRecordUrl(quote, undefined, true).href
     }];
@@ -165,7 +165,8 @@ const workbenchDay = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
 });
 
-function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new Date(), data = workbenchData }) {
+function getHomeWorkbenchMetrics({ quotes, tasks = [], quotesAvailable = false, orderHref, formatAmount,
+  now = new Date(), data = workbenchData }) {
   const today = workbenchDay.format(now);
   const inquiries = quotes.filter(quote => quote.inquiryReceivedAt && quote.stage === "selection");
   const receivedDay = quote => workbenchDay.format(new Date(quote.inquiryReceivedAt));
@@ -180,6 +181,30 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
   const averageHours = measuredWaits.length ? measuredWaits.reduce((sum, minutes) => sum + minutes, 0) / measuredWaits.length / 60 : null;
   const deliveries = data.deliveryRisks ?? [];
   const coatingDelays = deliveries.filter(row => row.coatingDelay).length;
+  const activeTasks = quotesAvailable ? workbenchRecords(tasks).filter(task => !task.previewOnly) : [];
+  const followups = activeTasks.filter(task => task.activity === "followup");
+  const taskRow = task => ({
+    id: task.id, title: task.title, description: task.context, value: task.label,
+    tone: task.activity === "revision" ? "warning" : task.dueAt < now ? "danger" : "info",
+    href: task.activity === "followup" ? task.href : task.stageHref ?? task.href
+  });
+  const ordersAvailable = Array.isArray(data.salesOrders);
+  const overdue = [
+    ...followups.filter(task => task.dueAt < now).map(taskRow),
+    ...(data.salesOrders ?? []).filter(order => /^\d{4}-\d{2}-\d{2}$/.test(order.due ?? "") &&
+      order.due < today && order.stage !== "closed").map(order => ({
+      id: "order:" + order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
+      value: "交付逾期", tone: "danger", href: orderHref?.(order)
+    }))
+  ];
+  const taskMetric = (id, title, rows, available, note) => ({
+    id, title, value: available ? String(rows.length) : "—", unit: available ? "项" : "",
+    note, detailLabel: title + "明细", rows,
+    emptyMessage: available ? "暂无" + title + "事项" : note
+  });
+  const quoteNote = quotesAvailable ? "" : "报价记录待接入";
+  const overdueNote = quotesAvailable && ordersAvailable ? "报价跟进和订单交付"
+    : quotesAvailable ? "订单记录待接入" : ordersAvailable ? quoteNote : "报价和订单记录待接入";
 
   return [
     {
@@ -216,7 +241,11 @@ function getHomeWorkbenchMetrics({ quotes, destination, formatAmount, now = new 
       emptyMessage: data.deliveryRisks ? "暂无临期或异常交付" : "交付记录待接入",
       note: !data.deliveryRisks ? "交付记录待接入" : coatingDelays ? "外协喷涂延期 " + coatingDelays + " 单" : "",
       detailLabel: "临期及异常交付清单", rows: deliveries
-    }
+    },
+    taskMetric("revise", "待修改", activeTasks.filter(task => task.activity === "revision").map(taskRow),
+      quotesAvailable, quoteNote),
+    taskMetric("followup", "待跟进", followups.map(taskRow), quotesAvailable, quoteNote),
+    taskMetric("overdue", "已逾期", overdue, quotesAvailable || ordersAvailable, overdueNote)
   ];
 }
 

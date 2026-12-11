@@ -19,6 +19,7 @@ type WorkbenchTask = {
   activity?: string;
   flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
+  tone?: "green" | "blue" | "amber";
   assignee: string;
   owner?: string;
   updated: string;
@@ -141,7 +142,7 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   const reduced = useReducedMotion();
   const { flow } = task;
   if (!flow) return <div className="home-todo-flow">
-    <strong className="home-todo-current"><span className="home-todo-mark" aria-hidden="true" />{task.label}</strong>
+    <strong className="home-todo-current" data-tone={task.tone}><span className="home-todo-mark" aria-hidden="true" />{task.label}</strong>
     <span className="home-todo-caption">{task.context}</span>
   </div>;
 

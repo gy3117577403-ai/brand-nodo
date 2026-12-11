@@ -3,7 +3,7 @@
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from quote_remarks import MAX_REMARK_LENGTH
@@ -15,6 +15,29 @@ ROLES = {"sales", "admin"}
 CHANNELS = {"email", "wechat", "platform", "other"}
 DECISIONS = {"won", "lost"}
 OUTCOMES = {"received", "negotiating", "drawing_change", "price_change", "other"} | DECISIONS
+PARTY_FIELDS = dict.fromkeys(("name", "contact", "phone", "fax", "address", "invoiceTitle", "taxId",
+                             "bank", "account", "manager"), 200)
+DESIGN_FIELDS = {"technicalOwner": 100, "needsDrawing": "boolean", "drawingDue": "date",
+                 "drawingNotes": 3000, "assignedAt": "time", "drawingStatus": 100}
+NOTICE_FIELDS = {"noticeDate": "time", "noticeStatus": 100, "notes": 3000, "drawings": "files"}
+ORDER_DETAIL_SECTIONS = {
+    "buyer": PARTY_FIELDS, "supplier": PARTY_FIELDS,
+    "contract": {"customerReference": 100, "registrant": 100, "registeredOn": "date",
+                 "signedOn": "date", "place": 200, "summary": 3000, "urgency": 100,
+                 "amountCents": "money", "amountInWords": 200, "taxBasis": 100, "payment": 1000, "deliveryTerms": 3000,
+                 "freightTerms": 3000, "qualityTerms": 3000, "packaging": 3000,
+                 "breachTerms": 3000, "disputeTerms": 3000, "notes": 3000},
+    "proofreading": {"result": 1000, "submittedAt": "time"},
+    "handoff": {**DESIGN_FIELDS, **NOTICE_FIELDS, "contractFiles": "files", "successor": 100,
+                "purchaseMaterials": 3000, "purchaseStatus": 100, "financeStatus": 100},
+    "layout": {"required": "boolean", "assignee": 100, "status": 100, "completedBy": 100,
+               "completedAt": "time", "attachments": "files"},
+    "procurement": {"nonStandardCoating": "boolean", "advancePurchaseRequired": "boolean",
+                    "powderReceived": "boolean", "stockConfirmed": "boolean", "noPurchaseReason": 3000},
+    "review": {"approved": "boolean"},
+}
+ORDER_RECORD_FIELDS = {"createdBy": 100, "createdAt": "time", "submittedBy": 100, "submittedAt": "time",
+                       "updated": "time", "flowState": 100, "currentOwner": 100}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quote_versions(
     id TEXT PRIMARY KEY, company TEXT NOT NULL, quote_id TEXT NOT NULL REFERENCES quotes(id),
@@ -269,6 +292,91 @@ def sales_orders(db, company, owner=None):
     return result
 
 
+def order_detail_fields(previous, fields, schema):
+    need(isinstance(fields, dict), "订单详情信息格式无效。")
+    detail = previous.copy()
+    for key, kind in schema.items():
+        if key not in fields:
+            continue
+        value = fields[key]
+        target = "amount" if kind == "money" else key
+        if value is None or value == "":
+            detail.pop(target, None)
+            continue
+        if kind == "boolean":
+            need(type(value) is bool, "订单详情的是非字段须为布尔值。")
+        elif kind == "date":
+            need(isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value), "订单详情日期无效。")
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                need(False, "订单详情日期无效。")
+        elif kind == "time":
+            value = iso_time(value, "订单详情时间")
+        elif kind == "files":
+            need(isinstance(value, list), "订单附件资料须为文件名称列表。")
+            value = [required_text(name, 250, "附件名称") for name in value]
+        elif kind == "money":
+            need(type(value) is int and 0 <= value <= 9_007_199_254_740_991, "合同金额无效。")
+            value /= 100
+        else:
+            value = string(value, kind)
+        if value or kind in ("boolean", "money"):
+            detail[target] = value
+        else:
+            detail.pop(target, None)
+    return detail
+
+
+def order_entry_visibility(entry, record):
+    visible = entry.get("visibleToTechnical", False)
+    need(type(visible) is bool, "技术组可见标记须为布尔值。")
+    if visible:
+        record["visibleToTechnical"] = True
+    return record
+
+
+def order_activity(entries):
+    need(isinstance(entries, list), "订单流转记录须为列表。")
+    result = []
+    for entry in entries:
+        need(isinstance(entry, dict), "订单流转记录格式无效。")
+        event = {"label": required_text(entry.get("label"), 100, "流程节点名称")}
+        for key, field in (("startedAt", "开始处理时间"), ("completedAt", "完成时间")):
+            if entry.get(key) is not None:
+                event[key] = iso_time(entry[key], field)
+        need("startedAt" in event or "completedAt" in event, "流程记录须提供开始处理时间或完成时间。")
+        if "startedAt" in event and "completedAt" in event:
+            need(event["startedAt"] <= event["completedAt"], "完成时间不得早于开始处理时间。")
+        for key, limit in (("owner", 100), ("action", 40), ("note", 1000)):
+            value = string(entry.get(key), limit)
+            if value:
+                event[key] = value
+        result.append(order_entry_visibility(entry, event))
+    return result
+
+
+def order_messages(entries, changes=False):
+    need(isinstance(entries, list), "订单日志或评论须为列表。")
+    result = []
+    for entry in entries:
+        need(isinstance(entry, dict), "订单日志或评论格式无效。")
+        record = {"at": iso_time(entry.get("at"), "记录时间"), "owner": required_text(entry.get("owner"), 100, "记录人")}
+        if changes:
+            record["action"] = required_text(entry.get("action"), 40, "操作名称")
+            fields = entry.get("changes", [])
+            need(isinstance(fields, list), "订单字段变更须为列表。")
+            record["changes"] = []
+            for field in fields:
+                need(isinstance(field, dict), "订单字段变更格式无效。")
+                record["changes"].append({"label": required_text(field.get("label"), 100, "字段名称"),
+                                          "before": string(field.get("before"), 2000), "after": string(field.get("after"), 2000)})
+        else:
+            record["text"] = required_text(entry.get("text"), 2000, "评论内容")
+        result.append(order_entry_visibility(entry, record))
+    return result
+
+
 def import_sales_orders(db, company, manifest):
     """Record orders that have already been created in the source system."""
     need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
@@ -310,8 +418,23 @@ def import_sales_orders(db, company, manifest):
             lines = item["lines"]
             need(isinstance(lines, list) and len(lines) <= 1000, "订货明细格式无效。")
             snapshot["lines"] = [sales_order_line(line) for line in lines]
-        previous = db.execute("SELECT version_id FROM quote_sales_orders WHERE company=? AND id=?", (company, order_id)).fetchone()
+        previous = db.execute("SELECT version_id,snapshot FROM quote_sales_orders WHERE company=? AND id=?",
+                              (company, order_id)).fetchone()
         need(not previous or previous["version_id"] == version_id, "已存在相同订单号，来源报价版本不同。", 409)
+        old_snapshot = json.loads(previous["snapshot"]) if previous else {}
+        saved_details = {key: old_snapshot[key] for key in ORDER_RECORD_FIELDS if key in old_snapshot}
+        snapshot.update(order_detail_fields(saved_details, item, ORDER_RECORD_FIELDS))
+        for key, fields in ORDER_DETAIL_SECTIONS.items():
+            if key in item or key in old_snapshot:
+                detail = order_detail_fields(old_snapshot.get(key, {}), item.get(key, {}), fields)
+                if detail:
+                    snapshot[key] = detail
+        for key, convert in (("activity", order_activity), ("changeLog", lambda rows: order_messages(rows, changes=True)),
+                             ("comments", order_messages)):
+            if key in item:
+                snapshot[key] = convert(item[key])
+            elif key in old_snapshot:
+                snapshot[key] = old_snapshot[key]
         db.execute(
             """INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot) VALUES(?,?,?,?,?)
                ON CONFLICT(company,id) DO UPDATE SET confirmed_at=excluded.confirmed_at,snapshot=excluded.snapshot""",

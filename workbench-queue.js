@@ -26,21 +26,21 @@ function setQueueRowSelection(row, selected) {
   row.querySelector(".queue-row-trigger").setAttribute("aria-pressed", String(selected));
 }
 
-function bindQueueRows(rows, select) {
-  function choose(row, preventScroll) {
-    select(row);
-    row.querySelector(".queue-row-trigger").focus({ preventScroll });
-  }
-
+function bindQueueRows(rows, trigger = ".queue-row-trigger") {
   rows.addEventListener("click", event => {
-    const row = event.target.closest("tr");
-    if (row) choose(row, true);
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+      event.target.closest("a, button, input, select, textarea, label, summary") ||
+      window.getSelection()?.isCollapsed === false) return;
+    event.target.closest("tr")?.querySelector(trigger)?.click();
   });
   rows.addEventListener("keydown", event => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (event.defaultPrevented || (event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
+      !event.target.matches(trigger)) return;
     const row = event.target.closest("tr");
     const next = event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling;
+    const nextTrigger = next?.querySelector(trigger);
+    if (!nextTrigger) return;
     event.preventDefault();
-    if (next) choose(next, false);
+    nextTrigger.focus();
   });
 }
