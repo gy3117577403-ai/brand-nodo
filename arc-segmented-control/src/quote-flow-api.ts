@@ -54,6 +54,7 @@ export interface QuoteVersionSummary {
   owner: string;
   ownerId?: string;
   approvalRequired?: boolean;
+  isExample?: boolean;
   amountCents: number;
   validUntil: string | null;
   approvedAt: string;
@@ -107,10 +108,15 @@ export const readQuoteVersion = (id: string, signal?: AbortSignal) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id), undefined, signal);
 export const registerQuoteDispatch = (id: string, body: QuoteDispatch) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/dispatch", body);
-export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recordedAt"> & { previousId: string | null }) =>
+export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recordedAt"> & {
+  previousId: string | null; actualDispatch?: QuoteDispatch;
+}) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/followups", body);
 export const generateQuoteContract = (id: string) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/contract", {});
+export const convertQuoteToSalesOrder = (id: string, body: {
+  id: string; confirmedOn: string; quantities: Record<string, number>;
+}) => request<{ id: string }>("/versions/" + encodeURIComponent(id) + "/order", body);
 
 const beijingOffset = 8 * 60 * 60 * 1000;
 const timestampFormat = new Intl.DateTimeFormat("zh-CN", {

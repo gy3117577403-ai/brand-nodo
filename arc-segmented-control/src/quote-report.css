@@ -4,7 +4,7 @@
   display: grid;
   gap: 16px;
   min-width: 0;
-  padding: 20px var(--workspace-gutter);
+  padding: 20px var(--workspace-list-gutter);
   font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
 }
 .quote-report h1, .quote-report h2, .quote-report p { margin: 0; }
@@ -16,16 +16,20 @@
   line-height: var(--workspace-body-leading);
 }
 .quote-report-header, .quote-report-actions, .quote-report-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-.quote-report-header { justify-content: space-between; }
+.quote-report-header { justify-content: space-between; align-items: center; }
 .quote-report-navigation, .quote-report-panel { display: grid; gap: 16px; min-width: 0; }
 .quote-report .quote-report-panel { margin-top: 0; max-inline-size: 100%; }
 .quote-report-header a, .quote-report table a { color: var(--workspace-link-ink); text-decoration: none; }
 .quote-report table a { font-weight: 700; }
 .quote-report-header a:hover, .quote-report table a:hover { text-decoration: underline; }
-.quote-report :is(.quote-report-header a, .quote-report-actions button, .quote-report-filters :is(button, select)) {
+.quote-report :is(.quote-report-actions button, .quote-report-filters :is(button, select)) {
   font-size: var(--workspace-control-size);
   font-weight: 500;
   line-height: 18px;
+}
+.quote-report :is(.quote-report-actions button, .quote-report-filters button) {
+  min-height: var(--workspace-control-height);
+  border-radius: var(--workspace-control-radius);
 }
 .quote-report-card, .quote-report-filters, .quote-report-metrics {
   border: 1px solid var(--edge);
@@ -37,8 +41,8 @@
 .quote-report-filters { padding: 12px 16px; }
 .quote-report-filters label { display: grid; gap: 4px; }
 .quote-report-filters select {
-  min-width: 110px; max-width: min(260px, 75vw); min-height: 34px; padding-inline: 8px;
-  border: 1px solid var(--edge); border-radius: 8px; background: var(--well);
+  min-width: 110px; max-width: min(260px, 75vw); min-height: var(--workspace-control-height); padding-inline: 8px;
+  border: 1px solid var(--edge); border-radius: var(--workspace-control-radius); background: var(--well);
   color: var(--text); font-family: inherit;
 }
 .quote-report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); padding: 12px 0; margin: 0; }
@@ -65,7 +69,7 @@
 .quote-report table { table-layout: auto; min-width: 0; }
 .quote-report table :is(th, td) { padding: 9px 12px; text-align: start; border-block-start: 1px solid var(--line); overflow-wrap: anywhere; }
 .quote-report table thead th { background: var(--well); font-size: var(--workspace-caption-size); font-weight: 600; white-space: nowrap; }
-.quote-report table tbody :is(th, td) { font-size: var(--workspace-body-size); line-height: var(--workspace-body-leading); }
+.quote-report table tbody :is(th, td) { font-size: var(--workspace-control-size); line-height: var(--workspace-body-leading); }
 .quote-report table tbody th { overflow-wrap: anywhere; }
 .quote-report table td:last-child { color: var(--focus); font-variant-numeric: tabular-nums; }
 .quote-report small { display: block; }

@@ -5,13 +5,16 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { QuoteSelectionScreen } from "./quote-selection";
 import {
-  formatQuoteTime, generateQuoteContract, quoteChannelLabels, quoteInputTime, quoteOutcomeLabels, quoteTimeInput,
-  readQuoteVersion, saveQuoteFollowup, type QuoteFollowup, type QuoteVersion, type QuoteVersionSummary,
+  convertQuoteToSalesOrder, formatQuoteTime, generateQuoteContract, quoteChannelLabels, quoteInputTime,
+  quoteOutcomeLabels, quoteTimeInput, readQuoteVersion, saveQuoteFollowup,
+  type QuoteDispatch, type QuoteFollowup, type QuoteVersion, type QuoteVersionSummary,
 } from "./quote-flow-api";
 import "./quote-flow.css";
 
-type QuoteActions = { dispatch?: (attachment: string) => boolean; feedback?: () => void; contract?: () => void };
-type Simulation = Pick<QuoteVersion, "dispatch" | "followups" | "nextFollowup" | "versionOutcome" | "contractId" | "simulationAttachment">;
+type QuoteActions = {
+  dispatch?: (attachment: string) => boolean; feedback?: () => void; contract?: () => void; order?: () => void;
+};
+type Simulation = Pick<QuoteVersion, "dispatch" | "followups" | "nextFollowup" | "versionOutcome" | "simulationAttachment">;
 
 interface QuoteFlowOptions {
   version: QuoteVersionSummary;
@@ -23,16 +26,22 @@ interface QuoteFlowOptions {
   formatAmount: (amount: number) => string;
   onActions: (actions?: QuoteActions) => void;
   onChanged: (version: QuoteVersion) => void;
+  onDestination: (kind: "contract" | "order", id: string) => void;
 }
 
 const outcomeOptions = Object.entries({ ...quoteOutcomeLabels, won: "客户已确认", lost: "报价失败" })
+  .map(([value, label]) => ({ value, label }));
+const actualChannels = Object.entries(quoteChannelLabels).filter(([value]) => value !== "wecom")
   .map(([value, label]) => ({ value, label }));
 const simulationKey = (id: string) => "nodo.quote.wecom-simulation." + id;
 
 export function restoreQuoteSimulation(version: QuoteVersion) {
   try {
     const stored: Simulation | null = JSON.parse(sessionStorage.getItem(simulationKey(version.id)) ?? "null");
-    if (stored && Array.isArray(stored.followups)) return { ...version, ...stored, simulation: true };
+    if (stored?.dispatch && Array.isArray(stored.followups)) {
+      const { dispatch, followups, nextFollowup, versionOutcome, simulationAttachment } = stored;
+      return { ...version, dispatch, followups, nextFollowup, versionOutcome, simulationAttachment, simulation: true };
+    }
   } catch {
     // The simulation is optional and never changes the saved quote.
   }
@@ -40,8 +49,8 @@ export function restoreQuoteSimulation(version: QuoteVersion) {
 }
 
 function saveSimulation(version: QuoteVersion) {
-  const { dispatch, followups, nextFollowup, versionOutcome, contractId, simulationAttachment } = version;
-  const state: Simulation = { dispatch, followups, nextFollowup, versionOutcome, contractId, simulationAttachment };
+  const { dispatch, followups, nextFollowup, versionOutcome, simulationAttachment } = version;
+  const state: Simulation = { dispatch, followups, nextFollowup, versionOutcome, simulationAttachment };
   try { sessionStorage.setItem(simulationKey(version.id), JSON.stringify(state)); } catch { /* Keep the open preview usable. */ }
   return { ...version, simulation: true };
 }
@@ -78,18 +87,22 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
 }
 
 function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, onActions,
-  allowSimulation = false, readOnly = false }: QuoteFlowOptions) {
+  onDestination, allowSimulation = false, readOnly = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const [outcome, setOutcome] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
   const feedbackId = useRef<string | null>(null);
   const active = useRef(true);
   const pending = useRef(false);
+  const demonstration = Boolean(previewRecord || version.isExample);
+  const needsActualDispatch = Boolean(detail && !demonstration && (!detail.dispatch || detail.simulation));
+  const customerConfirmed = Boolean(detail?.dispatch && !detail.simulation && detail.versionOutcome === "won" && !demonstration);
 
   useEffect(() => {
     active.current = true;
@@ -97,8 +110,11 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
     const ready = (value: QuoteVersion) => {
       if (scope.signal.aborted) return;
       const loaded = allowSimulation && !readOnly && (previewRecord || !value.dispatch) ? restoreQuoteSimulation(value) : value;
-      setDetail(loaded);
-      if (loaded.simulation) onChanged(loaded);
+      const current = loaded.simulation && !demonstration ? {
+        ...loaded, followups: value.followups, nextFollowup: value.nextFollowup, versionOutcome: value.versionOutcome,
+      } : loaded;
+      setDetail(current);
+      if (current.simulation) onChanged(current);
     };
     setLoadError("");
     if (previewRecord) ready(previewRecord);
@@ -113,20 +129,23 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       onActions();
       return;
     }
-    const writable = !previewRecord || allowSimulation;
     onActions({
       dispatch: !detail.dispatch && allowSimulation ? simulateDispatch : undefined,
-      feedback: writable && detail.dispatch && !detail.contractId ? () => {
+      feedback: (!demonstration || allowSimulation && detail.dispatch) && !detail.contractId ? () => {
         setError("");
         setOutcome("");
         setFeedbackOpen(true);
       } : undefined,
-      contract: writable && detail.versionOutcome === "won" && !detail.contractId ? generateContract : undefined
+      contract: customerConfirmed && !detail.contractId ? generateContract : undefined,
+      order: customerConfirmed ? () => {
+        setError("");
+        setOrderOpen(true);
+      } : undefined
     });
     return () => onActions();
-  }, [detail, busy, readOnly, allowSimulation, previewRecord]);
+  }, [detail, busy, readOnly, allowSimulation, demonstration, customerConfirmed]);
 
-  async function update(action: () => Promise<QuoteVersion>, message: string) {
+  async function update<T>(action: () => Promise<T>, onSaved: (saved: T) => void) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -134,18 +153,23 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
     setError("");
     try {
       const saved = await action();
-      if (!active.current) return;
-      setDetail(saved);
-      onChanged(saved);
-      setStatus(message);
-      feedbackId.current = null;
-      setFeedbackOpen(false);
+      if (active.current) onSaved(saved);
     } catch (failure) {
       if (active.current) setError(failure instanceof Error ? failure.message : "保存失败，请重试。");
     } finally {
       pending.current = false;
       if (active.current) setBusy(false);
     }
+  }
+
+  function saveVersion(action: () => Promise<QuoteVersion>, message: string) {
+    void update(action, saved => {
+      setDetail(saved);
+      onChanged(saved);
+      setStatus(message);
+      feedbackId.current = null;
+      setFeedbackOpen(false);
+    });
   }
 
   function simulateDispatch(attachment: string) {
@@ -162,7 +186,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
 
   function followup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!detail?.dispatch || readOnly) return;
+    if (!detail || readOnly || demonstration && !detail.dispatch) return;
     const fields = new FormData(event.currentTarget);
     const note = String(fields.get("note") ?? "").trim();
     if (!note) {
@@ -179,8 +203,17 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       lineId: line === "all" || !line ? null : line,
       nextAt: next ? quoteInputTime(next) : null,
     };
-    void update(async () => {
-      if (!detail.simulation && !previewRecord) return saveQuoteFollowup(version.id, payload);
+    const channel = String(fields.get("channel") ?? "") as QuoteDispatch["channel"];
+    if (needsActualDispatch && !actualChannels.some(item => item.value === channel)) {
+      setError("请选择实际发出渠道。");
+      return;
+    }
+    const actualDispatch = needsActualDispatch ? {
+      occurredAt: quoteInputTime(String(fields.get("occurredAt"))),
+      recipient: String(fields.get("recipient") ?? "").trim(), channel,
+    } : undefined;
+    saveVersion(async () => {
+      if (!demonstration) return saveQuoteFollowup(version.id, { ...payload, actualDispatch });
       const entry = { ...payload, recordedAt: new Date().toISOString() };
       return saveSimulation({
         ...detail, followups: [entry, ...detail.followups], nextFollowup: entry,
@@ -190,10 +223,29 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
   }
 
   function generateContract() {
-    if (!detail || detail.versionOutcome !== "won" || readOnly) return;
-    const simulated = Boolean(detail.simulation || previewRecord);
-    void update(async () => simulated ? saveSimulation({ ...detail, contractId: "模拟合同" }) : generateQuoteContract(version.id),
-      simulated ? "模拟合同已生成。" : "合同草稿已生成，待核对。");
+    if (!customerConfirmed || readOnly) return;
+    void update(() => generateQuoteContract(version.id), saved => {
+      if (saved.contractId) onDestination("contract", saved.contractId);
+    });
+  }
+
+  function convertOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!detail || !customerConfirmed || readOnly) return;
+    const values = new FormData(event.currentTarget);
+    const quantities = Object.fromEntries(detail.lines.flatMap(line => {
+      const quantity = Number(values.get(line.lineId));
+      return quantity > 0 ? [[line.lineId, quantity]] : [];
+    }));
+    if (!Object.keys(quantities).length) {
+      setError("请填写至少一项实际订货数量。");
+      return;
+    }
+    void update(() => convertQuoteToSalesOrder(version.id, {
+      id: String(values.get("orderId") ?? "").trim(),
+      confirmedOn: quoteInputTime(String(values.get("confirmedOn"))),
+      quantities,
+    }), order => onDestination("order", order.id));
   }
 
   return <>
@@ -205,13 +257,25 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       focusHistory={focusFollowup} formatAmount={formatAmount} discountScope={"approved-" + detail.id}
       versions={versions} flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
       onChanged={() => {}} onLine={() => {}} />}
-    <p className={status || error && !feedbackOpen ? "quote-flow-message" : "sr-only"} role="status">
-      {error && !feedbackOpen ? error : status}
+    <p className={status || error && !feedbackOpen && !orderOpen ? "quote-flow-message" : "sr-only"} role="status">
+      {error && !feedbackOpen && !orderOpen ? error : status}
     </p>
     {detail && <Dialog open={feedbackOpen} onOpenChange={open => { if (!busy) setFeedbackOpen(open); }}>
-      <DialogContent className="arc-workbench-theme sel-dialog" title="登记客户反馈"
-        description={detail.code + " · " + detail.version + (detail.simulation || previewRecord ? " · 本地演示" : "")}>
+      <DialogContent className="arc-workbench-theme sel-dialog" title="客户反馈"
+        description={detail.code + " · " + detail.version + (demonstration ? " · 本地演示" : "")}>
         <form className="quote-flow-form" onSubmit={followup}>
+          {needsActualDispatch && <>
+            <p className="quote-flow-empty">请补充这版报价的实际发出信息。</p>
+            <div className="quote-flow-fields">
+              <label className="quote-flow-field">实际发出时间（北京时间）
+                <input name="occurredAt" type="datetime-local" step="1" required disabled={busy} />
+              </label>
+              <Select label="实际发出渠道" name="channel" placeholder="选择渠道" options={actualChannels} disabled={busy} />
+            </div>
+            <label className="quote-flow-field">实际收件人
+              <input name="recipient" required maxLength={200} disabled={busy} />
+            </label>
+          </>}
           <div className="quote-flow-fields">
             <Select label="客户反馈" name="outcome" placeholder="选择反馈" options={outcomeOptions} disabled={busy}
               onValueChange={setOutcome} />
@@ -232,6 +296,34 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
           <div className="sel-dialog-actions">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setFeedbackOpen(false)}>取消</Button>
             <Button type="submit" variant="primary" disabled={!outcome || busy}>{busy ? "正在保存…" : "保存反馈"}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>}
+    {detail && <Dialog open={orderOpen} onOpenChange={open => { if (!busy) setOrderOpen(open); }}>
+      <DialogContent className="arc-workbench-theme sel-dialog" title="转为销售订单"
+        description={detail.code + " · " + detail.version + "。请填写来源系统已生成的订单信息。"}>
+        <form className="quote-flow-form" onSubmit={convertOrder}>
+          <div className="quote-flow-fields">
+            <label className="quote-flow-field">来源订单编号
+              <input name="orderId" required maxLength={100} disabled={busy} />
+            </label>
+            <label className="quote-flow-field">订单确认时间（北京时间）
+              <input name="confirmedOn" type="datetime-local" step="1" required disabled={busy} />
+            </label>
+          </div>
+          <div className="quote-flow-fields">
+            {detail.lines.map(line => <label className="quote-flow-field" key={line.lineId}>
+              {line.name}
+              <span className="quote-flow-empty">可转数量 {line.quantity} {line.unit}</span>
+              <input name={line.lineId} type="number" min="0" max={line.quantity} step="any"
+                placeholder="实际订货数量" disabled={busy} />
+            </label>)}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <div className="sel-dialog-actions">
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setOrderOpen(false)}>取消</Button>
+            <Button type="submit" variant="primary" disabled={busy}>{busy ? "正在转单…" : "确认转单"}</Button>
           </div>
         </form>
       </DialogContent>

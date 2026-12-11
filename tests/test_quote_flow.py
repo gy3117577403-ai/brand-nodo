@@ -94,12 +94,43 @@ class QuoteFlowTest(unittest.TestCase):
             flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [{**item, "cancelled": True}]})
         self.assertEqual(flow.sales_orders(self.db, wb.COMPANY), [])
 
+    def test_contract_and_conversion_can_run_in_either_order(self):
+        for version, contract_first in ((self.v1, True), (self.v2, False)):
+            version_id = version["id"]
+            reference = "SO-TEST-" + version["version"]
+            line_id = version["firstLine"]["lineId"]
+            confirmed = {"id": reference, "confirmedOn": flow.current_time(), "quantities": {line_id: 1}}
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id, confirmed)
+
+            with self.db:
+                flow.add_followup(self.db, *self.scope, version_id, self.note(
+                    outcome="won", lineId=None, actualDispatch=self.dispatch,
+                ))
+                self.assert_problem(422, flow.convert_to_sales_order, self.db, *self.scope, version_id,
+                                    {**confirmed, "quantities": {line_id: 100}})
+                self.assert_problem(404, flow.convert_to_sales_order, self.db, wb.COMPANY, "another-sales", version_id, confirmed)
+                contract = flow.generate_contract(self.db, *self.scope, version_id, {}) if contract_first else None
+                for _ in range(2):
+                    self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, version_id, confirmed), {"id": reference})
+                self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id,
+                                    {**confirmed, "id": reference + "-duplicate"})
+                if contract is None:
+                    contract = flow.generate_contract(self.db, *self.scope, version_id, {})
+
+            order = next(item for item in flow.sales_orders(self.db, wb.COMPANY, wb.OWNER) if item["id"] == reference)
+            self.assertEqual(order["contractNumber"], contract["contractId"])
+            self.assertEqual(order["sourceQuote"]["versionId"], version_id)
+            self.assertEqual(order["lines"][0]["quantity"], 1)
+            self.assertEqual(order["amount"], version["firstLine"]["unitPriceCents"] / 100)
+
     def test_demo_versions_cannot_source_formal_orders(self):
         self.record_dispatch()
         with self.db:
             self.db.execute("UPDATE quotes SET header=json_set(header,'$.source','本地演示') WHERE id=?",
                             (self.doc["id"],))
         self.assertTrue(flow.get_version(self.db, *self.scope, self.v1["id"])["isExample"])
+        self.assert_problem(409, flow.generate_contract, self.db, *self.scope, self.v1["id"], {})
+        self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, self.v1["id"], {})
         self.assert_problem(422, flow.import_sales_orders, self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [
             {"id": "DEMO-SO", "versionId": self.v1["id"], "confirmedOn": flow.current_time()},
         ]})

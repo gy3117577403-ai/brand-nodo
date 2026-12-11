@@ -1,7 +1,7 @@
 #sales-workbench.queue-page {
   max-width: none;
-  padding: 20px var(--workspace-gutter) 28px;
-  scrollbar-gutter: stable;
+  padding: 20px var(--workspace-list-gutter) 28px;
+  scrollbar-gutter: var(--workspace-list-scrollbar-gutter);
 }
 #sales-workbench > :is(.sales-heading, .sales-summary, .queue-panel) {
   max-width: var(--queue-content-width);
@@ -612,26 +612,19 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   --sales-card-inset: 16px;
 }
 
-#sales-workbench.queue-page {
-  padding-inline: var(--workspace-gutter);
-}
-@media (min-width: 1200px) {
-  #sales-workbench.queue-page { padding-inline: 44px; scrollbar-gutter: stable both-edges; }
-}
-
 #sales-workbench #sales-queue-title { font: var(--sales-card-type); }
 #sales-workbench .queue-header { gap: 8px 16px; padding: 11px var(--sales-card-inset); }
 
 #sales-workbench :is(.sales-tools .button, .sales-search),
 #sales-record .button { font: var(--sales-action-type); }
-#sales-workbench .sales-tools .button { min-height: 34px; color: var(--secondary); }
+#sales-workbench .sales-tools .button { min-height: var(--workspace-control-height); color: var(--secondary); }
 #sales-workbench .sales-tools .button.primary,
 #sales-record :is(.button.primary, .quote-flow-actions button,
   .quote-coefficient-actions button:last-child, .quote-product-actions button[type="submit"]) {
-  min-height: 40px;
+  min-height: var(--workspace-primary-height);
   padding-inline: 14px;
   border-color: var(--action-outline);
-  border-radius: 12.25px;
+  border-radius: var(--workspace-primary-radius);
   background: var(--action-bottom);
   color: var(--action-ink);
   box-shadow: none;
@@ -647,7 +640,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-workbench .sales-list-tools .sales-search { width: min(248px, 100%); }
 #sales-workbench #sales-search {
   color: var(--text);
-  font: 400 15px/var(--workspace-body-leading) var(--workspace-font-body);
+  font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
 }
 #sales-workbench #sales-search::placeholder { color: var(--muted); }
 

@@ -23,6 +23,12 @@
   --workspace-section-leading: 21px;
   --workspace-control-height: 36px;
   --workspace-control-radius: 9px;
+  --workspace-primary-height: 40px;
+  --workspace-primary-radius: 12.25px;
+  --workspace-tab-height: 30px;
+  --workspace-tab-radius: 7px;
+  --workspace-list-gutter: var(--workspace-gutter);
+  --workspace-list-scrollbar-gutter: stable;
   --workspace-link-ink: var(--operation-ink);
   --background: var(--canvas);
   --canvas: #f5f6fa;
@@ -262,3 +268,28 @@
   font-weight: 650;
 }
 .workspace-origin-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.workspace-record-link {
+  color: var(--workspace-link-ink);
+  font: 650 var(--workspace-control-size)/1.4 var(--workspace-font-body);
+  text-decoration: none;
+}
+.workspace-record-link:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+
+.workspace-demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--controls);
+  color: var(--secondary);
+  font: 600 var(--workspace-caption-size)/16px var(--workspace-font-body);
+  white-space: nowrap;
+}
+
+@media (min-width: 1100px) {
+  :root {
+    --workspace-list-gutter: 44px;
+    --workspace-list-scrollbar-gutter: stable both-edges;
+  }
+}

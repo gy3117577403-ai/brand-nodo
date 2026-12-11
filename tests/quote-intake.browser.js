@@ -68,7 +68,7 @@ async page => {
 
     await tab.goto(url("?role=sales&view=customers"));
     await tab.getByRole("searchbox", { name: "搜索客户" }).fill(customerName);
-    await tab.locator(".customer-table tbody button[data-customer]").click();
+    await tab.locator(".customer-table tbody a[data-customer]").click();
     await tab.getByRole("complementary", { name: "客户档案" }).getByRole("button", { name: "新建询价" }).click();
     const inquiryCustomer = form.getByRole("combobox", { name: "客户名称", exact: true });
     assert((await inquiryCustomer.inputValue()).includes(customerName), "客户档案带入询价客户");

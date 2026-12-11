@@ -2,14 +2,14 @@
   min-height: 0;
   overflow: auto;
   background: var(--canvas);
-  scrollbar-width: thin;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: var(--workspace-list-scrollbar-gutter);
 }
 
 .price-library {
-  width: min(100%, 1380px);
+  width: 100%;
+  max-width: calc(var(--queue-content-width) + 2 * var(--workspace-list-gutter));
   margin-inline: auto;
-  padding: 20px var(--page-gutter, 28px) 44px;
+  padding: 20px var(--workspace-list-gutter) 28px;
   color: var(--foreground);
 }
 .price-library > .workspace-title { margin-bottom: 12px; }

@@ -13,7 +13,7 @@ import "./quote-report.css";
 
 export type { ReportQuote } from "./quote-report-data";
 export type QuoteReportData = {
-  quotes: ReportQuote[]; orders: WorkbenchOrder[] | null; loading?: boolean; unavailable?: boolean; listHref?: string; team?: boolean;
+  quotes: ReportQuote[]; orders: WorkbenchOrder[] | null; loading?: boolean; unavailable?: boolean; ordersHref?: string; team?: boolean;
   onRefresh?: () => Promise<boolean | void>;
 };
 type Tab = "all" | "won" | "lost" | "open";
@@ -102,7 +102,7 @@ function downloadReport(analysis: Analysis, rows: (string | number)[][]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function QuoteReport({ quotes, orders, loading, unavailable, listHref, team, onRefresh }: QuoteReportData) {
+export function QuoteReport({ quotes, orders, loading, unavailable, ordersHref, team, onRefresh }: QuoteReportData) {
   const [analysis, setAnalysis] = useState<Analysis>("operating");
   const [period, setPeriod] = useState<ReportPeriod>("month");
   const [type, setType] = useState("");
@@ -180,9 +180,10 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
 
   return <div className="quote-report arc-workbench-theme">
     <div className="quote-report-header">
-      <div><h1 className="workspace-title">销售报表</h1></div>
+      {ordersHref ? <nav className="sales-record-path" aria-label="当前位置">
+        <a href={ordersHref}>订单管理</a><span aria-hidden="true">›</span><strong aria-current="page">销售报表</strong>
+      </nav> : <h1 className="workspace-title">销售报表</h1>}
       <div className="quote-report-actions">
-        {listHref && <a href={listHref}>返回报价列表</a>}
         <Button variant="secondary" disabled={!canExport} onClick={() => downloadReport(analysis, exporting)}>
           <Download size={15} aria-hidden="true" />导出当前分析
         </Button>

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { BookUser, ChevronRight, Plus, Search } from "lucide-react";
+import { BookUser, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
@@ -27,13 +27,17 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const [editing, setEditing] = useState<Customer | null>(null);
   const [saved, setSaved] = useState<Customer | null>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const listScroll = useRef({ top: 0, left: 0 });
   const previousCustomer = useRef(id);
   useEffect(() => { if (!active) setEditing(null); }, [active]);
   useEffect(() => {
     const previous = previousCustomer.current;
     previousCustomer.current = active ? id : null;
-    if (active && !id && previous) rowsRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-customer="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
+    if (active && !id && previous) {
+      rowsRef.current?.scrollTo(listScroll.current);
+      rowsRef.current?.querySelector<HTMLAnchorElement>(`[data-customer="${CSS.escape(previous)}"]`)
+        ?.focus({ preventScroll: true });
+    }
   }, [active, id]);
   const masters = saved && !items.some(item => item.id === saved.id && item.revision >= saved.revision)
     ? [saved, ...items.filter(item => item.id !== saved.id)] : items;
@@ -64,12 +68,23 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const ordersFor = (c: CustomerEntry) => c.unfiled ? null : orders?.filter(order => order.customerId === c.id) ?? null;
   const thisYear = (rows: WorkOrder[] | null) => rows?.filter(order => order.confirmedOn?.slice(0, 4) === currentYear) ?? null;
   const owner = (c: Customer) => c.ownerId === ownerId ? ownerName : c.ownerId;
-  const open = (c: Customer) => { setEditing(null); select(c.id); };
+  function followCustomerLink(event: MouseEvent<HTMLAnchorElement>, customerId?: string) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+    event.preventDefault();
+    if (rowsRef.current) listScroll.current = { top: rowsRef.current.scrollTop, left: rowsRef.current.scrollLeft };
+    setEditing(null);
+    select(customerId);
+  }
   const columns: DataColumn<CustomerEntry>[] = [
-    { key: "name", label: "客户 / 状态", width: "29%", render: (_, c) => <button type="button" className="customer-row-name" data-customer={c.id}
-      onClick={() => open(c)}>
-      <strong>{c.name}</strong>{(c.code || c.region) && <small>{[c.code, c.region].filter(Boolean).join(" · ")}</small>}
-      <span className="customer-row-tags"><span>{c.status}</span>{c.priority && <span>重点客户</span>}</span></button> },
+    { key: "name", label: "客户 / 状态", width: "29%", render: (_, c) => {
+      const url = new URL(directoryHref, location.href);
+      url.searchParams.set("customer", c.id);
+      return <a className="customer-row-name workspace-record-link" data-customer={c.id} href={url.href}
+        onClick={event => followCustomerLink(event, c.id)}>
+        <strong>{c.name}</strong>{(c.code || c.region) && <small>{[c.code, c.region].filter(Boolean).join(" · ")}</small>}
+        <span className="customer-row-tags"><span>{c.status}</span>{c.priority && <span>重点客户</span>}</span>
+      </a>;
+    } },
     { key: "contacts", label: "主联系人", sortable: false, render: (_,c) => {
       const p = defaultContact(c); return p ? <div className="customer-row-contact">{p.name}<small>{p.phone || p.role}</small></div> : "—";
     } },
@@ -77,8 +92,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
     { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
     { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },
-    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => displayDate(ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1)) },
-    { key: "actions", label: "操作", sortable:false, render: (_,c) => <button type="button" className="customer-text-button" onClick={() => open(c)}>查看档案 <ChevronRight size={14} /></button> }
+    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => displayDate(ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1)) }
   ];
   const onSaved = (c: Customer) => { setEditing(null); setSaved(c); select(c.id); void reload(); };
   return <div className="customer-frame arc-workbench-theme" onKeyDown={event => {
@@ -90,7 +104,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   }}>
     <header className="customer-page-head">
       {selected && !editing ? <nav className="sales-record-path" aria-label="客户位置">
-        <a href={directoryHref}>客户管理</a><span aria-hidden="true">›</span>
+        <a href={directoryHref} onClick={event => followCustomerLink(event)}>客户管理</a><span aria-hidden="true">›</span>
         <strong aria-current="page">{selected.name}</strong>
       </nav> : <h1 className="workspace-title">客户管理</h1>}
       <Button type="button" size="md" className="customer-primary" disabled={!canUseDirectory}
@@ -115,7 +129,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
           if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
             !event.altKey && window.getSelection()?.isCollapsed !== false &&
             event.target instanceof Element && !event.target.closest("button, a, input, select, textarea, label, summary")) {
-            event.target.closest("tr")?.querySelector<HTMLButtonElement>("[data-customer]")?.click();
+            event.target.closest("tr")?.querySelector<HTMLAnchorElement>("[data-customer]")?.click();
           }
         }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={{ key:"name",direction:"asc" }}/></div> :
           <div className="customer-empty"><div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>

@@ -1,6 +1,7 @@
 .arc-workbench-theme.workspace-inquiry-button {
-  --control-height-md: 40px;
-  --text-sm: 13px;
+  --control-height-md: var(--workspace-primary-height);
+  --radius-control: var(--workspace-primary-radius);
+  --text-sm: var(--workspace-control-size);
   --foreground: var(--action-bottom);
   --background: var(--action-ink);
 }

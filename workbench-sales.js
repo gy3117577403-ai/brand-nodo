@@ -435,8 +435,16 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const link = row.querySelector(".queue-row-trigger");
     link.href = salesRecordUrl(quote).href;
     const action = row.querySelector(".sales-view-link");
-    action.href = link.href;
-    action.setAttribute("aria-label", "查看 " + quote.id);
+    if (action) {
+      action.href = link.href;
+      action.setAttribute("aria-label", "查看 " + quote.id);
+    }
+    if (quote.isExample || quote.previewRecord) {
+      const badge = document.createElement("span");
+      badge.className = "workspace-demo-badge";
+      badge.textContent = "本地演示数据";
+      link.parentElement.append(badge);
+    }
     const fields = listFields(quote, showSentDate);
     fillQueueFields(row, fields);
     row.querySelector("time").dateTime = fields.timestamp;
@@ -1162,7 +1170,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   function quoteRecordState(quote) {
     if (linkedSalesOrder(quote)) return { step: "order", label: "销售订单" };
     const version = quote?.approved;
-    if (version?.contractId) return { step: "contract", label: version.simulation ? "模拟合同已生成" : "合同草稿已生成" };
+    if (version?.contractId) return { step: "contract", label: "合同已生成" };
     if (version?.dispatch) {
       const prefix = version.simulation || quote.previewRecord ? "企业微信模拟 · " : "";
       const failure = version.versionOutcome === "lost";
@@ -1182,7 +1190,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion
       ? selectionControls?.draftOutput : undefined;
     const readable = approved || Boolean(draft?.generate);
-    const generateReason = readable || !outputQuote ? "" : outputQuote.previewRecord ? "本地演示报价，发出与反馈均为模拟操作。" : draft?.reason
+    const generateReason = readable || !outputQuote ? "" : outputQuote.previewRecord ? "本地演示报价。" : draft?.reason
       || (outputQuote.stage === "approval" ? "本版正在审核，批准后可生成正式报价单。"
         : outputQuote.stage === "revision" ? "本版已退回，请修改并重新提交审核。"
         : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先添加产品，再提交报价核算。"
@@ -1193,6 +1201,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (approveQuote) approveQuote.hidden = returnQuote.hidden = !canApprove;
     outputBar.hidden = !outputQuote;
     outputStage.hidden = outputBar.hidden;
+    const demoBadge = recordPage.querySelector("#sales-record-demo");
+    if (demoBadge) demoBadge.hidden = !(outputQuote?.isExample || outputQuote?.previewRecord);
     const deleteReason = draftDeletionReason(outputQuote);
     outputDelete.disabled = Boolean(deleteReason) || deletingDraft;
     outputDelete.parentElement.title = deleteReason || "删除报价草稿";
@@ -1238,15 +1248,19 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (outputFeedback) {
       outputFeedback.disabled = !quoteFlowControls?.feedback || busy || Boolean(order);
       outputFeedback.parentElement.title = !writable ? "仅报价负责人可登记客户反馈"
-        : version?.contractId ? "本版已生成合同" : "报价发出后可登记客户反馈";
+        : version?.contractId ? "本版已生成合同" : "记录本版报价的客户反馈";
     }
-    outputContract.disabled = !quoteFlowControls?.contract || busy || Boolean(order);
+    const demonstration = outputQuote?.isExample || outputQuote?.previewRecord;
+    outputContract.disabled = !quoteFlowControls?.contract || busy;
     outputContract.parentElement.title = !writable ? "仅报价负责人可生成合同"
+      : demonstration ? "演示报价不能生成合同"
       : version?.contractId ? "本版已生成合同" : "客户确认本版报价后可生成合同";
-    outputOrder.disabled = !order;
+    outputOrder.disabled = !order && (!quoteFlowControls?.order || busy);
     outputOrder.textContent = order ? "查看销售订单" : "转为销售订单";
-    outputOrder.parentElement.title = order ? "查看来源系统已转入的销售订单"
-      : "正式转单须核验客户确认、来源系统转单凭据及可转数量";
+    outputOrder.parentElement.title = order ? "查看已关联的销售订单"
+      : !writable ? "仅报价负责人可转单"
+      : demonstration ? "演示报价不能转为销售订单"
+      : quoteFlowControls?.order ? "核对来源订单信息后转单" : "登记实际发出和客户确认后可转单";
     renderOutputNavigation(busy);
     const inReview = Boolean(outputQuote?.selection?.review);
     for (const item of selectionItems) {
@@ -1311,6 +1325,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);
     if (order) location.assign(workspaceDestination({ project: order.id }));
+    else quoteFlowControls?.order?.();
   });
 
   if (approvalDialog) {
@@ -2053,6 +2068,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
           quoteFlowControls = controls;
           renderOutputAvailability();
         },
+        onDestination(kind, id) {
+          if (activeRecordKey !== quote.versionId) return;
+          location.assign(workspaceDestination(kind === "contract" ? { view: "order-contracts", contract: id } : { project: id }));
+        },
         onChanged(detail) {
           if (activeRecordKey !== quote.versionId) return;
           const projected = { ...quote, ...projectApprovedQuote(detail), isExample: Boolean(quote.isExample || detail.isExample) };
@@ -2214,7 +2233,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       rows.closest(".queue-table-scroll").scrollTo(position.left ?? 0, position.top);
       page.scrollTop = position.pageTop;
       const trigger = position.action ? ".sales-view-link" : ".queue-row-trigger";
-      (rows.querySelector('tr[data-selected="true"] ' + trigger) ?? search).focus({ preventScroll: true });
+      (rows.querySelector('tr[data-selected="true"] ' + trigger) ??
+        rows.querySelector('tr[data-selected="true"] .queue-row-trigger') ?? search).focus({ preventScroll: true });
     },
     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
       useLocalQuoteService(rows.closest(".queue-panel"));

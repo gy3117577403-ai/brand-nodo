@@ -36,7 +36,7 @@
       };
     })();
   </script>
-  <link rel="stylesheet" href="./workbench-theme.css?v=24">
+  <link rel="stylesheet" href="./workbench-theme.css?v=25">
   <style>
     :root {
       --detail-width: 420px;
@@ -103,7 +103,7 @@
     .avatar.sand { background: var(--amber-surface); color: var(--amber-ink); }
     .avatar.rose { background: var(--rose-surface); color: var(--rose-ink); }
 
-    .projects-page { display: grid; min-width: 0; min-height: 0; width: 100%; margin-inline: auto; overflow: auto; scrollbar-gutter: stable; }
+    .projects-page { display: grid; min-width: 0; min-height: 0; width: 100%; margin-inline: auto; overflow: auto; scrollbar-gutter: var(--workspace-list-scrollbar-gutter); }
 
     .page {
       display: grid;
@@ -112,7 +112,7 @@
       gap: 16px;
       min-width: 0;
       min-height: 0;
-      padding: 20px var(--workspace-gutter) 28px;
+      padding: 20px var(--workspace-list-gutter) 28px;
     }
     .projects-page .page > :is(.page-heading, .queue-summary, .workarea) { width: 100%; max-width: var(--queue-content-width); margin-inline: auto; }
     .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -212,7 +212,12 @@
       border-color: var(--action-outline);
       background: var(--action-bottom);
       color: var(--action-ink);
-      font-weight: 600;
+      font-weight: 500;
+    }
+    .button.primary:not(.icon-button) {
+      min-height: var(--workspace-primary-height);
+      border-radius: var(--workspace-primary-radius);
+      padding-inline: 14px;
     }
     .button.primary:hover:enabled { background: var(--action-hover); }
     .button.ghost { border-color: transparent; background: transparent; color: var(--secondary); }
@@ -403,19 +408,19 @@
     .detail-identity { min-width: 0; }
     .detail-identity h2 { margin-bottom: 4px; }
     .detail-identity p { color: var(--secondary); font-size: 12px; line-height: 16px; }
-    .detail-tabs { display: flex; align-items: end; gap: 19px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+    .detail-tabs { display: flex; align-items: center; gap: 4px; padding: 2px 16px 4px; border-bottom: 1px solid var(--line); }
     .detail-tab {
-      min-height: 38px;
-      padding: 3px 1px 0;
+      min-height: var(--workspace-tab-height);
+      padding: 0 12px;
       border: 0;
-      border-bottom: 2px solid transparent;
+      border-radius: var(--workspace-tab-radius);
       background: transparent;
       color: var(--secondary);
-      font-size: 13px;
+      font-size: var(--workspace-control-size);
       white-space: nowrap;
     }
     .detail-tab:hover { color: var(--accent); }
-    .detail-tab[aria-selected="true"] { border-bottom-color: var(--selected-line); color: var(--accent); background: var(--selected); font-weight: 650; }
+    .detail-tab[aria-selected="true"] { color: var(--accent); background: var(--selected); font-weight: 650; }
     .detail-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; scrollbar-color: var(--scroll-thumb) var(--surface); }
     .detail-content { animation: content-in var(--feedback-duration) ease-out both; }
     @keyframes content-in { from { opacity: .55; } to { opacity: 1; } }
@@ -984,13 +989,14 @@
 
     #project-rows a.project-trigger { color: var(--workspace-link-ink); text-decoration: none; }
     #project-rows a.project-trigger:hover { text-decoration: underline; }
+    #project-rows td { font-size: var(--workspace-control-size); }
 
     #order-record {
       display: flex;
       flex-direction: column;
       gap: var(--panel-gap);
       min-width: 0;
-      padding: 12px var(--workspace-gutter) 28px;
+      padding: 12px var(--workspace-list-gutter) 28px;
     }
     #order-record > :not(dialog) { width: 100%; max-width: var(--queue-content-width); margin-inline: auto; }
     .order-record-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -1049,7 +1055,6 @@
     #order-record .sales-output-bar { padding: 0; border: 0; }
     #order-record .sales-output-actions { gap: 6px; padding: 3px 8px; }
     #order-record .sales-output-navigation { padding-inline-end: 0; border-inline-end: 0; }
-    #order-record .sales-output-bar .icon-button { font-size: 19px; font-weight: 400; }
     #order-record-refresh { margin-inline-start: auto; }
     #order-record .detail-panel {
       height: auto;
@@ -1070,13 +1075,6 @@
     #order-record .detail-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
     #order-record .detail-identity h2 { margin: 0; }
     #order-record .workspace-detail-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-    .order-detail-demo {
-      color: var(--secondary);
-      background: var(--controls);
-      border-radius: 6px;
-      padding: 1px 7px;
-      font-size: var(--workspace-caption-size);
-    }
     .order-detail-amount { display: grid; gap: 2px; margin-inline-start: auto; text-align: end; }
     .order-detail-amount dd {
       color: var(--text);
@@ -1084,7 +1082,6 @@
       overflow-wrap: anywhere;
     }
     #order-record .detail-tabs { overflow-x: auto; scrollbar-width: thin; gap: 4px; padding-inline: clamp(12px, 1.6vw, 22px); }
-    #order-record .detail-tab { min-height: 35px; padding: 0 13px; border-radius: 7px 7px 0 0; font-size: var(--workspace-control-size); }
     #order-record .detail-body { overflow: visible; padding: clamp(12px, 1.6vw, 22px); }
     .detail-record-content { display: contents; }
     #order-record .detail-record-content { display: grid; min-width: 0; }
@@ -1241,10 +1238,9 @@
     }
     .order-ledger th.order-ledger-pin { z-index: 2; background: var(--well); }
     .order-ledger tr:hover td.order-ledger-pin { background: var(--hover); }
-    .order-ledger .order-ledger-code a { color: var(--accent); font-weight: 700; }
-    #order-business { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; padding: 20px var(--workspace-gutter) 28px; }
+    #order-business { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; padding: 20px var(--workspace-list-gutter) 28px; }
     #order-business > * { width: 100%; max-width: var(--queue-content-width); margin-inline: auto; }
-    #order-sales-report .quote-report { max-width: calc(var(--queue-content-width) + 2 * var(--workspace-gutter)); margin-inline: auto; }
+    #order-sales-report .quote-report { max-width: calc(var(--queue-content-width) + 2 * var(--workspace-list-gutter)); margin-inline: auto; }
     #order-business .table-scroll table { min-width: 620px; }
     #order-business[data-view="order-contracts"] table { min-width: 940px; table-layout: auto; }
     #order-business[data-view="order-contracts"] #order-business-table :is(th, td):last-child {
@@ -1254,8 +1250,10 @@
     #order-business[data-view="order-contracts"] td { padding-block: 8px; }
 
     .complaint-views { display: flex; align-items: center; gap: 6px; }
-    .complaint-views a { display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 7px; color: var(--secondary); }
-    .complaint-views a[aria-current="page"] { background: var(--selected); color: var(--accent); font-weight: 650; }
+    .complaint-views a { display: inline-flex; align-items: center; padding-inline: 12px; color: var(--secondary); }
+    .complaint-views a[aria-current="page"], .business-segment[aria-pressed="true"] {
+      background: var(--selected); color: var(--accent); font-weight: 650;
+    }
     .order-rectification-note { white-space: pre-wrap; overflow-wrap: anywhere; }
     .order-rectification-fields { display: grid; gap: var(--panel-gap); }
     .order-rectification-fields label:not(.order-rectification-visibility) { display: grid; gap: 5px; }
@@ -1279,15 +1277,19 @@
     .business-metric[data-tone="operation"] dd { color: var(--operation-ink); }
     .business-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
     .business-segments { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); }
-    .business-segment { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 12px/1 var(--workspace-font-body); white-space: nowrap; cursor: pointer; }
+    :is(.business-segment, .complaint-views a) {
+      min-height: var(--workspace-tab-height); border-radius: var(--workspace-tab-radius);
+      font: 500 var(--workspace-control-size)/18px var(--workspace-font-body); white-space: nowrap;
+    }
+    .business-segment { padding: 0 12px; border: 0; background: transparent; color: var(--secondary); cursor: pointer; }
     .business-segment:hover { background: var(--hover); color: var(--text); }
-    .business-segment[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge); }
-    .business-segment small { margin-inline-start: 4px; color: var(--muted); font-size: 10px; font-weight: 400; }
+    .business-segment[aria-pressed="true"]:hover { background: var(--selected); color: var(--accent); }
+    .business-segment small { margin-inline-start: 4px; color: var(--muted); font-size: var(--workspace-caption-size); font-weight: 400; }
     .business-search { flex: 1 1 230px; max-width: 340px; }
     .business-segment-label { color: var(--secondary); font-size: 11px; white-space: nowrap; }
     .business-table { width: 100%; min-width: 940px; border-collapse: separate; border-spacing: 0; }
     .business-table th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; border-bottom: 1px solid var(--edge); background: var(--well); color: var(--secondary); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; }
-    .business-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+    .business-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: var(--workspace-control-size); vertical-align: middle; }
     .business-table tbody tr { cursor: pointer; }
     .business-table tbody tr:hover td { background: var(--hover); }
     .business-table tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -1300,7 +1302,7 @@
     .business-table.is-compact th { position: static; }
     .business-table.is-compact td { padding: 9px 10px; }
     .business-table.is-compact th { padding: 8px 10px; }
-    .business-code { color: var(--accent); font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 15px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+    .business-code { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .business-amount { color: var(--accent); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .business-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .business-muted { color: var(--secondary); }
@@ -1322,12 +1324,12 @@
     .business-empty strong { display: block; margin-bottom: 6px; color: var(--text); font-size: 14px; font-weight: 600; }
     .business-empty p { margin: 0; font-size: 12px; line-height: 1.7; }
 
-    #business-record { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; padding: 24px var(--workspace-gutter) 44px; }
+    #business-record { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; padding: 24px var(--workspace-list-gutter) 44px; }
     #business-record > * { width: 100%; max-width: var(--queue-content-width); margin-inline: auto; }
     .business-record-head { display: grid; gap: var(--panel-gap); }
     .business-record-title-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
     .business-record-identity { display: grid; gap: 3px; min-width: 0; }
-    .business-record-identity h1 { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.35; }
+    .business-record-identity h1 { margin: 0; }
     .business-record-identity p { margin: 0; color: var(--secondary); font-size: 12px; line-height: 1.6; }
     .business-record-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .business-record-identity > :is(h1:not(.sr-only), p:not([hidden])) ~ .business-record-tags { margin-top: 7px; }
@@ -1349,7 +1351,7 @@
     .business-record-side { display: grid; gap: var(--panel-gap); min-width: 0; }
     .business-card { border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); overflow: hidden; }
     .business-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
-    .business-card > header h2 { margin: 0; font-size: 14px; font-weight: 650; }
+    .business-card > header h2 { margin: 0; font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 650; }
     .business-card > header span { color: var(--secondary); font-size: 11px; }
     .business-card-body { padding: 14px 16px 16px; }
     .business-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px 18px; margin: 0; }
@@ -1405,8 +1407,8 @@
     }
   </style>
   <link rel="stylesheet" href="./workbench-queue.css?v=7">
-  <link rel="stylesheet" id="sales-output-styles" href="./workbench-sales.css?v=85">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=135">
+  <link rel="stylesheet" id="sales-output-styles" href="./workbench-sales.css?v=86">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=137">
 </head>
 <body>
   <div class="workspace">
@@ -1491,7 +1493,7 @@
           <table class="queue-table" aria-labelledby="sales-queue-title">
             <colgroup>
               <col class="sales-col-code"><col><col class="sales-col-date"><col class="sales-col-stage">
-              <col class="sales-col-feedback"><col class="sales-col-amount"><col class="sales-col-owner"><col class="sales-col-action">
+              <col class="sales-col-feedback"><col class="sales-col-amount"><col class="sales-col-owner">
             </colgroup>
             <thead>
               <tr>
@@ -1502,7 +1504,6 @@
                 <th scope="col">客户反馈</th>
                 <th scope="col" class="position-end">报价金额</th>
                 <th scope="col">负责人</th>
-                <th scope="col">操作</th>
               </tr>
             </thead>
             <tbody id="sales-rows"></tbody>
@@ -1515,7 +1516,7 @@
       <template id="sales-row-template">
         <tr>
           <td class="queue-reference">
-            <a class="queue-row-trigger sales-line-link tabular" data-field="id"></a>
+            <a class="queue-row-trigger workspace-record-link tabular" data-field="id"></a>
             <span class="tabular" data-field="version"></span>
           </td>
           <td>
@@ -1529,7 +1530,6 @@
           <td><span data-field="feedback"></span></td>
           <td class="sales-amount position-end tabular" data-field="amount"></td>
           <td class="queue-owner" data-field="owner"></td>
-          <td><a class="sales-line-link sales-view-link">查看 <span aria-hidden="true">›</span></a></td>
         </tr>
       </template>
 
@@ -1697,6 +1697,7 @@
           <span aria-hidden="true" data-record-line hidden>›</span><strong id="sales-record-line" aria-current="page" hidden></strong>
         </nav>
         <div class="sales-output-stage" hidden>
+          <span class="workspace-demo-badge" id="sales-record-demo" hidden>本地演示数据</span>
           <ol class="sales-output-progress" id="sales-output-progress" aria-label="报价状态">
             <li data-quote-step="draft">草稿</li><li data-quote-step="quotation">报价单</li>
             <li data-quote-step="revision">修改中</li><li data-quote-step="review">审核中</li>
@@ -1725,8 +1726,8 @@
             title="报价审核提交接口待接入"><button type="button" class="button" disabled>提交审核</button></span>
           <button type="button" class="button" id="sales-review-approve" hidden>批准报价</button>
           <button type="button" class="button" id="sales-review-return" hidden>退回修改</button>
-          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-dispatch" disabled>发出报价</button></span>
-          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-feedback" disabled>登记客户反馈</button></span>
+          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-dispatch" disabled>模拟发出报价</button></span>
+          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-feedback" disabled>客户反馈</button></span>
           <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-contract" disabled>生成合同</button></span>
           <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-order" disabled>转为销售订单</button></span>
           <details class="sales-output-menu">
@@ -1741,7 +1742,7 @@
               <button type="button" class="nodo-option-item" id="sales-output-print-menu">打印报价单</button>
             </div>
           </details>
-          <button type="button" class="button icon-button" id="sales-output-refresh" aria-label="更新数据" title="更新数据"><span aria-hidden="true">↻</span></button>
+          <button type="button" class="button icon-button" id="sales-output-refresh" aria-label="更新数据" title="更新数据"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2 6m2-11v5h-5"/></svg></button>
         </div>
         <p class="sales-output-message" id="sales-output-message" role="status"></p>
       </section>
@@ -1798,6 +1799,7 @@
           <header class="sales-output-document-heading">
             <h1 id="sales-output-title" class="sr-only" tabindex="-1"></h1>
             <div class="sales-output-actions">
+              <span class="workspace-demo-badge" title="报价单通过企业微信模拟发送">模拟发送</span>
               <button type="button" class="button primary icon-button" id="sales-output-send"
                 aria-label="发送报价单" title="发送报价单" disabled>
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -2037,7 +2039,7 @@
                   </button>
                   <div class="detail-name">
                     <h2 id="detail-title" class="workspace-detail-title" tabindex="-1"></h2>
-                    <span class="order-detail-demo" id="order-detail-demo" hidden>本地演示数据</span>
+                    <span class="workspace-demo-badge" id="order-detail-demo" hidden>本地演示数据</span>
                   </div>
                   <p id="detail-code" class="tabular"></p>
                 </div>
@@ -2145,13 +2147,12 @@
           </nav>
           <div class="business-record-title-row">
             <div class="business-record-identity">
-              <h1 id="business-record-title" tabindex="-1"></h1>
+              <h1 class="workspace-detail-title" id="business-record-title" tabindex="-1"></h1>
               <p id="business-record-subtitle"></p>
               <div class="business-record-tags" id="business-record-tags"></div>
             </div>
             <div class="business-record-actions">
-              <button type="button" class="button" id="business-record-back-button">‹ 返回列表</button>
-              <button type="button" class="button" id="business-record-action" hidden>标记已核对</button>
+              <button type="button" class="button primary" id="business-record-action" hidden>模拟标记已核对</button>
             </div>
           </div>
         </header>
@@ -2193,7 +2194,7 @@
             </div>
             <button type="button" class="button" id="order-rectification-new" aria-haspopup="dialog" hidden>下发整改单</button>
             <span class="queue-count" id="order-rectification-result" role="status"></span>
-            <button type="button" class="button icon-button" id="order-record-refresh" aria-label="更新数据" title="更新数据"><span aria-hidden="true">↻</span></button>
+            <button type="button" class="button icon-button" id="order-record-refresh" aria-label="更新数据" title="更新数据"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2 6m2-11v5h-5"/></svg></button>
           </div>
         </section>
         <dialog id="order-rectification-dialog" aria-labelledby="order-rectification-title">
@@ -2248,9 +2249,9 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=175"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=176"></script>
   <script src="./workbench-queue.js?v=4"></script>
-  <script src="./workbench-sales.js?v=85"></script>
+  <script src="./workbench-sales.js?v=86"></script>
   <script src="./workbench-home.js?v=41"></script>
   <script>
     "use strict";
@@ -2895,7 +2896,8 @@
         detail: record => complaintDetailMarkup(record)
       }
     };
-    const businessState = { section: "", query: "", status: "", sub: "", recordId: "" };
+    const businessState = { section: "", query: "", status: "", sub: "", recordId: "", scroll: null };
+    const simulatedBusinessRecords = new WeakSet();
     ledger.fields.append(...Object.entries(orderColumnGroups).map(([key, group]) => new Option(group.label, key)), new Option("全部业务字段", "all"));
     ledger.fields.append(...Object.entries(orderColumnGroups).map(([key, group]) => new Option(group.label, key)), new Option("全部业务字段", "all"));
     const renderArcScope = window.WorkbenchArcScope?.mount(scopeHost, changeProjectScope, {
@@ -3081,8 +3083,9 @@
             <button type="button" class="project-trigger" aria-controls="project-detail" aria-expanded="${selected}"${tooltip}>
               <span class="project-icon ${project.role}" aria-hidden="true"><span class="icon icon-folder"></span></span>
               <span class="project-label">
-                <strong>${textValue(project.name)}</strong>
+                <strong class="workspace-record-link">${textValue(project.name)}</strong>
                 <small class="tabular">${textValue(project.id)}</small>
+                ${project.isExample ? '<span class="workspace-demo-badge">本地演示数据</span>' : ""}
               </span>
             </button>
           </td>
@@ -3128,7 +3131,7 @@
         const lines = byLine && order.lines?.length ? order.lines : [null];
         const href = textValue(orderUrl(order.id).href);
         return lines.map((line, index) => `<tr class="data-row" data-project="${textValue(order.id)}">
-          <td class="order-ledger-pin order-ledger-code"><a class="project-trigger tabular" href="${href}">${textValue(order.id)}</a>
+          <td class="order-ledger-pin order-ledger-code"><a class="project-trigger workspace-record-link tabular" href="${href}">${textValue(order.id)}</a>
             ${byLine && line ? `<div class="detail-meta">第 ${index + 1} 行</div>` : ""}</td>
           <td class="order-ledger-pin order-ledger-customer">${textValue(order.customer || "—")}</td>
           ${columns.map(column => `<td>${orderFieldValue(order, column, line)}</td>`).join("")}
@@ -3213,9 +3216,12 @@
       }
       if (section === "order-finance") {
         const source = workbenchData.orderFinance;
-        return Array.isArray(source) && source.length
-          ? { records: source, demo: false, loading: false }
-          : { records: demoOrderFinance, demo: true, loading: false };
+        const demo = !Array.isArray(source);
+        const records = demo ? demoOrderFinance : source;
+        const ownedOrders = demo ? demoSalesOrders.filter(order => order.owner === homeOwnerId) : scopedOrderRecords() ?? [];
+        const ownedIds = new Set(ownedOrders.map(order => order.id));
+        return { records: isSalesSupervisor ? records : records.filter(record =>
+          record.owner ? record.owner === homeOwnerId : ownedIds.has(record.orderId ?? record.id)), demo, loading: false };
       }
       const source = scopedBusinessRecords("orderComplaints");
       const demo = source === null && showingDemoOrders();
@@ -3241,6 +3247,12 @@
       return url;
     }
 
+    function businessRecordUrl(section, id) {
+      const url = businessListUrl(section);
+      url.searchParams.set(orderBusinessViews[section].detailParam, id);
+      return url;
+    }
+
     function renderOrderBusiness(section, { focus = true, recordId = "" } = {}) {
       const view = orderBusinessViews[section];
       if (businessState.section !== section) {
@@ -3249,6 +3261,7 @@
         businessState.status = "";
         businessState.sub = "";
         businessState.recordId = "";
+        businessState.scroll = null;
         byId("order-business-search").value = "";
       }
       if (recordId) businessState.recordId = recordId;
@@ -3307,7 +3320,14 @@
           ? filtered.map(record => {
             const key = businessRecordKey(record);
             if (!view.detail) return `<tr>${view.columns.map(column => `<td>${column.render(record)}</td>`).join("")}</tr>`;
-            return `<tr data-business-id="${textValue(key)}" tabindex="0" class="${businessState.recordId === key ? "is-selected" : ""}">${view.columns.map(column => `<td class="${textValue(column.className ?? "")}">${column.render(record)}</td>`).join("")}</tr>`;
+            const href = textValue(businessRecordUrl(section, key).href);
+            return `<tr data-business-id="${textValue(key)}" class="${businessState.recordId === key ? "is-selected" : ""}">${view.columns.map((column, index) => {
+              const content = column.render(record);
+              return `<td class="${textValue(column.className ?? "")}">${index === 0
+                ? `<a class="workspace-record-link tabular" data-business-open href="${href}">${content}</a>${simulatedBusinessRecords.has(record)
+                  ? ' <span class="workspace-demo-badge">模拟状态</span>' : ""}`
+                : content}</td>`;
+            }).join("")}</tr>`;
           }).join("")
           : `<tr><td colspan="${view.columns.length}"><div class="business-empty"><strong>${records.length ? "没有符合当前条件的记录" : "暂无" + textValue(view.label) + "记录"}</strong><p>${records.length ? "可调整筛选条件或清除搜索后重试。" : "数据接入或登记后会在此显示。"}</p></div></td></tr>`;
       byId("order-business-count").textContent = filtered.length + " 条";
@@ -3326,7 +3346,7 @@
       }
       if (focus) {
         const selected = table.querySelector(`tr[data-business-id="${CSS.escape(businessState.recordId)}"]`);
-        (selected ?? byId("order-business-title")).focus?.({ preventScroll: true });
+        (selected?.querySelector("[data-business-open]") ?? byId("order-business-title")).focus({ preventScroll: true });
       }
     }
 
@@ -3362,27 +3382,34 @@
       const subtitle = byId("business-record-subtitle");
       subtitle.textContent = subtitleFields.filter(value => value && value !== title && value !== code).join(" · ");
       subtitle.hidden = !subtitle.textContent;
-      const tags = section === "order-contracts"
-        ? [businessPill(record.status || "待核对"), demo ? businessPill("本地演示数据", "gray") : ""]
+      const tags = rectification ? [businessPill("已完成", "green")] : section === "order-contracts"
+        ? [businessPill(record.status || "待核对")]
         : section === "order-finance"
           ? [businessPill(businessFinanceStatus(record)), businessPill(record.invoiceStatus || "待开票")]
           : [businessPill(record.severity), businessPill(record.status || "待受理"),
             businessComplaintOverdue(record) ? businessPill("已超期", "rose") : ""];
-      byId("business-record-tags").innerHTML = rectification ? businessPill("已完成", "green") : tags.filter(Boolean).join("");
+      if (demo) tags.push('<span class="workspace-demo-badge">本地演示数据</span>');
+      if (simulatedBusinessRecords.has(record)) tags.push('<span class="workspace-demo-badge">模拟状态</span>');
+      byId("business-record-tags").innerHTML = tags.filter(Boolean).join("");
 
       const action = byId("business-record-action");
       action.hidden = rectification;
       action.disabled = false;
       action.title = "界面演示操作，不写入业务库";
       if (section === "order-contracts") {
-        action.textContent = record.status === "已核对" ? "已核对" : "标记已核对";
+        action.textContent = record.status === "已核对" ? "已核对" : "模拟标记已核对";
         action.disabled = record.status === "已核对";
-        action.onclick = () => { record.status = "已核对"; renderBusinessRecord(section, id, { focus: false }); };
+        action.onclick = () => {
+          simulatedBusinessRecords.add(record);
+          record.status = "已核对";
+          renderBusinessRecord(section, id, { focus: false });
+        };
       } else if (section === "order-finance") {
         const settled = businessFinanceStatus(record) === "已回清";
-        action.textContent = settled ? "已回清" : "登记回款";
+        action.textContent = settled ? "已回清" : "模拟登记回款";
         action.disabled = settled;
         action.onclick = () => {
+          simulatedBusinessRecords.add(record);
           record.receivedAmount = Number(record.plannedAmount) || 0;
           record.invoicedAmount = Number(record.plannedAmount) || 0;
           record.invoiceStatus = "已开票";
@@ -3392,9 +3419,10 @@
       } else if (!rectification) {
         const flow = ["待受理", "处理中", "待验证", "已关闭"];
         const index = flow.indexOf(record.status || "待受理");
-        action.textContent = index >= flow.length - 1 ? "已关闭" : "推进到" + flow[index + 1];
+        action.textContent = index >= flow.length - 1 ? "已关闭" : "模拟推进到" + flow[index + 1];
         action.disabled = index >= flow.length - 1;
         action.onclick = () => {
+          simulatedBusinessRecords.add(record);
           const next = flow[Math.min(flow.length - 1, index + 1)];
           record.status = next;
           const doneCount = next === "待受理" ? 0 : next === "处理中" ? 2 : next === "待验证" ? 3 : 5;
@@ -3416,10 +3444,9 @@
 
     function openBusinessRecord(section, id) {
       if (!id) return;
-      const view = orderBusinessViews[section];
-      const url = new URL(location.href);
-      url.searchParams.set(view.detailParam, id);
-      history.pushState({ businessRecord: true }, "", url);
+      const scroll = byId("order-business-scroll");
+      businessState.scroll = [scroll.scrollLeft, scroll.scrollTop];
+      history.pushState({ businessRecord: true }, "", businessRecordUrl(section, id));
       businessState.recordId = id;
       renderBusinessRecord(section, id);
     }
@@ -3435,8 +3462,9 @@
       renderOrderBusiness(section, { focus });
       if (focus) {
         requestAnimationFrame(() => {
+          if (businessState.scroll) byId("order-business-scroll").scrollTo(...businessState.scroll);
           const row = byId("order-business-table").querySelector(`tr[data-business-id="${CSS.escape(id)}"]`);
-          (row ?? byId("order-business-title")).focus?.({ preventScroll: true });
+          (row?.querySelector("[data-business-open]") ?? byId("order-business-title")).focus({ preventScroll: true });
         });
       }
     }
@@ -3686,21 +3714,18 @@
       }
     });
     byId("order-business-table").addEventListener("click", event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented ||
+        window.getSelection()?.isCollapsed === false) return;
       const row = event.target.closest("tr[data-business-id]");
       if (!row) return;
+      const interactive = event.target.closest("a, button, input, select, textarea");
+      if (interactive && !interactive.matches("[data-business-open]")) return;
+      if (interactive) event.preventDefault();
       const section = businessSection();
       if (section) openBusinessRecord(section, row.dataset.businessId);
     });
-    byId("order-business-table").addEventListener("keydown", event => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      const row = event.target.closest("tr[data-business-id]");
-      if (!row) return;
-      event.preventDefault();
-      const section = businessSection();
-      if (section) openBusinessRecord(section, row.dataset.businessId);
-    });
-    byId("business-record-back-button").addEventListener("click", () => closeBusinessRecord());
     byId("business-record-back").addEventListener("click", event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       closeBusinessRecord();
     });
@@ -3767,8 +3792,8 @@
       })));
       ledger.table.classList.toggle("order-ledger", state.orders);
       ledger.table.setAttribute("aria-label", state.orders ? "订单台账" : "项目列表");
-      ui.search.placeholder = state.orders ? "搜索订单、客户或产品" : "搜索项目名称或编号";
-      ui.search.setAttribute("aria-label", state.orders ? "搜索订单、客户、合同或产品" : ui.search.placeholder);
+      ui.search.placeholder = state.orders ? "搜索订单、客户、合同或产品" : "搜索项目名称或编号";
+      ui.search.setAttribute("aria-label", ui.search.placeholder);
       if (state.orders) renderOrderLedger(list);
       else {
         ui.rows.innerHTML = list.length ? list.map(rowMarkup).join("")
@@ -4144,7 +4169,7 @@
       ui.title.textContent = project.name;
       ui.code.textContent = project.id;
       ui.code.hidden = state.orders;
-      byId("order-detail-demo").hidden = !state.orders || !project.isDemo;
+      byId("order-detail-demo").hidden = !project.isDemo && !project.isExample;
       const orderAmount = byId("order-detail-amount");
       orderAmount.hidden = !state.orders || (!canUseSales && !project.isDemo);
       orderAmount.querySelector("dd").textContent = orderAmount.hidden ? "" : formatAmount(project.amount ?? null);
@@ -4222,7 +4247,9 @@
       drawOrderProgress(orderRecord.departments, department, completed);
       drawOrderProgress(orderRecord.operations, activeStep, production?.steps.slice(0, production.completed) ?? []);
       orderRecord.code.textContent = order.id;
-      byId("order-rectification-new").hidden = !mayIssueRectification(order);
+      const issueButton = byId("order-rectification-new");
+      issueButton.hidden = !mayIssueRectification(order);
+      issueButton.textContent = order.isDemo ? "模拟下发整改单" : "下发整改单";
       byId("order-rectification-result").textContent = "";
       orderRecord.breadcrumb.href = history.state?.orderListPosition?.href ?? orderUrl().href;
       const origin = history.state?.projectOrigin;
@@ -4323,6 +4350,8 @@
       rectificationError.textContent = "";
       byId("order-rectification-context").textContent = [order.id, order.name,
         order.isDemo ? "本地演示数据" : ""].filter(Boolean).join(" · ");
+      byId("order-rectification-title").textContent = order.isDemo ? "模拟下发整改单" : "下发整改单";
+      rectificationForm.querySelector('button[type="submit"]').textContent = order.isDemo ? "确认模拟下发" : "确认下发";
       rectificationDraft = { orderId: order.id, requestId: crypto.randomUUID() };
       rectificationDialog.showModal();
     });
@@ -4805,7 +4834,7 @@
         };
       });
       renderQuoteReport?.(true, { quotes, orders: scopedOrderRecords(), loading: !salesWorkbench.recordsLoaded,
-        unavailable: salesWorkbench.quoteServiceUnavailable, listHref: workspaceDestination({ role: "sales" }),
+        unavailable: salesWorkbench.quoteServiceUnavailable, ordersHref: workspaceDestination({}),
         team: supervisorLayout, onRefresh: salesWorkbench.refresh });
     }
 

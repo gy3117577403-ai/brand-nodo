@@ -8,16 +8,15 @@
 .home-workbench-scroll {
   --home-content-width: 1320px;
   --home-card-inset: 16px;
-  --home-page-gutter: var(--workspace-gutter);
   --home-column-gap: var(--panel-gap);
   --home-section-gap: 16px;
   --home-card-radius: 14px;
   --home-card-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .045);
   height: 100%;
-  padding: 20px var(--home-page-gutter) 28px;
+  padding: 20px var(--workspace-list-gutter) 28px;
   overflow: auto;
   scrollbar-color: var(--scroll-thumb) var(--canvas);
-  scrollbar-gutter: stable;
+  scrollbar-gutter: var(--workspace-list-scrollbar-gutter);
 }
 
 :root[data-theme="light"] .home-workbench-scroll {
@@ -167,9 +166,7 @@
 }
 
 [data-home-sidebar] .home-workbench-scroll {
-  --home-page-gutter: 44px;
   --home-column-gap: 20px;
-  scrollbar-gutter: stable both-edges;
 }
 
 [data-home-sidebar] .home-task-layout {
