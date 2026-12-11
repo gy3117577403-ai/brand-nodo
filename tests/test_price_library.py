@@ -56,6 +56,13 @@ class PriceCatalogTest(unittest.TestCase):
         scoped = directory("sales", quote="the-quote", line="the-line")
         self.assertIn("/mesh?quote=the-quote&line=the-line", scoped["meshUrl"])
         self.assertFalse(scoped["editable"])
+        sales = directory("sales", office=True)
+        self.assertTrue(sales["editable"])
+        self.assertEqual(sales["price"], "12.0200")
+        picker = directory("sales", office=True, quote="the-quote", line="the-line")
+        self.assertFalse(picker["editable"])
+        self.assertIsNone(picker["price"])
+        self.assertEqual(picker["meshUrl"], scoped["meshUrl"])
         self.assertIsNone(prices.asset_path(self.root, "../a-v1", "mesh"))
 
     def test_catalog_is_company_scoped_and_seed_does_not_replace_edits(self):

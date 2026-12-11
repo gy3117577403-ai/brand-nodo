@@ -184,11 +184,19 @@ def hide_prices(item):
     return item
 
 
+def can_open_library(role, *, office):
+    return role in LIBRARY_ROLES or (office and role == "sales")
+
+
+def can_preview_models(role, *, office):
+    return role in VIEWER_ROLES or (office and role == "sales")
+
+
 def maintenance_kinds(role, *, office, maintain):
     if not office:
         return KINDS if role in EDITOR_ROLES else ()
     if role == "sales":
-        return RATE_KINDS
+        return KINDS
     return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
 
 
@@ -198,19 +206,19 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     if scoped:
         need(kind in MODEL_KINDS, "报价选料分类无效。")
     else:
-        need(role in LIBRARY_ROLES or (office and role == "sales" and kind in RATE_KINDS),
+        need(can_open_library(role, office=office),
              "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
+    view = scoped or can_preview_models(role, office=office)
     records = db.execute(
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
     )
     rows = [
-        public_record(row, root=root, covers=covers, view=scoped or role in VIEWER_ROLES,
-                      editable=editable, scope=scope)
+        public_record(row, root=root, covers=covers, view=view, editable=editable, scope=scope)
         for row in records if not scoped or json.loads(row["metadata"])["selectable"]
     ]
-    if office and kind in MODEL_KINDS and role in {"sales", "engineering"}:
+    if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
         for item in rows:
             hide_prices(item)
     return {

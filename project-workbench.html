@@ -1259,7 +1259,7 @@
       <button type="submit" class="button ghost">退出登录</button>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=159"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=160"></script>
   <script src="./workbench-queue.js?v=159"></script>
   <script src="./workbench-sales.js?v=157"></script>
   <script src="./workbench-sales-orders.js?v=159"></script>
@@ -1993,7 +1993,6 @@
 
     const todoAnchor = "#home-workbench-todos";
     const engineeringTasksAnchor = "#engineering-tasks";
-    const officeSalesPrices = workspaceAccount?.role === "sales";
     const navigationViews = {
       dashboard: engineeringWorkspace
         ? [viewLink("技术待办", "inbox", { view: "dashboard" }, engineeringTasksAnchor)]
@@ -2018,10 +2017,8 @@
         viewLink("销售报表", "overview", { view: "order-sales" })
       ],
       prices: [
-        ...(officeSalesPrices ? [] : [
-          viewLink("附件库", "projects", { view: "prices", library: "accessory" }),
-          viewLink("辅料库", "projects", { view: "prices", library: "auxiliary" })
-        ]),
+        viewLink("附件库", "projects", { view: "prices", library: "accessory" }),
+        viewLink("辅料库", "projects", { view: "prices", library: "auxiliary" }),
         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" })
@@ -2053,7 +2050,7 @@
     const workspaceTabs = engineeringWorkspace
       ? ["dashboard", "models", "prices"]
       : ["dashboard", "all", ...(canUseSales ? ["sales", "orders"] : []),
-        ...(workspaceRole !== "sales" || officeSalesPrices ? ["prices"] : [])];
+        ...(workspaceRole !== "sales" || workspaceAccount?.role === "sales" ? ["prices"] : [])];
     for (const link of workspaceSidebar.querySelectorAll("[data-workspace-view]")) {
       const cell = link.closest("li");
       if (workspaceTabs.includes(link.dataset.workspaceView)) cell.hidden = false;
@@ -2202,8 +2199,7 @@
     function showPriceLibrary(active, route) {
       if (active) {
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))),
-          officeSalesPrices);
+          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
       }
       renderPrices?.(active, route);
     }

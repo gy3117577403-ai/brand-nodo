@@ -1918,9 +1918,10 @@ class Handler(BaseHTTPRequestHandler):
         role = self.role
         office = bool(self.principal)
         maintain = office and self.principal.maintain_prices
+        view_models = price_library.can_preview_models(role, office=office)
         read = self.command in {"GET", "HEAD"}
         if read and path == base + "/viewer.js":
-            need(role in price_library.VIEWER_ROLES | {"sales"}, "当前岗位无权预览三维。", 403)
+            need(view_models or role == "sales", "当前岗位无权预览三维。", 403)
             bundle = self.server.price_viewer
             need(bundle and bundle.is_file(), "三维查看器暂未连接。", 404)
             return self.reply(200, bundle.read_bytes(), "text/javascript; charset=utf-8")
@@ -1953,9 +1954,10 @@ class Handler(BaseHTTPRequestHandler):
                 key, resource = match.groups()
                 row = price_library.find(db, COMPANY, key)
                 meta = json.loads(row["metadata"])
-                need(meta["selectable"] if scoped else role in price_library.LIBRARY_ROLES, "无权读取此型号。", 403)
+                need(meta["selectable"] if scoped else price_library.can_open_library(role, office=office),
+                     "无权读取此型号。", 403)
                 if resource == "mesh":
-                    need(scoped or role in price_library.VIEWER_ROLES, "当前岗位无权预览三维。", 403)
+                    need(scoped or view_models, "当前岗位无权预览三维。", 403)
                 need(meta[resource], "此版本暂无预览文件。", 404)
                 selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
                 file = price_library.asset_path(selected_root, meta["asset"], resource)
@@ -1992,8 +1994,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         row = (price_library.create_price(db, COMPANY, data, allowed_kinds=allowed_kinds) if creating else
                                price_library.update_price(db, COMPANY, match[1], data, allowed_kinds=allowed_kinds))
-                        result = price_library.public_record(row, root=root, covers=covers,
-                                                             view=role in price_library.VIEWER_ROLES, editable=True)
+                        result = price_library.public_record(row, root=root, covers=covers, view=view_models, editable=True)
                     if office and not recording:
                         accounts.audit(db, self.owner, "维护价格库", archive[1] if archiving else result["id"])
             return self.reply(201 if self.command == "POST" and path == base else 200, encoded(result).encode())
