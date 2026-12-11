@@ -48,8 +48,9 @@ def build(source_repo, staging, reuse):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.extractfile(item) as original, target.open("xb") as output:
                     shutil.copyfileobj(original, output)
-    source_patch = Path(__file__).with_name("office-sales-work.patch")
-    subprocess.run(["git", "apply", str(source_patch)], cwd=source, check=True)
+    for name in ("office-sales-work.patch", "office-sales-home.patch"):
+        patch = Path(__file__).with_name(name)
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
     # Both workbenches use the same controls for navigation and its footer.
     for path in SIDEBAR:
         relative = Path("arc-segmented-control", "src", path)

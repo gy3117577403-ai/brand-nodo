@@ -254,79 +254,55 @@ function getTechnicalProjectTodos(projects, people, owners, stages, projectHref)
   });
 }
 
-function getHomeWorkbenchMetrics({ sentQuotes = [], available, quoteHref, contracts = null, orders = null,
-  todoTasks = [], todoExamples = [], complaintsAvailable, todoScope = "all", currentOwner,
-  deliveryRisks = null, formatAmount, orderHref, now = Date.now() }) {
-  const today = workbenchDay.format(now);
-  const toFollow = sentQuotes.filter(quote => quote.nextFollowup?.nextAt && workbenchDay.format(new Date(quote.nextFollowup.nextAt)) <= today);
-  const metricRows = (tasks, activity) => tasks.filter(task =>
-    task.activity === activity && (!task.flow || task.flow.completed < task.flow.steps.length) &&
+function getSalesHomeMetrics({ sentQuotes, available, quoteHref, todoTasks, todoExamples,
+  todoScope, currentOwner, now = Date.now() }) {
+  const taskRows = tasks => tasks.filter(task => (!task.flow || task.flow.completed < task.flow.steps.length) &&
     (todoScope === "all" || (task.assignee === currentOwner) === (todoScope === "mine"))
   ).map(task => ({
     id: task.id, title: task.title, description: [task.isExample ? "本地演示" : "", task.docCode ?? task.id, task.customer].filter(Boolean).join(" · "),
     value: task.label, href: task.stageHref
   }));
-  const tasks = [
-    { id: "revise", activity: "revision", title: "待修改", note: "主管已退回", unit: "份" },
-    { id: "dispatch", activity: "approved", title: "待发出", note: "已批准待发出", unit: "份" },
-    { id: "followup", activity: "followup", title: "待跟进", note: "今日及逾期提醒", unit: "份" },
-    { id: "complaints", activity: "complaint", title: "客诉处理", note: "未结案客诉", unit: "条" }
-  ].map(metric => {
-    const rows = metricRows(todoTasks, metric.activity);
-    const exampleRows = metricRows(todoExamples, metric.activity);
-    const countAvailable = (metric.activity === "complaint" ? complaintsAvailable : available) ||
-      rows.length > 0 || exampleRows.length > 0;
-    const unavailable = metric.activity === "complaint" ? "客诉数据待接入" : "报价记录暂不可用";
-    return {
-      id: metric.id, title: metric.title, value: countAvailable ? String(rows.length + exampleRows.length) : "—",
-      unit: countAvailable ? metric.unit : "", note: countAvailable ? metric.note : unavailable,
-      detailLabel: metric.title, emptyMessage: countAvailable ? "暂无" + metric.title + "记录" : unavailable,
-      rows, exampleRows
-    };
-  });
-  const signed = contracts?.filter(item => typeof item.signedOn === "string" && item.signedOn.startsWith(today.slice(0, 7))) ?? [];
-  const signedTotal = contracts && signed.every(item => Number.isFinite(item.amount))
-    ? signed.reduce((sum, item) => sum + item.amount, 0) : null;
-  const near = workbenchDay.format(Number(now) + 3 * 86_400_000);
-  const exceptions = new Map((deliveryRisks ?? []).map(item => [item.orderId ?? item.id, item]));
-  const overdueRows = available ? toFollow.filter(quote => Date.parse(quote.nextFollowup.nextAt) < now)
+  const rows = taskRows(todoTasks);
+  const exampleRows = taskRows(todoExamples);
+  const pendingCount = rows.length + exampleRows.length;
+  const followups = available ? sentQuotes.filter(quote => Date.parse(quote.nextFollowup?.nextAt ?? "") < now)
     .map(quote => ({
       id: "followup:" + (quote.versionId ?? quote.requestId ?? quote.id), title: quote.subject,
       description: [quote.id, quote.customer, formatQueueDate(quote.nextFollowup.nextAt)].filter(Boolean).join(" · "),
       value: "跟进逾期", href: quoteHref(quote, true)
     })) : [];
-  for (const order of orders ?? []) {
-    if (!hasOpenDueDate(order) || order.due > near) continue;
-    const row = {
-      id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
-      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref?.(order),
-    };
-    if (!exceptions.has(order.id)) exceptions.set(order.id, row);
-    if (order.due < today) overdueRows.push({ ...row, id: "order:" + order.id });
-  }
-  const deliveryAvailable = orders !== null || deliveryRisks !== null;
-  const ordersAvailable = orders !== null;
-  const overdueNote = available
-    ? (ordersAvailable ? "逾期跟进与交付" : "逾期跟进 · 订单记录待接入")
-    : (ordersAvailable ? "逾期交付 · 报价记录暂不可用" : "逾期记录暂不可用");
-  const overdueEmpty = available
-    ? (ordersAvailable ? "暂无逾期事项" : "暂无逾期跟进，订单记录待接入")
-    : (ordersAvailable ? "暂无逾期交付，报价记录暂不可用" : "逾期记录暂不可用");
-  return [...tasks, {
-    id: "signing", title: "本月签单额", value: signedTotal === null ? "—"
-      : (signedTotal / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 2 }),
-    currency: signedTotal === null ? undefined : "¥", unit: signedTotal === null ? "" : "万",
-    note: contracts ? "按合同签订日期" : "签约记录待接入",
-    detailLabel: "本月签单明细", emptyMessage: contracts ? "本月暂无签约记录" : "签约记录待接入",
-    rows: signed.map(item => ({ id: item.id, title: item.title ?? item.name ?? item.id,
-      description: [item.customer, item.signedOn].filter(Boolean).join(" · "),
-      value: Number.isFinite(item.amount) ? formatAmount?.(item.amount) ?? String(item.amount) : "—" })),
+  return [{
+    id: "pending", title: "待办", value: available || pendingCount ? String(pendingCount) : "—",
+    unit: available || pendingCount ? "项" : "", note: available ? "" : "报价记录暂不可用",
+    detailLabel: "待办事项", emptyMessage: available ? "暂无待办" : "报价记录暂不可用", rows, exampleRows
   }, {
-    id: "delivery", title: "临期／异常交付", value: deliveryAvailable ? String(exceptions.size) : "—",
-    unit: deliveryAvailable ? "单" : "", note: deliveryAvailable ? "交付逾期及 3 天内到期" : "交付记录待接入",
-    detailLabel: "临期及异常交付清单", emptyMessage: deliveryAvailable ? "暂无临期或异常交付" : "交付记录待接入",
-    rows: [...exceptions.values()],
-  }, overdueWorkbenchMetric(overdueRows, overdueNote, { available: available || ordersAvailable, emptyMessage: overdueEmpty })];
+    id: "overdue-followup", title: "逾期跟进", value: available ? String(followups.length) : "—",
+    unit: available ? "项" : "", note: available ? "" : "报价记录暂不可用",
+    detailLabel: "逾期跟进", emptyMessage: available ? "暂无逾期跟进" : "报价记录暂不可用", rows: followups
+  }];
+}
+
+function getSalesDeliveryAlerts({ orders, deliveryRisks, orderHref, now = Date.now() }) {
+  const today = workbenchDay.format(now);
+  const near = workbenchDay.format(now + 3 * 86_400_000);
+  const exceptions = new Map();
+  for (const risk of deliveryRisks ?? []) {
+    const id = risk.orderId ?? risk.id;
+    const order = orders?.find(item => item.id === id);
+    exceptions.set(id, {
+      id, title: risk.title ?? risk.name ?? order?.name ?? id,
+      description: [risk.customer ?? order?.customer, risk.due ?? order?.due].filter(Boolean).join(" · "),
+      value: risk.value || risk.status || "交付异常", href: order ? orderHref(order) : undefined
+    });
+  }
+  for (const order of orders ?? []) {
+    if (!hasOpenDueDate(order) || order.due > near || exceptions.has(order.id)) continue;
+    exceptions.set(order.id, {
+      id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
+      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
+    });
+  }
+  return { available: orders !== null || deliveryRisks !== null, rows: [...exceptions.values()] };
 }
 
 function mountHomeTaskPanel(page, onClose) {

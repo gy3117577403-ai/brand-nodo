@@ -1,0 +1,962 @@
+--- a/arc-segmented-control/src/home-kpis.tsx
++++ b/arc-segmented-control/src/home-kpis.tsx
+@@ -31,6 +31,7 @@
+   badge?: { text: string; tone: BadgeTone; dot?: boolean };
+   progress?: { value: number; target: number };
+   emptyMessage?: string;
++  unavailableLabel?: string;
+ }
+ 
+ function MetricSummary({ metric }: { metric: HomeMetric }) {
+@@ -66,7 +67,8 @@
+ function MetricDetails({ metric, onNavigate }: { metric: HomeMetric; onNavigate: (event: MouseEvent) => void }) {
+   const rows = [...metric.rows, ...(metric.exampleRows ?? [])];
+   return <div ref={styleQuickLook}>
+-    {metric.rows.length === 0 && <p className="home-kpi-empty">{metric.emptyMessage ?? "暂无业务记录"}</p>}
++    {rows.length === 0 ? <p className="home-kpi-empty">{metric.emptyMessage ?? "暂无业务记录"}</p>
++      : metric.note && <p className="home-kpi-empty">{metric.note}</p>}
+     {rows.length > 0 &&
+       <ul className="home-kpi-details" aria-label={metric.detailLabel}>
+         {rows.map(row => {
+@@ -224,28 +226,14 @@
+   orderHref: (order: WorkbenchOrder) => string;
+ }
+ 
+-function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteHref, orderHref }: HomeKpiData) {
++function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteHref, orderHref }: HomeKpiData): HomeMetric[] {
+   const today = beijingQuoteDayKey(Date.now());
+   const monthly = issuedQuotesInRange(quotes, today.slice(0, 7) + "-01", today);
+   const confirmed = orders?.filter(order => confirmedOrderDay(order).startsWith(today.slice(0, 7))) ?? [];
+-  const responses = [...new Map(monthly.filter(quote => quote.customerOutcome)
+-    .map(quote => [quote.requestId ?? JSON.stringify([quote.owner, quote.id]), quote])).values()];
+-  const outcomeMetric = (outcome: "won" | "lost", title: string): HomeMetric => {
+-    const decisions = responses.filter(quote => quote.customerOutcome === outcome);
+-    return {
+-      id: "quote-" + outcome, title, unit: "",
+-      value: publishedAvailable && responses.length ? (100 * decisions.length / responses.length).toFixed(1) + "%" : "—",
+-      note: responses.length ? decisions.length + " / " + responses.length + " 已反馈" : "暂无中标或失标反馈",
+-      detailLabel: title, emptyMessage: publishedAvailable ? "暂无对应的客户反馈" : "报价发出记录暂不可用",
+-      rows: decisions.map(quote => ({ id: quote.requestId ?? quote.id, title: quote.subject,
+-        description: [quote.id, quote.customer].filter(Boolean).join(" · "), value: outcome === "won" ? "中标" : "失标", href: quoteHref(quote) })),
+-    };
+-  };
+-
+-  const monthlyMetrics: HomeMetric[] = [
++  return [
+     {
+       id: "monthly-quotes", title: "本月已发报价", unit: publishedAvailable ? "份" : "",
+-      value: publishedAvailable ? String(monthly.length) : "—", note: "按正式发出日期",
++      value: publishedAvailable ? String(monthly.length) : "—", note: publishedAvailable ? "按正式发出日期" : "报价发出记录暂不可用",
+       detailLabel: "本月正式发出报价",
+       emptyMessage: publishedAvailable ? "本月暂无正式发出的报价" : "报价发出记录暂不可用",
+       rows: monthly.map(quote => ({
+@@ -257,13 +245,13 @@
+     {
+       id: "monthly-orders", title: "本月已确认订单", value: orders ? String(confirmed.length) : "—", unit: orders ? "单" : "",
+       note: orders ? "按订单确认日期" : "订单确认记录待接入", detailLabel: "本月已确认订单",
++      unavailableLabel: "待接入",
+       emptyMessage: orders ? "本月暂无已确认订单" : "订单确认记录待接入",
+       rows: confirmed.map(order => ({ id: order.id, title: order.name,
+         description: [order.id, order.customer, confirmedOrderDay(order)].filter(Boolean).join(" · "),
+         value: order.amount == null ? "—" : formatAmount(order.amount), href: orderHref(order) }))
+     }
+   ];
+-  return { monthlyMetrics, outcomes: [outcomeMetric("won", "报价中标率"), outcomeMetric("lost", "报价失标率")] };
+ }
+ 
+ export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: (() => HomeKpiData) | null,
+@@ -275,10 +263,24 @@
+       return;
+     }
+     const metrics = getMetrics();
+-    const sales = getSalesData && salesMetrics(getSalesData());
+-    const cards = sales ? [...sales.monthlyMetrics, ...metrics, ...sales.outcomes] : [...metrics];
+-    const priority: Record<string, number> = { overdue: 0, delivery: 1, "technical-delivery": 1 };
+-    cards.sort((left, right) => (priority[left.id] ?? 2) - (priority[right.id] ?? 2));
+-    root.render(<HomeKpiStrip metrics={cards} onNavigate={onNavigate} />);
++    if (getSalesData) {
++      const cards = [...metrics, ...salesMetrics(getSalesData())];
++      root.render(<div className="sales-home-metrics">
++        {cards.map(metric => <Card key={metric.id} className="arc-workbench-theme home-kpi-card"
++          data-metric={metric.id} data-attention={metric.id === "overdue-followup" && Number(metric.value) > 0 || undefined}
++          title={metric.title} details={<MetricDetails metric={metric} onNavigate={onNavigate} />}>
++          <ChevronRight className="home-kpi-open-mark" size={14} aria-hidden="true" />
++          <div className="home-kpi-value tabular">
++            <span>{metric.value}</span>
++            {metric.unit && <span className="home-kpi-unit">{metric.unit}</span>}
++            {metric.value === "—" && <span className="home-kpi-unit">{metric.unavailableLabel ?? "暂不可用"}</span>}
++          </div>
++        </Card>)}
++      </div>);
++      return;
++    }
++    const priority: Record<string, number> = { overdue: 0, "technical-delivery": 1 };
++    metrics.sort((left, right) => (priority[left.id] ?? 2) - (priority[right.id] ?? 2));
++    root.render(<HomeKpiStrip metrics={metrics} onNavigate={onNavigate} />);
+   };
+ }
+--- a/arc-segmented-control/src/home-order-flow.tsx
++++ b/arc-segmented-control/src/home-order-flow.tsx
+@@ -103,7 +103,7 @@
+   return stepLanes.get(step) ?? "工序待定";
+ }
+ 
+-function buildCards(sales: readonly WorkbenchOrder[], production: readonly ProductionOrder[]): FlowCard[] {
++export function buildOrderFlowCards(sales: readonly WorkbenchOrder[], production: readonly ProductionOrder[]): FlowCard[] {
+   const byOrder = new Map(production.map(order => [order.salesOrderId ?? order.id, order]));
+   const salesIds = new Set(sales.map(order => order.id));
+   const cards: FlowCard[] = [];
+@@ -153,16 +153,17 @@
+   </div>;
+ }
+ 
+-export function HomeOrderFlow({ sales, production, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false }: {
++export function HomeOrderFlow({ sales, production, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false, compact = false }: {
+   sales: readonly WorkbenchOrder[] | null; production: readonly ProductionOrder[] | null;
+   orderHref: (id: string) => string; productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
+   dueRange?: PlannedDeliveryRange; onDueChange: (range?: PlannedDeliveryRange) => void;
+   technical?: boolean;
++  compact?: boolean;
+ }) {
+   const viewport = useRef<HTMLDivElement>(null);
+   const board = useRef<HTMLDivElement>(null);
+   const [edges, setEdges] = useState({ back: false, forward: false });
+-  const cards = useMemo(() => buildCards(sales ?? [], production ?? []), [sales, production]);
++  const cards = useMemo(() => buildOrderFlowCards(sales ?? [], production ?? []), [sales, production]);
+   const visible = filterOrdersByDue(cards, dueRange);
+   const workshops = cards.some(order => order.lane === "工序待定") ? [...productionFlow, "工序待定" as const] : productionFlow;
+   const productionCount = visible.filter(order => workshops.some(lane => lane === order.lane)).length;
+@@ -219,7 +220,9 @@
+         <button type="button" aria-label="向右查看订单环节" disabled={!edges.forward} onClick={() => shiftBoard(1)}><ChevronRight size={16} aria-hidden="true" /></button>
+       </div>}
+     </div>
+-    <div ref={viewport} className="order-flow-viewport" role="region" aria-label="订单流转看板" tabIndex={0}>
++    {compact && visible.length === 0 && <p className="sales-home-status" role="status">{dueRange ? "这段交期内暂无订单" : "暂无流转中订单"}</p>}
++    <div ref={viewport} className="order-flow-viewport" role="region" aria-label="订单流转看板" tabIndex={0}
++      hidden={compact && visible.length === 0}>
+       <div ref={board} className="order-flow-board" style={{ "--workshop-lanes": workshops.length } as CSSProperties}>
+         {department("sales", technical ? "已转单" : "销售")}
+         {department("technical", "技术")}
+--- a/arc-segmented-control/src/home-pipeline.tsx
++++ b/arc-segmented-control/src/home-pipeline.tsx
+@@ -14,7 +14,7 @@
+   type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
+ } from "./home-pipeline-data";
+ import "./home-pipeline.css";
+-import { filterOrdersByDue, HomeOrderFlow, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
++import { buildOrderFlowCards, filterOrdersByDue, HomeOrderFlow, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
+ import type { WorkbenchOrder } from "./home-order-data";
+ 
+ interface PipelineInput {
+@@ -23,6 +23,7 @@
+   orders: readonly ProductionOrder[] | null;
+   salesOrders?: readonly WorkbenchOrder[] | null;
+   orderId: string | null;
++  orderStatus?: string;
+ }
+ 
+ interface PipelineLinks {
+@@ -98,7 +99,7 @@
+   </>;
+ }
+ 
+-function HomePipeline({ projects, quotes, orders: production, salesOrders, orderId, originalHref, orderHref, formatAmount, closeOrder,
++function HomePipeline({ projects, quotes, orders: production, salesOrders, orderId, orderStatus, originalHref, orderHref, formatAmount, closeOrder,
+   technical = false }: PipelineInput & PipelineLinks) {
+   const orders = production ?? emptyProductionOrders;
+   const order = orders.find(item => item.id === orderId);
+@@ -124,6 +125,10 @@
+   }, []);
+ 
+   const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes, orders), [projects, quotes, orders]);
++  const hasOrderFlow = useMemo(() => buildOrderFlowCards(salesOrders ?? [], orders).length > 0, [salesOrders, orders]);
++  const emptyOrderFlow = !technical && !hasOrderFlow && openOrders.length === 0;
++  const emptyOpportunity = !technical && rows.length === 0;
++  const compact = view === "production" ? emptyOrderFlow : emptyOpportunity;
+   const activeStage = pipelineStages.find(item => item.value === stage);
+   const visible = stage ? rows.filter(row => row.stage === stage) : rows;
+   const filteredOrders = filterOrdersByDue(openOrders, dueRange);
+@@ -184,7 +189,7 @@
+     setStage(null);
+   }
+ 
+-  return <section className="home-pipeline arc-workbench-theme" aria-label={technical ? "技术订单流转" : "订单流转与商机管线"}>
++  return <section className="home-pipeline arc-workbench-theme" data-empty={compact || undefined} aria-label={technical ? "技术订单流转" : "订单流转与商机管线"}>
+     <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
+     <Tabs className="pipeline-tabs" value={view} onValueChange={setView}>
+       <header className="pipeline-heading">
+@@ -194,16 +199,17 @@
+           </TabsTrigger>
+           {!technical && <TabsTrigger value="pipeline">商机管线</TabsTrigger>}
+         </TabsList>
+-        {view === "pipeline" && <p className="pipeline-summary">
++        {view === "pipeline" && !emptyOpportunity && <p className="pipeline-summary">
+           <span>总管线额</span><strong>{formatAmount(total)}</strong>
+         </p>}
+-        {!technical && view === "production" && <div className="pipeline-production-tools">
++        {!technical && !emptyOrderFlow && view === "production" && <div className="pipeline-production-tools">
+           {productionView === "table" && <PlannedDeliveryFilter range={dueRange} onChange={setDueRange} />}
+           <SegmentedControl variant="workbench" label="在制订单视图"
+             options={productionViews} value={productionView} onValueChange={setProductionView} />
+         </div>}
+       </header>
+       <TabsContent value="pipeline" className="pipeline-content pipeline-content-opportunity">
++        {emptyOpportunity ? <p className="sales-home-status" role="status">暂无商机记录</p> : <>
+         <RadioCards className="pipeline-stages" aria-label="筛选商机阶段" ref={stageCards}
+           style={{ "--min-column": "max(136px, calc((100% - 40px) / 5))" } as CSSProperties}
+           options={pipelineStages.map(item => ({
+@@ -224,10 +230,15 @@
+           <SortableDataTable rows={visible} rowKey="id" columns={pipelineColumns}
+             caption="商机明细" emptyMessage={activeStage ? "此阶段暂无单据" : "暂无商机记录"} />
+         </div>
++        </>}
+       </TabsContent>
+       <TabsContent value="production" className="pipeline-content pipeline-content-production" data-order-view={productionView}>
+-        {productionView === "board"
+-          ? <HomeOrderFlow sales={salesOrders ?? null} production={production} dueRange={dueRange} onDueChange={setDueRange}
++        {emptyOrderFlow
++          ? <p className="sales-home-status" role="status">
++              {orderStatus || (salesOrders == null && production === null ? "订单与生产记录待接入" : "暂无订单")}
++            </p>
++          : productionView === "board"
++          ? <HomeOrderFlow sales={salesOrders ?? null} production={production} dueRange={dueRange} onDueChange={setDueRange} compact={!technical}
+             orderHref={orderHref ?? (id => originalHref("project", id))}
+             productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical={technical} />
+           : <div className="pipeline-table">
+--- a/arc-segmented-control/src/home-quote-activity.tsx
++++ b/arc-segmented-control/src/home-quote-activity.tsx
+@@ -186,6 +186,13 @@
+     event.preventDefault();
+     setSelectedDate(slots[next].from);
+     stageRef.current?.querySelectorAll("button")[next]?.focus({ preventScroll: true });
++  }
++
++  if (!(available && totalQuotes) && !(ordersAvailable && totalOrders)) {
++    const status = available
++      ? ordersAvailable ? "本期暂无报价和订单动态" : "本期暂无已发报价 · 订单记录待接入"
++      : ordersAvailable ? "报价发出记录暂不可用 · 本期暂无已确认订单" : "报价发出记录暂不可用 · 订单记录待接入";
++    return <p className="sales-home-status" role="status">{status}</p>;
+   }
+ 
+   return <div className="quote-activity-body">
+@@ -243,8 +250,7 @@
+         {byOwner && <span className="sr-only" id={ownerDescriptionId}>{[...selected.owners].map(([owner, totals]) =>
+           `${owner}，报价 ${available ? totals.quotes : "待接入"}，订单 ${ordersAvailable ? totals.orders : "待接入"}`).join("。")}</span>}
+         <span aria-live="polite">
+-          <strong>{fullLabel(selected)}</strong> · {available ? `${selected.count} 份报价 · ${displayAmount(selected.amountCents)}` : "报价发出记录暂不可用"}
+-          {ordersAvailable && ` / ${selected.orders} 单订单`}
++          {available ? <>报价金额 <strong className="tabular">{displayAmount(selected.amountCents)}</strong></> : "报价发出记录暂不可用"}
+         </span>
+         <div className="quote-activity-links">
+           <a className="recent-quotes-details" href={detailsHref(selected.from, selected.through)}>查看报价 <ChevronRight size={14} aria-hidden="true" /></a>
+--- a/arc-segmented-control/src/home-quote-followup.tsx
++++ b/arc-segmented-control/src/home-quote-followup.tsx
+@@ -1,6 +1,7 @@
+ import { ArrowUpRight, CalendarClock, Clock3, History, Scale, X } from "lucide-react";
+ import { useEffect, useRef, useState } from "react";
+ import type { FormEvent, ReactNode, RefObject } from "react";
++import { createPortal } from "react-dom";
+ import { createRoot } from "react-dom/client";
+ import Accordion from "./arc/accordion/accordion";
+ import ActionButton from "./arc/action-button/action-button";
+@@ -34,6 +35,11 @@
+   detailsHref: (from: string, through: string) => string;
+   salesperson?: string | { id: string; name: string };
+   team?: boolean;
++}
++
++interface SalesDeliveryAlerts {
++  available: boolean;
++  rows: { id: string; title: string; description: string; value: string; href?: string }[];
+ }
+ 
+ const reminderDays = 3;
+@@ -210,17 +216,22 @@
+   { id: "history", label: "同款查价", icon: <History aria-hidden="true" /> }
+ ];
+ 
+-function HomeQuoteFollowup({ quotes, unavailable, orders, contracts, sellers, ...links }: {
++function HomeQuoteFollowup({ quotes, unavailable, orders, contracts, sellers, delivery, funnelHost, ...links }: {
+   quotes: SentQuote[]; unavailable: boolean;
+   orders: readonly WorkbenchOrder[] | null; contracts: readonly WorkbenchContract[] | null;
+   sellers: readonly { id: string; name: string }[];
++  delivery: SalesDeliveryAlerts;
++  funnelHost: HTMLElement;
+ } & QuoteLinks) {
+   const [now, setNow] = useState(Date.now);
+   const [activeTab, setActiveTab] = useState("business");
+   const estimateDialog = useRef<HTMLDialogElement>(null);
+   const historyDialog = useRef<HTMLDialogElement>(null);
+-  const expiring = expiringQuotes(quotes, now);
+-  const planned = quotes.filter(quote => quote.nextFollowup?.nextAt).length;
++  const expiring = unavailable ? [] : expiringQuotes(quotes, now);
++  const businessStatus = [
++    unavailable ? "报价记录暂不可用" : !expiring.length && !delivery.rows.length ? "暂无业务预警" : "",
++    !delivery.available ? "交付记录待接入" : "",
++  ].filter(Boolean).join(" · ");
+   const person = typeof links.salesperson === "object" ? links.salesperson :
+     { id: quotes[0]?.ownerId ?? "", name: links.salesperson || quotes[0]?.owner || "本人" };
+ 
+@@ -245,29 +256,34 @@
+       <section className="home-quote-card home-quote-alerts" aria-label="工作台预警">
+         <Tabs className="home-quote-tabs arc-workbench-theme" value={activeTab} onValueChange={setActiveTab}>
+           <div className="home-quote-tab-heading">
++            <h2>预警</h2>
+             <TabsList aria-label="预警类型" variant="workbench">
+-              <TabsTrigger value="business">业务预警</TabsTrigger>
+-              <TabsTrigger value="customer">客户预警</TabsTrigger>
++              <TabsTrigger value="business">业务</TabsTrigger>
++              <TabsTrigger value="customer">客户</TabsTrigger>
+             </TabsList>
+-            <span className="home-quote-count tabular" aria-live="polite">
+-              {unavailable ? "—" : (activeTab === "business" ? expiring.length : planned) + " 项"}
+-            </span>
+           </div>
+           <TabsContent className="home-quote-tab-panel" value="business">
+-            <section className="home-quote-reminders" aria-label="报价到期提醒" aria-describedby="home-quote-window">
++            {expiring.length > 0 && <section className="home-quote-reminders" aria-label="报价到期提醒" aria-describedby="home-quote-window">
+               <div className="home-quote-alert-label">
+                 <span><Clock3 size={14} aria-hidden="true" />报价到期</span><small id="home-quote-window">{reminderWindow}</small>
+               </div>
+-              {unavailable ? <p className="home-quote-empty" role="status">暂时无法读取报价到期提醒</p>
+-              : expiring.length > 0 ? <Accordion
+-                key={expiring.map(({ quote }) => reference(quote)).join(",")}
+-                defaultOpen={0}
++              <Accordion key={expiring.map(({ quote }) => reference(quote)).join(",")} defaultOpen={-1}
+                 items={expiring.map(item => ({
+-                  title: [item.relative, item.quote.customer, item.quote.subject].join(" · "),
++                  title: [item.relative, reference(item.quote), item.quote.customer].filter(Boolean).join(" · "),
+                   content: <QuoteReminder {...item} {...links} />
+                 }))}
+-              /> : <p className="home-quote-empty">暂无即将到期的报价</p>}
+-            </section>
++              />
++            </section>}
++            {delivery.rows.length > 0 && <section className="sales-home-delivery" aria-label="临期及异常交付">
++              <h3>临期及异常交付</h3>
++              <ul>
++                {delivery.rows.map(row => {
++                  const info = <><span><strong>{row.title}</strong><small>{row.description}</small></span><b>{row.value}</b></>;
++                  return <li key={row.id}>{row.href ? <a href={row.href}>{info}</a> : <div>{info}</div>}</li>;
++                })}
++              </ul>
++            </section>}
++            {businessStatus && <p className="sales-home-status" role="status">{businessStatus}</p>}
+           </TabsContent>
+           <TabsContent className="home-quote-tab-panel" value="customer">
+             <div className="home-quote-alert-label"><span><CalendarClock size={14} aria-hidden="true" />下次跟进</span></div>
+@@ -275,8 +291,6 @@
+           </TabsContent>
+         </Tabs>
+       </section>
+-      <HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
+-        salespeople={links.team ? sellers : [person]} team={Boolean(links.team)} formatAmount={links.formatAmount} quoteHref={links.quoteHref} />
+       <section className="home-quote-card home-quote-tools" aria-labelledby="home-quote-tools-title">
+         <h2 id="home-quote-tools-title">快捷入口</h2>
+         <FloatingButtonGroup
+@@ -289,14 +303,18 @@
+         />
+       </section>
+     </div>
++    {createPortal(<HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
++      salespeople={links.team ? sellers : [person]} team={Boolean(links.team)} formatAmount={links.formatAmount}
++      quoteHref={links.quoteHref} />, funnelHost)}
+     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
+     <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>
+   </>;
+ }
+ 
+-export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks) {
++export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks & { funnelHost: HTMLElement }) {
+   const root = createRoot(host);
+-  return (quotes: SentQuote[], unavailable = false, orders: readonly WorkbenchOrder[] | null = null,
+-    contracts: readonly WorkbenchContract[] | null = null, sellers: readonly { id: string; name: string }[] = []) =>
+-    root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} orders={orders} contracts={contracts} sellers={sellers} {...links} />);
+-}
++  return (quotes: SentQuote[], unavailable: boolean, orders: readonly WorkbenchOrder[] | null,
++    contracts: readonly WorkbenchContract[] | null, sellers: readonly { id: string; name: string }[], delivery: SalesDeliveryAlerts) =>
++    root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} orders={orders} contracts={contracts}
++      sellers={sellers} delivery={delivery} {...links} />);
++}
+--- a/arc-segmented-control/src/home-quote-funnel.tsx
++++ b/arc-segmented-control/src/home-quote-funnel.tsx
+@@ -264,11 +264,14 @@
+     setSelection(selection?.slide === slide && selection.stage === next ? undefined : { slide, stage: next });
+   }
+ 
++  const emptyText = unavailable ? "报价发出记录暂不可用" :
++    funnelExamples.every(example => !example.byStage.sent.length) ? "近 30 天暂无正式发出的报价" : "";
+   return <section className="home-quote-card home-quote-funnel" data-scope={team ? "team" : "personal"}
+     aria-labelledby="home-quote-funnel-title">
+     <header className="home-quote-heading home-funnel-heading">
+-      <h2 id="home-quote-funnel-title">报价转化漏斗</h2><span>近 30 天</span>
++      <h2 id="home-quote-funnel-title">报价转化漏斗</h2>{!emptyText && <span>近 30 天</span>}
+     </header>
++    {emptyText ? <p className="sales-home-status" role="status">{emptyText}</p> :
+     <div className="home-funnel-carousel" role="group" aria-roledescription={multiple ? "轮播" : undefined}
+       aria-label={team ? "团队与销售人员转化漏斗" : "个人转化漏斗"}>
+       {team && <div className="home-funnel-bar">
+@@ -296,6 +299,7 @@
+             aria-label={team ? `${example.owner}转化漏斗，第 ${index + 1} 张，共 ${funnelExamples.length} 张` : "报价转化阶段和比率"}>
+             <FunnelChart example={example} active={active} selected={selected} showOwner={team} onStage={next => selectStage(index, next)}
+               status={stage => status(stage, example)} />
++            {example.byStage.sent.length > 0 && <>
+             <div className="home-funnel-stages" role="group" aria-label="转化阶段">
+               {funnelStages.map(({ id, label }) => <button key={id} data-stage={id} type="button" tabIndex={active ? 0 : -1}
+                 aria-pressed={selected === id} onClick={() => selectStage(index, id)}>
+@@ -313,17 +317,18 @@
+                 </button>;
+               })}
+             </div>
++            </>}
+           </article>;
+         })}
+       </div>
+-    </div>
+-    {stage && <div className="home-funnel-stage-summary">
++    </div>}
++    {!emptyText && stage && <div className="home-funnel-stage-summary">
+       <div><strong>{team && `${currentExample.owner} · `}{stage.label}</strong>
+         <p role="status">{status(stage.id, currentExample) || `${currentExample.byStage[stage.id].length} / ${currentExample.byStage.sent.length} 份 · ${funnelPercent(currentExample.byStage[stage.id].length, currentExample.byStage.sent.length)}`}</p></div>
+       <button type="button" className="button ghost" onClick={() => setDetail({ slide: current, view: stage.id })}>查看明细</button>
+       <button type="button" className="button ghost icon-button" aria-label="收起阶段摘要" onClick={() => setSelection(undefined)}><X size={15} aria-hidden="true" /></button>
+     </div>}
+-    {detail && funnelExamples[detail.slide] && <FunnelDetails example={funnelExamples[detail.slide]} view={detail.view} formatAmount={formatAmount}
++    {!emptyText && detail && funnelExamples[detail.slide] && <FunnelDetails example={funnelExamples[detail.slide]} view={detail.view} formatAmount={formatAmount}
+       quoteHref={quoteHref} unavailable={status(detail.view, funnelExamples[detail.slide])} showOwner={team} onClose={() => setDetail(undefined)} />}
+   </section>;
+ }
+--- a/arc-segmented-control/src/home-workbench.css
++++ b/arc-segmented-control/src/home-workbench.css
+@@ -620,3 +620,185 @@
+ @media (width < 640px) {
+   .home-todo-category-bar { width: 100%; }
+ }
++
++#home-quote-funnel:empty { display: none; }
++
++#home-workbench[data-sales-home] { container: sales-home / inline-size; }
++
++#home-workbench[data-sales-home] .home-workbench-scroll {
++  --home-page-gutter: 24px;
++  --home-column-gap: 16px;
++  --home-section-gap: 16px;
++  --home-card-radius: 12px;
++  --home-card-inset: 16px;
++  --home-card-shadow: none;
++  padding-block: 20px 24px;
++  scrollbar-gutter: stable;
++}
++
++#home-workbench[data-sales-home] .home-task-layout {
++  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
++}
++
++#home-workbench[data-sales-home] .home-workbench-primary { grid-area: 1 / 1; }
++#home-workbench[data-sales-home] #home-task-desktop {
++  grid-area: 1 / 2;
++  display: grid;
++  gap: var(--home-section-gap);
++  align-self: start;
++  min-width: 0;
++}
++#home-workbench[data-sales-home] #home-quote-followup { position: static; }
++#home-workbench[data-sales-home] :is(#home-recent-quotes, #home-quote-funnel) { min-width: 0; }
++
++#home-workbench[data-sales-home] #home-workbench-kpis {
++  --home-metrics-surface: var(--raised);
++  padding: 0;
++  border: 0;
++  background: none;
++}
++
++.sales-home-metrics {
++  display: grid;
++  grid-template-columns: repeat(4, minmax(0, 1fr));
++  gap: var(--home-column-gap);
++}
++
++#home-workbench[data-sales-home] .home-kpi-card {
++  --space-5: var(--home-card-inset);
++  --radius-panel: var(--home-card-radius);
++  --shadow-raised: none;
++}
++
++#home-workbench[data-sales-home] :is(.home-kpi-card, .home-todo-panel, .home-quote-card, .home-recent-quotes, .home-pipeline) {
++  border-color: var(--line);
++  background: var(--raised);
++}
++
++#home-workbench[data-sales-home] .home-kpi-card:has(button:focus-visible) { border-color: var(--focus); }
++#home-workbench[data-sales-home] .home-kpi-card[data-hover] { background: var(--well); }
++#home-workbench[data-sales-home] .home-kpi-card h3 { font: 600 14px/20px var(--workspace-font-body); }
++#home-workbench[data-sales-home] .home-kpi-open-mark { inset: 18px 12px auto auto; }
++#home-workbench[data-sales-home] .home-kpi-value {
++  gap: 6px;
++  margin-top: 4px;
++  font: 650 24px/28px var(--workspace-font-body);
++  letter-spacing: normal;
++  white-space: normal;
++}
++#home-workbench[data-sales-home] .home-kpi-card[data-attention] .home-kpi-value { color: var(--overdue); }
++#home-workbench[data-sales-home] .home-kpi-unit { font: 400 12px/18px var(--workspace-font-body); }
++#home-workbench[data-sales-home] #home-create-inquiry button { min-height: 36px; border-radius: 8px; font-size: 14px; }
++
++#home-workbench[data-sales-home] :is(.home-todo-heading h2, .home-quote-tab-heading h2, .home-quote-tools h2, .quote-activity-heading h2, .home-funnel-heading h2) {
++  margin: 0;
++  font: 650 16px/22px var(--workspace-font-body);
++}
++
++#home-workbench[data-sales-home] :is(.home-quote-tab-heading, .quote-activity-heading, .home-funnel-heading, .pipeline-heading) {
++  min-height: 54px;
++  padding: 10px var(--home-card-inset);
++}
++#home-workbench[data-sales-home] .home-todo-heading-icon { display: none; }
++#home-workbench[data-sales-home] .home-todo-heading { min-height: 0; gap: 8px 16px; padding: 12px var(--home-card-inset); }
++#home-workbench[data-sales-home] .home-todo-category-bar { order: 2; flex-basis: 100%; margin: 0; }
++#home-workbench[data-sales-home] .home-todo-panel {
++  --text-sm: 14px;
++  --home-todo-head-height: 34px;
++  --control-height-sm: 32px;
++  --radius-control: 8px;
++  --space-4: 12px;
++}
++#home-workbench[data-sales-home] :is(.home-todo-scope, .home-todo-notes-toggle, .home-todo-open) {
++  --control-height-sm: 32px;
++  min-height: 32px;
++  border-radius: 8px;
++}
++
++#home-workbench[data-sales-home] .home-todo-table tbody td:not([colspan]) { height: 52px; }
++#home-workbench[data-sales-home] .home-todo-cell::before,
++#home-workbench[data-sales-home] .home-todo-cell::after { height: 3px; }
++#home-workbench[data-sales-home] .home-todo-table > .sales-home-status { border-top: 1px solid var(--line); }
++#home-workbench[data-sales-home] .home-todo-table td[data-primary] .home-todo-item { min-height: 42px; }
++#home-workbench[data-sales-home] .home-todo-order-line { flex-wrap: wrap; column-gap: 5px; row-gap: 0; }
++#home-workbench[data-sales-home] .home-todo-number {
++  font: 650 14px/20px var(--workspace-font-body);
++  overflow: visible;
++  overflow-wrap: anywhere;
++  white-space: normal;
++}
++#home-workbench[data-sales-home] :is(.home-todo-context, .home-todo-date, .home-todo-version, .home-todo-note) {
++  font-size: 12px;
++  line-height: 18px;
++}
++#home-workbench[data-sales-home] .home-todo-context { white-space: normal; overflow-wrap: anywhere; }
++#home-workbench[data-sales-home] .home-todo-current { font-size: 14px; line-height: 20px; }
++#home-workbench[data-sales-home] .home-todo-table :is(th[data-key="updatedAt"] button, td[data-label="最近更新"]) {
++  justify-content: start;
++  text-align: start;
++}
++#home-workbench[data-sales-home] .home-todo-table :is(th[data-key="stageHref"], td[data-label="操作"]) { text-align: end; }
++#home-workbench[data-sales-home] .home-todo-open { padding-inline: 6px; }
++#home-workbench[data-sales-home] .home-todo-open > svg { flex: none; width: 12px; }
++
++.sales-home-status {
++  margin: 0;
++  padding: 14px var(--home-card-inset);
++  color: var(--secondary);
++  font-size: 14px;
++  line-height: 20px;
++}
++
++.sales-home-delivery { padding: 8px var(--home-card-inset) 12px; }
++.sales-home-delivery h3 { margin: 4px 0; font-size: 14px; line-height: 20px; }
++.sales-home-delivery ul { margin: 0; padding: 0; list-style: none; }
++.sales-home-delivery li + li { border-top: 1px solid var(--line); }
++.sales-home-delivery li > :is(a, div) {
++  display: flex;
++  justify-content: space-between;
++  align-items: baseline;
++  gap: 8px;
++  padding: 6px 0;
++  color: var(--text);
++  text-decoration: none;
++}
++.sales-home-delivery a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
++.sales-home-delivery b { flex: none; color: var(--overdue); font-size: 12px; }
++.sales-home-delivery small { display: block; color: var(--secondary); font-size: 12px; line-height: 18px; }
++
++#home-workbench[data-sales-home] .home-quote-tools { padding: 12px var(--home-card-inset); }
++#home-workbench[data-sales-home] .home-quote-tools h2 { margin-bottom: 8px; }
++#home-workbench[data-sales-home] .home-quote-tool-group { --fbg-h: 32px; --fbg-pad: 2px; --text-sm: 14px; }
++#home-workbench[data-sales-home] .home-funnel-chart-empty { min-height: 48px; margin: 0; }
++#home-workbench[data-sales-home] .home-funnel-stages button { min-height: 28px; font-size: 12px; }
++#home-workbench[data-sales-home] .quote-activity-totals strong { font-size: 20px; }
++#home-workbench[data-sales-home] .quote-activity-range { font-size: 12px; }
++
++#home-workbench[data-sales-home] .home-pipeline[data-empty] { block-size: auto; }
++#home-workbench[data-sales-home] .home-pipeline[data-empty] :is(.pipeline-tabs, .pipeline-content) { display: block; padding: 0; }
++#home-workbench[data-sales-home] .home-pipeline [role="tabpanel"][hidden] { display: none; }
++#home-workbench[data-sales-home] .order-flow-empty { display: none; }
++
++@container sales-home (width < 900px) {
++  #home-workbench[data-sales-home] .home-workbench-scroll { --home-page-gutter: 16px; padding-top: 16px; }
++  #home-workbench[data-sales-home] .home-task-layout,
++  #home-workbench[data-sales-home] .home-overview { grid-template-columns: minmax(0, 1fr); }
++  #home-workbench[data-sales-home] #home-create-inquiry { grid-row: 1; }
++  #home-workbench[data-sales-home] .home-task-layout { reading-flow: grid-rows; }
++  #home-workbench[data-sales-home] :is(.home-workbench-primary, #home-task-desktop) { display: contents; }
++  #home-workbench[data-sales-home] :is(#home-quote-followup, #home-task-desktop .home-task-panel) { order: 1; }
++  #home-workbench[data-sales-home] #home-recent-quotes { order: 2; }
++  #home-workbench[data-sales-home] #home-quote-funnel { order: 3; }
++  #home-workbench[data-sales-home] #home-pipeline { order: 4; }
++  .sales-home-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++}
++
++@media (max-width: 620px) {
++  #home-workbench[data-sales-home] .home-todo-table tbody td:not([colspan]) { height: auto; }
++  #home-workbench[data-sales-home] .home-todo-table tbody tr:has(.home-todo-item) { padding-block: 6px; align-items: center; }
++  #home-workbench[data-sales-home] .home-todo-table td[data-label="当前环节"] { grid-area: 2 / 1; }
++  #home-workbench[data-sales-home] .home-todo-table td[data-label="最近更新"] { grid-area: 2 / 2; text-align: end; }
++  #home-workbench[data-sales-home] .home-todo-table td[data-label="操作"] { grid-area: 1 / 2; }
++  #home-workbench[data-sales-home] .home-todo-table td[data-label="处理人"] { grid-column: 1 / -1; }
++  #home-workbench[data-sales-home] .home-todo-table :is(td[data-primary] .home-todo-item, .home-todo-row-end) { padding-top: 0; }
++}
+--- a/arc-segmented-control/src/home-workbench.tsx
++++ b/arc-segmented-control/src/home-workbench.tsx
+@@ -34,9 +34,8 @@
+ };
+ 
+ const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
+-const dateColumnWidth = 126;
++const actionColumnWidth = 86;
+ const ownerColumnWidth = 112;
+-const minFlowWidth = 238;
+ const completionTiming = { check: 160, hold: 600, collapse: 200 };
+ 
+ const filters = [
+@@ -227,10 +226,16 @@
+     return () => observer.disconnect();
+   }, []);
+ 
+-  const titleWidth = Math.min(244, Math.max(164, Math.round(tableWidth * .27)));
+-  const extraSpace = tableWidth - titleWidth - minFlowWidth - dateColumnWidth;
+-  const showOwnerColumn = extraSpace >= ownerColumnWidth + (notesOpen ? noteWidths.minimum : 0);
+-  const trailingColumnsWidth = dateColumnWidth + (showOwnerColumn ? ownerColumnWidth : 0);
++  const dateColumnWidth = technical ? 126 : 105;
++  const minFlowWidth = technical ? 238 : 112;
++  const sideColumnsWidth = dateColumnWidth + (technical ? 0 : actionColumnWidth);
++  const titleWidth = technical ? Math.min(244, Math.max(164, Math.round(tableWidth * .27)))
++    : Math.min(264, Math.max(144, Math.round(tableWidth * .34)));
++  const extraSpace = tableWidth - titleWidth - minFlowWidth - sideColumnsWidth;
++  const assignees = new Set([...tasks, ...examples].filter(task => !isFinished(task)).map(task => task.assignee));
++  const showOwnerColumn = (technical || assignees.size > 1) &&
++    extraSpace >= ownerColumnWidth + (notesOpen ? noteWidths.minimum : 0);
++  const trailingColumnsWidth = sideColumnsWidth + (showOwnerColumn ? ownerColumnWidth : 0);
+   const maximumNoteWidth = Math.min(noteWidths.maximum, tableWidth - titleWidth - minFlowWidth - trailingColumnsWidth);
+   const showNoteColumn = notesOpen && tableWidth > 620 && maximumNoteWidth >= noteWidths.minimum;
+   const visibleNoteWidth = Math.min(noteWidth, maximumNoteWidth);
+@@ -259,7 +264,10 @@
+   const activeScope = technical && !supervisor ? "all" : scope;
+   const tasksForCategory = (value: string) => value === "all" ? groups[activeScope] : groups[activeScope].filter(task => task.activity === value);
+   const visibleTasks = tasksForCategory(activeCategory);
++  const emptyMessage = activeCategory === "technical-task" ? "暂无待处理技术任务" :
++    technicalStatus || (activeCategory === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办");
+   const visibleExampleCount = visibleTasks.filter(task => examples.includes(task)).length;
++  const showScope = technical ? supervisor : scope !== "all" || assignees.size > 1;
+   const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
+   const finishedKey = finished && completionKey(finished);
+   const [announcement, setAnnouncement] = useState("");
+@@ -284,7 +292,7 @@
+       if (row.contains(document.activeElement)) {
+         const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+         (neighbor?.querySelector<HTMLElement>("[data-task-id]")
+-          ?? frame.closest("section")?.querySelector<HTMLButtonElement>(".home-todo-notes-toggle"))?.focus({ preventScroll: true });
++          ?? frame.closest("section")?.querySelector<HTMLElement>(".home-todo-notes-toggle, #home-todo-title"))?.focus({ preventScroll: true });
+       }
+       dismiss();
+     }, completionTiming.hold + (reduced ? 0 : completionTiming.check));
+@@ -360,11 +368,13 @@
+               <span className="home-todo-order-line">
+                 <span className="home-todo-number">{task.docCode ?? task.id}</span>
+                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
+-                <span className="home-todo-type" data-type={task.category}>{technical
+-                  ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}</span>
++                {technical && <span className="home-todo-type" data-type={task.category}>
++                  {task.activity === "technical-task" ? "任务" : "订单"}
++                </span>}
+               </span>
+               <span className="home-todo-context">{task.isExample && "本地演示 · "}
+                 {task.customer || (technical && task.activity === "technical-task" ? task.title : "客户待补录")}
++                {!technical && task.lineName && task.lineName !== task.customer && <> · {task.lineName}</>}
+               </span>
+             </div>
+             <Button
+@@ -388,17 +398,21 @@
+     },
+     {
+       key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - trailingColumnsWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
+-      render: (_, task) => <TaskFlow task={task} />
++      render: (_, task) => technical ? <TaskFlow task={task} /> :
++        <strong className="home-todo-current" data-tone={task.tone}>
++          <span className="home-todo-mark" aria-hidden="true" />{task.label}
++        </strong>
+     },
+     {
+-      key: "updatedAt", label: technical ? "记录时间" : "最近更新", width: dateColumnWidth,
++      key: technical ? "updatedAt" : "stageHref", label: technical ? "记录时间" : "操作",
++      width: technical ? dateColumnWidth : actionColumnWidth, sortable: technical,
+       render: (_, task) => {
+         const finished = isFinished(task);
+         const actionable = task.assignee === currentOwner && !finished && !task.previewOnly;
+         const complaint = task.activity === "complaint";
+         const opensQuote = task.salesRecord && (task.activity === "revision" || task.isExample);
+         const action = technical ? (task.activity === "technical-task" ? "查看任务" : "查看订单")
+-          : complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "去办理" : opensQuote ? "查看报价" : "看进度";
++          : complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "办理" : opensQuote ? "查看报价" : "看进度";
+         const preview = !finished && !actionable && !opensQuote && task.salesRecord && task.flow;
+         const itemLabel = task.lineName ?? task.version;
+         const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;
+@@ -420,11 +434,17 @@
+           >
+             {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
+           </a>}
+-          <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
++          {technical && <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>}
+         </div>;
+       }
+     }
+   ];
++  if (!technical) {
++    columns.splice(2, 0, {
++      key: "updatedAt", label: "最近更新", width: dateColumnWidth,
++      render: (_, task) => <time className="home-todo-date tabular" dateTime={task.updated}>{task.date}</time>
++    });
++  }
+   if (showOwnerColumn) {
+     columns.splice(2, 0, {
+       key: "owner", label: "处理人", width: ownerColumnWidth, sortable: false,
+@@ -463,7 +483,7 @@
+         </div>
+         <div className="home-todo-controls">
+           {visibleExampleCount > 0 && <span className="queue-count">状态示例 {visibleExampleCount} 条</span>}
+-          {(!technical || supervisor) && <Select className="home-todo-scope" label="待办范围" hideLabel value={scope}
++          {showScope && <Select className="home-todo-scope" label="待办范围" hideLabel value={scope}
+             onValueChange={value => {
+               setScope(value as TodoScope);
+               setActiveNote(null);
+@@ -474,7 +494,7 @@
+                 : (technical && filter.value === "waiting" ? "其他负责人" : filter.label) +
+                   " · " + groups[filter.value].filter(task => !isFinished(task)).length
+             }))} />}
+-          <Button
++          {(technical || visibleTasks.length > 0) && <Button
+             className="home-todo-notes-toggle"
+             variant="secondary"
+             size="sm"
+@@ -485,20 +505,20 @@
+           >
+             <Columns2 size={14} aria-hidden="true" />
+             <span>{notesOpen ? "收起备注" : "展开备注"}</span>
+-          </Button>
++          </Button>}
+         </div>
+       </header>
+       <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
++        {!technical && visibleTasks.length === 0 ? <p className="sales-home-status" role="status">{emptyMessage}</p> :
+         <SortableDataTable
+           rows={visibleTasks}
+           rowKey="id"
+           columns={cells}
+           caption="待办事项"
+-          emptyMessage={activeCategory === "technical-task" ? "暂无待处理技术任务" :
+-            technicalStatus || (activeCategory === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办")}
++          emptyMessage={emptyMessage}
+           defaultSort={{ key: "updatedAt", direction: "desc" }}
+-        />
+-        {showNoteColumn && (
++        />}
++        {showNoteColumn && visibleTasks.length > 0 && (
+           <div
+             className="home-todo-note-resizer"
+             role="separator"
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1551,6 +1551,7 @@
+           </div>
+           <div id="home-task-desktop">
+             <div id="home-quote-followup"></div>
++            <div id="home-quote-funnel"></div>
+           </div>
+           <div id="home-pipeline"></div>
+         </div>
+@@ -2038,6 +2039,7 @@
+     const orderSalesReport = byId("order-sales-report");
+     const renderQuoteReport = window.WorkbenchArcScope?.mountQuoteReport?.(orderSalesReport);
+     const homeView = { page: byId("home-workbench") };
++    homeView.page.toggleAttribute("data-sales-home", canUseSales);
+     const salesView = { page: byId("sales-workbench") };
+     const salesRecordView = { page: byId("sales-record") };
+     const salesListBreadcrumb = byId("sales-record-list");
+@@ -4336,13 +4338,11 @@
+       }
+       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
+         byId("home-workbench-kpis"),
+-        canUseSales ? () => getHomeWorkbenchMetrics({
++        canUseSales ? () => getSalesHomeMetrics({
+           sentQuotes: scopedQuotes(salesWorkbench.sentQuotes), available: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
+           quoteHref: (quote, followup) => salesRecordUrl(quote, undefined, followup).href,
+-          contracts: scopedBusinessRecords("contracts"), orders: scopedOrderRecords(),
+-          deliveryRisks: scopedBusinessRecords("deliveryRisks"), formatAmount, todoExamples: todoExamples(),
+-          todoTasks: homeTasks, complaintsAvailable: complaintsAvailable(), todoScope, currentOwner: homeOwnerId,
+-          orderHref: order => workspaceDestination({ project: order.id }) }) : technicalHomeMetrics,
++          todoTasks: homeTasks, todoExamples: todoExamples(), todoScope, currentOwner: homeOwnerId,
++        }) : technicalHomeMetrics,
+         canUseSales ? () => ({
+           quotes: scopedQuotes(salesWorkbench.sentQuotes), publishedAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
+           orders: scopedOrderRecords(), formatAmount, quoteHref: quote => salesRecordUrl(quote).href,
+@@ -4364,6 +4364,7 @@
+       if (canUseSales) {
+         const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
+         renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
++          funnelHost: byId("home-quote-funnel"),
+           quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
+             : workspaceDestination({ role: "sales", quote: quote.id }),
+           formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
+@@ -4477,7 +4478,12 @@
+       const available = salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable;
+       const sellers = new Map(scopedQuotes(salesWorkbench.reportQuotes)
+         .map(quote => [quoteOwnerId(quote), { id: quoteOwnerId(quote), name: quote.owner ?? quote.intake?.owner ?? accountName }]));
+-      renderHomeQuoteFollowup?.(quotes, !available, scopedOrderRecords(), canUseSales ? workbenchData.contracts : null, [...sellers.values()]);
++      const scopedOrders = scopedOrderRecords();
++      const delivery = getSalesDeliveryAlerts({
++        orders: scopedOrders, deliveryRisks: scopedBusinessRecords("deliveryRisks"),
++        orderHref: order => workspaceDestination({ project: order.id }),
++      });
++      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery);
+       renderHomeRecentQuotes?.(quotes, available, orders);
+     }
+ 
+@@ -4493,7 +4499,10 @@
+         projects: scopedWorkspaceProjects().map(project => ({ ...project, statusLabel: stages[project.stage].label })),
+         quotes: canUseSales ? scopedQuotes(salesWorkbench.pipelineQuotes) : [],
+         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
+-        salesOrders: orders, orderId
++        salesOrders: orders, orderId,
++        orderStatus: canUseSales ? ({
++          loading: "正在读取订单…", unavailable: "暂时无法读取订单",
++        })[salesWorkbench.orderSourceState] : undefined,
+       });
+     }
+ 
+--- a/workbench-home.js
++++ b/workbench-home.js
+@@ -254,79 +254,55 @@
+   });
+ }
+ 
+-function getHomeWorkbenchMetrics({ sentQuotes = [], available, quoteHref, contracts = null, orders = null,
+-  todoTasks = [], todoExamples = [], complaintsAvailable, todoScope = "all", currentOwner,
+-  deliveryRisks = null, formatAmount, orderHref, now = Date.now() }) {
+-  const today = workbenchDay.format(now);
+-  const toFollow = sentQuotes.filter(quote => quote.nextFollowup?.nextAt && workbenchDay.format(new Date(quote.nextFollowup.nextAt)) <= today);
+-  const metricRows = (tasks, activity) => tasks.filter(task =>
+-    task.activity === activity && (!task.flow || task.flow.completed < task.flow.steps.length) &&
++function getSalesHomeMetrics({ sentQuotes, available, quoteHref, todoTasks, todoExamples,
++  todoScope, currentOwner, now = Date.now() }) {
++  const taskRows = tasks => tasks.filter(task => (!task.flow || task.flow.completed < task.flow.steps.length) &&
+     (todoScope === "all" || (task.assignee === currentOwner) === (todoScope === "mine"))
+   ).map(task => ({
+     id: task.id, title: task.title, description: [task.isExample ? "本地演示" : "", task.docCode ?? task.id, task.customer].filter(Boolean).join(" · "),
+     value: task.label, href: task.stageHref
+   }));
+-  const tasks = [
+-    { id: "revise", activity: "revision", title: "待修改", note: "主管已退回", unit: "份" },
+-    { id: "dispatch", activity: "approved", title: "待发出", note: "已批准待发出", unit: "份" },
+-    { id: "followup", activity: "followup", title: "待跟进", note: "今日及逾期提醒", unit: "份" },
+-    { id: "complaints", activity: "complaint", title: "客诉处理", note: "未结案客诉", unit: "条" }
+-  ].map(metric => {
+-    const rows = metricRows(todoTasks, metric.activity);
+-    const exampleRows = metricRows(todoExamples, metric.activity);
+-    const countAvailable = (metric.activity === "complaint" ? complaintsAvailable : available) ||
+-      rows.length > 0 || exampleRows.length > 0;
+-    const unavailable = metric.activity === "complaint" ? "客诉数据待接入" : "报价记录暂不可用";
+-    return {
+-      id: metric.id, title: metric.title, value: countAvailable ? String(rows.length + exampleRows.length) : "—",
+-      unit: countAvailable ? metric.unit : "", note: countAvailable ? metric.note : unavailable,
+-      detailLabel: metric.title, emptyMessage: countAvailable ? "暂无" + metric.title + "记录" : unavailable,
+-      rows, exampleRows
+-    };
+-  });
+-  const signed = contracts?.filter(item => typeof item.signedOn === "string" && item.signedOn.startsWith(today.slice(0, 7))) ?? [];
+-  const signedTotal = contracts && signed.every(item => Number.isFinite(item.amount))
+-    ? signed.reduce((sum, item) => sum + item.amount, 0) : null;
+-  const near = workbenchDay.format(Number(now) + 3 * 86_400_000);
+-  const exceptions = new Map((deliveryRisks ?? []).map(item => [item.orderId ?? item.id, item]));
+-  const overdueRows = available ? toFollow.filter(quote => Date.parse(quote.nextFollowup.nextAt) < now)
++  const rows = taskRows(todoTasks);
++  const exampleRows = taskRows(todoExamples);
++  const pendingCount = rows.length + exampleRows.length;
++  const followups = available ? sentQuotes.filter(quote => Date.parse(quote.nextFollowup?.nextAt ?? "") < now)
+     .map(quote => ({
+       id: "followup:" + (quote.versionId ?? quote.requestId ?? quote.id), title: quote.subject,
+       description: [quote.id, quote.customer, formatQueueDate(quote.nextFollowup.nextAt)].filter(Boolean).join(" · "),
+       value: "跟进逾期", href: quoteHref(quote, true)
+     })) : [];
++  return [{
++    id: "pending", title: "待办", value: available || pendingCount ? String(pendingCount) : "—",
++    unit: available || pendingCount ? "项" : "", note: available ? "" : "报价记录暂不可用",
++    detailLabel: "待办事项", emptyMessage: available ? "暂无待办" : "报价记录暂不可用", rows, exampleRows
++  }, {
++    id: "overdue-followup", title: "逾期跟进", value: available ? String(followups.length) : "—",
++    unit: available ? "项" : "", note: available ? "" : "报价记录暂不可用",
++    detailLabel: "逾期跟进", emptyMessage: available ? "暂无逾期跟进" : "报价记录暂不可用", rows: followups
++  }];
++}
++
++function getSalesDeliveryAlerts({ orders, deliveryRisks, orderHref, now = Date.now() }) {
++  const today = workbenchDay.format(now);
++  const near = workbenchDay.format(now + 3 * 86_400_000);
++  const exceptions = new Map();
++  for (const risk of deliveryRisks ?? []) {
++    const id = risk.orderId ?? risk.id;
++    const order = orders?.find(item => item.id === id);
++    exceptions.set(id, {
++      id, title: risk.title ?? risk.name ?? order?.name ?? id,
++      description: [risk.customer ?? order?.customer, risk.due ?? order?.due].filter(Boolean).join(" · "),
++      value: risk.value || risk.status || "交付异常", href: order ? orderHref(order) : undefined
++    });
++  }
+   for (const order of orders ?? []) {
+-    if (!hasOpenDueDate(order) || order.due > near) continue;
+-    const row = {
++    if (!hasOpenDueDate(order) || order.due > near || exceptions.has(order.id)) continue;
++    exceptions.set(order.id, {
+       id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
+-      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref?.(order),
+-    };
+-    if (!exceptions.has(order.id)) exceptions.set(order.id, row);
+-    if (order.due < today) overdueRows.push({ ...row, id: "order:" + order.id });
+-  }
+-  const deliveryAvailable = orders !== null || deliveryRisks !== null;
+-  const ordersAvailable = orders !== null;
+-  const overdueNote = available
+-    ? (ordersAvailable ? "逾期跟进与交付" : "逾期跟进 · 订单记录待接入")
+-    : (ordersAvailable ? "逾期交付 · 报价记录暂不可用" : "逾期记录暂不可用");
+-  const overdueEmpty = available
+-    ? (ordersAvailable ? "暂无逾期事项" : "暂无逾期跟进，订单记录待接入")
+-    : (ordersAvailable ? "暂无逾期交付，报价记录暂不可用" : "逾期记录暂不可用");
+-  return [...tasks, {
+-    id: "signing", title: "本月签单额", value: signedTotal === null ? "—"
+-      : (signedTotal / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 2 }),
+-    currency: signedTotal === null ? undefined : "¥", unit: signedTotal === null ? "" : "万",
+-    note: contracts ? "按合同签订日期" : "签约记录待接入",
+-    detailLabel: "本月签单明细", emptyMessage: contracts ? "本月暂无签约记录" : "签约记录待接入",
+-    rows: signed.map(item => ({ id: item.id, title: item.title ?? item.name ?? item.id,
+-      description: [item.customer, item.signedOn].filter(Boolean).join(" · "),
+-      value: Number.isFinite(item.amount) ? formatAmount?.(item.amount) ?? String(item.amount) : "—" })),
+-  }, {
+-    id: "delivery", title: "临期／异常交付", value: deliveryAvailable ? String(exceptions.size) : "—",
+-    unit: deliveryAvailable ? "单" : "", note: deliveryAvailable ? "交付逾期及 3 天内到期" : "交付记录待接入",
+-    detailLabel: "临期及异常交付清单", emptyMessage: deliveryAvailable ? "暂无临期或异常交付" : "交付记录待接入",
+-    rows: [...exceptions.values()],
+-  }, overdueWorkbenchMetric(overdueRows, overdueNote, { available: available || ordersAvailable, emptyMessage: overdueEmpty })];
++      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
++    });
++  }
++  return { available: orders !== null || deliveryRisks !== null, rows: [...exceptions.values()] };
+ }
+ 
+ function mountHomeTaskPanel(page, onClose) {

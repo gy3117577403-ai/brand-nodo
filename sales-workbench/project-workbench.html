@@ -1551,6 +1551,7 @@
           </div>
           <div id="home-task-desktop">
             <div id="home-quote-followup"></div>
+            <div id="home-quote-funnel"></div>
           </div>
           <div id="home-pipeline"></div>
         </div>
@@ -2038,6 +2039,7 @@
     const orderSalesReport = byId("order-sales-report");
     const renderQuoteReport = window.WorkbenchArcScope?.mountQuoteReport?.(orderSalesReport);
     const homeView = { page: byId("home-workbench") };
+    homeView.page.toggleAttribute("data-sales-home", canUseSales);
     const salesView = { page: byId("sales-workbench") };
     const salesRecordView = { page: byId("sales-record") };
     const salesListBreadcrumb = byId("sales-record-list");
@@ -4336,13 +4338,11 @@
       }
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
-        canUseSales ? () => getHomeWorkbenchMetrics({
+        canUseSales ? () => getSalesHomeMetrics({
           sentQuotes: scopedQuotes(salesWorkbench.sentQuotes), available: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
           quoteHref: (quote, followup) => salesRecordUrl(quote, undefined, followup).href,
-          contracts: scopedBusinessRecords("contracts"), orders: scopedOrderRecords(),
-          deliveryRisks: scopedBusinessRecords("deliveryRisks"), formatAmount, todoExamples: todoExamples(),
-          todoTasks: homeTasks, complaintsAvailable: complaintsAvailable(), todoScope, currentOwner: homeOwnerId,
-          orderHref: order => workspaceDestination({ project: order.id }) }) : technicalHomeMetrics,
+          todoTasks: homeTasks, todoExamples: todoExamples(), todoScope, currentOwner: homeOwnerId,
+        }) : technicalHomeMetrics,
         canUseSales ? () => ({
           quotes: scopedQuotes(salesWorkbench.sentQuotes), publishedAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
           orders: scopedOrderRecords(), formatAmount, quoteHref: quote => salesRecordUrl(quote).href,
@@ -4364,6 +4364,7 @@
       if (canUseSales) {
         const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
         renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
+          funnelHost: byId("home-quote-funnel"),
           quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
             : workspaceDestination({ role: "sales", quote: quote.id }),
           formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
@@ -4477,7 +4478,12 @@
       const available = salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable;
       const sellers = new Map(scopedQuotes(salesWorkbench.reportQuotes)
         .map(quote => [quoteOwnerId(quote), { id: quoteOwnerId(quote), name: quote.owner ?? quote.intake?.owner ?? accountName }]));
-      renderHomeQuoteFollowup?.(quotes, !available, scopedOrderRecords(), canUseSales ? workbenchData.contracts : null, [...sellers.values()]);
+      const scopedOrders = scopedOrderRecords();
+      const delivery = getSalesDeliveryAlerts({
+        orders: scopedOrders, deliveryRisks: scopedBusinessRecords("deliveryRisks"),
+        orderHref: order => workspaceDestination({ project: order.id }),
+      });
+      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery);
       renderHomeRecentQuotes?.(quotes, available, orders);
     }
 
@@ -4493,7 +4499,10 @@
         projects: scopedWorkspaceProjects().map(project => ({ ...project, statusLabel: stages[project.stage].label })),
         quotes: canUseSales ? scopedQuotes(salesWorkbench.pipelineQuotes) : [],
         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
-        salesOrders: orders, orderId
+        salesOrders: orders, orderId,
+        orderStatus: canUseSales ? ({
+          loading: "正在读取订单…", unavailable: "暂时无法读取订单",
+        })[salesWorkbench.orderSourceState] : undefined,
       });
     }
 
