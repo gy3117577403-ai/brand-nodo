@@ -1,38 +1,206 @@
-.home-funnel-heading, .home-funnel-footer {
+.home-quote-funnel {
+  --funnel-sent: #cbc2de;
+  --funnel-won: #9e8bbf;
+  --funnel-signed: #78a3a6;
+  --funnel-converted: #246a72;
+  container: quote-funnel / inline-size;
+}
+
+.home-funnel-heading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 10px;
-  padding: 8px var(--quote-panel-padding);
+  gap: 8px;
+  padding: 12px var(--home-card-inset);
+  border-bottom: 1px solid var(--line);
 }
-.home-funnel-heading { min-height: 46px; border-bottom: 1px solid var(--line); }
-.home-funnel-heading h2 { font-size: 16px; font-weight: 650; }
-.home-funnel-heading > span, .home-funnel-footer > span { color: var(--secondary); font-size: 11px; }
-.home-funnel-chart { display: block; width: calc(100% - 28px); height: 105px; margin: 7px auto 3px; }
-.home-funnel-chart path { fill: var(--well); stroke: var(--edge); stroke-dasharray: 3 3; }
-.home-funnel-chart path[data-known] {
-  fill: color-mix(in srgb, var(--accent) 29%, var(--selected));
-  stroke: var(--selected-line);
-  stroke-dasharray: none;
-}
-.home-funnel-stages {
+.home-funnel-heading h2 { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); }
+.home-funnel-heading > span { color: var(--secondary); font-size: var(--workspace-caption-size); white-space: nowrap; }
+
+.home-funnel-carousel { padding: 0 9px 5px; }
+.home-funnel-bar, .home-funnel-controls { display: flex; align-items: center; gap: 6px; }
+.home-funnel-bar { min-height: 40px; padding-inline: 2px; justify-content: space-between; }
+.home-funnel-owner { color: var(--green-ink); font-size: 13px; }
+.home-funnel-controls > span { margin-inline-end: 3px; color: var(--secondary); font-size: 11px; white-space: nowrap; }
+.home-funnel-controls button {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  padding: 0 var(--quote-panel-padding) 8px;
-  margin: 0;
-  list-style: none;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  color: var(--green-ink);
+  background: var(--surface);
+  cursor: pointer;
 }
-.home-funnel-stages li {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  padding: 4px;
+.home-funnel-controls button[aria-disabled="true"] { color: var(--muted); opacity: .5; cursor: default; }
+.home-funnel-controls button[aria-disabled="false"]:hover { background: var(--selected); }
+
+.home-funnel-track {
+  --funnel-peek: 24px;
+  position: relative;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 1px 2px 7px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline-start: 2px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--canvas);
+  user-select: none;
+}
+.home-funnel-track:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 7px; }
+.home-funnel-track[data-dragging] { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; }
+@media (hover: hover) and (pointer: fine) { .home-funnel-track:not([data-dragging]) { cursor: grab; } }
+
+.home-funnel-card {
+  flex: 0 0 calc(100% - var(--funnel-peek));
+  min-width: 0;
+  overflow: hidden;
+  scroll-snap-align: start;
+  border: 1px solid var(--edge);
   border-radius: 7px;
   background: var(--well);
+}
+.home-funnel-card:last-child { margin-inline-end: var(--funnel-peek); }
+.home-funnel-card[data-current] { border-color: var(--selected-outline); }
+.home-funnel-chart { display: block; width: 100%; height: 131px; margin: 8px auto 3px; }
+.home-funnel-chart-empty { display: grid; min-height: 131px; margin: 8px auto 3px; place-items: center; color: var(--secondary); }
+.home-funnel-card [data-stage="sent"] { --funnel-stage: var(--funnel-sent); }
+.home-funnel-card [data-stage="won"] { --funnel-stage: var(--funnel-won); }
+.home-funnel-card [data-stage="signed"] { --funnel-stage: var(--funnel-signed); }
+.home-funnel-card [data-stage="converted"] { --funnel-stage: var(--funnel-converted); }
+.home-funnel-chart g { cursor: pointer; transition: opacity .18s; }
+.home-funnel-chart g[data-muted] { opacity: .45; }
+.home-funnel-chart g:focus { outline: none; }
+.home-funnel-chart g:is(:hover, :focus-visible) { opacity: 1; }
+.home-funnel-band { fill: var(--funnel-stage); }
+.home-funnel-band-edge { fill: none; stroke: var(--funnel-stage); stroke-width: 9; opacity: .22; }
+.home-funnel-chart g:is(:hover, [aria-pressed="true"]) .home-funnel-band-edge { stroke: var(--focus); opacity: .65; }
+.home-funnel-chart g:focus-visible .home-funnel-band-edge { stroke: var(--focus); opacity: 1; }
+.home-funnel-chart rect { fill: var(--surface); fill-opacity: .94; pointer-events: none; }
+.home-funnel-chart text { fill: var(--text); font-size: 25px; font-weight: 700; pointer-events: none; }
+
+.home-funnel-stages { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px 7px 8px; }
+.home-funnel-stages button {
+  display: flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--controls);
+  color: var(--secondary);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-funnel-stages button:is(:hover, [aria-pressed="true"]) { border-color: var(--selected-outline); background: var(--selected); }
+.home-funnel-stages strong { color: var(--text); font-size: 12px; }
+.home-funnel-dot { width: 6px; height: 6px; border-radius: 2px; background: var(--funnel-stage); }
+
+.home-funnel-rates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface); border-top: 1px solid var(--line); }
+.home-funnel-rates button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 4px;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  text-align: start;
+  cursor: pointer;
+}
+.home-funnel-rates button + button { border-inline-start: 1px solid var(--line); }
+.home-funnel-rates button:hover { background: var(--hover); }
+.home-funnel-rates button:focus-visible { outline-offset: -2px; }
+.home-funnel-rates span, .home-funnel-rates small { font-size: 10px; }
+.home-funnel-rates small { grid-row: 2; }
+.home-funnel-rates strong { grid-area: 1 / 2 / span 2; color: var(--green-ink); font-size: 17px; line-height: 1.2; }
+.home-funnel-rates [data-rate="win"] strong { color: var(--teal-ink, var(--blue-ink)); }
+
+.home-quote-funnel[data-scope="personal"] .home-funnel-carousel { padding: 5px var(--home-card-inset) 7px; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-track {
+  --funnel-peek: 0px;
+  display: block;
+  padding: 0;
+  overflow: visible;
+  scroll-snap-type: none;
+  cursor: auto;
+  user-select: auto;
+}
+.home-quote-funnel[data-scope="personal"] .home-funnel-card {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.home-quote-funnel[data-scope="personal"] :is(.home-funnel-chart, .home-funnel-chart-empty) { margin: 0; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-chart { height: 112px; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-chart text { font-size: 27px; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-chart-empty { min-height: 0; padding-block: 7px; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-stages { padding: 0 0 4px; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-rates { background: transparent; }
+.home-quote-funnel[data-scope="personal"] .home-funnel-rates button { padding-block: 4px; }
+
+.home-funnel-stage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  padding: 7px 9px;
+  border-top: 1px solid var(--line);
   color: var(--secondary);
   font-size: 11px;
 }
-.home-funnel-stages strong { color: var(--text); font-size: 13px; }
-.home-funnel-footer { border-top: 1px solid var(--line); padding-block: 1px; }
+.home-funnel-stage-summary > div { flex: 1; min-width: 90px; }
+.home-funnel-stage-summary strong { color: var(--text); }
+.home-funnel-stage-summary p { margin: 2px 0 0; }
+.home-funnel-stage-summary button { min-height: 26px; }
+
+.home-funnel-dialog { width: min(660px, calc(100vw - 24px)); }
+.home-funnel-detail-body { display: grid; gap: 9px; padding: 12px 16px 16px; }
+.home-funnel-detail-period { margin: 0; color: var(--secondary); font-size: 12px; }
+.home-funnel-formula { margin: 0; color: var(--green-ink); font-size: 20px; font-weight: 700; }
+.home-funnel-detail-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px); gap: 8px; }
+.home-funnel-detail-controls > :only-child { grid-column: 1 / -1; }
+.home-funnel-detail-controls .field { min-width: 0; }
+.home-funnel-detail-controls :is(input, select) { width: 100%; min-width: 0; }
+.home-funnel-detail-table { overflow: auto; max-height: min(360px, 45vh); }
+.home-funnel-detail-table table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 12px; text-align: start; }
+.home-funnel-detail-table :is(th, td) { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+.home-funnel-detail-table td:first-child { min-width: 108px; }
+.home-funnel-detail-table th { position: sticky; inset-block-start: 0; color: var(--secondary); background: var(--surface); }
+.home-funnel-detail-table summary { cursor: pointer; }
+.home-funnel-detail-table td span { display: block; color: var(--secondary); }
+.home-funnel-detail-pages { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+@container quote-funnel (width >= 590px) {
+  .home-quote-funnel[data-scope="personal"] .home-funnel-card {
+    display: grid;
+    grid-template-columns: minmax(150px, 22%) minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .home-quote-funnel[data-scope="personal"] :is(.home-funnel-chart, .home-funnel-chart-empty) { grid-row: span 2; }
+  .home-quote-funnel[data-scope="personal"] .home-funnel-stages { justify-content: flex-start; }
+}
+
+@container quote-funnel (width < 315px) {
+  .home-funnel-track { --funnel-peek: 14px; }
+  .home-funnel-rates button { grid-template-columns: 1fr; }
+  .home-funnel-rates strong { grid-area: 2 / 1; }
+  .home-funnel-rates small { grid-row: 3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-funnel-track { scroll-behavior: auto; }
+  .home-funnel-chart g { transition: none; }
+}

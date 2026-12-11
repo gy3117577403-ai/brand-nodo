@@ -16,10 +16,10 @@ async page => {
   try {
     await tab.goto(root.href);
     assert(await tab.locator("#project-dialog,#create-project").count() === 0, "项目列表仍有旧入口");
-    await tab.getByRole("link",{name:"销售报价",exact:true}).press("ArrowDown");
+    await tab.getByRole("button",{name:"销售报价",exact:true}).press("Enter");
     await tab.getByRole("link",{name:"客户管理",exact:true}).click();
     await directory.getByRole("heading",{name:"客户管理"}).waitFor();
-    checks.push("项目旧入口移除、五项导航的销售菜单可进入客户管理");
+    checks.push("项目旧入口移除，销售报价菜单可进入客户管理");
 
     await tab.goto(link("?view=dashboard"));
     await tab.getByRole("button",{name:"新建询价",exact:true}).click();

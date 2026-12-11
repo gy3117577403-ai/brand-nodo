@@ -1,0 +1,129 @@
+.eng-project-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eng-project-trigger {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.eng-project-trigger svg { flex: none; color: var(--text-secondary); }
+.eng-project-trigger:disabled { cursor: default; opacity: .6; }
+.eng-project-trigger:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+.eng-project-trigger:hover:not(:disabled), .eng-project-trigger[data-state="open"] { background: var(--surface-muted); }
+
+.eng-project-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eng-project-new { flex: none; }
+.eng-cabinet-header .eng-project-new { min-height: 36px; border-radius: 8px; padding-inline: 10px; }
+
+.eng-project-menu.arc-workbench-theme {
+  z-index: 1001;
+  width: min(460px, calc(100vw - 20px));
+  max-height: min(460px, var(--radix-popover-content-available-height, 460px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised, #fff);
+  color: var(--foreground);
+  box-shadow: var(--shadow-floating);
+  overflow: hidden;
+}
+
+.eng-select-popup.arc-workbench-theme {
+  background: var(--surface-raised, #fff);
+  z-index: 1002;
+}
+
+.eng-project-menu label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.eng-project-options { overflow: auto; overscroll-behavior: contain; }
+.eng-project-group-title { padding: 7px 9px 4px; color: var(--text-secondary); font-size: 12px; }
+
+.eng-project-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+.eng-project-row:hover, .eng-project-row[data-active="true"] { background: var(--surface-muted); }
+.eng-project-row[aria-selected="true"] { background: var(--selected); }
+.eng-project-select-cell { flex: 1; min-width: 0; }
+
+.eng-project-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.eng-project-option:focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: -2px;
+}
+.eng-project-option > span:first-child { min-width: 0; }
+.eng-project-option strong, .eng-project-option small { display: block; }
+.eng-project-option strong { font-size: 13px; line-height: 1.35; }
+.eng-project-option small { color: var(--text-secondary); font-size: 11px; line-height: 1.4; }
+.eng-project-option-status { display: flex; flex: none; align-items: center; gap: 7px; color: var(--accent); }
+.eng-project-menu .eng-project-delete {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  margin-inline-end: 6px;
+  color: var(--text-secondary);
+}
+.eng-project-menu .eng-project-delete:is(:hover, :focus-visible) { color: var(--overdue, #a33); }
+.eng-project-menu-message { margin: 0; padding: 8px; color: var(--text-secondary); font-size: 13px; }
+.eng-project-menu-message button { margin-inline-start: 8px; }
+.eng-delete-project.arc-workbench-theme.eng-config-dialog {
+  width: min(410px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
+}
+.eng-delete-project .eng-config-dialog-actions { margin-top: 0; padding-top: 0; border-top: 0; }
+.eng-create-project.arc-workbench-theme { width: min(510px, calc(100vw - 28px)); }
+.eng-create-project-form { display: grid; gap: 14px; }
+.eng-project-field { display: grid; gap: 7px; }
+.eng-project-field > span { font-size: 13px; font-weight: 600; }
+.eng-project-field > span small { color: var(--text-muted); font-weight: 400; }
+.eng-project-size-fields, .eng-project-material-fields { display: grid; gap: 8px; }
+.eng-project-size-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.eng-project-material-fields { grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); }
+.eng-project-hinges [role="radio"] { min-height: 44px; }
+.eng-create-project .eng-config-dialog-actions { margin-top: 1px; }

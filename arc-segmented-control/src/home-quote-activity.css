@@ -1,6 +1,6 @@
 .home-recent-quotes {
   --activity-quote: var(--accent);
-  --activity-order: var(--muted);
+  --activity-order: var(--operation-ink);
 }
 
 .quote-activity-body { padding: 12px var(--home-card-inset) 8px; }
@@ -140,6 +140,16 @@
 
 .quote-activity-profile { position: absolute; inset: auto 0 0; width: 100%; height: var(--activity-profile-height); pointer-events: none; }
 .quote-activity-fill-quote { stop-color: var(--activity-quote); }
+.quote-activity-fill-order { stop-color: var(--activity-order); }
+.quote-activity-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.quote-activity-owners { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr)); gap: 8px; }
+.quote-activity-owner {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px;
+  padding-inline-start: 6px; border-inline-start: 1px solid var(--line);
+  color: var(--secondary); font-size: var(--workspace-caption-size);
+}
+.quote-activity-owner > strong { grid-column: 1 / -1; color: var(--text); overflow-wrap: anywhere; }
+.quote-activity-owner b { color: var(--activity-ink); }
 .quote-activity-baseline { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
 .quote-activity-line { fill: none; stroke: var(--activity-ink); stroke-width: 1.1; stroke-opacity: .49; stroke-dasharray: 2 4; stroke-linecap: round; }
 .quote-activity-active-line { fill: none; stroke: var(--activity-ink); stroke-width: 1.8; }

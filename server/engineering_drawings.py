@@ -1,0 +1,455 @@
+"""Version-bound engineering drawings and immutable cabinet references."""
+
+import csv
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import xml.etree.ElementTree as xml
+import zipfile
+
+import engineering_cabinet as cabinet
+import engineering_handoff as engineering
+import engineering_openings as openings
+import engineering_stock as stock
+import engineering_takeoff as takeoff
+from workspace_common import encoded, need
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS engineering_drawing_jobs(
+    workspace INTEGER NOT NULL CHECK(workspace IN (0,1)),
+    task_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    model_hash TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('queued','ready','failed')),
+    manifest TEXT,
+    archived_at TEXT,
+    message TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(workspace,task_id,revision)
+);
+CREATE TABLE IF NOT EXISTS engineering_drawing_files(
+    token TEXT NOT NULL REFERENCES engineering_drawing_jobs(token) ON DELETE CASCADE,
+    asset TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY(token,asset)
+);
+"""
+LIMIT = 96 * 1024 * 1024
+CATEGORIES = {"assembly", "formed", "flat", "weld", "schedule", "bom"}
+DOWNLOADS = {"bundle": ("图纸包", "cabinet-drawings.zip"), "step": ("整柜三维", "model.step"),
+             "bom": ("零件清单", "bom.csv"), "holes": ("孔位表", "hole-coordinates.csv")}
+FAILURES = {
+    "resources": "完整 CAD 出图资源或 DWG 转换器尚未配置，连接后可重试。",
+    "model": "CAD 重建柜体失败，请核对本版板件、装配和孔位。",
+    "drawing": "CAD 生成图纸或转换 DWG 失败，请核对本版开孔和转换器状态。",
+    "timeout": "CAD 出图超时，请在计算进程可用后重试。",
+    "startup": "CAD 出图进程未正常启动，请核对计算环境后重试。",
+}
+
+
+def ensure_schema(db):
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(engineering_drawing_jobs)")}
+    if "archived_at" not in columns:
+        db.execute("ALTER TABLE engineering_drawing_jobs ADD COLUMN archived_at TEXT")
+    if "message" not in columns:
+        db.execute("ALTER TABLE engineering_drawing_jobs ADD COLUMN message TEXT NOT NULL DEFAULT ''")
+
+
+def legacy_root(exchange, override=None):
+    return override or (exchange.parent.parent if exchange else None)
+
+
+def engine_ready(root, exchange):
+    return bool(exchange and root and shutil.which("uv")
+                and (root / "scripts/draw/worker.py").is_file()
+                and (root / ".nodo-draw/engineering/ae-cabinet/build.py").is_file())
+
+
+def file_bytes(root, relative, limit=LIMIT):
+    path = (root / relative).resolve(strict=True)
+    if not path.is_relative_to(root.resolve()) or not 0 < path.stat().st_size <= limit:
+        raise ValueError("图纸文件超出归档范围")
+    return path.read_bytes()
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def check_svg(content):
+    if b"<!DOCTYPE" in content or xml.fromstring(content).tag != "{http://www.w3.org/2000/svg}svg":
+        raise ValueError("图纸预览不是有效的 SVG")
+
+
+def base_index(root, exchange, payload):
+    params = payload["parameters"]
+    kind = params["configuration"]["kind"]
+    if not root or not exchange or kind not in {"single", "double"}:
+        return None
+    try:
+        catalog = cabinet.worker_json(root / "addons/nodo_draw/data/reference_cabinets.json")
+        spec = catalog[kind]
+        folder = exchange / "reference" / kind
+        rows = json.loads(file_bytes(folder, "index.json", 128000))
+        if len(rows) != spec["sheet_count"] or rows[0]["category"] != "assembly":
+            return None
+        if len({row["key"] for row in rows}) != len(rows) or not all(
+                re.fullmatch(r"basis_[0-9]{2}", row["key"])
+                and re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
+                and re.fullmatch(r"[^\\/\r\n]{1,170}\.dwg", row["filename"])
+                and row["category"] in CATEGORIES for row in rows):
+            return None
+        return spec, folder, rows
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        return None
+
+
+def matches_standard(payload, spec, root):
+    params = payload["parameters"]
+    kind = params["configuration"]["kind"]
+    if (params["configuration"] != {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"}
+            or payload.get("doorHinge") != ("left" if kind == "single" else "")
+            or any(params.get(key) != value for key, value in spec["dimensions"].items())
+            or any(params.get(key) for key in ("holes", "holeArrays", "accessories", "process", "doorPreset"))
+            or payload.get("assembly")):
+        return False
+    rules = root / ".nodo-draw/engineering/ae-cabinet"
+    material_rules = cabinet.worker_json(rules / "materials.json")
+    gauges = cabinet.worker_json(rules / "sheet-rules.json").get("parts")
+    if not material_rules or not gauges:
+        return False
+    boards = stock.rows(params["materials"], params["thickness"], {}, double=kind == "double")
+    for board in boards:
+        key, group = board["key"], board["group"]
+        actual = params["materials"].get("parts", {}).get(key, params["materials"].get(group))
+        finish = material_rules["sourceFinish"].get(key, "")
+        if (board["thickness"] != gauges[key]["default"]
+                or board["category"] != material_rules["groups"][group]
+                or (actual is not None and (actual.get("finish", "") != finish
+                    or any(actual.get(field) for field in ("grade", "condition", "note"))))):
+            return False
+    return True
+
+
+def reference_file(reference, asset):
+    need(reference, "基础原图尚未配置。", 404)
+    _, folder, rows = reference
+    key, suffix = asset.rsplit(".", 1)
+    row = next((item for item in rows if item["key"] == key), None)
+    need(row and suffix in {"svg", "dwg"}, "未找到该张基础原图。", 404)
+    try:
+        body = file_bytes(folder, asset, 12 * 1024 * 1024)
+        if suffix == "svg":
+            check_svg(body)
+        elif digest(body) != row["sha256"]:
+            raise ValueError("基础原图摘要与索引不符")
+    except (OSError, ValueError, xml.ParseError):
+        need(False, "基础原图文件缺失或校验失败。", 404)
+    return row["filename"], body
+
+
+def public_reference(reference, url):
+    if not reference:
+        return None
+    spec, _, rows = reference
+    return {"label": spec["label"], "dimensions": spec["dimensions"],
+            "sheets": [{"key": row["key"], "name": row["name"], "category": row["category"],
+                        "code": row["filename"].split("-", 1)[0],
+                        "preview": f"{url}/{row['key']}.svg", "dwg": f"{url}/{row['key']}.dwg",
+                        "cut": None} for row in rows]}
+
+
+def lookup(db, task_id, revision, workspace):
+    return db.execute(
+        "SELECT * FROM engineering_drawing_jobs WHERE workspace=? AND task_id=? AND revision=?",
+        (int(workspace), task_id, revision),
+    ).fetchone()
+
+
+def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
+    previous = lookup(db, task_id, revision, workspace)
+    if previous and previous["state"] in {"queued", "ready"}:
+        return
+    need(allowed, "请选择当前生效的工程修订出图。", 409)
+    reference = base_index(root, exchange, payload)
+    if reference and matches_standard(payload, reference[0], root):
+        return
+    need(engine_ready(root, exchange), "完整 CAD 出图资源尚未配置。", 503)
+    origin = cabinet.mesh_bytes(db, task_id, revision, workspace=workspace)
+    db.execute(
+        """INSERT INTO engineering_drawing_jobs(workspace,task_id,revision,token,model_hash,state)
+           VALUES(?,?,?,?,?,'queued') ON CONFLICT(workspace,task_id,revision) DO UPDATE SET
+           token=excluded.token,model_hash=excluded.model_hash,state='queued',manifest=NULL,archived_at=NULL,message=''
+           WHERE state='failed'""",
+        (int(workspace), task_id, revision, uuid.uuid4().hex, digest(origin)),
+    )
+
+
+def launch(folder, root, payload, source_hash):
+    folder.mkdir(exist_ok=True, parents=True)
+    marker = folder / "launched"
+    try:
+        with marker.open("x", encoding="utf-8"):
+            pass
+    except FileExistsError:
+        return
+
+    def run():
+        command = ["uv", "tool", "run", "--offline", "--no-config", "--managed-python",
+                   "--python", "3.13", "--from", "cadgen==0.7.26", "python", "-I", "-B",
+                   str(Path(__file__).with_name("engineering_draw_cad.py")), str(root), str(folder)]
+        failure = "startup"
+        try:
+            (folder / "request.json").write_text(
+                encoded({**payload, "operation": "build", "sourceHash": source_hash}), encoding="utf-8",
+            )
+            with (folder / "engine.log").open("wb") as log:
+                result = subprocess.run(command, cwd=folder, stdout=log, stderr=subprocess.STDOUT, timeout=3600,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if result.returncode == 0:
+                return
+            if cabinet.worker_json(folder / "status.json").get("state") == "failed":
+                return
+        except subprocess.TimeoutExpired:
+            failure = "timeout"
+        except OSError:
+            pass
+        temporary = folder / "worker-failed.json"
+        temporary.write_text(encoded({"state": "failed", "failure": failure}), encoding="utf-8")
+        os.replace(temporary, folder / "status.json")
+
+    threading.Thread(target=run, daemon=True, name="engineering-drawing").start()
+
+
+def verify_model(archived, built, payload):
+    if archived["dimensions"] != built["dimensions"]:
+        raise ValueError("出图尺寸与归档三维不符")
+    source = {part["id"]: part for part in archived["parts"]}
+    completed = {part["id"]: part for part in built["parts"]}
+    if source.keys() != completed.keys():
+        raise ValueError("出图零件与归档三维不符")
+    for key, part in completed.items():
+        original = source[key]
+        if (not part["valid"] or part["solids"] != original["solids"]
+                or not math.isclose(original["volume"], part["volume"], rel_tol=1e-7, abs_tol=.0002)
+                or any(not math.isclose(a, b, abs_tol=.00002)
+                       for near, far in zip(original["bounds"], part["bounds"]) for a, b in zip(near, far))):
+            raise ValueError("出图实体与归档三维不符")
+    if payload.get("doorHinge") == "right" and built["hinge"][0] <= built["dimensions"]["width"] / 2:
+        raise ValueError("出图门向与归档三维不符")
+    parameters = payload["parameters"]
+    openings.verify_cut_mesh({**built, "faces": archived["faces"]}, parameters["holes"],
+                             material_intersection=openings.uses_material_intersection(parameters))
+
+
+def verify_hole_records(mesh, drawings, coordinates, expected_holes):
+    cuts = {hole["id"]: hole for part in mesh["parts"] for hole in part.get("holes", ())}
+    centers = {ident: hole["worldCenter"] for ident, hole in cuts.items()}
+    rows = list(csv.DictReader(io.StringIO(coordinates.decode("utf-8-sig"))))
+    registered = {row["孔号"]: row for row in rows}
+    if len(rows) != len(registered) or any(hole["id"] not in registered for hole in expected_holes):
+        raise ValueError("孔位表与归档孔位不符")
+
+    def equal(left, right):
+        return len(left) == len(right) and all(math.isclose(a, b, abs_tol=.00001) for a, b in zip(left, right))
+
+    for ident, row in registered.items():
+        if ident not in centers or not equal([float(row["世界" + a]) for a in "XYZ"], centers[ident]):
+            raise ValueError("孔位表与归档三维坐标不符")
+        if "cutArea" in cuts[ident] and openings.HOLE_ID.fullmatch(ident):
+            if (row.get("切除状态") != openings.RESULT_LABELS[cuts[ident]["cutStatus"]]
+                    or not math.isclose(float(row.get("实际切除面积/mm²") or "nan"), cuts[ident]["cutArea"], abs_tol=1e-6)):
+                raise ValueError("孔位表与归档实际切除量不符")
+    for drawing in drawings:
+        for annotation in [*drawing.get("holeAnnotations", ()), *([] if drawing["category"] != "schedule" else drawing["coordinates"])]:
+            if not equal(annotation["worldCenter"], centers[annotation["id"]]):
+                raise ValueError("图上孔位标注与归档三维坐标不符")
+        if drawing["category"] == "flat":
+            for hole in drawing.get("holes", ()):
+                row = registered[hole["id"]]
+                if not equal([hole["flatX"], hole["flatY"]], [float(row["展开X/mm"]), float(row["展开Y/mm"])]):
+                    raise ValueError("展开图与孔位表坐标不符")
+
+
+def collect(db, task_id, revision, workspace, job, folder, status, payload):
+    archived = cabinet.mesh_bytes(db, task_id, revision, workspace=workspace)
+    if digest(archived) != job["model_hash"] or status["sourceHash"] != job["model_hash"]:
+        raise ValueError("图纸来源与归档三维不符")
+    output = folder / "output"
+    mesh = json.loads(archived)
+    verify_model(mesh, json.loads(file_bytes(output, "mesh.json", cabinet.MAX_MESH_BYTES)), payload)
+    proof = json.loads(file_bytes(output, "result.json", 8 * 1024 * 1024))
+    if not proof["validation"]["stepReadback"]["valid"] or not proof["validation"]["package"]["crcVerified"]:
+        raise ValueError("CAD 图纸回读未通过")
+    files, sheets = {}, []
+    paths = status["files"]
+    for index, entry in enumerate(proof["drawings"], start=1):
+        key = f"d{index}"
+        name, category = entry["name"], entry["category"]
+        item = entry["part"]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", item) or category not in CATEGORIES:
+            raise ValueError("出图目录格式不符")
+        if (paths[key] != f"dwg/{item}.dwg" or paths[key + "p"] != f"preview/{item}.svg"
+                or not entry["validation"]["roundtripGeometryEqual"]):
+            raise ValueError("出图清单与回读不符")
+        dwg, preview = file_bytes(output, paths[key]), file_bytes(output, paths[key + "p"])
+        if digest(dwg) != entry["sha256"]:
+            raise ValueError("出图校验值不符")
+        check_svg(preview)
+        files[key + ".dwg"] = (name + ".dwg", dwg)
+        files[key + ".svg"] = (name + ".svg", preview)
+        if category == "flat":
+            if paths[key + "c"] != f"cuts/{item}.dxf":
+                raise ValueError("切割文件与图纸不配套")
+            files[key + ".dxf"] = (name + "·切割.dxf", file_bytes(output, paths[key + "c"]))
+        sheets.append({"key": key, "name": name, "category": category,
+                       "code": (entry.get("attributes") or {}).get("图纸编号", "")})
+    if not sheets or sheets[0]["category"] != "assembly":
+        raise ValueError("本版缺少总装图")
+    for key, (label, path) in DOWNLOADS.items():
+        if paths[key] != path:
+            raise ValueError("图包清单不符")
+        extension = path.rsplit(".", 1)[1]
+        files[key + "." + extension] = (f"{payload['parameters']['revision']}·{label}.{extension}", file_bytes(output, path))
+    verify_hole_records(mesh, proof["drawings"], files["holes.csv"][1], payload["parameters"]["holes"])
+    with zipfile.ZipFile(io.BytesIO(files["bundle.zip"][1])) as bundle:
+        if bundle.testzip() is not None:
+            raise ValueError("图包文件校验失败")
+    return sheets, files
+
+
+def settle(db, task_id, revision, workspace, job, exchange, root, payload):
+    if not exchange:
+        return "queued", "", 0
+    folder = exchange / "brand-nodo-drawings" / job["token"]
+    status = cabinet.worker_json(folder / "status.json")
+    state = status.get("state")
+    if state not in {"failed", "done"}:
+        if not engine_ready(root, exchange):
+            return "queued", "完整 CAD 出图资源尚未配置。", 0
+        try:
+            launch(folder, root, payload, job["model_hash"])
+        except OSError:
+            return "queued", "图纸目录暂不可写。", 0
+        progress = cabinet.worker_json(folder / "output/progress.json")
+        if state == "running" and time.time() - (folder / "status.json").stat().st_mtime < 3660:
+            return "running", progress.get("stage", "准备工程参数"), progress.get("progress", 0)
+        if not state and time.time() - (folder / "launched").stat().st_mtime < 90:
+            return "queued", "正在等待 CAD 出图。", 0
+    manifest, files = None, {}
+    message = FAILURES.get(str(status.get("failure")), "CAD 出图未完成，请核对工程规格后重试。")
+    if state == "done":
+        try:
+            manifest, files = collect(db, task_id, revision, workspace, job, folder, status, payload)
+        except (OSError, KeyError, TypeError, ValueError, xml.ParseError, zipfile.BadZipFile):
+            message = "图包回读校验失败。请核对本版三维、图纸和孔位表后重试。"
+    with db:
+        changed = db.execute(
+            """UPDATE engineering_drawing_jobs SET state=?,manifest=?,archived_at=?,message=?
+               WHERE token=? AND state='queued'""",
+            ("ready", encoded(manifest), engineering.timestamp(), "", job["token"]) if manifest
+            else ("failed", None, None, message, job["token"]),
+        ).rowcount
+        if changed and manifest:
+            db.executemany("INSERT INTO engineering_drawing_files VALUES(?,?,?,?)",
+                           ((job["token"], asset, name, content) for asset, (name, content) in files.items()))
+    return None, "", 0
+
+
+def public_drawings(db, task_id, revision, workspace, exchange, root, payload, allowed, url):
+    reference = base_index(root, exchange, payload)
+    base = public_reference(reference, url)
+    job = lookup(db, task_id, revision, workspace)
+    stage, message, progress = None, "", 0
+    if job and job["state"] == "queued":
+        stage, message, progress = settle(db, task_id, revision, workspace, job, exchange, root, payload)
+        job = lookup(db, task_id, revision, workspace)
+        if job is None or job["state"] != "queued":
+            stage = None
+    matched = bool(reference and matches_standard(payload, reference[0], root))
+    state = stage or (job["state"] if job else "reference" if matched else "idle")
+    sheets = base["sheets"] if state == "reference" else []
+    downloads = []
+    if job and job["state"] == "ready":
+        for sheet in json.loads(job["manifest"]):
+            key = sheet["key"]
+            sheets.append({**sheet, "preview": f"{url}/{key}.svg", "dwg": f"{url}/{key}.dwg",
+                           "cut": f"{url}/{key}.dxf" if sheet["category"] == "flat" else None})
+        downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
+                     for key, (label, path) in DOWNLOADS.items()]
+    if state == "failed":
+        message = job["message"] or "CAD 出图或同版回读未完成，请核对工程规格后重试。"
+    return {"revision": revision, "state": state, "progress": progress, "message": message, "base": base,
+            "canGenerate": allowed and not matched and engine_ready(root, exchange),
+            "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads}
+
+
+def archive_versions(db, task_id, workspace, previews, active, exchange, root, selected):
+    jobs = {row["revision"]: row for row in db.execute(
+        """SELECT revision,state,archived_at,json_array_length(manifest) AS sheet_count
+           FROM engineering_drawing_jobs WHERE workspace=? AND task_id=?""",
+        (int(workspace), task_id),
+    )}
+    table = takeoff.WORKSPACE_TAKEOFFS if workspace else takeoff.TAKEOFFS
+    measured = {row["revision"] for row in db.execute(
+        f"SELECT revision FROM {table} WHERE task_id=? AND state='ready'", (task_id,),
+    )}
+    versions = []
+    references = {}
+    for preview in previews:
+        if preview["state"] != "ready":
+            continue
+        revision = preview["revision"]
+        job = jobs.get(revision)
+        state, count = "idle", 0
+        if revision == selected["revision"]:
+            state, count = selected["state"], len(selected["sheets"])
+        elif job:
+            state, count = job["state"], job["sheet_count"] or 0
+        else:
+            payload = json.loads(preview["payload"])
+            kind = payload["parameters"]["configuration"]["kind"]
+            if kind not in references:
+                references[kind] = base_index(root, exchange, payload)
+            reference = references[kind]
+            if reference and matches_standard(payload, reference[0], root):
+                state, count = "reference", len(reference[2])
+        versions.append({"revision": revision, "current": bool(active and revision == active["revision"]),
+                         "state": state, "sheetCount": count, "hasTakeoff": revision in measured,
+                         "archivedAt": job["archived_at"] if job else None})
+    return versions
+
+
+def download_name(project, revision, asset, stored_name):
+    key, extension = asset.split(".")
+    # Generate the attachment name at download time so archived files stay byte-for-byte intact.
+    label = DOWNLOADS[key][0] if key in DOWNLOADS else stored_name.rsplit(".", 1)[0]
+    if key.startswith("basis_"):
+        label = "基础原图_" + label
+    project = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+|\s*·\s*|\s+', "_", project).strip(" ._")[:96]
+    label = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', "_", label).strip(" ._")[:104]
+    return f"{project or '柜体工程'}_V{revision:02}_{label or '图纸'}.{extension}"
+
+
+def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):
+    need(re.fullmatch(r"(?:basis_\d{2}|d[1-9]\d{0,3}|bundle|step|bom|holes)\.(?:svg|dwg|dxf|csv|zip|step)", asset),
+         "图纸地址无效。", 404)
+    if asset.startswith("basis_"):
+        return reference_file(base_index(root, exchange, payload), asset)
+    file = db.execute(
+        """SELECT f.filename,f.content FROM engineering_drawing_jobs j JOIN engineering_drawing_files f USING(token)
+           WHERE j.workspace=? AND j.task_id=? AND j.revision=? AND j.state='ready' AND f.asset=?""",
+        (int(workspace), task_id, revision, asset),
+    ).fetchone()
+    need(file, "此修订尚未归档该图纸。", 404)
+    return file["filename"], file["content"]

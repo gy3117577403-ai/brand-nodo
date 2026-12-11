@@ -1,14 +1,14 @@
 import { newRecordId } from "../record-id";
 import {
-  useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent,
+  useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject,
 } from "react";
 import FullCalendar, { type CalendarRef, type DatesSetInfo, type EventApi, type EventClickInfo } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import zhLocale from "@fullcalendar/react/locales/zh-cn";
 import monarchTheme from "@fullcalendar/react/themes/monarch";
-import { CalendarDays, Plus, Search, X } from "lucide-react";
-import { Dialog, DialogContent, DialogTrigger } from "../arc/dialog/dialog";
+import { Plus, Search, X } from "lucide-react";
+import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { MeetingDayAgenda } from "./meeting-agenda";
 import { MeetingBrowse, meetingViews, type MeetingView } from "./meeting-browse";
 import {
@@ -40,6 +40,7 @@ const upcomingDays = 30;
 interface WorkspaceMeetingsProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   ownerId: string;
   ownerName: string;
   people: readonly string[];
@@ -75,7 +76,7 @@ function isWeekend(day: string) {
   return weekday === 0 || weekday === 6;
 }
 
-export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, people }: WorkspaceMeetingsProps) {
+export function WorkspaceMeetings({ open, onOpenChange, triggerRef, ownerId, ownerName, people }: WorkspaceMeetingsProps) {
   const today = localDay(new Date());
   const storageKey = "brand-nodo.meetings." + ownerId;
   const preferencesKey = storageKey + ".display";
@@ -205,12 +206,11 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
     });
   }
 
-  function changeDialog(next: boolean) {
+  useEffect(() => {
     setEditor(null);
     setPopover(null);
-    if (next) setPanelOpen(null);
-    onOpenChange(next);
-  }
+    if (open) setPanelOpen(null);
+  }, [open]);
 
   function changeView(next: MeetingView) {
     if (editor) return;
@@ -532,16 +532,15 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
   }
 
   return (
-    <Dialog open={open} onOpenChange={changeDialog}>
-      <DialogTrigger asChild>
-        <button className="workspace-meeting-trigger" type="button" aria-label="会议日历" title="会议日历">
-          <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="arc-workbench-theme meeting-dialog"
         title="会议"
         aria-describedby={undefined}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          triggerRef.current?.focus({ preventScroll: true });
+        }}
         onPointerDownOutside={event => event.preventDefault()}
         onEscapeKeyDown={event => {
           if (popover) {

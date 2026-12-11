@@ -39,6 +39,7 @@ export interface PipelineQuote {
 
 export interface ProductionOrder {
   id: string;
+  salesOrderId?: string;
   customer: string;
   subject: string;
   material: string;

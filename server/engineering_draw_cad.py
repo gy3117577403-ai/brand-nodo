@@ -1,0 +1,274 @@
+"""Run one brand-nodo drawing job in the legacy CAD runtime."""
+
+from functools import lru_cache, wraps
+from importlib.abc import Loader, MetaPathFinder
+from importlib.machinery import PathFinder
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+
+
+def publish(path, value):
+    temporary = path.with_suffix(".pending")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    # On Windows, a status poll can briefly prevent replacing the open file.
+    if os.name == "nt":
+        for delay in (.02, .05, .1, .2, .4):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                time.sleep(delay)
+    os.replace(temporary, path)
+
+
+class OrientedLoader(Loader):
+    def __init__(self, loader, orient):
+        self.loader = loader
+        self.orient = orient
+
+    def create_module(self, spec):
+        return self.loader.create_module(spec)
+
+    def exec_module(self, module):
+        self.loader.exec_module(module)
+        self.orient(module)
+
+
+class OrientationImports(MetaPathFinder):
+    """CADGen reloads source modules between subjobs in the same process."""
+
+    def __init__(self, source, adapters):
+        self.source = source
+        self.adapters = adapters
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname not in self.adapters:
+            return None
+        return self.orient_spec(fullname, PathFinder.find_spec(fullname, path, target))
+
+    def orient_spec(self, fullname, spec):
+        orient = self.adapters.get(fullname)
+        if orient and spec and spec.origin and Path(spec.origin).resolve().parent == self.source:
+            spec.loader = OrientedLoader(spec.loader, orient)
+        return spec
+
+
+def install_adapters(source, *groups):
+    adapters = {}
+    for group in groups:
+        for name, configure in group.items():
+            adapters.setdefault(name, []).append(configure)
+
+    def stack(configs):
+        def configure(module):
+            for apply in configs:
+                apply(module)
+        return configure
+
+    adapter = OrientationImports(source, {name: stack(configs) for name, configs in adapters.items()})
+    sys.meta_path.insert(0, adapter)
+    # The pinned CADGen runtime gives its source-tracing loader precedence
+    # within @step/@dxf. Adapt its result as well, retaining byte tracing.
+    from cadgen._internal import generation_runner
+
+    class AdaptedSource(generation_runner._FirstPartyFromSource):
+        def find_spec(self, fullname, path=None, target=None):
+            return adapter.orient_spec(fullname, super().find_spec(fullname, path, target))
+
+    generation_runner._FirstPartyFromSource = AdaptedSource
+
+
+def right_hand(width):
+    """Apply the saved single-door orientation before applying drawing layouts."""
+    import cadgen
+    from cadgen import build123d as bd
+
+    def shape_right(shape):
+        return shape.mirror(bd.Plane(origin=(width / 2, 0, 0), z_dir=(1, 0, 0)))
+
+    sides = {"left": "right", "right": "left"}
+    side_names = str.maketrans("左右", "右左")
+
+    def point(values):
+        return [width - values[0], *values[1:]]
+
+    def components(module):
+        native = module.load_components
+
+        def load(records):
+            from geometry import named
+            parts = native(records)
+            for part in parts:
+                part["shape"] = named(shape_right(part["shape"]), part["id"], part["color"])
+                part["name"] = part["name"].translate(side_names)
+                if "holes" in part:
+                    part["holes"] = [
+                        {**hole, "worldCenter": point(hole["worldCenter"])} for hole in part["holes"]
+                    ]
+            return parts
+
+        module.load_components = load
+
+    def geometry(module):
+        native = module.hinge_point
+
+        @wraps(native)
+        def hinge(values):
+            return tuple(point(native(values)))
+
+        module.hinge_point = hinge
+
+    def accessory_checks(module):
+        native = module.check
+        module.hinge_point = module.hinge_point.__wrapped__
+
+        def check(parts, values, validation):
+            # A rigid mirror preserves the original fits under opposite motion.
+            return native([{**part, "shape": shape_right(part["shape"])} for part in parts], values, validation)
+
+        module.check = check
+
+    original_revolute = cadgen.revolute
+
+    def revolute(name, *args, **kwargs):
+        if name == "door" and kwargs.get("child") == "#door_group":
+            kwargs["direction"] = (0, 0, 1)
+        return original_revolute(name, *args, **kwargs)
+
+    cadgen.revolute = revolute
+
+    def orient_annotations(rows, views, project, *, assembly):
+        for row in rows:
+            row["worldCenter"] = point(row["worldCenter"])
+            row["faceName"] = row["faceName"].translate(side_names)
+            if assembly:
+                row["view"] = sides.get(row["view"], row["view"])
+            elif row["face"] in sides:
+                row["visibility"] = "visible" if row["visibility"] == "hidden" else "hidden"
+            view = next(item for item in views if item["id"] == row["view"])
+            row["center"] = project(view, row["worldCenter"])
+        return rows
+
+    def assembly_template(module):
+        native = module.hole_annotations
+        module.hole_annotations = lambda values, layout: orient_annotations(
+            native(values, layout), layout["views"], module.project_point, assembly=True,
+        )
+
+    def formed_template(module):
+        native = module.part_bounds
+        notes = module.annotations
+
+        def bounds(part, values):
+            low, high = native(part, values)
+            return [width - high[0], *low[1:]], [width - low[0], *high[1:]]
+
+        module.part_bounds = bounds
+        module.annotations = lambda part, values, layout: orient_annotations(
+            notes(part, values, layout), layout["views"], module.project_point, assembly=False,
+        )
+
+    def flats(module):
+        native = module.prepared_flat
+
+        @lru_cache(maxsize=24)
+        def prepare(part, config):
+            original = native(part, json.loads(config))
+            extent = original["face"].bounding_box()
+            offset = extent.min.X + extent.max.X
+            face = original["face"].mirror(bd.Plane(origin=(offset / 2, 0, 0), z_dir=(1, 0, 0)))
+            return {
+                **original, "face": face if face.normal_at().Z > 0 else -face,
+                "bends": [
+                    ((offset - x1, y1), (offset - x2, y2))
+                    for (x1, y1), (x2, y2) in original["bends"]
+                ],
+                "marks": [(kind, offset - x, y, radius) for kind, x, y, radius in original["marks"]],
+                "holes": [{**hole, "flatX": offset - hole["flatX"]} for hole in original["holes"]],
+            }
+
+        module.prepared_flat = lambda part, values: prepare(part, json.dumps(values, sort_keys=True))
+
+    def hole_schedule(module):
+        native = module.records
+
+        def records(values):
+            from flats import prepared_flat
+            rows = native(values)
+            for row in rows:
+                row["worldCenter"] = point(row["worldCenter"])
+                cut = next(hole for hole in prepared_flat(row["part"], values)["holes"] if hole["id"] == row["id"])
+                row["flatX"], row["flatY"] = cut["flatX"], cut["flatY"]
+                row["face"] = sides.get(row["face"], row["face"])
+                if row["face"] in {"door", "top", "bottom", "back", "mount"}:
+                    row["left"], row["right"] = row["right"], row["left"]
+            return rows
+
+        module.records = records
+
+    def reference_assets(module):
+        # The original left-hand sheets remain available as design references.
+        module.original_sheet = lambda *_: None
+
+    return {
+        "incremental": components, "geometry": geometry, "accessory_checks": accessory_checks,
+        "assembly_template": assembly_template, "formed_template": formed_template, "flats": flats,
+        "hole_schedule": hole_schedule, "reference_assets": reference_assets,
+    }
+
+
+def runtime_paths(legacy):
+    engine = legacy / ".nodo-draw" / "engineering" / "ae-cabinet"
+    sys.path[:0] = [str(legacy / "scripts" / "draw"), str(engine), str(engine / "src"),
+                    str(Path(__file__).resolve().parent)]
+    os.environ.update(CADGEN_DAEMON="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    return engine
+
+
+def run(legacy, folder):
+    engine = runtime_paths(legacy)
+    from engineering_openings import uses_material_intersection
+    import worker
+
+    request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+    work = folder / "output"
+    work.mkdir()
+    status = folder / "status.json"
+    publish(status, {"state": "running"})
+    failure = "resources"
+    try:
+        if not (engine / "build.py").is_file() or not worker.oda_converter_path().is_file():
+            raise ValueError("CAD 完整出图资源或 DWG 转换器尚未配置。")
+        parameters = request["parameters"]
+        failure = "model"
+        adapters = []
+        if uses_material_intersection(parameters):
+            from engineering_opening_cad import ADAPTERS
+            adapters.append(ADAPTERS)
+        if request.get("doorHinge") == "right":
+            adapters.append(right_hand(parameters["width"]))
+        if adapters:
+            install_adapters(engine / "src", *adapters)
+        import build_cabinet
+        worker.install_assets(work, parameters)
+        component_root = work / "component-cache"
+        if (work / "library").exists():
+            shutil.copytree(work / "library", component_root / work.name / "library")
+        input_file = work / "input.json"
+        publish(input_file, parameters)
+        sys.argv = [build_cabinet.__file__, str(input_file), str(work), "--component-root", str(component_root)]
+        build_cabinet.main()
+        failure = "drawing"
+        result = worker.make_outputs(work, request)
+        publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
+    except Exception:
+        publish(status, {"state": "failed", "failure": failure})
+        raise
+
+
+if __name__ == "__main__":
+    run(*(Path(value).resolve() for value in sys.argv[1:]))

@@ -43,6 +43,9 @@
 .intake-section + .intake-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--edge); }
 .intake-dialog h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font: 650 15px/1.35 var(--font-body); }
 .intake-drawings h3 svg { color: var(--green-ink); }
+.intake-drawing-assignments { display: grid; gap: 8px; margin-bottom: 14px; }
+.intake-drawing-assignments h4 { color: var(--text); font-size: 13px; }
+.intake-drawing-assignments label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .intake-section-head { display: flex; min-height: 26px; align-items: center; justify-content: space-between; gap: 10px; }
 .intake-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .intake-customer-fields { grid-template-columns: minmax(0, 1.35fr) minmax(128px, 1fr); }
@@ -102,3 +105,16 @@
   .intake-quantity { grid-template-columns: 1fr 1fr; }
   .intake-remove { grid-column: 1 / -1; height: 24px; }
 }
+.quick-quote-intake#sales-create-dialog {
+  --surface: var(--raised);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --border: var(--edge);
+  --radius-control: 8px;
+  --control-height-md: 38px;
+  width: min(430px, calc(100vw - 24px));
+}
+.quick-quote-form { display: grid; gap: 12px; }
+.quick-quote-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 3px; }
+.quick-quote-actions [type="submit"] { background: var(--action-top); color: var(--action-ink); border-color: var(--action-outline); }
+.quick-quote-actions [type="submit"]:hover:enabled { background: var(--action-hover); }

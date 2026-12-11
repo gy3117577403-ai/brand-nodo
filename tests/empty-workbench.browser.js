@@ -120,7 +120,9 @@ async page => {
     assert(!(await tab.locator("#sales-record").innerText()).includes("AE-202"), "新单详情无样例型号");
     checks.push("手工新建询价进入待办、管线和待响应指标，点待办打开同一张原单");
     await tab.keyboard.press("Escape");
-    await tab.getByRole("link", { name: "项目列表", exact: true }).click();
+    const navigation = tab.getByRole("navigation", { name: "工作台模块", exact: true });
+    await navigation.getByRole("button", { name: "项目列表", exact: true }).click();
+    await navigation.getByRole("link", { name: "全部项目", exact: true }).click();
     assert(await tab.locator("#create-project,#project-dialog").count() === 0, "查阅页应移除旧版项目表单");
     await tab.getByRole("link", { name: "NODO，返回工作台" }).click();
     assert(await pipeline.getByRole("table", { name: "商机明细" }).getByRole("link").count() === 1, "管线只计新建的询价");

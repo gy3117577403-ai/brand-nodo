@@ -1,0 +1,123 @@
+"""Compute sales prices from cabinet face prices and approved accessory prices."""
+
+import json
+import re
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+import price_library
+from workspace_common import Problem, need, string
+
+
+FACE_PRICES = Path(__file__).resolve().parents[1] / "arc-segmented-control" / "src" / "price-experience-data.json"
+DIMENSIONS = (("width", "宽度"), ("height", "高度"), ("depth", "深度"))
+DECIMAL = re.compile(r"[0-9]{1,8}(?:\.[0-9]{1,8})?")
+CENT = Decimal("0.01")
+FACE_PRECISION = Decimal("0.000001")
+DISCOUNTED_ACCESSORIES = ("底座", "侧板", "安装板", "填充板", "内门", "玻璃门", "通风顶罩", "防雨顶", "分段板", "无孔承板", "有孔承板")
+
+
+def money(value):
+    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def positive_field(fields, key, label):
+    value = string(fields.get(key), 32)
+    need(DECIMAL.fullmatch(value) and Decimal(value) > 0, f"请填写有效的{label}。")
+    return Decimal(value)
+
+
+def reference_price(records, series, material, actual):
+    candidates = [row for row in records
+                  if row["series"] == series and material in row["material"].split("/")]
+    need(candidates, f"{series} 系列暂无 {material} 材质的柜体面价。")
+
+    def rank(row):
+        reference = tuple(row[key] for key, _ in DIMENSIONS)
+        return (abs(reference[0] - actual[0]), abs(sum(reference) - sum(actual)),
+                sum((a - b) ** 2 for a, b in zip(actual, reference)), row["serial"])
+
+    row = min(candidates, key=rank)
+    reference = tuple(row[key] for key, _ in DIMENSIONS)
+    face = (row["unitPrice"] * sum(actual) / sum(reference)).quantize(FACE_PRECISION, rounding=ROUND_HALF_UP)
+    return money(face), " × ".join(map(str, reference))
+
+
+def attachment_groups(db, company, line, fields, factor):
+    extras = fields.get("extras", [])
+    need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "附件清单无效。")
+    need(not any(string(part.get("name"), 200) for part in extras), "手工附件缺少报价，请从附件库选用有业务价的附件。")
+    saved = line["fields"].get("catalogParts", {}).get("accessory", [])
+    raw = fields.get("accessories")
+    picks = price_library.quote_picks(db, company, None if raw is None else {"accessory": raw},
+                                     {"accessory": saved}).get("accessory", [])
+    for part in picks:
+        name = part["name"]
+        need(part.get("price") is not None and part.get("basis") == "业务价", f"附件「{name}」暂无可用于报价的业务价。")
+        record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
+        category = json.loads(record["metadata"]).get("category", "") if record else ""
+        description = " ".join((category, name, part["code"]))
+        eligible = (category != "其他附件" and "填充安装板" not in description and "安装板单发" not in description
+                    and any(token in description for token in DISCOUNTED_ACCESSORIES))
+        unit = money(Decimal(part["price"]))
+        per_unit = Decimal(str(part["perUnit"]))
+        yield part, unit, per_unit, eligible, money(money(unit * factor) * per_unit) if eligible else money(unit * per_unit)
+
+
+def calculate_sales(db, company, checked_rows):
+    records = json.loads(FACE_PRICES.read_text(encoding="utf-8"), parse_float=Decimal)["rows"]
+    fixed, discounted, details, accessories = [], [], [], []
+    price_audit = {}
+    total = Decimal(0)
+    for line, item in checked_rows:
+        try:
+            fields = item.get("fields")
+            need(isinstance(fields, dict), "报价字段无效。")
+            series = string(fields.get("series"), 100).upper()
+            series = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series)
+            need(series, "请选择产品系列。")
+            need(series in ("JA", "JE"), f"{series} 系列暂无柜体面价，当前支持 JA、JE。")
+            quantity = positive_field(fields, "quantity", "数量")
+            need(quantity == int(quantity), "柜体数量须按台填写正整数。")
+            actual = tuple(positive_field(fields, key, label) for key, label in DIMENSIONS)
+            material = string(fields.get("material"), 100).upper()
+            need(material, "请选择材质。")
+            base, reference = reference_price(records, series, material, actual)
+            factor = Decimal(str(item["factor"]))
+            cabinet_after_discount = money(base * factor)
+            subtotal = cabinet_after_discount * quantity
+            specification = " × ".join(format(value.normalize(), "f") for value in (actual[0], actual[2], actual[1]))
+            discounted.append(dict(lineId=line["key"], name=line["name"], specification=f"{series} · {material} · 参考宽×高×深 {reference} mm",
+                                   amount=float(subtotal)))
+            unit = base
+            mixed_discount = False
+            components = []
+            for part, price, per_unit, eligible, amount in attachment_groups(db, company, line, fields, factor):
+                attachment_total = amount * quantity
+                usage = f"每台 {format(per_unit.normalize(), 'f')} {part['unit']}"
+                (discounted if eligible else fixed).append(dict(
+                    lineId=line["key"], name=part["name"],
+                    specification=" · ".join(filter(None, (part["specification"], usage))),
+                    amount=float(attachment_total),
+                ))
+                accessories.append(dict(id=line["key"] + ":" + part["id"], lineId=line["key"], name=part["name"],
+                                        specification=part["specification"], price=float(price)))
+                original = money(price * per_unit)
+                unit += original
+                components.append(dict(id=part["id"], name=part["name"], specification=part["specification"],
+                                       amountCents=int(original * 100), discountedCents=int(amount * 100),
+                                       discountable=eligible))
+                subtotal += attachment_total
+                mixed_discount |= not eligible
+            details.append(dict(id=line["key"], number=line["number"], name=line["name"],
+                                specification=f"{specification} mm", material=material, unit="台", quantity=int(quantity),
+                                type=series, discount="partial" if mixed_discount else True,
+                                unitPrice=float(unit), amount=float(subtotal)))
+            price_audit[line["key"]] = dict(cabinetCents=int(base * 100),
+                                            cabinetDiscountedCents=int(cabinet_after_discount * 100),
+                                            factor=item["factor"], attachments=components)
+            total += subtotal
+        except Problem as error:
+            raise Problem(error.status, f"{line['name']}：{error.message}") from None
+    return dict(quote=float(total), total=float(total), fixed=fixed, discounted=discounted,
+                lines=details, accessories=accessories, priceAudit=price_audit)

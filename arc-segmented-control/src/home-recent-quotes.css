@@ -86,10 +86,6 @@
   outline-offset: -2px;
 }
 
-.recent-quotes-picker [role="option"][aria-selected="true"] {
-  background: var(--selected);
-  color: var(--accent);
-}
 
 .recent-quotes-plot.arc-workbench-theme {
   --surface: var(--detail-surface);

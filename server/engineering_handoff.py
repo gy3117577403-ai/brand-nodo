@@ -47,12 +47,34 @@ CREATE TABLE IF NOT EXISTS engineering_events(
     at TEXT NOT NULL,
     PRIMARY KEY(task_id,version)
 );
+CREATE TABLE IF NOT EXISTS engineering_configuration_changes(
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES engineering_tasks(id),
+    company TEXT NOT NULL,
+    base_version INTEGER NOT NULL,
+    base_input_revision INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    differences TEXT NOT NULL,
+    proposal TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','applying','applied','rejected','failed','superseded')),
+    decision_by TEXT NOT NULL DEFAULT '',
+    decision_note TEXT NOT NULL DEFAULT '',
+    candidate_revision INTEGER,
+    created TEXT NOT NULL,
+    decided TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS engineering_configuration_in_progress
+    ON engineering_configuration_changes(task_id) WHERE state IN ('pending','applying');
 """
 
 
 def ensure_schema(db):
-    if "return_point" not in {row["name"] for row in db.execute("PRAGMA table_info(engineering_tasks)")}:
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(engineering_tasks)")}
+    if "return_point" not in columns:
         db.execute("ALTER TABLE engineering_tasks ADD COLUMN return_point TEXT NOT NULL DEFAULT 'null'")
+    if "effective_packet" not in columns:
+        db.execute("ALTER TABLE engineering_tasks ADD COLUMN effective_packet TEXT")
 
 
 def timestamp():
@@ -89,12 +111,38 @@ def summary(row, assignee=None):
     }
 
 
+def configuration_packet(row):
+    effective = row["effective_packet"] if "effective_packet" in row.keys() else None
+    return json.loads(effective or row["packet"])
+
+
+def latest_change(db, task_id):
+    return db.execute(
+        "SELECT * FROM engineering_configuration_changes WHERE task_id=? ORDER BY rowid DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+
+
+def change_summary(row):
+    if not row:
+        return None
+    return {
+        "id": row["id"], "state": row["state"], "reason": row["reason"],
+        "author": MEMBERS.get(row["author"], row["author"]),
+        "decisionBy": row["decision_by"], "decisionNote": row["decision_note"],
+        "created": row["created"], "decided": row["decided"],
+        "revision": row["candidate_revision"], "differences": json.loads(row["differences"]),
+    }
+
+
 def quote_statuses(db, qid):
     result = {}
     for row in db.execute(
         "SELECT * FROM engineering_tasks WHERE quote_id=? ORDER BY input_revision DESC", (qid,)
     ):
-        result.setdefault(row["line_id"], []).append(summary(row, member_name(db, row["assignee"])))
+        result.setdefault(row["line_id"], []).append({
+            **summary(row, member_name(db, row["assignee"])), "change": change_summary(latest_change(db, row["id"])),
+        })
     return result
 
 
@@ -111,7 +159,8 @@ def find(db, company, task_id, *, owner=None, team=None):
 
 def view(db, row, member=None):
     return {
-        **summary(row, member_name(db, row["assignee"])), **json.loads(row["packet"]),
+        **summary(row, member_name(db, row["assignee"])), **configuration_packet(row),
+        "change": change_summary(latest_change(db, row["id"])),
         "assignedToMe": bool(member and row["assignee"] == member),
         "supplements": json.loads(row["supplement_files"]),
         "events": [dict(event) for event in db.execute(
@@ -158,8 +207,8 @@ def touch_line(db, qid, lid, at):
 
 def specs(fields):
     keys = ("kind", "model", "quantity", "unit", "width", "depth", "height", "baseHeight",
-            "structure", "material", "thickness", "finish", "color", "requirements", "drawingNo")
-    return {key: fields.get(key, "") for key in keys}
+            "structure", "material", "thickness", "finish", "color", "requirements", "drawingNo", "doorHinge")
+    return {**{key: fields.get(key, "") for key in keys}, "sheetStock": fields.get("sheetStock", {})}
 
 
 def parts(fields, standard):
@@ -185,6 +234,9 @@ def send(db, company, doc, line, data, standard):
     need(type(data.get("revision")) is int and data["revision"] == version,
          "报价明细已经更新，请重新载入。", 409)
     need(line["status"] == "confirmed", "请先确认本明细的选型。", 409)
+    fields = line["fields"]
+    if fields.get("model", "").strip().upper() == "AE-101":
+        need(fields.get("doorHinge") in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
     previous = latest(db, doc["id"], line["key"])
     if previous and previous["state"] != "superseded":
         need(previous["input_revision"] == version, "当前资料已经交接，请刷新查看。", 409)
@@ -349,6 +401,10 @@ def before_new_originals(db, doc, line, label, uploads):
     need(all(hashlib.sha256(content).hexdigest() not in hashes for _, content in uploads),
          "上传的主原图与已归档文件内容相同，无法作为新版交接。", 409)
     if row["state"] != "superseded":
+        db.execute(
+            "UPDATE engineering_configuration_changes SET state='superseded' WHERE task_id=? AND state IN ('pending','applying')",
+            (row["id"],),
+        )
         move(db, row, "图纸换版", doc["owner"], "主原图换为 " + label + "，需要重新核对。", "superseded",
              assignee=row["assignee"])
 

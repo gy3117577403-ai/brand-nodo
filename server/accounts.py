@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS office_sessions(
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS office_sessions_account ON office_sessions(account_id);
+CREATE TABLE IF NOT EXISTS office_quote_reviewers(
+    account_id TEXT PRIMARY KEY REFERENCES office_accounts(id)
+);
 CREATE TABLE IF NOT EXISTS office_quote_teams(
     quote_id TEXT PRIMARY KEY REFERENCES quotes(id),
     team TEXT NOT NULL
@@ -61,11 +64,13 @@ class Account:
     team: str
     maintain_prices: bool
     temporary: bool
+    review_quotes: bool = False
 
 
 def account(row):
     return Account(row["id"], row["username"], row["name"], row["role"], row["team"],
-                   bool(row["maintain_prices"]), bool(row["temporary"]))
+                   bool(row["maintain_prices"]), bool(row["temporary"]),
+                   "review_quotes" in row.keys() and bool(row["review_quotes"]))
 
 
 def audit(db, actor, action, subject):
@@ -148,7 +153,8 @@ def session_account(db, token):
     if not token:
         return None
     row = db.execute(
-        """SELECT a.* FROM office_sessions s JOIN office_accounts a ON a.id=s.account_id
+        """SELECT a.*, EXISTS(SELECT 1 FROM office_quote_reviewers r WHERE r.account_id=a.id) AS review_quotes
+           FROM office_sessions s JOIN office_accounts a ON a.id=s.account_id
            WHERE s.digest=? AND s.expires>? AND a.active=1""",
         (token_digest(token), int(time.time())),
     ).fetchone()

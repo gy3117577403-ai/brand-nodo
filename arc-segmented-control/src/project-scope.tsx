@@ -4,7 +4,10 @@ import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { WorkspaceNavigation, type WorkspaceNavigationViews } from "./workspace-navigation";
+import type { WorkspaceToolsOptions } from "./workspace-header";
 import "./arc/foundation.css";
+import "./arc/option-list.css";
+import "./arc/workbench-segments.css";
 import "./project-scope.css";
 
 export { mountHomeWorkbench } from "./home-workbench";
@@ -14,15 +17,26 @@ export { mountHomeQuoteFollowup } from "./home-quote-followup";
 export { mountHomeRecentQuotes } from "./home-recent-quotes";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
-export { mountWorkspaceHeader } from "./workspace-header";
 export { mountQuoteIntake } from "./quote-intake";
 export { mountCustomerDirectory } from "./customer-directory";
 export { mountPriceLibrary } from "./price-library";
 export { mountQuoteSelection } from "./quote-selection";
 export { mountQuoteFlow } from "./quote-flow";
-export { listQuoteVersions } from "./quote-flow-api";
-export { rememberQuoteCode } from "./quote-intake-store";
-export { selectionQuotes, selectionFileUrl } from "./selection-api";
+export { listQuoteVersions, readQuoteVersion, listSalesOrders, importSalesOrders } from "./quote-flow-api";
+export { rememberQuoteCode, forgetQuoteDraft } from "./quote-intake-store";
+export {
+  appendQuoteProduct, openSelection, saveQuoteOutput, checkQuoteDraftDeletion, deletedQuoteDrafts, deleteQuoteDraft,
+  draftDrawingHistory, draftQuoteDrawings, replaceDraftDrawing, selectionQuotes, selectionFileUrl, uploadDraftQuoteDrawing,
+} from "./selection-api";
+export { attachDraftImageNavigation } from "./drawing-navigation";
+export { mountDraftDrawingPreview } from "./draft-drawing-preview";
+export { mountQuoteDetailTabs } from "./quote-detail-tabs";
+export { mountQuoteCoefficients } from "./quote-coefficients";
+export { mountInlineQuoteSelection, mountQuoteProductEntry } from "./quote-product-editors";
+export { productDiscountType, mountQuoteProductDiscounts } from "./quote-product-discount";
+export { quoteComponentPricing, quotePriceAuditTable } from "./quote-price-audit";
+export { mountQuoteReport } from "./quote-report";
+export { decideQuoteReview, mountSupervisorWorkbench } from "./supervisor-workbench";
 export { mountCostingInbox } from "./costing-inbox";
 
 export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void) {
@@ -69,32 +83,19 @@ export function mount(host: HTMLElement, onValueChange: (value: string) => void)
   };
 }
 
-export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationViews, currentViewHref: () => string) {
+export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationViews, currentChildHref: () => string | null,
+  tools?: WorkspaceToolsOptions) {
   const links = Array.from(host.querySelectorAll<HTMLAnchorElement>("[data-workspace-view]"), link => ({
     value: link.dataset.workspaceView!,
     label: (link.textContent ?? "").trim(),
     href: link.href
   }));
   const root = createRoot(host);
-  const workspace = host.closest(".workspace");
-
-  function syncCompact() {
-    const page = workspace?.querySelector<HTMLElement>("main:not([hidden])");
-    const table = page?.querySelector<HTMLElement>(".table-scroll, .queue-table-scroll");
-    const scrollTop = Math.max(page?.scrollTop ?? 0, table?.scrollTop ?? 0);
-    host.toggleAttribute("data-compact", scrollTop > 24);
-  }
-
-  workspace?.addEventListener("scroll", event => {
-    if (event.target instanceof HTMLElement && event.target.matches("main, .table-scroll, .queue-table-scroll")) {
-      syncCompact();
-    }
-  }, { capture: true, passive: true });
 
   return (current: string, dashboardHref: string) => {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
-    syncCompact();
-    flushSync(() => root.render(<WorkspaceNavigation items={items} current={current} views={views} currentViewHref={currentViewHref} />));
+    flushSync(() => root.render(<WorkspaceNavigation host={host} items={items} current={current}
+      currentChildHref={currentChildHref()} dashboardHref={dashboardHref} views={views} tools={tools} />));
   };
 }
 

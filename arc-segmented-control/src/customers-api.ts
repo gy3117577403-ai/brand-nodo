@@ -7,6 +7,10 @@ export type Address = { id: string; kind: "main" | "delivery" | "invoice"; label
 export type Customer = {
   id: string; code: string; ownerId: string; revision: number; name: string; alias: string; region: string;
   taxId: string; notes: string; status: string; priority: boolean; contacts: Contact[]; addresses: Address[];
+  changes?: { revision: number; at: string; fields: string[] }[];
+  profile?: { since?: string; industry?: string; scale?: string; purchasing?: string };
+  credit?: { grade?: string; limit?: number; receivable?: number; overdue?: number; terms?: string;
+    paymentMethod?: string; invoiceTerms?: string; payments?: { date: string; amount: number; reference?: string }[] };
 };
 export type PartySnapshot = { name: string; code: string; contact: Contact | null; addresses: Address[] };
 export const addressTypes = { main: "主体地址", delivery: "送货地址", invoice: "开票地址" };
@@ -39,6 +43,8 @@ export async function saveCustomer(customer: Customer, allowSameName: boolean) {
   try { localStorage.setItem(changed, newRecordId()); } catch { /* The server already saved the master record. */ }
   return saved;
 }
+
+export const readCustomer = (id: string) => request<Customer>("/" + encodeURIComponent(id));
 
 export function useCustomers(active: boolean) {
   const [items, setItems] = useState<Customer[]>([]);

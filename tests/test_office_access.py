@@ -6,6 +6,7 @@ import uuid
 from contextlib import closing
 from http.cookiejar import CookieJar
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
@@ -57,7 +58,7 @@ class OfficeAccessTests(unittest.TestCase):
         wb.init(cls.path)
         with closing(wb.connect(cls.path)) as db, db:
             for name, role, team in (
-                ("sales-a", "sales", "office"), ("sales-b", "sales", "office"),
+                ("sales-a", "sales", "office"), ("sales-b", "sales", "office"), ("sales-z", "sales", "other"),
                 ("eng-a", "engineering", "office"), ("eng-b", "engineering", "office"),
                 ("cost-a", "costing", "office"), ("cost-z", "costing", "other"),
                 ("login-a", "sales", "office"),
@@ -139,11 +140,12 @@ class OfficeAccessTests(unittest.TestCase):
         self.assertEqual(self.json(peer, "/api/customers"), [])
         self.assertEqual(peer.request("/api/customers/" + customer_id)[0], 404)
         self.assertEqual(peer.request("/api/customers", data=customer, route="customers")[0], 404)
-        with closing(wb.connect(self.path)) as db, db:
+        with closing(wb.connect(self.path)) as db:
             principal = wb.accounts.account(wb.accounts.find(db, "sales-a"))
+        with closing(wb.connect(self.path, principal=principal)) as db, db:
             header, uploads = fixture()
             header.update(ownerId=principal.id, customerId=customer_id)
-            doc = wb.register(db, header, uploads, principal)
+            doc = wb.register(db, header, uploads)
         quote_path = BASE + "/quotes/" + QUOTE
         line = doc["lines"][0]
         original = line["files"][0]["id"]
@@ -182,6 +184,57 @@ class OfficeAccessTests(unittest.TestCase):
         self.assertEqual(self.json(peer, BASE + "/inbox"), [])
         self.assertEqual(self.json(other, BASE + "/inbox"), [])
         self.assertEqual(other.request(file_path)[0], 404)
+
+
+    def test_quote_review_requires_explicit_same_team_authority(self):
+        with closing(wb.connect(self.path)) as db, db:
+            reviewers = {name: wb.accounts.account(wb.accounts.find(db, name)) for name in ("sales-a", "sales-b", "sales-z")}
+            db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (reviewers["sales-b"].id,))
+        prices = self.path.with_name("review-face-prices.json")
+        prices.write_text(json.dumps({"rows": [{
+            "series": "JA", "material": "SECC", "width": 600, "height": 800, "depth": 250,
+            "unitPrice": 2500, "serial": 1
+        }]}), encoding="utf-8")
+
+        def make_pending(account, number):
+            with closing(wb.connect(self.path, principal=account)) as db, db:
+                header, files = fixture()
+                header.update(id=str(uuid.uuid4()), code=f"S{number:05}", ownerId=account.id)
+                header["lines"] = header["lines"][:1]
+                quote = wb.register(db, header, {"p": files["p"]})
+                line = quote["lines"][0]
+                fields = {**line["fields"], "kind": "cabinet", "series": "JA", "model": "JA_SINGLE",
+                          "width": "600", "height": "800", "depth": "250",
+                          "frontDoor": "SINGLE", "rearDoor": "PANEL"}
+                with patch.object(wb.quick_quote, "FACE_PRICES", prices):
+                    return wb.submit_sales_review(db, quote["id"], {
+                        "outputRevision": 0, "lines": [{
+                            "key": line["key"], "revision": line["revision"], "factor": 1, "configuration": fields,
+                        }]
+                    })["id"]
+
+        seller_id = make_pending(reviewers["sales-a"], 73)
+        reviewer_id = make_pending(reviewers["sales-b"], 74)
+        other_team_id = make_pending(reviewers["sales-z"], 75)
+        seller, reviewer = self.login("sales-a"), self.login("sales-b")
+        queue = "/api/workspace/supervisor"
+        url = "/api/workspace/reviews/"
+        decision = {"round": 1, "decision": "approve"}
+        self.assertEqual(seller.request(queue)[0], 403)
+        self.assertEqual(seller.request(url + seller_id, data=decision, route="sales-workspace")[0], 403)
+        self.assertIn(b'"canReviewQuotes":true', reviewer.request("/")[2])
+        visible = self.json(reviewer, queue)
+        self.assertEqual({item["id"] for item in visible["reviews"]}, {seller_id})
+        self.assertEqual({item["key"] for item in visible["quotes"]} & {seller_id, reviewer_id, other_team_id},
+                         {seller_id, reviewer_id})
+        self.assertEqual(reviewer.request(url + reviewer_id, data=decision, route="sales-workspace")[0], 404)
+        self.assertEqual(reviewer.request(url + other_team_id, data=decision, route="sales-workspace")[0], 404)
+        self.assertEqual(self.json(reviewer, url + seller_id, data=decision, route="sales-workspace"),
+                         {"status": "approved"})
+        self.assertEqual(self.json(seller, "/api/quote-flow/versions")[0]["quoteId"], seller_id)
+        with closing(wb.connect(self.path)) as db, db:
+            db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
+        self.assertEqual(reviewer.request(queue)[0], 403)
 
 
 if __name__ == "__main__":

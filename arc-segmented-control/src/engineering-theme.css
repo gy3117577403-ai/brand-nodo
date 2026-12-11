@@ -67,11 +67,6 @@
   --overdue: #eba78e;
 }
 
-:root[data-engineering-home][data-theme] .workspace-nav {
-  --workspace-nav-current-fill: var(--selected);
-  --workspace-nav-hover-fill: var(--hover);
-}
-
 :root[data-engineering-home] .arc-workbench-theme.eng-theme,
 :root[data-engineering-home] body:has(#engineering-task-assignee, .eng-review-studio[data-expanded="true"]) [data-radix-popper-content-wrapper]:has(> [role="listbox"]) {
   --surface: var(--eng-card-surface);

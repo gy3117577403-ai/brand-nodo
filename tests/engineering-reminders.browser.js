@@ -143,7 +143,10 @@ async page => {
 
     await live.setViewportSize({ width: 1440, height: 900 });
     await cabinetRow.click();
-    await live.getByRole("navigation", exact("工作台模块")).getByRole("link", exact("价格库")).click();
+    const navigation = live.getByRole("navigation", exact("工作台模块"));
+    await navigation.getByRole("button", exact("价格库")).click();
+    await detail.waitFor();
+    await navigation.getByRole("link", exact("附件库")).click();
     await live.getByRole("main", exact("价格库")).waitFor();
     assert(await detail.count() === 0 &&
       await live.evaluate(() => !document.documentElement.hasAttribute("data-engineering-home")),

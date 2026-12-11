@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build && vite build --config vite.quote-excel.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
@@ -17,6 +17,7 @@
     "@radix-ui/react-select": "2.4.1",
     "@radix-ui/react-tabs": "1.2.1",
     "@radix-ui/react-tooltip": "1.4.1",
+    "exceljs": "4.4.0",
     "lucide-react": "1.86.0",
     "motion": "14.14.0",
     "pdfjs-dist": "6.5.438",

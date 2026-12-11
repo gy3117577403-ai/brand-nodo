@@ -1,0 +1,607 @@
+import hashlib
+import json
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from engineering_handoff_fixture import KEYS, QUOTE, REQUIREMENT, drawing, quotation, wb
+
+
+A3 = {"id": "accessory-rate-1", "kind": "accessory", "version": 1, "perUnit": 1}
+A4 = {"id": "accessory-rate-2", "kind": "accessory", "version": 1, "perUnit": 1}
+SEAL = {"id": "auxiliary-rate-9", "kind": "auxiliary", "version": 1, "perUnit": 2}
+MOUNT_HOLE = {"id": "H1", "face": "mount", "type": "circle", "u": 80, "v": 90, "diameter": 10}
+DOOR_HOLE = {"id": "H2", "face": "door_right", "type": "rectangle", "u": 135, "v": 155, "width": 44, "height": 22}
+
+
+class EngineeringCabinetTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.exchange = Path(temporary.name) / "exchange"
+        self.exchange.mkdir()
+        self.write_json(self.exchange / "worker.json", {"time": time.time()})
+        self.server = wb.ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
+        self.addCleanup(self.server.server_close)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.server.origins = {self.origin}
+        self.server.cad_exchange = self.exchange
+        self.server.db_path = Path(temporary.name) / "cabinet.sqlite3"
+        self.server.role = "engineering"
+        self.server.engineering_user = "zhou"
+        wb.init(self.server.db_path)
+        self.db = wb.connect(self.server.db_path)
+        self.addCleanup(self.db.close)
+        with self.db:
+            quotation(self.db)
+            self.task_id = self.handoff()
+        worker = threading.Thread(target=self.server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.shutdown)
+
+    def write_json(self, path, data):
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def handoff(self):
+        doc = wb.documents(self.db, QUOTE)
+        line = doc["lines"][0]
+        wb.engineering.send(self.db, wb.COMPANY, doc, line, {
+            "revision": line["revision"], "fileId": line["files"][-1]["id"], "note": REQUIREMENT,
+        }, wb.standard_parts(line["fields"]))
+        return wb.engineering.latest(self.db, QUOTE, line["key"])["id"]
+
+    def api(self, tail, data=None, *, origin=True):
+        headers = {"Content-Type": "application/json", "X-NODO-Request": "engineering"}
+        if origin:
+            headers["Origin"] = self.origin
+        request = Request(self.origin + "/api/engineering" + tail, headers=headers,
+                          data=json.dumps(data).encode() if data is not None else None)
+        with urlopen(request, timeout=3) as response:
+            return json.load(response)
+
+    def cabinet(self, task_id=None, data=None, **kwargs):
+        return self.api(f"/{task_id or self.task_id}/cabinet", data, **kwargs)
+
+    def claim(self, task_id=None):
+        return self.api(f"/{task_id or self.task_id}/claim", {"version": 1})
+
+    def assert_http_error(self, status, action):
+        with self.assertRaises(HTTPError) as denied:
+            action()
+        self.assertEqual(denied.exception.code, status)
+        denied.exception.close()
+
+    def assert_geometry_error(self, status, action):
+        with self.assertRaises(wb.Problem) as denied:
+            action()
+        self.assertEqual(denied.exception.status, status)
+
+    def fixture_preview(self, data, task_id=None):
+        """Exercise archived geometry independently of the sales approval transport."""
+        target = task_id or self.task_id
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            task = wb.engineering.find(self.db, wb.COMPANY, target)
+            wb.engineering_cabinet.submit(self.db, task, data, self.exchange)
+        return self.cabinet(target)
+
+    def finish_worker(self, item, *, height=801, fails=False, attached=False, boards=False, cuts=(),
+                      sheet_parts=False, incorrect_stock=False):
+        job = self.db.execute(
+            "SELECT token,payload FROM engineering_cabinet_previews WHERE task_id=? AND revision=?",
+            (self.task_id, item["revision"]),
+        ).fetchone()
+        payload = json.loads(job["payload"])
+        parameters = payload["parameters"]
+        cabinet = wb.engineering_cabinet
+        material_intersection = cabinet.openings.uses_material_intersection(parameters)
+        folder = (cabinet.opening_jobs.job_folder(self.exchange, job["token"])
+                  if material_intersection else self.exchange / job["token"])
+        folder.mkdir(parents=True, exist_ok=True)
+        if fails:
+            self.write_json(folder / "status.json", {"state": "failed"})
+            return
+        run = "run-" + "2" * 32
+        (folder / run).mkdir()
+        triangles = {"vertices": [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "triangles": [[0, 1, 2]]}
+        faces = []
+        parts = [triangles]
+        if payload.get("verifyStock"):
+            selected = wb.engineering_cabinet.stock.rows(parameters["materials"], parameters["thickness"], {}, double=True)
+            ids = {"door": ("door", "door_right"),
+                   "brace": ("brace_left", "brace_right", "brace_left_right", "brace_right_right")}
+            parts = [{**triangles, "id": key, "thickness": board["thickness"]}
+                     for board in selected for key in ids.get(board["key"], (board["key"],))]
+            if incorrect_stock:
+                parts[0]["thickness"] += .2
+        if attached:
+            parts.append({**triangles, "id": "a1n1_model", "accessoryId": "a1n1", "group": "door_right",
+                          "definitionVersion": 1, "valid": True, "solids": 1})
+        if boards:
+            faces = [
+                {"id": "mount", "part": "mount", "width": 945, "height": height - 35, "margin": 2,
+                 "origin": [27.5, 272.5, 17.5], "uAxis": [1, 0, 0], "vAxis": [0, 0, 1]},
+                {"id": "door_right", "part": "door_right", "width": 495, "height": height - 6, "margin": 4.2,
+                 "origin": [997.5, 0, 3], "uAxis": [-1, 0, 0], "vAxis": [0, 0, 1]},
+            ]
+            for face in faces:
+                part = next((item for item in parts if item.get("id") == face["part"]), None)
+                if part is None:
+                    part = {**triangles, "id": face["part"]}
+                    parts.append(part)
+                face["thickness"] = part.get("thickness", 1.5)
+                records = [cut for cut in cuts if cut["face"] == face["id"]]
+                if material_intersection:
+                    records = [{"cutArea": cut["removedVolume"] / face["thickness"],
+                                "cutStatus": "through", **cut} for cut in records]
+                part.update(valid=True, solids=1, holes=records)
+        if sheet_parts:
+            plates = [key for key in wb.engineering_takeoff.PLATES if key != "brace"]
+            plates.extend(f"brace_{position}" for position in range(4))
+            parts = [{**triangles, "id": key, "code": "柜体试件", "thickness": 1.5} for key in plates]
+        self.write_json(folder / run / "mesh.json", {
+            "dimensions": {"width": 1000, "depth": 300, "height": height},
+            "parts": parts, "faces": faces,
+            "parameters": parameters if payload.get("verifyStock") else
+                          {"configuration": {"kind": "double", "templateId": "AE-DOUBLE-02"}},
+        })
+        self.write_json(folder / "status.json", {"state": "done", "run": run, "files": {"mesh": "mesh.json"}})
+
+    def generate(self, revision=0, height=801):
+        return self.fixture_preview({"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height}})
+
+    def catalog(self):
+        snapshot = self.exchange.parent / "catalog.json"
+        specs = [
+            (A3, "JN-ATT-010", "A3 资料盒", "A3 · 碳钢", "jn-att-010-v1"),
+            (A4, "JN-ATT-011", "A4 资料盒", "A4 · 碳钢", "jn-att-011-v1"),
+            (SEAL, "30215000004", "双门密封胶", "通用", "jn-ae-double-seal-v1"),
+        ]
+        self.write_json(snapshot, {"company": wb.COMPANY, "items": [
+            {**entry, "name": name, "code": code, "specification": spec, "asset": asset, "unit": "件",
+             "measure": "piece", "selectable": True, "modelStatus": "pending", "basis": "参考价"}
+            for entry, code, name, spec, asset in specs
+        ]})
+        wb.price_library.import_snapshot(self.db, wb.COMPANY, snapshot)
+
+    def assemble(self, parts, revision=0, height=801, task_id=None):
+        return self.fixture_preview({"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height},
+                                     "parts": parts}, task_id)
+
+    def drill(self, holes, revision, height=700):
+        return self.fixture_preview({"revision": revision, "dimensions": {"width": 1000, "depth": 300, "height": height},
+                                     "holes": holes})
+
+    def takeoff(self, revision, data=None):
+        return self.api(f"/{self.task_id}/cabinet/{revision}/takeoff", data)
+
+    def finish_takeoff(self, revision, *, wrong_code=False, sheet_only=False):
+        takeoff = wb.engineering_takeoff
+        row = takeoff.lookup(self.db, self.task_id, revision)
+        source_dir, model_path = takeoff.source_paths(self.exchange, row)
+        self.assertFalse((source_dir / "request.json").exists())
+        stored_mesh = wb.engineering_cabinet.mesh_bytes(self.db, self.task_id, revision)
+        self.assertEqual(model_path.read_bytes(), stored_mesh)
+        self.assertEqual(row["mesh_sha256"], hashlib.sha256(stored_mesh).hexdigest())
+        mesh = json.loads(stored_mesh)
+        groups = takeoff.group_parts(mesh)
+        names = ("围板", "顶板", "底板", "左门板", "右门板", "安装板", "门内加强件")
+        rows = []
+        parts = []
+        for name, (key, group) in zip(names, groups.items()):
+            pieces = len(group)
+            rows.append({"key": key, "name": name, "code": "柜体试件", "material": "SECC", "thickness": 1.5,
+                         "quantity": pieces, "area": 0.25, "weight": 0.25 * 1.5 * 7.85 * pieces,
+                         "area_source": {"method": "derived"}, "needs_review": True,
+                         "instances": [{"id": identity} for identity in group]})
+            for identity in group:
+                parts.append({"id": identity, "code": "错误板件" if wrong_code else "柜体试件",
+                              "faces": [{"id": f"{identity}:{n:03}", "side": side, "area_mm2": area}
+                                        for n, (side, area) in enumerate(zip(takeoff.SIDES, (120000, 100000, 3000)), 1)]})
+        usage = {"rows": rows, "area": 2.5, "pieces": 10, "weight": 2.5 * 1.5 * 7.85,
+                 "density": 7.85, "sheet_profile": {"template": "AE-DOUBLE-02"}}
+        coating = {"parts": parts, "signature": "a" * 64, "dimensions": mesh["dimensions"]}
+        for field, operation, _ in takeoff.OPERATIONS:
+            root = self.exchange / row[field]
+            self.assertEqual(json.loads((root / "request.json").read_text()),
+                             {"operation": operation, "model_token": row["model_token"]})
+            if sheet_only and field == "coating_token":
+                continue
+            run = "run-" + "3" * 32
+            folder = root / run
+            folder.mkdir()
+            if field == "sheet_token":
+                files = {"usage": "usage.json"}
+                self.write_json(folder / files["usage"], usage)
+                for key in groups:
+                    files[key] = key + ".svg"
+                    (folder / files[key]).write_text('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H1V1Z"/></svg>')
+            else:
+                files = {"mesh": "mesh.json", "coating": "coating.json"}
+                self.write_json(folder / files["coating"], coating)
+            self.write_json(root / "status.json", {"state": "done", "run": run, "files": files})
+
+    def ready_sheet_model(self, revision=0, height=801):
+        item = self.generate(revision, height)["previews"][0]
+        self.finish_worker(item, height=height, sheet_parts=True)
+        return self.cabinet()["previews"][0]
+
+    def test_takeoff_uses_one_snapshot_and_preserves_archived_images(self):
+        self.claim()
+        first = self.ready_sheet_model()
+        revision = first["revision"]
+        self.assertEqual(self.takeoff(revision)["state"], "idle")
+        self.assertEqual(self.takeoff(revision, {})["state"], "queued")
+        before = wb.engineering_takeoff.lookup(self.db, self.task_id, revision)["model_token"]
+        self.takeoff(revision, {})
+        self.assertEqual(wb.engineering_takeoff.lookup(self.db, self.task_id, revision)["model_token"], before)
+        self.finish_takeoff(revision)
+        result = self.takeoff(revision)
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual((result["result"]["sheet"]["pieces"], result["result"]["sheet"]["area"]), (10, 2.5))
+        self.assertAlmostEqual(result["result"]["coating"]["area"], 2.23)
+        task = self.propose_change(dimensions={"width": 1000, "height": 700, "depth": 300})["task"]
+        self.server.role = "sales"
+        approval = self.api(f"/{self.task_id}/changes/{task['change']['id']}", {"action": "approve"})
+        active = approval["lines"][0]["engineering"]["change"]["revision"]
+        self.server.role = "engineering"
+        self.finish_worker({"revision": active}, height=700)
+        self.assertEqual(self.cabinet()["activeRevision"], active)
+        self.assertEqual(self.takeoff(active)["state"], "idle")
+        self.server.cad_exchange = None
+        archived = self.takeoff(revision)
+        self.assertFalse(archived["canGenerate"])
+        self.assertEqual(archived["result"], result["result"])
+        image = next(row["imageUrl"] for row in result["result"]["sheet"]["rows"] if row["key"] == "door_right")
+        with urlopen(self.origin + image, timeout=3) as response:
+            self.assertEqual(response.headers.get_content_type(), "image/svg+xml")
+            self.assertIn("sandbox", response.headers["Content-Security-Policy"])
+            self.assertIn(b"<svg", response.read())
+        self.assert_http_error(404, lambda: self.api(image.removeprefix("/api/engineering").replace("door_right.svg", "invalid.svg")))
+
+    def test_takeoff_requires_current_archived_model_and_assignee(self):
+        self.claim()
+        self.assert_http_error(404, lambda: self.takeoff(1, {}))
+        self.ready_sheet_model()
+        self.ready_sheet_model(1, height=700)
+        self.assert_http_error(409, lambda: self.takeoff(2, {}))
+        self.assertFalse(self.takeoff(2)["canGenerate"])
+        self.assertTrue(self.takeoff(1)["canGenerate"])
+        self.server.engineering_user = "xu"
+        self.assert_http_error(404, lambda: self.takeoff(2, {}))
+        self.server.role = "sales"
+        self.assert_http_error(403, lambda: self.takeoff(2))
+
+    def test_takeoff_waits_for_both_outputs(self):
+        self.claim()
+        self.ready_sheet_model()
+        self.takeoff(1, {})
+        self.finish_takeoff(1, sheet_only=True)
+        state = self.takeoff(1)
+        self.assertEqual(state["state"], "running")
+        self.assertIsNone(state["result"])
+
+    def test_takeoff_rejects_wrong_measurements_and_allows_retry(self):
+        self.claim()
+        self.ready_sheet_model()
+        self.takeoff(1, {})
+        self.finish_takeoff(1, wrong_code=True)
+        invalid = self.takeoff(1)
+        self.assertEqual(invalid["state"], "failed")
+        self.assertIsNone(invalid["result"])
+        self.assertEqual(self.takeoff(1, {})["state"], "queued")
+        self.finish_takeoff(1)
+        self.assertEqual(self.takeoff(1)["state"], "ready")
+
+    def test_openings_and_a3_archive_as_one_revision(self):
+        self.claim()
+        self.catalog()
+        base = self.assemble([A3], height=700)["previews"][0]
+        self.finish_worker(base, height=700, attached=True, boards=True)
+        self.assertEqual(self.cabinet()["previews"][0]["holes"], [])
+        queued = self.drill([MOUNT_HOLE, DOOR_HOLE], base["revision"])["previews"][0]
+        self.assertEqual(queued["state"], "queued")
+        self.assertEqual(self.drill([MOUNT_HOLE, DOOR_HOLE], base["revision"])["previews"][0]["revision"], queued["revision"])
+        self.assertEqual([cut["anchor"] for cut in queued["holes"]], ["left", "left"])
+        points = [(107.5, 272.5, 107.5), (862.5, 0, 158)]
+        cuts = [{**cut, "worldCenter": list(point), "removedVolume": 150}
+                for cut, point in zip(queued["holes"], points)]
+        self.finish_worker(queued, height=700, attached=True, boards=True, cuts=cuts)
+        newest, previous = self.cabinet()["previews"]
+        self.assertEqual(newest["state"], "ready")
+        self.assertEqual(newest["parts"], previous["parts"])
+        self.assertEqual(previous["holes"], [])
+        self.assertEqual([hole["id"] for hole in newest["holes"]], ["H1", "H2"])
+        self.assert_geometry_error(409, lambda: self.drill([], base["revision"]))
+        mesh = self.api(newest["meshUrl"].removeprefix("/api/engineering"))
+        self.assertEqual({part["id"] for part in mesh["parts"] if part.get("holes")}, {"mount", "door_right"})
+        self.assertEqual(self.generate(newest["revision"], height=700)["previews"][0]["revision"], newest["revision"])
+
+    def test_openings_require_a_plate_and_finite_positive_dimensions(self):
+        self.claim()
+        self.assert_geometry_error(409, lambda: self.drill([MOUNT_HOLE], 0))
+        base = self.generate(height=700)["previews"][0]
+        self.finish_worker(base, height=700, boards=True)
+        self.assertEqual(self.cabinet()["previews"][0]["state"], "ready")
+        for holes in ([{**MOUNT_HOLE, "face": "a1n1_model"}], [{**MOUNT_HOLE, "diameter": 0}],
+                      [{**MOUNT_HOLE, "diameter": True}], [DOOR_HOLE, DOOR_HOLE],
+                      [{**DOOR_HOLE, "type": "slot", "width": -22}]):
+            with self.subTest(holes=holes):
+                self.assert_geometry_error(422, lambda: self.drill(holes, base["revision"]))
+        self.assertEqual(len(self.cabinet()["previews"]), 1)
+        trial = self.drill([{**MOUNT_HOLE, "u": -30, "diameter": 1.5},
+                            {**DOOR_HOLE, "type": "rectangle", "width": 300, "height": 40}],
+                           base["revision"])["previews"][0]
+        self.assertEqual(trial["holes"][0]["u"], -30)
+        self.assertEqual(trial["holes"][1]["width"], 300)
+
+    def test_worker_without_matching_through_cut_does_not_archive(self):
+        self.claim()
+        base = self.generate(height=700)["previews"][0]
+        self.finish_worker(base, height=700, boards=True)
+        self.cabinet()
+        trial = self.drill([MOUNT_HOLE], base["revision"])["previews"][0]
+        cut = {**trial["holes"][0], "removedVolume": 150, "worldCenter": [0, 0, 0]}
+        self.finish_worker(trial, height=700, boards=True, cuts=[cut])
+        failed, previous = self.cabinet()["previews"]
+        self.assertEqual(failed["state"], "failed")
+        self.assertEqual(failed["holes"], trial["holes"])
+        self.assertIsNone(failed["meshUrl"])
+        self.assertEqual(previous["state"], "ready")
+
+    def test_only_assignee_can_read_or_generate(self):
+        self.assert_http_error(404, self.cabinet)
+        self.claim()
+        self.assertTrue(self.cabinet()["editable"])
+        self.assert_http_error(403, lambda: self.cabinet(data={}, origin=False))
+        self.assert_http_error(409, lambda: self.cabinet(data={"dimensions": {"height": 700}}))
+        self.server.engineering_user = "xu"
+        self.assert_http_error(404, self.cabinet)
+        self.assert_http_error(404, lambda: self.cabinet(data={"action": "initialize"}))
+        self.server.role = "sales"
+        self.assert_http_error(403, self.cabinet)
+
+    def test_cad_failure_retries_and_deduplicates_submission(self):
+        self.claim()
+        first = self.generate()["previews"][0]
+        self.assertEqual(first["state"], "queued")
+        self.assertEqual(self.generate()["previews"], [first])
+        self.assert_geometry_error(409, lambda: self.generate(height=700))
+        self.finish_worker(first, fails=True)
+        self.assertEqual(self.cabinet()["previews"][0]["state"], "failed")
+        self.assert_geometry_error(409, self.generate)
+        second = self.generate(revision=1)["previews"][0]
+        self.finish_worker(second)
+        summary = self.cabinet()["previews"][0]
+        self.assertEqual((summary["revision"], summary["state"]), (2, "ready"))
+        self.assertEqual(self.api(summary["meshUrl"].removeprefix("/api/engineering"))["dimensions"]["height"], 801)
+
+    def test_wrong_dimensions_are_never_archived(self):
+        self.claim()
+        first = self.generate()["previews"][0]
+        self.finish_worker(first, height=700)
+        failed = self.cabinet()["previews"][0]
+        self.assertEqual(failed["state"], "failed")
+        self.assertIsNone(failed["meshUrl"])
+
+    def test_b2_leaves_b1_original_and_mesh_readable(self):
+        self.claim()
+        first = self.generate()["previews"][0]
+        self.finish_worker(first)
+        prior = self.cabinet()
+        with self.db:
+            line = wb.documents(self.db, QUOTE)["lines"][0]
+            changed = wb.add_originals(self.db, QUOTE, KEYS[0], {
+                "revision": line["revision"], "revisionLabel": "B2",
+                "files": [{"name": "AE-202-B2.pdf", "part": "pdf"}],
+            }, {"pdf": drawing("B2")})["lines"][0]
+            wb.save_line(self.db, QUOTE, KEYS[0], {
+                "revision": changed["revision"], "status": "confirmed",
+                "fields": {**changed["fields"], "height": "700"},
+            })
+            b2 = self.handoff()
+        self.claim(b2)
+        self.assertEqual([item["label"] for item in self.cabinet(b2)["drawingVersions"]], ["B2", "B1"])
+        self.server.cad_exchange = None
+        recovered = self.cabinet()
+        self.assertFalse(recovered["editable"])
+        self.assertEqual(recovered["task"]["originalFileId"], prior["task"]["originalFileId"])
+        self.assertEqual(recovered["previews"][0]["state"], "ready")
+        mesh_url = recovered["previews"][0]["meshUrl"].removeprefix("/api/engineering")
+        self.assertEqual(self.api(mesh_url)["dimensions"]["height"], 801)
+        with urlopen(f"{self.origin}/api/engineering/{self.task_id}/files/{prior['task']['originalFileId']}") as response:
+            self.assertEqual(response.read(), drawing("B1"))
+        self.assert_http_error(409, lambda: self.cabinet(data={"action": "initialize"}))
+
+    def test_assembly_only_places_a3_and_retains_v01(self):
+        self.catalog()
+        self.claim()
+        baseline = self.generate()["previews"][0]
+        self.finish_worker(baseline)
+        self.assertEqual(self.cabinet()["previews"][0]["state"], "ready")
+        queued = self.assemble([A3, A4, SEAL], revision=1)["previews"][0]
+        self.assertEqual(queued["revision"], 2)
+        self.assertEqual([(item["code"], item["state"], item["partId"]) for item in queued["parts"]], [
+            ("JN-ATT-010", "placeable", "a1n1_model"), ("JN-ATT-011", "review", None),
+            ("30215000004", "review", None),
+        ])
+        self.assertIn("安装孔距", queued["parts"][1]["note"])
+        self.finish_worker(queued, attached=True)
+        previews = self.cabinet()["previews"]
+        self.assertEqual([row["state"] for row in previews], ["ready", "ready"])
+        self.assertEqual(previews[1]["parts"], [])
+        mesh = self.api(previews[0]["meshUrl"].removeprefix("/api/engineering"))
+        self.assertEqual([p["group"] for p in mesh["parts"] if p.get("accessoryId")], ["door_right"])
+        self.assertEqual(self.assemble([SEAL, A4, A3], revision=1)["previews"], previews)
+
+    def test_quote_parts_are_inherited_and_engineering_change_stays_in_the_trial(self):
+        self.catalog()
+        with self.db:
+            line = wb.documents(self.db, QUOTE)["lines"][0]
+            changed = wb.add_originals(self.db, QUOTE, KEYS[0], {
+                "revision": line["revision"], "revisionLabel": "B2",
+                "files": [{"name": "AE-202-B2.pdf", "part": "pdf"}],
+            }, {"pdf": drawing("B2")})["lines"][0]
+            fields = {**changed["fields"], "height": "700", "catalogParts": {
+                "accessory": [{**A4, "revision": 1}], "auxiliary": [{**SEAL, "revision": 1}],
+            }}
+            wb.save_line(self.db, QUOTE, KEYS[0], {
+                "revision": changed["revision"], "status": "confirmed", "fields": fields,
+            })
+            b2 = self.handoff()
+        self.claim(b2)
+        source = self.cabinet(b2)["sourceParts"]
+        self.assertEqual([(item["id"], item["origin"]) for item in source], [(A4["id"], "sales"), (SEAL["id"], "sales")])
+        trial = self.assemble([A3, SEAL], height=700, task_id=b2)["previews"][0]
+        self.assertEqual([(item["id"], item["origin"]) for item in trial["parts"]], [
+            (A3["id"], "engineering"), (SEAL["id"], "sales"),
+        ])
+        original = wb.documents(self.db, QUOTE)["lines"][0]["fields"]["catalogParts"]
+        self.assertEqual([item["id"] for item in original["accessory"]], [A4["id"]])
+
+    def test_different_model_version_and_unmatched_cad_output_are_rejected(self):
+        self.catalog()
+        self.claim()
+        self.assert_geometry_error(409, lambda: self.assemble([{**A3, "version": 2}]))
+        trial = self.assemble([A3])["previews"][0]
+        self.finish_worker(trial)
+        failed = self.cabinet()["previews"][0]
+        self.assertEqual(failed["state"], "failed")
+        self.assertIsNone(failed["meshUrl"])
+        excessive = self.assemble([{**A3, "perUnit": 2}], revision=1)["previews"][0]
+        self.assertEqual(excessive["parts"][0]["state"], "review")
+        self.assertIsNone(excessive["parts"][0]["partId"])
+
+    def propose_change(self, **data):
+        view = self.cabinet()
+        return self.api(f"/{self.task_id}/changes", {
+            "version": view["task"]["version"], "baseRevision": view["activeRevision"],
+            "reason": "核对原图后调整", **data,
+        })
+
+    def test_imported_hole_source_follows_the_original_sales_change(self):
+        self.claim()
+        started = self.cabinet(data={"action": "initialize"})
+        self.finish_worker(started["previews"][0], boards=True)
+        path = "/model-projects/" + self.task_id
+        view = self.api(path)
+        draft = view["workingDraft"]
+        draft["value"] = wb.engineering_projects.initial_draft(view["source"])
+        saved = self.api(path + "/draft", draft)
+        source = self.api(path + "/hole-imports", {
+            "name": "安装板.dxf", "content": "c291cmNl", "face": "mount",
+            "draftVersion": saved["version"], "geometryRevision": 1, "draftGeometry": False,
+        })["id"]
+        run = "run-" + "3" * 32
+        folder = self.exchange / source
+        (folder / run).mkdir()
+        self.write_json(folder / run / "hole-dxf.json", {"unit": "mm", "layers": ["CUT"], "holes": [
+            {"id": 0, "type": "circle", "layer": "CUT", "x": 80, "y": 90, "diameter": 10},
+        ]})
+        self.write_json(folder / "status.json", {"state": "done", "run": run, "files": {"hole_dxf": "hole-dxf.json"}})
+        self.assertEqual(self.api(path + "/hole-imports/" + source)["state"], "ready")
+        saved["value"]["holes"] = [{**MOUNT_HOLE, "sourceId": source}]
+        saved["value"]["reason"] = "按安装图导入开孔"
+        saved = self.api(path + "/draft", saved)
+        submitted = self.api(f"/{self.task_id}/changes", {"draftVersion": saved["version"]})
+        change = submitted["task"]["change"]
+        self.assertEqual((change["state"], submitted["activeRevision"]), ("pending", 1))
+        self.assertEqual([entry["label"] for entry in change["differences"]], ["孔位 H1"])
+        self.server.role = "sales"
+        approved = self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "approve"})
+        revision = approved["lines"][0]["engineering"]["change"]["revision"]
+        self.server.role = "engineering"
+        candidate = next(item for item in wb.engineering_cabinet.previews(self.db, self.task_id)
+                         if item["revision"] == revision)
+        parameters = json.loads(candidate["payload"])["parameters"]
+        cut = {**parameters["holes"][0], "worldCenter": [107.5, 272.5, 107.5], "removedVolume": 150}
+        self.finish_worker({"revision": revision}, boards=True, cuts=[cut])
+        published = self.api(path)
+        self.assertEqual(published["activeRevision"], revision)
+        self.assertEqual(published["previews"][0]["holes"][0]["sourceId"], source)
+        self.assertEqual(published["previews"][1]["holes"], [])
+
+    def test_sales_approval_activates_only_a_verified_revision(self):
+        with self.db:
+            doc = wb.documents(self.db, QUOTE)
+            line = doc["lines"][0]
+            scope = (wb.COMPANY, wb.OWNER)
+            wb.quote_flow.import_approved_versions(self.db, *scope, {"schemaVersion": 1, "versions": [{
+                "quoteId": QUOTE, "number": 1, "customer": doc["customer"], "subject": doc["subject"],
+                "approval": {"reference": "SP-0048", "by": "许棠", "at": "2000-01-01T12:00:00Z"},
+                "lines": [{"lineId": line["key"], "name": line["name"], "quantity": 2, "unit": "台",
+                           "unitPriceCents": 700000, "fileId": line["files"][-1]["id"],
+                           "specification": "1000 × 801 × 300 mm", "revision": "B1"}],
+            }]})
+            version = wb.quote_flow.versions(self.db, *scope)[0]
+            sent = wb.quote_flow.register_dispatch(self.db, *scope, version["id"], {
+                "occurredAt": "2000-01-01T14:00:00Z", "channel": "email", "recipient": "客户项目联系人",
+            })
+        self.claim()
+        start = self.cabinet(data={"action": "initialize"})
+        baseline = start["previews"][0]
+        self.finish_worker(baseline)
+        submitted = self.propose_change(dimensions={"width": 1000, "height": 700, "depth": 300},
+                                        sheetStock={"top": {"category": "galvanized", "grade": "SECC", "thickness": 1.8}})
+        change = submitted["task"]["change"]
+        self.assertEqual((change["state"], submitted["activeRevision"]), ("pending", 1))
+        self.assertEqual({delta["label"] for delta in change["differences"]}, {"柜高", "顶板"})
+        tail = f"/{self.task_id}/changes/{change['id']}"
+        self.assert_http_error(403, lambda: self.api(tail, {"action": "approve"}))
+        self.assert_http_error(409, lambda: self.api(f"/{self.task_id}/complete", {
+            "version": submitted["task"]["version"], "note": "核对完成",
+        }))
+        self.server.role = "sales"
+        approved = self.api(tail, {"action": "approve"})["lines"][0]
+        self.assertEqual(approved["fields"]["height"], "801")
+        self.assertEqual(approved["engineering"]["change"]["state"], "applying")
+        candidate = approved["engineering"]["change"]["revision"]
+        self.api(tail, {"action": "approve"})
+        self.server.role = "engineering"
+        self.assert_http_error(404, lambda: self.api(f"/{self.task_id}/cabinet/{candidate}/mesh"))
+        self.finish_worker({"revision": candidate}, height=700)
+        published = self.cabinet()
+        self.assertEqual(published["activeRevision"], candidate)
+        self.assertEqual(published["task"]["change"]["state"], "applied")
+        self.assertEqual([row["revision"] for row in published["previews"]], [2, 1])
+        self.assertEqual(next(b for b in published["previews"][0]["boards"] if b["key"] == "top")["thickness"], 1.8)
+        self.assertEqual(next(b for b in published["previews"][1]["boards"] if b["key"] == "top")["thickness"], 1.5)
+        order = wb.documents(self.db, QUOTE)["lines"][0]
+        self.assertEqual(order["fields"]["height"], "700")
+        self.assertEqual(order["revision"], order["engineering"]["inputRevision"])
+        self.assertEqual(wb.quote_flow.get_version(self.db, *scope, version["id"]), sent)
+
+    def test_rejection_keeps_a_revisable_proposal_and_a_failed_mesh_keeps_baseline(self):
+        self.claim()
+        initial = self.cabinet(data={"action": "initialize"})
+        self.finish_worker(initial["previews"][0])
+        dims = {"width": 1000, "height": 700, "depth": 300}
+        sent = self.propose_change(dimensions=dims)
+        change = sent["task"]["change"]
+        self.server.role = "sales"
+        self.assert_http_error(422, lambda: self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "return"}))
+        self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "return", "note": "请复核交期"})
+        self.server.role = "engineering"
+        self.assertEqual(self.cabinet()["returnedDraft"]["dimensions"], dims)
+        sent = self.propose_change(dimensions=dims)
+        self.server.role = "sales"
+        approved = self.api(f"/{self.task_id}/changes/{sent['task']['change']['id']}", {"action": "approve"})
+        candidate = approved["lines"][0]["engineering"]["change"]["revision"]
+        self.server.role = "engineering"
+        self.finish_worker({"revision": candidate}, height=700, incorrect_stock=True)
+        restored = self.cabinet()
+        self.assertEqual((restored["activeRevision"], restored["task"]["change"]["state"]), (1, "failed"))
+        self.assertEqual(restored["returnedDraft"]["dimensions"], dims)
+        self.assertTrue(restored["changeError"])
+        self.assert_http_error(409, lambda: self.api(f"/{self.task_id}/complete", {
+            "version": restored["task"]["version"], "note": "核对完成",
+        }))
+
+
+if __name__ == "__main__":
+    unittest.main()

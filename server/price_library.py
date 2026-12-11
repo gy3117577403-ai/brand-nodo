@@ -203,6 +203,27 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     }
 
 
+def material_options(db, company):
+    rows = db.execute(
+        "SELECT metadata, archived FROM price_catalog WHERE company=? AND kind='sheet' ORDER BY id",
+        (company,),
+    ).fetchall()
+    today = date.today().isoformat()
+    options = {}
+    for row in rows:
+        if row["archived"]:
+            continue
+        entry = json.loads(row["metadata"])
+        code = entry.get("code")
+        effective = entry.get("effectiveFrom")
+        if not code or (effective and effective > today) or code in options:
+            continue
+        name = entry.get("name")
+        label = name if name and name != code else entry.get("category")
+        options[code] = {"value": code, "label": f"{label} · {code}" if label else code}
+    return {"configured": bool(rows), "items": list(options.values())}
+
+
 def check_revision(row, data):
     need(type(data.get("revision")) is int and data["revision"] == row["revision"],
          "价格档案已更新，请重新打开后再修改。", 409)

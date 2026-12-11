@@ -9,22 +9,23 @@ import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, 
 
 const labels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅料" };
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
-type Picking = { kind: ModelKind; initial?: PricePart; sequence: number };
+export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: number };
 
-function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose }: {
-  picking?: Picking; context: ModelContext; productUnit: string;
+export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose, addLabel }: {
+  picking?: MaterialPicking; context?: ModelContext; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
 }) {
   const retained = useDrawerItem(picking);
   return retained && <MaterialChooser key={retained.sequence} {...retained} visible={Boolean(picking)}
-    context={context} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} />;
+    context={context} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} addLabel={addLabel} />;
 }
 
-function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, afterClose }: {
-  kind: ModelKind; initial?: PricePart; visible: boolean; context: ModelContext; productUnit: string;
+function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, afterClose, addLabel = "加入清单" }: {
+  kind: ModelKind; initial?: PricePart; visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
 }) {
-  const catalog = usePriceCatalog(kind, context);
+  const data = usePriceCatalog(kind, context);
+  const catalog = context ? data : { ...data, items: data.items.filter(record => record.selectable === true) };
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
   const [choice, setChoice] = useState<PriceRecord | PricePart | undefined>(initial);
@@ -108,7 +109,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
           disabled={!choice} onChange={(event) => { setQuantity(event.target.value); setError(""); }} />
         <span>{choice?.unit}</span>
       </label>
-      <Button size="sm" disabled={!choice} onClick={add}>加入清单</Button>
+      <Button size="sm" disabled={!choice} onClick={add}>{addLabel}</Button>
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
   </DrawerContent>;
@@ -135,12 +136,14 @@ export function QuotePartsList({ items, base, change, remove }: {
   </>;
 }
 
-export function QuoteMaterials({ parts, context, base, disabled, onChange }: {
+export function QuoteMaterials({ parts, context, base, disabled, onChange, openAccessoryInitially }: {
   parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
+  openAccessoryInitially?: boolean;
 }) {
-  const [picking, setPicking] = useState<Picking>();
-  const sequence = useRef(0);
+  const [picking, setPicking] = useState<MaterialPicking | undefined>(() =>
+    openAccessoryInitially && onChange && !disabled ? { kind: "accessory", sequence: 1 } : undefined);
+  const sequence = useRef(1);
   const trigger = useRef<HTMLElement>(null);
   const data = parts ?? {};
   function open(kind: ModelKind, initial?: PricePart) {

@@ -1,90 +1,109 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BookUser, ChevronRight, Mail, MapPin, Pencil, Plus, Search, X } from "lucide-react";
+import { BookUser, ChevronRight, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { CustomerEditor } from "./customer-editor";
-import { addressTypes, defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
+import { defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
+import { CustomerProfile, ReadField, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
-type WorkDocument = { key: string; customerId: string; code: string; kind: string; subject: string; href: string };
 type DirectoryOptions = {
-  openInquiry: (c: Customer) => void; select: (id?: string) => void; ownerId: string; ownerName: string;
+  openInquiry: (c: Customer) => void; openQuote: (c: Customer | undefined, name?: string) => void;
+  select: (id?: string) => void; ownerId: string; ownerName: string; directoryHref: string; canUseDirectory?: boolean;
 };
-type DirectoryProps = DirectoryOptions & { active: boolean; id: string | null; documents: WorkDocument[] };
-function ReadField({ label, value }: { label: string; value?: string }) {
-  return <div><dt>{label}</dt><dd>{value || "—"}</dd></div>;
-}
+type DirectoryProps = DirectoryOptions & {
+  active: boolean; id: string | null; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean;
+};
+const yearKey = new Intl.DateTimeFormat("en", { timeZone: "Asia/Shanghai", year: "numeric" });
 
-function CustomerDetail({ customer: c, documents, owner, openInquiry, edit, close }: {
-  customer: Customer; documents: WorkDocument[]; owner: string; openInquiry: () => void; edit: () => void; close: () => void
-}) {
-  const mainContact = defaultContact(c);
-  return <aside className="customer-card customer-profile" aria-label="客户档案">
-    <header className="customer-profile-header"><div className="customer-id"><span>{c.code}</span>{c.priority && <strong>重点客户</strong>}
-      <button type="button" aria-label="收起客户档案" onClick={close}><X size={16}/></button></div>
-      <h2>{c.name}</h2>
-      <div className="customer-profile-meta"><span>{c.status}</span>{c.region && <span><MapPin size={13}/>{c.region}</span>}</div>
-      <div className="customer-profile-actions"><Button type="button" className="customer-primary" size="sm" onClick={openInquiry}><Plus size={15}/>新建询价</Button>
-        <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>编辑资料</Button></div>
-    </header>
-    <Tabs defaultValue="overview" className="customer-tabs">
-      <TabsList aria-label="客户档案内容"><TabsTrigger value="overview">基本资料</TabsTrigger><TabsTrigger value="contacts">联系人与地址</TabsTrigger><TabsTrigger value="history">业务往来</TabsTrigger></TabsList>
-      <TabsContent value="overview"><dl className="customer-facts"><ReadField label="客户简称" value={c.alias}/><ReadField label="销售负责人" value={owner}/>
-        <ReadField label="主联系人" value={mainContact?.name}/><ReadField label="联系电话" value={mainContact?.phone}/>
-        <ReadField label="地区" value={c.region}/><ReadField label="税号" value={c.taxId}/></dl>
-        {c.notes && <section className="customer-notes"><h3>商务备注</h3><p>{c.notes}</p></section>}</TabsContent>
-      <TabsContent value="contacts"><h3>联系人</h3>{c.contacts.length ? <ul className="customer-entries">{c.contacts.map(p => <li key={p.id}>
-        <div><strong>{p.name}</strong>{p.role && <span>{p.role}</span>}{p.isDefault && <small>主联系人</small>}</div>
-        {(p.phone || p.email) && <p>{[p.phone,p.email].filter(Boolean).join(" · ")}</p>}</li>)}</ul> : <p className="customer-muted">暂无联系人</p>}
-        <h3>地址</h3>{c.addresses.length ? <ul className="customer-entries">{c.addresses.map(a => <li key={a.id}>
-          <div><strong>{a.label || addressTypes[a.kind]}</strong>{a.label && <span>{addressTypes[a.kind]}</span>}{a.isDefault && <small>默认</small>}</div>
-          <p>{a.address}</p></li>)}</ul> : <p className="customer-muted">暂无地址</p>}</TabsContent>
-      <TabsContent value="history">{documents.length ? <ul className="customer-history">{documents.map(d => <li key={d.key}><a href={d.href}>
-        <div><strong>{d.code}</strong><p>{d.subject}</p></div><span>{d.kind}</span><ChevronRight size={15}/></a></li>)}</ul>
-        : <div className="customer-detail-empty"><Mail size={20}/><p>暂无关联询价或报价</p></div>}</TabsContent>
-    </Tabs>
-  </aside>;
-}
-
-function CustomerDirectory({ active, id, documents, openInquiry, select, ownerId, ownerName }: DirectoryProps) {
-  const { items, error, loaded, reload } = useCustomers(active);
+function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuote, select, ownerId, ownerName, directoryHref,
+  documentsPending, canUseDirectory = true }: DirectoryProps) {
+  const { items, error, loaded, reload } = useCustomers(active && canUseDirectory);
   const [scope, setScope] = useState("all");
+  const [mine, setMine] = useState(false);
   const [term, setTerm] = useState("");
   const [editing, setEditing] = useState<Customer | null>(null);
   const [saved, setSaved] = useState<Customer | null>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const previousCustomer = useRef(id);
   useEffect(() => { if (!active) setEditing(null); }, [active]);
-  const directory = saved && !items.some(item => item.id === saved.id && item.revision >= saved.revision)
+  useEffect(() => {
+    const previous = previousCustomer.current;
+    previousCustomer.current = active ? id : null;
+    if (active && !id && previous) rowsRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-customer="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
+  }, [active, id]);
+  const masters = saved && !items.some(item => item.id === saved.id && item.revision >= saved.revision)
     ? [saved, ...items.filter(item => item.id !== saved.id)] : items;
+  const unfiled = new Map<string, CustomerEntry>();
+  const byCustomer = new Map<string, WorkDocument[]>();
+  for (const document of documents) {
+    const name = normalizedName(document.customerName);
+    const key = document.customerId || (name ? "unfiled:" + name : "");
+    if (!key) continue;
+    const records = byCustomer.get(key);
+    if (records) records.push(document);
+    else byCustomer.set(key, [document]);
+    if (!document.customerId && !unfiled.has(key)) {
+      unfiled.set(key, { id:key, name:document.customerName, code:"", ownerId:document.ownerId || "",
+        revision:0, alias:"", region:"", taxId:"", notes:"", status:"待建档", priority:false,
+        contacts:[], addresses:[], unfiled:true });
+    }
+  }
+  const directory: CustomerEntry[] = [...masters, ...unfiled.values()];
+  const documentsFor = (c: CustomerEntry) => byCustomer.get(c.id) ?? [];
   const selected = directory.find(c => c.id === id);
   const needle = normalizedName(term);
-  const filtered = directory.filter(c => (scope === "all" || c.ownerId === ownerId) && searchTerms(c).some(s => normalizedName(s).includes(needle)));
+  const scoped = directory.filter(c => (!mine || c.ownerId === ownerId) && [...searchTerms(c), ...documentsFor(c).map(item => item.code)].some(s => normalizedName(s).includes(needle)));
+  const matchScope = (c: Customer, value: string) => value === "all" || (value === "priority" ? c.priority : c.status === value);
+  const filtered = scoped.filter(c => matchScope(c, scope));
+  const scopeOptions = [{ value:"all", label:"全部" }, { value:"priority", label:"重点客户" }, { value:"合作中", label:"合作中" }, { value:"跟进中", label:"跟进中" }];
+  const currentYear = yearKey.format(new Date());
+  const ordersFor = (c: CustomerEntry) => c.unfiled ? null : orders?.filter(order => order.customerId === c.id) ?? null;
+  const thisYear = (rows: WorkOrder[] | null) => rows?.filter(order => order.confirmedOn?.slice(0, 4) === currentYear) ?? null;
   const owner = (c: Customer) => c.ownerId === ownerId ? ownerName : c.ownerId;
-  const columns: DataColumn<Customer>[] = [
-    { key: "name", label: "客户", width: "51%", render: (_, c) => <button type="button" className="customer-row-name" data-customer={c.id}
-      aria-pressed={id === c.id} onClick={() => { setEditing(null); select(c.id); }}>
-      <strong>{c.name}</strong><small>{[c.code, c.region].filter(Boolean).join(" · ")}</small></button> },
+  const open = (c: Customer) => { setEditing(null); select(c.id); };
+  const columns: DataColumn<CustomerEntry>[] = [
+    { key: "name", label: "客户 / 状态", width: "29%", render: (_, c) => <button type="button" className="customer-row-name" data-customer={c.id}
+      onClick={() => open(c)}>
+      <strong>{c.name}</strong>{(c.code || c.region) && <small>{[c.code, c.region].filter(Boolean).join(" · ")}</small>}
+      <span className="customer-row-tags"><span>{c.status}</span>{c.priority && <span>重点客户</span>}</span></button> },
     { key: "contacts", label: "主联系人", sortable: false, render: (_,c) => {
       const p = defaultContact(c); return p ? <div className="customer-row-contact">{p.name}<small>{p.phone || p.role}</small></div> : "—";
     } },
-    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) }
+    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) || "—" },
+    { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
+    { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
+    { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },
+    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1) || "—" },
+    { key: "actions", label: "操作", sortable:false, render: (_,c) => <button type="button" className="customer-text-button" onClick={() => open(c)}>查看档案 <ChevronRight size={14} /></button> }
   ];
   const onSaved = (c: Customer) => { setEditing(null); setSaved(c); select(c.id); void reload(); };
-  const close = () => {
-    const row = rowsRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    setEditing(null); select(); requestAnimationFrame(() => row?.focus({preventScroll:true}));
-  };
   return <div className="customer-frame arc-workbench-theme">
-    <header className="customer-page-head"><h1>客户管理</h1><Button type="button" size="md" className="customer-primary"
-      onClick={() => setEditing(newCustomer())}><Plus size={17}/>新建客户</Button></header>
-    <div className={"customer-layout" + (editing || id ? " customer-split" : "")}>
-      <section className="customer-card customer-list" aria-label="客户目录">
-        <header className="customer-list-tools"><label className="customer-search"><Search size={16} aria-hidden="true"/>
+    <header className="customer-page-head">
+      {selected && !editing ? <nav className="sales-record-path" aria-label="客户位置">
+        <a href={directoryHref}>客户管理</a><span aria-hidden="true">›</span>
+        <strong aria-current="page">{selected.name}</strong>
+      </nav> : <h1>客户管理</h1>}
+      <Button type="button" size="md" className="customer-primary" disabled={!canUseDirectory}
+        title={!canUseDirectory ? "当前账号无权新建客户" : undefined} onClick={() => setEditing(newCustomer())}><Plus size={17}/>新建客户</Button>
+    </header>
+    <div className="customer-layout">
+      {!editing && !id && <section className="customer-card customer-list" aria-label="客户目录">
+        <header className="customer-list-tools">
+          <SegmentedControl variant="workbench" label="客户状态" value={scope} onValueChange={setScope} options={scopeOptions.map(option => ({
+            ...option, accessory: <span className="nodo-segment-count tabular">{scoped.filter(c => matchScope(c, option.value)).length}</span>
+          }))}/>
+          <dl className="customer-metrics"><ReadField label="累计成交" value={orderAmount(orders)}/><ReadField label="本年成交" value={orderAmount(thisYear(orders))}/></dl>
+        </header>
+        <div className="customer-list-tools">
+          <p className="customer-muted" role="status">{filtered.length} / {directory.length} 家客户</p>
+          <label className="customer-search"><Search size={16} aria-hidden="true"/>
           <input type="search" aria-label="搜索客户" placeholder="搜索客户、编号或联系人" value={term} onChange={e => setTerm(e.target.value)}/></label>
-          <SegmentedControl label="客户范围" value={scope} onValueChange={setScope} options={[{ value:"all",label:"全部" },{ value:"mine",label:"我负责的" }]}/></header>
+          <label className="customer-check customer-muted"><input type="checkbox" checked={mine} onChange={event => setMine(event.target.checked)}/>我负责的</label>
+        </div>
         {error && <p className="customer-error" role="alert">{error} <button type="button" onClick={() => void reload()}>重试</button></p>}
         {filtered.length > 0 ? <div className="customer-table" ref={rowsRef} onClick={event => {
           if (event.target instanceof Element && !event.target.closest("button, a, input")) {
@@ -92,22 +111,31 @@ function CustomerDirectory({ active, id, documents, openInquiry, select, ownerId
           }
         }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={{ key:"name",direction:"asc" }}/></div> :
           <div className="customer-empty"><div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
-            <h2>{!loaded ? error ? "暂时无法读取客户" : "正在读取客户…" : directory.length ? "没有匹配的客户" : "暂无客户档案"}</h2>
+            <h2>{!canUseDirectory ? "当前账号无权查看客户档案"
+              : !loaded ? error ? "暂时无法读取客户" : "正在读取客户…" : directory.length ? "没有匹配的客户" : "暂无客户档案"}</h2>
             <p>{loaded && !directory.length ? "可在这里建档，也可在新建询价时建立并选用。" : loaded ? "试试客户简称、编号或联系人。" : ""}</p></div>}
-      </section>
-      {editing ? <aside className="customer-card customer-edit-panel"><CustomerEditor key={editing.id} initial={editing} customers={directory} onSaved={onSaved} onCancel={() => setEditing(null)} onConflict={reload}/></aside> :
-        selected ? <CustomerDetail key={selected.id} customer={selected} owner={owner(selected)} documents={documents.filter(d => d.customerId === id)}
-          openInquiry={() => openInquiry(selected)} edit={() => setEditing(selected)} close={close}/> :
-        id && loaded && <aside className="customer-card customer-detail-empty"><p>找不到此客户档案</p><button type="button" onClick={close}>返回客户目录</button></aside>}
+      </section>}
+      {editing ? <aside className="customer-card customer-edit-panel"><CustomerEditor key={editing.id} initial={editing} customers={masters} onSaved={onSaved} onCancel={() => setEditing(null)} onConflict={reload}/></aside> :
+        selected ? <CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
+          documents={documentsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders} select={select}
+          openInquiry={selected.unfiled ? undefined : () => openInquiry(selected)}
+          openQuote={() => selected.unfiled ? openQuote(undefined, selected.name) : openQuote(selected)}
+          edit={() => setEditing(selected.unfiled ? newCustomer(selected.name) : selected)}/> :
+        id && <aside className="customer-card customer-detail-empty">
+          <p role="status">{!canUseDirectory ? "当前账号无权查看客户档案"
+            : documentsPending || (!loaded && !error) ? "正在读取客户档案…" : error || "找不到此客户档案"}</p>
+          {error && <Button size="sm" variant="secondary" onClick={() => void reload()}>重试</Button>}
+          <Button size="sm" variant="ghost" onClick={() => select()}>返回客户目录</Button>
+        </aside>}
     </div>
   </div>;
 }
 
 export function mountCustomerDirectory(host: HTMLElement, options: DirectoryOptions) {
   const root = createRoot(host);
-  let current: { id: string | null; documents: WorkDocument[] } = { id:null, documents:[] };
-  return (active: boolean, id: string | null, documents: WorkDocument[]) => {
-    if (active) current = { id, documents };
+  let current: { id: string | null; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean } = { id:null, documents:[], orders:null, documentsPending:false };
+  return (active: boolean, id: string | null, documents: WorkDocument[], orders: WorkOrder[] | null = null, documentsPending = false) => {
+    if (active) current = { id, documents, orders, documentsPending };
     root.render(<CustomerDirectory {...options} active={active} {...current}/>);
   };
 }

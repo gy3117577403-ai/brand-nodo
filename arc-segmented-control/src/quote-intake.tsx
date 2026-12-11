@@ -10,7 +10,7 @@ import { Combobox } from "./arc/combobox/combobox";
 import { CustomerEditor } from "./customer-editor";
 import { customerLabel, defaultContact, newCustomer, searchTerms, useCustomers, type Customer } from "./customers-api";
 import { Textarea } from "./arc/textarea/textarea";
-import { openSelection, type SelectionDoc } from "./selection-api";
+import { draftQuoteDrawings, openSelection, type Original, type SelectionDoc } from "./selection-api";
 import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
 import "./quote-intake.css";
 
@@ -30,6 +30,8 @@ interface Session {
   projects: IntakeSource[];
   inquiries: SalesDraft[];
   customer?: Customer;
+  customerName?: string;
+  draft?: SalesDraft;
 }
 const acceptedFiles = ".pdf,.dxf,.dwg,.step,.stp,.png,.jpg,.jpeg,.webp";
 const makeLine = (number: number): IntakeLine => ({
@@ -37,6 +39,70 @@ const makeLine = (number: number): IntakeLine => ({
   material: "", thickness: "", requirements: "", revision: "", files: []
 });
 const lineLabel = (number: number) => "明细 " + String(number).padStart(2, "0");
+
+function QuickQuoteIntake({ open, session, options, close }: {
+  open: boolean; session: Session; options: IntakeOptions; close: () => void;
+}) {
+  const [name, setName] = useState(session.customer?.name ?? session.customerName ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const locked = useRef(false);
+  const saved = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked.current) return;
+    const customerName = name.trim();
+    if (!customerName) {
+      setError("请输入客户名称。");
+      input.current?.focus();
+      return;
+    }
+    locked.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const match = session.customer?.name === customerName ? session.customer : undefined;
+      const contact = match ? defaultContact(match) : undefined;
+      const draft = await saveIntake({
+        requestId: session.id, kind: "quote", ownerId: options.ownerId, companyId: options.companyId,
+        owner: options.owner, company: options.company, customer: customerName,
+        customerId: match?.id, contactId: contact?.id,
+        customerSnapshot: match ? { name: match.name, code: match.code, contact: contact ?? null,
+          addresses: match.addresses.filter(address => address.isDefault) } : undefined,
+        project: null, source: "", due: "", lines: []
+      });
+      saved.current = true;
+      close();
+      options.onCreated(asSalesDraft(draft));
+    } catch {
+      setError("无法保存报价草稿，请检查此浏览器的存储空间后重试。");
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current) close(); }}>
+    <DialogContent id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="新建报价"
+      onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); }}
+      onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (!saved.current && session.trigger?.isConnected) session.trigger.focus({ preventScroll: true });
+      }}>
+      <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate>
+        <Input ref={input} label="客户名称" placeholder="输入客户名称" value={name} maxLength={200} required disabled={saving} aria-invalid={Boolean(error)}
+          onChange={event => { setName(event.currentTarget.value); setError(""); }} />
+        {error && <p className="intake-error" role="alert">{error}</p>}
+        <div className="quick-quote-actions">
+          <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={close}>取消</Button>
+          <Button type="submit" variant="primary" size="sm" loading={saving}>创建草稿</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
 
 function DrawingFiles({ line, onChange }: { line: IntakeLine; onChange: (files: File[]) => void }) {
   const [items] = useState(() => line.files.map((file, index) => ({
@@ -56,10 +122,10 @@ function QuoteIntake({ open, session, options, close }: {
 }) {
   const directory = useCustomers(open);
   const [known, setKnown] = useState<Customer | undefined>(session.customer);
-  const [customerId, setCustomerId] = useState(session.customer?.id ?? "");
-  const [contactId, setContactId] = useState(session.customer ? defaultContact(session.customer)?.id ?? "" : "");
+  const [customerId, setCustomerId] = useState(session.draft?.intake.customerId ?? session.customer?.id ?? "");
+  const [contactId, setContactId] = useState(session.draft?.intake.contactId ?? (session.customer ? defaultContact(session.customer)?.id ?? "" : ""));
   const [query, setQuery] = useState("");
-  const [legacyName, setLegacyName] = useState("");
+  const [legacyName, setLegacyName] = useState(session.draft?.customer ?? "");
   const [creating, setCreating] = useState<Customer | null>(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const customers = known && !directory.items.some(c => c.id === known.id) ? [known, ...directory.items] : directory.items;
@@ -72,6 +138,9 @@ function QuoteIntake({ open, session, options, close }: {
   const [pendingImport, setPendingImport] = useState<SalesDraft | null>(null);
   const [lines, setLines] = useState<IntakeLine[]>(() => [makeLine(1)]);
   const [activeKey, setActiveKey] = useState(() => lines[0].key);
+  const [drawings, setDrawings] = useState<Original[]>([]);
+  const [drawingTargets, setDrawingTargets] = useState<Record<string, string>>({});
+  const [drawingError, setDrawingError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const locked = useRef(false);
@@ -80,7 +149,19 @@ function QuoteIntake({ open, session, options, close }: {
   const nextNumber = useRef(2);
   const line = lines.find(item => item.key === activeKey)!;
   const isInquiry = session.kind === "inquiry";
-  const fileCount = lines.reduce((count, item) => count + item.files.length, 0);
+  const fileCount = drawings.length + lines.reduce((count, item) => count + item.files.length, 0);
+  const draftId = session.draft?.intake.requestId;
+  useEffect(() => {
+    if (!open || !draftId) return;
+    let current = true;
+    setDrawingError("");
+    void draftQuoteDrawings(draftId).then(files => {
+      if (current) setDrawings(files);
+    }).catch(() => {
+      if (current) setDrawingError("暂时无法读取待关联图纸。");
+    });
+    return () => { current = false; };
+  }, [open, draftId]);
 
   function chooseCustomer(c?: Customer) {
     setKnown(c); setCustomerId(c?.id ?? ""); setContactId(c ? defaultContact(c)?.id ?? "" : "");
@@ -147,7 +228,11 @@ function QuoteIntake({ open, session, options, close }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked.current || pendingImport || creating) return;
-    if ((!customer && (!isInquiry || customerId || query.trim())) || (contactId && !contact)) {
+    const originalParty = session.draft?.intake;
+    const retainedParty = !customer && customerId && originalParty?.customerId === customerId
+      && (originalParty.contactId ?? "") === contactId ? originalParty : undefined;
+    const mayUseName = !customerId && !query.trim() && (isInquiry || Boolean(legacyName.trim()));
+    if ((!customer && !retainedParty && !mayUseName) || (contactId && !contact && !retainedParty)) {
       setErrors({ customer: contactId && customer ? "请重新选择本单联系人" : "请选择客户档案或新建客户" });
       focusField("intake-customer");
       return;
@@ -170,14 +255,21 @@ function QuoteIntake({ open, session, options, close }: {
     let draft: SalesDraft;
     let selection: SelectionDoc | undefined;
     try {
+      const lineKeys = new Set(lines.map(item => item.key));
       const saved = await saveIntake({
         requestId: session.id, kind: session.kind, originInquiryId: originId || undefined,
         ownerId: options.ownerId, companyId: options.companyId, owner: options.owner, company: options.company,
-        customer: customer?.name ?? "", customerId: customer?.id ?? null, contactId: contact?.id ?? null,
+        customer: customer?.name ?? retainedParty?.customer ?? (session.draft ? legacyName : ""),
+        customerId: customer?.id ?? retainedParty?.customerId ?? (session.draft ? undefined : null),
+        contactId: contact?.id ?? retainedParty?.contactId ?? null,
         customerSnapshot: customer ? { name: customer.name, code: customer.code, contact: contact ?? null,
-          addresses: customer.addresses.filter(a => a.isDefault) } : undefined, project, source, due,
+          addresses: customer.addresses.filter(a => a.isDefault) } : retainedParty?.customerSnapshot, project, source, due,
         lines: lines.map(item => ({ ...item, name: item.name.trim(), material: item.material.trim(),
-          requirements: item.requirements.trim(), revision: item.revision.trim() }))
+          requirements: item.requirements.trim(), revision: item.revision.trim() })),
+        drawingAssignments: drawings.flatMap(drawing => {
+          const lineKey = drawingTargets[drawing.id];
+          return lineKeys.has(lineKey) ? [{ drawingId: drawing.id, lineKey }] : [];
+        })
       });
       draft = asSalesDraft(saved);
       if (saved.kind === "quote") {
@@ -202,7 +294,7 @@ function QuoteIntake({ open, session, options, close }: {
 
   return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current && !savingCustomer) close(); }}>
     <DialogContent id="sales-create-dialog" className="arc-workbench-theme intake-dialog"
-      title={isInquiry ? "新建询价" : "新建报价"} description={options.company + "  /  销售负责人 " + options.owner}
+      title={isInquiry ? "新建询价" : "补录报价资料"} description={options.company + "  /  销售负责人 " + options.owner}
       onOpenAutoFocus={event => {
         event.preventDefault();
         const dialog = form.current?.closest('[role="dialog"]');
@@ -250,7 +342,7 @@ function QuoteIntake({ open, session, options, close }: {
                     onValueChange={id => chooseCustomer(customers.find(c => c.id === id))}/>
                   <Button id="intake-add-customer" type="button" variant="ghost" size="sm" onClick={() => setCreating(newCustomer(query.trim() || legacyName))}>
                     <Plus size={14}/>新建客户</Button>
-                  {legacyName && <p className="customer-muted">原询价客户「{legacyName}」，请选择对应档案。</p>}
+                  {legacyName && <p className="customer-muted">{session.draft ? "本单客户「" + legacyName + "」，可选关联客户档案。" : "原询价客户「" + legacyName + "」，请选择对应档案。"}</p>}
                   {errors.customer && <p className="customer-error" role="alert">{errors.customer}</p>}
                   {!customer && query && <button type="button" className="customer-text-button" onClick={() => { setQuery(""); focusField("intake-customer"); }}>清除搜索</button>}
                   {directory.error && <p className="customer-error" role="alert">{directory.error} <button type="button" onClick={() => void directory.reload()}>重试</button></p>}
@@ -305,6 +397,21 @@ function QuoteIntake({ open, session, options, close }: {
           </div>
           <aside className="intake-drawings" aria-labelledby="intake-drawings-title">
             <div className="intake-section-head"><h3 id="intake-drawings-title"><FileStack size={17}/>客户原图</h3><span className="intake-chip">{lineLabel(line.number)}</span></div>
+            {drawingError && <p className="intake-error" role="status">{drawingError}</p>}
+            {drawings.length > 0 && <div className="intake-drawing-assignments">
+              <h4>已上传图纸</h4>
+              {drawings.map(drawing => <label key={drawing.id}>
+                <span title={drawing.name}>{drawing.name}</span>
+                <select aria-label={"关联图纸 " + drawing.name}
+                  value={lines.some(item => item.key === drawingTargets[drawing.id]) ? drawingTargets[drawing.id] : ""}
+                  onChange={event => setDrawingTargets({ ...drawingTargets, [drawing.id]: event.target.value })}>
+                  <option value="">暂不关联</option>
+                  {lines.map(item => <option key={item.key} value={item.key}>
+                    {lineLabel(item.number)}{item.name.trim() ? " · " + item.name.trim() : ""}
+                  </option>)}
+                </select>
+              </label>)}
+            </div>}
             <div className="intake-drop"><DrawingFiles key={line.key} line={line} onChange={files => patchLine({ files })}/></div>
             <Input label="本组图纸版次" value={line.revision} placeholder="填写客户标注的版次"
               onChange={event => patchLine({ revision: event.target.value })}/>
@@ -314,7 +421,7 @@ function QuoteIntake({ open, session, options, close }: {
           <div className="intake-totals"><strong>{lines.length} 项明细</strong><span aria-hidden="true">·</span>{fileCount} 份原图<span className="intake-local">保存至此浏览器</span></div>
           <div className="intake-submit">{errors.save && <span className="intake-error" role="alert">{errors.save}</span>}
             <Button type="button" variant="secondary" size="sm" disabled={saving || savingCustomer} onClick={close}>取消</Button>
-            <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(pendingImport || creating)}>创建草稿</Button>
+            <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(pendingImport || creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
           </div>
         </footer>
       </form>
@@ -326,14 +433,24 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
   const root = createRoot(host);
   let session: Session | null = null;
   let open = false;
-  const render = () => root.render(session && <QuoteIntake key={session.id} open={open} session={session} options={options} close={close}/>);
+  const render = () => root.render(session && (session.kind === "quote" && !session.draft
+    ? <QuickQuoteIntake key={session.id} open={open} session={session} options={options} close={close}/>
+    : <QuoteIntake key={session.id} open={open} session={session} options={options} close={close}/>));
   function close() {
     if (open) { open = false; render(); }
   }
   return {
-    open(kind: IntakeKind, customer?: Customer) {
+    open(kind: IntakeKind, customer?: Customer, customerName?: string) {
       if (open) return;
-      session = { id: newRecordId(), kind, customer, trigger: document.activeElement as HTMLElement, projects: options.getProjects(), inquiries: options.getInquiries() };
+      session = { id: newRecordId(), kind, customer, customerName, trigger: document.activeElement as HTMLElement,
+        projects: options.getProjects(), inquiries: options.getInquiries() };
+      open = true;
+      render();
+    },
+    complete(draft: SalesDraft) {
+      if (open || draft.intake.kind !== "quote" || draft.intake.lines.length) return;
+      session = { id: draft.intake.requestId, kind: "quote", draft, trigger: document.activeElement as HTMLElement,
+        projects: options.getProjects(), inquiries: options.getInquiries() };
       open = true;
       render();
     },

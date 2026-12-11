@@ -153,7 +153,9 @@ async (page) => {
     await coverMotion();
     results.push("正常动效下封面进入、慢网格接续、退出回原卡片");
     await app.goto(endpoint.origin + uri + "?view=dashboard");
-    await app.locator(".workspace-nav-top").getByRole("link", exact("价格库")).click();
+    const modules = app.locator("#workspace-navigation");
+    await modules.getByRole("button", exact("价格库")).click();
+    await modules.getByRole("link", exact("附件库")).click();
     const a4 = card(library, /^查看 A4 资料盒/);
     await a4.waitFor();
     assert(!(await library.getByRole("heading", exact("价格库")).count()), "价格库正文无重复标题");
@@ -362,18 +364,21 @@ async (page) => {
     await app.setViewportSize({ width: 390, height: 800 });
     assert(await library.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "390px 目录适配");
     await app.setViewportSize({ width: 1440, height: 900 });
-    const top = app.locator("#workspace-topbar .workspace-nav-top");
-    for (const name of ["工作台", "项目列表", "销售报价", "价格库", "技术任务", "采购跟进"]) {
-      await top.getByRole("link", exact(name)).click();
-      assert(await app.locator(".workspace").evaluate((element) => [element, element.querySelector("#workspace-topbar")]
-        .every((node) => getComputedStyle(node).backgroundColor === "rgb(255, 255, 255)" &&
-          getComputedStyle(node).backgroundImage === "none")), name + " 浅色纯白");
+    for (const [name, child] of [
+      ["工作台", "我的待办"], ["项目列表", "全部项目"], ["销售报价", "全部报价"], ["价格库", "附件库"]
+    ]) {
+      const group = modules.getByRole("button", exact(name));
+      if (await group.getAttribute("aria-expanded") === "false") await group.click();
+      await modules.getByRole("link", exact(child)).click();
+      assert(await app.locator(".workspace").evaluate((element) =>
+        getComputedStyle(element).backgroundColor === "rgb(255, 255, 255)" &&
+          getComputedStyle(element).backgroundImage === "none"), name + " 浅色纯白");
     }
     await app.evaluate(() => workbenchAppearance.select("dark"));
     assert(await app.locator(".workspace").evaluate((element) =>
       getComputedStyle(element).backgroundColor !== "rgb(255, 255, 255)"), "深色主题仍可用");
     assert(!errors.length, errors.join("\n"));
-    results.push("模型改价和规格，原三维视角与历史报价快照，窄屏、六模块纯白及深色切换");
+    results.push("模型改价和规格，原三维视角与历史报价快照，窄屏、四模块纯白及深色切换");
     return results;
   } finally {
     await context.close();

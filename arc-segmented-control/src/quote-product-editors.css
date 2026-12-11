@@ -1,0 +1,30 @@
+.quote-product-entry.arc-workbench-theme,
+.quote-inline-selection.arc-workbench-theme {
+  --font-body: var(--workspace-font-body);
+  --text-sm: var(--workspace-caption-size);
+  --text-field: var(--workspace-body-size);
+}
+.quote-product-entry, .quote-inline-selection { display: grid; gap: 8px; }
+.quote-product-entry { min-width: 0; max-width: 24rem; padding-block: 8px; }
+.quote-product-entry-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.quote-product-entry [role="alert"], .quote-inline-selection [role="alert"] { color: var(--rose-ink); overflow-wrap: anywhere; }
+.quote-inline-selection fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.quote-inline-selection .sel-specs { gap: 9px; }
+.quote-inline-selection .sel-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.quote-inline-accessory-link { text-decoration: none; }
+.sel-workspace-with-products { display: grid; grid-template-columns: minmax(120px, 12%) minmax(0, 1fr); gap: 12px; }
+.sel-product-rail { min-width: 0; overflow: auto; }
+.sel-product-rail header { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.sel-product-rail h2 { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); }
+.sel-product-rail header span { margin-inline-start: auto; white-space: nowrap; }
+.sel-product-list { display: grid; gap: 6px; }
+.sel-product-list button { display: grid; gap: 2px; min-width: 0; padding: 6px 8px; text-align: start;
+  border: 1px solid var(--line); border-radius: 7px; color: var(--text); background: var(--surface); overflow-wrap: anywhere; }
+.sel-product-list button[aria-pressed="true"] { border-color: var(--edge); background: var(--selected); }
+.sel-product-list button span { color: var(--secondary); font-size: var(--workspace-caption-size); }
+.sel-product-workspace { min-width: 0; min-height: 0; }
+@media (max-width: 1000px) {
+  .sel-workspace-with-products { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  .sel-product-list { display: flex; overflow-x: auto; }
+  .sel-product-list button { flex: 0 0 auto; max-width: 210px; }
+}

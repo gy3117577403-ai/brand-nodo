@@ -85,6 +85,9 @@ def main():
     move.add_argument("username")
     move.add_argument("kind", choices=("quote", "customer"))
     move.add_argument("id")
+    reviewer = actions.add_parser("quote-review")
+    reviewer.add_argument("username")
+    reviewer.add_argument("permission", choices=("grant", "revoke"))
     approved = actions.add_parser("import-approved")
     approved.add_argument("username")
     approved.add_argument("source", type=Path)
@@ -111,6 +114,8 @@ def main():
                 need(not args.maintain_prices or args.role == "costing", "价格库维护权限仅可授予核算岗。")
                 db.execute("UPDATE office_accounts SET role=?,team=?,maintain_prices=? WHERE id=?",
                            (args.role, args.team, args.maintain_prices, current.id))
+                if args.role != "sales" or args.team != current.team:
+                    db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (current.id,))
                 accounts.revoke(db, current.id)
                 accounts.audit(db, actor, "更新岗位与办理组", current.id)
             elif args.action in {"enable", "disable"}:
@@ -120,6 +125,14 @@ def main():
             elif args.action == "transfer":
                 need(row["active"], "负责人须为启用的销售账号。")
                 transfer(db, args.kind, uid(args.id), current, actor)
+            elif args.action == "quote-review":
+                granting = args.permission == "grant"
+                if granting:
+                    need(row["active"] and current.role == "sales", "只可给启用的销售账号授权审批。")
+                    db.execute("INSERT OR IGNORE INTO office_quote_reviewers VALUES(?)", (current.id,))
+                else:
+                    db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (current.id,))
+                accounts.audit(db, actor, "授权报价审批" if granting else "撤销报价审批", current.id)
             elif args.action == "import-approved":
                 need(current.role == "sales", "批准版本须关联销售经办人。")
                 quote_flow.import_approved_versions(

@@ -1,22 +1,3 @@
-.workspace-meeting-trigger {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--control-text);
-  transition: background-color 130ms ease, color 130ms ease;
-}
-
-.workspace-meeting-trigger:is(:hover, :active, [data-state="open"]) {
-  background: var(--selected);
-  color: var(--text);
-}
-
 .arc-workbench-theme.meeting-dialog {
   --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --surface-raised: var(--detail-surface);
@@ -683,5 +664,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .meeting-swap, .meeting-feedback, .meeting-schedule { animation: none; }
-  .meeting-filter, .meeting-control, .meeting-view, .meeting-row, .workspace-meeting-trigger { transition: none; }
+  .meeting-filter, .meeting-control, .meeting-view, .meeting-row { transition: none; }
 }

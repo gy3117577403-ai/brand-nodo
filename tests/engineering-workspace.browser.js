@@ -23,10 +23,10 @@ async page => {
     });
     return tab;
   };
-  const primaryLinks = tab => tab.getByRole("navigation", exact("工作台模块"))
-    .locator(".workspace-nav-top").getByRole("link");
+  const primaryItems = tab => tab.getByRole("navigation", exact("工作台模块"))
+    .locator(".workspace-nav-item");
   const waitForLinks = (tab, links) => tab.waitForFunction(expected => JSON.stringify(
-    [...document.querySelectorAll("#workspace-navigation .workspace-nav-top a")].map(link => link.textContent.trim())
+    [...document.querySelectorAll("#workspace-navigation .workspace-nav-item")].map(item => item.textContent.trim())
   ) === JSON.stringify(expected), links);
 
   try {
@@ -35,7 +35,6 @@ async page => {
     await engineering.getByRole("main", exact("技术工作台")).waitFor();
     const menu = ["工作台", "3D 模型配置", "价格库"];
     await waitForLinks(engineering, menu);
-    const nav = engineering.getByRole("navigation", exact("工作台模块"));
     const home = engineering.getByRole("main", exact("技术工作台"));
     await home.getByText("暂无待接收任务", { exact: true }).waitFor();
     assert(await engineering.title() === "技术工作台 · NODO"
@@ -55,9 +54,11 @@ async page => {
     await home.getByRole("heading", exact("技术待办")).waitFor();
     checks.push("技术默认首页、三项导航、三种待办状态及办理记录空列表");
 
-    await primaryLinks(engineering).filter({ hasText: "3D 模型配置" }).click();
+    await primaryItems(engineering).filter({ hasText: "3D 模型配置" }).click();
     const models = engineering.getByRole("main", exact("3D 模型配置"));
-    await models.getByText("暂无关联模型", { exact: true }).waitFor();
+    await models.getByRole("heading", exact("工程配置")).waitFor();
+    await models.getByText(/^暂无可打开的工程。/).waitFor();
+    await models.getByRole("link", exact("返回技术待办")).waitFor();
     await engineering.screenshot({ path: "output/playwright/engineering-model-configuration.png", animations: "disabled" });
     await models.getByRole("link", { name: /^查看价格库模型/ }).click();
     const priceLibrary = engineering.getByRole("main", exact("价格库"));
@@ -93,10 +94,10 @@ async page => {
     await home.waitFor();
     assert(new URL(engineering.url()).searchParams.get("view") === "dashboard",
       "技术预览打开销售深链接时回技术首页");
-    await nav.getByRole("button", exact("导航搜索")).click();
-    const term = nav.getByRole("combobox", exact("搜索视图"));
+    await engineering.getByRole("button", exact("导航搜索")).click();
+    const term = engineering.getByRole("combobox", exact("搜索视图"));
     await term.fill("销售报价");
-    await nav.getByText("未找到匹配的视图", { exact: true }).waitFor();
+    await engineering.getByText("未找到匹配的视图", { exact: true }).waitFor();
     await term.fill("3D 模型配置");
     await term.press("Enter");
     await models.waitFor();
@@ -107,21 +108,21 @@ async page => {
     await waitForLinks(sales, ["工作台", "项目列表", "销售报价", "价格库"]);
     const salesNav = sales.getByRole("navigation", exact("工作台模块"));
     await salesNav.screenshot({ path: "output/playwright/sales-workspace-navigation.png", animations: "disabled" });
-    const saleMenu = primaryLinks(sales).filter({ hasText: "销售报价" });
-    await saleMenu.press("ArrowDown");
+    const saleMenu = salesNav.getByRole("button", exact("销售报价"));
+    await saleMenu.click();
     await salesNav.getByRole("link", exact("客户管理")).waitFor();
     await sales.keyboard.press("Escape");
-    await salesNav.getByRole("button", exact("导航搜索")).click();
-    const salesQuery = salesNav.getByRole("combobox", exact("搜索视图"));
+    await sales.getByRole("button", exact("导航搜索")).click();
+    const salesQuery = sales.getByRole("combobox", exact("搜索视图"));
     for (const removed of ["技术待办", "技术任务", "采购跟进", "3D 模型配置"]) {
       await salesQuery.fill(removed);
-      await salesNav.getByText("未找到匹配的视图", { exact: true }).waitFor();
+      await sales.getByText("未找到匹配的视图", { exact: true }).waitFor();
     }
     await sales.keyboard.press("Escape");
-    await saleMenu.click();
+    await salesNav.getByRole("link", exact("全部报价")).click();
     await sales.locator("#sales-workbench:not([hidden])").waitFor();
-    await primaryLinks(sales).filter({ hasText: "价格库" }).click();
-    await sales.getByRole("main", exact("价格库")).getByRole("tab", exact("板料价格")).click();
+    await salesNav.getByRole("button", exact("价格库")).click();
+    await salesNav.getByRole("link", exact("板料价格")).click();
     await sales.locator("#price-library .price-table tbody tr").first().waitFor();
     checks.push("销售导航收起两项，报价、客户管理入口和价格库可用");
     assert(writes.length === 0, "本次界面验证只读");

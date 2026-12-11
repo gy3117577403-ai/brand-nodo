@@ -6,6 +6,7 @@ import { Card } from "./arc/card/card";
 import { Gauge } from "./arc/gauge/gauge";
 import { Progress } from "./arc/progress/progress";
 import { beijingQuoteDayKey, issuedQuotesInRange, sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
+import { confirmedOrderDay, type WorkbenchOrder } from "./home-order-data";
 import "./home-kpis.css";
 
 interface MetricRow {
@@ -205,27 +206,40 @@ function HomeKpiStrip({ metrics, onNavigate }: { metrics: HomeMetric[]; onNaviga
 
 interface PublishedMetricQuote extends SentQuoteRecord {
   requestId?: string;
+  customerOutcome?: "won" | "lost" | null;
   subject: string;
 }
 
 interface HomeKpiData {
   quotes: PublishedMetricQuote[];
   publishedAvailable: boolean;
+  orders: WorkbenchOrder[] | null;
   formatAmount: (amount: number) => string;
   quoteHref: (quote: PublishedMetricQuote) => string;
+  orderHref: (order: WorkbenchOrder) => string;
 }
 
-function salesMetrics({ quotes, publishedAvailable, formatAmount, quoteHref }: HomeKpiData): HomeMetric[] {
+function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteHref, orderHref }: HomeKpiData) {
   const today = beijingQuoteDayKey(Date.now());
   const monthly = issuedQuotesInRange(quotes, today.slice(0, 7) + "-01", today);
-  const missing = (id: string, title: string, message: string): HomeMetric => ({
-    id, title, value: "—", unit: "", note: message, detailLabel: title, emptyMessage: message, rows: []
-  });
+  const confirmed = orders?.filter(order => confirmedOrderDay(order).startsWith(today.slice(0, 7))) ?? [];
+  const responses = [...new Map(monthly.filter(quote => quote.customerOutcome)
+    .map(quote => [quote.requestId ?? JSON.stringify([quote.owner, quote.id]), quote])).values()];
+  const outcomeMetric = (outcome: "won" | "lost", title: string): HomeMetric => {
+    const decisions = responses.filter(quote => quote.customerOutcome === outcome);
+    return {
+      id: "quote-" + outcome, title, unit: "",
+      value: publishedAvailable && responses.length ? (100 * decisions.length / responses.length).toFixed(1) + "%" : "—",
+      note: responses.length ? decisions.length + " / " + responses.length + " 已反馈" : "暂无中标或失标反馈",
+      detailLabel: title, emptyMessage: publishedAvailable ? "暂无对应的客户反馈" : "报价发出记录暂不可用",
+      rows: decisions.map(quote => ({ id: quote.requestId ?? quote.id, title: quote.subject,
+        description: [quote.id, quote.customer].filter(Boolean).join(" · "), value: outcome === "won" ? "中标" : "失标", href: quoteHref(quote) })),
+    };
+  };
 
-  return [
-    missing("monthly-orders", "本月订单数量", "订单确认记录待接入"),
+  const monthlyMetrics: HomeMetric[] = [
     {
-      id: "monthly-quotes", title: "本月报价数量", unit: publishedAvailable ? "份" : "",
+      id: "monthly-quotes", title: "本月已发报价", unit: publishedAvailable ? "份" : "",
       value: publishedAvailable ? String(monthly.length) : "—", note: "按正式发出日期",
       detailLabel: "本月正式发出报价",
       emptyMessage: publishedAvailable ? "本月暂无正式发出的报价" : "报价发出记录暂不可用",
@@ -235,15 +249,27 @@ function salesMetrics({ quotes, publishedAvailable, formatAmount, quoteHref }: H
         value: formatAmount(sentQuoteAmountCents(quote) / 100), href: quoteHref(quote)
       }))
     },
-    missing("quote-won", "报价中标率", "待接入中标反馈"),
-    missing("quote-lost", "报价失标率", "待接入失标反馈")
+    {
+      id: "monthly-orders", title: "本月已确认订单", value: orders ? String(confirmed.length) : "—", unit: orders ? "单" : "",
+      note: orders ? "按订单确认日期" : "订单确认记录待接入", detailLabel: "本月已确认订单",
+      emptyMessage: orders ? "本月暂无已确认订单" : "订单确认记录待接入",
+      rows: confirmed.map(order => ({ id: order.id, title: order.name,
+        description: [order.id, order.customer, confirmedOrderDay(order)].filter(Boolean).join(" · "),
+        value: order.amount == null ? "—" : formatAmount(order.amount), href: orderHref(order) }))
+    }
   ];
+  return { monthlyMetrics, outcomes: [outcomeMetric("won", "报价中标率"), outcomeMetric("lost", "报价失标率")] };
 }
 
 export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: () => HomeKpiData,
   onNavigate: (event: MouseEvent) => void) {
   const root = createRoot(host);
   return (visible: boolean) => {
-    root.render(visible ? <HomeKpiStrip metrics={[...salesMetrics(getSalesData()), ...getMetrics()]} onNavigate={onNavigate} /> : null);
+    if (!visible) {
+      root.render(null);
+      return;
+    }
+    const { monthlyMetrics, outcomes } = salesMetrics(getSalesData());
+    root.render(<HomeKpiStrip metrics={[...monthlyMetrics, ...getMetrics(), ...outcomes]} onNavigate={onNavigate} />);
   };
 }

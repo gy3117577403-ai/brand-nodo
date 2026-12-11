@@ -6,6 +6,7 @@ import Badge from "./arc/badge/badge";
 import Button from "./arc/button/button";
 import { Select } from "./arc/select/select";
 import { selectionFileUrl } from "./selection-api";
+import { QuoteDetailTabs } from "./quote-detail-tabs";
 import {
   formatQuoteTime, quoteChannelLabels, quoteInputTime, quoteOutcomeLabels, quoteTimeInput,
   readQuoteVersion, registerQuoteDispatch, saveQuoteFollowup,
@@ -15,6 +16,7 @@ import "./quote-flow.css";
 
 interface QuoteFlowOptions {
   version: QuoteVersionSummary;
+  readOnly?: boolean;
   versions: { label: string; href: string; current: boolean }[];
   focusFollowup: boolean;
   formatAmount: (amount: number) => string;
@@ -47,8 +49,8 @@ function QuoteLines({ version, formatAmount }: { version: QuoteVersion; formatAm
       </li>)}
     </ul>
     <dl className="quote-flow-facts">
-      <div><dt>批准记录</dt><dd>{version.approvalRef} · {version.approvedBy}</dd></div>
-      <div><dt>批准时间</dt><dd><Timestamp value={version.approvedAt} /></dd></div>
+      <div><dt>{version.approvalRequired === false ? "定稿记录" : "批准记录"}</dt><dd>{version.approvalRef} · {version.approvedBy}</dd></div>
+      <div><dt>{version.approvalRequired === false ? "定稿时间" : "批准时间"}</dt><dd><Timestamp value={version.approvedAt} /></dd></div>
       {version.validUntil && <div><dt>报价有效期</dt><dd><Timestamp value={version.validUntil} /></dd></div>}
     </dl>
     {version.dispatch && <div className="quote-flow-dispatch-receipt">
@@ -62,13 +64,14 @@ function QuoteLines({ version, formatAmount }: { version: QuoteVersion; formatAm
   </section>;
 }
 
-function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }: QuoteFlowOptions) {
+function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, readOnly = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [formRevision, setFormRevision] = useState(0);
+  const [outcome, setOutcome] = useState("");
   const [dispatchTime] = useState(() => quoteTimeInput(Date.now(), 19));
   const heading = useRef<HTMLHeadingElement>(null);
   const followupHeading = useRef<HTMLHeadingElement>(null);
@@ -108,7 +111,10 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
       setDetail(saved);
       setNotice(message);
       followupId.current = null;
-      if (resetForm) setFormRevision(previous => previous + 1);
+      if (resetForm) {
+        setOutcome("");
+        setFormRevision(previous => previous + 1);
+      }
     } catch (failure) {
       if (active.current) setError(failure instanceof Error ? failure.message : "保存失败，请重试。");
     } finally {
@@ -148,8 +154,9 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
       <div>
         <div className="quote-flow-reference">
           <span className="tabular">{current.code} / {current.version}</span>
-          <Badge tone={current.dispatch ? "success" : "neutral"} size="sm">
-            {current.dispatch ? "已发出" : "已批准待发出"}
+          <Badge className={`status quote-flow-status ${current.dispatch ? "teal" : "gray"}`}
+            tone={current.dispatch ? "success" : "neutral"} size="sm">
+            {current.dispatch ? "已发出" : current.approvalRequired === false ? "已定稿待发出" : "已批准待发出"}
           </Badge>
         </div>
         <h1 ref={heading} tabIndex={-1}>{current.subject}</h1>
@@ -178,11 +185,13 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
           {detail.nextFollowup?.nextAt && <p className="quote-flow-appointment">
             <span>下次跟进</span><strong><Timestamp value={detail.nextFollowup.nextAt} /></strong>
           </p>}
-          <form className="quote-flow-form" key={formRevision} onSubmit={followup}>
+          {!readOnly && <form className="quote-flow-form" key={formRevision} onSubmit={followup}>
             <div className="quote-flow-fields">
-              <Select label="客户反馈" name="outcome" placeholder="选择反馈" options={outcomeOptions} disabled={busy} />
+              <Select label="客户反馈" name="outcome" placeholder="选择反馈" options={outcomeOptions} disabled={busy}
+                onValueChange={setOutcome} />
+              {outcome === "won" || outcome === "lost" ? <span className="quote-flow-field">关联明细<strong>整版报价</strong></span> :
               <Select label="关联明细" name="lineId" defaultValue="all" disabled={busy}
-                options={[{ value: "all", label: "整版报价" }, ...detail.lines.map(line => ({ value: line.lineId, label: line.name }))]} />
+                options={[{ value: "all", label: "整版报价" }, ...detail.lines.map(line => ({ value: line.lineId, label: line.name }))]} />}
             </div>
             <label className="quote-flow-field">
               沟通记录
@@ -196,7 +205,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
             <div className="quote-flow-actions">
               <Button type="submit" size="sm" variant="primary" disabled={busy}>{busy ? "正在保存…" : "保存跟进"}</Button>
             </div>
-          </form>
+          </form>}
           <div className="quote-flow-history">
             <h3>沟通记录</h3>
             {detail.followups.length ? <ol aria-label="本版沟通记录" role="list">
@@ -212,7 +221,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
               </li>)}
             </ol> : <p className="quote-flow-empty">本版暂无沟通记录</p>}
           </div>
-        </> : <form className="quote-flow-form" onSubmit={dispatch}>
+        </> : readOnly ? <p className="quote-flow-empty">等待报价负责人登记发出。</p> : <form className="quote-flow-form" onSubmit={dispatch}>
           <label className="quote-flow-field">
             实际发出时间（北京时间）
             <input type="datetime-local" name="occurredAt" required step="1" defaultValue={dispatchTime} disabled={busy} />
@@ -235,6 +244,11 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged }
         <p className={notice ? "quote-flow-saved" : "sr-only"} role="status">{notice}</p>
       </section>
     </div>}
+    {detail && <QuoteDetailTabs formatAmount={formatAmount} total={detail.amountCents / 100}
+      lines={detail.lines.map(line => ({
+        id: line.lineId, name: line.name, specification: line.specification, unit: line.unit, quantity: line.quantity,
+        unitPrice: line.unitPriceCents / 100, amount: line.amountCents / 100,
+      }))} />}
   </article>;
 }
 

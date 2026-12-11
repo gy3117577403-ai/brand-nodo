@@ -1,12 +1,15 @@
 import { workspaceApiOrigin } from "./selection-api";
+import type { WorkbenchOrder } from "./home-order-data";
 
-const base = workspaceApiOrigin + "/api/quote-flow/versions";
+const base = workspaceApiOrigin + "/api/quote-flow";
 export const quoteChannelLabels = { email: "邮件", wechat: "微信", platform: "客户平台", other: "其他" };
 export const quoteOutcomeLabels = {
   received: "客户已收到",
   negotiating: "议价中",
   drawing_change: "要求改图",
   price_change: "要求改价",
+  won: "中标",
+  lost: "失标",
   other: "其他反馈",
 };
 
@@ -14,6 +17,7 @@ export interface ApprovedLine {
   lineId: string;
   name: string;
   specification: string;
+  note?: string;
   quantity: number;
   unit: string;
   unitPriceCents: number;
@@ -47,6 +51,8 @@ export interface QuoteVersionSummary {
   customer: string;
   subject: string;
   owner: string;
+  ownerId?: string;
+  approvalRequired?: boolean;
   amountCents: number;
   validUntil: string | null;
   approvedAt: string;
@@ -56,6 +62,9 @@ export interface QuoteVersionSummary {
   process: string;
   dispatch: QuoteDispatch | null;
   nextFollowup: QuoteFollowup | null;
+  customerOutcome?: "won" | "lost" | null;
+  customerOutcomeNote?: string | null;
+  firstFeedbackAt?: string | null;
   firstLine: ApprovedLine;
   lineCount: number;
 }
@@ -85,13 +94,15 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
   return data;
 }
 
-export const listQuoteVersions = () => request<QuoteVersionSummary[]>("");
+export const listSalesOrders = () => request<{ orders: WorkbenchOrder[] | null }>("/orders");
+export const importSalesOrders = (manifest: object) => request<{ count: number }>("/orders", manifest);
+export const listQuoteVersions = () => request<QuoteVersionSummary[]>("/versions");
 export const readQuoteVersion = (id: string, signal?: AbortSignal) =>
-  request<QuoteVersion>("/" + encodeURIComponent(id), undefined, signal);
+  request<QuoteVersion>("/versions/" + encodeURIComponent(id), undefined, signal);
 export const registerQuoteDispatch = (id: string, body: QuoteDispatch) =>
-  request<QuoteVersion>("/" + encodeURIComponent(id) + "/dispatch", body);
+  request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/dispatch", body);
 export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recordedAt"> & { previousId: string | null }) =>
-  request<QuoteVersion>("/" + encodeURIComponent(id) + "/followups", body);
+  request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/followups", body);
 
 const beijingOffset = 8 * 60 * 60 * 1000;
 const timestampFormat = new Intl.DateTimeFormat("zh-CN", {

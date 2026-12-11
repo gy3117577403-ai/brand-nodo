@@ -7,6 +7,8 @@ import { ChevronLeft as NavArrowLeft, ChevronRight as NavArrowRight } from "luci
 import { AnimatePresence, LayoutGroup, animate, motion, useReducedMotion } from "motion/react";
 import type { AnimationPlaybackControls, Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
+import { SegmentScroll } from "../segment-scroll";
+import stripStyles from "../segment-scroll.module.css";
 import styles from "./tabs.module.css";
 
 type RootProps = ComponentPropsWithoutRef<typeof TabsPrimitive.Root>;
@@ -32,9 +34,19 @@ export function Tabs({ value, defaultValue, onValueChange, className, ...props }
   return <TabsContext.Provider value={{ active, layoutId, direction, panelHeightRef, leavingRectRef }}><LayoutGroup id={layoutId}><TabsPrimitive.Root {...props} ref={root} className={[styles.root, className].filter(Boolean).join(" ")} value={active} onValueChange={handleChange}/></LayoutGroup></TabsContext.Provider>;
 }
 
-export function TabsList({ className, scrollLabels, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.List> & {
+type ListProps = ComponentPropsWithoutRef<typeof TabsPrimitive.List> & {
   scrollLabels?: { left: string; right: string };
-}) {
+};
+
+export function TabsList({ variant, className, scrollLabels, ...props }: ListProps & { variant?: "workbench" }) {
+  const { active } = useContext(TabsContext);
+  if (variant) return <SegmentScroll active={active} variant={variant}>{list =>
+    <TabsPrimitive.List {...props} ref={list} className={[stripStyles.list, className].filter(Boolean).join(" ")} />
+  }</SegmentScroll>;
+  return <ScrollableTabsList {...props} className={className} scrollLabels={scrollLabels} />;
+}
+
+function ScrollableTabsList({ className, scrollLabels, ...props }: ListProps) {
   const { active } = useContext(TabsContext);
   const reduced = useReducedMotion();
   const shell = useRef<HTMLDivElement>(null);

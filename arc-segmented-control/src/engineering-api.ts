@@ -17,7 +17,26 @@ export interface EngineeringSummary {
   conclusion: string;
   resubmitted: boolean;
   updated: string;
+  change?: ConfigurationChange | null;
 }
+
+export interface ConfigurationChange {
+  id: string;
+  state: "pending" | "applying" | "applied" | "rejected" | "failed" | "superseded";
+  reason: string;
+  author: string;
+  decisionBy: string;
+  decisionNote: string;
+  created: string;
+  decided: string;
+  revision: number | null;
+  differences: { label: string; before: string; after: string }[];
+}
+
+export const configurationChangeLabel: Record<ConfigurationChange["state"], string> = {
+  pending: "待销售审批", applying: "销售已同意 · 正在生成三维",
+  applied: "变更已生效", rejected: "销售退回", failed: "三维生成失败", superseded: "原单已换版",
+};
 
 export interface EngineeringTask extends EngineeringSummary {
   restricted?: boolean;
@@ -41,6 +60,270 @@ export interface EngineeringTask extends EngineeringSummary {
 export interface EngineeringQueue {
   member: string;
   tasks: EngineeringTask[];
+}
+
+export type CabinetDimensions = Record<"width" | "depth" | "height", number>;
+export type CabinetModel = "AE-101" | "AE-202";
+export type DoorHinge = "left" | "right" | "";
+export const hinges = [{ value: "left", label: "左开门（左铰链）" }, { value: "right", label: "右开门（右铰链）" }];
+export const hingeName = (value: string) => hinges.find(option => option.value === value)?.label ?? "门向待确认";
+export const sheetCategories = { cold_rolled: "冷轧板", galvanized: "镀锌板", stainless: "不锈钢板" };
+export type SheetCategory = keyof typeof sheetCategories;
+export type SheetKey = "body" | "wrap" | "top" | "bottom" | "door" | "mount" | "brace";
+export interface SheetChoice {
+  category: SheetCategory;
+  thickness: number;
+  grade?: string;
+  condition?: string;
+  finish?: string;
+  note?: string;
+  id?: string;
+  revision?: number;
+}
+export type CabinetStock = Partial<Record<SheetKey, SheetChoice>>;
+
+export interface CabinetBoard extends SheetChoice {
+  key: Exclude<SheetKey, "body">;
+  group: "body" | "door" | "mount";
+  name: string;
+  material: string;
+  materialSource: string;
+  thicknessSource: string;
+  override: boolean;
+}
+
+export interface CabinetSpec {
+  dimensions: CabinetDimensions;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  sheetStock: CabinetStock;
+  boards: CabinetBoard[];
+}
+
+export interface CabinetPartInput {
+  id: string;
+  kind: ModelKind;
+  version: number | null;
+  perUnit: number;
+  placement?: { u: number; v: number };
+}
+
+export interface CabinetPart extends CabinetPartInput {
+  name: string;
+  code: string;
+  specification: string;
+  unit: string;
+  origin: "sales" | "engineering";
+  state: "draft" | "placeable" | "review" | "unlinked";
+  partId: string | null;
+  note: string;
+}
+
+export interface CabinetPreview extends CabinetSpec {
+  revision: number;
+  state: "queued" | "running" | "ready" | "failed";
+  message: string;
+  created: string;
+  parts: CabinetPart[] | null;
+  standardParts: EngineeringTask["parts"]["standard"];
+  holes: CabinetHole[];
+  meshUrl: string | null;
+}
+
+export interface CabinetFace {
+  id: string;
+  part: string;
+  name: string;
+  axes: string;
+  width: number;
+  height: number;
+  margin: number;
+  origin?: [number, number, number];
+  uAxis?: [number, number, number];
+  vAxis?: [number, number, number];
+  normal?: [number, number, number];
+}
+
+export interface CabinetPoint {
+  face: string;
+  u: number;
+  v: number;
+}
+
+export type CutContour = [x: number, y: number, bulge: number][];
+
+export interface ManualHoleBoard {
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  width: number;
+  height: number;
+  reverseU: boolean;
+}
+
+export type HoleEdgeMeasure<Side extends string> = { from: Side; to: "center" | "edge"; distance: number };
+export type ManualHoleEdges = {
+  horizontal: HoleEdgeMeasure<"left" | "right">;
+  vertical: HoleEdgeMeasure<"bottom" | "top">;
+};
+export type ManualDatumReference = { kind: "corner"; corner: HoleDatumCorner } | { kind: "point"; u: number; v: number };
+export type ManualHoleDatum = { reference: ManualDatumReference; horizontal: number; vertical: number };
+export type ManualHolePlacement = { board: ManualHoleBoard; edges?: ManualHoleEdges; datum?: ManualHoleDatum; copiedFrom?: string };
+
+export type CabinetHole = CabinetPoint & {
+  id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
+  sourceDatum?: HoleImportDatum;
+  manualPlacement?: ManualHolePlacement;
+} & (
+  { type: "circle"; diameter: number } |
+  { type: "rectangle" | "slot"; width: number; height: number } |
+  { type: "profile"; width: number; height: number; contour: CutContour }
+);
+
+export interface CabinetConfiguration {
+  task: EngineeringTask;
+  source: CabinetSpec;
+  sourceParts: CabinetPart[];
+  worker: "online" | "offline" | "unconfigured";
+  viewerAvailable: boolean;
+  editable: boolean;
+  activeRevision: number | null;
+  returnedDraft?: Omit<CabinetChangeInput, "version" | "baseRevision" | "parts"> & { parts: CabinetPart[] };
+  changeError?: string;
+  previews: CabinetPreview[];
+  drawingVersions: { id: string; label: string; historical: boolean }[];
+}
+
+export interface CabinetChangeInput {
+  version: number;
+  baseRevision: number | null;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: CabinetDimensions;
+  sheetStock: CabinetStock;
+  parts: CabinetPartInput[];
+  holes: CabinetHole[];
+  reason: string;
+}
+
+export interface ModelProject {
+  id: string;
+  source: "sales" | "local";
+  name: string;
+  detail: string;
+  status: string;
+}
+
+export interface CabinetDraft {
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: Record<keyof CabinetDimensions, string>;
+  sheetStock: CabinetStock;
+  parts: CabinetPart[];
+  holes: CabinetHole[];
+  lastHoleGroup?: string[];
+  lastHoleRemoval?: { holes: CabinetHole[]; lastHoleGroup?: string[] };
+  reason: string;
+}
+
+export interface CabinetDraftBase {
+  taskVersion: number | null;
+  revision: number | null;
+}
+
+export interface SavedCabinetDraft {
+  version: number;
+  value: CabinetDraft | null;
+  base: CabinetDraftBase;
+  savedAt: string;
+  stale: boolean;
+}
+
+export interface ModelProjectConfiguration extends Omit<CabinetConfiguration, "task"> {
+  project: ModelProject;
+  task: EngineeringTask | null;
+  workingDraft: SavedCabinetDraft;
+  workingPreview: (CabinetPreview & { draftVersion: number }) | null;
+  plateReview?: CabinetPreview | null;
+}
+
+export type ModelProjectSaveDecision =
+  | { state: "unchanged"; revision: number }
+  | { state: "confirm"; revision: number; confirmation: string; differences: ConfigurationChange["differences"] };
+
+export interface NewModelProject {
+  id: string;
+  name: string;
+  model: CabinetModel;
+  doorHinge: DoorHinge;
+  dimensions: CabinetDraft["dimensions"];
+  material: string;
+  thickness: string;
+}
+
+export interface CabinetSheetRow {
+  key: string;
+  name: string;
+  code: string;
+  material: string;
+  thickness: number;
+  quantity: number;
+  area: number;
+  weight: number;
+  cutArea?: number;
+  netArea?: number;
+  areaSource: "original" | "derived" | "pending";
+  needsReview: boolean;
+  imageUrl: string;
+}
+
+export interface CabinetTakeoffResult {
+  sheet: { rows: CabinetSheetRow[]; pieces: number; area: number; weight: number; density: number; reviewCount: number; mirrored?: boolean };
+  coating: { area: number; rows: {
+    key: string; faces: number; outer: number; inner: number; other: number; area: number;
+  }[] };
+}
+
+export interface CabinetTakeoffStatus {
+  revision: number;
+  state: "idle" | "queued" | "running" | "failed" | "ready";
+  worker: CabinetConfiguration["worker"];
+  canGenerate: boolean;
+  message: string;
+  result: CabinetTakeoffResult | null;
+}
+
+export interface CabinetDrawingSheet {
+  key: string;
+  name: string;
+  category: "assembly" | "formed" | "flat" | "weld" | "schedule" | "bom";
+  code: string;
+  preview: string;
+  dwg: string;
+  cut: string | null;
+}
+
+export interface CabinetDrawingLink { name: string; url: string }
+
+export interface CabinetDrawingVersion {
+  revision: number;
+  current: boolean;
+  state: CabinetDrawingStatus["state"];
+  sheetCount: number;
+  hasTakeoff: boolean;
+  archivedAt: string | null;
+}
+
+export interface CabinetDrawingStatus {
+  revision: number;
+  state: "idle" | "queued" | "running" | "failed" | "ready" | "reference";
+  progress: number;
+  message: string;
+  canGenerate: boolean;
+  engineAvailable: boolean;
+  sheets: CabinetDrawingSheet[];
+  downloads: CabinetDrawingLink[];
+  versions: CabinetDrawingVersion[];
+  base: { label: string; dimensions: CabinetPreview["dimensions"]; sheets: CabinetDrawingSheet[] } | null;
 }
 
 export interface EngineeringModelEntry {
@@ -97,7 +380,7 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
       headers: body instanceof FormData
         ? { "X-NODO-Request": "engineering" }
         : { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
-      body: body instanceof FormData ? body : JSON.stringify(body),
+      body: body instanceof FormData ? body : JSON.stringify(body), signal,
     } : { cache: "no-store", signal });
   } catch {
     throw new Error("暂时无法连接技术交接服务，请重试。");
@@ -107,7 +390,116 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
   return data;
 }
 
-export const getEngineeringQueue = () => request<EngineeringQueue>("");
+export const getEngineeringQueue = (signal?: AbortSignal) => request<EngineeringQueue>("", undefined, signal);
+
+const projectPath = (id: string) => "/model-projects/" + encodeURIComponent(id);
+export const getModelProjects = (signal: AbortSignal) =>
+  request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, signal);
+export const getModelProject = (id: string, signal: AbortSignal) =>
+  request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
+export const createLocalModelProject = (data: NewModelProject) =>
+  request<ModelProjectConfiguration>("/model-projects", data);
+export const deleteLocalModelProject = (id: string) =>
+  request<{ deleted: true }>(projectPath(id) + "/delete", {});
+export const saveModelDraft = (id: string, version: number, base: CabinetDraftBase, value: CabinetDraft | null) =>
+  request<SavedCabinetDraft>(projectPath(id) + "/draft", { version, base, value });
+export const generateProjectModel = (id: string, version: number, confirmation?: string) =>
+  request<ModelProjectConfiguration & { saveDecision?: ModelProjectSaveDecision }>(
+    projectPath(id) + "/generate", { version, confirmation },
+  );
+export const previewProjectPlates = (id: string, version: number) =>
+  request<ModelProjectConfiguration>(projectPath(id) + "/plate-review", { version });
+
+export type HoleContourIssue = {
+  id: number; reason: "gap" | "branch" | "multiple";
+  x: number; y: number; width: number; height: number;
+};
+
+export interface HoleImportDrawing {
+  unit: "" | "mm" | "cm" | "m" | "inch";
+  image?: { width: number; height: number };
+  drawing?: { left: number; top: number; right: number; bottom: number };
+  layers: string[];
+  holes: Array<{
+    id: number; x: number; y: number; layer: string; layers?: string[];
+    reference?: boolean; crossLayerEdges?: number; reviewReason?: "branch";
+  } & (
+    { type: "circle"; diameter: number } |
+    { type: "rectangle" | "slot"; width: number; height: number } |
+    { type: "profile"; width: number; height: number; contour?: CutContour }
+  )>;
+  contourIssues?: HoleContourIssue[];
+  guides?: { horizontal: [number, number, number][]; vertical: [number, number, number][] };
+}
+
+export type HoleImportStatus = { id: string; name: string } & (
+  { state: "ready"; geometry: HoleImportDrawing; preview: boolean } |
+  { state: "pending" | "failed"; message: string }
+);
+
+export type HoleContourRoles = { frames: number[]; review: number[] };
+export type ImportedCabinetHole = CabinetHole & {
+  sourceId: string; sourceContourId: number; sourceScale: number; sourceDatum: HoleImportDatum; confirmedOpening: boolean;
+};
+
+export type HoleDatumCorner = "左下" | "右下" | "左上" | "右上";
+export type HoleDatum = {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  scale: number;
+  turn: 0 | 90 | 180 | 270;
+  flip: boolean;
+  sourceCorner: HoleDatumCorner | null;
+  targetCorner: HoleDatumCorner | null;
+};
+export type HoleImportDatum = HoleDatum & { reverseU: boolean };
+export type HoleDatumState = { state: "empty"; version: null } | {
+  version: string; sourceId: string; sourceName: string;
+} & ({ state: "fixed"; datum: HoleDatum } | { state: "stale"; reason: "drawing" | "surface" });
+type HoleDatumAction = { action: "read"; sourceId?: string } |
+  { action: "unlock"; sourceId: string; version: string } |
+  { action: "lock"; sourceId: string; version: string | null; datum: HoleDatum };
+
+const holeImportPath = (project: string) => projectPath(project) + "/hole-imports";
+export const holeImportFileUrl = (project: string, id: string, kind: "preview" | "original") =>
+  base + holeImportPath(project) + "/" + encodeURIComponent(id) + "/" + kind;
+export const startHoleImport = (project: string, data: {
+  face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+} & ({ name: string; content: string } | { sourceId: string }), signal: AbortSignal) =>
+  request<{id: string}>(holeImportPath(project), data, signal);
+export const applyHoleImports = (project: string, data: {
+  holes: ImportedCabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+}, signal: AbortSignal) => request<SavedCabinetDraft>(holeImportPath(project) + "/apply", data, signal);
+export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
+  request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
+export const getHoleContourRoles = (project: string, data: {
+  sourceId: string; geometryRevision: number; draftGeometry: boolean;
+}, signal: AbortSignal) => request<HoleContourRoles>(holeImportPath(project) + "/roles", data, signal);
+export const requestHoleDatum = (project: string, data: {
+  face: string; geometryRevision: number; draftGeometry: boolean;
+} & HoleDatumAction, signal: AbortSignal) =>
+  request<HoleDatumState>(holeImportPath(project) + "/datum", data, signal);
+
+export const initializeCabinet = (task: string) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/cabinet", { action: "initialize" });
+export const submitCabinetChange = (task: string, draftVersion: number) =>
+  request<CabinetConfiguration>("/" + encodeURIComponent(task) + "/changes", { draftVersion });
+export const decideCabinetChange = (task: string, change: string, action: "approve" | "return", note: string) =>
+  request<SelectionDoc>("/" + encodeURIComponent(task) + "/changes/" + encodeURIComponent(change), { action, note });
+
+const cabinetRevisionPath = (task: string, revision: number, workspace: boolean) =>
+  (workspace ? projectPath(task) + "/previews/" : "/" + encodeURIComponent(task) + "/cabinet/") + revision;
+const takeoffPath = (task: string, revision: number, workspace: boolean) =>
+  cabinetRevisionPath(task, revision, workspace) + "/takeoff";
+export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal, workspace = false) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), undefined, signal);
+export const generateCabinetTakeoff = (task: string, revision: number, workspace = false) =>
+  request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), {});
+
+export const getCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
+  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", undefined, signal);
+export const generateCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
+  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", {}, signal);
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);
