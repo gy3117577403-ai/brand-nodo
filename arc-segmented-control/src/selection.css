@@ -466,7 +466,7 @@
   box-shadow: 0 14px 64px #172e2529;
 }
 .sel-dialog.arc-workbench-theme {
-  --control-on: var(--green-ink);
+  --control-on: var(--focus);
   padding: 0;
   z-index: 91;
 }

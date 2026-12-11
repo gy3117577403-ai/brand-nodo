@@ -16,9 +16,9 @@ export type WorkOrder = {
 };
 export type CustomerEntry = Customer & { unfiled?: true };
 const money = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
-const day = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 const month = new Intl.DateTimeFormat("en", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" });
-const displayDate = (value?: string | null) => value && Number.isFinite(Date.parse(value))
+export const displayDate = (value?: string | null) => value && Number.isFinite(Date.parse(value))
   ? /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : day.format(new Date(value)) : "—";
 export const amountText = (amount?: number | null) =>
   typeof amount === "number" && Number.isFinite(amount) ? money.format(amount) : "—";
@@ -132,7 +132,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
   return <section className="customer-card customer-profile" aria-label="客户档案">
     <header className="customer-profile-header">
       <div className="customer-profile-title">
-        <div><h1 ref={heading} tabIndex={-1}>{c.name}</h1>
+        <div><h1 className="workspace-detail-title" ref={heading} tabIndex={-1}>{c.name}</h1>
           <div className="customer-profile-meta"><span>{c.status}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
             {c.region && <span><MapPin size={13}/>{c.region}</span>}<span>负责人 {owner || "—"}</span></div></div>
@@ -147,7 +147,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
       </div>
     </header>
     <Tabs defaultValue="overview" className="customer-tabs">
-      <TabsList aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
+      <TabsList variant="workbench" aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
         <TabsTrigger value="credit">信用与结算</TabsTrigger><TabsTrigger value="business">经营</TabsTrigger>
         <TabsTrigger value="compare">对比</TabsTrigger><TabsTrigger value="changes">变更历史</TabsTrigger></TabsList>
       <TabsContent value="overview">
@@ -161,7 +161,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         <div className="customer-profile-grid">
           <section className="customer-info-panel"><h3>客户基本资料</h3><dl className="customer-facts">
             <ReadField label="客户名称" value={c.name}/><ReadField label="客户简称" value={c.alias}/>
-            <ReadField label="合作起始" value={c.profile?.since ?? orders?.map(item => item.confirmedOn ?? "").filter(Boolean).sort()[0]}/>
+            <ReadField label="合作起始" value={displayDate(c.profile?.since ?? orders?.map(item => item.confirmedOn ?? "").filter(Boolean).sort()[0])}/>
             <ReadField label="负责人" value={owner}/><ReadField label="客户状态" value={c.status}/>
             <ReadField label="联系人" value={main?.name}/><ReadField label="联系电话" value={main?.phone}/>
             <ReadField label="联系邮箱" value={main?.email}/><ReadField label="收货地址" value={address?.address}/>

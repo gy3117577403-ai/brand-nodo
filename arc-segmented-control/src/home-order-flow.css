@@ -202,7 +202,8 @@
   color: var(--accent);
 }
 .order-flow-card-top .pipeline-source {
-  font: 650 12px/17px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 650 var(--workspace-caption-size)/17px var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
 }
 .order-flow-card-top svg { flex: none; }
 .order-flow-subject { font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }

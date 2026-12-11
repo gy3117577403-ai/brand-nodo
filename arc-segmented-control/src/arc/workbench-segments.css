@@ -1,7 +1,7 @@
 :root [data-segment-style="workbench"] {
   --border: var(--line);
   --surface-muted: var(--well);
-  --surface: var(--neutral-0);
+  --surface: var(--selected);
   --foreground: var(--text);
   --text-muted: var(--muted);
   --control-height-sm: 30px;
@@ -13,8 +13,6 @@
   border-color: var(--border);
   font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
 }
-
-:root[data-theme="dark"] [data-segment-style="workbench"] { --surface: var(--raised); }
 
 [data-segment-pointer] [data-value]:focus-visible { outline: none; }
 

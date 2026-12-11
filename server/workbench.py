@@ -1139,6 +1139,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, encoded({"role": role}).encode(), extra={
                 "Set-Cookie": "nodo_sales_workspace=" + value + "; Path=/; HttpOnly; SameSite=Strict",
             })
+        if path == WORKSPACE + "/technical-orders":
+            role = self.role
+            need(role in TECHNICAL_OWNERS, "当前岗位无权查看技术订单。", 403)
+            need(self.command == "GET", "技术订单接口仅支持读取。", 405)
+            owners = tuple(TECHNICAL_OWNERS.values()) if role == "engineering-supervisor" else (self.account_id,)
+            db = connect(self.server.db_path)
+            try:
+                with db:
+                    db.execute("BEGIN")
+                    orders = quote_flow.technical_orders(db, COMPANY, owners)
+                return self.reply(200, encoded({"orders": orders}).encode())
+            finally:
+                db.close()
         need(self.role == "supervisor", "当前岗位无权查看或处理团队审批。", 403)
         db = connect(self.server.db_path)
         try:

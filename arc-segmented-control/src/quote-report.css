@@ -19,7 +19,7 @@
 .quote-report-header { justify-content: space-between; }
 .quote-report-navigation, .quote-report-panel { display: grid; gap: 16px; min-width: 0; }
 .quote-report .quote-report-panel { margin-top: 0; max-inline-size: 100%; }
-.quote-report-header a, .quote-report table a { color: var(--focus); text-decoration: none; }
+.quote-report-header a, .quote-report table a { color: var(--workspace-link-ink); text-decoration: none; }
 .quote-report table a { font-weight: 700; }
 .quote-report-header a:hover, .quote-report table a:hover { text-decoration: underline; }
 .quote-report :is(.quote-report-header a, .quote-report-actions button, .quote-report-filters :is(button, select)) {

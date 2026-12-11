@@ -59,6 +59,32 @@ function projectApprovedQuote(approved) {
   };
 }
 
+function previewQuoteVersion(quote) {
+  const approvedAt = quote.stage === "sent" ? "2026-11-27T11:00:00+08:00" : quote.updated + "+08:00";
+  const requestId = "preview-" + quote.id;
+  const amountCents = quote.quantity * quote.unitPrice * 100;
+  const firstLine = {
+    lineId: requestId + "-1", name: quote.product ?? quote.subject, specification: quote.specification,
+    quantity: quote.quantity, unit: "件", unitPriceCents: quote.unitPrice * 100, amountCents,
+    drawing: quote.drawing?.file ?? "", revision: quote.drawing?.revision ?? "", fileId: null
+  };
+  const dispatch = quote.stage === "sent"
+    ? { occurredAt: quote.updated, channel: "email", recipient: "演示客户联系人" } : null;
+  const nextFollowup = dispatch ? {
+    id: requestId + "-followup", lineId: null, outcome: "received", note: "确认客户对本版报价的反馈。",
+    nextAt: salesDayFormat.format(Date.now()) + "T23:59:00+08:00", recordedAt: "2026-12-09T15:00:00+08:00"
+  } : null;
+  const detail = {
+    id: requestId + "-" + quote.version, quoteId: requestId, number: Number(quote.version.slice(1)),
+    code: quote.id, version: quote.version, customer: quote.customer, subject: quote.subject,
+    owner: quote.owner, ownerId: quote.ownerId, amountCents, validUntil: null,
+    material: quote.material ?? "", process: quote.process ?? "",
+    approvedAt, approvedBy: "销售主管", approvalRef: "DEMO-" + quote.id, firstLine, lineCount: 1,
+    dispatch, nextFollowup, lines: [firstLine], followups: nextFollowup ? [nextFollowup] : []
+  };
+  return { ...projectApprovedQuote(detail), isExample: true, previewRecord: detail };
+}
+
 function salesQuoteAmount(quote) {
   if (quote.amountCents !== undefined) return quote.amountCents / 100;
   return quote.unitPrice === null || quote.quantity === null ? null : quote.unitPrice * quote.quantity;
@@ -145,6 +171,12 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     example.isExample = true;
     example.owner = "林予安";
     example.ownerId = "lin";
+  }
+  if (canUseSales && intakeOptions.previewTodos) {
+    for (const code of ["S00043", "S00039"]) {
+      const index = quotes.findIndex(quote => quote.id === code);
+      quotes[index] = previewQuoteVersion(quotes[index]);
+    }
   }
   const deletedDrafts = new Set();
   let published = [];
@@ -550,7 +582,11 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   period.addEventListener("change", renderStatistics);
   exportButton.addEventListener("click", exportList);
   function findQuote(id, requestId, version = null) {
-    if (version) return published.find(item => item.id === id && item.version === version && (!requestId || item.requestId === requestId));
+    if (version) {
+      const matches = item => item.id === id && item.version === version && (!requestId || item.requestId === requestId);
+      return published.find(matches) ?? workingQuotes().find(item =>
+        item.previewRecord && matches(item) && (supervisor || ownsQuote(item)));
+    }
     return currentQuotes().find(item => requestId ? (item.requestId ?? item.intake?.requestId) === requestId : item.id === id);
   }
   function findDraft(id, requestId) {
@@ -882,25 +918,18 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     };
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct);
 
-    const selectWorkspaceTab = (active, focus = false) => {
+    const selectWorkspaceTab = active => {
       tabs.forEach((tab, index) => {
         const selected = tab === active;
         tab.setAttribute("aria-selected", selected);
         tab.tabIndex = selected ? 0 : -1;
         panels[index].hidden = !selected;
-        if (selected && focus) tab.focus();
       });
     };
-    tabs.forEach((tab, index) => {
+    tabs.forEach(tab => {
       tab.addEventListener("click", () => selectWorkspaceTab(tab));
-      tab.addEventListener("keydown", event => {
-        const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
-          Home: 0, End: tabs.length - 1 }[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        selectWorkspaceTab(tabs[next], true);
-      });
     });
+    bindWorkspaceTabKeys(tabs[0].parentElement);
     recordContent.append(element);
     element.querySelector(".sales-workspace-products h2").focus({ preventScroll: true });
     renderOutputAvailability();
@@ -1104,18 +1133,20 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
     const current = preview ? "报价单" : label;
     recordLine.textContent = current;
+    if (current || !code) recordCode.removeAttribute("aria-current");
+    else recordCode.setAttribute("aria-current", "page");
     recordLine.hidden = !current;
     recordLineSeparator.hidden = !current;
     document.title = [current, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
   }
 
   function renderOutputAvailability() {
-    const approved = Boolean(outputQuote?.versionId && outputQuote.approved.lineCount > 0);
+    const approved = Boolean(outputQuote?.versionId && !outputQuote.previewRecord && outputQuote.approved.lineCount > 0);
     const draft = !outputQuote?.versionId && outputQuote?.intake?.kind === "quote" &&
       !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion
       ? selectionControls?.draftOutput : undefined;
     const readable = approved || Boolean(draft?.generate);
-    const generateReason = readable || !outputQuote ? "" : draft?.reason
+    const generateReason = readable || !outputQuote ? "" : outputQuote.previewRecord ? "本地演示报价仅供查看。" : draft?.reason
       || (outputQuote.stage === "approval" ? "本版正在审核，批准后可生成正式报价单。"
         : outputQuote.stage === "revision" ? "本版已退回，请修改并重新提交审核。"
         : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先添加产品，再提交报价核算。"
@@ -1851,6 +1882,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       const focusFollowup = location.hash === "#customer-followup";
       disposeRecord = window.WorkbenchArcScope.mountQuoteFlow(recordContent, {
         version: quote.approved,
+        previewRecord: quote.previewRecord,
         versions: published.filter(item => item.requestId === quote.requestId)
           .sort((a, b) => a.approved.number - b.approved.number).map(item => ({
             label: item.version, href: salesRecordUrl(item, undefined, focusFollowup).href,
@@ -1952,6 +1984,11 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     get quoteServiceUnavailable() { return quoteServiceUnavailable; },
     closeCreate: () => intake?.close(),
     get homeQuotes() { return workbenchRecords(currentQuotes()).filter(quote => quote.isTask); },
+    get localTodoQuotes() {
+      return currentQuotes().filter(quote => quote.stage === "approved" && quote.previewRecord ||
+        quote.isExample && quote.isTask && quote.selection?.review && quote.intake?.requestId);
+    },
+    get localTodoSentQuotes() { return workingQuotes().filter(quote => quote.previewRecord && quote.stage === "sent"); },
     get reportQuotes() {
       const sources = new Map(quotes.filter(quote => quote.selection?.id).map(quote => [quote.selection.id, quote.selection]));
       const records = new Map();
@@ -1960,7 +1997,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         const count = versions.get(quote.requestId) ?? 0;
         versions.set(quote.requestId, count + 1);
       }
-      for (const quote of currentQuotes()) {
+      for (const quote of workbenchRecords(currentQuotes())) {
         const key = quote.requestId ?? quote.selection?.id;
         if (key && (quote.versionId || quote.selection) && !records.has(key)) records.set(key, quote);
       }

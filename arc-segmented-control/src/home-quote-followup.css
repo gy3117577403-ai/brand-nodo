@@ -67,7 +67,7 @@
 }
 
 .home-quote-reminders button[aria-expanded] { color: var(--text); font-size: 13px; font-weight: 600; }
-.home-quote-reminders button[aria-expanded="true"] { color: var(--green-ink); font-weight: 700; }
+.home-quote-reminders button[aria-expanded="true"] { color: var(--focus); font-weight: 700; }
 .home-quote-reminders button[aria-expanded]:focus-visible { outline-offset: -2px; }
 .home-quote-empty {
   margin: 0 var(--quote-panel-padding);
@@ -128,7 +128,8 @@
 
 .quote-reminder-reference {
   color: var(--muted);
-  font: 500 11px/16px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font: 500 var(--workspace-caption-size)/16px var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .quote-reminder-link {
@@ -148,13 +149,13 @@
   --space-2: 5px;
   --space-5: 6px;
   --text-sm: 12px;
-  --foreground: var(--selected);
-  --background: var(--green-ink);
+  --foreground: var(--action-bottom);
+  --background: var(--action-ink);
   min-width: 94px;
-  border-color: var(--selected-outline);
+  border-color: var(--action-outline);
 }
 @media (hover: hover) and (pointer: fine) {
-  .quote-reminder .quote-reminder-copy:hover { --foreground: var(--selected-strong); }
+  .quote-reminder .quote-reminder-copy:hover:enabled { --foreground: var(--action-hover); }
 }
 
 .quote-copy-fallback { display: grid; gap: 6px; margin-top: 10px; }

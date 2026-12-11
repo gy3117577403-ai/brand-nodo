@@ -18,7 +18,7 @@
 }
 
 .arc-workbench-theme.meeting-dialog {
-  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-body: var(--workspace-font-body);
   --surface-raised: var(--detail-surface);
   --surface-muted: var(--controls);
   --foreground: var(--text);
@@ -99,7 +99,7 @@
 .meeting-filter[aria-pressed="true"], .meeting-control[aria-pressed="true"] {
   border-color: var(--selected-outline);
   background: var(--selected);
-  color: var(--green-ink);
+  color: var(--focus);
 }
 
 .meeting-control { border-color: var(--edge); color: var(--text); }
@@ -107,7 +107,7 @@
 .meeting-primary { border-color: var(--action-outline); background: var(--action-bottom); color: var(--action-ink); }
 .meeting-primary:hover { background: var(--action-hover); color: var(--action-ink); }
 .meeting-icon-control { width: 30px; padding: 0; flex: none; }
-.meeting-toolbar-filter[data-filtered] { border-color: var(--selected-outline); background: var(--selected); color: var(--green-ink); }
+.meeting-toolbar-filter[data-filtered] { border-color: var(--selected-outline); background: var(--selected); color: var(--focus); }
 
 .meeting-navigation {
   gap: 2px;
@@ -120,9 +120,10 @@
 
 .meeting-view { min-height: 26px; }
 .meeting-view[aria-pressed="true"] {
-  border-color: var(--edge);
-  background: var(--raised);
-  color: var(--text);
+  border-color: var(--selected-outline);
+  background: var(--selected);
+  color: var(--focus);
+  font-weight: 650;
   box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .07);
 }
 
@@ -234,10 +235,10 @@
   --fc-monarch-ring-color: var(--focus);
   --fc-monarch-popover: var(--raised);
   --fc-monarch-popover-foreground: var(--text);
-  --fc-monarch-primary: var(--green-ink);
-  --fc-monarch-primary-foreground: var(--detail-surface);
-  --fc-monarch-primary-over: var(--focus);
-  --fc-monarch-primary-down: var(--green-ink);
+  --fc-monarch-primary: var(--action-bottom);
+  --fc-monarch-primary-foreground: var(--action-ink);
+  --fc-monarch-primary-over: var(--action-hover);
+  --fc-monarch-primary-down: var(--action-hover);
   --fc-monarch-secondary: var(--controls);
   --fc-monarch-secondary-foreground: var(--control-text);
   --fc-monarch-secondary-over: var(--hover);
@@ -247,7 +248,7 @@
   --fc-monarch-tertiary-over: var(--hover);
   --fc-monarch-tertiary-down: var(--selected);
   --fc-monarch-selected: var(--selected);
-  --fc-monarch-selected-foreground: var(--green-ink);
+  --fc-monarch-selected-foreground: var(--focus);
   --fc-monarch-selected-over: var(--selected-strong);
   --fc-monarch-selected-down: var(--selected-strong);
   --fc-monarch-event: var(--green-surface);
@@ -466,8 +467,7 @@
   border-top: 1px solid var(--edge);
   background: var(--well);
 }
-.meeting-day-create { width: 100%; min-height: 33px; border-color: var(--selected-outline); background: var(--selected); color: var(--green-ink); }
-.meeting-day-create:hover { background: var(--selected-strong); color: var(--green-ink); }
+.meeting-day-create { width: 100%; min-height: 33px; }
 .meeting-video-link { color: var(--green-ink); text-underline-offset: 2px; }
 .meeting-details {
   padding: 14px;
@@ -608,7 +608,7 @@
   white-space: nowrap;
 }
 .meeting-guest-options button:hover { background: var(--hover); }
-.meeting-guest-options button[aria-pressed="true"] { border-color: var(--selected-outline); background: var(--selected); color: var(--green-ink); }
+.meeting-guest-options button[aria-pressed="true"] { border-color: var(--selected-outline); background: var(--selected); color: var(--focus); }
 .meeting-guest-avatar { --face-size: 15px; width: 15px; height: 15px; flex: none; font-size: 9px; }
 .meeting-guest-options button > svg { flex: none; }
 

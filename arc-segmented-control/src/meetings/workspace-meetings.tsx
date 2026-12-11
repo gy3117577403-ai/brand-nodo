@@ -720,7 +720,7 @@ export function WorkspaceMeetings({ open, onOpenChange, ownerId, ownerName, peop
                       </div>
                     </div>
                     <footer className="meeting-agenda-footer">
-                      <button ref={dayCreateButton} type="button" className="meeting-control meeting-day-create" onClick={createOnSelectedDay}>
+                      <button ref={dayCreateButton} type="button" className="meeting-control meeting-primary meeting-day-create" onClick={createOnSelectedDay}>
                         <Plus size={15} aria-hidden="true" />在 {formatDay(selectedDay)} 新建会议
                       </button>
                     </footer>

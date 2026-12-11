@@ -53,10 +53,10 @@
 .supervisor-table th { background: var(--well); color: var(--secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .supervisor-table td { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .supervisor-table small { display: block; color: var(--secondary); font-size: 12px; }
-.supervisor-code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 17px; }
+.supervisor-code { font-size: 17px; font-variant-numeric: tabular-nums; }
 .supervisor-sent-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .supervisor-sent-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 16px; border-block-end: 1px solid var(--line); }
-.supervisor-sent-list a, .supervisor-review-line a { color: var(--accent); }
+.supervisor-sent-list a, .supervisor-review-line a { color: var(--workspace-link-ink); }
 .supervisor-sent-list span, .supervisor-message, .supervisor-empty { color: var(--secondary); }
 .supervisor-message { margin: 0; padding: 10px 16px; }
 .supervisor-empty { margin: 0; padding: 25px 16px; text-align: center; }

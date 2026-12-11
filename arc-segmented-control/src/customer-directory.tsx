@@ -6,7 +6,7 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { CustomerEditor } from "./customer-editor";
 import { defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
-import { CustomerProfile, ReadField, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
+import { CustomerProfile, ReadField, displayDate, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
 type DirectoryOptions = {
@@ -77,16 +77,22 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
     { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
     { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },
-    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1) || "—" },
+    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => displayDate(ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1)) },
     { key: "actions", label: "操作", sortable:false, render: (_,c) => <button type="button" className="customer-text-button" onClick={() => open(c)}>查看档案 <ChevronRight size={14} /></button> }
   ];
   const onSaved = (c: Customer) => { setEditing(null); setSaved(c); select(c.id); void reload(); };
-  return <div className="customer-frame arc-workbench-theme">
+  return <div className="customer-frame arc-workbench-theme" onKeyDown={event => {
+    if (event.key !== "Escape" || event.defaultPrevented || !id || editing ||
+      document.querySelector("dialog[open]") || (event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="listbox"], [aria-expanded="true"]'))) return;
+    event.preventDefault();
+    select();
+  }}>
     <header className="customer-page-head">
       {selected && !editing ? <nav className="sales-record-path" aria-label="客户位置">
         <a href={directoryHref}>客户管理</a><span aria-hidden="true">›</span>
         <strong aria-current="page">{selected.name}</strong>
-      </nav> : <h1>客户管理</h1>}
+      </nav> : <h1 className="workspace-title">客户管理</h1>}
       <Button type="button" size="md" className="customer-primary" disabled={!canUseDirectory}
         title={!canUseDirectory ? "当前账号无权新建客户" : undefined} onClick={() => setEditing(newCustomer())}><Plus size={17}/>新建客户</Button>
     </header>
@@ -106,7 +112,9 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
         </div>
         {error && <p className="customer-error" role="alert">{error} <button type="button" onClick={() => void reload()}>重试</button></p>}
         {filtered.length > 0 ? <div className="customer-table" ref={rowsRef} onClick={event => {
-          if (event.target instanceof Element && !event.target.closest("button, a, input")) {
+          if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            !event.altKey && window.getSelection()?.isCollapsed !== false &&
+            event.target instanceof Element && !event.target.closest("button, a, input, select, textarea, label, summary")) {
             event.target.closest("tr")?.querySelector<HTMLButtonElement>("[data-customer]")?.click();
           }
         }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={{ key:"name",direction:"asc" }}/></div> :

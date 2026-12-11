@@ -13,7 +13,7 @@
   --text-muted: var(--control-text);
   --border: var(--control-outline);
   border-color: var(--scope-border);
-  font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  font-family: var(--workspace-font-body);
   line-height: 18px;
 }
 
@@ -24,7 +24,6 @@
 
 .arc-project-scope .arc-scope-count {
   min-width: 2ch;
-  font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

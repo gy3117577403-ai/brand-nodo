@@ -8,10 +8,9 @@
   --text-muted: var(--secondary);
   --border: var(--edge);
   --border-strong: var(--control-outline);
-  --accent: var(--green-ink);
   --radius-surface: 16px;
   --radius-control: 8px;
-  --font-body: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-body: var(--workspace-font-body);
   --text-lg: 22px;
   --text-sm: 13px;
   --text-field: 14px;
@@ -60,15 +59,15 @@
 .intake-dialog label:has(> select) { display: grid; min-width: 0; gap: 5px; }
 .intake-dialog input:not([type=file]), .intake-dialog select, .intake-dialog textarea { margin: 0; font-family: inherit; font-size: 14px; }
 .intake-dialog select { display: block; width: 100%; min-width: 0; height: 38px; padding: 0 10px; background: var(--raised); border: 1px solid var(--control-outline); border-radius: 8px; color: var(--text); }
-.intake-dialog select:focus-visible { outline: 1px solid var(--green-ink); outline-offset: -1px; }
+.intake-dialog select:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .intake-dialog .intake-add { height: 28px; min-height: 28px; padding: 0 5px; color: var(--green-ink); font-size: 13px; }
 .intake-quantity { grid-template-columns: minmax(0, 1.3fr) minmax(74px, .8fr) auto; align-items: end; }
 .intake-quantity:has(> :last-child:nth-child(2)) { grid-template-columns: 1.35fr 1fr; }
 .intake-chip, .intake-line-switch button { border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.intake-chip { padding: 3px 8px; color: var(--green-ink); background: var(--selected); font-weight: 600; }
+.intake-chip { padding: 3px 8px; color: var(--focus); background: var(--selected); font-weight: 600; }
 .intake-line-switch { display: flex; flex-wrap: wrap; gap: 5px; }
 .intake-line-switch button { padding: 5px 9px; color: var(--secondary); background: var(--controls); border: 1px solid transparent; cursor: pointer; }
-.intake-line-switch button[aria-pressed=true] { color: var(--green-ink); background: var(--selected); border-color: var(--control-outline); }
+.intake-line-switch button[aria-pressed=true] { color: var(--focus); background: var(--selected); border-color: var(--selected-outline); }
 .intake-remove, .intake-specs summary { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); cursor: pointer; font: 500 13px/1.5 var(--font-body); }
 .intake-remove { align-self: end; height: 38px; padding: 0; border: 0; background: transparent; }
 .intake-specs summary { list-style: none; min-height: 29px; color: var(--green-ink); }
@@ -83,7 +82,6 @@
 .intake-totals { font-size: 12px; color: var(--secondary); }
 .intake-totals strong { color: var(--text); font-weight: 600; }
 .intake-footer button { min-height: 34px; padding-inline: 15px; }
-.intake-footer .intake-primary { background: var(--green-ink); color: var(--raised); }
 .intake-error { max-width: 260px; font-size: 12px; color: var(--danger); }
 .sales-intake-summary { display: grid; gap: 12px; min-width: 0; }
 .sales-quote-document > .sales-intake-summary { padding: 0 20px 16px; }

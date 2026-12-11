@@ -45,8 +45,8 @@
   --radius-control: 9px;
   --text-sm: 12px;
 }
-.recent-quotes-period button { padding-inline: 8px; }
-.recent-quotes-days button { padding-inline: 7px; }
+.recent-quotes-period [data-value] { min-inline-size: auto; padding-inline: 8px; }
+.recent-quotes-days [data-value] { min-inline-size: max-content; padding-inline: 7px; }
 
 .recent-quotes-summary {
   display: flex;
@@ -102,7 +102,7 @@
   --series-3: var(--amber-ink);
   --series-4: var(--lavender-ink);
   --series-5: var(--muted);
-  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-body: var(--workspace-font-body);
   --font-display: var(--font-body);
   --text-base: 13px;
   --text-sm: 12px;

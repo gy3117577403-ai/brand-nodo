@@ -47,13 +47,13 @@ body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:ha
   --focus-ring: transparent;
   /* Categorical palette: one cool pastel family for tags, method labels, chart series and status. Light values are deepened so text
      reads at AA on a soft tint of itself; dark values are the bright pastels. Tint them with color-mix(in oklab, …), never oklch. */
-  --tone-teal: oklch(50% .095 182);
-  --tone-sky: oklch(51% .11 240);
+  --tone-teal: var(--operation-ink, oklch(50% .095 182));
+  --tone-sky: var(--blue-ink, oklch(51% .11 240));
   --tone-orchid: oklch(52% .17 322);
-  --tone-violet: oklch(51% .16 290);
-  --tone-rose: oklch(53% .18 10);
-  --tone-amber: oklch(55% .12 68);
-  --tone-green: oklch(50% .12 162);
+  --tone-violet: var(--lavender-ink, oklch(51% .16 290));
+  --tone-rose: var(--rose-ink, oklch(53% .18 10));
+  --tone-amber: var(--amber-ink, oklch(55% .12 68));
+  --tone-green: var(--green-ink, oklch(50% .12 162));
   /* Status roles sit in the same family: success leans teal green, danger rose, warning a soft amber, info sky. */
   --success: var(--tone-green);
   --warning: var(--tone-amber);
@@ -78,8 +78,8 @@ body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:ha
   --space-12: 2.5rem; --space-16: 3rem; --space-20: 3.5rem; --space-24: 4rem;
   --radius-control: .875rem; --radius-panel: 1.25rem; --radius-surface: 1.5rem; --radius-pill: 9999px;
   --control-height-sm: 2rem; --control-height-md: 2.5rem; --control-height-lg: 2.75rem;
-  --font-display: var(--font-geist, "Geist Variable"), sans-serif;
-  --font-body: var(--font-inter, "Inter Variable"), sans-serif;
+  --font-body: var(--workspace-font-body, var(--font-inter, "Inter Variable"), sans-serif);
+  --font-display: var(--workspace-font-body, var(--font-geist, "Geist Variable"), sans-serif);
   --text-xs: .75rem; --text-sm: .8125rem; --text-base: .9375rem; --text-lg: 1.0625rem;
   --text-xl: 1.25rem; --text-2xl: 1.375rem; --text-3xl: 1.75rem;
   --text-4xl: 2.125rem; --text-5xl: 2.5rem;
@@ -98,10 +98,10 @@ body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:ha
   --duration-instant: 100ms; --duration-fast: 150ms; --duration-standard: 200ms; --duration-considered: 360ms; --duration-spring: 440ms;
 }
 
-:where([data-theme="dark"]) .arc-workbench-theme,
-:where([data-theme="dark"]) body:has(#home-task-panel[data-selection]:not([hidden])) [data-radix-popper-content-wrapper]:has([role="listbox"]),
-:where([data-theme="dark"]) body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:has([role="listbox"]),
-:where([data-theme="dark"]) [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
+:where([data-theme]) .arc-workbench-theme,
+:where([data-theme]) body:has(#home-task-panel[data-selection]:not([hidden])) [data-radix-popper-content-wrapper]:has([role="listbox"]),
+:where([data-theme]) body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:has([role="listbox"]),
+:where([data-theme]) [data-radix-menu-content]:where(:has(> [role="menuitem"][data-tone])) {
   --background: var(--canvas);
   --surface: var(--raised);
   --surface-raised: var(--raised);
@@ -113,9 +113,9 @@ body:has(.price-modal[data-state="open"]) [data-radix-popper-content-wrapper]:ha
   --border-subtle: var(--line);
   --border-strong: var(--control-outline);
   --accent: var(--focus);
-  --accent-strong: var(--text);
+  --accent-strong: var(--focus);
   --accent-subtle: color-mix(in oklab, var(--accent) 16%, transparent);
-  --shadow-resting: 0 1px 2px rgb(var(--shadow-rgb) / .28);
-  --shadow-raised: 0 6px 18px rgb(var(--shadow-rgb) / .28), 0 1px 3px rgb(var(--shadow-rgb) / .18);
-  --shadow-floating: 0 20px 48px rgb(var(--shadow-rgb) / .4), 0 3px 10px rgb(var(--shadow-rgb) / .25);
+  --shadow-resting: 0 1px 2px rgb(var(--shadow-rgb) / .06);
+  --shadow-raised: 0 6px 18px rgb(var(--shadow-rgb) / .12), 0 1px 3px rgb(var(--shadow-rgb) / .08);
+  --shadow-floating: var(--workbench-floating-shadow);
 }

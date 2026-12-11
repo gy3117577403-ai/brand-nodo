@@ -1,7 +1,7 @@
 .customer-page {
   min-height: 0;
   overflow: auto;
-  background: var(--surface);
+  background: var(--canvas);
   color: var(--text);
   scrollbar-gutter: stable;
 }
@@ -30,11 +30,6 @@
 }
 .customer-page-head, .customer-list-tools, .customer-editor-label { justify-content: space-between; }
 .customer-page-head { margin-bottom: 16px; }
-.customer-page-head h1 { font-size: 18px; line-height: 1.3; font-weight: 700; }
-.customer-primary, .intake-dialog .customer-primary {
-  --foreground: var(--action-bottom); --background: var(--action-ink);
-  background: var(--action-bottom); color: var(--action-ink);
-}
 .customer-layout { display: grid; gap: 16px; align-items: start; }
 .customer-card { min-width: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 14px; background: var(--raised); box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / .05); }
 .customer-list-tools { padding: 13px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -46,6 +41,8 @@
 .customer-table table { min-width: 820px; }
 .customer-table table th { height: 37px; color: var(--control-text); font-size: var(--workspace-caption-size); font-weight: 600; }
 .customer-table table td { height: 58px; color: var(--text); font-size: var(--workspace-control-size); cursor: pointer; }
+.customer-table :is(th, td):last-child { min-width: 90px; }
+.customer-table td:last-child .customer-text-button { white-space: nowrap; }
 .customer-table tbody tr:hover td { background: var(--hover); }
 .customer-row-name { width: 100%; display: grid; align-content: center; gap: 2px; border: none; background: transparent; text-align: left; color: var(--text); padding: 4px 0; }
 .customer-row-name strong { font-size: var(--workspace-control-size); font-weight: 650; }
@@ -66,7 +63,7 @@
 .customer-profile-header { padding: 19px 21px 16px; border-bottom: 1px solid var(--line); }
 .customer-id { color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .customer-id button { margin-left: auto; display: inline-grid; place-items: center; width: 27px; height: 27px; border: 0; border-radius: 7px; background: var(--controls); color: var(--secondary); }
-.customer-profile-header h1 { margin: 0 0 6px; font-size: 18px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.customer-profile-header h1 { margin: 0 0 6px; }
 .customer-profile-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .customer-switch { display: grid; gap: 4px; min-width: 0; max-width: min(100%, 240px); color: var(--secondary); font-size: var(--workspace-caption-size); }
 .customer-switch select { max-width: 100%; min-height: 34px; padding-inline: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--edge); border-radius: 8px; font: inherit; }
@@ -89,7 +86,7 @@
 .customer-profile-block { margin-top: 14px; }
 .customer-profile-table { overflow-x: auto; }
 .customer-profile-table table { min-width: 520px; }
-.customer-profile-table a { color: var(--accent); font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
+.customer-profile-table a { color: var(--workspace-link-ink); font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
 .customer-record-reference small { display: block; color: var(--secondary); font-size: var(--workspace-caption-size); overflow-wrap: anywhere; }
 .customer-compare { width: 100%; border-collapse: collapse; font-size: var(--workspace-control-size); }
 .customer-compare :is(th, td) { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: start; }
@@ -119,11 +116,11 @@
 }
 .customer-editor textarea { resize: vertical; }
 .customer-editor .customer-check { display: flex; align-items: center; gap: 6px; align-self: center; }
-.customer-check input { accent-color: var(--green-ink); }
+.customer-check input { accent-color: var(--focus); }
 .customer-editor-label { padding-top: 8px; border-top: 1px solid var(--line); }
 .customer-editor-label h4 { margin: 0; }
 .customer-editor-label button, .customer-remove, .customer-text-button, .customer-duplicates button, .customer-error button {
-  display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 2px 0; border: 0; background: transparent; color: var(--green-ink); text-align: left; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 2px 0; border: 0; background: transparent; color: var(--workspace-link-ink); text-align: left; font-size: var(--workspace-control-size);
 }
 .customer-remove { color: var(--secondary); justify-self: end; }
 .customer-child + .customer-child { border-top: 1px solid var(--line); padding-top: 12px; }

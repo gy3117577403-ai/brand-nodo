@@ -420,7 +420,7 @@ function QuoteIntake({ open, session, options, close }: {
           <div className="intake-totals"><strong>{lines.length} 项明细</strong><span aria-hidden="true">·</span>{fileCount} 份原图<span className="intake-local">保存至此浏览器</span></div>
           <div className="intake-submit">{errors.save && <span className="intake-error" role="alert">{errors.save}</span>}
             <Button type="button" variant="secondary" size="sm" disabled={saving || savingCustomer} onClick={close}>取消</Button>
-            <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(pendingImport || creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
+            <Button type="submit" size="sm" loading={saving} disabled={Boolean(pendingImport || creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
           </div>
         </footer>
       </form>

@@ -36,7 +36,7 @@
       };
     })();
   </script>
-  <link rel="stylesheet" href="./workbench-theme.css?v=17">
+  <link rel="stylesheet" href="./workbench-theme.css?v=24">
   <style>
     :root {
       --detail-width: 420px;
@@ -1112,6 +1112,140 @@
     #order-business[data-view="order-contracts"] :is(th, td):last-child { width: 30%; }
     #order-business[data-view="order-contracts"] td { padding-block: 8px; }
     #order-business tr[data-current-complaint] td { background: var(--selected); }
+
+    /* 业务界面完善副本：合同 / 回款与开票 / 客诉 */
+    #order-business { padding-top: 24px; }
+    .business-heading { align-items: flex-start; gap: 12px 24px; }
+    .business-heading-text { display: grid; gap: 3px; min-width: 0; }
+    .business-heading .sales-record-path { min-height: 26px; }
+    .business-heading h1 { font-size: 18px; font-weight: 700; }
+    #order-business-title:focus, #order-business-title:focus-visible,
+    #business-record-title:focus, #business-record-title:focus-visible { outline: none !important; }
+    .business-subtitle { margin: 0; color: var(--secondary); font-size: 12px; line-height: 1.6; }
+    .business-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    #order-business .business-summary { display: block; }
+    .business-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 1px; width: 100%; margin: 0; border: 1px solid var(--edge); border-radius: 12px; background: var(--line); overflow: hidden; }
+    .business-metric { display: grid; gap: 3px; padding: 12px 16px 13px; background: var(--surface); }
+    .business-metric dt { color: var(--secondary); font-size: 12px; }
+    .business-metric dd { margin: 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .business-metric dd small { margin-inline-start: 4px; color: var(--secondary); font-size: 11px; font-weight: 400; }
+    .business-metric[data-tone="accent"] dd { color: var(--accent); }
+    .business-metric[data-tone="warning"] dd { color: var(--overdue); }
+    .business-metric[data-tone="operation"] dd { color: var(--operation-ink); }
+    .business-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+    .business-segments { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); }
+    .business-segment { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 12px/1 var(--workspace-font-body); white-space: nowrap; cursor: pointer; }
+    .business-segment:hover { background: var(--hover); color: var(--text); }
+    .business-segment[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge); }
+    .business-segment small { margin-inline-start: 4px; color: var(--muted); font-size: 10px; font-weight: 400; }
+    .business-search { flex: 1 1 230px; max-width: 340px; }
+    .business-segment-label { color: var(--secondary); font-size: 11px; white-space: nowrap; }
+    .business-table { width: 100%; min-width: 940px; border-collapse: separate; border-spacing: 0; }
+    .business-table th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; border-bottom: 1px solid var(--edge); background: var(--well); color: var(--secondary); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; }
+    .business-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+    .business-table tbody tr { cursor: pointer; }
+    .business-table tbody tr:hover td { background: var(--hover); }
+    .business-table tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .business-table tbody tr.is-selected td { background: var(--selected); }
+    .business-table .is-end { text-align: right; }
+    .business-table .business-col-customer { min-width: 132px; }
+    .business-table .business-col-project { min-width: 174px; }
+    .business-table .business-col-issue { min-width: 190px; }
+    .business-table.is-compact { min-width: 0; margin-top: 2px; }
+    .business-table.is-compact th { position: static; }
+    .business-table.is-compact td { padding: 9px 10px; }
+    .business-table.is-compact th { padding: 8px 10px; }
+    .business-code { color: var(--accent); font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 15px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+    .business-amount { color: var(--accent); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .business-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .business-muted { color: var(--secondary); }
+    .business-strong { font-weight: 600; }
+    .business-issue-count { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--amber-surface); color: var(--amber-ink); font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .business-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .business-pill[data-tone="amber"] { background: var(--amber-surface); color: var(--amber-ink); }
+    .business-pill[data-tone="green"] { background: var(--green-surface); color: var(--green-ink); }
+    .business-pill[data-tone="rose"] { background: var(--rose-surface); color: var(--rose-ink); }
+    .business-pill[data-tone="blue"] { background: var(--blue-surface); color: var(--blue-ink); }
+    .business-pill[data-tone="gray"] { background: var(--gray-surface); color: var(--gray-ink); }
+    .business-pill[data-tone="lavender"] { background: var(--lavender-surface); color: var(--lavender-ink); }
+    .business-progress { display: flex; align-items: center; gap: 8px; min-width: 116px; }
+    .business-progress-bar { position: relative; flex: 1; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .business-progress-bar > span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--operation-ink); }
+    .business-progress-bar > span[data-tone="warning"] { background: var(--overdue); }
+    .business-progress .business-progress-value { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .business-empty { padding: 54px 24px; text-align: center; color: var(--secondary); }
+    .business-empty strong { display: block; margin-bottom: 6px; color: var(--text); font-size: 14px; font-weight: 600; }
+    .business-empty p { margin: 0; font-size: 12px; line-height: 1.7; }
+
+    #business-record { display: grid; align-content: start; gap: var(--panel-gap); min-width: 0; padding: 24px var(--workspace-gutter) 44px; }
+    #business-record > * { width: 100%; max-width: var(--queue-content-width); margin-inline: auto; }
+    .business-record-head { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+    .business-record-title-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
+    .business-record-identity { display: grid; gap: 3px; min-width: 0; }
+    .business-record-identity h1 { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.35; }
+    .business-record-identity p { margin: 0; color: var(--secondary); font-size: 12px; line-height: 1.6; }
+    .business-record-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .business-record-identity .business-record-tags { margin-top: 7px; }
+    .business-record-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .business-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; margin: 0; padding: 0; list-style: none; }
+    .business-steps li { position: relative; display: grid; gap: 3px; padding-top: 20px; text-align: center; }
+    .business-steps li::before { content: ""; position: absolute; top: 8px; inset-inline: 0; height: 2px; background: var(--edge); }
+    .business-steps li:first-child::before { inset-inline-start: 50%; }
+    .business-steps li:last-child::before { inset-inline-end: 50%; }
+    .business-steps li[data-done]::before { background: var(--operation-ink); }
+    .business-steps .dot { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); width: 12px; height: 12px; border: 2px solid var(--edge); border-radius: 50%; background: var(--surface); }
+    .business-steps li[data-done] .dot { border-color: var(--operation-ink); background: var(--operation-ink); }
+    .business-steps li[data-current] .dot { border-color: var(--accent); box-shadow: 0 0 0 3px var(--selected); }
+    .business-steps strong { font-size: 11px; font-weight: 600; line-height: 1.4; }
+    .business-steps small { color: var(--secondary); font-size: 10px; }
+    @media (max-width: 640px) { .business-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; } }
+    .business-record-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: var(--panel-gap); align-items: start; }
+    .business-record-main { display: grid; gap: var(--panel-gap); min-width: 0; }
+    .business-record-side { display: grid; gap: var(--panel-gap); min-width: 0; }
+    .business-card { border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); overflow: hidden; }
+    .business-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+    .business-card > header h2 { margin: 0; font-size: 14px; font-weight: 650; }
+    .business-card > header span { color: var(--secondary); font-size: 11px; }
+    .business-card-body { padding: 14px 16px 16px; }
+    .business-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px 18px; margin: 0; }
+    .business-facts > div { display: grid; gap: 2px; min-width: 0; }
+    .business-facts dt { color: var(--secondary); font-size: 11px; }
+    .business-facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+    .business-facts dd.is-amount { color: var(--accent); font-size: 17px; font-weight: 700; }
+    .business-facts dd.is-warning { color: var(--overdue); font-weight: 600; }
+    .business-issue-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .business-issue-list li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--amber-surface); color: var(--amber-ink); font-size: 12px; line-height: 1.65; }
+    .business-issue-list li b { font-weight: 700; }
+    .business-timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+    .business-timeline li { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; padding-bottom: 14px; }
+    .business-timeline li:not(:last-child)::before { content: ""; position: absolute; inset-block: 15px 0; inset-inline-start: 6px; width: 1px; background: var(--line); }
+    .business-timeline .dot { position: relative; z-index: 1; width: 13px; height: 13px; margin-top: 2px; border: 2px solid var(--edge); border-radius: 50%; background: var(--surface); }
+    .business-timeline li[data-done] .dot { border-color: var(--operation-ink); background: var(--operation-ink); }
+    .business-timeline li[data-current] .dot { border-color: var(--accent); box-shadow: 0 0 0 3px var(--selected); }
+    .business-timeline strong { display: block; font-size: 12px; font-weight: 600; }
+    .business-timeline p { margin: 2px 0 0; color: var(--secondary); font-size: 11px; line-height: 1.55; }
+    .business-timeline .business-meta { color: var(--muted); font-size: 10px; }
+    .business-note { margin: 0; color: var(--secondary); font-size: 12px; line-height: 1.7; }
+    .business-note + .business-note { margin-top: 8px; }
+    .business-subcards { display: grid; gap: 10px; }
+    .business-subcard { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); }
+    .business-subcard header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .business-subcard strong { font-size: 12px; font-weight: 600; }
+    .business-subcard p { margin: 0; color: var(--secondary); font-size: 11px; line-height: 1.55; }
+    .business-subcard .business-amount { font-size: 14px; }
+    .business-kv-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--secondary); font-size: 11px; }
+    .business-kv-inline b { color: var(--text); font-weight: 600; }
+    .business-record[data-section="order-contracts"] .business-record-grid { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); }
+    @media (max-width: 980px) {
+      .business-record-grid { grid-template-columns: 1fr; }
+      .business-record-grid { display: grid; }
+    }
+    @media (max-width: 720px) {
+      .business-heading { align-items: stretch; }
+      .business-toolbar { justify-content: flex-start; }
+      .business-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .business-table { min-width: 820px; }
+    }
     @media (min-width: 760px) {
       #order-record #detail-body[aria-labelledby="tab-overview"] .detail-content {
         display: grid;
@@ -1127,9 +1261,28 @@
       .projects-page .table-scroll .order-ledger { --ledger-code-width: 108px; --ledger-customer-width: 108px; }
     }
   </style>
-  <link rel="stylesheet" href="./workbench-queue.css?v=5">
-  <link rel="stylesheet" href="./workbench-sales.css?v=75">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=124">
+  <link rel="stylesheet" href="./workbench-queue.css?v=7">
+  <link rel="stylesheet" href="./workbench-sales.css?v=80">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=132">
+  <style>
+    .home-technical-heading { padding: 9px var(--home-card-inset); }
+    .home-technical-heading h2 { font-size: 17px; margin: 0; }
+    .home-technical-links { display: grid; gap: 8px; padding: 9px var(--home-card-inset); }
+    .home-technical-list { display: grid; list-style: none; margin: 0; padding: 0 var(--home-card-inset); }
+    .home-technical-list li + li { border-top: 1px solid var(--line); }
+    .home-technical-list a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      min-height: 44px;
+      padding-block: 8px;
+      text-decoration: none;
+    }
+    .home-technical-list a:hover { color: var(--accent); }
+    .home-technical-list a > span { color: var(--secondary); }
+  </style>
 </head>
 <body>
   <div class="workspace">
@@ -1755,12 +1908,75 @@
         </div>
       </section>
       <section id="order-business" aria-labelledby="order-business-title" hidden>
-        <header class="page-heading queue-page-heading"><h1 id="order-business-title" tabindex="-1"></h1></header>
-        <div class="queue-panel table-panel">
-          <div class="table-scroll" tabindex="0" role="region" aria-labelledby="order-business-title">
-            <table><thead></thead><tbody></tbody></table>
+        <header class="page-heading queue-page-heading business-heading">
+          <div class="business-heading-text">
+            <nav class="sales-record-path" aria-label="当前位置">
+              <a href="project-workbench.html">订单管理</a>
+              <span aria-hidden="true">›</span>
+              <span id="order-business-crumb"></span>
+            </nav>
+            <h1 id="order-business-title" tabindex="-1"></h1>
+            <p class="business-subtitle" id="order-business-subtitle"></p>
           </div>
+          <div class="sales-tools business-toolbar">
+            <span class="queue-count" id="order-business-demo" hidden>本地演示数据</span>
+            <span class="queue-count" id="order-business-status" role="status"></span>
+            <button type="button" class="button" id="order-business-refresh">更新</button>
+          </div>
+        </header>
+
+        <section class="queue-summary business-summary" aria-label="业务统计">
+          <dl class="business-metrics" id="order-business-metrics"></dl>
+        </section>
+
+        <div class="workarea business-workarea">
+          <section class="queue-panel table-panel business-panel" aria-labelledby="order-business-list-title">
+            <header class="queue-header">
+              <div class="queue-title">
+                <h2 id="order-business-list-title"></h2>
+                <span class="queue-count tabular" id="order-business-count" role="status"></span>
+              </div>
+              <div class="toolbar business-filterbar">
+                <label class="search business-search">
+                  <span class="icon icon-search" aria-hidden="true"></span>
+                  <span class="sr-only" id="order-business-search-label">搜索</span>
+                  <input type="search" id="order-business-search" placeholder="搜索" autocomplete="off">
+                </label>
+                <div class="business-segments" id="order-business-segments" role="group" aria-label="状态筛选"></div>
+                <span class="business-segment-label" id="order-business-sub-label" hidden></span>
+                <div class="business-segments" id="order-business-subsegments" role="group" aria-label="更多筛选" hidden></div>
+                <button type="button" class="button ghost" id="order-business-clear" hidden>清除筛选</button>
+              </div>
+            </header>
+            <div class="table-scroll" id="order-business-scroll" tabindex="0" role="region" aria-labelledby="order-business-list-title">
+              <table class="business-table" id="order-business-table"><thead></thead><tbody></tbody></table>
+            </div>
+          </section>
         </div>
+      </section>
+
+      <section id="business-record" aria-labelledby="business-record-title" hidden>
+        <header class="business-record-head">
+          <nav class="sales-record-path" aria-label="当前位置">
+            <a id="business-record-back" href="project-workbench.html">合同管理</a>
+            <span aria-hidden="true">›</span>
+            <span id="business-record-code"></span>
+            <span aria-hidden="true">›</span>
+            <strong id="business-record-kind">详情</strong>
+          </nav>
+          <div class="business-record-title-row">
+            <div class="business-record-identity">
+              <h1 id="business-record-title" tabindex="-1"></h1>
+              <p id="business-record-subtitle"></p>
+              <div class="business-record-tags" id="business-record-tags"></div>
+            </div>
+            <div class="business-record-actions">
+              <button type="button" class="button" id="business-record-back-button">‹ 返回列表</button>
+              <button type="button" class="button" id="business-record-action" hidden>标记已核对</button>
+            </div>
+          </div>
+        </header>
+        <div id="business-record-body"></div>
       </section>
     <section id="order-sales-report" aria-label="销售报表" hidden></section>
       <section id="order-record" aria-labelledby="detail-title" hidden>
@@ -1825,10 +2041,10 @@
       </dl>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=155"></script>
-  <script src="./workbench-queue.js?v=2"></script>
-  <script src="./workbench-sales.js?v=75"></script>
-  <script src="./workbench-home.js?v=30"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=168"></script>
+  <script src="./workbench-queue.js?v=4"></script>
+  <script src="./workbench-sales.js?v=79"></script>
+  <script src="./workbench-home.js?v=40"></script>
   <script>
     "use strict";
 
@@ -1864,9 +2080,9 @@
     const people = {
       lin: { name: "林予安", color: "" },
       "sales-supervisor": { name: "销售主管", color: "" },
-      "engineering-supervisor": { name: "技术主管", color: "" },
-      zhou: { name: "周临", color: "blue" },
-      xu: { name: "许棠", color: "lavender" },
+      "engineering-supervisor": { name: "技术主管", color: "", role: "eng" },
+      zhou: { name: "周临", color: "blue", role: "eng" },
+      xu: { name: "许棠", color: "lavender", role: "eng" },
       song: { name: "宋宁", color: "sand" },
       cheng: { name: "程禾", color: "rose" },
       tang: { name: "唐昱", color: "blue" }
@@ -1948,6 +2164,7 @@
     ledger.table.insertBefore(ledger.head, ui.rows);
     ledger.head.hidden = true;
     const orderBusiness = byId("order-business");
+    const businessRecord = byId("business-record");
     const orderSalesReport = byId("order-sales-report");
     const renderQuoteReport = window.WorkbenchArcScope?.mountQuoteReport?.(orderSalesReport);
     const homeView = { page: byId("home-workbench") };
@@ -1970,6 +2187,10 @@
     const workspaceTopbar = byId("workspace-topbar");
     const workspaceBrand = workspaceTopbar.querySelector(".workspace-brand");
     const workspaceNav = byId("workspace-navigation");
+    if (!framePreview) {
+      const excludedView = canUseSales ? "eng" : "sales";
+      workspaceNav.querySelector(`[data-workspace-view="${excludedView}"]`)?.closest("li")?.remove();
+    }
     const accountProfileDialog = byId("account-profile-dialog");
     const sortButtons = [...document.querySelectorAll("[data-sort]")];
     const detailTabs = [...document.querySelectorAll("[data-detail-tab]")];
@@ -2080,21 +2301,323 @@
         ]
       }
     };
-    const orderBusinessViews = {
-      "order-contracts": { title: "合同管理", label: "合同", columns: [
-        ["合同编号", "id"], ["客户", "customer"], ["合同项目", "project"], ["来源报价号", "sourceQuoteNumber"],
-        ["合同状态", "status"], ["签订日期", "signedOn"], ["合同金额", "amount", "money"], ["负责人", "owner", "person"],
-        ["核对备注", "reviewIssues", "notes"]
-      ] },
-      "order-finance": { title: "回款与开票", label: "回款与开票", source: "orderFinance", columns: [
-        ["订单编号", "orderId"], ["客户", "customer"], ["计划回款", "plannedAmount", "money"], ["已回款", "receivedAmount", "money"],
-        ["开票金额", "invoicedAmount", "money"], ["开票状态", "invoiceStatus"]
-      ] },
-      "order-complaints": { title: "客诉处理", label: "客诉", source: "orderComplaints", columns: [
-        ["客诉编号", "id"], ["订单编号", "orderId"], ["客户", "customer"], ["问题", "issue"],
-        ["负责人", "owner", "person"], ["处理截止", "due"], ["处理状态", "status"]
-      ] }
+    const businessTones = {
+      "待核对": "amber", "已核对": "green", "已作废": "gray",
+      "待受理": "amber", "处理中": "blue", "待验证": "lavender", "已关闭": "green",
+      "待开票": "amber", "部分开票": "blue", "已开票": "green",
+      "未回款": "rose", "部分回款": "amber", "已回清": "green",
+      "高": "rose", "中": "amber", "低": "gray"
     };
+    function businessPill(label, tone) {
+      if (!label) return "—";
+      return `<span class="business-pill" data-tone="${textValue(tone ?? businessTones[label] ?? "gray")}">${textValue(label)}</span>`;
+    }
+    function businessMoney(value) {
+      return Number.isFinite(value) ? formatAmount(value) : "—";
+    }
+    function businessDate(value) {
+      return /^\d{4}-\d{2}-\d{2}/.test(String(value ?? "")) ? String(value).slice(0, 10) : "—";
+    }
+    function businessToday() {
+      return workbenchDay.format(new Date());
+    }
+    function businessOwner(record) {
+      return record.ownerName ?? people[record.owner]?.name ?? record.owner ?? "—";
+    }
+    function businessProgress(value, total) {
+      const planned = Number(total) || 0;
+      const received = Number(value) || 0;
+      const ratio = planned > 0 ? Math.min(1, Math.max(0, received / planned)) : 0;
+      const percent = Math.round(ratio * 100);
+      return `<div class="business-progress"><div class="business-progress-bar"><span data-tone="${percent >= 100 ? "done" : percent > 0 ? "doing" : "none"}" style="width:${percent}%"></span></div><span class="business-progress-value">${percent}%</span></div>`;
+    }
+    function businessFinanceStatus(record) {
+      const planned = Number(record.plannedAmount) || 0;
+      const received = Number(record.receivedAmount) || 0;
+      if (received <= 0) return "未回款";
+      if (planned > 0 && received + 0.001 >= planned) return "已回清";
+      return "部分回款";
+    }
+    function businessComplaintOverdue(record) {
+      return Boolean(record.due) && record.status !== "已关闭" && record.due < businessToday();
+    }
+
+    const demoContracts = demoSalesOrders.map((order, index) => ({
+      id: order.contractNumber, customer: order.customer, project: order.name,
+      owner: order.owner, ownerName: order.ownerName, sourceQuoteNumber: order.sourceQuote.code,
+      signedOn: order.confirmedOn.slice(0, 10), amount: order.amount,
+      status: ["已核对", "已作废", "待核对", "待核对"][index],
+      reviewIssues: index === 3 ? ["交货日期待核对。"] : []
+    }));
+
+    const demoOrderFinance = [
+      {
+        orderId: "DEMO-SO-04", customer: "本地演示客户 D", project: "演示 · 电气安装板",
+        owner: "demo-sales-chen", ownerName: "陈宁", plannedAmount: 3120, receivedAmount: 3120,
+        invoicedAmount: 3120, invoiceStatus: "已开票", due: "2026-12-25", paymentTerms: "验收后 30 天",
+        payments: [
+          { name: "预付款 30%", ratio: "30%", amount: 936, due: "2026-12-08", status: "已回款", paidOn: "2026-12-08" },
+          { name: "发货款 60%", ratio: "60%", amount: 1872, due: "2026-12-20", status: "已回款", paidOn: "2026-12-19" },
+          { name: "质保金 10%", ratio: "10%", amount: 312, due: "2026-12-25", status: "已回款", paidOn: "2026-12-25" }
+        ],
+        invoices: [{ number: "INV-2026-1204", amount: 3120, issuedOn: "2026-12-20", status: "已开票" }]
+      },
+      {
+        orderId: "DEMO-SO-03", customer: "本地演示客户 C", project: "演示 · 配电柜组件",
+        owner: "demo-sales-chen", ownerName: "陈宁", plannedAmount: 12300, receivedAmount: 8000,
+        invoicedAmount: 6000, invoiceStatus: "部分开票", due: "2026-12-10", paymentTerms: "预付 30%，发货前付清",
+        payments: [
+          { name: "预付款 30%", ratio: "30%", amount: 3690, due: "2026-12-04", status: "已回款", paidOn: "2026-12-04" },
+          { name: "发货款 60%", ratio: "60%", amount: 7380, due: "2026-12-10", status: "部分回款", paidOn: "2026-12-08", received: 4310 },
+          { name: "质保金 10%", ratio: "10%", amount: 1230, due: "2027-01-10", status: "未回款" }
+        ],
+        invoices: [
+          { number: "INV-2026-1188", amount: 3690, issuedOn: "2026-12-04", status: "已开票" },
+          { number: "INV-2026-1211", amount: 2310, issuedOn: "2026-12-08", status: "已开票" }
+        ]
+      },
+      {
+        orderId: "DEMO-SO-02", customer: "本地演示客户 B", project: "演示 · 设备控制柜",
+        owner: "lin", ownerName: "林予安", plannedAmount: 7800, receivedAmount: 0,
+        invoicedAmount: 0, invoiceStatus: "待开票", due: "2026-11-30", paymentTerms: "款到发货",
+        payments: [
+          { name: "预付款 50%", ratio: "50%", amount: 3900, due: "2026-11-20", status: "逾期" },
+          { name: "发货款 50%", ratio: "50%", amount: 3900, due: "2026-11-30", status: "未回款" }
+        ],
+        invoices: []
+      },
+      {
+        orderId: "DEMO-SO-01", customer: "本地演示客户 A", project: "演示 · 壁挂机箱",
+        owner: "lin", ownerName: "林予安", plannedAmount: 7400, receivedAmount: 3700,
+        invoicedAmount: 3900, invoiceStatus: "部分开票", due: "2026-12-20", paymentTerms: "预付 50%，验收后付清",
+        payments: [
+          { name: "预付款 50%", ratio: "50%", amount: 3700, due: "2026-12-02", status: "已回款", paidOn: "2026-12-02" },
+          { name: "验收款 50%", ratio: "50%", amount: 3700, due: "2026-12-20", status: "未回款" }
+        ],
+        invoices: [{ number: "INV-2026-1192", amount: 3900, issuedOn: "2026-12-03", status: "已开票" }]
+      },
+      {
+        orderId: "DEMO-SO-00", customer: "本地演示客户 E", project: "演示 · 历史成套项目",
+        owner: "demo-sales-chen", ownerName: "陈宁", plannedAmount: 21500, receivedAmount: 21500,
+        invoicedAmount: 21500, invoiceStatus: "已开票", due: "2026-10-30", paymentTerms: "验收后 30 天",
+        payments: [
+          { name: "预付款 30%", ratio: "30%", amount: 6450, due: "2026-09-30", status: "已回款", paidOn: "2026-09-30" },
+          { name: "发货款 60%", ratio: "60%", amount: 12900, due: "2026-10-20", status: "已回款", paidOn: "2026-10-20" },
+          { name: "质保金 10%", ratio: "10%", amount: 2150, due: "2026-10-30", status: "已回款", paidOn: "2026-10-30" }
+        ],
+        invoices: [{ number: "INV-2026-0977", amount: 21500, issuedOn: "2026-10-21", status: "已开票" }]
+      }
+    ];
+
+    const demoOrderComplaints = [
+      {
+        id: "CS-2026-018", orderId: "DEMO-SO-03", customer: "本地演示客户 C", project: "演示 · 配电柜组件",
+        issue: "门板喷涂色差，客户要求返工", severity: "高", status: "处理中", owner: "demo-sales-chen",
+        ownerName: "陈宁", due: "2026-12-06", openedOn: "2026-12-03", cause: "表面处理",
+        description: "客户验收时发现三台配电柜门板存在明显色差，同批次门板颜色不一致，要求整批返工并顺延交期。",
+        orderAmount: 12300,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-12-03", owner: "陈宁", done: true, note: "已登记客诉并通知质量部。" },
+          { label: "原因分析", date: "2026-12-04", owner: "质量部", done: true, note: "初步判定为喷涂批次色号混用。" },
+          { label: "处理措施", date: "2026-12-06", owner: "生产部", done: true, note: "安排门板拆回重喷，优先排产。" },
+          { label: "客户验证", date: "2026-12-09", owner: "陈宁", done: false, note: "等待返工完成后寄样确认。" },
+          { label: "关闭客诉", date: "", owner: "陈宁", done: false, note: "客户确认后关闭。" }
+        ],
+        attachments: [{ name: "现场色差照片.jpg", text: "客户提供的三台门板对比照片。" }]
+      },
+      {
+        id: "CS-2026-015", orderId: "DEMO-SO-02", customer: "本地演示客户 B", project: "演示 · 设备控制柜",
+        issue: "控制柜门锁安装位置偏差", severity: "中", status: "待验证", owner: "lin",
+        ownerName: "林予安", due: "2026-12-12", openedOn: "2026-12-05", cause: "生产装配",
+        description: "门锁中心线较图纸偏移约 4 mm，导致锁舌与锁扣对位不畅，客户要求整改后再发货。",
+        orderAmount: 7800,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-12-05", owner: "林予安", done: true, note: "已确认偏移位置与数量。" },
+          { label: "原因分析", date: "2026-12-06", owner: "技术部", done: true, note: "装配定位工装磨损导致。" },
+          { label: "处理措施", date: "2026-12-07", owner: "生产部", done: true, note: "重新定位开孔并更换锁扣。" },
+          { label: "客户验证", date: "2026-12-12", owner: "林予安", done: false, note: "待客户现场复验。" },
+          { label: "关闭客诉", date: "", owner: "林予安", done: false, note: "" }
+        ],
+        attachments: [{ name: "门锁偏移测量记录.pdf", text: "现场测量：中心线偏移 4 mm。" }]
+      },
+      {
+        id: "CS-2026-011", orderId: "DEMO-SO-01", customer: "本地演示客户 A", project: "演示 · 壁挂机箱",
+        issue: "包装木箱破损，面板划伤", severity: "低", status: "已关闭", owner: "lin",
+        ownerName: "林予安", due: "2026-11-28", openedOn: "2026-11-24", cause: "物流运输",
+        description: "运输途中木箱边角破损，导致两台机箱面板轻微划伤，客户要求补发面板。",
+        orderAmount: 7400,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-11-24", owner: "林予安", done: true, note: "已收集签收照片。" },
+          { label: "原因分析", date: "2026-11-25", owner: "物流部", done: true, note: "木箱加固不足，运输磕碰。" },
+          { label: "处理措施", date: "2026-11-26", owner: "生产部", done: true, note: "补发两块面板并升级包装。" },
+          { label: "客户验证", date: "2026-11-28", owner: "林予安", done: true, note: "客户确认补件完好。" },
+          { label: "关闭客诉", date: "2026-11-28", owner: "林予安", done: true, note: "客诉闭环。" }
+        ],
+        attachments: []
+      },
+      {
+        id: "CS-2026-021", orderId: "DEMO-SO-04", customer: "本地演示客户 D", project: "演示 · 电气安装板",
+        issue: "交付资料缺少接线图", severity: "中", status: "待受理", owner: "demo-sales-chen",
+        ownerName: "陈宁", due: "2026-12-15", openedOn: "2026-12-09", cause: "待判定",
+        description: "客户反馈随机资料中缺少电气接线图，影响现场安装，要求 3 个工作日内补齐。",
+        orderAmount: 3120,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-12-09", owner: "陈宁", done: false, note: "待确认资料清单与版本。" },
+          { label: "原因分析", date: "", owner: "技术部", done: false, note: "" },
+          { label: "处理措施", date: "", owner: "技术部", done: false, note: "" },
+          { label: "客户验证", date: "", owner: "陈宁", done: false, note: "" },
+          { label: "关闭客诉", date: "", owner: "陈宁", done: false, note: "" }
+        ],
+        attachments: []
+      },
+      {
+        id: "CS-2026-009", orderId: "DEMO-SO-00", customer: "本地演示客户 E", project: "演示 · 历史成套项目",
+        issue: "柜体尺寸与图纸不符", severity: "高", status: "已关闭", owner: "demo-sales-chen",
+        ownerName: "陈宁", due: "2026-10-20", openedOn: "2026-10-12", cause: "技术出图",
+        description: "现场安装时发现柜体深度较图纸少 20 mm，导致母线排安装空间不足。",
+        orderAmount: 21500,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-10-12", owner: "陈宁", done: true, note: "已派技术人员到场复核。" },
+          { label: "原因分析", date: "2026-10-14", owner: "技术部", done: true, note: "图纸版本引用错误。" },
+          { label: "处理措施", date: "2026-10-17", owner: "生产部", done: true, note: "现场加装转接支架并补偿空间。" },
+          { label: "客户验证", date: "2026-10-20", owner: "陈宁", done: true, note: "客户确认安装恢复正常。" },
+          { label: "关闭客诉", date: "2026-10-20", owner: "陈宁", done: true, note: "已关闭并归档。" }
+        ],
+        attachments: [{ name: "现场整改确认单.pdf", text: "客户签字确认整改完成。" }]
+      },
+      {
+        id: "CS-2026-023", orderId: "DEMO-SO-01", customer: "本地演示客户 A", project: "演示 · 壁挂机箱",
+        issue: "铭牌标识信息印刷错误", severity: "低", status: "处理中", owner: "lin",
+        ownerName: "林予安", due: "2026-12-18", openedOn: "2026-12-11", cause: "技术出图",
+        description: "柜门铭牌型号印刷为上一版本编号，需重新制作并更换，不影响设备使用。",
+        orderAmount: 7400,
+        timeline: [
+          { label: "客户反馈受理", date: "2026-12-11", owner: "林予安", done: true, note: "已确认铭牌编号错误。" },
+          { label: "原因分析", date: "2026-12-12", owner: "技术部", done: true, note: "铭牌图纸未随版本更新。" },
+          { label: "处理措施", date: "2026-12-14", owner: "生产部", done: false, note: "重制铭牌，随下次发货补寄。" },
+          { label: "客户验证", date: "2026-12-18", owner: "林予安", done: false, note: "待客户收到后确认。" },
+          { label: "关闭客诉", date: "", owner: "林予安", done: false, note: "" }
+        ],
+        attachments: []
+      }
+    ];
+
+    const technicalReportView = "order-technical";
+    const orderBusinessViews = {
+      "order-technical": {
+        title: "技术报表", label: "技术处理", listTitle: "技术处理记录",
+        detailKind: "技术处理记录", detailParam: "record",
+        subtitle: "按技术负责人查看处理状态和用时",
+        searchPlaceholder: "搜索订单编号或技术负责人",
+        searchFields: ["orderId", "ownerName"], statuses: [{ value: "", label: "全部" }],
+        statusOf: record => record.status, metrics: () => [],
+        columns: [
+          { label: "订单编号", render: record => textValue(record.orderId) },
+          { label: "技术负责人", render: record => ownerMarkup(record.owner, record.ownerName) },
+          { label: "处理状态", render: record => businessPill(record.status) },
+          { label: "处理用时（分钟）", render: record => textValue(record.minutes ?? "—") }
+        ],
+        detail: record => `<p>${textValue(record.status ?? "—")}</p>`
+      },
+      "order-contracts": {
+        title: "合同管理", label: "合同", listTitle: "合同列表", detailKind: "合同详情", detailParam: "contract",
+        subtitle: "合同资料核对、金额确认与履约跟踪",
+        searchPlaceholder: "搜索合同编号、客户、项目或来源报价",
+        searchFields: ["id", "customer", "project", "sourceQuoteNumber", "owner"],
+        statuses: [{ value: "", label: "全部" }, { value: "待核对", label: "待核对" }, { value: "已核对", label: "已核对" }, { value: "已作废", label: "已作废" }],
+        statusOf: record => record.status || "待核对",
+        subLabel: "核对问题",
+        subs: [{ value: "", label: "全部" }, { value: "has", label: "有问题" }, { value: "none", label: "无问题" }],
+        subOf: record => record.reviewIssues?.length ? "has" : "none",
+        metrics: records => [
+          { label: "合同总数", value: String(records.length), tone: "accent" },
+          { label: "合同金额", value: businessMoney(records.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)), tone: "accent" },
+          { label: "待核对", value: String(records.filter(item => item.status === "待核对").length), tone: "warning" },
+          { label: "核对问题", value: String(records.reduce((sum, item) => sum + (item.reviewIssues?.length ?? 0), 0)), tone: "warning" }
+        ],
+        columns: [
+          { label: "合同编号", render: record => `<span class="business-code">${textValue(record.id)}</span>` },
+          { label: "客户", className: "business-col-customer", render: record => textValue(record.customer || "—") },
+          { label: "合同项目", className: "business-muted business-col-project", render: record => `<span style="white-space:pre-line">${textValue(record.project || "—")}</span>` },
+          { label: "来源报价号", render: record => textValue(record.sourceQuoteNumber || "—") },
+          { label: "合同状态", render: record => businessPill(record.status || "待核对") },
+          { label: "签订日期", render: record => businessDate(record.signedOn) },
+          { label: "合同金额", className: "is-end", render: record => `<span class="business-amount">${businessMoney(Number(record.amount))}</span>` },
+          { label: "负责人", render: record => ownerMarkup(record.owner, record.ownerName) },
+          { label: "核对备注", render: record => record.reviewIssues?.length
+            ? `<span class="business-issue-count">${record.reviewIssues.length} 条问题</span>`
+            : '<span class="business-muted">无</span>' }
+        ],
+        detail: record => contractDetailMarkup(record)
+      },
+      "order-finance": {
+        title: "回款与开票", label: "回款与开票", listTitle: "回款台账", detailKind: "回款详情", detailParam: "order",
+        subtitle: "按订单跟踪回款计划、回款进度与开票状态",
+        searchPlaceholder: "搜索订单编号、客户或项目",
+        searchFields: ["orderId", "customer", "project"],
+        statuses: [{ value: "", label: "全部" }, { value: "未回款", label: "未回款" }, { value: "部分回款", label: "部分回款" }, { value: "已回清", label: "已回清" }],
+        statusOf: businessFinanceStatus,
+        subLabel: "开票状态",
+        subs: [{ value: "", label: "全部" }, { value: "待开票", label: "待开票" }, { value: "部分开票", label: "部分开票" }, { value: "已开票", label: "已开票" }],
+        subOf: record => record.invoiceStatus,
+        metrics: records => {
+          const planned = records.reduce((sum, item) => sum + (Number(item.plannedAmount) || 0), 0);
+          const received = records.reduce((sum, item) => sum + (Number(item.receivedAmount) || 0), 0);
+          const invoiced = records.reduce((sum, item) => sum + (Number(item.invoicedAmount) || 0), 0);
+          return [
+            { label: "计划回款", value: businessMoney(planned), tone: "accent" },
+            { label: "已回款", value: businessMoney(received), tone: "operation" },
+            { label: "未回款", value: businessMoney(Math.max(0, planned - received)), tone: "warning" },
+            { label: "已开票", value: businessMoney(invoiced), tone: "accent" },
+            { label: "未开清", value: String(records.filter(item => item.invoiceStatus !== "已开票").length), tone: "warning" }
+          ];
+        },
+        columns: [
+          { label: "订单编号", render: record => `<span class="business-code">${textValue(record.orderId)}</span>` },
+          { label: "客户", className: "business-col-customer", render: record => textValue(record.customer || "—") },
+          { label: "计划回款", className: "is-end", render: record => `<span class="business-amount">${businessMoney(Number(record.plannedAmount))}</span>` },
+          { label: "已回款", className: "is-end", render: record => `<span class="business-num">${businessMoney(Number(record.receivedAmount))}</span>` },
+          { label: "回款进度", render: record => businessProgress(record.receivedAmount, record.plannedAmount) },
+          { label: "开票金额", className: "is-end", render: record => `<span class="business-num">${businessMoney(Number(record.invoicedAmount))}</span>` },
+          { label: "开票状态", render: record => businessPill(record.invoiceStatus || "待开票") },
+          { label: "回款状态", render: record => businessPill(businessFinanceStatus(record)) },
+          { label: "到期日", render: record => {
+            const late = Boolean(record.due) && record.due < businessToday() && businessFinanceStatus(record) !== "已回清";
+            return `<span class="tabular${late ? " overdue" : ""}">${businessDate(record.due)}</span>`;
+          } }
+        ],
+        detail: record => financeDetailMarkup(record)
+      },
+      "order-complaints": {
+        title: "客诉处理", label: "客诉", listTitle: "客诉列表", detailKind: "客诉详情", detailParam: "complaint",
+        subtitle: "客诉受理、责任判定与闭环跟踪",
+        searchPlaceholder: "搜索客诉编号、订单、客户或问题",
+        searchFields: ["id", "orderId", "customer", "issue"],
+        statuses: [{ value: "", label: "全部" }, { value: "待受理", label: "待受理" }, { value: "处理中", label: "处理中" }, { value: "待验证", label: "待验证" }, { value: "已关闭", label: "已关闭" }],
+        statusOf: record => record.status || "待受理",
+        subLabel: "严重度",
+        subs: [{ value: "", label: "全部" }, { value: "高", label: "高" }, { value: "中", label: "中" }, { value: "低", label: "低" }],
+        subOf: record => record.severity,
+        metrics: records => [
+          { label: "客诉总数", value: String(records.length), tone: "accent" },
+          { label: "处理中", value: String(records.filter(item => ["待受理", "处理中", "待验证"].includes(item.status)).length), tone: "warning" },
+          { label: "已超期", value: String(records.filter(businessComplaintOverdue).length), tone: "warning" },
+          { label: "已闭环", value: String(records.filter(item => item.status === "已关闭").length), tone: "operation" }
+        ],
+        columns: [
+          { label: "客诉编号", render: record => `<span class="business-code">${textValue(record.id)}</span>` },
+          { label: "订单编号", render: record => `<span class="business-num">${textValue(record.orderId || "—")}</span>` },
+          { label: "客户", className: "business-col-customer", render: record => textValue(record.customer || "—") },
+          { label: "问题", className: "business-col-issue", render: record => `<span class="business-strong">${textValue(record.issue || "—")}</span>` },
+          { label: "严重度", render: record => businessPill(record.severity) },
+          { label: "负责人", render: record => ownerMarkup(record.owner, record.ownerName) },
+          { label: "处理截止", render: record => `<span class="tabular${businessComplaintOverdue(record) ? " overdue" : ""}">${businessDate(record.due)}</span>` },
+          { label: "处理状态", render: record => businessPill(record.status || "待受理") }
+        ],
+        detail: record => complaintDetailMarkup(record)
+      }
+    };
+    const businessState = { section: "", query: "", status: "", sub: "", recordId: "" };
     ledger.fields.append(...Object.entries(orderColumnGroups).map(([key, group]) => new Option(group.label, key)), new Option("全部业务字段", "all"));
     const renderArcScope = window.WorkbenchArcScope?.mount(scopeHost, changeProjectScope);
     const renderOrderScope = window.WorkbenchArcScope?.mount(orderStatusHost, status => {
@@ -2109,20 +2632,21 @@
     const orderImportFile = byId("order-import-file");
     const orderImport = byId("order-import");
     const orderRefresh = byId("order-refresh");
-    orderImport.hidden = !supervisorLayout;
-    if (!canUseSales) orderRefresh.title = "当前账号无权更新销售订单";
-    if (supervisorLayout && !canUseSales) orderImport.title = "当前账号无权导入销售订单";
+    let technicalOrders = [];
+    let technicalOrderSource = "loading";
+    let technicalOrderRequest;
+    orderImport.hidden = !isSalesSupervisor;
     orderImport.addEventListener("click", () => orderImportFile.click());
     function setOrderDataBusy(busy) {
       orderImport.disabled = busy || !isSalesSupervisor;
-      orderRefresh.disabled = busy || !canUseSales;
+      orderRefresh.disabled = busy;
     }
     setOrderDataBusy(false);
     orderRefresh.addEventListener("click", async () => {
       setOrderDataBusy(true);
       orderDataStatus.textContent = "正在更新订单…";
       try {
-        const connected = await salesWorkbench.refreshOrders();
+        const connected = await (canUseSales ? salesWorkbench.refreshOrders() : loadTechnicalOrders());
         orderDataStatus.textContent = !connected ? "暂时无法读取订单，请重试。"
           : showingDemoOrders() ? "演示订单已更新。" : "订单已更新。";
       } finally {
@@ -2163,8 +2687,40 @@
       url.searchParams.delete("orderTo");
       openWorkspaceDestination(url);
     });
+    function loadTechnicalOrders() {
+      technicalOrderRequest ??= (async () => {
+        try {
+          const response = await fetch("/api/workspace/technical-orders");
+          if (!response.ok) throw new Error("技术订单读取失败");
+          const { orders } = await response.json();
+          technicalOrders = orders ?? [];
+          technicalOrderSource = orders === null ? "unconnected" : "ready";
+        } catch {
+          technicalOrderSource = "unavailable";
+        } finally {
+          technicalOrderRequest = null;
+        }
+        refreshActiveOrderList();
+        if (activeView === homeView) refreshTechnicalHome();
+        return technicalOrderSource !== "unavailable";
+      })();
+      return technicalOrderRequest;
+    }
+
+    function orderSourceState() {
+      return canUseSales ? salesWorkbench?.orderSourceState : technicalOrderSource;
+    }
+
     function showingDemoOrders() {
-      return salesWorkbench?.orderSourceState === "unconnected";
+      return orderSourceState() === "unconnected";
+    }
+
+    function technicalOrderRecords() {
+      if (!showingDemoOrders()) return technicalOrders;
+      return demoSalesOrders.filter(order => {
+        const owner = order.handoff?.technicalOwner;
+        return owner && (supervisorLayout || owner === homeOwnerId);
+      }).map(order => ({ ...order, owner: order.handoff.technicalOwner, ownerName: undefined }));
     }
 
     function listRecords() {
@@ -2173,6 +2729,7 @@
         return projects.filter(project => project.role === "eng"
           && (supervisorLayout || project.owner === homeOwnerId || project.stage === "claim"));
       }
+      if (!canUseSales) return technicalOrderRecords();
       if (showingDemoOrders()) return demoSalesOrders.filter(order => isSalesSupervisor || order.owner === homeOwnerId);
       return scopedOrderRecords() ?? [];
     }
@@ -2289,7 +2846,7 @@
         ? "没有符合当前条件的订单"
         : ({ loading: "正在读取销售订单…", unavailable: "暂时无法读取销售订单",
           restricted: "当前账号无权查看销售订单" })[
-          salesWorkbench?.orderSourceState] ?? "暂无已转单的销售订单"}</td></tr>`;
+          orderSourceState()] ?? (canUseSales ? "暂无已转单的销售订单" : "暂无技术订单")}</td></tr>`;
 
       for (const [select, key, placeholder] of [[ledger.type, "type", "全部订单类型"], [ledger.customer, "customer", "全部客户"]]) {
         const values = [...new Set(source.map(order => order[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
@@ -2315,36 +2872,509 @@
       } catch {
         contractDocuments = null;
       }
-      if (!orderBusiness.hidden && new URLSearchParams(location.search).get("view") === "order-contracts") {
-        renderOrderBusiness("order-contracts", { focus: false });
+      contractRequest = null;
+      const params = new URLSearchParams(location.search);
+      if ((!orderBusiness.hidden || !businessRecord.hidden) && params.get("view") === "order-contracts") {
+        renderOrderBusiness("order-contracts", { focus: false, recordId: params.get("contract") || "" });
       }
     }
 
-    function renderOrderBusiness(section, { focus = true } = {}) {
+    function businessSection() {
+      const section = new URLSearchParams(location.search).get("view");
+      return Object.hasOwn(orderBusinessViews, section) ? section : "";
+    }
+
+    function businessRecordKey(record) {
+      return record.id ?? record.orderId ?? "";
+    }
+
+    // 演示数据兜底：接口返回空数组/未接入时使用内置测试数据，确保界面交互可直接查看。
+    // 仅影响界面展示的演示数据集，不写入、不改动业务数据库。
+    function businessRecords(section) {
+      if (section === technicalReportView) {
+        const records = (workbenchData.engineeringReviews ?? []).filter(record => supervisorLayout || record.owner === homeOwnerId);
+        return { records, demo: false, loading: false };
+      }
+      if (section === "order-contracts") {
+        if (contractDocuments === undefined) return { records: [], demo: false, loading: true };
+        if (Array.isArray(contractDocuments) && contractDocuments.length) return { records: contractDocuments, demo: false, loading: false };
+        const records = previewTodos ? demoContracts.filter(record => isSalesSupervisor || record.owner === homeOwnerId) : [];
+        return { records, demo: records.length > 0, loading: false };
+      }
+      if (section === "order-finance") {
+        const source = scopedBusinessRecords("orderFinance");
+        if (source !== null) return { records: source, demo: false, loading: false };
+        const records = previewTodos ? demoOrderFinance.filter(record => isSalesSupervisor || record.owner === homeOwnerId) : [];
+        return { records, demo: records.length > 0, loading: false };
+      }
+      const source = scopedBusinessRecords("orderComplaints");
+      if (source !== null) return { records: source, demo: false, loading: false };
+      const records = previewTodos ? demoOrderComplaints.filter(record => isSalesSupervisor || record.owner === homeOwnerId) : [];
+      return { records, demo: records.length > 0, loading: false };
+    }
+
+    function businessFilterRecords(section, records) {
       const view = orderBusinessViews[section];
-      const showingContracts = section === "order-contracts";
-      const complaintId = section === "order-complaints" ? new URLSearchParams(location.search).get("complaint") : null;
-      const records = showingContracts ? contractDocuments : scopedBusinessRecords(view.source);
-      const emptyMessage = !canUseSales ? "当前账号无权查看" + view.label + "数据"
-        : showingContracts && records === undefined ? "正在读取合同资料…"
-        : showingContracts && records === null ? "未能读取合同资料"
-        : records ? "暂无" + view.label + "记录" : view.label + "数据待接入";
+      const query = businessState.query.trim().toLowerCase();
+      return records.filter(record => {
+        if (businessState.status && view.statusOf(record) !== businessState.status) return false;
+        if (businessState.sub && view.subOf(record) !== businessState.sub) return false;
+        if (!query) return true;
+        return view.searchFields.some(field => String(record[field] ?? "").toLowerCase().includes(query));
+      });
+    }
+
+    function businessListUrl(section) {
+      const url = new URL(location.href);
+      url.searchParams.set("view", section);
+      url.searchParams.delete(orderBusinessViews[section].detailParam);
+      return url;
+    }
+
+    function renderOrderBusiness(section, { focus = true, recordId = "" } = {}) {
+      const view = orderBusinessViews[section];
+      if (businessState.section !== section) {
+        businessState.section = section;
+        businessState.query = "";
+        businessState.status = "";
+        businessState.sub = "";
+        businessState.recordId = "";
+        byId("order-business-search").value = "";
+      }
+      if (recordId) businessState.recordId = recordId;
+      const { records, demo, loading } = businessRecords(section);
+      const filtered = businessFilterRecords(section, records);
+      const table = byId("order-business-table");
+      const search = byId("order-business-search");
       orderBusiness.dataset.view = section;
+      byId("order-business-crumb").textContent = view.title;
       byId("order-business-title").textContent = view.title;
-      orderBusiness.querySelector("thead").innerHTML = `<tr>${view.columns.map(column => `<th scope="col">${textValue(column[0])}</th>`).join("")}</tr>`;
-      orderBusiness.querySelector("tbody").innerHTML = records?.length
-        ? records.map(record => `<tr${complaintId && record.id === complaintId ? ' data-current-complaint tabindex="-1"' : ""}>${view.columns.map(column => `<td>${orderFieldValue(record, column)}</td>`).join("")}</tr>`).join("")
-        : `<tr><td class="empty-table" colspan="${view.columns.length}">${emptyMessage}</td></tr>`;
+      byId("order-business-subtitle").textContent = view.subtitle;
+      byId("order-business-list-title").textContent = view.listTitle;
+      byId("order-business-demo").hidden = !demo;
+      byId("order-business-search-label").textContent = view.searchPlaceholder;
+      search.placeholder = view.searchPlaceholder;
+      if (search.value !== businessState.query) search.value = businessState.query;
+      byId("order-business-metrics").innerHTML = view.metrics(records).map(metric => `
+        <div class="business-metric" data-tone="${textValue(metric.tone ?? "")}">
+          <dt>${textValue(metric.label)}</dt>
+          <dd>${textValue(metric.value)}</dd>
+        </div>`).join("");
+
+      byId("order-business-segments").innerHTML = view.statuses.map(option => {
+        const count = option.value ? records.filter(item => view.statusOf(item) === option.value).length : records.length;
+        return `<button type="button" class="business-segment" data-business-status="${textValue(option.value)}" aria-pressed="${businessState.status === option.value}">${textValue(option.label)}<small>${count}</small></button>`;
+      }).join("");
+      const subHost = byId("order-business-subsegments");
+      subHost.hidden = !view.subs;
+      byId("order-business-sub-label").hidden = !view.subs;
+      byId("order-business-sub-label").textContent = view.subLabel || "";
+      if (view.subs) {
+        subHost.innerHTML = view.subs.map(option => {
+          const count = option.value ? records.filter(item => view.subOf(item) === option.value).length : records.length;
+          return `<button type="button" class="business-segment" data-business-sub="${textValue(option.value)}" aria-pressed="${businessState.sub === option.value}">${textValue(option.label)}<small>${count}</small></button>`;
+        }).join("");
+      }
+      byId("order-business-clear").hidden = !businessState.query && !businessState.status && !businessState.sub;
+
+      table.querySelector("thead").innerHTML = `<tr>${view.columns.map(column => `<th scope="col" class="${textValue(column.className ?? "")}">${textValue(column.label)}</th>`).join("")}</tr>`;
+      table.querySelector("tbody").innerHTML = section === technicalReportView ? (filtered.length
+        ? filtered.map(record => `<tr>${view.columns.map(column => `<td>${column.render(record)}</td>`).join("")}</tr>`).join("")
+        : `<tr><td class="empty-table" colspan="${view.columns.length}">${workbenchData.engineeringReviews === null ? "技术处理数据待接入" : "暂无技术处理记录"}</td></tr>`) : !canUseSales
+        ? `<tr><td colspan="${view.columns.length}"><div class="business-empty"><strong>当前账号无权查看${textValue(view.label)}数据</strong><p>请切换至具备销售权限的账号后重试。</p></div></td></tr>`
+        : loading
+        ? `<tr><td colspan="${view.columns.length}"><div class="business-empty"><strong>正在读取${textValue(view.label)}资料…</strong><p>请稍候，数据加载完成后自动刷新。</p></div></td></tr>`
+        : filtered.length
+          ? filtered.map(record => {
+            const key = businessRecordKey(record);
+            return `<tr data-business-id="${textValue(key)}" tabindex="0" class="${businessState.recordId === key ? "is-selected" : ""}">${view.columns.map(column => `<td class="${textValue(column.className ?? "")}">${column.render(record)}</td>`).join("")}</tr>`;
+          }).join("")
+          : `<tr><td colspan="${view.columns.length}"><div class="business-empty"><strong>${records.length ? "没有符合当前条件的记录" : "暂无" + textValue(view.label) + "记录"}</strong><p>${records.length ? "可调整筛选条件或清除搜索后重试。" : "数据接入或登记后会在此显示。"}</p></div></td></tr>`;
+      byId("order-business-count").textContent = filtered.length + " 条";
       orderBusiness.hidden = false;
+      businessRecord.hidden = true;
       orderRecord.list.hidden = true;
       document.title = view.title + " · 订单管理 · NODO";
-      if (focus) {
-        const complaint = orderBusiness.querySelector("[data-current-complaint]");
-        if (complaint) complaint.focus();
-        else byId("order-business-title").focus({ preventScroll: true });
+      if (!recordId) businessState.recordId = "";
+      if (section === "order-contracts" && contractDocuments === undefined && !contractRequest) {
+        contractRequest = loadContractDocuments();
       }
-      if (canUseSales && showingContracts && !contractRequest) contractRequest = loadContractDocuments();
+      if (recordId) {
+        renderBusinessRecord(section, recordId, { focus });
+        return;
+      }
+      if (focus) {
+        const selected = table.querySelector(`tr[data-business-id="${CSS.escape(businessState.recordId)}"]`);
+        (selected ?? byId("order-business-title")).focus?.({ preventScroll: true });
+      }
     }
+
+    function renderBusinessRecord(section, id, { focus = true } = {}) {
+      const view = orderBusinessViews[section];
+      const { records, demo } = businessRecords(section);
+      const record = records.find(item => businessRecordKey(item) === id);
+      if (!record) {
+        renderOrderBusiness(section, { focus });
+        return;
+      }
+      const title = section === "order-contracts"
+        ? String(record.project || record.customer || record.id).replace(/\s*\n\s*/g, " ")
+        : section === "order-finance"
+          ? record.project || record.customer || record.orderId
+          : record.issue || record.id;
+      const subtitle = section === "order-contracts"
+        ? [record.customer, record.id].filter(Boolean).join(" · ")
+        : section === "order-finance"
+          ? [record.customer, record.paymentTerms || "账期待确认", "到期 " + businessDate(record.due)].filter(Boolean).join(" · ")
+          : [record.customer, "订单 " + (record.orderId || "—"), "受理 " + businessDate(record.openedOn)].filter(Boolean).join(" · ");
+      byId("business-record-back").textContent = view.title;
+      byId("business-record-back").href = businessListUrl(section).href;
+      byId("business-record-code").textContent = id;
+      byId("business-record-kind").textContent = view.detailKind;
+      byId("business-record-title").textContent = title;
+      byId("business-record-subtitle").textContent = demo ? "本地演示 · " + subtitle : subtitle;
+      const tags = section === "order-contracts"
+        ? [businessPill(record.status || "待核对")]
+        : section === "order-finance"
+          ? [businessPill(businessFinanceStatus(record)), businessPill(record.invoiceStatus || "待开票")]
+          : [businessPill(record.severity), businessPill(record.status || "待受理"),
+            businessComplaintOverdue(record) ? businessPill("已超期", "rose") : ""];
+      byId("business-record-tags").innerHTML = tags.filter(Boolean).join("");
+
+      const action = byId("business-record-action");
+      action.hidden = false;
+      action.disabled = false;
+      action.title = "界面演示操作，不写入业务库";
+      if (section === "order-contracts") {
+        action.textContent = record.status === "已核对" ? "已核对" : "标记已核对";
+        action.disabled = record.status === "已核对";
+        action.onclick = () => { record.status = "已核对"; renderBusinessRecord(section, id, { focus: false }); };
+      } else if (section === "order-finance") {
+        const settled = businessFinanceStatus(record) === "已回清";
+        action.textContent = settled ? "已回清" : "登记回款";
+        action.disabled = settled;
+        action.onclick = () => {
+          record.receivedAmount = Number(record.plannedAmount) || 0;
+          record.invoicedAmount = Number(record.plannedAmount) || 0;
+          record.invoiceStatus = "已开票";
+          (record.payments ?? []).forEach(item => { item.status = "已回款"; item.paidOn = item.paidOn || businessToday(); });
+          renderBusinessRecord(section, id, { focus: false });
+        };
+      } else {
+        const flow = ["待受理", "处理中", "待验证", "已关闭"];
+        const index = flow.indexOf(record.status || "待受理");
+        action.textContent = index >= flow.length - 1 ? "已关闭" : "推进到" + flow[index + 1];
+        action.disabled = index >= flow.length - 1;
+        action.onclick = () => {
+          const next = flow[Math.min(flow.length - 1, index + 1)];
+          record.status = next;
+          const doneCount = next === "待受理" ? 0 : next === "处理中" ? 2 : next === "待验证" ? 3 : 5;
+          (record.timeline ?? []).forEach((step, stepIndex) => {
+            step.done = stepIndex < doneCount;
+            if (step.done && !step.date) step.date = businessToday();
+          });
+          renderBusinessRecord(section, id, { focus: false });
+        };
+      }
+
+      businessRecord.dataset.section = section;
+      businessRecord.hidden = false;
+      orderBusiness.hidden = true;
+      byId("business-record-body").innerHTML = view.detail(record);
+      document.title = title + " · " + view.detailKind + " · NODO";
+      if (focus) byId("business-record-title").focus({ preventScroll: true });
+    }
+
+    function openBusinessRecord(section, id) {
+      if (!id) return;
+      const view = orderBusinessViews[section];
+      const url = new URL(location.href);
+      url.searchParams.set(view.detailParam, id);
+      history.pushState({ businessRecord: true }, "", url);
+      businessState.recordId = id;
+      renderBusinessRecord(section, id);
+    }
+
+    function closeBusinessRecord({ focus = true } = {}) {
+      const section = businessSection();
+      if (!section) return;
+      const view = orderBusinessViews[section];
+      const id = new URL(location.href).searchParams.get(view.detailParam) || businessState.recordId;
+      const url = businessListUrl(section);
+      history.pushState({ businessRecord: false }, "", url);
+      businessState.recordId = "";
+      renderOrderBusiness(section, { focus });
+      if (focus) {
+        requestAnimationFrame(() => {
+          const row = byId("order-business-table").querySelector(`tr[data-business-id="${CSS.escape(id)}"]`);
+          (row ?? byId("order-business-title")).focus?.({ preventScroll: true });
+        });
+      }
+    }
+
+    function contractDetailMarkup(record) {
+      const issues = record.reviewIssues ?? [];
+      const related = [...(workbenchData.salesOrders ?? []), ...demoSalesOrders]
+        .filter(order => order.contractNumber && order.contractNumber === record.id);
+      const finance = (workbenchData.orderFinance ?? []).find(item => related.some(order => order.id === item.orderId));
+      const steps = ["合同导入", "商务核对", "签订确认", "预付款", "生产履约", "发货验收", "质保"];
+      const current = record.status === "已核对" ? 2 : 1;
+      return `
+        <div class="business-record-grid">
+          <div class="business-record-main">
+            <section class="business-card">
+              <header><h2>合同基本信息</h2><span>${textValue(record.id)}</span></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>合同编号</dt><dd>${textValue(record.id)}</dd></div>
+                  <div><dt>客户</dt><dd>${textValue(record.customer || "—")}</dd></div>
+                  <div><dt>合同项目</dt><dd style="white-space:pre-line">${textValue(record.project || "—")}</dd></div>
+                  <div><dt>来源报价号</dt><dd>${textValue(record.sourceQuoteNumber || "—")}</dd></div>
+                  <div><dt>合同状态</dt><dd>${businessPill(record.status || "待核对")}</dd></div>
+                  <div><dt>负责人</dt><dd>${ownerMarkup(record.owner, record.ownerName)}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>核对问题</h2><span>${issues.length ? issues.length + " 条待确认" : "未发现问题"}</span></header>
+              <div class="business-card-body">
+                ${issues.length
+                  ? `<ol class="business-issue-list">${issues.map((issue, index) => `<li><b>${index + 1}</b><span>${textValue(issue)}</span></li>`).join("")}</ol>`
+                  : '<p class="business-note">合同资料未登记核对问题，可继续完成金额与条款确认。</p>'}
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>履约进度</h2><span>按合同节点跟踪</span></header>
+              <div class="business-card-body">
+                <ol class="business-steps">
+                  ${steps.map((step, index) => `<li ${index < current ? "data-done" : index === current ? "data-current" : ""}><span class="dot"></span><strong>${step}</strong><small>${index < current ? "已完成" : index === current ? "进行中" : "待开始"}</small></li>`).join("")}
+                </ol>
+                <p class="business-note">履约节点为界面结构，签订、回款与发货数据待业务系统接入后自动更新。</p>
+              </div>
+            </section>
+          </div>
+          <aside class="business-record-side">
+            <section class="business-card">
+              <header><h2>金额与回款</h2></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>合同金额</dt><dd class="is-amount">${businessMoney(Number(record.amount))}</dd></div>
+                  <div><dt>已开票</dt><dd>${finance ? businessMoney(Number(finance.invoicedAmount)) : "—"}</dd></div>
+                  <div><dt>已回款</dt><dd>${finance ? businessMoney(Number(finance.receivedAmount)) : "—"}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>关联订单</h2><span>${related.length} 张</span></header>
+              <div class="business-card-body">
+                ${related.length
+                  ? `<div class="business-subcards">${related.map(order => `<div class="business-subcard"><header><strong>${textValue(order.id)}</strong><span class="business-amount">${businessMoney(Number(order.amount))}</span></header><p>${textValue(order.name || "—")}</p><div class="business-kv-inline"><span>阶段 <b>${textValue(order.currentNode || "—")}</b></span><span>交期 <b>${businessDate(order.due)}</b></span></div></div>`).join("")}</div>`
+                  : '<p class="business-note">暂未匹配到关联销售订单。合同转单后，订单会在此汇总。</p>'}
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>附件</h2></header>
+              <div class="business-card-body"><p class="business-note">合同扫描件、订货图纸与条款附件待接入。当前仅展示核对备注。</p></div>
+            </section>
+          </aside>
+        </div>`;
+    }
+
+    function financeDetailMarkup(record) {
+      const status = businessFinanceStatus(record);
+      const planned = Number(record.plannedAmount) || 0;
+      const received = Number(record.receivedAmount) || 0;
+      const outstanding = Math.max(0, planned - received);
+      const overdue = Boolean(record.due) && record.due < businessToday() && status !== "已回清";
+      const overdueDays = overdue ? Math.max(1, Math.round((new Date(businessToday()) - new Date(record.due)) / 86400000)) : 0;
+      const payments = record.payments ?? [];
+      const invoices = record.invoices ?? [];
+      return `
+        <div class="business-record-grid">
+          <div class="business-record-main">
+            <section class="business-card">
+              <header><h2>回款概览</h2><span>${textValue(record.orderId)}</span></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>计划回款</dt><dd class="is-amount">${businessMoney(planned)}</dd></div>
+                  <div><dt>已回款</dt><dd>${businessMoney(received)}</dd></div>
+                  <div><dt>未回款</dt><dd class="${outstanding > 0 ? "is-warning" : ""}">${businessMoney(outstanding)}</dd></div>
+                  <div><dt>回款进度</dt><dd>${businessProgress(received, planned)}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>回款计划</h2><span>${payments.length} 期</span></header>
+              <div class="business-card-body">
+                ${payments.length ? `<table class="business-table is-compact"><thead><tr><th scope="col">期次</th><th scope="col">比例</th><th scope="col" class="is-end">金额</th><th scope="col">到期日</th><th scope="col">状态</th></tr></thead><tbody>${payments.map(item => `<tr><td>${textValue(item.name)}</td><td>${textValue(item.ratio || "—")}</td><td class="is-end"><span class="business-num">${businessMoney(Number(item.amount))}</span></td><td>${businessDate(item.due)}</td><td>${businessPill(item.status, item.status === "逾期" ? "rose" : item.status === "已回款" ? "green" : undefined)}</td></tr>`).join("")}</tbody></table>` : '<p class="business-note">尚未登记回款计划。</p>'}
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>开票记录</h2><span>${invoices.length} 张</span></header>
+              <div class="business-card-body">
+                ${invoices.length ? `<table class="business-table is-compact"><thead><tr><th scope="col">发票号</th><th scope="col" class="is-end">金额</th><th scope="col">开票日期</th><th scope="col">状态</th></tr></thead><tbody>${invoices.map(item => `<tr><td>${textValue(item.number)}</td><td class="is-end"><span class="business-num">${businessMoney(Number(item.amount))}</span></td><td>${businessDate(item.issuedOn)}</td><td>${businessPill(item.status || "已开票")}</td></tr>`).join("")}</tbody></table>` : '<p class="business-note">暂无开票记录。完成开票登记后会在此显示。</p>'}
+              </div>
+            </section>
+          </div>
+          <aside class="business-record-side">
+            <section class="business-card">
+              <header><h2>订单信息</h2></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>订单编号</dt><dd>${textValue(record.orderId)}</dd></div>
+                  <div><dt>客户</dt><dd>${textValue(record.customer || "—")}</dd></div>
+                  <div><dt>项目</dt><dd>${textValue(record.project || "—")}</dd></div>
+                  <div><dt>负责人</dt><dd>${ownerMarkup(record.owner, record.ownerName)}</dd></div>
+                  <div><dt>付款条件</dt><dd>${textValue(record.paymentTerms || "—")}</dd></div>
+                  <div><dt>到期日</dt><dd class="${overdue ? "is-warning" : ""}">${businessDate(record.due)}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>账龄提示</h2></header>
+              <div class="business-card-body">
+                <p class="business-note">${status === "已回清" ? "该订单已回款完成，可归档对账。" : overdue ? `已逾期 ${overdueDays} 天，未回款 ${businessMoney(outstanding)}，建议优先催收并确认开票状态。` : `距到期还有 ${Math.max(0, Math.round((new Date(record.due) - new Date(businessToday())) / 86400000)) || 0} 天，未回款 ${businessMoney(outstanding)}。`}</p>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>操作说明</h2></header>
+              <div class="business-card-body"><p class="business-note">「登记回款」为界面演示，用于查看回款完成后的状态变化，不会写入业务数据库。真实登记需接入财务回款接口。</p></div>
+            </section>
+          </aside>
+        </div>`;
+    }
+
+    function complaintDetailMarkup(record) {
+      const overdue = businessComplaintOverdue(record);
+      const timeline = record.timeline ?? [];
+      const doneCount = timeline.filter(step => step.done).length;
+      return `
+        <div class="business-record-grid">
+          <div class="business-record-main">
+            <section class="business-card">
+              <header><h2>问题描述</h2><span>${textValue(record.id)}</span></header>
+              <div class="business-card-body"><p class="business-note">${textValue(record.description || record.issue || "—")}</p></div>
+            </section>
+            <section class="business-card">
+              <header><h2>处理时间线</h2><span>${doneCount} / ${timeline.length} 步</span></header>
+              <div class="business-card-body">
+                ${timeline.length ? `<ul class="business-timeline">${timeline.map((step, index) => {
+                  const current = !step.done && (index === 0 || timeline[index - 1]?.done);
+                  return `<li ${step.done ? "data-done" : ""} ${current ? "data-current" : ""}><span class="dot"></span><div><strong>${textValue(step.label)}</strong><p>${textValue(step.note || "—")}</p><p class="business-meta">${[step.date, step.owner].filter(Boolean).join(" · ") || "待处理"}</p></div></li>`;
+                }).join("")}</ul>` : '<p class="business-note">尚未登记处理过程。</p>'}
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>关联订单</h2></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>订单编号</dt><dd>${textValue(record.orderId || "—")}</dd></div>
+                  <div><dt>项目</dt><dd>${textValue(record.project || "—")}</dd></div>
+                  <div><dt>客户</dt><dd>${textValue(record.customer || "—")}</dd></div>
+                  <div><dt>订单金额</dt><dd class="is-amount">${businessMoney(Number(record.orderAmount))}</dd></div>
+                </dl>
+              </div>
+            </section>
+          </div>
+          <aside class="business-record-side">
+            <section class="business-card">
+              <header><h2>客诉信息</h2></header>
+              <div class="business-card-body">
+                <dl class="business-facts">
+                  <div><dt>客诉编号</dt><dd>${textValue(record.id)}</dd></div>
+                  <div><dt>严重度</dt><dd>${businessPill(record.severity)}</dd></div>
+                  <div><dt>处理状态</dt><dd>${businessPill(record.status || "待受理")}</dd></div>
+                  <div><dt>负责人</dt><dd>${ownerMarkup(record.owner, record.ownerName)}</dd></div>
+                  <div><dt>处理截止</dt><dd class="${overdue ? "is-warning" : ""}">${businessDate(record.due)}${overdue ? "（已超期）" : ""}</dd></div>
+                  <div><dt>责任判定</dt><dd>${textValue(record.cause || "待判定")}</dd></div>
+                  <div><dt>受理日期</dt><dd>${businessDate(record.openedOn)}</dd></div>
+                </dl>
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>附件</h2><span>${record.attachments?.length ?? 0}</span></header>
+              <div class="business-card-body">
+                ${record.attachments?.length
+                  ? `<div class="business-subcards">${record.attachments.map(item => `<div class="business-subcard"><strong>${textValue(item.name)}</strong><p>${textValue(item.text)}</p></div>`).join("")}</div>`
+                  : '<p class="business-note">暂无附件。</p>'}
+              </div>
+            </section>
+            <section class="business-card">
+              <header><h2>处理提示</h2></header>
+              <div class="business-card-body"><p class="business-note">${record.status === "已关闭" ? "客诉已闭环，处理记录已归档。" : overdue ? "已超过处理截止日期，请优先跟进并更新客户验证结果。" : "请按时间线推进处理，并在客户验证通过后关闭客诉。"}</p></div>
+            </section>
+          </aside>
+        </div>`;
+    }
+
+    byId("order-business-search").addEventListener("input", event => {
+      businessState.query = event.target.value;
+      const section = businessSection();
+      if (section) renderOrderBusiness(section, { focus: false });
+    });
+    byId("order-business-segments").addEventListener("click", event => {
+      const button = event.target.closest("[data-business-status]");
+      if (!button) return;
+      businessState.status = button.dataset.businessStatus;
+      const section = businessSection();
+      if (section) {
+        renderOrderBusiness(section, { focus: false });
+        requestAnimationFrame(() => byId("order-business-segments").querySelector(`[data-business-status="${CSS.escape(businessState.status)}"]`)?.focus());
+      }
+    });
+    byId("order-business-subsegments").addEventListener("click", event => {
+      const button = event.target.closest("[data-business-sub]");
+      if (!button) return;
+      businessState.sub = button.dataset.businessSub;
+      const section = businessSection();
+      if (section) {
+        renderOrderBusiness(section, { focus: false });
+        requestAnimationFrame(() => byId("order-business-subsegments").querySelector(`[data-business-sub="${CSS.escape(businessState.sub)}"]`)?.focus());
+      }
+    });
+    byId("order-business-clear").addEventListener("click", () => {
+      businessState.query = "";
+      businessState.status = "";
+      businessState.sub = "";
+      byId("order-business-search").value = "";
+      const section = businessSection();
+      if (section) renderOrderBusiness(section);
+    });
+    byId("order-business-refresh").addEventListener("click", () => {
+      const section = businessSection();
+      if (!section) return;
+      if (section === "order-contracts") {
+        contractDocuments = undefined;
+        contractRequest = null;
+        byId("order-business-status").textContent = "正在读取合同资料…";
+        renderOrderBusiness(section, { focus: false });
+        loadContractDocuments().finally(() => {
+          byId("order-business-status").textContent = contractDocuments === null ? "未能读取合同资料" : "合同资料已更新";
+        });
+      } else {
+        byId("order-business-status").textContent = "正在更新…";
+        location.reload();
+      }
+    });
+    byId("order-business-table").addEventListener("click", event => {
+      const row = event.target.closest("tr[data-business-id]");
+      if (!row) return;
+      const section = businessSection();
+      if (section) openBusinessRecord(section, row.dataset.businessId);
+    });
+    byId("order-business-table").addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const row = event.target.closest("tr[data-business-id]");
+      if (!row) return;
+      event.preventDefault();
+      const section = businessSection();
+      if (section) openBusinessRecord(section, row.dataset.businessId);
+    });
+    byId("business-record-back-button").addEventListener("click", () => closeBusinessRecord());
+    byId("business-record-back").addEventListener("click", event => {
+      event.preventDefault();
+      closeBusinessRecord();
+    });
 
     function renderStatusOptions() {
       const available = Object.entries(listStages()).filter(([, stage]) => state.role === "all" || stage.role === state.role);
@@ -2899,6 +3929,16 @@
       quotes: scopedQuotes(salesWorkbench.homeQuotes), sentQuotes: scopedQuotes(salesWorkbench.sentQuotes),
       complaints: scopedBusinessRecords("orderComplaints"), framePreview
     });
+    const previewTodos = Boolean(!framePreview && workspaceRoleSwitch && canUseSales);
+    function todoExamples() {
+      if (!previewTodos || !salesWorkbench) return [];
+      const complaints = businessRecords("order-complaints");
+      return getHomeWorkbenchTasks({
+        projects: [], projectTasks: [], people, currentOwner: homeOwnerId,
+        quotes: scopedQuotes(salesWorkbench.localTodoQuotes), sentQuotes: scopedQuotes(salesWorkbench.localTodoSentQuotes),
+        complaints: complaints.demo ? complaints.records.map(record => ({ ...record, isExample: true })) : null
+      });
+    }
     let homeTasks = [];
     let renderHomeKpis;
     let renderHomeTodos;
@@ -2912,7 +3952,7 @@
     let pendingSalesListReturn = null;
     function refreshHomeTodos() {
       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope, todoCategory,
-        workbenchData.orderComplaints !== null);
+        workbenchData.orderComplaints !== null || (previewTodos && businessRecords("order-complaints").demo), canUseSales ? "" : technicalOrderStatusMessage(), todoExamples());
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -2933,6 +3973,7 @@
           ...(requestId ? { rid: requestId } : {}), ...(kind === "quote" ? { task: "current" } : {}),
           ...(lineKey ? { line: lineKey } : {}), ...(picker ? { picker } : {}) })));
       }, () => {
+        if (!canUseSales) return;
         for (const quote of salesWorkbench.homeQuotes) {
           const id = quoteOwnerId(quote);
           const name = quote.owner ?? quote.intake?.owner;
@@ -2947,19 +3988,13 @@
         if (!orderSalesReport.hidden) refreshQuoteReport();
         syncWorkspaceNavigation();
       }, {
-        company: "NODO", companyId: "nodo", ownerId: homeOwnerId, supervisor: supervisorLayout, canUseSales,
+        company: "NODO", companyId: "nodo", ownerId: homeOwnerId, supervisor: supervisorLayout, canUseSales, previewTodos,
         onOrdersChanged() {
           if (workbenchData.orderComplaints !== null) {
             homeTasks = tasksForQuotes();
             refreshHomeTodos();
           }
-          if (activeView === listView && state.orders && orderBusiness.hidden && orderSalesReport.hidden) {
-            renderTable();
-            const id = new URLSearchParams(location.search).get("project");
-            const order = listRecords().find(record => record.id === id);
-            if (order && state.selected === id) renderDetail(order);
-            else if (order) openLinkedProject(id, "all", { focus: false });
-          }
+          refreshActiveOrderList();
           renderHomeKpis?.(activeView === homeView);
           refreshHomeSalesCards();
           refreshHomePipeline();
@@ -2978,22 +4013,26 @@
         }
       });
       homeTasks = tasksForQuotes();
-      window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
-        salesWorkbench.openCreate({ inquiry: true });
-      }, !canUseSales);
+      if (canUseSales) {
+        window.WorkbenchArcScope?.mountHomeCreateButton?.(byId("home-create-inquiry"), "新建报价", () => {
+          salesWorkbench.openCreate();
+        });
+      } else {
+        mountTechnicalHome();
+      }
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
-        () => getHomeWorkbenchMetrics({ quotes: scopedQuotes(salesWorkbench.homeQuotes),
+        canUseSales ? () => getHomeWorkbenchMetrics({ quotes: scopedQuotes(salesWorkbench.homeQuotes),
           sentQuotes: scopedQuotes(salesWorkbench.sentQuotes), available: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
           quoteHref: (quote, followup) => salesRecordUrl(quote, undefined, followup).href,
           contracts: scopedBusinessRecords("contracts"), orders: scopedOrderRecords(),
-          deliveryRisks: scopedBusinessRecords("deliveryRisks"), formatAmount,
-          orderHref: order => workspaceDestination({ project: order.id }) }),
-        () => ({
+          deliveryRisks: scopedBusinessRecords("deliveryRisks"), formatAmount, todoExamples: todoExamples(),
+          orderHref: order => workspaceDestination({ project: order.id }) }) : technicalHomeMetrics,
+        canUseSales ? () => ({
           quotes: scopedQuotes(salesWorkbench.sentQuotes), publishedAvailable: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
           orders: scopedOrderRecords(), formatAmount, quoteHref: quote => salesRecordUrl(quote).href,
           orderHref: order => workspaceDestination({ project: order.id })
-        }),
+        }) : null,
         navigateWorkspace
       );
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId,
@@ -3006,27 +4045,30 @@
             history.replaceState(history.state, "", url);
           }
           refreshHomeTodos();
-        }, restoreTodoPosition, supervisorLayout);
-      const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
-      renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
-        quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
-          : workspaceDestination({ role: "sales", quote: quote.id }),
-        formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
-      });
-      renderHomeRecentQuotes = window.WorkbenchArcScope?.mountHomeRecentQuotes?.(byId("home-recent-quotes"), {
-        detailsHref: quoteDetailsHref,
-        orderDetailsHref: (orderFrom, orderTo) => workspaceDestination({ orderFrom, orderTo }),
-        formatAmount, byOwner: supervisorLayout
-      });
+        }, restoreTodoPosition, supervisorLayout, !canUseSales);
+      if (canUseSales) {
+        const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
+        renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
+          quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
+            : workspaceDestination({ role: "sales", quote: quote.id }),
+          formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
+        });
+        renderHomeRecentQuotes = window.WorkbenchArcScope?.mountHomeRecentQuotes?.(byId("home-recent-quotes"), {
+          detailsHref: quoteDetailsHref,
+          orderDetailsHref: (orderFrom, orderTo) => workspaceDestination({ orderFrom, orderTo }),
+          formatAmount, byOwner: supervisorLayout
+        });
+      }
       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
-        orderHref: id => workspaceDestination({ project: id }),
+        orderHref: id => canUseSales ? workspaceDestination({ project: id }) : technicalOrderHref(id),
         originalHref(source, id) {
           if (source === "production") return workspaceDestination({ view: "dashboard", productionOrder: id });
           if (source === "quote") return workspaceDestination({ role: "sales", quote: id });
           return workspaceDestination({ project: id });
         },
         formatAmount,
-        closeOrder: closeProductionOrder
+        closeOrder: closeProductionOrder,
+        technical: !canUseSales
       });
       refreshHomeSalesCards();
       document.addEventListener("visibilitychange", refreshHomeTodos);
@@ -3131,13 +4173,121 @@
       if (!renderHomePipeline) return;
       const orderId = activeView === homeView
         ? new URLSearchParams(location.search).get("productionOrder") : null;
-      const orders = homeSalesOrders();
+      const orders = canUseSales ? homeSalesOrders()
+        : technicalOrderStatusMessage() ? null : technicalOrderRecords().map(order => ({
+          ...order, owner: people[order.owner]?.name ?? order.owner, amount: null
+        }));
       renderHomePipeline({
         projects: scopedWorkspaceProjects().map(project => ({ ...project, statusLabel: stages[project.stage].label })),
-        quotes: scopedQuotes(salesWorkbench.pipelineQuotes),
+        quotes: canUseSales ? scopedQuotes(salesWorkbench.pipelineQuotes) : [],
         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
         salesOrders: orders, orderId
       });
+    }
+
+    function technicalOrderHref(id) {
+      return workspaceDestination({ scope: supervisorLayout ? "all" : "mine", ...(id ? { project: id } : {}) });
+    }
+
+    function technicalOrderStatusMessage() {
+      return ({ loading: "正在读取技术订单…", unavailable: "暂时无法读取技术订单" })[technicalOrderSource] ?? "";
+    }
+
+    function technicalHomeMetrics() {
+      const orders = technicalOrderRecords();
+      const { pending, delivery, completed } = getTechnicalOrderOverview(orders);
+      const status = technicalOrderStatusMessage();
+      const today = workbenchDay.format(Date.now());
+      const overdueTasks = homeTasks.filter(task => task.activity === "technical-task" && hasOpenDueDate(task) && task.due < today);
+      const overdueOrders = status ? [] : delivery.filter(order => order.due < today);
+      const overdueRows = [
+        ...overdueTasks.map(task => ({
+          id: task.id, title: task.title, value: "任务逾期", href: task.href,
+          description: [task.id, task.owner, task.due, task.isExample && "本地演示"].filter(Boolean).join(" · ")
+        })),
+        ...overdueOrders.map(order => ({
+          id: order.id, title: order.name, value: "交付逾期", href: technicalOrderHref(order.id),
+          description: [order.id, people[order.owner]?.name, order.due, order.isDemo && "本地演示"].filter(Boolean).join(" · ")
+        }))
+      ];
+      const includesDemos = overdueTasks.some(task => task.isExample) || overdueOrders.some(order => order.isDemo);
+      const overdueNote = [
+        status ? "逾期任务" : "逾期任务与交付", includesDemos && "含本地演示", status
+      ].filter(Boolean).join(" · ");
+      const metrics = [
+        ["technical-orders", supervisorLayout ? "团队技术订单" : "我的技术订单", orders, "按技术负责人统计"],
+        ["technical-pending", "待技术处理", pending, "当前处于技术环节"],
+        ["technical-delivery", "临期／逾期", delivery, "交期逾期及 3 天内到期"],
+        ["technical-completed", "已完成订单", completed, "按订单完成状态统计"]
+      ].map(([id, title, records, note]) => ({
+        id, title, value: status ? "—" : String(records.length), unit: status ? "" : "单",
+        note: status || note, detailLabel: title, emptyMessage: status || "暂无相关订单",
+        rows: records.map(order => ({
+          id: order.id, title: order.name,
+          description: [order.id, people[order.owner]?.name, order.due].filter(Boolean).join(" · "),
+          value: orderStages[order.stage].label, href: technicalOrderHref(order.id)
+        }))
+      }));
+      metrics.splice(3, 0, overdueWorkbenchMetric(overdueRows, overdueNote, {
+        emptyMessage: status ? "暂无逾期任务 · " + status : "暂无逾期事项"
+      }));
+      return metrics;
+    }
+
+    function mountTechnicalHome() {
+      byId("home-create-inquiry").innerHTML = `<a class="button primary" href="${textValue(technicalOrderHref())}">
+        ${supervisorLayout ? "全部订单" : "我的订单"}</a>`;
+      byId("home-recent-quotes").innerHTML = `
+        <section class="home-recent-quotes" aria-labelledby="home-technical-orders-title">
+          <header class="recent-quotes-heading home-technical-heading">
+            <h2 id="home-technical-orders-title">近期技术订单</h2>
+            <span class="queue-count" id="home-technical-demo" hidden>本地演示数据</span>
+          </header>
+          <div id="home-technical-orders"></div>
+        </section>`;
+      byId("home-quote-followup").innerHTML = `
+        <div class="home-quote-stack">
+          <section class="home-quote-card" aria-labelledby="home-technical-delivery-title">
+            <header class="home-quote-tab-heading home-technical-heading"><h2 id="home-technical-delivery-title">交期提醒</h2></header>
+            <div id="home-technical-delivery" aria-live="polite"></div>
+          </section>
+          <section class="home-quote-card" aria-labelledby="home-technical-links-title">
+            <header class="home-quote-tab-heading home-technical-heading"><h2 id="home-technical-links-title">快捷入口</h2></header>
+            <div class="home-technical-links">
+              <a class="button" href="${textValue(workspaceDestination({ role: "eng", scope: supervisorLayout ? "all" : "mine" }))}">技术任务</a>
+              <a class="button" href="${textValue(workspaceDestination({ view: technicalReportView }))}">技术报表</a>
+            </div>
+          </section>
+        </div>`;
+    }
+
+    function renderTechnicalSummary(host, orders, emptyMessage, describeOrder) {
+      host.innerHTML = orders.length ? `<ul class="home-technical-list">${orders.map(order => `
+        <li><a href="${textValue(technicalOrderHref(order.id))}">
+          <strong>${textValue(order.id + " · " + order.name)}</strong>
+          <span>${textValue(describeOrder(order))}</span>
+        </a></li>`).join("")}</ul>` : `<p class="home-quote-empty">${textValue(emptyMessage)}</p>`;
+    }
+
+    function refreshTechnicalHome() {
+      const orders = technicalOrderRecords();
+      const { pending, delivery } = getTechnicalOrderOverview(orders);
+      const status = technicalOrderStatusMessage();
+      const technicalOwners = new Set(supervisorLayout
+        ? Object.keys(people).filter(id => people[id].role === "eng")
+        : [homeOwnerId]);
+      homeTasks = [
+        ...getTechnicalOrderTodos(pending, people, order => technicalOrderHref(order.id)),
+        ...getTechnicalProjectTodos(projects, people, technicalOwners, stages, project =>
+          workspaceDestination({ role: "eng", scope: supervisorLayout ? "all" : "mine", project: project.id }))
+      ];
+      byId("home-technical-demo").hidden = !showingDemoOrders();
+      renderTechnicalSummary(byId("home-technical-orders"), orders.slice(0, 6), status || "暂无技术订单",
+        order => [people[order.owner]?.name, orderStages[order.stage].label, order.due].filter(Boolean).join(" · "));
+      renderTechnicalSummary(byId("home-technical-delivery"), delivery, status || "暂无临期或逾期订单", order => order.due);
+      refreshHomeTodos();
+      renderHomeKpis?.(true);
+      refreshHomePipeline();
     }
 
     let returningFromProductionOrder = false;
@@ -3170,16 +4320,18 @@
     const navigationViews = {
       dashboard: [
         viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
-        ...(supervisorLayout ? [viewLink("待我审批", "quote", { view: "dashboard", todo: "approval" }, todoAnchor)] : [])
+        ...(isSalesSupervisor ? [viewLink("待我审批", "quote", { view: "dashboard", todo: "approval" }, todoAnchor)] : [])
       ],
       all: [
         ...(supervisorLayout ? [viewLink("全部订单", "projects", { scope: "all" })] : []),
         viewLink("我的订单", "personal", { scope: "mine" }),
-        viewLink("需要关注", "attention", { scope: "attention" }),
-        viewLink("合同管理", "quote", { view: "order-contracts" }),
-        viewLink("回款与开票", "overview", { view: "order-finance" }),
-        viewLink("客诉处理", "attention", { view: "order-complaints" }),
-        viewLink("销售报表", "quote", { view: "order-sales" })
+        ...(canUseSales ? [
+          viewLink("需要关注", "attention", { scope: "attention" }),
+          viewLink("合同管理", "quote", { view: "order-contracts" }),
+          viewLink("回款与开票", "overview", { view: "order-finance" }),
+          viewLink("客诉处理", "attention", { view: "order-complaints" }),
+          viewLink("销售报表", "quote", { view: "order-sales" })
+        ] : [viewLink("技术报表", "quote", { view: technicalReportView })])
       ],
       sales: [
         ...(supervisorLayout ? [viewLink("全部报价", "quote", { role: "sales", scope: "all", queue: "all" })] : []),
@@ -3225,12 +4377,22 @@
 
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationViews, currentViewHref);
 
+    function refreshActiveOrderList() {
+      if (activeView !== listView || !state.orders || !orderBusiness.hidden || !orderSalesReport.hidden) return;
+      renderTable();
+      const id = new URLSearchParams(location.search).get("project");
+      const order = listRecords().find(record => record.id === id);
+      if (order && state.selected === id) renderDetail(order);
+      else if (order) openLinkedProject(id, "all", { focus: false });
+    }
+
     function openLinkedProject(id, role, { focus = true } = {}) {
       const project = listRecords().find(item => item.id === id);
       if (!project || (role !== "all" && project.role !== role)) return;
+      if (!canUseSales && (state.orders || role === "eng" && state.scope === "mine") && !scopeFilters[state.scope](project)) return;
       const selector = '[data-project="' + CSS.escape(project.id) + '"] .project-trigger';
       if (!ui.rows.querySelector(selector)) {
-        state.scope = "all";
+        if (canUseSales || !state.orders) state.scope = "all";
         if (state.orders) {
           state.role = "all";
           state.type = "";
@@ -3250,7 +4412,7 @@
           ui.title.tabIndex = -1;
           ui.title.focus({ preventScroll: true });
         }
-      } else ui.rows.querySelector(selector)?.focus();
+      } else if (focus) ui.title.focus({ preventScroll: true });
     }
 
     function resolveHomeTask(route) {
@@ -3377,7 +4539,18 @@
     function applyWorkspaceLocation() {
       returningFromTask = false;
       returningFromProductionOrder = false;
-      const route = new URLSearchParams(location.search);
+      let route = new URLSearchParams(location.search);
+      if (!framePreview && !canUseSales) {
+        const view = route.get("view");
+        const salesOrderView = view === "order-sales"
+          || (view !== technicalReportView && Object.hasOwn(orderBusinessViews, view));
+        if (view === "prices" || salesOrderView) {
+          const destination = new URL(workspaceDestination(view === "prices" ? { view: "dashboard" }
+            : { scope: supervisorLayout ? "all" : "mine" }));
+          history.replaceState(null, "", destination);
+          route = destination.searchParams;
+        }
+      }
       const stage = resolveHomeTask(route);
       const previousTask = homeTaskPanel.id;
       const onRecord = isSalesRecord(route);
@@ -3388,10 +4561,12 @@
       const onSales = !onRecord && !onHome && !onCustomers && !onPrices && !framePreview && requestedRole === "sales" && !route.has("project");
       const section = route.get("view");
       const onOrderSales = !onHome && !onRecord && !framePreview && section === "order-sales";
-      const onOrderBusiness = !framePreview && Object.hasOwn(orderBusinessViews, section);
-      const leavingOrderBusiness = (!onOrderBusiness && !orderBusiness.hidden) || (!onOrderSales && !orderSalesReport.hidden);
+      const onOrderBusiness = !framePreview && Object.hasOwn(orderBusinessViews, section)
+        && (section === technicalReportView ? !canUseSales : canUseSales);
+      const leavingOrderBusiness = (!onOrderBusiness && (!orderBusiness.hidden || !businessRecord.hidden)) || (!onOrderSales && !orderSalesReport.hidden);
       if (leavingOrderBusiness) {
         orderBusiness.hidden = true;
+        businessRecord.hidden = true;
         orderSalesReport.hidden = true;
         renderQuoteReport?.(false, {});
         orderRecord.list.hidden = !orderRecord.page.hidden;
@@ -3442,7 +4617,7 @@
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
       });
       const locateTodos = onHome && !stage && !hasTodoPosition && location.hash === todoAnchor;
-      if (locateTodos && supervisorLayout && route.get("todo") === "approval") {
+      if (locateTodos && isSalesSupervisor && route.get("todo") === "approval") {
         todoScope = "all";
         todoCategory = "approval";
       }
@@ -3455,6 +4630,10 @@
       let openedQuote = false;
       if (onHome) {
         document.title = framePreview ? "布局预览" : "工作台 · NODO";
+        if (!framePreview && !canUseSales && (viewChanged || technicalOrderSource === "loading")) {
+          refreshTechnicalHome();
+          loadTechnicalOrders();
+        }
       } else if (onPrices) {
         document.title = "价格库 · NODO";
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
@@ -3503,7 +4682,8 @@
       } else if (onOrderBusiness) {
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
-        renderOrderBusiness(section);
+        const detailId = route.get(orderBusinessViews[section].detailParam) || "";
+        renderOrderBusiness(section, { recordId: detailId });
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         const recordId = route.get("project");
@@ -3528,7 +4708,8 @@
         byId("order-list-title").textContent = role === "all" ? "订单列表" : "项目列表";
         document.title = framePreview ? "布局预览" : (role === "all" ? "订单管理" : roleNames[role]) + " · NODO";
         const requestedScope = route.get("scope");
-        const scope = orders && !supervisorLayout && requestedScope !== "attention" ? "mine" : requestedScope;
+        const scope = orders && !canUseSales ? (supervisorLayout && requestedScope !== "mine" ? "all" : "mine")
+          : orders && !supervisorLayout && requestedScope !== "attention" ? "mine" : requestedScope;
         const status = route.get("status");
         const useScope = Object.hasOwn(scopeFilters, scope);
         const useStatus = status === "all" || (Object.hasOwn(listStages(), status) && (role === "all" || listStages()[status].role === role));
@@ -3554,6 +4735,7 @@
           changeRole(restoreOrderFilters ? saved.role : role);
         }
         else if (useScope || useStatus || rangeChanged) renderTable({ resetScroll: true });
+        if (orders && !canUseSales && technicalOrderSource === "loading") loadTechnicalOrders();
         openLinkedProject(recordId, role);
         if (!recordId && restoreOrderFilters) {
           listView.page.scrollTop = saved.top;

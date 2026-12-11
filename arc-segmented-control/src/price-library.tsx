@@ -229,6 +229,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return <div className="arc-workbench-theme price-library">
+    <h1 className="workspace-title">价格库</h1>
     <Tabs value={kind} onValueChange={(value) => select(value as LibrarySection)} className="price-library-tabs">
       <div className="price-library-bar">
         <div className="price-tabs-slot">

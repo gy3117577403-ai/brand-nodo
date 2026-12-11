@@ -1,7 +1,7 @@
 .price-page {
   min-height: 0;
   overflow: auto;
-  background: var(--surface);
+  background: var(--canvas);
   scrollbar-width: thin;
   scrollbar-gutter: stable;
 }
@@ -12,6 +12,7 @@
   padding: 20px var(--page-gutter, 28px) 44px;
   color: var(--foreground);
 }
+.price-library > .workspace-title { margin-bottom: 12px; }
 
 .price-library-bar {
   display: flex;
@@ -234,7 +235,8 @@
 .price-table td .price-value strong { font-size: 15px; }
 .price-table-row { cursor: pointer; }
 .price-table-row:is(:hover, :focus-within) { background: var(--hover); }
-.price-table-link, .price-quantity-link, .price-remove { margin: 0; padding: 2px 0; color: var(--accent); border: 0; background: transparent; }
+.price-table-link, .price-quantity-link, .price-remove { margin: 0; padding: 2px 0; color: var(--workspace-link-ink); border: 0; background: transparent; }
+.price-remove { color: var(--rose-ink); }
 .price-table-link:hover, .price-quantity-link:hover { text-decoration: underline; }
 
 .price-drawer[data-side="right"] {
@@ -422,7 +424,13 @@
   border-top: 1px solid var(--border);
 }
 .price-editor-footer .price-form-actions { margin-left: auto; }
-.price-modal .price-save { --control-height-md: 34px; }
+.price-modal .price-save {
+  --control-height-md: 34px;
+  --foreground: var(--action-bottom);
+  --background: var(--action-ink);
+  border-color: var(--action-outline);
+}
+.price-modal .price-save:hover:enabled { --foreground: var(--action-hover); }
 .price-discard {
   display: flex;
   align-items: center;

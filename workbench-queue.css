@@ -2,13 +2,6 @@
   --queue-content-width: 1320px;
   --queue-card-shadow: 0 2px 6px rgb(var(--shadow-rgb) / .06);
 }
-.queue-page-heading h1,
-.quote-report-header h1 {
-  font-size: var(--workspace-page-title-size);
-  font-weight: 650;
-  line-height: 32px;
-  letter-spacing: -.4px;
-}
 .queue-summary {
   display: flex;
   flex-wrap: wrap;

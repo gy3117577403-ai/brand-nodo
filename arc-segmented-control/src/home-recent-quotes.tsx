@@ -191,7 +191,7 @@ export function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount,
     <div hidden={mode !== "charts"}>
       <div className="recent-quotes-heading">
         <div className="recent-quotes-title">
-          <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="报价统计周期"
+          <SegmentedControl className="recent-quotes-period arc-workbench-theme" label="报价统计周期" variant="workbench"
             options={periods} value={period} onValueChange={value => {
               if (value === period || (value !== "week" && value !== "month")) return;
               setPeriod(value);
@@ -219,7 +219,7 @@ export function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount,
           }} />}
       </div>
       <footer className="recent-quotes-footer">
-        <SegmentedControl className="recent-quotes-days arc-workbench-theme" label="选择报价日期" fullWidth
+        <SegmentedControl className="recent-quotes-days arc-workbench-theme" label="选择报价日期" variant="workbench" fullWidth
           options={dateOptions} value={selectedDay?.key ?? fullRange} onValueChange={setSelectedDayKey} />
         <div className="recent-quotes-footer-actions">
           <div className="recent-quotes-selection tabular" aria-live="polite" aria-atomic="true" role="status" aria-label="报价小计">

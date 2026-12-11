@@ -17,8 +17,11 @@ type WorkbenchTask = {
   customer?: string;
   category: "询价" | "报价" | "审批" | "回款" | "技术" | "补件" | "客诉";
   activity?: string;
+  isExample?: boolean;
+  previewOnly?: boolean;
   flow?: { steps: string[]; current: number; completed: number } | null;
   label: string;
+  tone?: string;
   assignee: string;
   owner?: string;
   updated?: string;
@@ -53,6 +56,11 @@ const categories = [
 ];
 const salespersonCategories = categories.filter(option => option.value !== "approval");
 const supervisorCategories = categories.filter(option => option.value !== "revision");
+const technicalCategories = [
+  categories[0],
+  { value: "technical-task", label: "技术任务" },
+  { value: "technical-order", label: "技术订单" }
+];
 
 function isFinished(task: WorkbenchTask) {
   return !!task.flow && task.flow.completed === task.flow.steps.length;
@@ -121,9 +129,10 @@ function TaskProgressDialog({ task, flow, onClose }: {
           const heading = <span className="home-todo-timeline-heading">
             <strong>{name}</strong>
             <span>{progressLabels[state]}</span>
-            {state === "current" && <time className="tabular" dateTime={task.updated}>{task.date}</time>}
+            {state === "current" && task.updated && <time className="tabular" dateTime={task.updated}>{task.date}</time>}
           </span>;
-          return <li key={name} data-state={state} aria-current={state === "current" ? "step" : undefined}>
+          return <li key={name} data-state={state} data-tone={state === "current" ? task.tone : undefined}
+            aria-current={state === "current" ? "step" : undefined}>
             <span className="home-todo-timeline-marker" aria-hidden="true">
               {state === "done" && <Check size={15} strokeWidth={2} />}
             </span>
@@ -143,7 +152,7 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   const reduced = useReducedMotion();
   const { flow } = task;
   if (!flow) return <div className="home-todo-flow">
-    <strong className="home-todo-current"><span className="home-todo-mark" aria-hidden="true" />{task.label}</strong>
+    <strong className="home-todo-current" data-tone={task.tone}><span className="home-todo-mark" aria-hidden="true" />{task.label}</strong>
     <span className="home-todo-caption">{task.context}</span>
   </div>;
 
@@ -156,7 +165,8 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
         const done = index < flow.completed;
         const state = current ? (done ? "finished" : "current") : (done ? "done" : "next");
         return <motion.li key={name} layout={reduced ? false : "position"} transition={{ duration: .18 }}
-          data-state={state} aria-label={name + (done ? "，已完成" : current ? "，当前" : "，下一步")}
+          data-state={state} data-tone={current && !done ? task.tone : undefined}
+          aria-label={name + (done ? "，已完成" : current ? "，当前" : "，下一步")}
           aria-current={current && !done ? "step" : undefined}>
           <span className="home-todo-mark" aria-hidden="true">{done && <Check size={12} strokeWidth={2.25} />}</span>
           <span>{current ? (task.lineName ? task.label : (done ? "已" : "待") + name) : name}</span>
@@ -169,14 +179,18 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   </div>;
 }
 
-function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, category, supervisor, complaintsAvailable, setScope, setCategory, onLayout }: {
+function HomeWorkbench({ tasks, examples, currentOwner, visible, activeTaskId, scope, category, supervisor, technical, technicalStatus,
+  complaintsAvailable, setScope, setCategory, onLayout }: {
   tasks: WorkbenchTask[];
+  examples: WorkbenchTask[];
   currentOwner: string;
   visible: boolean;
   activeTaskId: string | null;
   scope: TodoScope;
   category: string;
   supervisor: boolean;
+  technical: boolean;
+  technicalStatus: string;
   complaintsAvailable: boolean;
   setScope: (value: TodoScope) => void;
   setCategory: (value: string) => void;
@@ -232,14 +246,19 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
     const key = completionKey(task);
     return seenPending.current.has(key) && !acknowledged.has(key);
   });
+  const listedTasks = [...pending, ...examples];
   const groups = {
-    all: pending,
-    mine: pending.filter(task => task.assignee === currentOwner),
-    waiting: pending.filter(task => task.assignee !== currentOwner)
+    all: listedTasks,
+    mine: listedTasks.filter(task => task.assignee === currentOwner),
+    waiting: listedTasks.filter(task => task.assignee !== currentOwner)
   };
 
-  const matchesCategory = (task: WorkbenchTask) => category === "all" || task.activity === category;
-  const visibleTasks = groups[scope].filter(matchesCategory);
+  const availableCategories = technical ? technicalCategories : supervisor ? supervisorCategories : salespersonCategories;
+  const activeCategory = availableCategories.some(option => option.value === category) ? category : "all";
+  const activeScope = technical && !supervisor ? "all" : scope;
+  const tasksForCategory = (value: string) => value === "all" ? groups[activeScope] : groups[activeScope].filter(task => task.activity === value);
+  const visibleTasks = tasksForCategory(activeCategory);
+  const visibleExampleCount = visibleTasks.filter(task => examples.includes(task)).length;
   const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
   const finishedKey = finished && completionKey(finished);
   const [announcement, setAnnouncement] = useState("");
@@ -340,9 +359,12 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
               <span className="home-todo-order-line">
                 <span className="home-todo-number">{task.docCode ?? task.id}</span>
                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
-                <span className="home-todo-type" data-type={task.category}>{task.category}</span>
+                <span className="home-todo-type" data-type={task.category}>{technical
+                  ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}</span>
               </span>
-              <span className="home-todo-context">{task.customer || "客户待补录"}</span>
+              <span className="home-todo-context">{task.isExample && "本地演示 · "}
+                {task.customer || (technical && task.activity === "technical-task" ? task.title : "客户待补录")}
+              </span>
             </div>
             <Button
               className="home-todo-note-trigger"
@@ -368,13 +390,15 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
       render: (_, task) => <TaskFlow task={task} />
     },
     {
-      key: "updatedAt", label: "最近更新", width: dateColumnWidth,
+      key: "updatedAt", label: technical ? "记录时间" : "最近更新", width: dateColumnWidth,
       render: (_, task) => {
         const finished = isFinished(task);
-        const actionable = task.assignee === currentOwner && !finished;
+        const actionable = task.assignee === currentOwner && !finished && !task.previewOnly;
         const complaint = task.activity === "complaint";
-        const action = complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "去办理" : "看进度";
-        const preview = !finished && !actionable && task.salesRecord && task.flow;
+        const opensQuote = task.salesRecord && (task.activity === "revision" || task.isExample);
+        const action = technical ? (task.activity === "technical-task" ? "查看任务" : "查看订单")
+          : complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "去办理" : opensQuote ? "查看报价" : "看进度";
+        const preview = !finished && !actionable && !opensQuote && task.salesRecord && task.flow;
         const itemLabel = task.lineName ?? task.version;
         const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;
         return <div className="home-todo-row-end">
@@ -388,7 +412,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
           </button> : <a
             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
             data-finished={finished || undefined} data-actionable={actionable || undefined}
-            aria-controls={task.salesRecord || complaint ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
+            aria-controls={technical || task.salesRecord || complaint ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
             aria-label={actionLabel}
             title={task.label + " · " + task.context}
             onKeyDown={focusAdjacentTask}
@@ -420,27 +444,34 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
         <h2 id="home-todo-title" tabIndex={-1}><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
         <div className="home-todo-category-bar">
           <SegmentedControl variant="workbench" label="待办分类"
-            options={(supervisor ? supervisorCategories : salespersonCategories).map(option => ({
-              ...option,
-              accessory: <span className="nodo-segment-count tabular">{option.value === "complaint" && !complaintsAvailable ? "—"
-                : option.value === "all" ? groups[scope].length : groups[scope].filter(task => task.activity === option.value).length}</span>
-            }))}
-            value={category} onValueChange={value => {
+            options={availableCategories.map(option => {
+              const count = tasksForCategory(option.value).length;
+              const unavailable = option.value === "complaint" && !complaintsAvailable
+                ? "客诉数据待接入" : option.value === "technical-order" ? technicalStatus : "";
+              return {
+                ...option,
+                title: unavailable || undefined,
+                accessory: <span className="nodo-segment-count tabular">{unavailable && !count ? "—" : count}</span>
+              };
+            })}
+            value={activeCategory} onValueChange={value => {
               setCategory(value);
               setActiveNote(null);
             }}
           />
         </div>
         <div className="home-todo-controls">
-          <select className="home-todo-scope" aria-label="待办范围" value={scope}
+          {visibleExampleCount > 0 && <span className="queue-count">状态示例 {visibleExampleCount} 条</span>}
+          {(!technical || supervisor) && <select className="home-todo-scope" aria-label="待办范围" value={scope}
             onChange={event => {
               setScope(event.target.value as TodoScope);
               setActiveNote(null);
             }}>
             {filters.map(filter => <option key={filter.value} value={filter.value}>
-              {filter.value === "all" ? "全部处理人" : filter.label}{filter.value !== "all" && " · " + groups[filter.value].length}
+              {filter.value === "all" ? "全部处理人" : technical && filter.value === "waiting" ? "其他负责人" : filter.label}
+              {filter.value !== "all" && " · " + groups[filter.value].length}
             </option>)}
-          </select>
+          </select>}
           <Button
             className="home-todo-notes-toggle"
             variant="secondary"
@@ -461,7 +492,8 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
           rowKey="id"
           columns={cells}
           caption="待办事项"
-          emptyMessage={category === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办"}
+          emptyMessage={activeCategory === "technical-task" ? "暂无待处理技术任务" :
+            technicalStatus || (activeCategory === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办")}
           defaultSort={{ key: "updatedAt", direction: "desc" }}
         />
         {showNoteColumn && (
@@ -494,12 +526,14 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
 }
 
 export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], currentOwner: string,
-  setScope: (value: TodoScope) => void, setCategory: (value: string) => void, onLayout: () => void, supervisor = true) {
+  setScope: (value: TodoScope) => void, setCategory: (value: string) => void, onLayout: () => void,
+  supervisor = true, technical = false) {
   const root = createRoot(host);
   const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null, scope: TodoScope = "all",
-    category = "all", complaintsAvailable = false) =>
-    root.render(<HomeWorkbench tasks={items} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId}
-      scope={scope} category={category} supervisor={supervisor} complaintsAvailable={complaintsAvailable}
+    category = "all", complaintsAvailable = false, technicalStatus = "", examples: WorkbenchTask[] = []) =>
+    root.render(<HomeWorkbench tasks={items} examples={examples} currentOwner={currentOwner} visible={visible} activeTaskId={activeTaskId}
+      scope={scope} category={category} supervisor={supervisor} technical={technical} technicalStatus={technicalStatus}
+      complaintsAvailable={complaintsAvailable}
       setScope={setScope} setCategory={setCategory} onLayout={onLayout} />);
   render(tasks, false);
   return render;

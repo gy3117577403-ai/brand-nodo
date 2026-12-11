@@ -179,7 +179,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
 
   return <div className="quote-report arc-workbench-theme">
     <div className="quote-report-header">
-      <div><h1>销售报表</h1></div>
+      <div><h1 className="workspace-title">销售报表</h1></div>
       <div className="quote-report-actions">
         {listHref && <a href={listHref}>返回报价列表</a>}
         <Button variant="secondary" disabled={!canExport} onClick={() => downloadReport(analysis, exporting)}>

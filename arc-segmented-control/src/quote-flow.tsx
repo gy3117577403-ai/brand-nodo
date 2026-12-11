@@ -15,6 +15,7 @@ import "./quote-flow.css";
 
 interface QuoteFlowOptions {
   version: QuoteVersionSummary;
+  previewRecord?: QuoteVersion;
   readOnly?: boolean;
   versions: { label: string; href: string; current: boolean }[];
   focusFollowup: boolean;
@@ -63,9 +64,9 @@ function QuoteLines({ version, formatAmount }: { version: QuoteVersion; formatAm
   </section>;
 }
 
-function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, readOnly = false }: QuoteFlowOptions) {
-  const [detail, setDetail] = useState<QuoteVersion | null>(null);
-  const [loading, setLoading] = useState(true);
+function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, readOnly = false }: QuoteFlowOptions) {
+  const [detail, setDetail] = useState<QuoteVersion | null>(previewRecord ?? null);
+  const [loading, setLoading] = useState(!previewRecord);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -82,13 +83,14 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, 
 
   useEffect(() => {
     active.current = true;
-    const scope = new AbortController();
     heading.current?.focus({ preventScroll: true });
+    if (previewRecord) return;
+    const scope = new AbortController();
     void readQuoteVersion(version.id, scope.signal).then(setDetail, failure => {
       if (!scope.signal.aborted) setError(failure.message);
     }).finally(() => { if (!scope.signal.aborted) setLoading(false); });
     return () => { active.current = false; scope.abort(); };
-  }, [version.id]);
+  }, [version.id, previewRecord]);
 
   useEffect(() => {
     if (!focusFollowup || !detail?.dispatch || followed.current) return;
@@ -159,7 +161,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, 
           </Badge>
         </div>
         <h1 ref={heading} tabIndex={-1}>{current.subject}</h1>
-        <p>{current.customer} · {current.owner}</p>
+        <p>{previewRecord && "本地演示 · "}{current.customer} · {current.owner}</p>
       </div>
       <div className="quote-flow-total">
         <span>含税报价</span>
@@ -184,7 +186,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, 
           {detail.nextFollowup?.nextAt && <p className="quote-flow-appointment">
             <span>下次跟进</span><strong><Timestamp value={detail.nextFollowup.nextAt} /></strong>
           </p>}
-          {!readOnly && <form className="quote-flow-form" key={formRevision} onSubmit={followup}>
+          {!readOnly && !previewRecord && <form className="quote-flow-form" key={formRevision} onSubmit={followup}>
             <div className="quote-flow-fields">
               <Select label="客户反馈" name="outcome" placeholder="选择反馈" options={outcomeOptions} disabled={busy}
                 onValueChange={setOutcome} />
@@ -220,7 +222,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, 
               </li>)}
             </ol> : <p className="quote-flow-empty">本版暂无沟通记录</p>}
           </div>
-        </> : readOnly ? <p className="quote-flow-empty">等待报价负责人登记发出。</p> : <form className="quote-flow-form" onSubmit={dispatch}>
+        </> : readOnly || previewRecord ? <p className="quote-flow-empty">等待报价负责人登记发出。</p> : <form className="quote-flow-form" onSubmit={dispatch}>
           <label className="quote-flow-field">
             实际发出时间（北京时间）
             <input type="datetime-local" name="occurredAt" required step="1" defaultValue={dispatchTime} disabled={busy} />
@@ -236,6 +238,7 @@ function QuoteFlow({ version, versions, focusFollowup, formatAmount, onChanged, 
             </Button>
           </div>
         </form>}
+        {previewRecord && <p className="quote-flow-empty">本地演示报价，可查看明细与流程记录。</p>}
         {error && <div className="quote-flow-message">
           <p role="alert">{error}</p>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void update(() => readQuoteVersion(version.id), "")}>重新读取</Button>

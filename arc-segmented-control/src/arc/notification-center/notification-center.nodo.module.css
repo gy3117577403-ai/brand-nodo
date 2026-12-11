@@ -38,7 +38,7 @@
 }
 
 .panel {
-  --font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-body: var(--workspace-font-body);
   --text-xl: 16px;
   --text-sm: 13px;
   --text-xs: 12px;

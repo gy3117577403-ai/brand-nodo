@@ -30,6 +30,7 @@ interface PipelineLinks {
   formatAmount: (amount: number | null) => string;
   closeOrder: () => void;
   orderHref?: (id: string) => string;
+  technical?: boolean;
 }
 
 interface OrderRow extends ProductionOrder, Record<string, unknown> {
@@ -97,7 +98,8 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   </>;
 }
 
-function HomePipeline({ projects, quotes, orders: production, salesOrders, orderId, originalHref, orderHref, formatAmount, closeOrder }: PipelineInput & PipelineLinks) {
+function HomePipeline({ projects, quotes, orders: production, salesOrders, orderId, originalHref, orderHref, formatAmount, closeOrder,
+  technical = false }: PipelineInput & PipelineLinks) {
   const orders = production ?? emptyProductionOrders;
   const order = orders.find(item => item.id === orderId);
   const [view, setView] = useState("production");
@@ -182,20 +184,20 @@ function HomePipeline({ projects, quotes, orders: production, salesOrders, order
     setStage(null);
   }
 
-  return <section className="home-pipeline arc-workbench-theme" aria-label="订单流转与商机管线">
+  return <section className="home-pipeline arc-workbench-theme" aria-label={technical ? "技术订单流转" : "订单流转与商机管线"}>
     <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
     <Tabs className="pipeline-tabs" value={view} onValueChange={setView}>
       <header className="pipeline-heading">
-        <TabsList className="pipeline-tab-list" aria-label="管线视图">
+        <TabsList variant="workbench" aria-label="管线视图">
           <TabsTrigger value="production">
-            <span className="pipeline-tab-caption">订单流转</span>
+            <span className="pipeline-tab-caption">{technical ? "技术订单流转" : "订单流转"}</span>
           </TabsTrigger>
-          <TabsTrigger value="pipeline">商机管线</TabsTrigger>
+          {!technical && <TabsTrigger value="pipeline">商机管线</TabsTrigger>}
         </TabsList>
         {view === "pipeline" && <p className="pipeline-summary">
           <span>总管线额</span><strong>{formatAmount(total)}</strong>
         </p>}
-        {view === "production" && <div className="pipeline-production-tools">
+        {!technical && view === "production" && <div className="pipeline-production-tools">
           {productionView === "table" && <PlannedDeliveryFilter range={dueRange} onChange={setDueRange} />}
           <SegmentedControl variant="workbench" label="在制订单视图"
             options={productionViews} value={productionView} onValueChange={setProductionView} />
@@ -227,7 +229,7 @@ function HomePipeline({ projects, quotes, orders: production, salesOrders, order
         {productionView === "board"
           ? <HomeOrderFlow sales={salesOrders ?? null} production={production} dueRange={dueRange} onDueChange={setDueRange}
             orderHref={orderHref ?? (id => originalHref("project", id))}
-            productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} />
+            productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical={technical} />
           : <div className="pipeline-table">
             <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns}
               caption="在制订单明细" emptyMessage={production ? dueRange ? "这段交期内暂无在制订单" : "暂无在制订单" : "生产记录待接入"} />

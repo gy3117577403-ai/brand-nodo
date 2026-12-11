@@ -12,10 +12,6 @@
   --border: var(--edge);
   --border-subtle: var(--line);
   --border-strong: var(--control-outline);
-  --accent: var(--green-ink);
-  --accent-strong: var(--green-ink);
-  --control-on: var(--green-ink);
-  --control-glyph: var(--surface);
   --success: var(--green-ink);
   --info: var(--blue-ink);
   --warning: var(--amber-ink);
@@ -62,8 +58,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.pipeline-tab-list { --text-sm: 14px; max-width: 100%; }
-.pipeline-tab-list [aria-selected="true"] { color: var(--accent); font-weight: 700; }
 .pipeline-tab-caption { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .pipeline-summary {
@@ -98,7 +92,11 @@
   padding: 0;
 }
 
-.pipeline-stages { --surface: var(--well); }
+.pipeline-stages {
+  --surface: var(--well);
+  --control-on: var(--focus);
+  --control-glyph: var(--surface);
+}
 .pipeline-stages [role="radio"] {
   min-height: 42px;
   gap: 0 9px;
@@ -111,7 +109,7 @@
 .pipeline-stage-label { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
 .pipeline-stage-label > span { color: var(--text); font-weight: 600; }
 .pipeline-stage-label strong { color: var(--text); font-size: 15px; font-weight: 700; }
-.pipeline-stages [data-checked] .pipeline-stage-label > * { color: var(--accent); }
+.pipeline-stages [data-checked] .pipeline-stage-label > * { color: var(--focus); }
 
 .pipeline-results {
   display: flex;
@@ -148,8 +146,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--green-ink);
-  font: 700 var(--pipeline-key-size)/21px "Cascadia Mono", Consolas, ui-monospace, monospace;
+  color: var(--workspace-link-ink);
+  font: 700 var(--pipeline-key-size)/21px var(--workspace-font-body);
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   white-space: nowrap;

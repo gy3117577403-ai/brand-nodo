@@ -47,7 +47,7 @@ export {
 export { forgetQuoteDraft } from "./quote-intake-store";
 export { mountCostingInbox } from "./costing-inbox";
 
-export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void, disabled = false) {
+export function mountHomeCreateButton(host: HTMLElement, label: string, onOpen: () => void, disabled = false) {
   createRoot(host).render(
     <Button
       className="arc-workbench-theme workspace-inquiry-button"
@@ -55,15 +55,19 @@ export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void, di
       size="md"
       type="button"
       disabled={disabled}
-      title={disabled ? "当前账号无权新建询价" : undefined}
+      title={disabled ? "当前账号无权" + label : undefined}
       aria-haspopup="dialog"
       aria-controls="sales-create-dialog"
       onClick={onOpen}
     >
       <Plus size={16} aria-hidden="true" />
-      新建询价
+      {label}
     </Button>
   );
+}
+
+export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void, disabled = false) {
+  mountHomeCreateButton(host, "新建询价", onOpen, disabled);
 }
 
 interface ScopeOption {

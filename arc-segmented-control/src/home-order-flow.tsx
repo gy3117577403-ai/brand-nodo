@@ -127,9 +127,10 @@ function buildCards(sales: readonly WorkbenchOrder[], production: readonly Produ
   return cards.sort((a, b) => Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.id.localeCompare(b.id));
 }
 
-function OrderLane({ items, label, orderHref, productionLink, formatAmount }: {
+function OrderLane({ items, label, orderHref, productionLink, formatAmount, technical }: {
   items: FlowCard[]; label?: string; orderHref: (id: string) => string;
   productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
+  technical: boolean;
 }) {
   return <div className="order-flow-lane">
     {label && <header className="order-flow-step-heading"><h4>{label}</h4><span className="tabular">{items.length}</span></header>}
@@ -142,7 +143,7 @@ function OrderLane({ items, label, orderHref, productionLink, formatAmount }: {
           {order.label && <span className="order-flow-card-status"><Badge className="order-flow-card-activity" tone="info" size="sm">{order.label}</Badge></span>}
           <span className="order-flow-card-facts">
             <span>计划交期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "—"}</span>
-            <span className="pipeline-money">{formatAmount(order.amount)}</span>
+            {!technical && <span className="pipeline-money">{formatAmount(order.amount)}</span>}
           </span>
           {order.production?.steps.length ? <Progress className="pipeline-progress" value={order.production.completed}
             max={order.production.steps.length} label="生产进度" showValue /> : null}
@@ -152,10 +153,11 @@ function OrderLane({ items, label, orderHref, productionLink, formatAmount }: {
   </div>;
 }
 
-export function HomeOrderFlow({ sales, production, orderHref, productionLink, formatAmount, dueRange, onDueChange }: {
+export function HomeOrderFlow({ sales, production, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false }: {
   sales: readonly WorkbenchOrder[] | null; production: readonly ProductionOrder[] | null;
   orderHref: (id: string) => string; productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
   dueRange?: PlannedDeliveryRange; onDueChange: (range?: PlannedDeliveryRange) => void;
+  technical?: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
@@ -195,7 +197,7 @@ export function HomeOrderFlow({ sales, production, orderHref, productionLink, fo
     if (scroll) scroll.scrollBy({ left: direction * Math.round(scroll.clientWidth * .8) });
   }
 
-  const laneProps = { orderHref, productionLink, formatAmount };
+  const laneProps = { orderHref, productionLink, formatAmount, technical };
   function department(lane: "sales" | "technical" | "quality", label: string) {
     const items = visible.filter(order => order.lane === lane);
     return <section className="order-flow-department" data-department={lane} aria-labelledby={`order-flow-${lane}`}>
@@ -209,7 +211,7 @@ export function HomeOrderFlow({ sales, production, orderHref, productionLink, fo
   return <>
     <div className="order-flow-tools">
       <span className="home-order-flow-count" aria-live="polite">
-        {sales === null && production === null ? "订单与生产记录待接入" : `${visible.length} 条流转中订单`}
+        {sales === null && production === null ? (technical ? "暂无可用技术订单" : "订单与生产记录待接入") : `${visible.length} 条流转中订单`}
       </span>
       <PlannedDeliveryFilter range={dueRange} onChange={onDueChange} />
       {(edges.back || edges.forward) && <div className="order-flow-arrows">
@@ -219,7 +221,7 @@ export function HomeOrderFlow({ sales, production, orderHref, productionLink, fo
     </div>
     <div ref={viewport} className="order-flow-viewport" role="region" aria-label="订单流转看板" tabIndex={0}>
       <div ref={board} className="order-flow-board" style={{ "--workshop-lanes": workshops.length } as CSSProperties}>
-        {department("sales", "销售")}
+        {department("sales", technical ? "已转单" : "销售")}
         {department("technical", "技术")}
         <section className="order-flow-department" data-department="production" aria-labelledby="order-flow-production">
           <header className="order-flow-department-heading">

@@ -27,6 +27,7 @@ interface HomeMetric {
   note: string;
   detailLabel: string;
   rows: MetricRow[];
+  exampleRows?: MetricRow[];
   badge?: { text: string; tone: BadgeTone; dot?: boolean };
   progress?: { value: number; target: number };
   emptyMessage?: string;
@@ -34,6 +35,7 @@ interface HomeMetric {
 
 function MetricSummary({ metric }: { metric: HomeMetric }) {
   const { badge, progress } = metric;
+  const exampleCount = metric.exampleRows?.length ?? 0;
   return <div className="home-kpi-summary" data-goal={progress ? "" : undefined}>
     <div className="home-kpi-value tabular">
       {metric.currency && <span className="home-kpi-currency">{metric.currency}</span>}
@@ -44,6 +46,7 @@ function MetricSummary({ metric }: { metric: HomeMetric }) {
       {badge && <Badge size="sm" tone={badge.tone} dot={badge.dot}>{badge.text}</Badge>}
       {metric.id === "engineering" && metric.note && <Clock3 size={13} aria-hidden="true" />}
       {metric.note && <span className="home-kpi-note tabular">{metric.note}</span>}
+      {exampleCount > 0 && <span>含 {exampleCount} 条本地演示</span>}
     </div>
     {progress && <>
       <div className="home-kpi-gauge"><Gauge label="达成率" value={progress.value} max={progress.target} tone="success" /></div>
@@ -61,10 +64,12 @@ function styleQuickLook(content: HTMLElement | null) {
 }
 
 function MetricDetails({ metric, onNavigate }: { metric: HomeMetric; onNavigate: (event: MouseEvent) => void }) {
+  const rows = [...metric.rows, ...(metric.exampleRows ?? [])];
   return <div ref={styleQuickLook}>
-    {metric.rows.length === 0 ? <p className="home-kpi-empty">{metric.emptyMessage ?? "暂无记录"}</p> :
+    {metric.rows.length === 0 && <p className="home-kpi-empty">{metric.emptyMessage ?? "暂无业务记录"}</p>}
+    {rows.length > 0 &&
       <ul className="home-kpi-details" aria-label={metric.detailLabel}>
-        {metric.rows.map(row => {
+        {rows.map(row => {
           const content = <>
             <span className="home-kpi-row-text">
               <strong>{row.title}</strong>
@@ -261,7 +266,7 @@ function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteH
   return { monthlyMetrics, outcomes: [outcomeMetric("won", "报价中标率"), outcomeMetric("lost", "报价失标率")] };
 }
 
-export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: () => HomeKpiData,
+export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: (() => HomeKpiData) | null,
   onNavigate: (event: MouseEvent) => void) {
   const root = createRoot(host);
   return (visible: boolean) => {
@@ -269,7 +274,11 @@ export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[],
       root.render(null);
       return;
     }
-    const { monthlyMetrics, outcomes } = salesMetrics(getSalesData());
-    root.render(<HomeKpiStrip metrics={[...monthlyMetrics, ...getMetrics(), ...outcomes]} onNavigate={onNavigate} />);
+    const metrics = getMetrics();
+    const sales = getSalesData && salesMetrics(getSalesData());
+    const cards = sales ? [...sales.monthlyMetrics, ...metrics, ...sales.outcomes] : [...metrics];
+    const priority: Record<string, number> = { overdue: 0, delivery: 1, "technical-delivery": 1 };
+    cards.sort((left, right) => (priority[left.id] ?? 2) - (priority[right.id] ?? 2));
+    root.render(<HomeKpiStrip metrics={cards} onNavigate={onNavigate} />);
   };
 }
