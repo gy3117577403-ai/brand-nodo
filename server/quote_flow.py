@@ -5,7 +5,9 @@ import json
 import re
 import uuid
 from datetime import date, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+import customers
 
 from quote_remarks import MAX_REMARK_LENGTH
 from workspace_common import encoded, need, string, uid
@@ -95,15 +97,37 @@ def current_time():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def approved_line_notes(db, quote_id, number, approved_at, prior):
-    if prior:
-        return {line["lineId"]: line["note"] for line in json.loads(prior["snapshot"])["lines"] if "note" in line}
-    review = db.execute(
-        """SELECT submitted_snapshot FROM quote_review_rounds
+def cabinet_quantity(fields):
+    """Count classified cabinet lines with recorded quantities."""
+    if not fields or any(field.get("kind") not in {"cabinet", "sheet", "other"} for field in fields):
+        return None
+    total = Decimal(0)
+    for field in fields:
+        if field["kind"] != "cabinet":
+            continue
+        try:
+            quantity = Decimal(str(field.get("quantity")))
+        except InvalidOperation:
+            return None
+        if not quantity.is_finite() or quantity <= 0:
+            return None
+        total += quantity
+    return float(total)
+
+
+def approved_review(db, quote_id, number, approved_at):
+    return db.execute(
+        """SELECT submitted_at,submitted_snapshot FROM quote_review_rounds
            WHERE quote_id=? AND version=? AND submitted_at<=? AND submitted_snapshot IS NOT NULL
            ORDER BY round DESC LIMIT 1""",
         (quote_id, f"V{number}", approved_at),
     ).fetchone()
+
+
+def approved_line_notes(db, quote_id, number, approved_at, prior):
+    if prior:
+        return {line["lineId"]: line["note"] for line in json.loads(prior["snapshot"])["lines"] if "note" in line}
+    review = approved_review(db, quote_id, number, approved_at)
     if not review:
         return {}
     return {line["key"]: line["fields"]["quoteRemark"]
@@ -246,10 +270,21 @@ def version_view(db, row, detail=False):
     ).fetchone()[0]
     version_decision = latest_version_decision(db, row)
     contract = generated_contract(db, row)
+    review = approved_review(db, row["quote_id"], row["number"], row["approved_at"])
+    selection = snapshot.get("selection")
+    if not selection and review:
+        selection = json.loads(review["submitted_snapshot"])["lines"]
+    kinds = {line["key"]: line["fields"].get("kind") for line in selection or []}
+    cabinet_count = cabinet_quantity([
+        {"kind": kinds.get(line["lineId"]), "quantity": line["quantity"]} for line in snapshot["lines"]
+    ])
+    alias = customers.report_profile(db, row["company"], header.get("customerId"))["alias"]
     summary = {
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
+        "customerAlias": alias, "cabinetQuantity": cabinet_count,
+        "submittedAt": review["submitted_at"] if review else None,
         "material": snapshot["material"], "process": snapshot["process"], "validUntil": snapshot["validUntil"],
         "amountCents": snapshot["amountCents"], "lineCount": len(snapshot["lines"]), "firstLine": first,
         "approvedAt": row["approved_at"], "approvedBy": row["approved_by"], "approvalRef": row["approval_ref"],

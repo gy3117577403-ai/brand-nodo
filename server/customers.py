@@ -141,8 +141,13 @@ def quotation_party(db, company, customer_id, contact_id, *, owner=None, private
                                  "addresses": [a for a in customer["addresses"] if a["isDefault"]]}}
 
 
+def report_profile(db, company, customer_id):
+    row = db.execute(
+        "SELECT data FROM customers WHERE id=? AND company=?", (customer_id, company),
+    ).fetchone() if customer_id else None
+    value = json.loads(row["data"]) if row else {}
+    return {"industry": string(value.get("industry"), 200), "alias": string(value.get("alias"), 500)}
+
+
 def report_industry(db, company, customer_id):
-    if not customer_id:
-        return ""
-    row = db.execute("SELECT data FROM customers WHERE id=? AND company=?", (customer_id, company)).fetchone()
-    return string(json.loads(row["data"]).get("industry"), 200) if row else ""
+    return report_profile(db, company, customer_id)["industry"]

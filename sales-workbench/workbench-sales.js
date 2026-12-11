@@ -231,7 +231,33 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const rows = page.querySelector("#sales-rows");
   const count = page.querySelector("#sales-count");
   const queueTitle = page.querySelector("#sales-queue-title");
-  const dateColumn = page.querySelector("#sales-date-column");
+  const gridTable = rows.closest("table");
+  const gridScroll = gridTable.closest(".queue-table-scroll");
+  const gridPageSize = page.querySelector("#quote-grid-page-size");
+  const gridPrevious = page.querySelector("#quote-grid-previous");
+  const gridNext = page.querySelector("#quote-grid-next");
+  const gridPageInput = page.querySelector("#quote-grid-page");
+  const gridPageTotal = page.querySelector("#quote-grid-page-total");
+  const selectPage = page.querySelector("#quote-grid-select-page");
+  const pickedCount = page.querySelector("#quote-grid-picked");
+  const filterCount = page.querySelector("#quote-grid-filter-count");
+  const clearFilters = page.querySelector("#quote-grid-clear-filters");
+  const gridMenus = [...page.querySelectorAll(".quote-grid-menu")];
+  const gridColumns = [...gridTable.querySelectorAll("col[data-quote-column]")].map(col => {
+    const key = col.dataset.quoteColumn;
+    const head = gridTable.tHead.querySelector('[data-quote-column="' + key + '"]');
+    return { key, col, head, initialWidth: parseInt(col.style.width, 10),
+      resize: head.querySelector(".quote-grid-resize"),
+      mark: head.querySelector(".quote-grid-sort-mark"),
+      visible: page.querySelector('[data-quote-visible="' + key + '"]') };
+  });
+  const gridCurrency = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+  const gridQuantity = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
+  const gridDateTime = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  const gridCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
   const sentRangePanel = page.querySelector("#sales-sent-range");
   const sentRangeText = page.querySelector("#sales-sent-range-text");
   const empty = page.querySelector("#sales-empty");
@@ -324,6 +350,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   let sentRange = null;
   let selected;
   let visibleQuotes = [];
+  let gridSelection = new Set();
+  let gridPage = 1;
+  let gridSort = null;
+  let gridQuery = "";
   let checkedFileLocation;
 
   function useLocalQuoteService(noticeHost) {
@@ -412,7 +442,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   function exportList() {
     const escapeCell = value => '"' + String(value ?? "").replace(/^(?=\s*[=+@-])/u, "'").replaceAll('"', '""') + '"';
     const headers = ["报价编号", "版本", "客户", "项目", sentRange ? "发出时间" : "报价日期", "报价阶段", "客户反馈", "报价金额", "负责人"];
-    const data = visibleQuotes.map(quote => {
+    const exported = gridSelection.size
+      ? visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote))) : visibleQuotes;
+    const data = exported.map(quote => {
       const fields = listFields(quote, Boolean(sentRange));
       return [fields.id, fields.version, fields.customer, fields.subject, fields.date, listStage(quote).label,
         fields.feedback === "—" ? "" : fields.feedback, salesQuoteAmount(quote), fields.owner];
@@ -426,27 +458,224 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  function makeRow(quote, showSentDate) {
+  function quoteGridFields(quote) {
+    const detail = quote.approved ?? quote.selection ?? quote.intake;
+    const price = salesQuoteAmount(quote);
+    const sent = quote.approved ? quote.approved.submittedAt : quote.selection?.review?.submittedAt;
+    return {
+      customer: quote.customer ?? "", alias: detail?.customerAlias ?? "", subject: quote.subject ?? "",
+      assignee: "", cost: null, cabinetQuantity: detail?.cabinetQuantity ?? null, calculator: "",
+      price: Number.isFinite(price) ? price : null,
+      submitted: sent && Number.isFinite(Date.parse(sent)) ? sent : "",
+    };
+  }
+
+  function quoteGridKey(quote) {
+    return JSON.stringify([quote.requestId ?? quote.intake?.requestId ?? quote.id, quote.versionId ?? null]);
+  }
+
+  function makeRow(quote) {
     const row = rowTemplate.firstElementChild.cloneNode(true);
     row.dataset.quote = quote.id;
+    row.dataset.quoteGridKey = quoteGridKey(quote);
     const requestId = quote.requestId ?? quote.intake?.requestId;
     if (requestId) row.dataset.requestId = requestId;
     if (quote.versionId) row.dataset.version = quote.version;
+
+    const fields = quoteGridFields(quote);
+    fillQueueFields(row, {
+      ...fields,
+      cost: fields.cost === null ? "" : gridCurrency.format(fields.cost),
+      cabinetQuantity: fields.cabinetQuantity === null ? "" : gridQuantity.format(fields.cabinetQuantity),
+      price: fields.price === null ? "" : gridCurrency.format(fields.price),
+      submitted: fields.submitted ? gridDateTime.format(new Date(fields.submitted)) : "",
+    });
     const link = row.querySelector(".queue-row-trigger");
     link.href = salesRecordUrl(quote).href;
-    const action = row.querySelector(".sales-view-link");
-    action.href = link.href;
-    action.setAttribute("aria-label", "查看 " + quote.id);
-    const fields = listFields(quote, showSentDate);
-    fillQueueFields(row, fields);
-    row.querySelector("time").dateTime = fields.timestamp;
-    row.querySelector("[data-field=stageNote]").hidden = !fields.stageNote;
-    link.title = quote.customer + " · " + quote.subject;
-    setQueueStatus(row, listStage(quote));
-    const feedback = feedbackFor(quote);
-    if (feedback.tone) row.querySelector("[data-field=feedback]").classList.add("status", feedback.tone);
+    link.setAttribute("aria-label", "查看 " + quote.id + (fields.subject ? "，" + fields.subject : ""));
+    link.title = [fields.subject, quote.id, quote.version].filter(Boolean).join(" · ");
+    row.querySelector("[data-quote-check]").setAttribute("aria-label", "勾选 " + quote.id);
+    for (const cell of row.querySelectorAll("td[data-field]")) {
+      if (cell.textContent) cell.title = cell.textContent;
+    }
     return row;
   }
+
+  function sizeQuoteGrid() {
+    const width = gridColumns.reduce((total, column) =>
+      total + (column.visible.checked ? parseInt(column.col.style.width, 10) : 0), 42);
+    gridTable.style.setProperty("--quote-grid-min", width + "px");
+  }
+
+  function showQuoteColumns() {
+    for (const column of gridColumns) {
+      for (const cell of gridTable.querySelectorAll('[data-quote-column="' + column.key + '"]')) {
+        cell.hidden = !column.visible.checked;
+      }
+    }
+    sizeQuoteGrid();
+  }
+
+  function setQuoteColumnWidth(column, width) {
+    const next = Math.min(520, Math.max(64, Math.round(width)));
+    column.col.style.width = next + "px";
+    column.resize.setAttribute("aria-valuenow", String(next));
+    sizeQuoteGrid();
+  }
+
+  function paintQuoteChecks() {
+    let picked = 0;
+    for (const row of rows.children) {
+      const checked = gridSelection.has(row.dataset.quoteGridKey);
+      row.querySelector("[data-quote-check]").checked = checked;
+      row.toggleAttribute("data-quote-checked", checked);
+      picked += Number(checked);
+    }
+    selectPage.disabled = !rows.childElementCount;
+    selectPage.checked = picked > 0 && picked === rows.childElementCount;
+    selectPage.indeterminate = picked > 0 && picked < rows.childElementCount;
+    pickedCount.hidden = !gridSelection.size;
+    pickedCount.textContent = "已选 " + gridSelection.size + " 条";
+    exportButton.textContent = gridSelection.size ? "导出所选" : "导出列表";
+  }
+
+  function renderQuoteGrid(visible, reveal, restorePage) {
+    const perPage = Number(gridPageSize.value);
+    const pages = Math.max(1, Math.ceil(visible.length / perPage));
+    const requested = reveal ? Math.floor(visible.indexOf(reveal) / perPage) + 1 : restorePage ?? gridPage;
+    gridPage = Math.min(pages, Math.max(1, requested));
+    const offset = (gridPage - 1) * perPage;
+    rows.replaceChildren(...visible.slice(offset, offset + perPage).map(makeRow));
+    count.textContent = "共 " + visible.length + " 条报价";
+    gridPageInput.value = gridPage;
+    gridPageTotal.textContent = "/ " + pages;
+    gridPrevious.disabled = gridPage <= 1;
+    gridNext.disabled = gridPage >= pages;
+
+    const selectedFilters = Number(filter !== "all") + Number(Boolean(ownerFilter.value));
+    filterCount.hidden = !selectedFilters;
+    clearFilters.hidden = !selectedFilters;
+    filterCount.textContent = selectedFilters;
+    for (const column of gridColumns) {
+      const direction = gridSort?.key === column.key ? gridSort.direction : "none";
+      column.head.setAttribute("aria-sort", direction);
+      column.mark.textContent = direction === "ascending" ? "↑" : direction === "descending" ? "↓" : "";
+    }
+    showQuoteColumns();
+    paintQuoteChecks();
+  }
+
+  function moveQuoteGridPage(next) {
+    if (!Number.isSafeInteger(next)) {
+      gridPageInput.value = gridPage;
+      return;
+    }
+    gridPage = next;
+    gridScroll.scrollTop = 0;
+    renderQueue();
+  }
+
+  function sortQuoteGrid(visible) {
+    if (!gridSort) return;
+    const { key, direction } = gridSort;
+    const values = new Map(visible.map(quote => [quote, quoteGridFields(quote)[key]]));
+    visible.sort((left, right) => {
+      const a = values.get(left), b = values.get(right);
+      const emptyA = a === null || a === "", emptyB = b === null || b === "";
+      if (emptyA || emptyB) return Number(emptyA) - Number(emptyB);
+      const order = key === "submitted" ? Date.parse(a) - Date.parse(b)
+        : typeof a === "number" ? a - b : gridCollator.compare(a, b);
+      return direction === "ascending" ? order : -order;
+    });
+  }
+
+  for (const menu of gridMenus) {
+    menu.addEventListener("toggle", () => {
+      if (menu.open) for (const other of gridMenus) if (other !== menu) other.open = false;
+    });
+  }
+  document.addEventListener("click", event => {
+    for (const menu of gridMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+  });
+  page.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const menu = gridMenus.find(item => item.open && item.contains(event.target));
+    if (menu) {
+      event.preventDefault();
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+  });
+
+  for (const column of gridColumns) {
+    column.visible.addEventListener("change", showQuoteColumns);
+    column.head.querySelector(".quote-grid-sort").addEventListener("click", () => {
+      gridSort = { key: column.key, direction: gridSort?.key === column.key && gridSort.direction === "ascending" ? "descending" : "ascending" };
+      moveQuoteGridPage(1);
+    });
+    column.resize.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      setQuoteColumnWidth(column, parseInt(column.col.style.width, 10) + (event.key === "ArrowLeft" ? -10 : 10));
+    });
+    column.resize.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX, width = parseInt(column.col.style.width, 10);
+      column.resize.setPointerCapture(event.pointerId);
+      column.resize.toggleAttribute("data-dragging", true);
+      gridTable.toggleAttribute("data-resizing", true);
+      const drag = next => setQuoteColumnWidth(column, width + next.clientX - startX);
+      column.resize.addEventListener("pointermove", drag);
+      column.resize.addEventListener("lostpointercapture", () => {
+        column.resize.removeEventListener("pointermove", drag);
+        column.resize.removeAttribute("data-dragging");
+        gridTable.removeAttribute("data-resizing");
+      }, { once: true });
+    });
+  }
+  page.querySelector("#quote-grid-reset-columns").addEventListener("click", () => {
+    for (const column of gridColumns) {
+      column.visible.checked = true;
+      column.col.style.width = column.initialWidth + "px";
+      column.resize.setAttribute("aria-valuenow", String(column.initialWidth));
+    }
+    showQuoteColumns();
+  });
+  clearFilters.addEventListener("click", () => {
+    ownerFilter.value = "";
+    filter = "all";
+    moveQuoteGridPage(1);
+    clearFilters.closest("details").querySelector("summary").focus();
+  });
+  gridPageSize.addEventListener("change", () => moveQuoteGridPage(1));
+  gridPrevious.addEventListener("click", () => moveQuoteGridPage(gridPage - 1));
+  gridNext.addEventListener("click", () => moveQuoteGridPage(gridPage + 1));
+  function commitQuotePage() {
+    const value = gridPageInput.value.trim();
+    moveQuoteGridPage(/^\d+$/.test(value) ? Number(value) : gridPage);
+  }
+  gridPageInput.addEventListener("change", commitQuotePage);
+  gridPageInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitQuotePage();
+    }
+  });
+  selectPage.addEventListener("change", () => {
+    for (const row of rows.children) {
+      if (selectPage.checked) gridSelection.add(row.dataset.quoteGridKey);
+      else gridSelection.delete(row.dataset.quoteGridKey);
+    }
+    paintQuoteChecks();
+  });
+  rows.addEventListener("change", event => {
+    if (!event.target.matches("[data-quote-check]")) return;
+    const key = event.target.closest("tr").dataset.quoteGridKey;
+    if (event.target.checked) gridSelection.add(key);
+    else gridSelection.delete(key);
+    paintQuoteChecks();
+  });
 
   function quoteFields(quote) {
     const stage = stages[quote.stage];
@@ -524,12 +753,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
   }
 
-  function renderQueue(preferred = selected) {
-    const title = page.querySelector("#sales-queue-title");
-    if (title) title.textContent = salesScope === "all" ? "全部报价" : "我的报价";
+  function renderQueue(preferred = selected, { reveal = false, restorePage } = {}) {
     const focused = rows.contains(document.activeElement) && document.activeElement;
     const focusedHref = focused?.href;
-    const focusSelector = focused?.classList?.contains("sales-view-link") ? ".sales-view-link" : ".queue-row-trigger";
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const range = filter === "followup" ? sentRange : null;
     const source = range ? currentSentQuotes()
@@ -549,22 +775,33 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         const issuedAt = Date.parse(quote.updated);
         if (!(issuedAt >= range.start && issuedAt < range.end)) return false;
       }
-      const searchable = [quote.customer, quote.subject, quote.id, quote.version, stages[quote.stage].label, quote.product].join(" ").toLowerCase();
+      const searchable = [quote.customer, quoteGridFields(quote).alias, quote.subject, quote.id, quote.version,
+        stages[quote.stage].label, quote.product].join(" ").toLowerCase();
       return terms.every(term => searchable.includes(term));
     });
     visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
+    sortQuoteGrid(visible);
     visibleQuotes = visible;
-    rows.replaceChildren(...visible.map(quote => makeRow(quote, Boolean(range))));
-    count.textContent = visible.length + " 条报价";
-    queueTitle.textContent = range ? "已发出报价" : "报价列表";
-    dateColumn.textContent = range ? "发出时间" : "报价日期";
+    queueTitle.textContent = range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
+    const query = JSON.stringify([salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
+    if (query !== gridQuery) {
+      gridQuery = query;
+      gridPage = 1;
+      gridSelection.clear();
+      gridScroll.scrollTop = 0;
+    } else if (gridSelection.size) {
+      const allowed = new Set(visible.map(quoteGridKey));
+      for (const key of gridSelection) if (!allowed.has(key)) gridSelection.delete(key);
+    }
+    const choice = preferred && visible.find(quote => quoteGridKey(quote) === quoteGridKey(preferred));
+    renderQuoteGrid(visible, reveal ? choice : null, restorePage);
     sentRangePanel.hidden = !range;
     if (range) sentRangeText.textContent = "发出时间 · " +
       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
     empty.hidden = visible.length > 0;
-    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : range
+    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…" : range
       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
-      : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的待办");
+      : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的报价");
     if (renderFilters) {
       const quotes = currentQuotes();
       renderFilters(filter, filters.filter(option => !option.routeOnly || option.value === filter)
@@ -575,11 +812,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     }
     exportButton.disabled = !visible.length;
     renderStatistics();
-    const choice = preferred && visible.find(quote => preferred.versionId ? quote.versionId === preferred.versionId :
-      !quote.versionId && quote.id === preferred.id && quote.intake?.requestId === preferred.intake?.requestId);
     selectQuote(choice);
     if (focusedHref) {
-      const link = [...rows.querySelectorAll(focusSelector)].find(item => item.href === focusedHref);
+      const link = [...rows.querySelectorAll(".queue-row-trigger")].find(item => item.href === focusedHref);
       (link ?? search).focus({ preventScroll: true });
     }
   }
@@ -2212,18 +2447,17 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       return { filter, search: search.value, owner: ownerFilter.value, id: row?.dataset.quote ?? selected?.id,
         requestId: row ? row.dataset.requestId : selected?.requestId ?? selected?.intake?.requestId,
         version: row ? row.dataset.version : selected?.versionId ? selected.version : null,
-        action: Boolean(link?.classList.contains("sales-view-link")),
+        quotePage: gridPage,
         top: scroll.scrollTop, left: scroll.scrollLeft, pageTop: page.scrollTop };
     },
     restoreList(position) {
       if (isSalesFilter(position.filter)) filter = position.filter;
       search.value = position.search;
       ownerFilter.value = position.owner ?? "";
-      renderQueue(findQuote(position.id, position.requestId, position.version));
-      rows.closest(".queue-table-scroll").scrollTo(position.left ?? 0, position.top);
+      renderQueue(findQuote(position.id, position.requestId, position.version), { restorePage: position.quotePage });
+      gridScroll.scrollTo(position.left ?? 0, position.top);
       page.scrollTop = position.pageTop;
-      const trigger = position.action ? ".sales-view-link" : ".queue-row-trigger";
-      (rows.querySelector('tr[data-selected="true"] ' + trigger) ?? search).focus({ preventScroll: true });
+      (rows.querySelector('tr[data-selected="true"] .queue-row-trigger') ?? search).focus({ preventScroll: true });
     },
     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
       useLocalQuoteService(rows.closest(".queue-panel"));
@@ -2254,7 +2488,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         search.value = "";
         ownerFilter.value = "";
         filter = "all";
-        renderQueue(quote);
+        renderQueue(quote, { reveal: true });
       }
       rows.querySelector(position)?.focus({ preventScroll: true });
       return true;

@@ -1064,7 +1064,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=35448aa">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-grid-1">
   <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
 </head>
 <body>
@@ -1100,90 +1100,162 @@
     <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
       <header class="page-heading sales-heading">
         <h1 id="sales-title" class="workspace-title">报价管理</h1>
-        <div class="sales-tools" aria-label="报价操作">
-          <span title="历史订单数据待接入"><button type="button" class="button" disabled>历史订单复用</button></span>
-          <button type="button" class="button" id="sales-export">导出列表</button>
-          <button type="button" class="button primary" id="sales-create-quote">
-            <span class="icon icon-plus" aria-hidden="true"></span>新建报价
-          </button>
-        </div>
       </header>
-
-      <section class="queue-summary sales-summary" aria-label="报价筛选和转化统计">
-        <div class="sales-filters" id="sales-filters"></div>
-        <div class="sales-statistics">
-          <label>统计期间<select id="sales-period"><option value="month">本月</option><option value="week">近7天</option><option value="all">全部</option></select></label>
-          <dl class="sales-rate" title="订单转化结果待接入">
-            <dt>报价转订单率</dt><dd><strong>—</strong><small id="sales-conversion-base">订单待接入</small></dd>
-          </dl>
-          <dl class="sales-rate">
-            <dt>报价中标率</dt><dd><strong>—</strong><small>结果待接入</small></dd>
-          </dl>
-        </div>
-      </section>
-
-      <section class="queue-panel" aria-labelledby="sales-queue-title">
-        <header class="queue-header">
-          <div class="queue-title">
-            <h2 id="sales-queue-title">报价列表</h2>
-            <span class="queue-count tabular" id="sales-count" role="status"></span>
+      <section class="queue-panel quote-grid-panel" aria-labelledby="sales-queue-title">
+        <h2 class="sr-only" id="sales-queue-title">我的报价</h2>
+        <div class="quote-grid-toolbar">
+          <div class="sales-tools" aria-label="报价操作">
+            <button type="button" class="button primary" id="sales-create-quote">
+              <span class="icon icon-plus" aria-hidden="true"></span>新建报价
+            </button>
+            <button type="button" class="button" id="sales-export">导出列表</button>
+            <span class="quote-grid-picked" id="quote-grid-picked" role="status" hidden></span>
           </div>
-          <div class="sales-tools sales-list-tools">
+          <div class="sales-tools sales-list-tools quote-grid-controls">
             <label class="search sales-search">
               <span class="icon icon-search" aria-hidden="true"></span>
               <span class="sr-only">搜索客户、项目或报价单号</span>
               <input id="sales-search" type="search" placeholder="搜索报价编号、客户或项目" autocomplete="off">
             </label>
-            <select id="sales-owner" aria-label="按负责人筛选"><option value="">全部负责人</option></select>
+            <details class="quote-grid-menu">
+              <summary class="button">筛选<span class="quote-grid-filter-count" id="quote-grid-filter-count" hidden></span></summary>
+              <div class="quote-grid-popover quote-grid-filter">
+                <div class="sales-filters" id="sales-filters"></div>
+                <label for="sales-owner">负责人</label>
+                <select id="sales-owner" aria-label="按负责人筛选"><option value="">全部负责人</option></select>
+                <button type="button" class="button" id="quote-grid-clear-filters" hidden>清除筛选</button>
+              </div>
+            </details>
+            <details class="quote-grid-menu">
+              <summary class="button">列设置</summary>
+              <div class="quote-grid-popover quote-grid-columns">
+                  <label><input type="checkbox" data-quote-visible="customer" checked> 客户全称</label>
+                  <label><input type="checkbox" data-quote-visible="alias" checked> 客户简称</label>
+                  <label><input type="checkbox" data-quote-visible="subject" checked disabled> 项目名称</label>
+                  <label><input type="checkbox" data-quote-visible="assignee" checked> 成本核算人员指定</label>
+                  <label><input type="checkbox" data-quote-visible="cost" checked> 成本（元）</label>
+                  <label><input type="checkbox" data-quote-visible="cabinetQuantity" checked> 柜子数量</label>
+                  <label><input type="checkbox" data-quote-visible="calculator" checked> 成本核算人</label>
+                  <label><input type="checkbox" data-quote-visible="price" checked> 报价（元）</label>
+                  <label><input type="checkbox" data-quote-visible="submitted" checked> 提交时间</label>
+                <button type="button" class="button" id="quote-grid-reset-columns">恢复默认</button>
+              </div>
+            </details>
+            <details class="quote-grid-menu">
+              <summary class="button">统计</summary>
+              <div class="quote-grid-popover sales-statistics">
+                <label>统计期间<select id="sales-period"><option value="month">本月</option><option value="week">近7天</option><option value="all">全部</option></select></label>
+                <dl class="sales-rate" title="订单转化结果待接入">
+                  <dt>报价转订单率</dt><dd><strong>—</strong><small id="sales-conversion-base">订单待接入</small></dd>
+                </dl>
+                <dl class="sales-rate">
+                  <dt>报价中标率</dt><dd><strong>—</strong><small>结果待接入</small></dd>
+                </dl>
+              </div>
+            </details>
           </div>
-        </header>
+        </div>
         <div class="sales-sent-range" id="sales-sent-range" hidden>
           <span class="tabular" id="sales-sent-range-text"></span>
           <a id="clear-sales-sent-range" href="?role=sales&amp;queue=followup">清除日期</a>
         </div>
-        <div class="queue-table-scroll">
-          <table class="queue-table" aria-labelledby="sales-queue-title">
+        <div class="queue-table-scroll" role="region" aria-label="报价表格" tabindex="0">
+          <table class="queue-table quote-grid-table" aria-labelledby="sales-queue-title">
             <colgroup>
-              <col class="sales-col-code"><col><col class="sales-col-date"><col class="sales-col-stage">
-              <col class="sales-col-feedback"><col class="sales-col-amount"><col class="sales-col-owner"><col class="sales-col-action">
+              <col style="width: 42px">
+              <col data-quote-column="customer" style="width: 132px">
+              <col data-quote-column="alias" style="width: 78px">
+              <col data-quote-column="subject" style="width: 145px">
+              <col data-quote-column="assignee" style="width: 122px">
+              <col data-quote-column="cost" style="width: 82px">
+              <col data-quote-column="cabinetQuantity" style="width: 72px">
+              <col data-quote-column="calculator" style="width: 82px">
+              <col data-quote-column="price" style="width: 82px">
+              <col data-quote-column="submitted" style="width: 134px">
             </colgroup>
             <thead>
               <tr>
-                <th scope="col">报价编号</th>
-                <th scope="col">客户 / 项目</th>
-                <th scope="col" id="sales-date-column">报价日期</th>
-                <th scope="col">报价阶段</th>
-                <th scope="col">客户反馈</th>
-                <th scope="col" class="position-end">报价金额</th>
-                <th scope="col">负责人</th>
-                <th scope="col">操作</th>
+                <th scope="col" class="quote-grid-check"><input type="checkbox" id="quote-grid-select-page" aria-label="全选本页报价"></th>
+                <th scope="col" data-quote-column="customer">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="customer"><span>客户全称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整客户全称列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="132" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="alias">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="alias"><span>客户简称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整客户简称列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="78" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="subject">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="subject"><span>项目名称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整项目名称列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="145" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="assignee">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="assignee"><span>成本核算人员指定</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本核算人员指定列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="122" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="cost" class="quote-grid-number">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="cost"><span>成本（元）</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本（元）列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="cabinetQuantity" class="quote-grid-number">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="cabinetQuantity"><span>柜子数量</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整柜子数量列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="72" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="calculator">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="calculator"><span>成本核算人</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本核算人列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="price" class="quote-grid-number">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="price"><span>报价（元）</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整报价（元）列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
+                </th>
+                <th scope="col" data-quote-column="submitted">
+                  <button type="button" class="quote-grid-sort" data-quote-sort="submitted"><span>提交时间</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
+                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整提交时间列宽"
+                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="134" title="拖动调整列宽"></span>
+                </th>
               </tr>
             </thead>
             <tbody id="sales-rows"></tbody>
           </table>
+          <p class="queue-empty" id="sales-empty" hidden></p>
         </div>
-        <p class="queue-empty" id="sales-empty" hidden></p>
+        <footer class="quote-grid-footer" aria-label="报价列表分页">
+          <div class="quote-grid-footer-group">
+            <select id="quote-grid-page-size" aria-label="每页条数">
+              <option value="10">10 条/页</option><option value="20" selected>20 条/页</option><option value="50">50 条/页</option>
+            </select>
+            <span class="queue-count tabular" id="sales-count" role="status"></span>
+          </div>
+          <div class="quote-grid-footer-group">
+            <button type="button" class="button quote-grid-step" id="quote-grid-previous" aria-label="上一页">‹</button>
+            <input id="quote-grid-page" inputmode="numeric" aria-label="跳到页码" autocomplete="off">
+            <span class="tabular" id="quote-grid-page-total"></span>
+            <button type="button" class="button quote-grid-step" id="quote-grid-next" aria-label="下一页">›</button>
+          </div>
+        </footer>
       </section>
       <p id="sales-list-status" class="sr-only" role="status"></p>
 
       <template id="sales-row-template">
         <tr>
-          <td class="queue-reference">
-            <a class="queue-row-trigger sales-line-link tabular" data-field="id"></a>
-            <span class="tabular" data-field="version"></span>
-          </td>
-          <td>
-            <div class="queue-customer">
-              <strong data-field="customer"></strong>
-              <span data-field="subject"></span>
-            </div>
-          </td>
-          <td><time class="queue-time tabular" data-field="date"></time></td>
-          <td><span class="status" data-field="stage"></span><small class="sales-stage-note" data-field="stageNote" hidden></small></td>
-          <td><span data-field="feedback"></span></td>
-          <td class="sales-amount position-end tabular" data-field="amount"></td>
-          <td class="queue-owner" data-field="owner"></td>
-          <td><a class="sales-line-link sales-view-link">查看 <span aria-hidden="true">›</span></a></td>
+          <td class="quote-grid-check"><label><input type="checkbox" data-quote-check></label></td>
+          <td data-quote-column="customer" data-field="customer"></td>
+          <td data-quote-column="alias" data-field="alias"></td>
+          <td data-quote-column="subject"><a class="queue-row-trigger sales-line-link" data-field="subject"></a></td>
+          <td data-quote-column="assignee" data-field="assignee"></td>
+          <td data-quote-column="cost" data-field="cost" class="quote-grid-number tabular"></td>
+          <td data-quote-column="cabinetQuantity" data-field="cabinetQuantity" class="quote-grid-number tabular"></td>
+          <td data-quote-column="calculator" data-field="calculator"></td>
+          <td data-quote-column="price" data-field="price" class="quote-grid-number tabular"></td>
+          <td data-quote-column="submitted" data-field="submitted"></td>
         </tr>
       </template>
 
@@ -1909,7 +1981,7 @@
   </dialog>
   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=70f91cf-orders"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-grid-1"></script>
   <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
   <script>
     "use strict";

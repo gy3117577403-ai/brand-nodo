@@ -241,6 +241,39 @@ class QuoteFlowTest(unittest.TestCase):
         self.assertEqual(approved["version"], "V1")
         self.assertEqual(approved["amountCents"], 420_000)
 
+    def test_list_metadata_uses_the_matching_version_and_real_submission(self):
+        with self.db:
+            customer_id = str(uuid.uuid4())
+            wb.customers.save(self.db, *self.scope, {
+                "id": customer_id, "name": "榕影机柜工坊", "alias": "设备一组", "status": "合作中",
+            })
+            self.db.execute(
+                "UPDATE quotes SET header=json_set(header, '$.customerId', ?) WHERE id=?",
+                (customer_id, self.doc["id"]),
+            )
+            original = wb.documents(self.db, self.doc["id"])
+            self.assertEqual(original["customerAlias"], "设备一组")
+            self.assertEqual(original["cabinetQuantity"], 2)
+            submitted = self.v1["approvedAt"]
+            snapshot = json.dumps(wb.review_snapshot(original), ensure_ascii=False)
+            self.db.execute(
+                """INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,
+                       previous_snapshot,submitted_at,submitted_snapshot) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (self.doc["id"], 1, "V1", "", "销售主管", submitted, snapshot, submitted, snapshot),
+            )
+            self.db.execute(
+                "UPDATE lines SET fields=json_set(fields, '$.kind', 'sheet') WHERE quote_id=?",
+                (self.doc["id"],),
+            )
+
+        first = flow.get_version(self.db, *self.scope, self.v1["id"])
+        self.assertEqual(first["customerAlias"], "设备一组")
+        self.assertEqual(first["cabinetQuantity"], 2)
+        self.assertEqual(first["submittedAt"], submitted)
+        second = flow.get_version(self.db, *self.scope, self.v2["id"])
+        self.assertIsNone(second["cabinetQuantity"])
+        self.assertIsNone(second["submittedAt"])
+
     def test_contract_and_conversion_can_run_in_either_order(self):
         for version, contract_first in ((self.v1, True), (self.v2, False)):
             version_id = version["id"]

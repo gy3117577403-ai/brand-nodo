@@ -1,0 +1,782 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1064,7 +1064,7 @@
+     }
+   </style>
+   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
+-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=35448aa">
++  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-grid-1">
+   <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
+ </head>
+ <body>
+@@ -1100,90 +1100,162 @@
+     <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
+       <header class="page-heading sales-heading">
+         <h1 id="sales-title" class="workspace-title">报价管理</h1>
+-        <div class="sales-tools" aria-label="报价操作">
+-          <span title="历史订单数据待接入"><button type="button" class="button" disabled>历史订单复用</button></span>
+-          <button type="button" class="button" id="sales-export">导出列表</button>
+-          <button type="button" class="button primary" id="sales-create-quote">
+-            <span class="icon icon-plus" aria-hidden="true"></span>新建报价
+-          </button>
+-        </div>
+       </header>
+-
+-      <section class="queue-summary sales-summary" aria-label="报价筛选和转化统计">
+-        <div class="sales-filters" id="sales-filters"></div>
+-        <div class="sales-statistics">
+-          <label>统计期间<select id="sales-period"><option value="month">本月</option><option value="week">近7天</option><option value="all">全部</option></select></label>
+-          <dl class="sales-rate" title="订单转化结果待接入">
+-            <dt>报价转订单率</dt><dd><strong>—</strong><small id="sales-conversion-base">订单待接入</small></dd>
+-          </dl>
+-          <dl class="sales-rate">
+-            <dt>报价中标率</dt><dd><strong>—</strong><small>结果待接入</small></dd>
+-          </dl>
+-        </div>
+-      </section>
+-
+-      <section class="queue-panel" aria-labelledby="sales-queue-title">
+-        <header class="queue-header">
+-          <div class="queue-title">
+-            <h2 id="sales-queue-title">报价列表</h2>
+-            <span class="queue-count tabular" id="sales-count" role="status"></span>
++      <section class="queue-panel quote-grid-panel" aria-labelledby="sales-queue-title">
++        <h2 class="sr-only" id="sales-queue-title">我的报价</h2>
++        <div class="quote-grid-toolbar">
++          <div class="sales-tools" aria-label="报价操作">
++            <button type="button" class="button primary" id="sales-create-quote">
++              <span class="icon icon-plus" aria-hidden="true"></span>新建报价
++            </button>
++            <button type="button" class="button" id="sales-export">导出列表</button>
++            <span class="quote-grid-picked" id="quote-grid-picked" role="status" hidden></span>
+           </div>
+-          <div class="sales-tools sales-list-tools">
++          <div class="sales-tools sales-list-tools quote-grid-controls">
+             <label class="search sales-search">
+               <span class="icon icon-search" aria-hidden="true"></span>
+               <span class="sr-only">搜索客户、项目或报价单号</span>
+               <input id="sales-search" type="search" placeholder="搜索报价编号、客户或项目" autocomplete="off">
+             </label>
+-            <select id="sales-owner" aria-label="按负责人筛选"><option value="">全部负责人</option></select>
++            <details class="quote-grid-menu">
++              <summary class="button">筛选<span class="quote-grid-filter-count" id="quote-grid-filter-count" hidden></span></summary>
++              <div class="quote-grid-popover quote-grid-filter">
++                <div class="sales-filters" id="sales-filters"></div>
++                <label for="sales-owner">负责人</label>
++                <select id="sales-owner" aria-label="按负责人筛选"><option value="">全部负责人</option></select>
++                <button type="button" class="button" id="quote-grid-clear-filters" hidden>清除筛选</button>
++              </div>
++            </details>
++            <details class="quote-grid-menu">
++              <summary class="button">列设置</summary>
++              <div class="quote-grid-popover quote-grid-columns">
++                  <label><input type="checkbox" data-quote-visible="customer" checked> 客户全称</label>
++                  <label><input type="checkbox" data-quote-visible="alias" checked> 客户简称</label>
++                  <label><input type="checkbox" data-quote-visible="subject" checked disabled> 项目名称</label>
++                  <label><input type="checkbox" data-quote-visible="assignee" checked> 成本核算人员指定</label>
++                  <label><input type="checkbox" data-quote-visible="cost" checked> 成本（元）</label>
++                  <label><input type="checkbox" data-quote-visible="cabinetQuantity" checked> 柜子数量</label>
++                  <label><input type="checkbox" data-quote-visible="calculator" checked> 成本核算人</label>
++                  <label><input type="checkbox" data-quote-visible="price" checked> 报价（元）</label>
++                  <label><input type="checkbox" data-quote-visible="submitted" checked> 提交时间</label>
++                <button type="button" class="button" id="quote-grid-reset-columns">恢复默认</button>
++              </div>
++            </details>
++            <details class="quote-grid-menu">
++              <summary class="button">统计</summary>
++              <div class="quote-grid-popover sales-statistics">
++                <label>统计期间<select id="sales-period"><option value="month">本月</option><option value="week">近7天</option><option value="all">全部</option></select></label>
++                <dl class="sales-rate" title="订单转化结果待接入">
++                  <dt>报价转订单率</dt><dd><strong>—</strong><small id="sales-conversion-base">订单待接入</small></dd>
++                </dl>
++                <dl class="sales-rate">
++                  <dt>报价中标率</dt><dd><strong>—</strong><small>结果待接入</small></dd>
++                </dl>
++              </div>
++            </details>
+           </div>
+-        </header>
++        </div>
+         <div class="sales-sent-range" id="sales-sent-range" hidden>
+           <span class="tabular" id="sales-sent-range-text"></span>
+           <a id="clear-sales-sent-range" href="?role=sales&amp;queue=followup">清除日期</a>
+         </div>
+-        <div class="queue-table-scroll">
+-          <table class="queue-table" aria-labelledby="sales-queue-title">
++        <div class="queue-table-scroll" role="region" aria-label="报价表格" tabindex="0">
++          <table class="queue-table quote-grid-table" aria-labelledby="sales-queue-title">
+             <colgroup>
+-              <col class="sales-col-code"><col><col class="sales-col-date"><col class="sales-col-stage">
+-              <col class="sales-col-feedback"><col class="sales-col-amount"><col class="sales-col-owner"><col class="sales-col-action">
++              <col style="width: 42px">
++              <col data-quote-column="customer" style="width: 132px">
++              <col data-quote-column="alias" style="width: 78px">
++              <col data-quote-column="subject" style="width: 145px">
++              <col data-quote-column="assignee" style="width: 122px">
++              <col data-quote-column="cost" style="width: 82px">
++              <col data-quote-column="cabinetQuantity" style="width: 72px">
++              <col data-quote-column="calculator" style="width: 82px">
++              <col data-quote-column="price" style="width: 82px">
++              <col data-quote-column="submitted" style="width: 134px">
+             </colgroup>
+             <thead>
+               <tr>
+-                <th scope="col">报价编号</th>
+-                <th scope="col">客户 / 项目</th>
+-                <th scope="col" id="sales-date-column">报价日期</th>
+-                <th scope="col">报价阶段</th>
+-                <th scope="col">客户反馈</th>
+-                <th scope="col" class="position-end">报价金额</th>
+-                <th scope="col">负责人</th>
+-                <th scope="col">操作</th>
++                <th scope="col" class="quote-grid-check"><input type="checkbox" id="quote-grid-select-page" aria-label="全选本页报价"></th>
++                <th scope="col" data-quote-column="customer">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="customer"><span>客户全称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整客户全称列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="132" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="alias">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="alias"><span>客户简称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整客户简称列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="78" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="subject">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="subject"><span>项目名称</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整项目名称列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="145" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="assignee">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="assignee"><span>成本核算人员指定</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本核算人员指定列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="122" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="cost" class="quote-grid-number">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="cost"><span>成本（元）</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本（元）列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="cabinetQuantity" class="quote-grid-number">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="cabinetQuantity"><span>柜子数量</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整柜子数量列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="72" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="calculator">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="calculator"><span>成本核算人</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整成本核算人列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="price" class="quote-grid-number">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="price"><span>报价（元）</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整报价（元）列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="82" title="拖动调整列宽"></span>
++                </th>
++                <th scope="col" data-quote-column="submitted">
++                  <button type="button" class="quote-grid-sort" data-quote-sort="submitted"><span>提交时间</span><span aria-hidden="true" class="quote-grid-sort-mark"></span></button>
++                  <span class="quote-grid-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整提交时间列宽"
++                    aria-valuemin="64" aria-valuemax="520" aria-valuenow="134" title="拖动调整列宽"></span>
++                </th>
+               </tr>
+             </thead>
+             <tbody id="sales-rows"></tbody>
+           </table>
++          <p class="queue-empty" id="sales-empty" hidden></p>
+         </div>
+-        <p class="queue-empty" id="sales-empty" hidden></p>
++        <footer class="quote-grid-footer" aria-label="报价列表分页">
++          <div class="quote-grid-footer-group">
++            <select id="quote-grid-page-size" aria-label="每页条数">
++              <option value="10">10 条/页</option><option value="20" selected>20 条/页</option><option value="50">50 条/页</option>
++            </select>
++            <span class="queue-count tabular" id="sales-count" role="status"></span>
++          </div>
++          <div class="quote-grid-footer-group">
++            <button type="button" class="button quote-grid-step" id="quote-grid-previous" aria-label="上一页">‹</button>
++            <input id="quote-grid-page" inputmode="numeric" aria-label="跳到页码" autocomplete="off">
++            <span class="tabular" id="quote-grid-page-total"></span>
++            <button type="button" class="button quote-grid-step" id="quote-grid-next" aria-label="下一页">›</button>
++          </div>
++        </footer>
+       </section>
+       <p id="sales-list-status" class="sr-only" role="status"></p>
+
+       <template id="sales-row-template">
+         <tr>
+-          <td class="queue-reference">
+-            <a class="queue-row-trigger sales-line-link tabular" data-field="id"></a>
+-            <span class="tabular" data-field="version"></span>
+-          </td>
+-          <td>
+-            <div class="queue-customer">
+-              <strong data-field="customer"></strong>
+-              <span data-field="subject"></span>
+-            </div>
+-          </td>
+-          <td><time class="queue-time tabular" data-field="date"></time></td>
+-          <td><span class="status" data-field="stage"></span><small class="sales-stage-note" data-field="stageNote" hidden></small></td>
+-          <td><span data-field="feedback"></span></td>
+-          <td class="sales-amount position-end tabular" data-field="amount"></td>
+-          <td class="queue-owner" data-field="owner"></td>
+-          <td><a class="sales-line-link sales-view-link">查看 <span aria-hidden="true">›</span></a></td>
++          <td class="quote-grid-check"><label><input type="checkbox" data-quote-check></label></td>
++          <td data-quote-column="customer" data-field="customer"></td>
++          <td data-quote-column="alias" data-field="alias"></td>
++          <td data-quote-column="subject"><a class="queue-row-trigger sales-line-link" data-field="subject"></a></td>
++          <td data-quote-column="assignee" data-field="assignee"></td>
++          <td data-quote-column="cost" data-field="cost" class="quote-grid-number tabular"></td>
++          <td data-quote-column="cabinetQuantity" data-field="cabinetQuantity" class="quote-grid-number tabular"></td>
++          <td data-quote-column="calculator" data-field="calculator"></td>
++          <td data-quote-column="price" data-field="price" class="quote-grid-number tabular"></td>
++          <td data-quote-column="submitted" data-field="submitted"></td>
+         </tr>
+       </template>
+
+@@ -1909,7 +1981,7 @@
+   </dialog>
+   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+-  <script src="/sales-workbench/workbench-sales.js?v=70f91cf-orders"></script>
++  <script src="/sales-workbench/workbench-sales.js?v=quote-grid-1"></script>
+   <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
+   <script>
+     "use strict";
+--- a/workbench-sales.css
++++ b/workbench-sales.css
+@@ -1142,3 +1142,142 @@
+   #sales-workbench .sales-list-tools { flex-wrap: wrap; }
+   #sales-workbench .sales-list-tools .sales-search { width: auto; }
+ }
++
++#sales-workbench.queue-page {
++  height: 100%;
++  min-height: 0;
++  padding: 16px clamp(10px, 1.5vw, 24px) 18px;
++  overflow: hidden;
++  scrollbar-gutter: auto;
++}
++#sales-workbench.queue-page:not([hidden]) { display: flex; flex-direction: column; gap: 12px; }
++#sales-workbench > .sales-heading { flex: none; margin-block-end: 0; }
++#sales-workbench > .quote-grid-panel {
++  display: flex;
++  flex: 1;
++  flex-direction: column;
++  min-height: 0;
++  overflow: visible;
++  padding-inline: 12px;
++  border-radius: 12px;
++}
++.quote-grid-toolbar, .quote-grid-footer, .quote-grid-footer-group {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 7px 12px;
++}
++.quote-grid-toolbar { flex: none; flex-wrap: wrap; min-height: 56px; padding-block: 8px; }
++#sales-workbench .quote-grid-toolbar .button { min-height: 32px; padding-inline: 10px; border-radius: 7px; font-size: 13px; white-space: nowrap; }
++#sales-workbench .quote-grid-toolbar .button.primary { color: var(--action-ink); }
++#sales-workbench .quote-grid-controls { margin-inline-start: auto; flex-wrap: wrap; gap: 7px; }
++#sales-workbench .quote-grid-controls .sales-search { width: clamp(160px, 19vw, 260px); min-height: 32px; }
++#sales-workbench .quote-grid-controls #sales-search { font-size: 13px; }
++.quote-grid-menu { position: relative; }
++.quote-grid-menu summary { list-style: none; }
++.quote-grid-menu summary::-webkit-details-marker { display: none; }
++.quote-grid-menu[open] summary { background: var(--selected); }
++.quote-grid-popover {
++  position: absolute;
++  z-index: 10;
++  top: calc(100% + 5px);
++  right: 0;
++  display: grid;
++  min-width: 210px;
++  gap: 9px;
++  padding: 12px;
++  border: 1px solid var(--line);
++  border-radius: 9px;
++  background: var(--surface);
++  box-shadow: var(--queue-card-shadow);
++  color: var(--text);
++  font: 400 13px/1.4 var(--workspace-font-body);
++}
++.quote-grid-filter { width: min(360px, 90vw); }
++.quote-grid-filter .sales-filters { display: block; }
++.quote-grid-filter .sales-filters > * { max-width: 100%; }
++.quote-grid-columns { gap: 5px; }
++.quote-grid-columns label { display: flex; align-items: center; gap: 6px; min-height: 25px; white-space: nowrap; }
++.quote-grid-popover.sales-statistics { display: grid; width: 225px; }
++.quote-grid-popover .sales-rate { padding: 7px 0 0; border: 0; border-top: 1px solid var(--line); }
++.quote-grid-picked, .quote-grid-filter-count { font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
++.quote-grid-filter-count { margin-inline-start: 5px; }
++
++#sales-workbench .quote-grid-panel .queue-table-scroll {
++  flex: 1;
++  min-height: 0;
++  max-height: none;
++  overflow: auto;
++  overscroll-behavior: contain;
++  border: 1px solid var(--line);
++  border-radius: 8px;
++}
++#sales-workbench .quote-grid-table { width: 100%; min-width: var(--quote-grid-min, 971px); table-layout: fixed; border-collapse: separate; border-spacing: 0; }
++#sales-workbench .quote-grid-table :is(th, td) {
++  height: 36px;
++  overflow: hidden;
++  padding: 0 8px;
++  border-inline-end: 1px solid var(--line);
++  border-bottom: 1px solid var(--line);
++  white-space: nowrap;
++  text-overflow: ellipsis;
++  font: 400 13px/1.3 var(--workspace-font-body);
++}
++#sales-workbench .quote-grid-table th {
++  position: sticky;
++  z-index: 2;
++  top: 0;
++  background: var(--well);
++  font-weight: 600;
++}
++#sales-workbench .quote-grid-table tbody td { background: var(--surface); }
++#sales-workbench .quote-grid-table tbody tr:hover > td { background: var(--well); }
++#sales-workbench .quote-grid-table tbody tr:is([data-selected=true], [data-quote-checked]) > td { background: var(--selected); }
++#sales-workbench .quote-grid-table :is(th, td):last-child { border-inline-end: 0; }
++#sales-workbench .quote-grid-table .quote-grid-check { position: sticky; z-index: 1; left: 0; padding: 0; text-align: center; }
++#sales-workbench .quote-grid-table th.quote-grid-check { z-index: 3; }
++#sales-workbench .quote-grid-table .quote-grid-check label { display: grid; height: 35px; place-items: center; cursor: pointer; }
++#sales-workbench .quote-grid-table [hidden] { display: none; }
++#sales-workbench .quote-grid-table .quote-grid-number { text-align: right; font-variant-numeric: tabular-nums; }
++#sales-workbench .quote-grid-table a { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; text-overflow: ellipsis; white-space: nowrap; }
++#sales-workbench .quote-grid-table td[data-quote-column=submitted] { font-variant-numeric: tabular-nums; }
++.quote-grid-table input[type=checkbox], .quote-grid-columns input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); vertical-align: middle; }
++.quote-grid-sort {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  width: 100%;
++  height: 34px;
++  padding: 0;
++  border: 0;
++  background: transparent;
++  color: inherit;
++  font: inherit;
++  cursor: pointer;
++}
++.quote-grid-sort span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.quote-grid-number .quote-grid-sort { justify-content: flex-end; }
++.quote-grid-sort-mark { color: var(--accent); }
++.quote-grid-sort-mark:empty { display: none; }
++.quote-grid-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 8px; cursor: col-resize; touch-action: none; }
++.quote-grid-resize:is(:hover, :focus-visible, [data-dragging]) { border-inline-end: 2px solid var(--focus); }
++.quote-grid-table[data-resizing] { cursor: col-resize; user-select: none; }
++
++.quote-grid-footer { flex: none; min-height: 50px; padding-block: 7px; }
++.quote-grid-footer-group { gap: 6px; }
++.quote-grid-footer :is(select, input) {
++  min-height: 30px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px;
++  background: var(--surface); color: var(--control-text); font: 400 13px/1 var(--workspace-font-body);
++}
++.quote-grid-footer input { width: 40px; text-align: center; }
++.quote-grid-footer .quote-grid-step { width: 30px; min-height: 30px; padding: 0; font-size: 18px; }
++#quote-grid-page-total { color: var(--secondary); font-size: 13px; white-space: nowrap; }
++
++@media (max-width: 680px) {
++  #sales-workbench > .quote-grid-panel { padding-inline: 7px; }
++  .quote-grid-toolbar { gap: 7px; }
++  #sales-workbench .quote-grid-controls { width: 100%; margin: 0; }
++  #sales-workbench .quote-grid-controls .sales-search { flex: 1 1 135px; }
++  .quote-grid-popover { position: fixed; top: 145px; right: 8px; max-width: calc(100vw - 18px); }
++  .quote-grid-footer { flex-wrap: wrap; }
++}
+--- a/workbench-sales.js
++++ b/workbench-sales.js
+@@ -231,7 +231,33 @@
+   const rows = page.querySelector("#sales-rows");
+   const count = page.querySelector("#sales-count");
+   const queueTitle = page.querySelector("#sales-queue-title");
+-  const dateColumn = page.querySelector("#sales-date-column");
++  const gridTable = rows.closest("table");
++  const gridScroll = gridTable.closest(".queue-table-scroll");
++  const gridPageSize = page.querySelector("#quote-grid-page-size");
++  const gridPrevious = page.querySelector("#quote-grid-previous");
++  const gridNext = page.querySelector("#quote-grid-next");
++  const gridPageInput = page.querySelector("#quote-grid-page");
++  const gridPageTotal = page.querySelector("#quote-grid-page-total");
++  const selectPage = page.querySelector("#quote-grid-select-page");
++  const pickedCount = page.querySelector("#quote-grid-picked");
++  const filterCount = page.querySelector("#quote-grid-filter-count");
++  const clearFilters = page.querySelector("#quote-grid-clear-filters");
++  const gridMenus = [...page.querySelectorAll(".quote-grid-menu")];
++  const gridColumns = [...gridTable.querySelectorAll("col[data-quote-column]")].map(col => {
++    const key = col.dataset.quoteColumn;
++    const head = gridTable.tHead.querySelector('[data-quote-column="' + key + '"]');
++    return { key, col, head, initialWidth: parseInt(col.style.width, 10),
++      resize: head.querySelector(".quote-grid-resize"),
++      mark: head.querySelector(".quote-grid-sort-mark"),
++      visible: page.querySelector('[data-quote-visible="' + key + '"]') };
++  });
++  const gridCurrency = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
++  const gridQuantity = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
++  const gridDateTime = new Intl.DateTimeFormat("sv-SE", {
++    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
++    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
++  });
++  const gridCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+   const sentRangePanel = page.querySelector("#sales-sent-range");
+   const sentRangeText = page.querySelector("#sales-sent-range-text");
+   const empty = page.querySelector("#sales-empty");
+@@ -324,6 +350,10 @@
+   let sentRange = null;
+   let selected;
+   let visibleQuotes = [];
++  let gridSelection = new Set();
++  let gridPage = 1;
++  let gridSort = null;
++  let gridQuery = "";
+   let checkedFileLocation;
+
+   function useLocalQuoteService(noticeHost) {
+@@ -412,7 +442,9 @@
+   function exportList() {
+     const escapeCell = value => '"' + String(value ?? "").replace(/^(?=\s*[=+@-])/u, "'").replaceAll('"', '""') + '"';
+     const headers = ["报价编号", "版本", "客户", "项目", sentRange ? "发出时间" : "报价日期", "报价阶段", "客户反馈", "报价金额", "负责人"];
+-    const data = visibleQuotes.map(quote => {
++    const exported = gridSelection.size
++      ? visibleQuotes.filter(quote => gridSelection.has(quoteGridKey(quote))) : visibleQuotes;
++    const data = exported.map(quote => {
+       const fields = listFields(quote, Boolean(sentRange));
+       return [fields.id, fields.version, fields.customer, fields.subject, fields.date, listStage(quote).label,
+         fields.feedback === "—" ? "" : fields.feedback, salesQuoteAmount(quote), fields.owner];
+@@ -426,27 +458,224 @@
+     setTimeout(() => URL.revokeObjectURL(url), 30000);
+   }
+
+-  function makeRow(quote, showSentDate) {
++  function quoteGridFields(quote) {
++    const detail = quote.approved ?? quote.selection ?? quote.intake;
++    const price = salesQuoteAmount(quote);
++    const sent = quote.approved ? quote.approved.submittedAt : quote.selection?.review?.submittedAt;
++    return {
++      customer: quote.customer ?? "", alias: detail?.customerAlias ?? "", subject: quote.subject ?? "",
++      assignee: "", cost: null, cabinetQuantity: detail?.cabinetQuantity ?? null, calculator: "",
++      price: Number.isFinite(price) ? price : null,
++      submitted: sent && Number.isFinite(Date.parse(sent)) ? sent : "",
++    };
++  }
++
++  function quoteGridKey(quote) {
++    return JSON.stringify([quote.requestId ?? quote.intake?.requestId ?? quote.id, quote.versionId ?? null]);
++  }
++
++  function makeRow(quote) {
+     const row = rowTemplate.firstElementChild.cloneNode(true);
+     row.dataset.quote = quote.id;
++    row.dataset.quoteGridKey = quoteGridKey(quote);
+     const requestId = quote.requestId ?? quote.intake?.requestId;
+     if (requestId) row.dataset.requestId = requestId;
+     if (quote.versionId) row.dataset.version = quote.version;
++
++    const fields = quoteGridFields(quote);
++    fillQueueFields(row, {
++      ...fields,
++      cost: fields.cost === null ? "" : gridCurrency.format(fields.cost),
++      cabinetQuantity: fields.cabinetQuantity === null ? "" : gridQuantity.format(fields.cabinetQuantity),
++      price: fields.price === null ? "" : gridCurrency.format(fields.price),
++      submitted: fields.submitted ? gridDateTime.format(new Date(fields.submitted)) : "",
++    });
+     const link = row.querySelector(".queue-row-trigger");
+     link.href = salesRecordUrl(quote).href;
+-    const action = row.querySelector(".sales-view-link");
+-    action.href = link.href;
+-    action.setAttribute("aria-label", "查看 " + quote.id);
+-    const fields = listFields(quote, showSentDate);
+-    fillQueueFields(row, fields);
+-    row.querySelector("time").dateTime = fields.timestamp;
+-    row.querySelector("[data-field=stageNote]").hidden = !fields.stageNote;
+-    link.title = quote.customer + " · " + quote.subject;
+-    setQueueStatus(row, listStage(quote));
+-    const feedback = feedbackFor(quote);
+-    if (feedback.tone) row.querySelector("[data-field=feedback]").classList.add("status", feedback.tone);
++    link.setAttribute("aria-label", "查看 " + quote.id + (fields.subject ? "，" + fields.subject : ""));
++    link.title = [fields.subject, quote.id, quote.version].filter(Boolean).join(" · ");
++    row.querySelector("[data-quote-check]").setAttribute("aria-label", "勾选 " + quote.id);
++    for (const cell of row.querySelectorAll("td[data-field]")) {
++      if (cell.textContent) cell.title = cell.textContent;
++    }
+     return row;
+   }
++
++  function sizeQuoteGrid() {
++    const width = gridColumns.reduce((total, column) =>
++      total + (column.visible.checked ? parseInt(column.col.style.width, 10) : 0), 42);
++    gridTable.style.setProperty("--quote-grid-min", width + "px");
++  }
++
++  function showQuoteColumns() {
++    for (const column of gridColumns) {
++      for (const cell of gridTable.querySelectorAll('[data-quote-column="' + column.key + '"]')) {
++        cell.hidden = !column.visible.checked;
++      }
++    }
++    sizeQuoteGrid();
++  }
++
++  function setQuoteColumnWidth(column, width) {
++    const next = Math.min(520, Math.max(64, Math.round(width)));
++    column.col.style.width = next + "px";
++    column.resize.setAttribute("aria-valuenow", String(next));
++    sizeQuoteGrid();
++  }
++
++  function paintQuoteChecks() {
++    let picked = 0;
++    for (const row of rows.children) {
++      const checked = gridSelection.has(row.dataset.quoteGridKey);
++      row.querySelector("[data-quote-check]").checked = checked;
++      row.toggleAttribute("data-quote-checked", checked);
++      picked += Number(checked);
++    }
++    selectPage.disabled = !rows.childElementCount;
++    selectPage.checked = picked > 0 && picked === rows.childElementCount;
++    selectPage.indeterminate = picked > 0 && picked < rows.childElementCount;
++    pickedCount.hidden = !gridSelection.size;
++    pickedCount.textContent = "已选 " + gridSelection.size + " 条";
++    exportButton.textContent = gridSelection.size ? "导出所选" : "导出列表";
++  }
++
++  function renderQuoteGrid(visible, reveal, restorePage) {
++    const perPage = Number(gridPageSize.value);
++    const pages = Math.max(1, Math.ceil(visible.length / perPage));
++    const requested = reveal ? Math.floor(visible.indexOf(reveal) / perPage) + 1 : restorePage ?? gridPage;
++    gridPage = Math.min(pages, Math.max(1, requested));
++    const offset = (gridPage - 1) * perPage;
++    rows.replaceChildren(...visible.slice(offset, offset + perPage).map(makeRow));
++    count.textContent = "共 " + visible.length + " 条报价";
++    gridPageInput.value = gridPage;
++    gridPageTotal.textContent = "/ " + pages;
++    gridPrevious.disabled = gridPage <= 1;
++    gridNext.disabled = gridPage >= pages;
++
++    const selectedFilters = Number(filter !== "all") + Number(Boolean(ownerFilter.value));
++    filterCount.hidden = !selectedFilters;
++    clearFilters.hidden = !selectedFilters;
++    filterCount.textContent = selectedFilters;
++    for (const column of gridColumns) {
++      const direction = gridSort?.key === column.key ? gridSort.direction : "none";
++      column.head.setAttribute("aria-sort", direction);
++      column.mark.textContent = direction === "ascending" ? "↑" : direction === "descending" ? "↓" : "";
++    }
++    showQuoteColumns();
++    paintQuoteChecks();
++  }
++
++  function moveQuoteGridPage(next) {
++    if (!Number.isSafeInteger(next)) {
++      gridPageInput.value = gridPage;
++      return;
++    }
++    gridPage = next;
++    gridScroll.scrollTop = 0;
++    renderQueue();
++  }
++
++  function sortQuoteGrid(visible) {
++    if (!gridSort) return;
++    const { key, direction } = gridSort;
++    const values = new Map(visible.map(quote => [quote, quoteGridFields(quote)[key]]));
++    visible.sort((left, right) => {
++      const a = values.get(left), b = values.get(right);
++      const emptyA = a === null || a === "", emptyB = b === null || b === "";
++      if (emptyA || emptyB) return Number(emptyA) - Number(emptyB);
++      const order = key === "submitted" ? Date.parse(a) - Date.parse(b)
++        : typeof a === "number" ? a - b : gridCollator.compare(a, b);
++      return direction === "ascending" ? order : -order;
++    });
++  }
++
++  for (const menu of gridMenus) {
++    menu.addEventListener("toggle", () => {
++      if (menu.open) for (const other of gridMenus) if (other !== menu) other.open = false;
++    });
++  }
++  document.addEventListener("click", event => {
++    for (const menu of gridMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
++  });
++  page.addEventListener("keydown", event => {
++    if (event.key !== "Escape") return;
++    const menu = gridMenus.find(item => item.open && item.contains(event.target));
++    if (menu) {
++      event.preventDefault();
++      menu.open = false;
++      menu.querySelector("summary").focus();
++    }
++  });
++
++  for (const column of gridColumns) {
++    column.visible.addEventListener("change", showQuoteColumns);
++    column.head.querySelector(".quote-grid-sort").addEventListener("click", () => {
++      gridSort = { key: column.key, direction: gridSort?.key === column.key && gridSort.direction === "ascending" ? "descending" : "ascending" };
++      moveQuoteGridPage(1);
++    });
++    column.resize.addEventListener("keydown", event => {
++      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
++      event.preventDefault();
++      setQuoteColumnWidth(column, parseInt(column.col.style.width, 10) + (event.key === "ArrowLeft" ? -10 : 10));
++    });
++    column.resize.addEventListener("pointerdown", event => {
++      if (event.button !== 0) return;
++      event.preventDefault();
++      const startX = event.clientX, width = parseInt(column.col.style.width, 10);
++      column.resize.setPointerCapture(event.pointerId);
++      column.resize.toggleAttribute("data-dragging", true);
++      gridTable.toggleAttribute("data-resizing", true);
++      const drag = next => setQuoteColumnWidth(column, width + next.clientX - startX);
++      column.resize.addEventListener("pointermove", drag);
++      column.resize.addEventListener("lostpointercapture", () => {
++        column.resize.removeEventListener("pointermove", drag);
++        column.resize.removeAttribute("data-dragging");
++        gridTable.removeAttribute("data-resizing");
++      }, { once: true });
++    });
++  }
++  page.querySelector("#quote-grid-reset-columns").addEventListener("click", () => {
++    for (const column of gridColumns) {
++      column.visible.checked = true;
++      column.col.style.width = column.initialWidth + "px";
++      column.resize.setAttribute("aria-valuenow", String(column.initialWidth));
++    }
++    showQuoteColumns();
++  });
++  clearFilters.addEventListener("click", () => {
++    ownerFilter.value = "";
++    filter = "all";
++    moveQuoteGridPage(1);
++    clearFilters.closest("details").querySelector("summary").focus();
++  });
++  gridPageSize.addEventListener("change", () => moveQuoteGridPage(1));
++  gridPrevious.addEventListener("click", () => moveQuoteGridPage(gridPage - 1));
++  gridNext.addEventListener("click", () => moveQuoteGridPage(gridPage + 1));
++  function commitQuotePage() {
++    const value = gridPageInput.value.trim();
++    moveQuoteGridPage(/^\d+$/.test(value) ? Number(value) : gridPage);
++  }
++  gridPageInput.addEventListener("change", commitQuotePage);
++  gridPageInput.addEventListener("keydown", event => {
++    if (event.key === "Enter") {
++      event.preventDefault();
++      commitQuotePage();
++    }
++  });
++  selectPage.addEventListener("change", () => {
++    for (const row of rows.children) {
++      if (selectPage.checked) gridSelection.add(row.dataset.quoteGridKey);
++      else gridSelection.delete(row.dataset.quoteGridKey);
++    }
++    paintQuoteChecks();
++  });
++  rows.addEventListener("change", event => {
++    if (!event.target.matches("[data-quote-check]")) return;
++    const key = event.target.closest("tr").dataset.quoteGridKey;
++    if (event.target.checked) gridSelection.add(key);
++    else gridSelection.delete(key);
++    paintQuoteChecks();
++  });
+
+   function quoteFields(quote) {
+     const stage = stages[quote.stage];
+@@ -524,12 +753,9 @@
+     }
+   }
+
+-  function renderQueue(preferred = selected) {
+-    const title = page.querySelector("#sales-queue-title");
+-    if (title) title.textContent = salesScope === "all" ? "全部报价" : "我的报价";
++  function renderQueue(preferred = selected, { reveal = false, restorePage } = {}) {
+     const focused = rows.contains(document.activeElement) && document.activeElement;
+     const focusedHref = focused?.href;
+-    const focusSelector = focused?.classList?.contains("sales-view-link") ? ".sales-view-link" : ".queue-row-trigger";
+     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+     const range = filter === "followup" ? sentRange : null;
+     const source = range ? currentSentQuotes()
+@@ -549,22 +775,33 @@
+         const issuedAt = Date.parse(quote.updated);
+         if (!(issuedAt >= range.start && issuedAt < range.end)) return false;
+       }
+-      const searchable = [quote.customer, quote.subject, quote.id, quote.version, stages[quote.stage].label, quote.product].join(" ").toLowerCase();
++      const searchable = [quote.customer, quoteGridFields(quote).alias, quote.subject, quote.id, quote.version,
++        stages[quote.stage].label, quote.product].join(" ").toLowerCase();
+       return terms.every(term => searchable.includes(term));
+     });
+     visible.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
++    sortQuoteGrid(visible);
+     visibleQuotes = visible;
+-    rows.replaceChildren(...visible.map(quote => makeRow(quote, Boolean(range))));
+-    count.textContent = visible.length + " 条报价";
+-    queueTitle.textContent = range ? "已发出报价" : "报价列表";
+-    dateColumn.textContent = range ? "发出时间" : "报价日期";
++    queueTitle.textContent = range ? "已发出报价" : salesScope === "all" ? "全部报价" : "我的报价";
++    const query = JSON.stringify([salesScope, filter, ownerFilter.value, terms, range?.from, range?.through]);
++    if (query !== gridQuery) {
++      gridQuery = query;
++      gridPage = 1;
++      gridSelection.clear();
++      gridScroll.scrollTop = 0;
++    } else if (gridSelection.size) {
++      const allowed = new Set(visible.map(quoteGridKey));
++      for (const key of gridSelection) if (!allowed.has(key)) gridSelection.delete(key);
++    }
++    const choice = preferred && visible.find(quote => quoteGridKey(quote) === quoteGridKey(preferred));
++    renderQuoteGrid(visible, reveal ? choice : null, restorePage);
+     sentRangePanel.hidden = !range;
+     if (range) sentRangeText.textContent = "发出时间 · " +
+       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
+     empty.hidden = visible.length > 0;
+-    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : range
++    empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…" : range
+       ? (terms.length === 0 ? "这段时间暂无已发出报价" : "这段时间没有匹配的报价")
+-      : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的待办");
++      : (filter === "followup" && terms.length === 0 ? "暂无客户跟进待办" : "没有匹配的报价");
+     if (renderFilters) {
+       const quotes = currentQuotes();
+       renderFilters(filter, filters.filter(option => !option.routeOnly || option.value === filter)
+@@ -575,11 +812,9 @@
+     }
+     exportButton.disabled = !visible.length;
+     renderStatistics();
+-    const choice = preferred && visible.find(quote => preferred.versionId ? quote.versionId === preferred.versionId :
+-      !quote.versionId && quote.id === preferred.id && quote.intake?.requestId === preferred.intake?.requestId);
+     selectQuote(choice);
+     if (focusedHref) {
+-      const link = [...rows.querySelectorAll(focusSelector)].find(item => item.href === focusedHref);
++      const link = [...rows.querySelectorAll(".queue-row-trigger")].find(item => item.href === focusedHref);
+       (link ?? search).focus({ preventScroll: true });
+     }
+   }
+@@ -2212,18 +2447,17 @@
+       return { filter, search: search.value, owner: ownerFilter.value, id: row?.dataset.quote ?? selected?.id,
+         requestId: row ? row.dataset.requestId : selected?.requestId ?? selected?.intake?.requestId,
+         version: row ? row.dataset.version : selected?.versionId ? selected.version : null,
+-        action: Boolean(link?.classList.contains("sales-view-link")),
++        quotePage: gridPage,
+         top: scroll.scrollTop, left: scroll.scrollLeft, pageTop: page.scrollTop };
+     },
+     restoreList(position) {
+       if (isSalesFilter(position.filter)) filter = position.filter;
+       search.value = position.search;
+       ownerFilter.value = position.owner ?? "";
+-      renderQueue(findQuote(position.id, position.requestId, position.version));
+-      rows.closest(".queue-table-scroll").scrollTo(position.left ?? 0, position.top);
++      renderQueue(findQuote(position.id, position.requestId, position.version), { restorePage: position.quotePage });
++      gridScroll.scrollTo(position.left ?? 0, position.top);
+       page.scrollTop = position.pageTop;
+-      const trigger = position.action ? ".sales-view-link" : ".queue-row-trigger";
+-      (rows.querySelector('tr[data-selected="true"] ' + trigger) ?? search).focus({ preventScroll: true });
++      (rows.querySelector('tr[data-selected="true"] .queue-row-trigger') ?? search).focus({ preventScroll: true });
+     },
+     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
+       useLocalQuoteService(rows.closest(".queue-panel"));
+@@ -2254,7 +2488,7 @@
+         search.value = "";
+         ownerFilter.value = "";
+         filter = "all";
+-        renderQueue(quote);
++        renderQueue(quote, { reveal: true });
+       }
+       rows.querySelector(position)?.focus({ preventScroll: true });
+       return true;

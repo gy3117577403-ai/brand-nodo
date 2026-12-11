@@ -56,7 +56,8 @@ def build(source_repo, staging, reuse):
             ["git", "-C", str(source_repo), "show", f"{QUOTE_ORDER_REVISION}:{path}"],
         )
         (source / path).write_bytes(contents)
-    for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch"):
+    for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
+                 "office-sales-quote-grid.patch"):
         patch = Path(__file__).with_name(name)
         subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
     # Both workbenches use the same controls for navigation and its footer.

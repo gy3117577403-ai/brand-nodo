@@ -224,7 +224,10 @@ def documents(db, qid):
     }
     doc["ownerId"] = quote["owner"]
     doc["hasOfficialVersion"] = has_official_version
-    doc["customerIndustry"] = customers.report_industry(db, quote["company"], doc.get("customerId"))
+    customer_profile = customers.report_profile(db, quote["company"], doc.get("customerId"))
+    doc["customerIndustry"] = customer_profile["industry"]
+    doc["customerAlias"] = customer_profile["alias"]
+    doc["cabinetQuantity"] = quote_flow.cabinet_quantity([line["fields"] for line in lines])
     if review:
         snapshot = review_snapshot(doc)
         changed = snapshot != json.loads(review["previous_snapshot"])
