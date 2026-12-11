@@ -25,6 +25,9 @@ SIDEBAR = (
     "workspace-navigation.css",
     "workspace-navigation-search.tsx",
     "workspace-header.tsx",
+    "preview-account-switch.tsx",
+    "preview-account-switch.css",
+    "preview-account-drafts.ts",
     "arc/notification-center/notification-center.nodo.module.css",
     "arc/notification-center/notification-center.tsx",
     "arc/user-menu/user-menu.module.css",
@@ -57,9 +60,12 @@ def build(source_repo, staging, reuse):
         )
         (source / path).write_bytes(contents)
     for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
-                 "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch"):
+                 "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch",
+                 "office-sales-account-switch.patch"):
         patch = Path(__file__).with_name(name)
-        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
+        # Git may check the patch out with Windows line endings.
+        contents = patch.read_bytes().replace(b"\r\n", b"\n")
+        subprocess.run(["git", "apply", "-"], input=contents, cwd=source, check=True)
     # Both workbenches use the same controls for navigation and its footer.
     for path in SIDEBAR:
         relative = Path("arc-segmented-control", "src", path)

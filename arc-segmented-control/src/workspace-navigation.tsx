@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
+import { workspaceLogin } from "./preview-account-switch";
 import "./workspace-navigation.css";
 
 const icons = {
@@ -283,6 +284,21 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
           <div className="workspace-rail-business" role="group" aria-label="业务模块">
             <p className="workspace-rail-section-label" aria-hidden="true">业务模块</p>
             <ul className="workspace-rail-list">{businessModules.map(renderModule)}</ul>
+          </div>
+        )}
+        {workspaceLogin()?.role === "admin" && (
+          <div className="workspace-rail-business" role="group" aria-label="管理员工作台">
+            <ul className="workspace-rail-list">
+              {[
+                ["销售工作台", "/"],
+                ["技术工作台", "/project-workbench.html?workspace=engineering"],
+                ...(!items.some(item => item.value === "models")
+                  ? [["3D 模型配置", "/project-workbench.html?view=models"]] : []),
+                ["核算收件", "/costing"],
+              ].map(([label, href]) => (
+                <li key={href}><a className="workspace-rail-child" href={href}>{label}</a></li>
+              ))}
+            </ul>
           </div>
         )}
       </nav>

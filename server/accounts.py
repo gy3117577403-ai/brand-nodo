@@ -38,6 +38,19 @@ CREATE TABLE IF NOT EXISTS office_sessions(
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS office_sessions_account ON office_sessions(account_id);
+CREATE TABLE IF NOT EXISTS office_administrators(
+    account_id TEXT PRIMARY KEY REFERENCES office_accounts(id)
+);
+CREATE TABLE IF NOT EXISTS office_preview_account_groups(
+    session_digest BLOB PRIMARY KEY REFERENCES office_sessions(digest) ON DELETE CASCADE,
+    group_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS office_preview_account_grants(
+    group_id TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES office_accounts(id),
+    expires INTEGER NOT NULL,
+    PRIMARY KEY(group_id, account_id)
+);
 CREATE TABLE IF NOT EXISTS office_quote_reviewers(
     account_id TEXT PRIMARY KEY REFERENCES office_accounts(id)
 );
@@ -67,8 +80,12 @@ class Account:
     review_quotes: bool = False
 
 
+ACCOUNT_FIELDS = """a.*, EXISTS(SELECT 1 FROM office_administrators m WHERE m.account_id=a.id) AS administrator"""
+
+
 def account(row):
-    return Account(row["id"], row["username"], row["name"], row["role"], row["team"],
+    role = "admin" if "administrator" in row.keys() and row["administrator"] else row["role"]
+    return Account(row["id"], row["username"], row["name"], role, row["team"],
                    bool(row["maintain_prices"]), bool(row["temporary"]),
                    "review_quotes" in row.keys() and bool(row["review_quotes"]))
 
@@ -89,7 +106,7 @@ def password_fields(password):
 
 
 def find(db, username):
-    return db.execute("SELECT * FROM office_accounts WHERE username=?", (username,)).fetchone()
+    return db.execute(f"SELECT {ACCOUNT_FIELDS} FROM office_accounts a WHERE a.username=?", (username,)).fetchone()
 
 
 def create(db, username, name, role, team, maintain_prices, password, actor):
@@ -106,6 +123,13 @@ def create(db, username, name, role, team, maintain_prices, password, actor):
     audit(db, actor, "创建账号", account_id)
 
 
+def grant_administrator(db, account_id, actor):
+    result = db.execute("INSERT OR IGNORE INTO office_administrators VALUES(?)", (account_id,))
+    if result.rowcount:
+        revoke(db, account_id)
+        audit(db, actor, "授予管理员权限", account_id)
+
+
 def authenticate(db, username, password):
     row = find(db, username)
     salt = row["salt"] if row else bytes(16)
@@ -117,6 +141,7 @@ def authenticate(db, username, password):
 
 def revoke(db, account_id):
     db.execute("DELETE FROM office_sessions WHERE account_id=?", (account_id,))
+    db.execute("DELETE FROM office_preview_account_grants WHERE account_id=?", (account_id,))
 
 
 def change_password(db, current, password, *, temporary, actor):
@@ -153,7 +178,7 @@ def session_account(db, token):
     if not token:
         return None
     row = db.execute(
-        """SELECT a.*, EXISTS(SELECT 1 FROM office_quote_reviewers r WHERE r.account_id=a.id) AS review_quotes
+        f"""SELECT {ACCOUNT_FIELDS}, EXISTS(SELECT 1 FROM office_quote_reviewers r WHERE r.account_id=a.id) AS review_quotes
            FROM office_sessions s JOIN office_accounts a ON a.id=s.account_id
            WHERE s.digest=? AND s.expires>? AND a.active=1""",
         (token_digest(token), int(time.time())),

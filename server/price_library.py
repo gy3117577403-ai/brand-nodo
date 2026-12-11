@@ -195,7 +195,7 @@ def can_preview_models(role, *, office):
 def maintenance_kinds(role, *, office, maintain):
     if not office:
         return KINDS if role in EDITOR_ROLES else ()
-    if role == "sales":
+    if role in {"sales", "admin"}:
         return KINDS
     return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
 

@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS quote_ledger_events_quote ON quote_ledger_events(quot
 def scope(db, team_access):
     if not team_access:
         return "q.owner=?", (db.owner,)
-    if not db.principal:
+    if not db.principal or db.principal.role == "admin":
         return "1=1", ()
     return """(q.owner=? OR EXISTS(SELECT 1 FROM office_quote_teams g
               WHERE g.quote_id=q.id AND g.team=?))""", (db.owner, db.principal.team)

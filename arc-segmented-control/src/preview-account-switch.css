@@ -1,0 +1,87 @@
+.preview-account-dialog {
+  width: min(25rem, calc(100vw - 2rem));
+}
+.preview-account-list, .preview-account-form {
+  display: grid;
+  gap: .45rem;
+}
+.preview-account-list {
+  max-height: min(23rem, 58vh);
+  overflow-y: auto;
+}
+.preview-account-option {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: .5rem .65rem;
+  border: 1px solid transparent;
+  border-radius: .65rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.preview-account-option:hover:not(:disabled),
+.preview-account-option[aria-current] {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.preview-account-option:focus-visible {
+  outline: 2px solid #71628f;
+  outline-offset: -2px;
+}
+.preview-account-option[aria-current] {
+  cursor: default;
+}
+.preview-account-avatar {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, #78639a 14%, transparent);
+}
+.preview-account-label {
+  display: grid;
+  flex: 1;
+  gap: .15rem;
+}
+.preview-account-label span, .preview-account-option > span:last-child,
+.preview-account-target span {
+  opacity: .7;
+  font-size: .8rem;
+}
+.preview-account-target {
+  display: flex;
+  align-items: baseline;
+  gap: .65rem;
+}
+.preview-account-form label {
+  display: grid;
+  gap: .35rem;
+}
+.preview-account-form input,
+.preview-account-actions button {
+  min-height: 2.35rem;
+  padding: .35rem .65rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: .55rem;
+  color: inherit;
+  background: transparent;
+}
+.preview-account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: .45rem;
+  margin-top: .4rem;
+}
+.preview-account-actions .preview-account-primary {
+  border-color: #536d72;
+  background: #27656c;
+  color: white;
+}
+.preview-account-error {
+  margin: .55rem 0 0;
+  color: #a54a3a;
+}

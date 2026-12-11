@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { saveModelDraft, type CabinetDraft, type CabinetDraftBase, type SavedCabinetDraft } from "./engineering-api";
 import { explain } from "./selection-api";
+import { registerAccountSwitchDraft } from "./preview-account-drafts";
 
 type SaveStatus = "idle" | "dirty" | "saving" | "saved" | "failed";
 
@@ -70,6 +71,11 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   useEffect(() => () => {
     if (edit.current.count !== saved.current.count) void flush();
   }, [flush]);
+
+  useEffect(() => registerAccountSwitchDraft({
+    pending: () => edit.current.count !== saved.current.count,
+    save: async () => await flush() !== null,
+  }), [flush]);
 
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => {

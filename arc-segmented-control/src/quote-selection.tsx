@@ -1,3 +1,5 @@
+import { registerAccountSwitchDraft } from "./preview-account-drafts";
+import { workspaceLogin } from "./preview-account-switch";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -152,9 +154,9 @@ function PriceBreakdown({ label, rows, formatAmount }: {
   </details>;
 }
 
-function reviewCache(id: string): Record<string, Editor> {
+function reviewCache(key: string, legacy?: string): Record<string, Editor> {
   try {
-    return JSON.parse(sessionStorage.getItem("nodo.selection.edit." + id) || "{}") || {};
+    return JSON.parse(sessionStorage.getItem(key) || (legacy && sessionStorage.getItem(legacy)) || "{}") || {};
   } catch {
     return {};
   }
@@ -163,7 +165,11 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const id = quote.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(null),
     [key, setKey] = useState(initialLine);
-  const [edits, setEdits] = useState<Record<string, Editor>>(() => reviewCache(id));
+  const login = workspaceLogin();
+  const legacyDraftKey = "nodo.selection.edit." + id;
+  const draftKey = login?.previewAccountSwitch ? legacyDraftKey + "." + login.id : legacyDraftKey;
+  const recoverLegacy = login?.previewAccountSwitch && login.role === "sales" && !readOnly;
+  const [edits, setEdits] = useState<Record<string, Editor>>(() => reviewCache(draftKey, recoverLegacy ? legacyDraftKey : undefined));
   const [loadError, setLoadError] = useState(""),
     [attempt, retry] = useState(0),
     [busy, setBusy] = useState(false);
@@ -258,13 +264,30 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   }, []);
   useEffect(() => {
     try {
-      const k = "nodo.selection.edit." + id;
-      if (Object.keys(edits).length) sessionStorage.setItem(k, JSON.stringify(edits));
-      else sessionStorage.removeItem(k);
+      if (Object.keys(edits).length) {
+        sessionStorage.setItem(draftKey, JSON.stringify(edits));
+        if (recoverLegacy) sessionStorage.removeItem(legacyDraftKey);
+      } else sessionStorage.removeItem(draftKey);
     } catch {
       /* Optional recovery in this tab. */
     }
-  }, [id, edits]);
+  }, [draftKey, edits, legacyDraftKey, recoverLegacy]);
+
+  useEffect(() => {
+    if (!login?.previewAccountSwitch || readOnly) return;
+    return registerAccountSwitchDraft({
+      pending: () => busy || Object.keys(edits).length > 0,
+      save: async () => {
+        if (busy) return false;
+        try {
+          sessionStorage.setItem(draftKey, JSON.stringify(edits));
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    });
+  }, [busy, draftKey, edits, login?.previewAccountSwitch, readOnly]);
 
   useEffect(() => {
     if (doc) productsHeading.current?.focus({ preventScroll: true });

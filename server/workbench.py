@@ -19,6 +19,7 @@ from threading import BoundedSemaphore
 from urllib.parse import parse_qs, quote, urlsplit
 
 import accounts
+import preview_accounts
 import contracts
 import customers
 import engineering_cabinet
@@ -143,7 +144,7 @@ class WorkspaceConnection(sqlite3.Connection):
 def connect(path, *, owner=OWNER, team_read=False, principal=None):
     db = sqlite3.connect(path, timeout=12, factory=WorkspaceConnection)
     db.owner = principal.id if principal else owner
-    db.team_read = team_read and principal is None
+    db.team_read = principal.role == "admin" if principal else team_read
     db.principal = principal
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
@@ -1274,15 +1275,21 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def can_review_quotes(self):
-        return (self.principal.role == "sales" and self.principal.review_quotes
-                if self.principal else self.role == "admin")
+        return self.role == "admin" or bool(
+            self.principal and self.principal.role == "sales" and self.principal.review_quotes
+        )
 
     def connect_workspace(self):
         return connect(self.server.db_path, principal=self.principal)
 
     @property
     def office_team(self):
-        return self.principal.team if self.principal else None
+        return self.principal.team if self.principal and self.role != "admin" else None
+
+    @property
+    def preview_account_switch(self):
+        return (getattr(self.server, "preview_account_switch", False)
+                and self.office_origin == f"http://127.0.0.1:{self.server.server_port}")
 
     def log_message(self, *args):
         pass
@@ -1364,6 +1371,8 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             if path == "/logout" and self.command == "POST":
                 with db:
+                    if self.preview_account_switch:
+                        preview_accounts.forget_browser(db, token)
                     accounts.end_session(db, token)
                 self.redirect("/login", accounts.cookie_header(secure=secure))
                 return True
@@ -1396,6 +1405,33 @@ class Handler(BaseHTTPRequestHandler):
                     return True
                 raise Problem(403, "请先修改初始密码。")
         return False
+
+    def serve_preview_accounts(self):
+        need(self.preview_account_switch, "页面不存在。", 404)
+        token = accounts.read_token(self.headers.get("Cookie"))
+        with closing(connect(self.server.db_path)) as db:
+            if self.command == "GET":
+                rows = preview_accounts.options(db, self.principal, token)
+                return self.reply(200, encoded({"accounts": rows}).encode())
+            need(self.command == "POST", "账号切换地址无效。", 405)
+            form = self.form_data()
+            number = form.get("number", "").strip()
+            password = form.get("password", "")
+            need(accounts.LOGIN_NAME.fullmatch(number), "工号格式无效。")
+            if password:
+                self.server.login_attempts.take(number.lower())
+                need(self.server.auth_slots.acquire(blocking=False), "登录繁忙，请稍候重试。", 429)
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    target, new_token = preview_accounts.switch(db, token, number, password)
+            finally:
+                if password:
+                    self.server.auth_slots.release()
+            if password:
+                self.server.login_attempts.clear(number.lower())
+        return self.reply(200, encoded({"id": target.id, "role": target.role}).encode(),
+                          extra={"Set-Cookie": accounts.cookie_header(new_token)})
 
     def serve_quote_flow(self, path, origin):
         quote_flow.require_role(self.role)
@@ -1677,7 +1713,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, encoded(result).encode())
 
     def serve_cabinet(self, db, steps, origin, role, member):
-        need(role == "engineering", "当前岗位无权查看柜体工程。", 403)
+        need(role in {"engineering", "admin"}, "当前岗位无权查看柜体工程。", 403)
         task_id = uid(steps[0])
         exchange = getattr(self.server, "cad_exchange", None)
         if len(steps) >= 4 and steps[3] == "drawings":
@@ -1732,7 +1768,7 @@ class Handler(BaseHTTPRequestHandler):
     def serve_configuration_change(self, db, steps, origin, role, member):
         submitting = len(steps) == 2
         need(self.command == "POST" and len(steps) in (2, 3), "变更审批地址无效。", 404)
-        need(role == "engineering" if submitting else role in {"sales", "admin"},
+        need(role in {"engineering", "admin"} if submitting else role in {"sales", "admin"},
              "当前岗位无权办理此工程变更。", 403)
         need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
              "请求来源无效。", 403)
@@ -1770,7 +1806,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, encoded(result).encode())
 
     def serve_model_projects(self, db, steps, origin, role, member):
-        need(role == "engineering", "当前岗位无权查看工程项目。", 403)
+        need(role in {"engineering", "admin"}, "当前岗位无权查看工程项目。", 403)
         read = self.command in ("GET", "HEAD")
         exchange = getattr(self.server, "cad_exchange", None)
         if len(steps) == 1 and read:
@@ -1916,7 +1952,7 @@ class Handler(BaseHTTPRequestHandler):
     def serve_engineering(self, route, origin):
         role = self.role
         member = self.owner if self.principal else getattr(self.server, "engineering_user", "zhou")
-        team = self.principal.team if self.principal else None
+        team = self.office_team
         tail = route.path.removeprefix(engineering.BASE).strip("/")
         steps = tail.split("/") if tail else []
         db = self.connect_workspace()
@@ -1928,7 +1964,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(steps) >= 2 and steps[1] == "changes":
                 return self.serve_configuration_change(db, steps, origin, role, member)
             if self.command in ("GET", "HEAD"):
-                need(role == "engineering", "当前岗位无权查看技术任务队列。", 403)
+                need(role in {"engineering", "admin"}, "当前岗位无权查看技术任务队列。", 403)
                 if not steps:
                     result = engineering.queue(db, COMPANY, member, team=team)
                     result["recentResources"] = price_library.recent_views(db, COMPANY, member)
@@ -1958,7 +1994,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not steps or saving_files:
                     need(role in {"sales", "admin"}, "只有销售可发起交接或补件。", 403)
                 else:
-                    need(role == "engineering", "当前岗位无权办理技术任务。", 403)
+                    need(role in {"engineering", "admin"}, "当前岗位无权办理技术任务。", 403)
                     need(action in {"claim", "return", "complete"}, "技术交接接口不存在。", 404)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
                      "请求来源无效。", 403)
@@ -2071,7 +2107,7 @@ class Handler(BaseHTTPRequestHandler):
                 recording = self.command == "POST" and opened
                 need(creating or updating or archiving or recording, "价格接口不存在。", 404)
                 if recording:
-                    need(role == "engineering", "当前岗位无权记录技术资料。", 403)
+                    need(role in {"engineering", "admin"}, "当前岗位无权记录技术资料。", 403)
                 allowed_kinds = price_library.maintenance_kinds(role, office=office, maintain=maintain)
                 need(recording or allowed_kinds, "当前岗位无权维护价格档案。", 403)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
@@ -2122,6 +2158,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
+        if path == preview_accounts.PATH:
+            return self.serve_preview_accounts()
         if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
             return self.serve_quote_ledger(route, origin)
         if path.startswith(WORKSPACE + "/"):
@@ -2168,7 +2206,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command in ("GET", "HEAD") and not path.startswith(BASE + "/") and not customer_api:
             if self.principal:
                 if path in {"/costing", "/costing-inbox.html"}:
-                    need(self.role == "costing" or self.role == "sales" and parse_qs(route.query).get("receipt"),
+                    need(self.role in {"costing", "admin"} or self.role == "sales" and parse_qs(route.query).get("receipt"),
                          "当前岗位无权访问核算收件。", 403)
                 if path == WORKBENCH_PAGE:
                     need(self.role != "costing", "请从核算收件进入工作台。", 403)
@@ -2178,16 +2216,23 @@ class Handler(BaseHTTPRequestHandler):
                     if path == "/costing" or self.role == "costing"
                     else WORKBENCH_PAGE
                 )
-            office_sales = self.principal is not None and self.role == "sales"
+            office_sales = self.principal is not None and self.role in {"sales", "admin"}
+            query = parse_qs(route.query)
+            admin_engineering = self.role == "admin" and (
+                query.get("workspace") == ["engineering"] or query.get("view") == ["models"]
+            )
             need(path in STATIC or office_sales and path in OFFICE_SALES_ASSETS, "页面不存在。", 404)
-            file = ROOT / (OFFICE_SALES_PAGE[1:] if office_sales and path == WORKBENCH_PAGE else path[1:])
+            sales_page = office_sales and path == WORKBENCH_PAGE and not admin_engineering
+            file = ROOT / (OFFICE_SALES_PAGE[1:] if sales_page else path[1:])
             body = file.read_bytes()
             if path == WORKBENCH_PAGE:
-                role_meta = f'<meta name="nodo-workspace-role" content="{self.role}">'.encode("ascii")
+                page_role = "engineering" if admin_engineering else self.role
+                role_meta = f'<meta name="nodo-workspace-role" content="{page_role}">'.encode("ascii")
                 body = body.replace(WORKSPACE_ROLE_META, role_meta, 1)
             if self.principal and path in {WORKBENCH_PAGE, "/costing-inbox.html"}:
                 identity = encoded({"id": self.owner, "name": self.principal.name, "role": self.role,
-                                    "canReviewQuotes": self.can_review_quotes})
+                                    "canReviewQuotes": self.can_review_quotes,
+                                    "previewAccountSwitch": self.preview_account_switch})
                 identity = identity.replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
                 body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
@@ -2198,7 +2243,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(self.role in {"sales", "admin"}, "当前岗位无权访问客户档案。", 403)
                 key = path[len(CUSTOMERS):].lstrip("/")
                 if self.command == "GET":
-                    owner = self.owner if self.principal else None
+                    owner = self.owner if self.principal and self.role != "admin" else None
                     result = (customers.get(db, COMPANY, key, owner=owner, private=bool(self.principal)) if key
                               else customers.directory(db, COMPANY, owner=owner, private=bool(self.principal)))
                 else:
@@ -2211,7 +2256,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(isinstance(data, dict) and (not key or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
                     result = customers.save(db, COMPANY, self.owner, data, updating=updating, private=bool(self.principal),
-                                            own_only=bool(self.principal))
+                                            own_only=self.principal is not None and self.role != "admin")
                     db.commit()
             elif path == BASE + "/materials" and self.command == "GET":
                 need(self.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)
@@ -2406,6 +2451,7 @@ def main():
                         help="本机技术岗预览身份，只用于售前接单验收")
     parser.add_argument("--allow-origin", action="append", default=[])
     parser.add_argument("--office-origin", help="办公网代理对浏览器提供的唯一来源，启用个人账号")
+    parser.add_argument("--preview-account-switch", action="store_true", help="在环回预览中启用账号切换")
     parser.add_argument("--price-catalog", type=Path, help="导入当前公司已授权的本机价格目录")
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
     parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
@@ -2416,6 +2462,8 @@ def main():
     parser.add_argument("--sales-orders", type=Path, help="导入来源系统已生成的销售订单清单")
     parser.add_argument("--contract-documents", type=Path, help="导入待核对的合同资料清单")
     args = parser.parse_args()
+    if args.preview_account_switch and args.office_origin != f"http://127.0.0.1:{args.port}":
+        parser.error("账号切换需要本机环回预览来源。")
     if args.office_origin:
         origin = urlsplit(args.office_origin)
         if (origin.scheme not in {"http", "https"} or not origin.hostname or origin.username is not None
@@ -2460,6 +2508,7 @@ def main():
     service.engineering_user = args.engineering_user
     service.db_path = args.database
     service.office_origin = args.office_origin
+    service.preview_account_switch = args.preview_account_switch
     service.origins = ({args.office_origin} if args.office_origin else
                        {"http://127.0.0.1:" + str(service.server_port), *args.allow_origin})
     if args.office_origin:

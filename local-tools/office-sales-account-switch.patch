@@ -1,0 +1,96 @@
+--- a/arc-segmented-control/src/quote-selection.tsx
++++ b/arc-segmented-control/src/quote-selection.tsx
+@@ -1,3 +1,5 @@
++import { registerAccountSwitchDraft } from "./preview-account-drafts";
++import { workspaceLogin } from "./preview-account-switch";
+ import { useEffect, useRef, useState, type ReactNode } from "react";
+ import { createRoot } from "react-dom/client";
+ import {
+@@ -156,9 +158,9 @@
+   </details>;
+ }
+ 
+-function reviewCache(id: string): Record<string, Editor> {
++function reviewCache(key: string, legacy?: string): Record<string, Editor> {
+   try {
+-    return JSON.parse(sessionStorage.getItem("nodo.selection.edit." + id) || "{}") || {};
++    return JSON.parse(sessionStorage.getItem(key) || (legacy && sessionStorage.getItem(legacy)) || "{}") || {};
+   } catch {
+     return {};
+   }
+@@ -192,7 +194,11 @@
+   const id = approved?.quoteId ?? quote!.intake.requestId;
+   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
+     [key, setKey] = useState(initialLine);
+-  const [edits, setEdits] = useState<Record<string, Editor>>(() => approved ? {} : reviewCache(id));
++  const login = workspaceLogin();
++  const legacyDraftKey = "nodo.selection.edit." + id;
++  const draftKey = login?.previewAccountSwitch ? legacyDraftKey + "." + login.id : legacyDraftKey;
++  const recoverLegacy = login?.previewAccountSwitch && login.role === "sales" && !readOnly;
++  const [edits, setEdits] = useState<Record<string, Editor>>(() => approved ? {} : reviewCache(draftKey, recoverLegacy ? legacyDraftKey : undefined));
+   const [loadError, setLoadError] = useState(""),
+     [attempt, retry] = useState(0),
+     [busy, setBusy] = useState(false);
+@@ -286,13 +292,30 @@
+   useEffect(() => {
+     if (approved) return;
+     try {
+-      const k = "nodo.selection.edit." + id;
+-      if (Object.keys(edits).length) sessionStorage.setItem(k, JSON.stringify(edits));
+-      else sessionStorage.removeItem(k);
++      if (Object.keys(edits).length) {
++        sessionStorage.setItem(draftKey, JSON.stringify(edits));
++        if (recoverLegacy) sessionStorage.removeItem(legacyDraftKey);
++      } else sessionStorage.removeItem(draftKey);
+     } catch {
+       /* Optional recovery in this tab. */
+     }
+-  }, [id, edits, Boolean(approved)]);
++  }, [draftKey, edits, legacyDraftKey, recoverLegacy, Boolean(approved)]);
++
++  useEffect(() => {
++    if (!login?.previewAccountSwitch || readOnly || Boolean(approved)) return;
++    return registerAccountSwitchDraft({
++      pending: () => busy || Object.keys(edits).length > 0,
++      save: async () => {
++        if (busy) return false;
++        try {
++          sessionStorage.setItem(draftKey, JSON.stringify(edits));
++          return true;
++        } catch {
++          return false;
++        }
++      },
++    });
++  }, [busy, draftKey, edits, login?.previewAccountSwitch, readOnly, Boolean(approved)]);
+ 
+   useEffect(() => {
+     if (doc) productsHeading.current?.focus({ preventScroll: true });
+--- a/arc-segmented-control/src/arc/dialog/dialog.tsx
++++ b/arc-segmented-control/src/arc/dialog/dialog.tsx
+@@ -25,6 +25,7 @@
+ export interface DialogContentProps extends ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
+   title: string;
+   description?: string;
++  closeLabel?: string;
+   children: ReactNode;
+ }
+ 
+@@ -39,7 +40,7 @@
+   </AnimatePresence>;
+ }
+ 
+-export function DialogContent({ title, description, children, className, onPointerDownOutside, ...props }: DialogContentProps) {
++export function DialogContent({ title, description, closeLabel = "Close dialog", children, className, onPointerDownOutside, ...props }: DialogContentProps) {
+   const open = useContext(OpenContext);
+   const reduced = useReducedMotion();
+   // When the open state last changed. Radix waits for the click before treating a press as outside, and a press on the trigger
+@@ -52,7 +53,7 @@
+   };
+   const classes = [styles.content, className].filter(Boolean).join(" ");
+   const inner = <>
+-    <div className={styles.header}><div><DialogPrimitive.Title className={styles.title}><SwapText text={title}/></DialogPrimitive.Title>{description ? <DialogPrimitive.Description className={styles.description}><SwapText text={description}/></DialogPrimitive.Description> : null}</div><DialogPrimitive.Close className={styles.close} aria-label="Close dialog"><X size={16} strokeWidth={1.75} aria-hidden="true"/></DialogPrimitive.Close></div>
++    <div className={styles.header}><div><DialogPrimitive.Title className={styles.title}><SwapText text={title}/></DialogPrimitive.Title>{description ? <DialogPrimitive.Description className={styles.description}><SwapText text={description}/></DialogPrimitive.Description> : null}</div><DialogPrimitive.Close className={styles.close} aria-label={closeLabel}><X size={16} strokeWidth={1.75} aria-hidden="true"/></DialogPrimitive.Close></div>
+     <div className={styles.body}>{children}</div>
+   </>;
+   // Under a bare Radix root the open state is unknown here, so CSS keyframes keyed off data-state animate the layers instead.
