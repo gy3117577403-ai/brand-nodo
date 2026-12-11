@@ -77,7 +77,7 @@ def main():
     for command in (add, role):
         command.add_argument("--role", choices=sorted(accounts.ROLES), required=True)
         command.add_argument("--team", default="office")
-        command.add_argument("--maintain-prices", action="store_true")
+        command.add_argument("--maintain-prices", action="store_true", help="授权核算岗维护附件和辅料单价")
     for name in ("reset", "enable", "disable"):
         actions.add_parser(name).add_argument("username")
     pilot = actions.add_parser("seed-pilot")
@@ -121,7 +121,7 @@ def main():
                 accounts.change_password(db, current, password, temporary=True, actor=actor)
             elif args.action == "set-role":
                 need(accounts.LOGIN_NAME.fullmatch(args.team), "办理组格式无效。")
-                need(not args.maintain_prices or args.role == "costing", "价格库维护权限仅可授予核算岗。")
+                need(not args.maintain_prices or args.role == "costing", "附件与辅料单价维护权限仅可授予核算岗。")
                 db.execute("UPDATE office_accounts SET role=?,team=?,maintain_prices=? WHERE id=?",
                            (args.role, args.team, args.maintain_prices, current.id))
                 if args.role != "sales" or args.team != current.team:

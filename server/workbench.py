@@ -1973,8 +1973,8 @@ class Handler(BaseHTTPRequestHandler):
                 need(creating or updating or archiving or recording, "价格接口不存在。", 404)
                 if recording:
                     need(role == "engineering", "当前岗位无权记录技术资料。", 403)
-                else:
-                    need(role in price_library.EDITOR_ROLES and (not office or maintain), "当前岗位无权维护价格档案。", 403)
+                allowed_kinds = price_library.maintenance_kinds(role, office=office, maintain=maintain)
+                need(recording or allowed_kinds, "当前岗位无权维护价格档案。", 403)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
@@ -1988,10 +1988,10 @@ class Handler(BaseHTTPRequestHandler):
                             db, COMPANY, self.owner if office else self.server.engineering_user, opened[1], data, now(),
                         )
                     elif archiving:
-                        result = price_library.archive_price(db, COMPANY, archive[1], data)
+                        result = price_library.archive_price(db, COMPANY, archive[1], data, allowed_kinds=allowed_kinds)
                     else:
-                        row = (price_library.create_price(db, COMPANY, data) if creating else
-                               price_library.update_price(db, COMPANY, match[1], data))
+                        row = (price_library.create_price(db, COMPANY, data, allowed_kinds=allowed_kinds) if creating else
+                               price_library.update_price(db, COMPANY, match[1], data, allowed_kinds=allowed_kinds))
                         result = price_library.public_record(row, root=root, covers=covers,
                                                              view=role in price_library.VIEWER_ROLES, editable=True)
                     if office and not recording:

@@ -17,6 +17,7 @@ from selection_fixture import QUOTE, fixture, wb
 PASSWORD = "temporary-office-pass"
 NEW_PASSWORD = "replacement-office-pass"
 BASE = "/api/selection"
+PRICE_BASE = wb.price_library.BASE
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -166,7 +167,7 @@ class OfficeAccessTests(unittest.TestCase):
         self.assertEqual(engineer.request(BASE + "/quotes")[0], 403)
         self.assertEqual(costing.request("/api/price-library", data={}, route="prices")[0], 403)
         self.assertFalse(self.json(costing, "/api/price-library")["canMaintain"])
-        self.assertEqual(engineer.request("/api/price-library?kind=sheet")[0], 403)
+        self.assertFalse(self.json(engineer, PRICE_BASE + "?kind=sheet")["canMaintain"])
         customer_id = str(uuid.uuid4())
         customer = {"id": customer_id, "name": "虚构联调客户"}
         self.json(sales, "/api/customers", data=customer, route="customers")
@@ -218,6 +219,66 @@ class OfficeAccessTests(unittest.TestCase):
         self.assertEqual(self.json(other, BASE + "/inbox"), [])
         self.assertEqual(other.request(file_path)[0], 404)
 
+
+    def test_rate_libraries_are_read_only_for_engineering_and_maintained_by_sales(self):
+        with closing(wb.connect(self.path)) as db, db:
+            wb.accounts.create(db, "cost-prices", "核算资料员", "costing", "office", True, PASSWORD, "test")
+            db.execute("UPDATE office_accounts SET temporary=0 WHERE username='cost-prices'")
+            source = self.path.with_name("office-price-models.json")
+            source.write_text(json.dumps({"company": "nodo", "items": [{
+                "id": "accessory-rate-9001", "kind": "accessory", "name": "辅件样品",
+                "code": "AT-DEMO", "unit": "件", "measure": "piece", "price": "3.50",
+                "basis": "参考价", "selectable": True,
+            }]}), encoding="utf-8")
+            wb.price_library.import_snapshot(db, "nodo", source)
+
+        sales, engineer, costing = (self.login(name) for name in ("sales-a", "eng-a", "cost-prices"))
+        rate_specs = {
+            "sheet": {"category": "冷轧板", "code": "SPCC", "thicknessMm": "1.2"},
+            "coating": {"code": "RAL7035", "name": "浅灰", "specification": "平光", "effectiveFrom": "2027-01-01"},
+            "packaging": {"name": "纸护角", "unit": "套", "effectiveFrom": "2027-01-01"},
+        }
+        sales_page = sales.request("/project-workbench.html?view=prices")[2]
+        self.assertIn(b'"role":"sales"', sales_page)
+
+        for kind, details in rate_specs.items():
+            with self.subTest(kind=kind):
+                catalog = PRICE_BASE + "?kind=" + kind
+                request = {"kind": kind, "price": "6.70", "basis": "参考价", "note": "样品询价", "details": details}
+                self.assertEqual(engineer.request(PRICE_BASE, data=request, route="prices")[0], 403)
+                self.assertEqual(costing.request(PRICE_BASE, data=request, route="prices")[0], 403)
+                status, _, body = sales.request(PRICE_BASE, data=request, route="prices")
+                self.assertEqual(status, 201, body)
+                item = json.loads(body)
+                self.assertTrue(item["editable"])
+                self.assertTrue(self.json(sales, catalog)["canMaintain"])
+                record = PRICE_BASE + "/" + item["id"]
+                patch = {"revision": item["revision"], "price": "7.85", "basis": "参考价", "note": "样品第二次询价"}
+                for client in (engineer, costing):
+                    listing = self.json(client, catalog)
+                    visible = next(row for row in listing["items"] if row["id"] == item["id"])
+                    self.assertFalse(listing["canMaintain"])
+                    self.assertFalse(visible["editable"])
+                    self.assertEqual(visible["price"], item["price"])
+                    self.assertEqual(client.request(record, data=patch, route="prices", method="PUT")[0], 403)
+                    self.assertEqual(client.request(record + "/archive", data=patch, route="prices")[0], 403)
+                updated = self.json(sales, record, data=patch, route="prices", method="PUT")
+                self.assertEqual((updated["revision"], updated["price"]), (item["revision"] + 1, "7.8500"))
+                visible = next(row for row in self.json(engineer, catalog)["items"] if row["id"] == item["id"])
+                self.assertEqual(visible["price"], "7.8500")
+                self.json(sales, record + "/archive", data={"revision": updated["revision"]}, route="prices")
+                self.assertNotIn(item["id"], {row["id"] for row in self.json(engineer, catalog)["items"]})
+
+        self.assertEqual(sales.request(PRICE_BASE + "?kind=accessory")[0], 403)
+        model = self.json(engineer, PRICE_BASE + "?kind=accessory")["items"][0]
+        self.assertIsNone(model["price"])
+        self.assertFalse(model["editable"])
+        path = PRICE_BASE + "/" + model["id"]
+        patch = {"kind": "sheet", "revision": model["revision"], "price": "5.25", "basis": "参考价", "note": "样品询价"}
+        self.assertEqual(sales.request(path, data=patch, route="prices", method="PUT")[0], 403)
+        self.assertEqual(sales.request(path + "/archive", data=patch, route="prices")[0], 403)
+        self.assertTrue(self.json(costing, PRICE_BASE + "?kind=accessory")["canMaintain"])
+        self.assertEqual(self.json(costing, path, data=patch, route="prices", method="PUT")["price"], "5.2500")
 
     def test_quote_review_requires_explicit_same_team_authority(self):
         with closing(wb.connect(self.path)) as db, db:

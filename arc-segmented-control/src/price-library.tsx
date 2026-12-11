@@ -260,11 +260,11 @@ function PriceLibrary({ kind, select, target, kinds }: {
   </div>;
 }
 
-export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void, modelsOnly = false) {
+export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void, ratesOnly = false) {
   const root = createRoot(host);
-  const kinds = modelsOnly ? priceKinds.filter(isModelKind) : priceKinds;
+  const kinds = ratesOnly ? priceKinds.filter((kind) => !isModelKind(kind)) : priceKinds;
   return (active: boolean, route: URLSearchParams) => {
-    const kind = kinds.find((type) => type === route.get("library")) || "accessory";
+    const kind = kinds.find((type) => type === route.get("library")) ?? (ratesOnly ? "sheet" : "accessory");
     const id = route.get("priceItem");
     const target = id && isModelKind(kind) ? { id, version: route.get("modelVersion") } : undefined;
     root.render(active ? <PriceLibrary kind={kind} select={select} target={target} kinds={kinds} /> : null);

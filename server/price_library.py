@@ -184,17 +184,24 @@ def hide_prices(item):
     return item
 
 
+def maintenance_kinds(role, *, office, maintain):
+    if not office:
+        return KINDS if role in EDITOR_ROLES else ()
+    if role == "sales":
+        return RATE_KINDS
+    return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
+
+
 def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False):
     need(kind in KINDS, "价格库分类无效。")
     scoped = bool(quote and line)
     if scoped:
         need(kind in MODEL_KINDS, "报价选料分类无效。")
     else:
-        need(role in LIBRARY_ROLES, "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
+        need(role in LIBRARY_ROLES or (office and role == "sales" and kind in RATE_KINDS),
+             "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
-    editable = not scoped and role in EDITOR_ROLES and (not office or maintain)
-    if office and role == "engineering":
-        need(kind in MODEL_KINDS, "当前岗位只可读取型号资料。", 403)
+    editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
     records = db.execute(
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
     )
@@ -203,7 +210,7 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
                       editable=editable, scope=scope)
         for row in records if not scoped or json.loads(row["metadata"])["selectable"]
     ]
-    if office and role in {"sales", "engineering"}:
+    if office and kind in MODEL_KINDS and role in {"sales", "engineering"}:
         for item in rows:
             hide_prices(item)
     return {
@@ -309,9 +316,10 @@ def check_rate_duplicate(db, company, kind, key, meta):
          "已有相同规格和适用条件的价格，请编辑原档案。", 409)
 
 
-def create_price(db, company, data):
+def create_price(db, company, data, *, allowed_kinds=KINDS):
     kind = data.get("kind")
     need(kind in RATE_KINDS, "请选择可新建的价格分类。")
+    need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     key = f"{kind}-local-{uuid.uuid4().hex}"
     meta = dict(measure="", modelCode="", modelStatus="", version=None, asset=None,
                 thumbnail=False, mesh=False, selectable=False, effectiveFrom="")
@@ -325,10 +333,11 @@ def create_price(db, company, data):
     return find(db, company, key)
 
 
-def update_price(db, company, key, data):
+def update_price(db, company, key, data, *, allowed_kinds=KINDS):
     row = find(db, company, key)
-    check_revision(row, data)
     kind = row["kind"]
+    need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
+    check_revision(row, data)
     amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
     if "details" in data:
@@ -346,9 +355,9 @@ def update_price(db, company, key, data):
     return find(db, company, key)
 
 
-def archive_price(db, company, key, data):
+def archive_price(db, company, key, data, *, allowed_kinds=KINDS):
     row = find(db, company, key)
-    need(row["kind"] in RATE_KINDS, "该型号档案不能在这里删除。", 403)
+    need(row["kind"] in RATE_KINDS and row["kind"] in allowed_kinds, "当前岗位无权停用此价格档案。", 403)
     check_revision(row, data)
     db.execute("UPDATE price_catalog SET archived=1,revision=revision+1 WHERE company=? AND id=?", (company, key))
     return {"id": key}

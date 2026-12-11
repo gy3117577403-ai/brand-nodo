@@ -95,7 +95,7 @@ def find(db, username):
 def create(db, username, name, role, team, maintain_prices, password, actor):
     need(LOGIN_NAME.fullmatch(username) and LOGIN_NAME.fullmatch(team), "工号或办理组格式无效。")
     need(0 < len(name.strip()) <= 80 and role in ROLES, "姓名或岗位无效。")
-    need(not maintain_prices or role == "costing", "价格库维护权限仅可授予核算岗。")
+    need(not maintain_prices or role == "costing", "附件与辅料单价维护权限仅可授予核算岗。")
     need(not find(db, username), "这个工号已存在。", 409)
     account_id = str(uuid.uuid4())
     db.execute(
