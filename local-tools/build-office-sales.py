@@ -17,6 +17,18 @@ FRAME = ("project-workbench.html", "workbench-home.js", "workbench-queue.css",
          "workbench-queue.js", "workbench-sales.css", "workbench-sales.js", "workbench-theme.css")
 DIST = ("project-scope.js", "project-scope.css", "quote-excel.js", "ARC-LICENSE.txt",
         "SHADCN-UI-LICENSE.txt", "BUNDLED-LICENSES.md", "QUOTE-EXCEL-LICENSES.md")
+SIDEBAR = (
+    "workspace-navigation.tsx",
+    "workspace-navigation.css",
+    "workspace-navigation-search.tsx",
+    "workspace-header.tsx",
+    "arc/notification-center/notification-center.nodo.module.css",
+    "arc/notification-center/notification-center.tsx",
+    "arc/user-menu/user-menu.module.css",
+    "arc/user-menu/user-menu.tsx",
+    "meetings/workspace-meetings.tsx",
+    "record-id.ts",
+)
 
 
 def build(source_repo, staging, reuse):
@@ -38,6 +50,10 @@ def build(source_repo, staging, reuse):
                     shutil.copyfileobj(original, output)
     source_patch = Path(__file__).with_name("office-sales-work.patch")
     subprocess.run(["git", "apply", str(source_patch)], cwd=source, check=True)
+    # Both workbenches use the same controls for navigation and its footer.
+    for path in SIDEBAR:
+        relative = Path("arc-segmented-control", "src", path)
+        shutil.copyfile(SERVER_ROOT / relative, source / relative)
     face_prices = subprocess.check_output(
         ["git", "-C", str(source_repo), "show", f"{FACE_PRICE_REVISION}:{FACE_PRICE_DATA}"],
     )

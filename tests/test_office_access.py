@@ -422,6 +422,9 @@ class OfficeAccessTests(unittest.TestCase):
         engineering_page = engineering.request("/project-workbench.html?view=models")
         self.assertEqual((sales_page[0], engineering_page[0]), (200, 200))
         self.assertIn(b"/sales-workbench/workbench-sales.js?v=35448aa", sales_page[2])
+        for page in (sales_page, engineering_page):
+            self.assertIn(b'id="workspace-sidebar"', page[2])
+            self.assertNotIn(b'id="workspace-topbar"', page[2])
         self.assertIn(b'"role":"sales"', sales_page[2])
         self.assertIn(b'"role":"engineering"', engineering_page[2])
         self.assertNotIn(b"/sales-workbench/workbench-sales.js", engineering_page[2])

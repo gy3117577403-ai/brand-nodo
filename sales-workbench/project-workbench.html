@@ -61,7 +61,7 @@
       };
     })();
   </script>
-  <link rel="stylesheet" href="/sales-workbench/workbench-theme.css?v=35448aa">
+  <link rel="stylesheet" href="/sales-workbench/workbench-theme.css?v=35448aa-sidebar">
   <style>
     :root {
       --detail-width: 420px;
@@ -103,11 +103,18 @@
 
     .workspace {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr);
+      --workspace-rail-open: 216px;
+      --workspace-rail-closed: 64px;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
       height: 100vh;
       height: 100dvh;
       min-height: 420px;
       background: radial-gradient(ellipse at 81% 0%, var(--canvas-glow), transparent 54%), var(--canvas);
+    }
+    .workspace > main { grid-area: 1 / 2; }
+    @media (max-width: 780px) {
+      .workspace { grid-template-columns: var(--workspace-rail-closed) minmax(0, 1fr); }
     }
     .avatar {
       display: inline-grid;
@@ -519,36 +526,17 @@
     .account-profile-details dt { color: var(--secondary); font-size: 12px; }
     .account-profile-details dd { margin-top: 4px; font-weight: 600; }
 
-    .workspace-topbar {
-      --workspace-header-font: 12px;
-      display: grid;
-      min-height: 52px;
-      background: radial-gradient(ellipse at 81% 0%, var(--workspace-header-glow), transparent 54%), var(--workspace-header-surface);
-    }
-    .workspace-topbar-inner {
-      position: relative;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-      align-items: center;
-      gap: 16px;
-      margin-inline: var(--workspace-gutter);
-    }
-    .workspace-brand, .workspace-account {
+    .workspace-brand {
       display: flex;
       align-items: center;
-      white-space: nowrap;
-    }
-    .workspace-brand {
-      justify-self: start;
-      min-height: 44px;
-      margin-inline-start: -8px;
+      min-height: 34px;
       padding-inline: 8px;
       border-radius: 8px;
       color: var(--accent);
       text-decoration: none;
     }
     .workspace-brand-name {
-      font: 700 20px/1 "Space Grotesk", "Segoe UI", sans-serif;
+      font: 700 18px/1 "Space Grotesk", "Segoe UI", sans-serif;
       letter-spacing: -.65px;
     }
     @supports (background-clip: text) {
@@ -571,348 +559,6 @@
           to { background-position: 0% 50%; }
         }
       }
-    }
-    .workspace-header-actions { display: flex; align-items: center; justify-self: end; gap: 8px; }
-    .workspace-account { gap: 6px; font-size: var(--workspace-header-font); font-weight: 600; }
-    .workspace-account > .avatar { flex-basis: 22px; width: 22px; height: 22px; font-size: 10px; }
-    .workspace-nav {
-      --workspace-nav-width: 582px;
-      --workspace-nav-height: 42px;
-      --workspace-nav-font: 15px;
-      --workspace-nav-current-fill: var(--selected);
-      --workspace-nav-hover-fill: var(--hover);
-      justify-self: center;
-      width: var(--workspace-nav-width);
-      min-width: 0;
-      max-width: 100%;
-    }
-    :root[data-theme="light"] .workspace-nav {
-      --workspace-nav-current-fill: var(--workspace-header-selection);
-      --workspace-nav-hover-fill: var(--hover);
-    }
-    .workspace-nav-frame {
-      position: relative;
-      z-index: 45;
-      height: var(--workspace-nav-height);
-    }
-    .workspace-nav-shell {
-      position: absolute;
-      inset-block-start: 0;
-      inset-inline-start: 50%;
-      width: 100%;
-      min-width: 100%;
-      max-width: calc(100vw - 32px);
-      height: var(--workspace-nav-height);
-      min-height: 100%;
-      overflow: clip;
-      border: 1px solid var(--edge);
-      border-radius: 11px;
-      background: color-mix(in srgb, var(--surface) 55%, var(--controls));
-      transform: translateX(-50%);
-      transition: border-radius 230ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out;
-    }
-    .workspace-nav-shell[data-expanded] {
-      border-radius: 17px;
-      background: var(--raised);
-      box-shadow: 0 16px 42px rgb(var(--shadow-rgb) / .14), 0 2px 6px rgb(var(--shadow-rgb) / .05);
-    }
-    .workspace-nav-top, .workspace-nav-mobile-bar {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      height: 100%;
-      padding: 3px 4px;
-      transition: opacity 150ms ease-out, filter 150ms ease-out;
-    }
-    .workspace-nav-top { gap: 8px; }
-    .workspace-nav-frame[data-search] :is(.workspace-nav-top, .workspace-nav-mobile-bar) {
-      opacity: 0;
-      filter: blur(3px);
-      pointer-events: none;
-    }
-    .workspace-nav-list {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      height: var(--workspace-nav-height);
-      padding: 2px 3px;
-      border: 1px solid var(--edge);
-      border-radius: 11px;
-      background: color-mix(in srgb, var(--surface) 55%, var(--controls));
-      list-style: none;
-    }
-    .workspace-nav-top > .workspace-nav-list {
-      flex: 1;
-      min-width: 0;
-      height: 100%;
-      gap: 3px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-    }
-    .workspace-nav-cell {
-      position: relative;
-      isolation: isolate;
-      display: flex;
-      flex: 1;
-      align-items: stretch;
-      justify-content: center;
-      min-width: 0;
-      height: 100%;
-      border-radius: 7px;
-    }
-    .workspace-nav-item {
-      position: relative;
-      display: inline-flex;
-      flex: 1;
-      align-items: center;
-      justify-content: center;
-      min-width: 0;
-      padding-inline: 3px 0;
-      border-radius: 7px;
-      color: var(--secondary);
-      font-size: var(--workspace-nav-font);
-      font-weight: 500;
-      text-decoration: none;
-      white-space: nowrap;
-      transition: color var(--feedback-duration) ease-out;
-    }
-    .workspace-nav-cell:is(:hover, :focus-within) .workspace-nav-item:not([aria-current="page"]) { color: var(--text); }
-    .workspace-nav-cell:has(> .workspace-nav-item[aria-current="page"]) { background: var(--workspace-nav-current-fill); }
-    .workspace-nav-item[aria-current="page"] { color: var(--accent); font-weight: 700; }
-    .workspace-nav-label { position: relative; }
-    .workspace-nav-indicator {
-      position: absolute;
-      z-index: -1;
-      inset: 0;
-      border-radius: inherit;
-      background: var(--workspace-nav-hover-fill);
-      pointer-events: none;
-    }
-    .workspace-nav-cell:has(> .workspace-nav-item[aria-current="page"]) .workspace-nav-indicator {
-      background: var(--workspace-nav-current-fill);
-    }
-    .workspace-nav-toggle, .workspace-nav-search-trigger, .workspace-nav-search-close {
-      display: grid;
-      flex: none;
-      place-items: center;
-      padding: 0;
-      border: 0;
-      border-radius: 7px;
-      background: transparent;
-      color: var(--secondary);
-    }
-    .workspace-nav-toggle { width: 22px; }
-    .workspace-nav-top .workspace-nav-toggle svg { width: 12px; height: 12px; }
-    .workspace-nav-toggle svg, .workspace-nav-disclosure svg { transition: transform 190ms cubic-bezier(.22, 1, .36, 1); }
-    .workspace-nav-toggle[aria-expanded="true"] { color: var(--accent); }
-    .workspace-nav-toggle[aria-expanded="true"] svg, .workspace-nav-disclosure[data-state="open"] svg { transform: rotate(180deg); }
-    .workspace-nav-search-trigger { position: relative; width: 29px; height: 100%; }
-    .workspace-nav-search-trigger::before {
-      position: absolute;
-      inset-block-start: 50%;
-      inset-inline-start: -3px;
-      width: 1px;
-      height: 18px;
-      background: var(--edge);
-      transform: translateY(-50%);
-      pointer-events: none;
-      content: "";
-    }
-    .workspace-nav-top .workspace-nav-search-trigger { width: 36px; height: 36px; }
-    .workspace-nav-top .workspace-nav-search-trigger::before { inset-inline-start: -5px; }
-    .workspace-nav-top .workspace-nav-search-trigger svg { width: 18px; height: 18px; }
-    .workspace-nav-search-close { width: 32px; height: 32px; }
-    .workspace-nav-search-trigger:is(:hover, :focus-visible) {
-      background: var(--workspace-nav-hover-fill);
-      color: var(--text);
-    }
-    .workspace-nav-search-close:is(:hover, :focus-visible) {
-      background: var(--selected);
-      color: var(--accent);
-    }
-    .workspace-nav-frame :is(a, button):focus-visible { outline-offset: -2px; }
-    .workspace-nav-panel {
-      position: relative;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: center;
-    }
-    .workspace-nav-layer { width: min(var(--workspace-nav-layer-width), calc(100vw - 32px)); }
-    .workspace-nav-preview { padding: calc(var(--workspace-nav-height) - 1px) 12px 0; }
-    .workspace-nav-preview-scroll {
-      max-height: calc(100dvh - var(--workspace-nav-height) - 20px);
-      overflow-y: auto;
-      padding-block: 8px;
-      border-top: 1px solid var(--line);
-    }
-    .workspace-nav-module-layout {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px 8px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .workspace-nav-module-layout > li:only-child { grid-column: 1 / -1; }
-    .workspace-nav-destination {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-      min-height: 40px;
-      padding: 0 10px;
-      border-radius: 7px;
-      color: var(--control-text);
-      font-size: 15px;
-      font-weight: 500;
-      line-height: 20px;
-      text-decoration: none;
-    }
-    .workspace-nav-destination > svg { flex: none; color: var(--secondary); }
-    .workspace-nav-destination:is(:hover, :focus-visible, [aria-selected="true"]) {
-      background: var(--workspace-nav-hover-fill);
-      color: var(--text);
-    }
-    .workspace-nav-destination[aria-current="page"] {
-      background: var(--workspace-nav-current-fill);
-      color: var(--accent);
-      font-weight: 700;
-    }
-    .workspace-nav-destination[aria-current="page"] > svg { color: currentColor; }
-    .workspace-nav-destination:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .workspace-nav-result-name { flex: 1; min-width: 0; }
-    #home-workbench-todos { scroll-margin-top: 12px; }
-    .home-technical-heading { padding: 9px var(--home-card-inset); }
-    .home-technical-heading h2 { font-size: 17px; margin: 0; }
-    .home-technical-links { display: grid; gap: 8px; padding: 9px var(--home-card-inset); }
-    .home-technical-list { display: grid; list-style: none; margin: 0; padding: 0 var(--home-card-inset); }
-    .home-technical-list li + li { border-top: 1px solid var(--line); }
-    .home-technical-list a {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 4px 12px;
-      min-height: 44px;
-      padding-block: 8px;
-      text-decoration: none;
-    }
-    .home-technical-list a:hover { color: var(--accent); }
-    .home-technical-list a > span { color: var(--secondary); }
-    .workspace-nav-search { padding: 0 9px 9px; }
-    .workspace-nav-search-field {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      min-height: 49px;
-      margin-inline: 6px;
-      padding-inline: 4px 0;
-      border-bottom: 1px solid var(--line);
-      color: var(--muted);
-    }
-    .workspace-nav-search-field > svg { flex: none; }
-    .workspace-nav-search-field input {
-      flex: 1;
-      min-width: 0;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      color: var(--text);
-      font-size: 15px;
-      outline: 0;
-    }
-    .workspace-nav-search-field:focus-within { border-color: var(--selected-outline); }
-    .workspace-nav-search-field input::placeholder { color: var(--muted); }
-    .workspace-nav-search-results {
-      margin: 4px 0 0;
-      padding: 0;
-      list-style: none;
-      max-height: min(320px, max(80px, calc(100dvh - 120px)));
-      overflow-y: auto;
-    }
-    .workspace-nav-search-result { min-height: 40px; }
-    .workspace-nav-search-group { flex: none; color: var(--secondary); font-size: 11px; font-weight: 500; }
-    .workspace-nav-search-enter { visibility: hidden; flex: none; color: var(--accent); }
-    .workspace-nav-search-result[aria-selected="true"] .workspace-nav-search-enter { visibility: visible; }
-    .workspace-nav-search-empty { padding: 15px 9px 13px; color: var(--secondary); font-size: 13px; }
-    .workspace-nav-mobile-bar, .workspace-nav-menu { display: none; }
-    @media (max-width: 990px) {
-      .workspace-nav:has(.workspace-nav-mobile-bar) { --workspace-nav-width: 188px; --workspace-nav-height: 34px; }
-      .workspace-nav-top { display: none; }
-      .workspace-nav-mobile-bar { display: flex; }
-      .workspace-nav-disclosure {
-        display: inline-flex;
-        flex: 1;
-        min-width: 0;
-        height: 100%;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        padding-inline: 9px;
-        border: 0;
-        border-radius: 7px;
-        background: transparent;
-        color: var(--accent);
-        font-size: var(--workspace-nav-font);
-        font-weight: 700;
-      }
-      .workspace-nav-disclosure:is(:hover, [data-state="open"]) { background: var(--selected); }
-      .workspace-nav-disclosure > span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .workspace-nav-disclosure > svg { flex: none; }
-      .workspace-nav-menu {
-        z-index: 50;
-        display: block;
-        width: min(304px, var(--radix-popover-content-available-width));
-        max-height: var(--radix-popover-content-available-height);
-        overflow-y: auto;
-        padding: 5px;
-        border: 1px solid var(--control-outline);
-        border-radius: 11px;
-        background: var(--raised);
-        box-shadow: 0 9px 26px rgb(var(--shadow-rgb) / .12);
-        transform-origin: var(--radix-popover-content-transform-origin);
-      }
-      .workspace-nav-menu[data-state="open"] { animation: workspace-nav-open 190ms cubic-bezier(.22, 1, .36, 1) both; }
-      .workspace-nav-menu-main { padding: 0; list-style: none; }
-      .workspace-nav-mobile-item { display: flex; align-items: center; gap: 2px; }
-      .workspace-nav-mobile-item > a {
-        display: flex;
-        flex: 1;
-        min-width: 0;
-        align-items: center;
-        min-height: 36px;
-        padding-inline: 8px;
-        border-radius: 6px;
-        color: var(--secondary);
-        font-size: var(--workspace-nav-font);
-        text-decoration: none;
-      }
-      .workspace-nav-mobile-item > a:is(:hover, :focus-visible) { background: var(--hover); color: var(--text); }
-      .workspace-nav-mobile-item > a[aria-current="page"] { background: var(--workspace-nav-current-fill); color: var(--accent); font-weight: 700; }
-      .workspace-nav-group-toggle {
-        display: grid;
-        flex: none;
-        width: 29px;
-        height: 32px;
-        place-items: center;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--secondary);
-      }
-      .workspace-nav-group-toggle:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--accent); }
-      .workspace-nav-group-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-      .workspace-nav-mobile-groups { padding: 6px 4px 9px; }
-      .workspace-nav-mobile-groups .workspace-nav-destination { min-height: 44px; }
-      .workspace-nav-search-enter { display: none; }
-      @keyframes workspace-nav-open { from { opacity: 0; transform: translateY(-3px) scaleY(.94); } }
     }
     [data-preview="frame"] .workspace * {
       -webkit-text-fill-color: transparent;
@@ -989,21 +635,9 @@
     }
     @media (width < 768px) {
       :root { --workspace-gutter: 16px; }
-      .workspace-topbar-inner {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        gap: 8px;
-      }
-      .workspace-header-actions { gap: 4px; }
-    }
-    @media (width < 420px) {
-      .workspace-topbar-inner { margin-inline: 8px; gap: 6px; }
-      .workspace-account-trigger > span:nth-child(2) { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .workspace-nav, .workspace-nav-shell, .workspace-nav-top, .workspace-nav-mobile-bar, .workspace-nav-item,
-      .workspace-nav-toggle svg, .workspace-nav-disclosure svg,
       .scope-button, .workarea, .detail-panel { transition: none; }
-      .workspace-nav-menu[data-state="open"] { animation: none; }
       .detail-content { animation: none; }
     }
 
@@ -1431,42 +1065,37 @@
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=35448aa">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=35448aa">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=35448aa-sidebar">
 </head>
 <body>
   <div class="workspace">
-    <header class="workspace-topbar" id="workspace-topbar">
-      <div class="workspace-topbar-inner">
-        <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回工作台">
-          <span class="workspace-brand-name">NODO</span>
-        </a>
-        <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
-          <ul class="workspace-nav-list">
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">工作台</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">订单管理</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?view=prices" data-workspace-view="prices"><span class="workspace-nav-label">价格库</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
-            </li>
-            <li class="workspace-nav-cell">
-              <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
-            </li>
-          </ul>
-        </nav>
-        <div class="workspace-header-actions" id="workspace-header-actions">
-          <div class="workspace-account" id="workspace-account"><span class="avatar" aria-hidden="true">林</span><span>林予安</span></div>
-        </div>
-      </div>
-    </header>
+    <aside class="workspace-sidebar" id="workspace-sidebar" aria-label="工作区导航">
+    <a class="workspace-brand" href="?view=dashboard" aria-label="NODO，返回工作台">
+      <span class="workspace-brand-name">NODO</span>
+    </a>
+    <nav class="workspace-nav" id="workspace-navigation" aria-label="工作台模块">
+      <ul class="workspace-rail-list">
+        <li>
+          <a class="workspace-nav-item" href="?view=dashboard" data-workspace-view="dashboard"><span class="workspace-nav-label">工作台</span></a>
+        </li>
+        <li>
+          <a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales"><span class="workspace-nav-label">销售报价</span></a>
+        </li>
+        <li>
+          <a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all"><span class="workspace-nav-label">订单管理</span></a>
+        </li>
+        <li>
+          <a class="workspace-nav-item" href="?view=prices" data-workspace-view="prices"><span class="workspace-nav-label">价格库</span></a>
+        </li>
+        <li>
+          <a class="workspace-nav-item" href="?role=eng" data-workspace-view="eng"><span class="workspace-nav-label">技术任务</span></a>
+        </li>
+        <li>
+          <a class="workspace-nav-item" href="?role=buy" data-workspace-view="buy"><span class="workspace-nav-label">采购跟进</span></a>
+        </li>
+      </ul>
+    </nav>
+    </aside>
 
     <main class="queue-page" id="sales-workbench" aria-labelledby="sales-title" hidden>
       <header class="page-heading sales-heading">
@@ -2277,7 +1906,7 @@
       <button class="button" type="submit">退出登录</button>
     </form>
   </dialog>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=35448aa"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=35448aa-sidebar"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-sales.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
@@ -2425,13 +2054,12 @@
       value: button.dataset.scope,
       label: button.firstElementChild.textContent
     }));
-    const workspaceTopbar = byId("workspace-topbar");
-    const workspaceBrand = workspaceTopbar.querySelector(".workspace-brand");
-    const workspaceNav = byId("workspace-navigation");
+    const workspaceSidebar = byId("workspace-sidebar");
+    const workspaceBrand = workspaceSidebar.querySelector(".workspace-brand");
     if (!framePreview) {
       const excludedViews = canUseSales ? ["eng"] : ["sales", "prices"];
       for (const view of excludedViews) {
-        workspaceNav.querySelector(`[data-workspace-view="${view}"]`)?.closest("li")?.remove();
+        workspaceSidebar.querySelector(`[data-workspace-view="${view}"]`)?.closest("li")?.remove();
       }
     }
     const accountProfileDialog = byId("account-profile-dialog");
@@ -4549,6 +4177,7 @@
     document.addEventListener("keydown", event => {
       if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (event.key === "Escape") {
+        if (event.defaultPrevented || event.target instanceof Element && workspaceSidebar.contains(event.target)) return;
         if (!ui.filter.hidden) {
           event.preventDefault();
           setFilterOpen(false, true);
@@ -4588,7 +4217,7 @@
         renderWorkspaceNav(current, workspaceBrand.href);
         return;
       }
-      for (const link of workspaceNav.querySelectorAll("[data-workspace-view]")) {
+      for (const link of workspaceSidebar.querySelectorAll("[data-workspace-view]")) {
         if (link.dataset.workspaceView === "dashboard") link.href = workspaceBrand.href;
         if (link.dataset.workspaceView === current) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
@@ -4632,7 +4261,7 @@
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
-      for (const link of workspaceTopbar.querySelectorAll("a")) {
+      for (const link of workspaceSidebar.querySelectorAll("a")) {
         const url = new URL(link.href);
         url.searchParams.set("layout", "frame");
         link.href = url.href;
@@ -4759,22 +4388,19 @@
       refreshHomeSalesCards();
       document.addEventListener("visibilitychange", refreshHomeTodos);
     }
-    if (!framePreview) {
-      window.WorkbenchArcScope?.mountWorkspaceHeader?.(byId("workspace-header-actions"), {
-        ownerId: homeOwnerId,
-        name: accountName,
-        workspaceRole,
-        onRoleChange: workspaceRoleSwitch,
-        meetingPeople: workspaceAccount ? [accountName] : Object.values(people).map(person => person.name),
-        notifications: getWorkspaceNotifications(homeTasks),
-        appearance: workbenchAppearance,
-        onProfile() {
-          byId("account-profile-name").textContent = accountName;
-          accountProfileDialog.showModal();
-        },
-        onNavigate: navigateWorkspace
-      });
-    }
+    const workspaceTools = framePreview ? undefined : {
+      ownerId: homeOwnerId,
+      name: accountName,
+      previewRole: !workspaceAccount,
+      meetingPeople: workspaceAccount ? [accountName] : Object.values(people).map(person => person.name),
+      notifications: getWorkspaceNotifications(homeTasks),
+      appearance: workbenchAppearance,
+      onProfile() {
+        byId("account-profile-name").textContent = accountName;
+        accountProfileDialog.showModal();
+      },
+      onNavigate: navigateWorkspace
+    };
 
     function quoteOwnerId(quote) {
       return quote.intake?.ownerId ?? quote.selection?.ownerId ?? quote.ownerId ?? quote.approved?.ownerId ?? homeOwnerId;
@@ -5044,23 +4670,31 @@
       ]
     };
 
-    function currentViewHref() {
-      if (activeView === homeView) return navigationViews.dashboard[0].href;
-      if (activeView === customerView) return workspaceDestination({ role:"sales", view:"customers" });
-      if (activeView === priceView) {
-        const library = new URLSearchParams(location.search).get("library") || "accessory";
-        return workspaceDestination({ view: "prices", library });
+    function currentChildHref() {
+      const route = new URLSearchParams(location.search);
+      if (activeView === homeView) {
+        if (location.hash !== todoAnchor) return null;
+        return navigationViews.dashboard[isSalesSupervisor && route.get("todo") === "approval" ? 1 : 0].href;
       }
-      if (activeView === salesView || activeView === salesRecordView) return workspaceDestination({
-        role: "sales", scope: salesWorkbench.currentScope, queue: salesWorkbench.currentFilter });
-      if (!orderBusiness.hidden || !orderSalesReport.hidden) return location.href;
-      if (state.orders) return orderUrl().href;
-      if (state.role === "all") return workspaceDestination({ scope: state.scope });
+      if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
+      if (activeView === priceView) return workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
+      if (activeView === salesView || activeView === salesRecordView) {
+        const listRoute = activeView === salesRecordView && history.state?.salesListHref
+          ? new URL(history.state.salesListHref, location.href).searchParams : route;
+        const requestedScope = listRoute.get("scope") ?? salesWorkbench.currentScope;
+        const scope = supervisorLayout && requestedScope !== "mine" ? "all" : "mine";
+        return workspaceDestination({ role: "sales", scope, queue: "all" });
+      }
+      if (!orderBusiness.hidden || !orderSalesReport.hidden) return workspaceDestination({ view: route.get("view") });
+      if (state.orders) return workspaceDestination({ scope: supervisorLayout && state.scope !== "mine" ? "all" : "mine" });
+      if (state.role === "all") return null;
       if (state.status !== "all") return workspaceDestination({ role: state.role, status: state.status });
       return workspaceDestination({ role: state.role, scope: state.scope });
     }
 
-    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceNav, navigationViews, currentViewHref);
+    const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(
+      workspaceSidebar, navigationViews, currentChildHref, workspaceTools
+    );
 
     function refreshActiveOrderList() {
       if (activeView !== listView || !state.orders || !orderBusiness.hidden || !orderSalesReport.hidden) return;
@@ -5452,8 +5086,8 @@
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
-        const visibleCurrentLink = [...workspaceNav.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
-        (visibleCurrentLink ?? workspaceNav.querySelector(".workspace-nav-disclosure"))?.focus({ preventScroll: true });
+        const visibleCurrentLink = [...workspaceSidebar.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
+        (visibleCurrentLink ?? workspaceSidebar.querySelector(".workspace-rail-toggle"))?.focus({ preventScroll: true });
       }
     }
 
@@ -5530,7 +5164,7 @@
       applyWorkspaceLocation();
       return true;
     }
-    workspaceTopbar.addEventListener("click", navigateWorkspace);
+    workspaceSidebar.addEventListener("click", navigateWorkspace);
     homeView.page.addEventListener("click", navigateWorkspace);
     salesView.page.addEventListener("click", navigateWorkspace);
     customerView.page.addEventListener("click", navigateWorkspace);

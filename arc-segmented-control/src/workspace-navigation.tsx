@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  BookUser, ChevronDown, CircleAlert, ClipboardList, DraftingCompass, FileText, FolderKanban,
+  BookUser, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText, FolderKanban,
   House, Hourglass, Inbox, Layers3, Package, PanelLeft, Search, Truck, UserRound
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
@@ -11,11 +11,13 @@ import "./workspace-navigation.css";
 
 const icons = {
   inbox: Inbox, personal: UserRound, projects: Layers3, contacts: BookUser,
-  attention: CircleAlert, quote: FileText, waiting: Hourglass, delivery: Truck, overview: ClipboardList
+  attention: CircleAlert, quote: FileText, waiting: Hourglass, delivery: Truck, overview: ClipboardList,
+  technical: DraftingCompass, complete: CircleCheck, purchase: Package,
 };
 
 const moduleIcons: Record<string, typeof House> = {
-  dashboard: House, all: FolderKanban, sales: FileText, orders: ClipboardList, models: DraftingCompass, prices: Package
+  dashboard: House, all: FolderKanban, sales: FileText, orders: ClipboardList,
+  models: DraftingCompass, prices: Package, buy: Truck,
 };
 
 interface NavigationItem {

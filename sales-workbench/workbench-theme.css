@@ -27,9 +27,6 @@
   --background: var(--canvas);
   --canvas: #f5f6fa;
   --canvas-glow: var(--canvas);
-  --workspace-header-surface: #eeedf3;
-  --workspace-header-glow: #e8e4f0;
-  --workspace-header-rule: #d8cee5;
   --workspace-header-selection: #f0ecf7;
   --surface: #fff;
   --raised: var(--surface);
@@ -93,9 +90,6 @@
   --background: #19171f;
   --canvas: #17151c;
   --canvas-glow: #30283d;
-  --workspace-header-surface: var(--canvas);
-  --workspace-header-glow: var(--canvas-glow);
-  --workspace-header-rule: var(--edge);
   --workspace-header-selection: var(--selected);
   --surface: #231f2b;
   --raised: #2d2738;
@@ -150,16 +144,7 @@
 
 }
 
-:root:not([data-theme="dark"]) .workspace-topbar {
-  box-shadow: inset 0 -1px var(--workspace-header-rule);
-}
-
 /* NODO's light surfaces share one canvas across the workbench views. */
-:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list) {
-  background: var(--surface);
-  border-color: var(--workspace-header-rule);
-}
-
 :root[data-theme="light"] :is(.table-panel, .detail-panel) {
   border-color: var(--edge);
 }
@@ -173,7 +158,7 @@
   --surface: var(--selected);
 }
 
-:root[data-theme="light"] :is(.workspace-nav-shell[data-expanded], .workspace-nav-menu, .filter-popup, dialog) {
+:root[data-theme="light"] :is(.filter-popup, dialog) {
   border-color: var(--edge);
   box-shadow: var(--workbench-floating-shadow);
 }
