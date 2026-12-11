@@ -1,0 +1,264 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/assets/brand/space-grotesk-nodo-700.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0044, U+004E-004F;
+}
+
+:root {
+  color-scheme: light;
+  --workspace-font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --workspace-body-size: 14px;
+  --workspace-body-leading: 20px;
+  --workspace-control-size: 13px;
+  --workspace-caption-size: 12px;
+  --workspace-page-title-size: 24px;
+  --workspace-page-title-leading: 32px;
+  --workspace-detail-title-size: 18px;
+  --workspace-detail-title-leading: 26px;
+  --workspace-title-weight: 700;
+  --workspace-section-size: 16px;
+  --workspace-section-leading: 21px;
+  --workspace-control-height: 36px;
+  --workspace-control-radius: 9px;
+  --workspace-link-ink: var(--operation-ink);
+  --background: var(--canvas);
+  --canvas: #f5f6fa;
+  --canvas-glow: var(--canvas);
+  --workspace-header-surface: #eeedf3;
+  --workspace-header-glow: #e8e4f0;
+  --workspace-header-rule: #d8cee5;
+  --workspace-header-selection: #f0ecf7;
+  --surface: #fff;
+  --raised: var(--surface);
+  --detail-surface: var(--surface);
+  --well: #fafbfd;
+  --controls: var(--canvas);
+  --hover: #f5f3fa;
+  --selected: #efedf8;
+  --selected-strong: #e7e1f3;
+
+  --text: #303446;
+  --secondary: #5a6072;
+  --muted: #687287;
+  --control-text: var(--secondary);
+  --accent: #655389;
+  --brand-glint-tint: #655389;
+  --brand-glint: #8973ad;
+  --focus: #655389;
+  --overdue: #a73440;
+
+  --line: #ebedf2;
+  --edge: var(--line);
+  --control-outline: #d2d6e1;
+  --scope-border: var(--control-outline);
+  --selected-outline: #c2b1d7;
+  --selected-line: #9a8baf;
+  --scroll-thumb: #d8cee5;
+  --shadow-rgb: 35 44 58;
+  --workbench-floating-shadow: 0 10px 24px rgb(var(--shadow-rgb) / .12);
+  --scrim: #30233d3c;
+  --frame-mark: #9a8bafa3;
+
+  --action-top: var(--operation-ink);
+  --action-bottom: var(--action-top);
+  --action-outline: var(--action-top);
+  --action-hover: color-mix(in srgb, var(--action-top) 86%, black);
+  --action-ink: #fff;
+  --operation-ink: #246a72;
+  --operation-surface: #e8f3f3;
+  --drawing-annotation-ink: #246a72;
+
+  --avatar-surface: var(--workspace-header-selection);
+  --avatar-ink: #655389;
+  --lavender-surface: #eee9f6;
+  --lavender-ink: #6c5686;
+  --rose-surface: #fdeaea;
+  --rose-ink: var(--overdue);
+  --green-surface: var(--operation-surface);
+  --green-ink: var(--operation-ink);
+  --blue-surface: #e9f2fe;
+  --blue-ink: #285dad;
+  --amber-surface: #fef3e7;
+  --amber-ink: #995315;
+  --gray-surface: #eef1ef;
+  --gray-ink: #58645e;
+
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #19171f;
+  --canvas: #17151c;
+  --canvas-glow: #30283d;
+  --workspace-header-surface: var(--canvas);
+  --workspace-header-glow: var(--canvas-glow);
+  --workspace-header-rule: var(--edge);
+  --workspace-header-selection: var(--selected);
+  --surface: #231f2b;
+  --raised: #2d2738;
+  --detail-surface: #231f2b;
+  --well: #292430;
+  --controls: #292430;
+  --hover: #342c42;
+  --selected: #393047;
+  --selected-strong: #453856;
+
+  --text: #eeebf3;
+  --secondary: #c4bdcf;
+  --muted: #aaa0b7;
+  --control-text: #c0b5cd;
+  --accent: #c8b8e7;
+  --brand-glint-tint: #c8b8e7;
+  --brand-glint: #f4efff;
+  --focus: #c8b8e7;
+  --overdue: #eba78e;
+
+  --line: #393140;
+  --edge: #493e56;
+  --control-outline: #574967;
+  --scope-border: #574967;
+  --selected-outline: #8b77a6;
+  --selected-line: #aa93c8;
+  --scroll-thumb: #62536f;
+  --shadow-rgb: 0 0 0;
+  --scrim: #100d16c2;
+  --frame-mark: #b4a0cba3;
+
+  --action-top: #246a72;
+  --action-bottom: #246a72;
+  --action-outline: #51858b;
+  --action-hover: #2c7078;
+  --action-ink: #fff;
+  --operation-ink: #9ad1d7;
+  --operation-surface: #233e43;
+
+  --avatar-surface: #3a3048;
+  --avatar-ink: #dacbed;
+  --lavender-surface: #42364e;
+  --lavender-ink: #d7c3ed;
+  --rose-surface: #473237;
+  --rose-ink: #edbcc2;
+  --blue-surface: #2a3c50;
+  --blue-ink: #bbd3ef;
+  --amber-surface: #44392a;
+  --amber-ink: #eed5ac;
+  --gray-surface: #323d36;
+  --gray-ink: #c3d0c6;
+
+}
+
+:root:not([data-theme="dark"]) .workspace-topbar {
+  box-shadow: inset 0 -1px var(--workspace-header-rule);
+}
+
+/* NODO's light surfaces share one canvas across the workbench views. */
+:root[data-theme="light"] :is(.workspace-nav-shell, .workspace-nav > .workspace-nav-list) {
+  background: var(--surface);
+  border-color: var(--workspace-header-rule);
+}
+
+:root[data-theme="light"] :is(.table-panel, .detail-panel) {
+  border-color: var(--edge);
+}
+
+:root[data-theme="light"] .detail-header {
+  background: var(--surface);
+  backdrop-filter: none;
+}
+
+:root[data-theme="light"] .arc-project-scope {
+  --surface: var(--selected);
+}
+
+:root[data-theme="light"] :is(.workspace-nav-shell[data-expanded], .workspace-nav-menu, .filter-popup, dialog) {
+  border-color: var(--edge);
+  box-shadow: var(--workbench-floating-shadow);
+}
+
+:root[data-theme="light"] :is(.arc-workbench-theme, [data-radix-menu-content]:has(> [role="menuitem"][data-tone])) {
+  --surface-raised: var(--raised);
+  --shadow-floating: var(--workbench-floating-shadow);
+}
+
+:root[data-theme="light"] #home-workbench-kpis { --home-metrics-surface: var(--raised); }
+:root[data-theme="light"] .home-todo-panel {
+  --accent: var(--focus);
+  --home-todo-outline: var(--edge);
+  --home-todo-active-row: var(--selected);
+}
+:root[data-theme="light"] .home-todo-heading-icon { color: var(--accent); background: var(--selected); }
+:root[data-theme="light"] .home-todo-current:is([data-tone="amber"], [data-tone="blue"]) {
+  justify-self: start;
+  padding-inline: 5px;
+  border-radius: 5px;
+}
+:root[data-theme="light"] .home-todo-current[data-tone="amber"] { color: var(--amber-ink); background: var(--amber-surface); }
+:root[data-theme="light"] .home-todo-current[data-tone="blue"] { color: var(--blue-ink); background: var(--blue-surface); }
+:root[data-theme="light"] .home-kpi-card:is([data-metric="revise"], [data-metric="followup"], [data-metric="technical-pending"], [data-metric="technical-delivery"], [data-metric="delivery"]) {
+  --surface: var(--amber-surface);
+}
+:root[data-theme="light"] .home-kpi-card[data-metric="technical-completed"] { --surface: var(--green-surface); }
+:root .home-kpi-card[data-metric="overdue"] { --surface: var(--rose-surface); }
+:root[data-theme="light"] .home-kpi-card[data-hover] { background-color: color-mix(in srgb, var(--surface) 86%, var(--selected)); }
+.home-kpi-card[data-metric="overdue"] :is(.home-kpi-open-mark, .home-kpi-value > span:first-child) { color: var(--rose-ink); }
+
+:root[data-theme="light"] :is(.data-row, .detail-facts) .overdue { background: var(--rose-surface); }
+:root[data-theme="light"] #sales-record .quote-discount-indicator { color: var(--raised); }
+
+:root .recent-quotes-plot.arc-workbench-theme {
+  --series-1: var(--accent);
+  --series-2: var(--operation-ink);
+}
+/* PDF annotations are drawn against a white page in both appearance modes. */
+:root :is(.sel-keypoint, .sel-pin) { color: var(--drawing-annotation-ink); }
+:root .sel-pin b { color: #fff; background-color: var(--drawing-annotation-ink); }
+
+.workspace-title,
+.sales-record-path {
+  font: var(--workspace-title-weight) var(--workspace-page-title-size)/var(--workspace-page-title-leading) var(--workspace-font-body);
+  letter-spacing: normal;
+}
+
+.workspace-detail-title {
+  font: var(--workspace-title-weight) var(--workspace-detail-title-size)/var(--workspace-detail-title-leading) var(--workspace-font-body);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.sales-record-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--secondary);
+}
+.sales-record-path button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 4px;
+  padding: 4px 12px 4px 0;
+  border: 0;
+  border-inline-end: 1px solid var(--edge);
+  background: transparent;
+  font: inherit;
+}
+.sales-record-path > a { flex: none; padding-block: 4px; }
+.sales-record-path :is(a[href], button) { color: var(--workspace-link-ink); text-decoration: none; }
+.sales-record-path :is(a[href], button):hover { text-decoration: underline; text-underline-offset: 3px; }
+.sales-record-path :is(a[href], button):focus-visible { outline-color: var(--workspace-link-ink); }
+.sales-record-path [aria-current="page"] { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-weight: inherit; }
+.sales-record-path > span[aria-hidden="true"] { font-weight: 400; }
+.workspace-origin-link {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--workspace-link-ink);
+  font-size: var(--workspace-control-size);
+  font-weight: 650;
+}
+.workspace-origin-link:hover { text-decoration: underline; text-underline-offset: 3px; }

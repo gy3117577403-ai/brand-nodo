@@ -52,6 +52,23 @@ class QuoteFlowTest(unittest.TestCase):
             **overrides,
         }
 
+    def test_contract_is_generated_from_the_confirmed_version(self):
+        self.record_dispatch()
+        self.assert_problem(409, flow.generate_contract, self.db, *self.scope, self.v1["id"], {})
+        with self.db:
+            flow.add_followup(self.db, *self.scope, self.v1["id"],
+                              self.note(lineId=None, outcome="won", note="客户确认本版"))
+            version = flow.generate_contract(self.db, *self.scope, self.v1["id"], {})
+            repeated = flow.generate_contract(self.db, *self.scope, self.v1["id"], {})
+        self.assertEqual((version["contractId"], version["versionOutcome"]),
+                         (repeated["contractId"], "won"))
+        self.assertIsNotNone(version["contractId"])
+        contract, = wb.contracts.list_documents(self.db, *self.scope)
+        self.assertEqual(contract["sourceQuote"]["versionId"], self.v1["id"])
+        self.assertEqual(contract["amount"], self.v1["amountCents"] / 100)
+        self.assert_problem(404, flow.generate_contract, self.db, wb.COMPANY, "other-sales", self.v1["id"], {})
+        self.assert_problem(409, flow.generate_contract, self.db, *self.scope, self.v2["id"], {})
+
     def test_approval_snapshot_is_immutable_and_scoped(self):
         self.assertEqual(self.v1["amountCents"], 1_040_000)
         self.assertEqual(self.v2["amountCents"], 1_090_000)
@@ -277,3 +294,13 @@ class QuoteFlowTest(unittest.TestCase):
         self.assert_problem(422, flow.import_sales_orders, self.db, wb.COMPANY, {
             "schemaVersion": 1, "orders": [{**base, "contract": {"signedOn": "2026-11-31"}}]
         })
+        rectification = {"orderId": base["id"], "requestId": str(uuid.uuid4()), "issue": "修订图纸",
+                         "action": "核对门板安装基准", "source": "客户新要求",
+                         "department": "技术", "visibleToTechnical": True}
+        self.assert_problem(404, flow.issue_rectification, self.db, wb.COMPANY, "other-sales", (), rectification)
+        with self.db:
+            issued = flow.issue_rectification(self.db, *self.scope, (), rectification)
+            repeated = flow.issue_rectification(self.db, *self.scope, (), rectification)
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [base]})
+        self.assertEqual(issued, repeated)
+        self.assertEqual(flow.sales_orders(self.db, *self.scope)[0]["issuedRectifications"], [issued])

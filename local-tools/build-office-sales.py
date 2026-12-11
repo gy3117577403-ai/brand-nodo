@@ -1,0 +1,79 @@
+"""Build the office sales surface from the pinned work revision."""
+
+import argparse
+import io
+import os
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+
+
+REVISION = "35448aa2dbba0548ad137c8cd4dd1c22f6e396cf"
+FACE_PRICE_REVISION = "70f91cf4abe35c85a43563d969b5fb41b4d2d046"
+FACE_PRICE_DATA = "arc-segmented-control/src/price-experience-data.json"
+SERVER_ROOT = Path(__file__).resolve().parents[1]
+FRAME = ("project-workbench.html", "workbench-home.js", "workbench-queue.css",
+         "workbench-queue.js", "workbench-sales.css", "workbench-sales.js", "workbench-theme.css")
+DIST = ("project-scope.js", "project-scope.css", "quote-excel.js", "ARC-LICENSE.txt",
+        "SHADCN-UI-LICENSE.txt", "BUNDLED-LICENSES.md", "QUOTE-EXCEL-LICENSES.md")
+
+
+def build(source_repo, staging, reuse):
+    source = staging / "work-source"
+    source.mkdir(parents=True)
+    archive = subprocess.check_output(
+        ["git", "-C", str(source_repo), "archive", "--format=tar", REVISION, "--",
+         *FRAME, "arc-segmented-control"],
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        for item in bundle:
+            name = PurePosixPath(item.name)
+            if name.is_absolute() or ".." in name.parts or not (item.isdir() or item.isfile()):
+                raise ValueError("Unexpected work source archive member.")
+            if item.isfile():
+                target = source.joinpath(*name.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with bundle.extractfile(item) as original, target.open("xb") as output:
+                    shutil.copyfileobj(original, output)
+    source_patch = Path(__file__).with_name("office-sales-work.patch")
+    subprocess.run(["git", "apply", str(source_patch)], cwd=source, check=True)
+    face_prices = subprocess.check_output(
+        ["git", "-C", str(source_repo), "show", f"{FACE_PRICE_REVISION}:{FACE_PRICE_DATA}"],
+    )
+    (source / FACE_PRICE_DATA).write_bytes(face_prices)
+    arc = source / "arc-segmented-control"
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    if reuse is not None:
+        if not (reuse / "node_modules").is_dir() or (reuse / "package-lock.json").read_bytes() != (arc / "package-lock.json").read_bytes():
+            raise ValueError("The supplied dependencies do not match the work lockfile.")
+        if os.name == "nt":
+            subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(arc / "node_modules"), str(reuse / "node_modules")],
+                           check=True, cwd=arc)
+        else:
+            (arc / "node_modules").symlink_to(reuse / "node_modules", target_is_directory=True)
+    else:
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], check=True, cwd=arc)
+    subprocess.run([npm, "run", "build"], check=True, cwd=arc)
+
+    output = SERVER_ROOT / "sales-workbench"
+    for path in (*FRAME, *("arc-segmented-control/dist/" + name for name in DIST)):
+        target = output / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / path, target)
+    (SERVER_ROOT / FACE_PRICE_DATA).write_bytes(face_prices)
+    print(f"Built office sales from {REVISION} with face prices from {FACE_PRICE_REVISION}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-repo", type=Path, required=True)
+    parser.add_argument("--staging", type=Path, required=True)
+    parser.add_argument("--reuse-dependencies", type=Path)
+    args = parser.parse_args()
+    build(args.source_repo.resolve(), args.staging.resolve(),
+          args.reuse_dependencies.resolve() if args.reuse_dependencies else None)
+
+
+if __name__ == "__main__":
+    main()

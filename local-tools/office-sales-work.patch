@@ -1,0 +1,413 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -5,9 +5,34 @@
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <meta name="color-scheme" content="light dark">
+   <title>项目 · NODO</title>
++  <script type="application/json" id="nodo-account">null</script>
+   <script>
++    const workspaceAccount = JSON.parse(document.getElementById("nodo-account").textContent);
++    if (!crypto.randomUUID) {
++      crypto.randomUUID = () => {
++        const random = crypto.getRandomValues(new Uint8Array(16));
++        random[6] = (random[6] & 0x0f) | 0x40;
++        random[8] = (random[8] & 0x3f) | 0x80;
++        const hex = [...random].map(value => value.toString(16).padStart(2, "0")).join("");
++        return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
++      };
++    }
++    if (workspaceAccount) {
++      document.documentElement.dataset.workspaceRole = workspaceAccount.canReviewQuotes ? "supervisor" : "sales";
++      const route = new URL(location.href);
++      if (route.searchParams.get("view") === "orders") {
++        const order = route.searchParams.get("order");
++        route.searchParams.delete("view");
++        route.searchParams.delete("order");
++        if (order) route.searchParams.set("project", order);
++        else if (!route.searchParams.has("scope")) route.searchParams.set("scope", "mine");
++      } else if (!route.search) {
++        route.searchParams.set("view", "dashboard");
++      }
++      if (route.href !== location.href) history.replaceState(history.state, "", route);
++    }
+     const workbenchAppearance = (() => {
+-      const key = "brand-nodo.theme";
++      const key = "brand-nodo.theme" + (workspaceAccount ? "." + workspaceAccount.id : "");
+       const system = window.matchMedia("(prefers-color-scheme: dark)");
+       let preference = "light";
+       try {
+@@ -36,7 +61,7 @@
+       };
+     })();
+   </script>
+-  <link rel="stylesheet" href="./workbench-theme.css?v=24">
++  <link rel="stylesheet" href="/sales-workbench/workbench-theme.css?v=35448aa">
+   <style>
+     :root {
+       --detail-width: 420px;
+@@ -1404,9 +1429,9 @@
+       .projects-page .table-scroll .order-ledger { --ledger-code-width: 108px; --ledger-customer-width: 108px; }
+     }
+   </style>
+-  <link rel="stylesheet" href="./workbench-queue.css?v=7">
+-  <link rel="stylesheet" id="sales-output-styles" href="./workbench-sales.css?v=85">
+-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=135">
++  <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
++  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=35448aa">
++  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=35448aa">
+ </head>
+ <body>
+   <div class="workspace">
+@@ -2247,18 +2272,25 @@
+         <div><dt>工作台</dt><dd>NODO</dd></div>
+       </dl>
+     </form>
++    <form method="post" action="/logout" class="form-actions" id="office-account-actions" hidden>
++      <a class="button" href="/account/password">修改密码</a>
++      <button class="button" type="submit">退出登录</button>
++    </form>
+   </dialog>
+-  <script src="./arc-segmented-control/dist/project-scope.js?v=175"></script>
+-  <script src="./workbench-queue.js?v=4"></script>
+-  <script src="./workbench-sales.js?v=85"></script>
+-  <script src="./workbench-home.js?v=41"></script>
++  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=35448aa"></script>
++  <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
++  <script src="/sales-workbench/workbench-sales.js?v=35448aa"></script>
++  <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
+   <script>
+     "use strict";
+ 
+     const workspaceRoleSwitch = document.documentElement.dataset.roleSwitch === "true"
+       ? window.WorkbenchArcScope?.switchWorkspaceRole : undefined;
+     const workspaceRole = document.documentElement.dataset.workspaceRole;
+-    const { ownerId: homeOwnerId, name: accountName, canUseSales, supervisorLayout } = {
++    const { ownerId: homeOwnerId, name: accountName, canUseSales, supervisorLayout } = workspaceAccount
++      ? { ownerId: workspaceAccount.id, name: workspaceAccount.name, canUseSales: true,
++          supervisorLayout: workspaceAccount.canReviewQuotes === true }
++      : {
+       sales: { ownerId: "lin", name: "林予安", canUseSales: true, supervisorLayout: false },
+       supervisor: { ownerId: "sales-supervisor", name: "销售主管", canUseSales: true, supervisorLayout: true },
+       engineering: { ownerId: "zhou", name: "周临", canUseSales: false, supervisorLayout: false },
+@@ -2315,7 +2347,8 @@
+       [28, "立库提升机安全回路", "technical", "xu", "2026-12-19", 194000, "提升机补充限位和安全继电器，已排定停机时段并开始复核原理图。"],
+       [29, "原料区照明备件补采", "order", "cheng", "2026-12-23", 18860, "按年度备件计划补采购照明模块及电源，型号与库存表已核对。"]
+     ];
+-    const projects = sampleProjects.map(([number, name, stage, owner, due, amount, summary, customer]) => ({
++    if (workspaceAccount) people[homeOwnerId] = { name: accountName, color: "" };
++    const projects = (workspaceAccount ? [] : sampleProjects).map(([number, name, stage, owner, due, amount, summary, customer]) => ({
+       id: "PRJ-" + String(number).padStart(4, "0"),
+       name, stage, owner, due, amount, summary, customer, isExample: true,
+       role: stages[stage].role,
+@@ -2324,7 +2357,8 @@
+     }));
+ 
+     const byId = id => document.getElementById(id);
+-    const framePreview = new URLSearchParams(location.search).get("layout") === "frame";
++    const framePreview = !workspaceAccount && new URLSearchParams(location.search).get("layout") === "frame";
++    byId("office-account-actions").hidden = !workspaceAccount;
+     const ui = {
+       workarea: byId("workarea"),
+       rows: byId("project-rows"),
+@@ -2996,7 +3030,7 @@
+     }
+ 
+     function showingDemoOrders() {
+-      return orderSourceState() === "unconnected";
++      return !workspaceAccount && orderSourceState() === "unconnected";
+     }
+ 
+     function technicalOrderRecords() {
+@@ -3194,7 +3228,7 @@
+       }
+       if (section === "order-rectifications") {
+         const source = orderSourceState();
+-        const demo = source === "unconnected";
++        const demo = showingDemoOrders();
+         const orders = demo ? demoSalesOrders.filter(order => isSalesSupervisor || order.owner === homeOwnerId)
+           : scopedOrderRecords() ?? [];
+         const records = orders.flatMap(order => orderRectifications(order).map(record => ({
+@@ -3443,7 +3477,7 @@
+ 
+     function contractDetailMarkup(record) {
+       const issues = record.reviewIssues ?? [];
+-      const related = [...(workbenchData.salesOrders ?? []), ...demoSalesOrders]
++      const related = [...(workbenchData.salesOrders ?? []), ...(showingDemoOrders() ? demoSalesOrders : [])]
+         .filter(order => order.contractNumber && order.contractNumber === record.id);
+       const finance = (workbenchData.orderFinance ?? []).find(item => related.some(order => order.id === item.orderId));
+       const steps = ["合同导入", "商务核对", "签订确认", "预付款", "生产履约", "发货验收", "质保"];
+@@ -4306,7 +4340,7 @@
+     byId("order-record-refresh").addEventListener("click", () => location.reload());
+ 
+     function mayIssueRectification(order) {
+-      return Boolean(order && canUseSales && workspaceRoleSwitch &&
++      return Boolean(order && canUseSales && (workspaceAccount || workspaceRoleSwitch) &&
+         (isSalesSupervisor || order.owner === homeOwnerId));
+     }
+ 
+@@ -4631,6 +4665,7 @@
+         syncWorkspaceNavigation();
+       }, {
+         company: "NODO", companyId: "nodo", ownerId: homeOwnerId, supervisor: supervisorLayout, canUseSales,
++        office: Boolean(workspaceAccount),
+         allowQuoteSimulation: Boolean(workspaceRoleSwitch) && canUseSales && !framePreview,
+         onContractsChanged() {
+           contractRequest = loadContractDocuments();
+@@ -4730,7 +4765,7 @@
+         name: accountName,
+         workspaceRole,
+         onRoleChange: workspaceRoleSwitch,
+-        meetingPeople: Object.values(people).map(person => person.name),
++        meetingPeople: workspaceAccount ? [accountName] : Object.values(people).map(person => person.name),
+         notifications: getWorkspaceNotifications(homeTasks),
+         appearance: workbenchAppearance,
+         onProfile() {
+@@ -5296,7 +5331,8 @@
+       } else if (onCustomers) {
+         document.title = "客户管理 · 销售报价 · NODO";
+         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
+-          ownerId: homeOwnerId, ownerName: canUseSales ? people.lin.name : accountName, canUseDirectory: canUseSales,
++            ownerId: homeOwnerId, ownerName: workspaceAccount ? accountName : canUseSales ? people.lin.name : accountName,
++            canUseDirectory: canUseSales,
+           directoryHref: workspaceDestination({ role: "sales", view: "customers" }),
+           openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
+           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
+--- a/workbench-theme.css
++++ b/workbench-theme.css
+@@ -1,6 +1,6 @@
+ @font-face {
+   font-family: "Space Grotesk";
+-  src: url("./assets/brand/space-grotesk-nodo-700.woff2") format("woff2");
++  src: url("/assets/brand/space-grotesk-nodo-700.woff2") format("woff2");
+   font-style: normal;
+   font-weight: 700;
+   font-display: swap;
+--- a/workbench-sales.js
++++ b/workbench-sales.js
+@@ -144,7 +144,7 @@
+   };
+ 
+   const trackedQuote = { ...approvedQuoteExample, isTask: true };
+-  const quotes = canUseSales ? [
++  const quotes = canUseSales && !intakeOptions.office ? [
+     {
+       id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜询价", stage: "selection",
+       product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
+@@ -2097,7 +2097,7 @@
+     }
+     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
+       quote, initialLine: line.key, openAccessoryInitially, formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
+-      readOnly: !ownsQuote(quote), direct: supervisor && ownsQuote(quote),
++      readOnly: !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
+       initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
+       onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),
+       versions: published.filter(item => item.requestId === quote.intake.requestId)
+--- a/arc-segmented-control/src/selection-api.ts
++++ b/arc-segmented-control/src/selection-api.ts
+@@ -7,6 +7,7 @@
+   size: number;
+   sha256: string;
+   revisionLabel?: string;
++  engineeringSupplement?: string;
+ }
+ export interface Point {
+   file: string;
+@@ -42,6 +43,23 @@
+   catalogParts?: QuoteParts;
+ };
+ export type LineStatus = "draft" | "confirmed" | "missing" | "submitted";
++export type EngineeringReview = {
++  id: string;
++  state: "pending" | "working" | "supplement" | "done" | "superseded";
++  version: number;
++  drawingRevision: string;
++  assignee: string;
++  returnKind?: string;
++  returnNote?: string;
++  conclusion?: string;
++  change?: {
++    id: string;
++    state: string;
++    reason: string;
++    decisionNote?: string;
++    differences: { label: string; before: string; after: string }[];
++  };
++};
+ export interface SelectionLine {
+   key: string;
+   number: number;
+@@ -62,6 +80,7 @@
+   reason: string;
+   receipt: string | null;
+   unitPriceCents?: number;
++  engineering?: EngineeringReview;
+ }
+ export interface QuoteReview {
+   quick?: boolean;
+--- a/arc-segmented-control/src/quote-selection.tsx
++++ b/arc-segmented-control/src/quote-selection.tsx
+@@ -19,6 +19,7 @@
+ import { DrawingViewer } from "./selection-drawing";
+ import { SpecForm, labels, findIssue, surfaceFinishLabel, cabinetDoorFields, doorOptionLabel, withCabinetUnit } from "./selection-specs";
+ import { QuoteMaterials } from "./quote-materials";
++import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
+ import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
+ import { QuoteCoefficients } from "./quote-coefficients";
+ import { QuoteProductEntry } from "./quote-product-editors";
+@@ -886,6 +887,9 @@
+         <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key }}
+           base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
+           onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
++        {!approved && <OfficeEngineeringHandoff key={line.key} quoteId={id} line={line}
++          disabled={locked || busy || Boolean(buffer)}
++          onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
+           </TabsContent>
+           <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>
+             <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients quoteId={id} /></fieldset>
+diff --git a/arc-segmented-control/src/office-engineering-handoff.tsx b/arc-segmented-control/src/office-engineering-handoff.tsx
+new file mode 100644
+--- /dev/null
++++ b/arc-segmented-control/src/office-engineering-handoff.tsx
+@@ -0,0 +1,142 @@
++import { useState, type FormEvent } from "react";
++import Button from "./arc/button/button";
++import { Dialog, DialogContent } from "./arc/dialog/dialog";
++import { Input } from "./arc/input/input";
++import { Textarea } from "./arc/textarea/textarea";
++import { workspaceApiOrigin, type SelectionDoc, type SelectionLine } from "./selection-api";
++
++const states = { pending: "待接收", working: "处理中", supplement: "待补资料", done: "已核对", superseded: "已换版" };
++const changeStates: Record<string, string> = {
++  pending: "待销售审批", applying: "正在生成", applied: "已应用", rejected: "已退回", failed: "生成失败", superseded: "已换版",
++};
++type Mode = "send" | "supplement" | "change";
++
++async function updateEngineering(path: string, data: object | FormData): Promise<SelectionDoc> {
++  const multipart = data instanceof FormData;
++  const reply = await fetch(workspaceApiOrigin + "/api/engineering" + path, {
++    method: "POST",
++    headers: multipart ? { "X-NODO-Request": "engineering" } :
++      { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
++    body: multipart ? data : JSON.stringify(data),
++  });
++  const doc = await reply.json().catch(() => null);
++  if (!reply.ok || !Array.isArray(doc?.lines)) throw new Error(doc?.error || "暂时无法保存技术交接。");
++  return doc;
++}
++
++export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }: {
++  quoteId: string;
++  line: SelectionLine;
++  disabled: boolean;
++  onChanged: (doc: SelectionDoc) => void;
++}) {
++  const review = line.engineering;
++  const change = review?.change;
++  const originals = line.files.filter(file => file.revisionLabel && file.revisionLabel.toUpperCase() === line.revisionLabel?.toUpperCase()
++    && !file.engineeringSupplement);
++  const canSend = (!review || review.state === "superseded") && line.status === "confirmed";
++  const canSupplement = review?.state === "supplement" && review.returnKind !== "revision";
++  const canDecide = !disabled && review?.state === "working" && change?.state === "pending";
++  const [mode, setMode] = useState<Mode>();
++  const [original, setOriginal] = useState("");
++  const [due, setDue] = useState("");
++  const [note, setNote] = useState("");
++  const [uploads, setUploads] = useState<File[]>([]);
++  const [error, setError] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [returning, setReturning] = useState(false);
++  if (!canSend && !review) return null;
++
++  function open(next: Mode) {
++    setOriginal(originals[0]?.id ?? "");
++    setDue("");
++    setNote("");
++    setUploads([]);
++    setError("");
++    setReturning(false);
++    setMode(next);
++  }
++
++  async function send(event: FormEvent) {
++    event.preventDefault();
++    if (busy) return;
++    setError("");
++    setBusy(true);
++    try {
++      let result: SelectionDoc;
++      const task = review ? "/" + encodeURIComponent(review.id) : "";
++      if (mode === "send") {
++        result = await updateEngineering("", { quoteId, lineId: line.key, revision: line.revision, fileId: original, note, due });
++      } else if (mode === "supplement" && review) {
++        const form = new FormData();
++        const files = uploads.map((file, index) => {
++          const part = "f" + index;
++          form.append(part, file, file.name);
++          return { part, name: file.name };
++        });
++        form.append("quote", JSON.stringify({ version: review.version, note, files }));
++        result = await updateEngineering(task + "/supplement", form);
++      } else if (canDecide && change) {
++        result = await updateEngineering(task + "/changes/" + encodeURIComponent(change.id),
++          { action: returning ? "return" : "approve", note });
++      } else return;
++      setMode(undefined);
++      onChanged(result);
++    } catch (failure) {
++      setError(failure instanceof Error ? failure.message : "暂时无法保存技术交接。");
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  const title = mode === "send" ? "交技术核对" : mode === "supplement" ? "补资料并重提" : "工程变更";
++  return <section className="sel-surface-fields" aria-label="技术核对">
++    <h3>技术核对</h3>
++    {review && <p>{[states[review.state], review.drawingRevision, review.assignee].filter(Boolean).join(" · ")}</p>}
++    {review?.returnNote && <p>{review.returnNote}</p>}
++    {review?.conclusion && <p>{review.conclusion}</p>}
++    {canSend && <Button size="sm" variant="secondary" disabled={disabled || !originals.length}
++      onClick={() => open("send")}>交技术核对</Button>}
++    {canSend && !originals.length && <p>请先上传当前图版的主原图。</p>}
++    {canSupplement && <Button size="sm" variant="secondary" disabled={disabled} onClick={() => open("supplement")}>补资料并重提</Button>}
++    {review?.state === "supplement" && review.returnKind === "revision" && <p>请更换主原图并确认选型后重新交接。</p>}
++    {change && <p>{changeStates[change.state] ?? "工程变更"} <Button size="sm" variant="secondary"
++      onClick={() => open("change")}>{canDecide ? "审批变更" : "查看变更"}</Button></p>}
++    <Dialog open={Boolean(mode)} onOpenChange={value => { if (!value && !busy) setMode(undefined); }}>
++      <DialogContent title={title} description={line.name}>
++        <form className="form-body form-grid" onSubmit={send}>
++          {mode === "send" && <>
++            <label>主原图<select value={original} onChange={event => setOriginal(event.currentTarget.value)}>
++              {originals.map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
++            </select></label>
++            <Input type="date" label="技术核对期限" value={due} onChange={event => setDue(event.currentTarget.value)} />
++          </>}
++          {mode === "supplement" && <label>补件文件<input type="file" multiple
++            onChange={event => setUploads(Array.from(event.currentTarget.files ?? []))} /></label>}
++          {mode === "change" && change && <>
++            <p>{change.reason}</p>
++            <table><thead><tr><th>参数</th><th>原值</th><th>新值</th></tr></thead>
++              <tbody>{change.differences.map((row, index) => <tr key={index}>
++                <th scope="row">{row.label}</th><td>{row.before}</td><td>{row.after}</td>
++              </tr>)}</tbody>
++            </table>
++            {change.decisionNote && <p>{change.decisionNote}</p>}
++          </>}
++          {(mode !== "change" || returning) && <Textarea
++            label={mode === "send" ? "要核对的问题" : mode === "supplement" ? "补件说明" : "退回原因"}
++            required maxLength={1600} value={note} onChange={event => setNote(event.currentTarget.value)} />}
++          {error && <p role="alert">{error}</p>}
++          <div className="form-actions">
++            <Button type="button" variant="ghost" disabled={busy} onClick={() => setMode(undefined)}>取消</Button>
++            {mode === "change" && canDecide && !returning && <Button type="button" variant="secondary"
++              disabled={busy} onClick={() => setReturning(true)}>退回修改</Button>}
++            {(mode !== "change" || canDecide) && <Button type="submit" variant="primary" loading={busy}
++              disabled={busy || (mode !== "change" || returning) && !note.trim() || mode === "supplement" && !uploads.length}>
++              {mode === "change" ? returning ? "确认退回" : "同意变更" : title}
++            </Button>}
++          </div>
++        </form>
++      </DialogContent>
++    </Dialog>
++  </section>;
++}

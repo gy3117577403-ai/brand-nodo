@@ -338,7 +338,7 @@ class OfficeAccessTests(unittest.TestCase):
             "unitPrice": 2500, "serial": 1
         }]}), encoding="utf-8")
 
-        def make_pending(account, number):
+        def make_pending(account, number, *, technical_review=False):
             with closing(wb.connect(self.path, principal=account)) as db, db:
                 header, files = fixture()
                 header.update(id=str(uuid.uuid4()), code=f"S{number:05}", ownerId=account.id)
@@ -347,15 +347,53 @@ class OfficeAccessTests(unittest.TestCase):
                 line = quote["lines"][0]
                 fields = {**line["fields"], "kind": "cabinet", "series": "JA", "model": "JA_SINGLE",
                           "width": "600", "height": "800", "depth": "250",
-                          "frontDoor": "SINGLE", "rearDoor": "PANEL"}
+                          "frontDoor": "SINGLE", "rearDoor": "PANEL", "finish": "喷粉"}
+                if technical_review:
+                    fields.pop("catalogParts", None)
+                    line = wb.save_line(db, quote["id"], line["key"], {
+                        "status": "confirmed", "revision": line["revision"], "fields": fields,
+                    })["lines"][0]
+                    self.assertEqual(line["fields"]["catalogParts"], {})
+                    fields = line["fields"]
+                # Login and quote generation use separate connections.
+                db.commit()
+                client = self.login(next(name for name, entry in reviewers.items() if entry.id == account.id))
+                if technical_review:
+                    task = self.json(client, "/api/engineering", route="engineering", data={
+                        "quoteId": quote["id"], "lineId": line["key"], "revision": line["revision"],
+                        "fileId": line["files"][0]["id"], "note": "核对门板", "due": "2027-01-02",
+                    })["lines"][0]["engineering"]
+                    engineer = self.login("eng-a")
+                    task_path = "/api/engineering/" + task["id"]
+                    claim = self.json(engineer, task_path + "/claim", route="engineering", data={"version": task["version"]})
+                    self.json(engineer, task_path + "/complete", route="engineering", data={
+                        "version": claim["version"], "note": "已核对门板",
+                    })
                 with patch.object(wb.quick_quote, "FACE_PRICES", prices):
-                    return wb.submit_sales_review(db, quote["id"], {
-                        "outputRevision": 0, "lines": [{
-                            "key": line["key"], "revision": line["revision"], "factor": 1, "configuration": fields,
-                        }]
-                    })["id"]
+                    calculated = self.json(client, BASE + "/quotes/" + quote["id"] + "/calculate-sales",
+                                           data={"lines": [{"key": line["key"], "revision": line["revision"],
+                                                            "factor": 1, "fields": fields}]}, route="selection")
+                self.assertEqual(calculated["total"], 5000)
+                generation = {"signature": "生成报价单", "outputRevision": 0,
+                              "lines": [{"key": line["key"], "revision": line["revision"]}]}
+                generate = BASE + "/quotes/" + quote["id"] + "/quote-generated"
+                stale = {**generation, "lines": [{**generation["lines"][0], "revision": line["revision"] + 1}]}
+                self.assertEqual(client.request(generate, data=stale, route="selection")[0], 409)
+                prepared = self.json(client, generate, data=generation, route="selection")
+                timestamp = prepared["draftQuoteGenerated"]["at"]
+                request = {"outputRevision": 0, "generatedAt": timestamp, "lines": [{
+                    "key": line["key"], "revision": line["revision"], "factor": 1, "configuration": fields,
+                }]}
+                submit_review = BASE + "/quotes/" + quote["id"] + "/submit-review"
+                with patch.object(wb.quick_quote, "FACE_PRICES", prices):
+                    if technical_review:
+                        changed = {**request, "lines": [{
+                            **request["lines"][0], "configuration": {**fields, "width": "610"},
+                        }]}
+                        self.assertEqual(client.request(submit_review, data=changed, route="selection")[0], 409)
+                    return self.json(client, submit_review, data=request, route="selection")["id"]
 
-        seller_id = make_pending(reviewers["sales-a"], 73)
+        seller_id = make_pending(reviewers["sales-a"], 73, technical_review=True)
         reviewer_id = make_pending(reviewers["sales-b"], 74)
         other_team_id = make_pending(reviewers["sales-z"], 75)
         seller, reviewer = self.login("sales-a"), self.login("sales-b")
@@ -377,6 +415,19 @@ class OfficeAccessTests(unittest.TestCase):
         with closing(wb.connect(self.path)) as db, db:
             db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
         self.assertEqual(reviewer.request(queue)[0], 403)
+
+    def test_office_sales_and_engineering_use_separate_workbench_assets(self):
+        sales, engineering = self.login("sales-a"), self.login("eng-a")
+        sales_page = sales.request("/project-workbench.html?view=dashboard")
+        engineering_page = engineering.request("/project-workbench.html?view=models")
+        self.assertEqual((sales_page[0], engineering_page[0]), (200, 200))
+        self.assertIn(b"/sales-workbench/workbench-sales.js?v=35448aa", sales_page[2])
+        self.assertIn(b'"role":"sales"', sales_page[2])
+        self.assertIn(b'"role":"engineering"', engineering_page[2])
+        self.assertNotIn(b"/sales-workbench/workbench-sales.js", engineering_page[2])
+        self.assertEqual(sales.request("/sales-workbench/workbench-sales.js")[0], 200)
+        self.assertEqual(engineering.request("/sales-workbench/workbench-sales.js")[0], 404)
+        self.assertEqual(engineering.request("/api/engineering")[0], 200)
 
 
 if __name__ == "__main__":

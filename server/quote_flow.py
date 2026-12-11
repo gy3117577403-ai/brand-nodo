@@ -1,5 +1,6 @@
 """Approved quotation snapshots, dispatch receipts and customer follow-up."""
 
+import hashlib
 import json
 import re
 import uuid
@@ -12,7 +13,7 @@ from workspace_common import encoded, need, string, uid
 BASE = "/api/quote-flow/versions"
 ORDERS = "/api/quote-flow/orders"
 ROLES = {"sales", "admin"}
-CHANNELS = {"email", "wechat", "platform", "other"}
+CHANNELS = {"email", "wechat", "wecom", "platform", "other"}
 DECISIONS = {"won", "lost"}
 OUTCOMES = {"received", "negotiating", "drawing_change", "price_change", "other"} | DECISIONS
 PARTY_FIELDS = dict.fromkeys(("name", "contact", "phone", "fax", "address", "invoiceTitle", "taxId",
@@ -28,12 +29,14 @@ ORDER_DETAIL_SECTIONS = {
                  "freightTerms": 3000, "qualityTerms": 3000, "packaging": 3000,
                  "breachTerms": 3000, "disputeTerms": 3000, "notes": 3000},
     "proofreading": {"result": 1000, "submittedAt": "time"},
+    "technicalProcessing": {"status": 100, "startedAt": "time", "completedAt": "time"},
     "handoff": {**DESIGN_FIELDS, **NOTICE_FIELDS, "contractFiles": "files", "successor": 100,
                 "purchaseMaterials": 3000, "purchaseStatus": 100, "financeStatus": 100},
     "layout": {"required": "boolean", "assignee": 100, "status": 100, "completedBy": 100,
                "completedAt": "time", "attachments": "files"},
     "procurement": {"nonStandardCoating": "boolean", "advancePurchaseRequired": "boolean",
                     "powderReceived": "boolean", "stockConfirmed": "boolean", "noPurchaseReason": 3000},
+    "finance": {"registration": 1000},
     "review": {"approved": "boolean"},
 }
 ORDER_RECORD_FIELDS = {"createdBy": 100, "createdAt": "time", "submittedBy": 100, "submittedAt": "time",
@@ -72,6 +75,10 @@ def required_text(value, limit, label):
     value = string(value, limit)
     need(value, "请填写" + label + "。")
     return value
+
+
+def is_demo_quote(header):
+    return header.get("isExample") is True or header.get("source") in ("本地演示", "本地退回示例")
 
 
 def iso_time(value, label):
@@ -237,6 +244,8 @@ def version_view(db, row, detail=False):
            WHERE v.company=? AND f.company=v.company AND v.quote_id=?""",
         (row["company"], row["quote_id"]),
     ).fetchone()[0]
+    version_decision = latest_version_decision(db, row)
+    contract = generated_contract(db, row)
     summary = {
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
@@ -251,6 +260,8 @@ def version_view(db, row, detail=False):
         },
         "nextFollowup": followups[0] if followups else None,
         "customerOutcome": decision["outcome"] if decision else None,
+        "versionOutcome": version_decision["outcome"] if version_decision else None,
+        "contractId": contract["id"] if contract else None,
         "customerOutcomeNote": decision["note"] if decision else None,
         "firstFeedbackAt": first_feedback,
     }
@@ -259,6 +270,8 @@ def version_view(db, row, detail=False):
             "lines": snapshot["lines"], "followups": followups,
             "quoteOutput": header.get("versionQuoteOutputs", {}).get(row["id"]),
         })
+        if "selection" in snapshot:
+            summary["selection"] = snapshot["selection"]
     return summary
 
 
@@ -377,6 +390,57 @@ def order_messages(entries, changes=False):
     return result
 
 
+def order_rectifications(entries):
+    need(isinstance(entries, list), "整改单须为列表。")
+    result = []
+    ids = set()
+    for entry in entries:
+        need(isinstance(entry, dict), "整改单格式无效。")
+        record = {
+            "id": required_text(entry.get("id"), 100, "整改单编号"),
+            "issue": required_text(entry.get("issue"), 200, "整改事项"),
+            "action": required_text(entry.get("action"), 2000, "整改说明"),
+            "issuedAt": iso_time(entry.get("issuedAt"), "整改单下发时间"),
+        }
+        need(record["id"] not in ids, "同一订单中有重复的整改单编号。")
+        ids.add(record["id"])
+        for key in ("source", "issuedBy", "department"):
+            if entry.get(key) is not None:
+                record[key] = string(entry[key], 100)
+        result.append(order_entry_visibility(entry, record))
+    return result
+
+
+def issue_rectification(db, company, owner, scope, data):
+    order_id = required_text(data.get("orderId"), 100, "订单编号")
+    row = db.execute(
+        """SELECT o.snapshot,q.id AS quote_id,q.owner,q.header FROM quote_sales_orders o
+           JOIN quote_versions v ON v.company=o.company AND v.id=o.version_id
+           JOIN quotes q ON q.company=v.company AND q.id=v.quote_id
+           WHERE o.company=? AND o.id=?""", (company, order_id),
+    ).fetchone()
+    need(row and (row["owner"] == owner or scope is None or row["quote_id"] in scope),
+         "找不到当前账号可下发整改单的订单。", 404)
+    snapshot = json.loads(row["snapshot"])
+    need(not snapshot.get("cancelled") and not is_demo_quote(json.loads(row["header"])), "当前订单不可下发整改单。", 409)
+    record_id = "RC-" + uid(data.get("requestId")).upper()
+    issue = {key: data.get(key) for key in ("issue", "action", "source", "department")}
+    need(issue["source"] in ("客户新要求", "部门工作差错"), "请选择整改来源。")
+    issue["department"] = required_text(issue["department"], 100, "接收部门")
+    issue.update(id=record_id, issuedAt=current_time(), issuedBy=owner,
+                 visibleToTechnical=data.get("visibleToTechnical", False))
+    record, = order_rectifications([issue])
+    issued = snapshot.setdefault("issuedRectifications", [])
+    prior = next((item for item in issued if item["id"] == record_id), None)
+    if prior:
+        need({**record, "issuedAt": prior["issuedAt"]} == prior, "整改单已下发，请刷新订单。", 409)
+        return prior
+    issued.append(record)
+    db.execute("UPDATE quote_sales_orders SET snapshot=? WHERE company=? AND id=?",
+               (encoded(snapshot), company, order_id))
+    return record
+
+
 def import_sales_orders(db, company, manifest):
     """Record orders that have already been created in the source system."""
     need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
@@ -389,12 +453,13 @@ def import_sales_orders(db, company, manifest):
         numbers.add(order_id)
         version_id = uid(item.get("versionId"))
         sent = db.execute(
-            """SELECT d.occurred_at,v.snapshot FROM quote_dispatches d
+            """SELECT d.occurred_at,v.snapshot,q.header FROM quote_dispatches d
                JOIN quote_versions v ON v.id=d.version_id AND v.company=d.company
                JOIN quotes q ON q.id=v.quote_id AND q.company=v.company
                WHERE v.id=? AND v.company=?""", (version_id, company),
         ).fetchone()
         need(sent, "销售订单须关联已经实际发出的本公司报价版本。")
+        need(not is_demo_quote(json.loads(sent["header"])), "销售订单须关联正式报价版本。")
         confirmed = iso_time(item.get("confirmedOn"), "订单确认时间")
         need(sent["occurred_at"] <= confirmed <= current_time(), "订单确认日期须在报价发出后且不晚于当前时间。")
         stage = item.get("stage", "sales")
@@ -430,11 +495,16 @@ def import_sales_orders(db, company, manifest):
                 if detail:
                     snapshot[key] = detail
         for key, convert in (("activity", order_activity), ("changeLog", lambda rows: order_messages(rows, changes=True)),
-                             ("comments", order_messages)):
+                             ("comments", order_messages), ("rectifications", order_rectifications)):
             if key in item:
                 snapshot[key] = convert(item[key])
             elif key in old_snapshot:
                 snapshot[key] = old_snapshot[key]
+        processing = snapshot.get("technicalProcessing", {})
+        if processing.get("startedAt") and processing.get("completedAt"):
+            need(processing["startedAt"] <= processing["completedAt"], "技术完成时间不得早于开始时间。")
+        if "issuedRectifications" in old_snapshot:
+            snapshot["issuedRectifications"] = old_snapshot["issuedRectifications"]
         db.execute(
             """INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot) VALUES(?,?,?,?,?)
                ON CONFLICT(company,id) DO UPDATE SET confirmed_at=excluded.confirmed_at,snapshot=excluded.snapshot""",
@@ -477,6 +547,47 @@ def register_dispatch(db, company, owner, version_id, data):
         need(row["approved_at"] <= at <= recorded, "实际发出时间须在批准之后且不晚于当前时间。")
         db.execute("INSERT INTO quote_dispatches VALUES(?,?,?,?,?,?,?)",
                    (row["id"], company, at, channel, recipient, owner, recorded))
+    return version_view(db, row, detail=True)
+
+
+def latest_version_decision(db, row):
+    return db.execute(
+        "SELECT outcome FROM quote_followups WHERE company=? AND version_id=? AND line_id IS NULL "
+        "AND outcome IN ('won','lost') ORDER BY rowid DESC LIMIT 1",
+        (row["company"], row["id"]),
+    ).fetchone()
+
+
+def generated_contract(db, row):
+    return db.execute(
+        "SELECT id FROM contract_documents WHERE company=? AND json_extract(snapshot,'$.sourceQuote.versionId')=? LIMIT 1",
+        (row["company"], row["id"]),
+    ).fetchone()
+
+
+def generate_contract(db, company, owner, version_id, _data):
+    row = version_rows(db, company, owner, version_id)
+    if generated_contract(db, row):
+        return version_view(db, row, detail=True)
+    outcome = latest_version_decision(db, row)
+    need(dispatch_row(db, row) and outcome and outcome["outcome"] == "won",
+         "请先登记客户确认本版报价。", 409)
+    version = version_view(db, row, detail=True)
+    contract_id = "HT-" + row["id"].upper()
+    document = {
+        "customer": version["customer"], "project": version["subject"], "status": "待核对",
+        "amount": version["amountCents"] / 100, "ownerName": version["owner"],
+        "sourceQuoteNumber": version["code"],
+        "sourceQuote": {"quoteId": version["quoteId"], "versionId": version["id"], "version": version["version"]},
+        "generatedOn": current_time(),
+        "lines": [{key: line[key] for key in
+                   ("name", "specification", "quantity", "unit", "unitPriceCents", "amountCents")}
+                  for line in version["lines"]],
+        "reviewIssues": [],
+    }
+    digest = hashlib.sha256(row["snapshot"].encode()).hexdigest()
+    db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
+               (company, contract_id, owner, digest, encoded(document)))
     return version_view(db, row, detail=True)
 
 
