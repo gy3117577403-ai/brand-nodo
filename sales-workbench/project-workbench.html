@@ -4500,9 +4500,6 @@
         quotes: canUseSales ? scopedQuotes(salesWorkbench.pipelineQuotes) : [],
         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
         salesOrders: orders, orderId,
-        orderStatus: canUseSales ? ({
-          loading: "正在读取订单…", unavailable: "暂时无法读取订单",
-        })[salesWorkbench.orderSourceState] : undefined,
       });
     }
 
