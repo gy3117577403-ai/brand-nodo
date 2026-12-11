@@ -194,7 +194,24 @@
  import type { WorkbenchOrder } from "./home-order-data";
  
  interface PipelineInput {
-@@ -102,7 +102,7 @@
+@@ -44,9 +44,13 @@
+ const emptyProductionOrders: readonly ProductionOrder[] = [];
+ 
+ function CustomerProject({ customer, subject }: { customer?: string; subject: string }) {
+-  return <span className="pipeline-project" title={customer ? `${customer} · ${subject}` : subject}>
+-    {customer && <><span className="pipeline-customer">{customer}</span>{" · "}</>}
+-    {subject}
++  const projectLabel = subject?.trim();
++  const customerLabel = customer?.trim();
++  const showCustomer = customerLabel && customerLabel !== projectLabel;
++  const description = [showCustomer && customerLabel, projectLabel].filter(Boolean).join(" · ");
++  return <span className="pipeline-project" title={description}>
++    {showCustomer && <><span className="pipeline-customer">{customerLabel}</span>{projectLabel && " · "}</>}
++    {projectLabel}
+   </span>;
+ }
+ 
+@@ -102,7 +106,7 @@
    technical = false }: PipelineInput & PipelineLinks) {
    const orders = production ?? emptyProductionOrders;
    const order = orders.find(item => item.id === orderId);
@@ -203,7 +220,7 @@
    const [productionView, setProductionView] = useState("board");
    const [dueRange, setDueRange] = useState<PlannedDeliveryRange>();
    const [stage, setStage] = useState<PipelineStage | null>(null);
-@@ -110,6 +110,14 @@
+@@ -110,6 +114,14 @@
    const orderLink = useRef<HTMLAnchorElement | null>(null);
    const scrollBoundary = useRef<HTMLSpanElement>(null);
  
@@ -218,7 +235,7 @@
    useEffect(() => {
      const boundary = scrollBoundary.current;
      const card = boundary?.parentElement;
-@@ -121,9 +129,8 @@
+@@ -121,9 +133,8 @@
      }, { root: viewport });
      observer.observe(boundary);
      return () => observer.disconnect();
@@ -230,7 +247,7 @@
    const activeStage = pipelineStages.find(item => item.value === stage);
    const visible = stage ? rows.filter(row => row.stage === stage) : rows;
    const filteredOrders = filterOrdersByDue(openOrders, dueRange);
-@@ -184,58 +191,69 @@
+@@ -184,58 +195,69 @@
      setStage(null);
    }
  
@@ -351,7 +368,7 @@
      <Dialog open={Boolean(order)} onOpenChange={open => { if (!open) closeOrder(); }}>
        <DialogContent className="arc-workbench-theme pipeline-order-dialog"
          title={order ? "生产单 " + order.id : "生产单"}
-@@ -248,7 +266,7 @@
+@@ -248,7 +270,7 @@
          {order && <ProductionRecord order={order} formatAmount={formatAmount} />}
        </DialogContent>
      </Dialog>
@@ -972,7 +989,7 @@
  }
 --- a/arc-segmented-control/src/home-workbench.css
 +++ b/arc-segmented-control/src/home-workbench.css
-@@ -620,3 +620,208 @@
+@@ -620,3 +620,214 @@
  @media (width < 640px) {
    .home-todo-category-bar { width: 100%; }
  }
@@ -1064,8 +1081,14 @@
 +#home-workbench[data-sales-home] .home-todo-controls { margin-inline-start: auto; }
 +#home-workbench[data-sales-home] .home-todo-controls:empty { display: none; }
 +
-+@container sales-todos (width < 700px) {
++@container sales-todos (width < 750px) {
 +  #home-workbench[data-sales-home] .home-todo-category-bar { order: 2; flex-basis: 100%; }
++}
++@container sales-todos (width < 880px) {
++  #home-workbench[data-sales-home] .home-todo-heading:has(.home-todo-scope) .home-todo-category-bar {
++    order: 2;
++    flex-basis: 100%;
++  }
 +}
 +#home-workbench[data-sales-home] .home-todo-panel {
 +  --text-sm: 13px;
