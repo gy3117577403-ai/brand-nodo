@@ -1435,7 +1435,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
                               else quote_flow.versions(db, COMPANY, read_owner))
             else:
-                need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups", "contract"},
+                need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups", "contract", "order"},
                      "报价版本接口不存在。", 404)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "quote-flow",
                      "请求来源无效。", 403)
@@ -1444,12 +1444,14 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请求格式无效。", 400)
                 apply = {"dispatch": quote_flow.register_dispatch, "followups": quote_flow.add_followup,
-                         "contract": quote_flow.generate_contract}[parts[1]]
+                         "contract": quote_flow.generate_contract,
+                         "order": quote_flow.convert_to_sales_order}[parts[1]]
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     result = apply(db, COMPANY, self.owner, parts[0], data)
                     if self.principal:
-                        action = {"dispatch": "登记发出", "followups": "报价跟进", "contract": "生成合同"}[parts[1]]
+                        action = {"dispatch": "登记发出", "followups": "报价跟进",
+                                  "contract": "生成合同", "order": "报价转单"}[parts[1]]
                         accounts.audit(db, self.owner, action, parts[0])
             self.reply(200, encoded(result).encode())
         finally:

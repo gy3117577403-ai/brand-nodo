@@ -11,6 +11,9 @@ from pathlib import Path, PurePosixPath
 
 REVISION = "35448aa2dbba0548ad137c8cd4dd1c22f6e396cf"
 FACE_PRICE_REVISION = "70f91cf4abe35c85a43563d969b5fb41b4d2d046"
+QUOTE_ORDER_REVISION = "70f91cf4abe35c85a43563d969b5fb41b4d2d046"
+QUOTE_ORDER_SOURCES = ("arc-segmented-control/src/quote-flow-api.ts",
+                       "arc-segmented-control/src/quote-flow.tsx")
 FACE_PRICE_DATA = "arc-segmented-control/src/price-experience-data.json"
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 FRAME = ("project-workbench.html", "workbench-home.js", "workbench-queue.css",
@@ -48,7 +51,12 @@ def build(source_repo, staging, reuse):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.extractfile(item) as original, target.open("xb") as output:
                     shutil.copyfileobj(original, output)
-    for name in ("office-sales-work.patch", "office-sales-home.patch"):
+    for path in QUOTE_ORDER_SOURCES:
+        contents = subprocess.check_output(
+            ["git", "-C", str(source_repo), "show", f"{QUOTE_ORDER_REVISION}:{path}"],
+        )
+        (source / path).write_bytes(contents)
+    for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch"):
         patch = Path(__file__).with_name(name)
         subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
     # Both workbenches use the same controls for navigation and its footer.

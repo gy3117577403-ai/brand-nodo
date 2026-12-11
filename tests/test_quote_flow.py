@@ -241,6 +241,35 @@ class QuoteFlowTest(unittest.TestCase):
         self.assertEqual(approved["version"], "V1")
         self.assertEqual(approved["amountCents"], 420_000)
 
+    def test_contract_and_conversion_can_run_in_either_order(self):
+        for version, contract_first in ((self.v1, True), (self.v2, False)):
+            version_id = version["id"]
+            reference = "SO-TEST-" + version["version"]
+            line_id = version["firstLine"]["lineId"]
+            confirmed = {"id": reference, "confirmedOn": flow.current_time(), "quantities": {line_id: 1}}
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id, confirmed)
+
+            with self.db:
+                flow.add_followup(self.db, *self.scope, version_id, self.note(
+                    outcome="won", lineId=None, actualDispatch=self.dispatch,
+                ))
+                self.assert_problem(422, flow.convert_to_sales_order, self.db, *self.scope, version_id,
+                                    {**confirmed, "quantities": {line_id: 100}})
+                self.assert_problem(404, flow.convert_to_sales_order, self.db, wb.COMPANY, "another-sales", version_id, confirmed)
+                contract = flow.generate_contract(self.db, *self.scope, version_id, {}) if contract_first else None
+                for _ in range(2):
+                    self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, version_id, confirmed), {"id": reference})
+                self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id,
+                                    {**confirmed, "id": reference + "-duplicate"})
+                if contract is None:
+                    contract = flow.generate_contract(self.db, *self.scope, version_id, {})
+
+            order = next(item for item in flow.sales_orders(self.db, wb.COMPANY, wb.OWNER) if item["id"] == reference)
+            self.assertEqual(order["contractNumber"], contract["contractId"])
+            self.assertEqual(order["sourceQuote"]["versionId"], version_id)
+            self.assertEqual(order["lines"][0]["quantity"], 1)
+            self.assertEqual(order["amount"], version["firstLine"]["unitPriceCents"] / 100)
+
     def test_sales_orders_keep_the_approved_version_and_owner(self):
         self.assertIsNone(flow.sales_orders(self.db, *self.scope))
         order = {

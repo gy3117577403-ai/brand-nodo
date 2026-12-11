@@ -1238,15 +1238,19 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (outputFeedback) {
       outputFeedback.disabled = !quoteFlowControls?.feedback || busy || Boolean(order);
       outputFeedback.parentElement.title = !writable ? "仅报价负责人可登记客户反馈"
-        : version?.contractId ? "本版已生成合同" : "报价发出后可登记客户反馈";
+        : version?.contractId ? "本版已生成合同" : "记录本版报价的客户反馈";
     }
-    outputContract.disabled = !quoteFlowControls?.contract || busy || Boolean(order);
+    const demonstration = outputQuote?.isExample || outputQuote?.previewRecord;
+    outputContract.disabled = !quoteFlowControls?.contract || busy;
     outputContract.parentElement.title = !writable ? "仅报价负责人可生成合同"
+      : demonstration ? "演示报价不能生成合同"
       : version?.contractId ? "本版已生成合同" : "客户确认本版报价后可生成合同";
-    outputOrder.disabled = !order;
+    outputOrder.disabled = !order && (!quoteFlowControls?.order || busy);
     outputOrder.textContent = order ? "查看销售订单" : "转为销售订单";
-    outputOrder.parentElement.title = order ? "查看来源系统已转入的销售订单"
-      : "正式转单须核验客户确认、来源系统转单凭据及可转数量";
+    outputOrder.parentElement.title = order ? "查看已关联的销售订单"
+      : !writable ? "仅报价负责人可转单"
+      : demonstration ? "演示报价不能转为销售订单"
+      : quoteFlowControls?.order ? "核对来源订单信息后转单" : "登记实际发出和客户确认后可转单";
     renderOutputNavigation(busy);
     const inReview = Boolean(outputQuote?.selection?.review);
     for (const item of selectionItems) {
@@ -1311,6 +1315,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);
     if (order) location.assign(workspaceDestination({ project: order.id }));
+    else quoteFlowControls?.order?.();
   });
 
   if (approvalDialog) {
@@ -2052,6 +2057,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
           if (activeRecordKey !== quote.versionId) return;
           quoteFlowControls = controls;
           renderOutputAvailability();
+        },
+        onDestination(kind, id) {
+          if (activeRecordKey !== quote.versionId) return;
+          location.assign(workspaceDestination(kind === "contract" ? { view: "order-contracts", contract: id } : { project: id }));
         },
         onChanged(detail) {
           if (activeRecordKey !== quote.versionId) return;

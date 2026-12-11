@@ -485,7 +485,7 @@
 -  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=135">
 +  <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
 +  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=35448aa">
-+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=35448aa-sidebar">
++  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
  </head>
  <body>
    <div class="workspace">
@@ -564,9 +564,9 @@
 -  <script src="./workbench-queue.js?v=4"></script>
 -  <script src="./workbench-sales.js?v=85"></script>
 -  <script src="./workbench-home.js?v=41"></script>
-+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=35448aa-sidebar"></script>
++  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
 +  <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
-+  <script src="/sales-workbench/workbench-sales.js?v=35448aa"></script>
++  <script src="/sales-workbench/workbench-sales.js?v=70f91cf-orders"></script>
 +  <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
    <script>
      "use strict";

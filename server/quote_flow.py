@@ -567,6 +567,7 @@ def generated_contract(db, row):
 
 def generate_contract(db, company, owner, version_id, _data):
     row = version_rows(db, company, owner, version_id)
+    need(not is_demo_quote(json.loads(row["header"])), "演示报价不能生成合同。", 409)
     if generated_contract(db, row):
         return version_view(db, row, detail=True)
     outcome = latest_version_decision(db, row)
@@ -588,11 +589,65 @@ def generate_contract(db, company, owner, version_id, _data):
     digest = hashlib.sha256(row["snapshot"].encode()).hexdigest()
     db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
                (company, contract_id, owner, digest, encoded(document)))
+    db.execute(
+        """UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.contractNumber',?)
+           WHERE company=? AND version_id=? AND NOT json_extract(snapshot,'$.cancelled')
+           AND coalesce(json_extract(snapshot,'$.contractNumber'),'')=''""",
+        (contract_id, company, row["id"]),
+    )
     return version_view(db, row, detail=True)
+
+
+def convert_to_sales_order(db, company, owner, version_id, data):
+    """Register a confirmed source order against the exact approved version."""
+    row = version_rows(db, company, owner, version_id)
+    need(not is_demo_quote(json.loads(row["header"])), "演示报价不能转为销售订单。", 409)
+    outcome = latest_version_decision(db, row)
+    need(dispatch_row(db, row) and outcome and outcome["outcome"] == "won",
+         "请先登记实际发出和客户对本版报价的确认。", 409)
+    order_id = required_text(data.get("id"), 100, "来源订单编号")
+    order = db.execute(
+        """SELECT id,version_id,snapshot FROM quote_sales_orders
+           WHERE company=? AND (id=? OR version_id=?) ORDER BY (id=?) DESC""",
+        (company, order_id, row["id"], order_id),
+    ).fetchall()
+    for existing in order:
+        snapshot = json.loads(existing["snapshot"])
+        if existing["id"] == order_id:
+            need(existing["version_id"] == row["id"] and not snapshot["cancelled"],
+                 "该来源订单编号已被使用或已撤销，请核对原单。", 409)
+            return {"id": order_id}
+        need(snapshot["cancelled"], "本版报价已关联销售订单，请更新后查看原订单。", 409)
+
+    approved = {line["lineId"]: line for line in json.loads(row["snapshot"])["lines"]}
+    quantities = data.get("quantities")
+    need(isinstance(quantities, dict) and 0 < len(quantities) <= len(approved), "请填写实际订货数量。")
+    lines = []
+    for line_id, quantity in quantities.items():
+        line = approved.get(line_id)
+        need(line and type(quantity) in (int, float) and 0 < quantity <= line["quantity"],
+             "订货数量须大于零，且不得超过该版报价的可转数量。")
+        amount = (Decimal(str(quantity)) * line["unitPriceCents"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        lines.append({
+            **{key: line[key] for key in ("name", "specification", "unit", "unitPriceCents")},
+            "quantity": quantity, "amountCents": int(amount),
+        })
+    contract = generated_contract(db, row)
+    source_order = {"id": order_id, "versionId": row["id"], "confirmedOn": data.get("confirmedOn"),
+                    "lines": lines, "amountCents": sum(line["amountCents"] for line in lines)}
+    if contract:
+        source_order["contractNumber"] = contract["id"]
+    import_sales_orders(db, company, {"schemaVersion": 1, "orders": [source_order]})
+    return {"id": order_id}
 
 
 def add_followup(db, company, owner, version_id, data):
     row = version_rows(db, company, owner, version_id)
+    actual_dispatch = data.get("actualDispatch")
+    if actual_dispatch is not None:
+        need(isinstance(actual_dispatch, dict), "实际发出信息无效。")
+        need(not is_demo_quote(json.loads(row["header"])), "演示报价不能登记实际发出。", 409)
+        register_dispatch(db, company, owner, version_id, actual_dispatch)
     need(dispatch_row(db, row), "请先登记本版报价的实际发出。", 409)
     entry_id = uid(data.get("id"))
     line_id = data.get("lineId")
