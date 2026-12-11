@@ -132,7 +132,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
   return <section className="customer-card customer-profile" aria-label="客户档案">
     <header className="customer-profile-header">
       <div className="customer-profile-title">
-        <div><h1 className="workspace-detail-title" ref={heading} tabIndex={-1}>{c.name}</h1>
+        <div><h1 className="sr-only" ref={heading} tabIndex={-1}>{c.name}</h1>
           <div className="customer-profile-meta"><span>{c.status}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
             {c.region && <span><MapPin size={13}/>{c.region}</span>}<span>负责人 {owner || "—"}</span></div></div>

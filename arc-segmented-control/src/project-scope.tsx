@@ -30,7 +30,7 @@ export { mountPriceLibrary } from "./price-library";
 export { mountQuoteSelection } from "./quote-selection";
 export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./draft-drawing-preview";
-export { mountQuoteFlow } from "./quote-flow";
+export { mountQuoteFlow, restoreQuoteSimulation } from "./quote-flow";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";
 export { mountQuoteCoefficients } from "./quote-coefficients";
 export { mountInlineQuoteSelection, mountQuoteProductEntry } from "./quote-product-editors";

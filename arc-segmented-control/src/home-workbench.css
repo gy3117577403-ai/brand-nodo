@@ -345,8 +345,8 @@
   border: 0;
   border-radius: 7px;
   padding: 0 8px;
-  color: var(--text-secondary);
-  background: var(--well);
+  color: var(--operation-ink);
+  background: var(--operation-surface);
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -354,10 +354,6 @@
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
-.home-todo-open:is([data-actionable], :hover, :focus-visible) {
-  color: var(--operation-ink);
-  background: var(--operation-surface);
-}
 .home-todo-open[aria-current="true"] { color: var(--focus); background: var(--selected); }
 .home-todo-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .home-todo-panel, .home-todo-progress-dialog {

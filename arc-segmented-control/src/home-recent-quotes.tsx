@@ -177,10 +177,9 @@ export function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount,
       <div className="quote-activity-tools">
         <SegmentedControl className="arc-workbench-theme" variant="workbench" label="动态视图"
           options={activityModes} value={mode} onValueChange={setMode} />
-        {mode === "activity" && <select className="quote-activity-period" aria-label="业务动态统计时间"
-          value={activityPeriod} onChange={event => setActivityPeriod(event.target.value as QuoteActivityPeriod)}>
-          {activityPeriods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>}
+        {mode === "activity" && <Select className="quote-activity-period" label="业务动态统计时间" hideLabel
+          value={activityPeriod} onValueChange={value => setActivityPeriod(value as QuoteActivityPeriod)}
+          options={activityPeriods.map(option => ({ ...option }))} />}
       </div>
     </header>
     <div hidden={mode !== "activity"}>

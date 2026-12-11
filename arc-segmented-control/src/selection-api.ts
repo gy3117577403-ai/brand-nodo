@@ -90,6 +90,7 @@ export type QuoteOutputUpdate = {
 };
 export interface SelectionDoc {
   draftQuoteOutput?: QuoteOutputSettings;
+  draftQuoteGenerated?: { at: string; signature: string; lines: Pick<SelectionLine, "key" | "revision">[] };
   id: string;
   code: string;
   subject: string;
@@ -191,6 +192,8 @@ export const deleteQuoteDraft = (id: string, token: string) =>
 export const getSelection = (id: string) => request<SelectionDoc>("/quotes/" + id);
 export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
   request<QuoteOutputSettings>("/quotes/" + id + "/quote-output", "PUT", data);
+export const markQuoteGenerated = (id: string, signature: string, lines: Pick<SelectionLine, "key" | "revision">[], outputRevision: number) =>
+  request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
 export const calculateSalesQuote = (id: string, lines: SalesPriceLine[]) =>
@@ -280,8 +283,8 @@ export function resubmitQuoteReview(id: string, round: number, lines: SelectionL
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
-export function submitQuoteReview(id: string, outputRevision: number, lines: (SalesPriceLine & { configuration: Specs })[], direct = false) {
-  return request<SelectionDoc>("/quotes/" + id + (direct ? "/finalize-own" : "/submit-review"), "POST", { outputRevision, lines });
+export function submitQuoteReview(id: string, outputRevision: number, lines: (SalesPriceLine & { configuration: Specs })[], direct = false, generatedAt?: string) {
+  return request<SelectionDoc>("/quotes/" + id + (direct ? "/finalize-own" : "/submit-review"), "POST", { outputRevision, lines, generatedAt });
 }
 export function supplement(id: string, line: SelectionLine, files: File[], revisionLabel: string, draftDrawingIds: string[], replaceId?: string) {
   const form = new FormData();

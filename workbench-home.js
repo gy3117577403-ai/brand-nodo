@@ -30,6 +30,11 @@ const demoSalesOrders = [
     handoff: { technicalOwner: "zhou" },
     confirmedOn: "2026-12-04T15:14:18.939+00:00", due: "2026-12-24", amount: 12300, contractNumber: "DEMO-HT-03",
     sourceQuote: { code: "S09853", version: "V1" }, isDemo: true,
+    rectifications: [{
+      id: "DEMO-RC-02", issue: "折弯方向与图纸不一致", action: "按已确认的图纸修正折弯方向，并同步更正工序说明。",
+      source: "部门工作差错", department: "生产", issuedBy: "demo-sales-chen",
+      issuedAt: "2026-12-10T11:30:00+08:00", visibleToTechnical: true
+    }],
     lines: [{ name: "配电柜组件", specification: "1000 × 1600 × 400", unit: "台",
       quantity: 3, unitPrice: 4100, amount: 12300, due: "2026-12-24" }],
   },
@@ -39,6 +44,11 @@ const demoSalesOrders = [
     handoff: { technicalOwner: "zhou" },
     confirmedOn: "2026-12-03T15:14:18.939+00:00", due: "2026-12-23", amount: 7800, contractNumber: "DEMO-HT-02",
     sourceQuote: { code: "S09852", version: "V1" }, isDemo: true,
+    rectifications: [{
+      id: "DEMO-RC-01", issue: "客户要求调整铭牌位置", action: "将铭牌调整到柜门右上方，并在技术图纸中标注新位置。",
+      source: "客户新要求", department: "技术", issuedBy: "lin",
+      issuedAt: "2026-12-10T09:30:00+08:00", visibleToTechnical: true
+    }],
     lines: [{ name: "设备控制柜", specification: "JE 800 × 1200 × 350", unit: "台",
       quantity: 2, unitPrice: 3900, amount: 7800, due: "2026-12-23" }],
   },
@@ -55,13 +65,6 @@ const demoSalesOrders = [
 
 function workbenchRecords(records) {
   return records.filter(record => !record.isExample);
-}
-
-function getHomeTodoMetricExamples(examples, activity) {
-  return examples.filter(task => task.activity === activity).map(task => ({
-    id: task.id, title: task.title, description: "本地演示 · " + task.next,
-    value: task.label, href: task.stageHref
-  }));
 }
 
 function getQuoteTask(quote, currentOwner) {
@@ -155,7 +158,6 @@ function getHomeWorkbenchTasks({
 
   return items.map(item => {
     const target = new URL(item.href, location.href);
-    if (item.salesRecord) target.searchParams.delete("task");
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
     if (item.activity !== "complaint") stageTarget.searchParams.set("task", "current");
@@ -252,26 +254,33 @@ function getTechnicalProjectTodos(projects, people, owners, stages, projectHref)
   });
 }
 
-function getHomeWorkbenchMetrics({ quotes, sentQuotes, available, quoteHref, contracts = null, orders = null, todoExamples = [],
+function getHomeWorkbenchMetrics({ sentQuotes = [], available, quoteHref, contracts = null, orders = null,
+  todoTasks = [], todoExamples = [], complaintsAvailable, todoScope = "all", currentOwner,
   deliveryRisks = null, formatAmount, orderHref, now = Date.now() }) {
   const today = workbenchDay.format(now);
-  const toRevise = quotes.filter(quote => quote.stage === "revision");
   const toFollow = sentQuotes.filter(quote => quote.nextFollowup?.nextAt && workbenchDay.format(new Date(quote.nextFollowup.nextAt)) <= today);
+  const metricRows = (tasks, activity) => tasks.filter(task =>
+    task.activity === activity && (!task.flow || task.flow.completed < task.flow.steps.length) &&
+    (todoScope === "all" || (task.assignee === currentOwner) === (todoScope === "mine"))
+  ).map(task => ({
+    id: task.id, title: task.title, description: [task.isExample ? "本地演示" : "", task.docCode ?? task.id, task.customer].filter(Boolean).join(" · "),
+    value: task.label, href: task.stageHref
+  }));
   const tasks = [
-    { id: "revise", activity: "revision", title: "待修改", quotes: toRevise, note: "主管已退回" },
-    { id: "followup", activity: "followup", title: "待跟进", quotes: toFollow, note: "今日及逾期提醒" }
+    { id: "revise", activity: "revision", title: "待修改", note: "主管已退回", unit: "份" },
+    { id: "dispatch", activity: "approved", title: "待发出", note: "已批准待发出", unit: "份" },
+    { id: "followup", activity: "followup", title: "待跟进", note: "今日及逾期提醒", unit: "份" },
+    { id: "complaints", activity: "complaint", title: "客诉处理", note: "未结案客诉", unit: "条" }
   ].map(metric => {
-    const exampleRows = getHomeTodoMetricExamples(todoExamples, metric.activity);
-    const rows = available ? metric.quotes.map(quote => ({
-      id: quote.versionId ?? quote.requestId ?? quote.id,
-      title: quote.subject, description: [quote.id, quote.customer].filter(Boolean).join(" · "),
-      value: metric.title, href: quoteHref(quote, metric.id === "followup")
-    })) : [];
-    const countAvailable = available || exampleRows.length > 0;
+    const rows = metricRows(todoTasks, metric.activity);
+    const exampleRows = metricRows(todoExamples, metric.activity);
+    const countAvailable = (metric.activity === "complaint" ? complaintsAvailable : available) ||
+      rows.length > 0 || exampleRows.length > 0;
+    const unavailable = metric.activity === "complaint" ? "客诉数据待接入" : "报价记录暂不可用";
     return {
       id: metric.id, title: metric.title, value: countAvailable ? String(rows.length + exampleRows.length) : "—",
-      unit: countAvailable ? "份" : "", note: available ? metric.note : "报价记录暂不可用",
-      detailLabel: metric.title, emptyMessage: available ? "暂无正式" + metric.title + "报价" : "报价记录暂不可用",
+      unit: countAvailable ? metric.unit : "", note: countAvailable ? metric.note : unavailable,
+      detailLabel: metric.title, emptyMessage: countAvailable ? "暂无" + metric.title + "记录" : unavailable,
       rows, exampleRows
     };
   });

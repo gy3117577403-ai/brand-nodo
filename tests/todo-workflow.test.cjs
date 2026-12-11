@@ -89,7 +89,7 @@ test("三条待办各自保留原单地址，并能直接打开同一原单的�
     const stage = new URL(task.stageHref);
     assert.equal(stage.searchParams.get("quote") ?? stage.searchParams.get("project"), task.id);
     assert.equal(stage.searchParams.get("task"), "current");
-    stage.searchParams.delete("task");
+    source.searchParams.set("task", "current");
     assert.equal(stage.href, source.href);
   }
 });

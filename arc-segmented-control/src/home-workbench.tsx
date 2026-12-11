@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./arc/button/button";
+import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import "./home-workbench.css";
@@ -445,7 +446,7 @@ function HomeWorkbench({ tasks, examples, currentOwner, visible, activeTaskId, s
         <div className="home-todo-category-bar">
           <SegmentedControl variant="workbench" label="待办分类"
             options={availableCategories.map(option => {
-              const count = tasksForCategory(option.value).length;
+              const count = tasksForCategory(option.value).filter(task => !isFinished(task)).length;
               const unavailable = option.value === "complaint" && !complaintsAvailable
                 ? "客诉数据待接入" : option.value === "technical-order" ? technicalStatus : "";
               return {
@@ -462,16 +463,17 @@ function HomeWorkbench({ tasks, examples, currentOwner, visible, activeTaskId, s
         </div>
         <div className="home-todo-controls">
           {visibleExampleCount > 0 && <span className="queue-count">状态示例 {visibleExampleCount} 条</span>}
-          {(!technical || supervisor) && <select className="home-todo-scope" aria-label="待办范围" value={scope}
-            onChange={event => {
-              setScope(event.target.value as TodoScope);
+          {(!technical || supervisor) && <Select className="home-todo-scope" label="待办范围" hideLabel value={scope}
+            onValueChange={value => {
+              setScope(value as TodoScope);
               setActiveNote(null);
-            }}>
-            {filters.map(filter => <option key={filter.value} value={filter.value}>
-              {filter.value === "all" ? "全部处理人" : technical && filter.value === "waiting" ? "其他负责人" : filter.label}
-              {filter.value !== "all" && " · " + groups[filter.value].length}
-            </option>)}
-          </select>}
+            }}
+            options={filters.map(filter => ({
+              value: filter.value,
+              label: filter.value === "all" ? "全部处理人"
+                : (technical && filter.value === "waiting" ? "其他负责人" : filter.label) +
+                  " · " + groups[filter.value].filter(task => !isFinished(task)).length
+            }))} />}
           <Button
             className="home-todo-notes-toggle"
             variant="secondary"

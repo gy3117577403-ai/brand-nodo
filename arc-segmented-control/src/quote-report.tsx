@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
+import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { beijingQuoteDayKey, quoteDayMs } from "./recent-quote-data";
@@ -192,15 +193,12 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
       {Object.entries(reportTabs).map(([key, name]) => <TabsTrigger key={key} value={key}>{name}</TabsTrigger>)}
     </TabsList>
     <div className="quote-report-filters">
-      <label>统计期间<select aria-label="统计期间" value={period} onChange={event => setPeriod(event.target.value as ReportPeriod)}>
-        <option value="month">本月</option><option value="week">最近 7 天</option>
-        <option value="year">本年</option><option value="all">全部时间</option>
-      </select></label>
-      {filters.map(([label, value, change, options]) => <label key={label}>{label}
-        <select aria-label={label} value={value} onChange={event => change(event.target.value)}>
-          <option value="">全部</option>{options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>)}
+      <Select label="统计期间" value={period} onValueChange={value => setPeriod(value as ReportPeriod)}
+        options={[{ value: "month", label: "本月" }, { value: "week", label: "最近 7 天" },
+          { value: "year", label: "本年" }, { value: "all", label: "全部时间" }]} />
+      {filters.map(([label, value, change, options]) => <Select key={label} label={label}
+        value={value || "all"} onValueChange={selected => change(selected === "all" ? "" : selected)}
+        options={[{ value: "all", label: "全部" }, ...options.map(([id, name]) => ({ value: id, label: name }))]} />)}
       <Button variant="secondary" disabled={!onRefresh || refreshing} onClick={() => void refresh()}>
         <RefreshCw size={14} aria-hidden="true" />{refreshing ? "更新中…" : "更新"}
       </Button>

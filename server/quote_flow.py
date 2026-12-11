@@ -1,5 +1,6 @@
 """Approved quotation snapshots, dispatch receipts and customer follow-up."""
 
+import hashlib
 import json
 import re
 import uuid
@@ -28,6 +29,7 @@ ORDER_DETAIL_SECTIONS = {
                  "freightTerms": 3000, "qualityTerms": 3000, "packaging": 3000,
                  "breachTerms": 3000, "disputeTerms": 3000, "notes": 3000},
     "proofreading": {"result": 1000, "submittedAt": "time"},
+    "technicalProcessing": {"status": 100, "startedAt": "time", "completedAt": "time"},
     "handoff": {**DESIGN_FIELDS, **NOTICE_FIELDS, "contractFiles": "files", "successor": 100,
                 "purchaseMaterials": 3000, "purchaseStatus": 100, "financeStatus": 100},
     "layout": {"required": "boolean", "assignee": 100, "status": 100, "completedBy": 100,
@@ -73,6 +75,10 @@ def required_text(value, limit, label):
     value = string(value, limit)
     need(value, "请填写" + label + "。")
     return value
+
+
+def is_demo_quote(header):
+    return header.get("isExample") is True or header.get("source") in ("本地演示", "本地退回示例")
 
 
 def iso_time(value, label):
@@ -227,6 +233,8 @@ def version_view(db, row, detail=False):
         )
     ]
     first = snapshot["lines"][0]
+    version_decision = latest_version_decision(db, row)
+    contract = generated_contract(db, row)
     decision = db.execute(
         """SELECT f.outcome, f.note FROM quote_followups f JOIN quote_versions v ON v.id=f.version_id
            WHERE v.company=? AND f.company=v.company AND v.quote_id=? AND f.line_id IS NULL
@@ -240,6 +248,7 @@ def version_view(db, row, detail=False):
     ).fetchone()[0]
     summary = {
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
+        "isExample": is_demo_quote(header),
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
         "material": snapshot["material"], "process": snapshot["process"], "validUntil": snapshot["validUntil"],
@@ -251,13 +260,21 @@ def version_view(db, row, detail=False):
             "ownerId": sent["owner"], "recordedAt": sent["recorded_at"],
         },
         "nextFollowup": followups[0] if followups else None,
+        "versionOutcome": version_decision["outcome"] if version_decision else None,
+        "contractId": contract["id"] if contract else None,
         "customerOutcome": decision["outcome"] if decision else None,
         "customerOutcomeNote": decision["note"] if decision else None,
         "firstFeedbackAt": first_feedback,
     }
     if detail:
+        review = db.execute(
+            "SELECT submitted_snapshot FROM quote_review_rounds WHERE quote_id=? AND version=? "
+            "AND submitted_at<=? AND submitted_snapshot IS NOT NULL ORDER BY round DESC LIMIT 1",
+            (row["quote_id"], summary["version"], row["approved_at"]),
+        ).fetchone()
         summary.update({
             "lines": snapshot["lines"], "followups": followups,
+            "selection": snapshot.get("selection") or (json.loads(review[0])["lines"] if review else []),
             "quoteOutput": header.get("versionQuoteOutputs", {}).get(row["id"]),
         })
     return summary
@@ -274,7 +291,7 @@ def get_version(db, company, owner, version_id):
 def sales_orders(db, company, owner=None, *, technical_owners=None):
     if not db.execute("SELECT 1 FROM quote_order_sources WHERE company=?", (company,)).fetchone():
         return None
-    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner
+    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner,q.header
              FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
              JOIN quotes q ON q.id=v.quote_id AND q.company=v.company WHERE o.company=?"""
     params = (company,) if owner is None else (company, owner)
@@ -287,14 +304,32 @@ def sales_orders(db, company, owner=None, *, technical_owners=None):
     result = []
     for row in db.execute(sql + " ORDER BY o.confirmed_at DESC,o.id", params):
         snapshot = json.loads(row["snapshot"])
-        if snapshot.pop("cancelled"):
+        if snapshot.pop("cancelled") or is_demo_quote(json.loads(row["header"])):
             continue
+        issued = snapshot.pop("issuedRectifications", [])
+        if issued:
+            rectifications = {item["id"]: item for item in snapshot.get("rectifications", [])}
+            rectifications.update((item["id"], item) for item in issued)
+            snapshot["rectifications"] = list(rectifications.values())
         result.append({
             **snapshot, "id": row["id"], "owner": row["owner"], "confirmedOn": row["confirmed_at"],
             "sourceQuote": {"quoteId": row["quote_id"], "code": row["code"], "version": f'V{row["number"]}',
                             "versionId": row["version_id"]},
         })
     return result
+
+
+def technical_processing_report(order):
+    processing = order.get("technicalProcessing", {})
+    started, completed = processing.get("startedAt"), processing.get("completedAt")
+    status = processing.get("status") or (
+        "待技术处理" if order["stage"] == "sales" else "技术处理中" if order["stage"] == "technical" else "技术已完成"
+    )
+    minutes = None
+    if started and completed:
+        elapsed = datetime.fromisoformat(completed) - datetime.fromisoformat(started)
+        minutes = int(elapsed.total_seconds() // 60)
+    return {"status": status, "minutes": minutes}
 
 
 def technical_orders(db, company, owners):
@@ -307,13 +342,14 @@ def technical_orders(db, company, owners):
             "id", "name", "customer", "type", "confirmedOn", "due", "stage", "currentNode", "currentOwner"
         ) if key in order}
         record["owner"] = order["handoff"]["technicalOwner"]
+        record["technicalReport"] = technical_processing_report(order)
         record["handoff"] = {key: order["handoff"][key] for key in (
             *DESIGN_FIELDS, *NOTICE_FIELDS, "purchaseMaterials", "purchaseStatus"
         ) if key in order["handoff"]}
         for key in ("layout", "procurement"):
             if key in order:
                 record[key] = order[key]
-        for key in ("activity", "changeLog", "comments"):
+        for key in ("activity", "changeLog", "comments", "rectifications"):
             if key in order:
                 record[key] = [entry for entry in order[key] if entry.get("visibleToTechnical") is True]
         record["sourceQuote"] = {key: order["sourceQuote"][key] for key in ("code", "version")}
@@ -410,6 +446,56 @@ def order_messages(entries, changes=False):
     return result
 
 
+def order_rectifications(entries):
+    need(isinstance(entries, list), "整改单须为列表。")
+    result = []
+    ids = set()
+    for entry in entries:
+        need(isinstance(entry, dict), "整改单格式无效。")
+        record = {
+            "id": required_text(entry.get("id"), 100, "整改单编号"),
+            "issue": required_text(entry.get("issue"), 200, "整改事项"),
+            "action": required_text(entry.get("action"), 2000, "整改说明"),
+            "issuedAt": iso_time(entry.get("issuedAt"), "整改单下发时间"),
+        }
+        need(record["id"] not in ids, "同一订单中有重复的整改单编号。")
+        ids.add(record["id"])
+        for key, limit in (("source", 100), ("issuedBy", 100), ("department", 100)):
+            if entry.get(key) is not None:
+                record[key] = string(entry[key], limit)
+        result.append(order_entry_visibility(entry, record))
+    return result
+
+
+def issue_rectification(db, company, owner, team, data):
+    order_id = required_text(data.get("orderId"), 100, "订单编号")
+    row = db.execute(
+        """SELECT o.snapshot,q.owner,q.header FROM quote_sales_orders o
+           JOIN quote_versions v ON v.company=o.company AND v.id=o.version_id
+           JOIN quotes q ON q.company=v.company AND q.id=v.quote_id
+           WHERE o.company=? AND o.id=?""", (company, order_id),
+    ).fetchone()
+    need(row and (team or row["owner"] == owner), "找不到当前账号可下发整改单的订单。", 404)
+    snapshot = json.loads(row["snapshot"])
+    need(not snapshot["cancelled"] and not is_demo_quote(json.loads(row["header"])), "当前订单不可下发整改单。", 409)
+    record_id = "RC-" + uid(data.get("requestId")).upper()
+    issue = {key: data.get(key) for key in ("issue", "action", "source", "department")}
+    need(issue["source"] in ("客户新要求", "部门工作差错"), "请选择整改来源。")
+    issue["department"] = required_text(issue["department"], 100, "接收部门")
+    issue.update(id=record_id, issuedAt=current_time(), issuedBy=owner,
+                 visibleToTechnical=data.get("visibleToTechnical", False))
+    record, = order_rectifications([issue])
+    issued = snapshot.setdefault("issuedRectifications", [])
+    prior = next((item for item in issued if item["id"] == record_id), None)
+    if prior:
+        need({**record, "issuedAt": prior["issuedAt"]} == prior, "整改单已下发，请刷新订单。", 409)
+        return prior
+    issued.append(record)
+    db.execute("UPDATE quote_sales_orders SET snapshot=? WHERE company=? AND id=?",
+               (encoded(snapshot), company, order_id))
+    return record
+
+
 def import_sales_orders(db, company, manifest):
     """Record orders that have already been created in the source system."""
     need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
@@ -422,12 +508,13 @@ def import_sales_orders(db, company, manifest):
         numbers.add(order_id)
         version_id = uid(item.get("versionId"))
         sent = db.execute(
-            """SELECT d.occurred_at,v.snapshot FROM quote_dispatches d
+            """SELECT d.occurred_at,v.snapshot,q.header FROM quote_dispatches d
                JOIN quote_versions v ON v.id=d.version_id AND v.company=d.company
                JOIN quotes q ON q.id=v.quote_id AND q.company=v.company
                WHERE v.id=? AND v.company=?""", (version_id, company),
         ).fetchone()
         need(sent, "销售订单须关联已经实际发出的本公司报价版本。")
+        need(not is_demo_quote(json.loads(sent["header"])), "销售订单须关联正式报价版本。")
         confirmed = iso_time(item.get("confirmedOn"), "订单确认时间")
         need(sent["occurred_at"] <= confirmed <= current_time(), "订单确认日期须在报价发出后且不晚于当前时间。")
         stage = item.get("stage", "sales")
@@ -462,11 +549,16 @@ def import_sales_orders(db, company, manifest):
                 if detail:
                     snapshot[key] = detail
         for key, converter in (("activity", order_activity), ("changeLog", lambda rows: order_messages(rows, changes=True)),
-                               ("comments", order_messages)):
+                               ("comments", order_messages), ("rectifications", order_rectifications)):
             if key in item:
                 snapshot[key] = converter(item[key])
             elif key in old_snapshot:
                 snapshot[key] = old_snapshot[key]
+        processing = snapshot.get("technicalProcessing", {})
+        if processing.get("startedAt") and processing.get("completedAt"):
+            need(processing["startedAt"] <= processing["completedAt"], "技术完成时间不得早于开始时间。")
+        if "issuedRectifications" in old_snapshot:
+            snapshot["issuedRectifications"] = old_snapshot["issuedRectifications"]
         db.execute(
             """INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot) VALUES(?,?,?,?,?)
                ON CONFLICT(company,id) DO UPDATE SET confirmed_at=excluded.confirmed_at,snapshot=excluded.snapshot""",
@@ -510,6 +602,47 @@ def register_dispatch(db, company, owner, version_id, data):
         need(row["approved_at"] <= at <= recorded, "实际发出时间须在批准之后且不晚于当前时间。")
         db.execute("INSERT INTO quote_dispatches VALUES(?,?,?,?,?,?,?)",
                    (row["id"], company, at, channel, recipient, owner, recorded))
+    return version_view(db, row, detail=True)
+
+
+def latest_version_decision(db, row):
+    return db.execute(
+        "SELECT outcome FROM quote_followups WHERE company=? AND version_id=? AND line_id IS NULL "
+        "AND outcome IN ('won','lost') ORDER BY rowid DESC LIMIT 1",
+        (row["company"], row["id"]),
+    ).fetchone()
+
+
+def generated_contract(db, row):
+    return db.execute(
+        "SELECT id FROM contract_documents WHERE company=? AND json_extract(snapshot,'$.sourceQuote.versionId')=? LIMIT 1",
+        (row["company"], row["id"]),
+    ).fetchone()
+
+
+def generate_contract(db, company, owner, version_id, _data):
+    row = version_rows(db, company, owner, version_id)
+    if generated_contract(db, row):
+        return version_view(db, row, detail=True)
+    outcome = latest_version_decision(db, row)
+    need(dispatch_row(db, row) and outcome and outcome["outcome"] == "won",
+         "请先登记客户确认本版报价。", 409)
+    version = version_view(db, row, detail=True)
+    contract_id = "HT-" + row["id"].upper()
+    document = {
+        "customer": version["customer"], "project": version["subject"], "status": "待核对",
+        "amount": version["amountCents"] / 100, "ownerName": version["owner"],
+        "sourceQuoteNumber": version["code"],
+        "sourceQuote": {"quoteId": version["quoteId"], "versionId": version["id"], "version": version["version"]},
+        "generatedOn": current_time(),
+        "lines": [{key: line[key] for key in
+                   ("name", "specification", "quantity", "unit", "unitPriceCents", "amountCents")}
+                  for line in version["lines"]],
+        "reviewIssues": [],
+    }
+    digest = hashlib.sha256(row["snapshot"].encode()).hexdigest()
+    db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
+               (company, contract_id, owner, digest, encoded(document)))
     return version_view(db, row, detail=True)
 
 

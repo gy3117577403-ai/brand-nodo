@@ -94,6 +94,38 @@ class QuoteFlowTest(unittest.TestCase):
             flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [{**item, "cancelled": True}]})
         self.assertEqual(flow.sales_orders(self.db, wb.COMPANY), [])
 
+    def test_demo_versions_cannot_source_formal_orders(self):
+        self.record_dispatch()
+        with self.db:
+            self.db.execute("UPDATE quotes SET header=json_set(header,'$.source','本地演示') WHERE id=?",
+                            (self.doc["id"],))
+        self.assertTrue(flow.get_version(self.db, *self.scope, self.v1["id"])["isExample"])
+        self.assert_problem(422, flow.import_sales_orders, self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [
+            {"id": "DEMO-SO", "versionId": self.v1["id"], "confirmedOn": flow.current_time()},
+        ]})
+
+    def test_rectifications_and_technical_report_are_scoped_and_preserved(self):
+        self.record_dispatch()
+        order = {"id": "SO-0048", "versionId": self.v1["id"], "confirmedOn": flow.current_time(),
+                 "handoff": {"technicalOwner": "zhou"}, "stage": "production",
+                 "technicalProcessing": {"startedAt": "2026-12-10T10:00:00+08:00",
+                                         "completedAt": "2026-12-10T11:30:00+08:00"}}
+        payload = {"orderId": order["id"], "requestId": str(uuid.uuid4()), "issue": "调整铭牌",
+                   "action": "按已确认的图纸调整铭牌位置。", "department": "技术",
+                   "source": "客户新要求", "visibleToTechnical": True}
+        with self.db:
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [order]})
+            self.assert_problem(404, flow.issue_rectification, self.db, wb.COMPANY, "other-sales", False, payload)
+            receipt = flow.issue_rectification(self.db, wb.COMPANY, wb.OWNER, False, payload)
+            self.assertEqual(flow.issue_rectification(self.db, wb.COMPANY, wb.OWNER, False, payload), receipt)
+            self.assert_problem(409, flow.issue_rectification, self.db, wb.COMPANY, wb.OWNER, False,
+                                {**payload, "action": "另一项整改"})
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [{**order, "rectifications": []}]})
+        technical, = flow.technical_orders(self.db, wb.COMPANY, ("zhou",))
+        self.assertEqual(technical["technicalReport"], {"status": "技术已完成", "minutes": 90})
+        self.assertEqual(technical["rectifications"], [receipt])
+        self.assertEqual(flow.technical_orders(self.db, wb.COMPANY, ("other-tech",)), [])
+
     def test_approval_snapshot_is_immutable_and_scoped(self):
         self.assertEqual(self.v1["amountCents"], 1_040_000)
         self.assertEqual(self.v2["amountCents"], 1_090_000)
@@ -211,3 +243,90 @@ class QuoteFlowTest(unittest.TestCase):
         with urlopen(url) as response:
             self.assertEqual(json.load(response), detail)
         self.assertEqual(detail["dispatch"]["recipient"], self.dispatch["recipient"])
+
+    def test_technical_order_endpoint_scopes_list_by_assignment(self):
+        self.record_dispatch()
+        item = {"versionId": self.v1["id"], "confirmedOn": flow.current_time(), "amountCents": 500,
+                "lines": [{"name": "箱体", "quantity": 2, "unitPriceCents": 250}]}
+        event_time = "2026-12-08T11:30:00+08:00"
+        personal = {"id": "SO-1", **item,
+                    "handoff": {"technicalOwner": "zhou", "needsDrawing": False, "drawingDue": "2026-12-15",
+                                "assignedAt": event_time, "contractFiles": ["合同扫描件.pdf"]},
+                    "contract": {"amountCents": 500, "payment": "款到发货"},
+                    "buyer": {"bank": "测试银行"},
+                    "activity": [{"label": "财务登记", "completedAt": event_time, "note": "内部财务备注"},
+                                 {"label": "设计任务分配", "startedAt": event_time, "visibleToTechnical": True}],
+                    "changeLog": [{"owner": "lin", "action": "修改", "at": event_time,
+                                   "changes": [{"label": "技术负责人", "after": "zhou"}], "visibleToTechnical": True}],
+                    "comments": [{"owner": "lin", "at": event_time, "text": "仅销售可见"}]}
+        supervisor = {"id": "SO-2", **item, "handoff": {"technicalOwner": "engineering-supervisor"}}
+        other_team = {"id": "SO-3", **item, "handoff": {"technicalOwner": "other-team"}}
+        unassigned = {"id": "SO-4", **item}
+        cancelled = {"id": "SO-5", **item, "handoff": {"technicalOwner": "zhou"}, "cancelled": True}
+
+        def import_orders(*orders):
+            with self.db:
+                flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": list(orders)})
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler) as server:
+            origin = f"http://127.0.0.1:{server.server_port}"
+            server.db_path, server.origins, server.role = self.path, {origin}, "sales"
+            server.workspace_tokens = {role: role + "-test-token" for role in wb.TECHNICAL_OWNERS}
+            url = origin + wb.WORKSPACE + "/technical-orders"
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def request(role, target=url, method="GET"):
+                req = Request(target, method=method, headers={
+                    "Cookie": "nodo_sales_workspace=" + server.workspace_tokens.get(role, "missing")
+                })
+                with urlopen(req) as response:
+                    return json.load(response)["orders"]
+
+            try:
+                self.assertIsNone(request("engineering"))
+                import_orders(personal, supervisor, other_team, unassigned, cancelled)
+                import_orders({"id": "SO-1", **item})
+                mine, = request("engineering")
+                self.assertEqual((mine["id"], mine["owner"]), ("SO-1", "zhou"))
+                self.assertEqual([order["id"] for order in request("engineering-supervisor")], ["SO-1", "SO-2"])
+                self.assertEqual(mine["lines"], [{"name": "箱体", "quantity": 2}])
+                self.assertNotIn("amount", mine)
+                self.assertNotIn("contract", mine)
+                self.assertNotIn("buyer", mine)
+                self.assertNotIn("contractFiles", mine["handoff"])
+                self.assertIs(mine["handoff"]["needsDrawing"], False)
+                self.assertEqual(mine["handoff"]["drawingDue"], "2026-12-15")
+                self.assertEqual(mine["handoff"]["assignedAt"], "2026-12-08T03:30:00.000+00:00")
+                self.assertEqual([event["label"] for event in mine["activity"]], ["设计任务分配"])
+                self.assertEqual(mine["changeLog"][0]["changes"][0]["after"], "zhou")
+                self.assertEqual(mine["comments"], [])
+                self.assertNotIn("versionId", mine["sourceQuote"])
+                sales_order = next(order for order in flow.sales_orders(self.db, wb.COMPANY, wb.OWNER)
+                                   if order["id"] == "SO-1")
+                self.assertEqual(sales_order["contract"], {"amount": 5, "payment": "款到发货"})
+                self.assertEqual(sales_order["handoff"]["contractFiles"], ["合同扫描件.pdf"])
+                self.assertEqual(len(sales_order["activity"]), 2)
+                self.assertEqual(sales_order["comments"][0]["text"], "仅销售可见")
+                with self.assertRaises(wb.Problem):
+                    import_orders({**personal, "activity": [{"label": "设计任务分配", "startedAt": "2026-12-09T12:00:00+08:00",
+                                                             "completedAt": event_time}]})
+                import_orders({"id": "SO-1", **item, "handoff": {"drawingDue": None}, "activity": []})
+                mine, = request("engineering")
+                self.assertNotIn("drawingDue", mine["handoff"])
+                self.assertEqual(mine["activity"], [])
+                self.assertEqual(mine["handoff"]["technicalOwner"], "zhou")
+                for role, target, method, status in (
+                    ("sales", url, "GET", 403),
+                    ("engineering-supervisor", url, "POST", 405),
+                    ("engineering", origin + flow.ORDERS, "GET", 403),
+                ):
+                    with self.subTest(role=role, target=target, method=method):
+                        with self.assertRaises(HTTPError) as denied:
+                            request(role, target, method)
+                        self.assertEqual(denied.exception.code, status)
+                import_orders({**personal, "handoff": {"technicalOwner": None}})
+                self.assertEqual(request("engineering"), [])
+            finally:
+                server.shutdown()
+                worker.join()

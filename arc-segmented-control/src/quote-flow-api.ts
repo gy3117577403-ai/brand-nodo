@@ -1,8 +1,9 @@
 import { workspaceApiOrigin } from "./selection-api";
+import type { SelectionLine } from "./selection-api";
 import type { WorkbenchOrder } from "./home-order-data";
 
 const base = workspaceApiOrigin + "/api/quote-flow";
-export const quoteChannelLabels = { email: "邮件", wechat: "微信", platform: "客户平台", other: "其他" };
+export const quoteChannelLabels = { email: "邮件", wechat: "微信", wecom: "企业微信", platform: "客户平台", other: "其他" };
 export const quoteOutcomeLabels = {
   received: "客户已收到",
   negotiating: "议价中",
@@ -63,6 +64,9 @@ export interface QuoteVersionSummary {
   dispatch: QuoteDispatch | null;
   nextFollowup: QuoteFollowup | null;
   customerOutcome?: "won" | "lost" | null;
+  versionOutcome?: "won" | "lost" | null;
+  contractId?: string | null;
+  simulation?: boolean;
   customerOutcomeNote?: string | null;
   firstFeedbackAt?: string | null;
   firstLine: ApprovedLine;
@@ -72,6 +76,8 @@ export interface QuoteVersionSummary {
 export interface QuoteVersion extends QuoteVersionSummary {
   lines: ApprovedLine[];
   followups: QuoteFollowup[];
+  simulationAttachment?: string;
+  selection?: Pick<SelectionLine, "key" | "fields" | "files" | "revisionLabel">[];
 }
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -103,6 +109,8 @@ export const registerQuoteDispatch = (id: string, body: QuoteDispatch) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/dispatch", body);
 export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recordedAt"> & { previousId: string | null }) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/followups", body);
+export const generateQuoteContract = (id: string) =>
+  request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/contract", {});
 
 const beijingOffset = 8 * 60 * 60 * 1000;
 const timestampFormat = new Intl.DateTimeFormat("zh-CN", {

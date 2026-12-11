@@ -21,8 +21,11 @@ async page => {
     await directory.getByRole("heading",{name:"客户管理"}).waitFor();
     checks.push("项目旧入口移除、五项导航的销售菜单可进入客户管理");
 
-    await tab.goto(link("?view=dashboard"));
-    await tab.getByRole("button",{name:"新建询价",exact:true}).click();
+    await directory.getByRole("button",{name:"新建客户",exact:true}).click();
+    const initial = directory.getByRole("region",{name:"建立客户档案"});
+    await initial.getByLabel("客户全称").fill("询价入口测试客户");
+    await initial.getByRole("button",{name:"建立档案"}).click();
+    await profile.getByRole("button",{name:"新建询价",exact:true}).click();
     await dialog.getByLabel("产品或零件名称").fill("折弯安装板");
     await dialog.getByLabel("期望交期").fill("2027-01-16");
     const picker = dialog.getByRole("combobox",{name:"客户名称",exact:true});
@@ -86,8 +89,8 @@ async page => {
     secondContext = await page.context().browser().newContext({viewport:{width:1360,height:880},locale:"zh-CN",reducedMotion:"reduce"});
     const fresh = await secondContext.newPage();
     fresh.setDefaultTimeout(6000);
-    await fresh.goto(link("?view=dashboard"));
-    await fresh.getByRole("button",{name:"新建询价",exact:true}).click();
+    await fresh.goto(link("?role=sales&view=customers&customer=" + encodeURIComponent(firstId)));
+    await fresh.getByRole("complementary",{name:"客户档案"}).getByRole("button",{name:"新建询价",exact:true}).click();
     const freshForm = fresh.getByRole("dialog",{name:"新建询价"});
     const freshPicker = freshForm.getByRole("combobox",{name:"客户名称"});
     await freshPicker.fill(firm);

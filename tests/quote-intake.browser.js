@@ -66,9 +66,15 @@ async page => {
     assert(await addProduct.evaluate(node => node === document.activeElement), "取消补录归还焦点");
     checks.push("只填客户即建立草稿，刷新后原单可补录，产品名与数量仍校验");
 
-    await tab.goto(url("?view=dashboard"));
-    await tab.getByRole("button", { name: "新建询价", exact: true }).click();
-    assert(await form.getByRole("combobox",{name:"客户名称",exact:true}).inputValue() === "", "新开的窗口干净");
+    await tab.goto(url("?role=sales&view=customers"));
+    await tab.getByRole("searchbox", { name: "搜索客户" }).fill(customerName);
+    await tab.locator(".customer-table tbody button[data-customer]").click();
+    await tab.getByRole("complementary", { name: "客户档案" }).getByRole("button", { name: "新建询价" }).click();
+    const inquiryCustomer = form.getByRole("combobox", { name: "客户名称", exact: true });
+    assert((await inquiryCustomer.inputValue()).includes(customerName), "客户档案带入询价客户");
+    await inquiryCustomer.fill("待补录客户");
+    await inquiryCustomer.fill("");
+    await inquiryCustomer.press("Escape");
     await form.getByLabel("需求来源").selectOption("客户来图");
     await form.getByLabel("期望交期").fill("2027-01-20");
     await form.getByLabel("产品或零件名称").fill("进线柜");

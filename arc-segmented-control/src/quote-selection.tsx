@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -31,6 +31,7 @@ import {
   explain,
   getSelection,
   kindNames,
+  markQuoteGenerated,
   openSelection,
   previewQuoteRemark,
   replaceDraftDrawing,
@@ -53,6 +54,7 @@ import {
 } from "./selection-api";
 import type { SalesDraft } from "./quote-intake-store";
 import type { QuotePriceAudit } from "./quote-price-audit";
+import type { QuoteVersion } from "./quote-flow-api";
 import "./selection.css";
 
 type Editor = { fields: Specs; reason: string; revision: number; unitPrice?: string; calculated?: boolean };
@@ -65,14 +67,17 @@ type DraftQuoteSheet = {
     unitPriceCents: number; amountCents: number; note: string; componentPrices?: Record<string, number> }[];
 };
 type Props = {
-  quote: SalesDraft;
+  quote?: SalesDraft;
+  approved?: QuoteVersion;
+  flowHistory?: ReactNode;
+  focusHistory?: boolean;
   readOnly?: boolean;
   direct?: boolean;
   initialLine: string;
   initialStagedDrawing?: string;
   onStagedDrawing?: (id: string) => void;
   openAccessoryInitially?: boolean;
-  versions: { label: string; href: string }[];
+  versions: { label: string; href: string; current?: boolean }[];
   formatAmount: (amount: number) => string;
   discountScope: string;
   onReviewControls?: (controls: {
@@ -84,7 +89,9 @@ type Props = {
   onSelectionControls?: (controls?: {
     draftOutput?: {
       reason: string;
+      submitReason: string;
       generate?: () => Promise<DraftQuoteSheet>;
+      markGenerated?: (sheet: DraftQuoteSheet) => Promise<void>;
       submit?: (button: HTMLElement) => void;
       saved: (result: QuoteOutputSettings) => void;
     };
@@ -155,11 +162,36 @@ function reviewCache(id: string): Record<string, Editor> {
     return {};
   }
 }
-function Screen({ quote, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, versions, formatAmount, discountScope, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
-  const id = quote.intake.requestId;
-  const [doc, setDoc] = useState<SelectionDoc | null>(null),
+function frozenSelection(version: QuoteVersion): SelectionDoc {
+  const saved = new Map(version.selection?.map(item => [item.key, item]));
+  const lines = version.lines.map((item, index): SelectionLine => {
+    const configuration = saved.get(item.lineId);
+    const fields = { ...Object.fromEntries(Object.keys(labels).map(name => [name, ""])),
+      extras: [], evidence: {}, material: version.material, requirements: item.specification,
+      ...configuration?.fields, quantity: String(item.quantity), unit: item.unit, quoteRemark: item.note } as Specs;
+    const files = configuration?.files?.filter(file => file.id === item.fileId) ?? [];
+    if (item.fileId && !files.length) {
+      files.push({ id: item.fileId, name: item.drawing, revisionLabel: item.revision, size: 0, sha256: "" });
+    }
+    return {
+      key: item.lineId, number: index + 1, name: item.name, fields, files, revisionLabel: item.revision,
+      material: fields.material, thickness: fields.thickness, quantity: fields.quantity, unit: fields.unit,
+      requirements: fields.requirements, revision: 0, updated: version.approvedAt, reason: "", status: "submitted",
+      unitPriceCents: item.unitPriceCents, receipt: null
+    };
+  });
+  return {
+    id: version.quoteId, code: version.code, subject: version.subject, customer: version.customer,
+    owner: version.owner, ownerId: version.ownerId ?? "", createdAt: version.approvedAt,
+    source: "", company: "", companyId: "", due: "", lines
+  };
+}
+
+export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, versions, formatAmount, discountScope, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+  const id = approved?.quoteId ?? quote!.intake.requestId;
+  const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
-  const [edits, setEdits] = useState<Record<string, Editor>>(() => reviewCache(id));
+  const [edits, setEdits] = useState<Record<string, Editor>>(() => approved ? {} : reviewCache(id));
   const [loadError, setLoadError] = useState(""),
     [attempt, retry] = useState(0),
     [busy, setBusy] = useState(false);
@@ -172,10 +204,10 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
   const addButton = useRef<HTMLButtonElement>(null);
   const preferredStagedDrawing = useRef(initialStagedDrawing);
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
-  const [workspaceTab, setWorkspaceTab] = useState("configuration");
+  const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
   const [, refreshPricingInputs] = useState(0);
-  const [legacyCalculation] = useState(() => recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
-  const [calculation, setCalculation] = useState(() => recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
+  const [legacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
+  const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState("");
   const [reason, setReason] = useState(""),
@@ -227,6 +259,7 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
     };
   }, []);
   useEffect(() => {
+    if (!quote) return;
     let current = true;
     setLoadError("");
     openSelection(quote)
@@ -250,6 +283,7 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
     return () => mq.removeEventListener("change", update);
   }, []);
   useEffect(() => {
+    if (approved) return;
     try {
       const k = "nodo.selection.edit." + id;
       if (Object.keys(edits).length) sessionStorage.setItem(k, JSON.stringify(edits));
@@ -257,7 +291,7 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
     } catch {
       /* Optional recovery in this tab. */
     }
-  }, [id, edits]);
+  }, [id, edits, Boolean(approved)]);
 
   useEffect(() => {
     if (doc) productsHeading.current?.focus({ preventScroll: true });
@@ -273,8 +307,17 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
     onSelectionControls?.({
       draftOutput: !review && !readOnly ? {
         reason: draftOutputReason,
+        submitReason: draftSubmitReason,
         generate: draftOutputReason ? undefined : generateDraftSheet,
-        submit: draftOutputReason ? undefined : button => {
+        markGenerated: async sheet => {
+          const saved = await markQuoteGenerated(id, salesSignature, sheet.lines.map(({ key, revision }) => ({ key, revision })),
+            sheet.quoteOutput?.revision ?? 0);
+          if (alive.current) {
+            setDoc(saved);
+            onChanged(saved, true);
+          }
+        },
+        submit: draftSubmitReason ? undefined : button => {
           reviewTrigger.current = button;
           setError("");
           setReviewDialog(true);
@@ -355,6 +398,12 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
   const productPriceRows = (rows: SalesPriceResult["fixed"] | undefined) =>
     rows?.every(row => Boolean(row.lineId)) ? rows.filter(row => row.lineId === line.key) : undefined;
   const detailLines = calculationLines.map(item => {
+    const finalLine = approved?.lines.find(row => row.lineId === item.key);
+    if (finalLine) return {
+      id: item.key, number: item.number, name: finalLine.name, specification: finalLine.specification,
+      material: item.fields.material, unit: finalLine.unit, quantity: finalLine.quantity,
+      unitPrice: finalLine.unitPriceCents / 100, amount: finalLine.amountCents / 100,
+    };
     const priced = review ? undefined : quoteLines?.find(row => row.id === item.key);
     if (priced) return { ...priced, number: item.number, name: item.name };
     const fields = item.key === line.key ? f : item.fields;
@@ -396,6 +445,11 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
     : !calculation ? "请在「报价」页签提交整单核算，再生成报价单。"
     : calculationStale ? "报价数据已更改，请在「报价」页签重新提交核算。"
     : "";
+  const generated = doc.draftQuoteGenerated;
+  const draftSubmitReason = draftOutputReason || (generated?.signature === salesSignature &&
+    generated.lines.length === salesLines.length &&
+    generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision)
+    ? "" : "请先按当前报价生成报价单。");
 
   async function generateDraftSheet(): Promise<DraftQuoteSheet> {
     if (!doc || !calculation || draftOutputReason) throw new Error(draftOutputReason || "请先完成整单报价核算。");
@@ -855,7 +909,7 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
             <section className="quote-pricing-breakdowns" aria-label={selectedProduct + "的报价明细"}>
               <div className="quote-product-pricing-summary">
                 <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项附件" : "无附件"}</small></div>
-                <div><small>本产品小计</small><strong className="tabular">{calculationAmount(review ? productReviewAmount : productPrice?.amount)}</strong></div>
+                <div><small>本产品小计</small><strong className="tabular">{calculationAmount(review || approved ? productReviewAmount : productPrice?.amount)}</strong></div>
               </div>
               <PriceBreakdown label="固定报价" rows={productPriceRows(quoteResult?.fixed)} formatAmount={formatAmount}/>
               <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted)} formatAmount={formatAmount}/>
@@ -886,13 +940,15 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
           </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
             <dl className="sales-workspace-summary sel-sidebar-summary">
-              <div><dt>当前版本</dt><dd>{review?.version ?? "草稿"}</dd></div>
-              <div><dt>当前环节</dt><dd>{review ? review.status === "revision" ? "待修改" : "待审批" : statusNames[line.status]}</dd></div>
+              <div><dt>当前版本</dt><dd>{approved?.version ?? review?.version ?? "草稿"}</dd></div>
+              <div><dt>当前环节</dt><dd>{approved ? (approved.contractId ? "合同" : approved.dispatch ? "报价发出" : "待发出") :
+                review ? review.status === "revision" ? "待修改" : "待审批" : statusNames[line.status]}</dd></div>
               <div><dt>负责人</dt><dd>{doc.owner || "—"}</dd></div>
             </dl>
             {versions.length > 0 && <ul className="sel-version-list">
-              {versions.map(version => <li key={version.href}><a href={version.href}>{version.label}</a></li>)}
+              {versions.map(version => <li key={version.href}><a href={version.href} aria-current={version.current ? "page" : undefined}>{version.label}</a></li>)}
             </ul>}
+            {flowHistory}
             {previousDrawings.length > 0 && <>
               <h3>历史图纸</h3>
               <ul className="sel-version-list">
@@ -1075,9 +1131,9 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
         </DialogContent>
       </Dialog>
       <Dialog open={reviewDialog} onOpenChange={open => { if (!busy) setReviewDialog(open); }}>
-        <DialogContent className="arc-workbench-theme sel-dialog" title={direct ? "定稿报价单" : review ? "重新提交审核" : "提交审核"}
+        <DialogContent className="arc-workbench-theme sel-dialog" title="提交审核"
           description={doc.code + " · " + (review?.version ?? "V1") + (direct
-            ? " 将保存为正式报价，随后可登记发出。" : " 将提交给销售主管审核，送审期间报价内容只读。")}
+            ? " 按主管权限提交并确认，随后进入待发出。" : " 将提交给销售主管审核，送审期间报价内容只读。")}
           onOpenAutoFocus={event => { event.preventDefault(); reviewCancel.current?.focus(); }}
           onCloseAutoFocus={event => {
             event.preventDefault();
@@ -1087,32 +1143,32 @@ function Screen({ quote, readOnly = false, direct = false, initialLine, initialS
           {error && <p role="alert">{error}</p>}
           <div className="sel-dialog-actions">
             <Button ref={reviewCancel} type="button" variant="secondary" disabled={busy} onClick={() => setReviewDialog(false)}>取消</Button>
-            <Button type="button" variant="primary" disabled={busy || (review ? !revising : Boolean(draftOutputReason))} onClick={() => void change(
+            <Button type="button" variant="primary" disabled={busy || (review ? !revising : Boolean(draftSubmitReason))} onClick={() => void change(
               async () => {
                 if (review) return resubmitQuoteReview(id, review.round, doc.lines);
                 const sheet = await generateDraftSheet();
                 return submitQuoteReview(id, sheet.quoteOutput?.revision ?? 0, salesLines.map((item, index) => ({
                   ...item, configuration: { ...calculationLines[index].fields, series: item.fields.series },
-                })), direct);
+                })), direct, generated?.at);
               },
               () => {
                 for (const item of doc.lines) forget(item.key);
                 setReviewDialog(false);
-                setNotice(direct ? "报价单已定稿，可以登记发出。" : review ? "已重新提交，等待销售主管审核。" : "已提交，等待销售主管审核。");
+                setNotice(direct ? "审核已通过，可以发出报价。" : review ? "已重新提交，等待销售主管审核。" : "已提交，等待销售主管审核。");
               },
-            )}>{busy ? "提交中…" : direct ? "确认定稿" : "确认提交审核"}</Button>
+            )}>{busy ? "提交中…" : "确认提交审核"}</Button>
           </div>
         </DialogContent>
       </Dialog>
     </section>
     <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={detailLines} costs={costResult?.costs}
-      total={revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
+      total={approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
       accessories={detailAccessories} />
   </>;
 }
 export function mountQuoteSelection(host: HTMLElement, props: Props) {
   const root = createRoot(host);
-  root.render(<Screen {...props} />);
+  root.render(<QuoteSelectionScreen {...props} />);
   return () => root.unmount();
 }

@@ -349,6 +349,11 @@ def submit_sales_review(db, qid, data, *, direct=False):
     settings = doc.get("draftQuoteOutput", {})
     need(type(data.get("outputRevision")) is int and settings.get("revision", 0) == data["outputRevision"],
          "报价单已更新，请重新核对后提交。", 409)
+    if "generatedAt" in data:
+        generated = doc.get("draftQuoteGenerated", {})
+        need(generated.get("at") == data["generatedAt"] and
+             generated.get("lines") == [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]],
+             "请按当前明细重新生成报价单后再提交。", 409)
     checked = []
     for line, item in calculation_rows(doc, data.get("lines")):
         configuration = item.get("configuration")
@@ -752,6 +757,22 @@ def save_quote_output(db, qid, data):
     return updated
 
 
+def mark_quote_generated(db, qid, data):
+    quote = record(db, qid)
+    doc = documents(db, qid)
+    need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
+    revisions = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
+    need(bool(revisions) and data.get("lines") == revisions and
+         data.get("outputRevision") == doc.get("draftQuoteOutput", {}).get("revision", 0),
+         "报价明细已变化，请重新生成。", 409)
+    signature = data.get("signature")
+    need(isinstance(signature, str) and 0 < len(signature) <= 512 * 1024, "报价单核算信息无效。")
+    header = json.loads(quote["header"])
+    header["draftQuoteGenerated"] = {"at": now(), "signature": signature, "lines": revisions}
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    return documents(db, qid)
+
+
 def save_line(db, qid, lid, data):
     doc = documents(db, qid)
     need(not doc["hasOfficialVersion"], "此报价已有正式版本。", 409)
@@ -1080,10 +1101,12 @@ def save_official_quote(db, quote, snapshot, number, at, *, direct=False):
         "lines": lines,
     }]}
     quote_flow.import_approved_versions(db, COMPANY, quote["owner"], approved)
+    stored = db.execute("SELECT id,snapshot FROM quote_versions WHERE quote_id=? AND number=?", (qid, number)).fetchone()
+    frozen = {**json.loads(stored["snapshot"]), "selection": snapshot["lines"]}
+    db.execute("UPDATE quote_versions SET snapshot=? WHERE id=?", (encoded(frozen), stored["id"]))
     nature = header.get("draftQuoteOutput", {}).get("orderNature")
     if nature:
-        version_id = db.execute("SELECT id FROM quote_versions WHERE quote_id=? AND number=?", (qid, number)).fetchone()["id"]
-        header.setdefault("versionQuoteOutputs", {})[version_id] = {"revision": 1, "orderNature": nature, "edits": {}}
+        header.setdefault("versionQuoteOutputs", {})[stored["id"]] = {"revision": 1, "orderNature": nature, "edits": {}}
         db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
 
 
@@ -1150,6 +1173,17 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("BEGIN")
                     orders = quote_flow.technical_orders(db, COMPANY, owners)
                 return self.reply(200, encoded({"orders": orders}).encode())
+            finally:
+                db.close()
+        if path == WORKSPACE + "/order-rectifications":
+            need(self.role in ("sales", "supervisor"), "当前岗位无权下发整改单。", 403)
+            data = self.workspace_post(origin)
+            db = connect(self.server.db_path)
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = quote_flow.issue_rectification(db, COMPANY, self.account_id, self.role == "supervisor", data)
+                return self.reply(200, encoded(result).encode())
             finally:
                 db.close()
         need(self.role == "supervisor", "当前岗位无权查看或处理团队审批。", 403)
@@ -1254,7 +1288,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
                               else quote_flow.versions(db, COMPANY, read_owner))
             else:
-                need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups"},
+                need(self.command == "POST" and len(parts) == 2 and parts[1] in {"dispatch", "followups", "contract"},
                      "报价版本接口不存在。", 404)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "quote-flow",
                      "请求来源无效。", 403)
@@ -1262,7 +1296,8 @@ class Handler(BaseHTTPRequestHandler):
                 need(0 < length <= 64 * 1024, "报价记录内容过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请求格式无效。", 400)
-                apply = quote_flow.register_dispatch if parts[1] == "dispatch" else quote_flow.add_followup
+                apply = {"dispatch": quote_flow.register_dispatch, "followups": quote_flow.add_followup,
+                         "contract": quote_flow.generate_contract}[parts[1]]
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     result = apply(db, COMPANY, owner, parts[0], data)
@@ -1560,6 +1595,8 @@ class Handler(BaseHTTPRequestHandler):
                             result = delete_draft(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "quote-output" and self.command == "PUT":
                             result = save_quote_output(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "quote-generated" and self.command == "POST":
+                            result = mark_quote_generated(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "lines" and self.command == "POST":
                             result = append_product(db, uid(rest[0]), data)
                         elif len(rest) == 3 and rest[1] == "lines" and self.command == "PUT":
