@@ -8,11 +8,11 @@ def form(page, message=""):
     title = "修改密码" if changing else "登录工作台"
     fields = (
         '<label>当前密码<input name="password" type="password" autocomplete="current-password" required></label>'
-        '<label>新密码<input name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>'
-        '<label>确认新密码<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>'
+        '<label>新密码<input name="new_password" type="password" autocomplete="new-password" required></label>'
+        '<label>确认新密码<input name="confirmation" type="password" autocomplete="new-password" required></label>'
         if changing else
         '<label>工号<input name="username" autocomplete="username" maxlength="64" required autofocus></label>'
-        '<label>密码<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'
+        '<label>密码<input name="password" type="password" autocomplete="current-password" required></label>'
     )
     feedback = f'<p role="status">{escape(message)}</p>' if message else ""
     return f"""<!doctype html>

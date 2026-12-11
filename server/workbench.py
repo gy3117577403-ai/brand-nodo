@@ -1296,7 +1296,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(self.command == "POST", "登录地址无效。", 405)
                     form = self.form_data()
                     username, password = form.get("username", "").strip().lower(), form.get("password", "")
-                    need(accounts.LOGIN_NAME.fullmatch(username) and 0 < len(password) <= 128,
+                    need(accounts.LOGIN_NAME.fullmatch(username) and password,
                          "工号或密码不正确。", 401)
                     self.server.login_attempts.take(username)
                     need(self.server.auth_slots.acquire(blocking=False), "登录繁忙，请稍候重试。", 429)
@@ -1329,7 +1329,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(self.command == "POST", "改密地址无效。", 405)
                     form = self.form_data()
                     old, password = form.get("password", ""), form.get("new_password", "")
-                    need(0 < len(old) <= 128 and 12 <= len(password) <= 128, "请填写当前密码和 12 至 128 字符的新密码。")
+                    need(old and password, "请填写当前密码和新密码。")
                     need(password == form.get("confirmation") and password != old, "请确认两次新密码一致，并使用不同的密码。")
                     with db:
                         db.execute("BEGIN IMMEDIATE")

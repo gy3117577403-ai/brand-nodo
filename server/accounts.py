@@ -83,7 +83,7 @@ def password_hash(password, salt):
 
 
 def password_fields(password):
-    need(12 <= len(password) <= 128, "密码须为 12 至 128 个字符。")
+    need(bool(password), "请输入密码。")
     salt = secrets.token_bytes(16)
     return salt, password_hash(password, salt)
 

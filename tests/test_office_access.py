@@ -123,6 +123,39 @@ class OfficeAccessTests(unittest.TestCase):
             wb.accounts.revoke(db, row["id"])
         self.assertEqual(client.request(BASE + "/quotes")[0], 401)
 
+    def test_password_entry_uses_user_selected_lengths(self):
+        username = "eng-password"
+        short_password = "271"
+        long_password = "office-test-" * 11
+        with closing(wb.connect(self.path)) as db, db:
+            wb.accounts.create(db, username, username, "engineering", "office", False, short_password, "test")
+
+        client = Client(self.origin)
+        self.assertNotIn(b'maxlength="128"', client.request("/login")[2])
+        self.assertEqual(client.request("/login", form={"username": username, "password": ""})[0], 401)
+        code, headers, _ = client.request("/login", form={"username": username, "password": short_password})
+        self.assertEqual(code, 303)
+        self.assertEqual(headers["Location"], "/account/password")
+
+        code, _, body = client.request("/account/password")
+        self.assertEqual(code, 200)
+        self.assertNotIn(b"minlength=", body)
+        self.assertNotIn(b"maxlength=", body)
+        for invalid_password, confirmation in (("", ""), (long_password, short_password)):
+            code, _, _ = client.request("/account/password", form={
+                "password": short_password, "new_password": invalid_password, "confirmation": confirmation,
+            })
+            self.assertEqual(code, 422)
+        code, _, _ = client.request("/account/password", form={
+            "password": short_password, "new_password": long_password, "confirmation": long_password,
+        })
+        self.assertEqual(code, 303)
+        self.assertEqual(client.request("/logout", form={})[0], 303)
+        code, headers, _ = client.request("/login", form={"username": username, "password": long_password})
+        self.assertEqual(code, 303)
+        self.assertEqual(headers["Location"], "/")
+        self.assertIn(b'"role":"engineering"', client.request("/")[2])
+
     def test_customer_and_quote_scope_with_complete_handoff(self):
         sales, peer = self.login("sales-a"), self.login("sales-b")
         engineer, eng_peer = self.login("eng-a"), self.login("eng-b")
