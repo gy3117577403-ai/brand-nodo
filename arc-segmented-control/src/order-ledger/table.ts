@@ -1,0 +1,128 @@
+import { activeOwner, arrange, deadline, deliveryInfo, overview, type Column, type Field, type Labels, type Layout,
+  type Order, type Person, type Selection } from "./data";
+
+export interface TableContext {
+  stages: Labels;
+  person: Person;
+  groups: Record<string, { label: string; columns: Field[] }>;
+  money: (amount: number | null) => string;
+  field: (order: Order, column: Field, line?: unknown) => string;
+  stage: (key: string) => string;
+  url: (id: string) => URL;
+  escape: (value: unknown) => string;
+  head: HTMLTableSectionElement;
+  rows: HTMLTableSectionElement;
+  table: HTMLTableElement;
+}
+
+export function columnsFor(ctx: TableContext, fields: string) {
+  if (fields === "overview") return overview;
+  return (ctx.groups[fields]?.columns ?? []).map<Column>(field => ({
+    key: field[1], label: field[0], width: Math.max(118, field[0].length * 14 + 52), field,
+  }));
+}
+
+function displayCell(order: Order, key: string, today: string, ctx: TableContext) {
+  const { escape: esc, stage, money, person, stages } = ctx;
+  const secondary = (value?: string) => value ? `<small title="${esc(value)}">${esc(value)}</small>` : "";
+  const primary = (value: string) => `<span class="ol-main" title="${esc(value)}">${esc(value)}</span>`;
+  switch (key) {
+    case "name":
+      return primary(order.name) + secondary([order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · "));
+    case "stage":
+      return stage(order.stage) + secondary(order.currentNode !== stages[order.stage]?.label ? order.currentNode : "");
+    case "actor": {
+      const id = activeOwner(order, stages);
+      const name = person(id, id === order.owner ? order.ownerName : undefined);
+      return name ? primary(name) : secondary(order.stage === "closed" ? "已结束" : "未记录");
+    }
+    case "due": {
+      const { tone, text } = deadline(order, today);
+      return `<span class="ol-date" data-tone="${tone}">${order.due ? primary(order.due) : ""}${secondary(text || (!order.due ? "未记录" : ""))}</span>`;
+    }
+    case "delivery": {
+      const info = deliveryInfo(order);
+      return info.percent == null ? secondary(info.label) :
+        `<span class="ol-shipped" title="${esc(info.signed)}">${esc(info.label)}</span><progress aria-label="已发货比例" value="${info.percent}" max="100"></progress>`;
+    }
+    case "amount": return `<span class="ol-money">${money(order.amount ?? null)}</span>`;
+    case "owner": return primary(person(order.owner, order.ownerName) || "未记录");
+    case "confirmedOn": return ctx.field(order, ["", "confirmedOn", "date"]);
+    case "contractNumber": case "type": return primary(order[key] || "—");
+    default: return "";
+  }
+}
+
+const previewIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16M6 9l3 3-3 3"/></svg>';
+// Use the space left by the navigation rail, not the width of the entire window.
+export function density(width: number) {
+  return width < 736 ? "split" : width < 982 ? "laptop" : "full";
+}
+export function renderRows(ctx: TableContext, orders: Order[], selection: Selection, layout: Layout, today: string, empty: string, selected: string) {
+  const { fields, sort } = selection;
+  const { rows, head, table, escape: esc } = ctx;
+  const compact = fields === "overview";
+  const all = fields === "all";
+  const groups = all ? Object.keys(ctx.groups) : [fields];
+  const grouped = groups.map(group => ({
+    label: ctx.groups[group].label,
+    columns: all ? ctx.groups[group].columns.map<Column>(field => ({
+      key: field[1], label: field[0], width: Math.max(125, field[0].length * 14 + 50), field,
+    })) : arrange(columnsFor(ctx, group), layout).filter(c => !c.hidden)
+  }));
+  const size = compact && !layout.length ? density(table.parentElement!.clientWidth || 1000) : "full";
+  table.dataset.density = size;
+  const narrow = size !== "full";
+  const split = size === "split";
+  const widthsByKey: Record<string, number> = { stage: 108, actor: 101, due: 106, delivery: 117, amount: 122 };
+  const columns = grouped.flatMap(group => group.columns)
+    .filter(col => !(narrow && col.key === "name" || split && col.key === "delivery"))
+    .map(col => narrow ? { ...col, width: widthsByKey[col.key] ?? col.width } : col);
+  const byLine = all || fields === "lines";
+  const pinWidth = narrow ? 166 : compact ? 193 : 168;
+  table.dataset.layout = fields;
+  table.style.setProperty("--ledger-code-width", pinWidth + "px");
+  table.style.setProperty("--ledger-total", (pinWidth + (compact ? 0 : 150) + columns.reduce((n,c) => n + c.width, 0)) + "px");
+  const header = (label: string, key: string, width: number, cls = "") => {
+    const active = sort?.key === key;
+    const direction = active ? (sort.direction === 1 ? "ascending" : "descending") : "none";
+    const sortable = !key.startsWith("line.");
+    const arrow = active ? (sort.direction === 1 ? "↑" : "↓") : "↕";
+    return `<th scope="col" style="width:${width}px" class="${cls}"${sortable ? ' aria-sort="' + direction + '"' : ""}>` +
+      (sortable ? `<button type="button" data-ol-sort="${esc(key)}" title="按${esc(label)}排序">${esc(label)}<span aria-hidden="true">${arrow}</span></button>` : esc(label)) + "</th>";
+  };
+  const pins = header(compact ? "订单编号 / 客户" : "订单编号", "id", pinWidth, "order-ledger-pin order-ledger-code") +
+    (compact ? "" : header("客户 / 需方", "customer", 150, "order-ledger-pin order-ledger-customer"));
+  const aligned = (col: Column) => col.key === "amount" || col.field?.[2] === "money" ? "ol-end" : "";
+  // A real colgroup keeps sticky cells aligned with the header even in the multi-row view.
+  let widths = table.querySelector<HTMLTableColElement>("colgroup.ol-widths");
+  if (!widths) {
+    widths = document.createElement("colgroup");
+    widths.className = "ol-widths";
+    table.insertBefore(widths, head);
+  }
+  widths.innerHTML = [pinWidth, ...(compact ? [] : [150]), ...columns.map(col => col.width)]
+    .map(width => `<col style="width:${width}px">`).join("");
+  head.innerHTML = (all ? `<tr><th colspan="2" class="order-ledger-pin">订单</th>${grouped.map(group =>
+    `<th scope="colgroup" colspan="${group.columns.length}">${esc(group.label)}</th>`).join("")}</tr>` : "") +
+    `<tr>${pins}${columns.map(col => header(col.label, col.key, col.width, aligned(col))).join("")}</tr>`;
+  if (!orders.length) {
+    rows.innerHTML = `<tr><td class="empty-table" colspan="${columns.length + (compact ? 1 : 2)}">${empty}</td></tr>`;
+    return;
+  }
+  rows.innerHTML = orders.flatMap(order => {
+    const lines = byLine && order.lines?.length ? order.lines : [undefined];
+    const id = esc(order.id);
+    const customer = esc(order.customer || "未记录客户");
+    const link = esc(ctx.url(order.id).href);
+    return lines.map((line, index) => `<tr class="data-row${order.id === selected ? " is-selected" : ""}" data-project="${id}" data-line-index="${index}">
+      <td class="order-ledger-pin order-ledger-code"><div class="ol-identity">
+        <div><a class="project-trigger" href="${link}" title="打开订单 ${id}">${id}</a>
+        ${compact ? `<small title="${customer}">${customer}</small>${narrow ? `<small class="ol-subproject" title="${esc(order.name)}">${esc(order.name)}</small>` : ""}` : line ? `<small>第 ${index+1} 行</small>` : ""}</div>
+        <button class="ol-preview" type="button" aria-haspopup="dialog" aria-label="快速预览 ${id}" title="快速预览（空格）">${previewIcon}</button>
+      </div></td>
+      ${compact ? "" : `<td class="order-ledger-pin order-ledger-customer">${customer}</td>`}
+      ${columns.map(col => `<td class="${aligned(col)}">${col.field ? ctx.field(order, col.field, line) : displayCell(order, col.key, today, ctx)}${split && col.key === "amount" ? `<small>${esc(deliveryInfo(order).label)}</small>` : ""}</td>`).join("")}
+    </tr>`);
+  }).join("");
+}

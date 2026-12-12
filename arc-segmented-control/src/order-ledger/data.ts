@@ -1,0 +1,149 @@
+import type { WorkbenchOrder } from "../home-order-data";
+
+export interface Order extends WorkbenchOrder {
+  ownerName?: string;
+  currentOwner?: string;
+  contractNumber?: string;
+  type?: string;
+  handoff?: { technicalOwner?: string; drawingDue?: string; drawingStatus?: string };
+  lines?: { code?: string; name: string; specification?: string; quantity?: number; unit?: string; amount?: number }[];
+  activity?: { label: string; owner?: string; startedAt?: string; completedAt?: string; note?: string }[];
+  delivery?: { shipped?: number; received?: number; batches?: unknown[]; status?: string };
+  batches?: unknown[];
+  changes?: unknown[];
+  finance?: { invoiceStatus?: string; invoicedAmount?: number; settledAmount?: number };
+}
+
+export const emptyFilters = { customer: "", type: "", owner: "", actor: "", node: "", from: "", through: "" };
+export type Filters = typeof emptyFilters;
+export type Sort = { key: string; direction: 1 | -1 } | null;
+export interface Selection {
+  query: string;
+  status: string;
+  orderStatus: string;
+  fields: string;
+  filters: Filters;
+  sort: Sort;
+}
+export type Labels = Record<string, { label: string }>;
+export type Person = (id?: string, name?: string) => string;
+export type Field = [label: string, path: string, type?: string];
+export interface Column { key: string; label: string; width: number; hidden?: boolean; field?: Field }
+export type Layout = Pick<Column, "key" | "width" | "hidden">[];
+export const overview: Column[] = [
+  { key: "name", label: "项目 / 来源报价", width: 166 },
+  { key: "stage", label: "业务阶段", width: 122 },
+  { key: "actor", label: "当前负责人", width: 115 },
+  { key: "due", label: "承诺交期", width: 115 },
+  { key: "delivery", label: "交付进度", width: 134 },
+  { key: "amount", label: "订单金额", width: 132 },
+  { key: "contractNumber", label: "合同编号", width: 155, hidden: true },
+  { key: "confirmedOn", label: "订单确认日期", width: 146, hidden: true },
+  { key: "owner", label: "订单负责人", width: 116, hidden: true },
+  { key: "type", label: "订单类型", width: 104, hidden: true },
+];
+
+export function arrange(columns: Column[], saved?: Layout): Column[] {
+  if (!Array.isArray(saved)) return columns;
+  const left = new Map(columns.map(c => [c.key, c]));
+  const result: Column[] = [];
+  for (const item of saved) {
+    const column = left.get(item?.key);
+    if (!column) continue;
+    left.delete(column.key);
+    result.push({ ...column, width: Number.isInteger(item.width) ? Math.max(100, Math.min(380, item.width)) : column.width,
+      hidden: typeof item.hidden === "boolean" ? item.hidden : column.hidden });
+  }
+  return [...result, ...left.values()];
+}
+
+export function activeOwner(order: Order, stages: Labels) {
+  if (order.stage === "closed") return "";
+  const node = order.currentNode || stages[order.stage]?.label;
+  const active = order.activity?.filter(entry => entry.label === node && entry.startedAt && !entry.completedAt)
+    .sort((a, b) => Date.parse(b.startedAt!) - Date.parse(a.startedAt!))[0];
+  return active?.owner || order.currentOwner ||
+    (order.stage === "technical" ? order.handoff?.technicalOwner : "") || "";
+}
+
+const oneDay = 86400000;
+export function daysLeft(order: Order, today: string) {
+  if (!order.due || order.stage === "closed") return null;
+  const days = (Date.parse(order.due) - Date.parse(today)) / oneDay;
+  return Number.isInteger(days) ? days : null;
+}
+export function deadline(order: Order, today: string) {
+  const days = daysLeft(order, today);
+  if (days == null) return { tone: "", text: !order.due && order.stage !== "closed" ? "交期待确认" : "" };
+  if (days < 0) return { tone: "late", text: "逾期 " + -days + " 天" };
+  return { tone: days <= 6 ? "soon" : "", text: days ? "剩 " + days + " 天" : "今天到期" };
+}
+export function matches(order: Order, { filters: f, query }: Selection, stages: Labels, person: Person) {
+  const actor = activeOwner(order, stages);
+  if (f.owner && f.owner !== order.owner || f.actor && f.actor !== actor ||
+    f.customer && f.customer !== order.customer || f.type && f.type !== order.type ||
+    f.node && f.node !== order.currentNode || f.from && (!order.due || order.due < f.from) ||
+    f.through && (!order.due || order.due > f.through)) return false;
+  if (!query.trim()) return true;
+  const values = [order.id, order.name, order.customer, order.contractNumber, order.sourceQuote?.code, order.type,
+    order.sourceQuote?.version, order.currentNode, stages[order.stage]?.label, person(order.owner, order.ownerName),
+    person(actor, actor === order.owner ? order.ownerName : undefined),
+    ...(order.lines ?? []).flatMap(line => [line.code, line.name, line.specification])].join("\n").toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every(token => values.includes(token));
+}
+
+export function statusKnown(order: Order, status: string, finance?: Order["finance"]) {
+  if (status === "invoice") return [finance, order.finance].some(item => item?.invoiceStatus ||
+    Number.isFinite(item?.invoicedAmount) && Number.isFinite(item?.settledAmount));
+  if (order.stage === "closed") return false;
+  const delivery = order.delivery;
+  if (status === "change") return Array.isArray(order.changes) || delivery?.status === "变更处理中";
+  if (["plan", "ship", "partial"].includes(status)) {
+    const batches = delivery?.batches ?? order.batches;
+    return !!delivery?.status || (delivery?.shipped ?? 0) > 0 ||
+      Array.isArray(batches) && (!batches.length || Number.isFinite(delivery?.shipped));
+  }
+  if (status === "drawing-overdue") return !!order.handoff?.drawingDue;
+  if (status === "delivery-overdue" || status === "soon") return !!order.due;
+  return true;
+}
+
+export function deliveryInfo(order: Order) {
+  const { received, shipped, status } = order.delivery ?? {};
+  const lines = order.lines ?? [];
+  // Never sum incompatible units or substitute a missing shipment count with zero.
+  const unit = lines[0]?.unit;
+  const total = lines.length && unit && lines.every(line => line.unit === unit && Number.isFinite(line.quantity))
+    ? lines.reduce((sum, line) => sum + line.quantity!, 0) : 0;
+  const valid = Number.isFinite(shipped) && shipped! >= 0 && total > 0 && shipped! <= total;
+  return {
+    label: Number.isFinite(shipped) ? "已发 " + shipped + (valid ? " / " + total + " " + unit : "") :
+      status || (Number.isFinite(received) ? "已签收 " + received : "暂无交付记录"),
+    percent: valid ? shipped! / total * 100 : null,
+    signed: Number.isFinite(received) ? "已签收 " + received + (total ? " " + unit : "") : "暂无签收记录",
+  };
+}
+
+const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+export function sortOrders(rows: Order[], sort: Sort, stages: Labels, person: Person) {
+  if (!sort) return rows;
+  const { key, direction } = sort;
+  const value = (order: Order) => {
+    if (key === "actor") {
+      const id = activeOwner(order, stages);
+      return person(id, id === order.owner ? order.ownerName : undefined);
+    }
+    if (key === "owner") return person(order.owner, order.ownerName);
+    if (key === "delivery") return deliveryInfo(order).percent;
+    if (key === "stage") return Object.keys(stages).indexOf(order.stage);
+    if (key === "confirmedOn") return order.confirmedOn ? Date.parse(order.confirmedOn) : null;
+    return key.split(".").reduce<unknown>((part, name) => part && typeof part === "object" && Object.hasOwn(part, name)
+      ? (part as Record<string, unknown>)[name] : undefined, order);
+  };
+  const missing = (v: unknown) => v == null || v === "" || Number.isNaN(v);
+  return rows.map(order => ({ order, key: value(order) })).sort((a, b) => {
+    if (missing(a.key) || missing(b.key)) return Number(missing(a.key)) - Number(missing(b.key));
+    return direction * (typeof a.key === "number" && typeof b.key === "number"
+      ? a.key - b.key : collator.compare(String(a.key), String(b.key)));
+  }).map(row => row.order);
+}

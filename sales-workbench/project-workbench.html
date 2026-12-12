@@ -668,7 +668,7 @@
       scrollbar-width: thin;
     }
     .order-record-status ol { display: grid; margin: 0; padding: 0; list-style: none; }
-    .order-record-stages { grid-template-columns: repeat(2, minmax(46px, 1fr)) minmax(188px, 3.5fr) minmax(46px, 1fr); gap: 6px; }
+    .order-record-stages { grid-template-columns: repeat(2, minmax(46px, 1fr)) minmax(188px, 3.5fr) repeat(3, minmax(46px, 1fr)); gap: 6px; }
     .order-record-stages > li { position: relative; display: flex; align-items: center; min-width: 0; }
     .order-record-stage-label,
     .order-record-steps li {
@@ -1065,7 +1065,7 @@
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-funnel-20261212">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-orders-20261213">
 </head>
 <body>
   <div class="workspace">
@@ -1799,13 +1799,11 @@
                   <span class="sr-only">搜索项目名称或编号</span>
                   <input type="search" id="project-search" placeholder="搜索项目名称或编号" autocomplete="off">
                 </label>
-                <div class="order-ledger-tools" id="order-ledger-tools" hidden>
-                  <select class="button" id="order-type" aria-label="订单类型"><option value="">全部订单类型</option></select>
-                  <select class="button" id="order-customer" aria-label="客户"><option value="">全部客户</option></select>
-                </div>
+                <div class="order-ledger-tools" id="order-ledger-tools" hidden></div>
                 <button type="button" class="button ghost" id="clear-all" hidden>清除筛选</button>
               </div>
               <select class="button order-field-picker" id="order-fields" aria-label="显示字段" hidden></select>
+              <div id="order-filter-tags" aria-label="已选条件" hidden></div>
             </header>
             <div class="table-scroll" id="table-scroll">
               <table aria-label="订单管理">
@@ -1979,6 +1977,8 @@
                 </ol>
               </li>
               <li data-stage="质量"><span class="order-record-stage-label">质量</span></li>
+              <li data-stage="交付"><span class="order-record-stage-label">交付</span></li>
+              <li data-stage="完成"><span class="order-record-stage-label">完成</span></li>
             </ol>
           </section>
         </header>
@@ -1991,8 +1991,10 @@
               <button type="button" class="button icon-button" data-order-nav="next" aria-label="下一张" title="下一张"><span aria-hidden="true">›</span></button>
               <button type="button" class="button icon-button" data-order-nav="last" aria-label="最后一张" title="最后一张"><span aria-hidden="true">≫</span></button>
             </div>
+            <button type="button" class="button" id="order-copy-code">复制编号</button>
             <button type="button" class="button" id="order-rectification-new" aria-haspopup="dialog" hidden>下发整改单</button>
             <span class="queue-count" id="order-rectification-result" role="status"></span>
+            <button type="button" class="button primary" id="order-related-tab"></button>
             <button type="button" class="button icon-button" id="order-record-refresh" aria-label="更新数据" title="更新数据"><span aria-hidden="true">↻</span></button>
           </div>
         </section>
@@ -2052,7 +2054,7 @@
       <button class="button" type="submit">退出登录</button>
     </form>
   </dialog>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-funnel-20261212"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-orders-20261213"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
   <script src="/sales-workbench/workbench-sales.js?v=nodo-workspace-20261212b"></script>
@@ -2173,8 +2175,7 @@
       tools: byId("order-ledger-tools"),
       metrics: byId("order-ledger-metrics"),
       fields: byId("order-fields"),
-      type: byId("order-type"),
-      customer: byId("order-customer"),
+      tags: byId("order-filter-tags"),
       head: document.createElement("thead")
     };
     ledger.projectColumns = [...ledger.table.querySelectorAll("colgroup, thead")];
@@ -2213,10 +2214,8 @@
     const accountProfileDialog = byId("account-profile-dialog");
     const sortButtons = [...document.querySelectorAll("[data-sort]")];
     const orderDetailTabs = [
-      ["quote", "相关报价"], ["parties", "需供双方", true], ["contract", "合同内容", true],
-      ["proofreading", "合同校对", true], ["notice", "合同通知"], ["design", "设计任务分配"],
-      ["procurement", "物料申购管理"],
-      ["finance", "财务登记", true], ["review", "合同评审审批", true]
+      ["products", "产品明细"], ["agreement", "合同与评审", true], ["execution", "生产与交付"],
+      ["finance", "回款与开票", true], ["updates", "动态与附件"]
     ];
     for (const [id, label, salesOnly] of orderDetailTabs) {
       const tab = document.createElement("button");
@@ -2247,20 +2246,29 @@
       mine: project => project.owner === homeOwnerId && (state.orders || project.stage !== "closed"),
       attention: project => isOverdue(project) || project.stage === "review"
     };
+    const desk = window.WorkbenchArcScope.orderDesk;
+    const orderPerson = (id, name) => id ? (people[id]?.name || name || id) : "";
     const state = { scope: "all", role: "all", status: "all", query: "", selected: null, tab: "overview", sort: null,
-      orders: false, fields: "overview", type: "", customer: "", orderStatus: "", orderRange: null };
+      orders: false, fields: "overview", filters: desk.emptyFilters, orderStatus: "", orderRange: null };
     const orderStatuses = [
+      { value: "", label: "全部" },
+      { value: "assigned", label: "待我处理" },
+      { value: "undated", label: "交期待确认" },
+      { value: "soon", label: "7 天内到期" },
+      { value: "delivery-overdue", label: "交期超期" },
       { value: "invoice", label: "待开票" },
       { value: "plan", label: "待交付计划" },
       { value: "ship", label: "待发货" },
       { value: "partial", label: "分批交付中" },
       { value: "change", label: "变更处理中" },
-      { value: "drawing-overdue", label: "出图超期" },
-      { value: "delivery-overdue", label: "交期超期" }
+      { value: "drawing-overdue", label: "出图超期" }
     ];
 
     function orderStatusMatches(order, status, finance, today) {
       if (!status) return true;
+      if (status === "assigned") return desk.activeOwner(order, orderStages) === homeOwnerId;
+      if (status === "undated") return !order.due && order.stage !== "closed";
+      if (status === "soon") return desk.deadline(order, today).tone === "soon";
       if (status === "invoice") {
         return [finance, order.finance].some(item => item && (
           ["待开票", "待开票完成", "部分开票", "待开具", "pending", "partial"].includes(item.invoiceStatus) ||
@@ -2707,12 +2715,32 @@
     };
     const businessState = { section: "", query: "", status: "", sub: "", recordId: "" };
     ledger.fields.append(...Object.entries(orderColumnGroups).map(([key, group]) => new Option(group.label, key)), new Option("全部业务字段", "all"));
-    ledger.fields.append(...Object.entries(orderColumnGroups).map(([key, group]) => new Option(group.label, key)), new Option("全部业务字段", "all"));
+
+    function currentSelection() {
+      const { query, status, sort, orderStatus, fields, filters } = state;
+      return { query, status, sort, orderStatus, fields, filters };
+    }
+    function setLedgerSelection(next) {
+      state.query = ui.search.value = next.query;
+      state.status = next.status;
+      state.sort = next.sort;
+      state.filters = next.filters;
+      if (state.fields !== next.fields) ui.scroll.scrollLeft = 0;
+      state.fields = next.fields;
+      state.orderStatus = next.orderStatus;
+      renderTable({ resetScroll: true });
+    }
+    const orderDesk = desk.mount({
+      account: homeOwnerId, stages: orderStages, person: orderPerson, groups: orderColumnGroups,
+      money: formatAmount, field: orderFieldValue, stage: statusMarkup, url: orderUrl, escape: textValue,
+      table: ledger.table, head: ledger.head, rows: ui.rows, tools: ledger.tools,
+      open: openOrderFromList, change: setLedgerSelection
+    });
     const renderArcScope = window.WorkbenchArcScope?.mount(scopeHost, changeProjectScope, {
       controls: "project-rows", variant: "workbench"
     });
     const renderOrderScope = window.WorkbenchArcScope?.mount(orderStatusHost, status => {
-      state.orderStatus = status;
+      state.orderStatus = state.orderStatus === status ? "" : status;
       renderTable({ resetScroll: true });
     }, { label: "订单状态筛选", controls: "project-rows", fullWidth: false, variant: "workbench" });
 
@@ -2776,7 +2804,11 @@
       const url = new URL(location.href);
       url.searchParams.delete("orderFrom");
       url.searchParams.delete("orderTo");
-      openWorkspaceDestination(url);
+      history.replaceState({ ...history.state, orderListPosition: null }, "", url);
+      state.orderRange = null;
+      orderConfirmedRange.hidden = true;
+      renderTable({ resetScroll: true });
+      ui.search.focus();
     });
     function loadTechnicalOrders() {
       technicalOrderRequest ??= (async () => {
@@ -2851,15 +2883,11 @@
             const day = window.WorkbenchArcScope.confirmedOrderDay(project);
             if (day < state.orderRange.from || day > state.orderRange.through) return false;
           }
-          if (state.type && project.type !== state.type) return false;
-          if (state.customer && project.customer !== state.customer) return false;
-          if (!query) return true;
-          const primary = [project.id, project.name, project.customer, project.contractNumber, project.sourceQuote.code];
-          const products = (project.lines ?? []).flatMap(line => [line.code, line.name, line.specification]);
-          return [...primary, ...products].some(value => String(value ?? "").toLowerCase().includes(query));
+          return desk.matches(project, state, orderStages, orderPerson);
         }
         return !query || project.name.toLowerCase().includes(query) || project.id.toLowerCase().includes(query);
       });
+      if (state.orders) return desk.sortOrders(matches, state.sort, orderStages, orderPerson);
       if (!state.sort) return matches;
       const { key, direction } = state.sort;
       return matches.sort((a, b) => {
@@ -2923,44 +2951,56 @@
       return textValue(value === "" ? "—" : value ?? "—");
     }
 
-    function renderOrderLedger(orders) {
-      orderDemoStatus.hidden = !showingDemoOrders();
-      const fields = Object.hasOwn(orderColumnGroups, state.fields) ? state.fields : "overview";
-      const groups = state.fields === "all" ? Object.values(orderColumnGroups) : [orderColumnGroups[fields]];
-      const columns = groups.flatMap(group => group.columns);
-      const byLine = state.fields === "all" || state.fields === "lines";
-      ledger.head.innerHTML = `<tr><th rowspan="2" scope="col" class="order-ledger-pin order-ledger-code">订单编号</th>
-        <th rowspan="2" scope="col" class="order-ledger-pin order-ledger-customer">客户 / 需方</th>
-        ${groups.map(group => `<th scope="colgroup" colspan="${group.columns.length}">${textValue(group.label)}</th>`).join("")}</tr>
-        <tr>${columns.map(column => `<th scope="col">${textValue(column[0])}</th>`).join("")}</tr>`;
-      const source = listRecords();
-      ui.rows.innerHTML = orders.length ? orders.flatMap(order => {
-        const lines = byLine && order.lines?.length ? order.lines : [null];
-        const href = textValue(orderUrl(order.id).href);
-        return lines.map((line, index) => `<tr class="data-row" data-project="${textValue(order.id)}">
-          <td class="order-ledger-pin order-ledger-code"><a class="project-trigger tabular" href="${href}">${textValue(order.id)}</a>
-            ${byLine && line ? `<div class="detail-meta">第 ${index + 1} 行</div>` : ""}</td>
-          <td class="order-ledger-pin order-ledger-customer">${textValue(order.customer || "—")}</td>
-          ${columns.map(column => `<td>${orderFieldValue(order, column, line)}</td>`).join("")}
-        </tr>`);
-      }).join("") : `<tr><td class="empty-table" colspan="${columns.length + 2}">${source.length
-        ? "没有符合当前条件的订单"
-        : ({ loading: canUseSales ? "正在读取销售订单…" : "正在读取技术订单…",
-          unavailable: canUseSales ? "暂时无法读取销售订单" : "暂时无法读取技术订单" })[orderSourceState()]
-          ?? (canUseSales ? "暂无已转单的销售订单" : "暂无分配到当前账号范围的技术订单")}</td></tr>`;
+    function renderLedgerTags(statuses, source) {
+      const personLabel = id => orderPerson(id, source.find(item => item.owner === id)?.ownerName);
+      const { filters, status, orderStatus } = state;
+      const pairs = [
+        ["customer", filters.customer], ["type", filters.type], ["stage", orderStages[status]?.label],
+        ["node", filters.node], ["owner", filters.owner && "订单负责人 · " + personLabel(filters.owner)],
+        ["actor", filters.actor && "当前负责人 · " + personLabel(filters.actor)],
+        ["from", filters.from && "交期从 " + filters.from], ["through", filters.through && "交期至 " + filters.through],
+        ["orderStatus", statuses.slice(5).find(item => item.value === orderStatus)?.label]
+      ].filter(([, value]) => value);
+      ledger.tags.hidden = !pairs.length;
+      ledger.tags.innerHTML = pairs.map(([key, label]) =>
+        `<button type="button" data-clear-filter="${key}" aria-label="移除筛选 ${textValue(label)}">${textValue(label)} <span aria-hidden="true">×</span></button>`).join("");
+    }
+    ledger.tags.addEventListener("click", event => {
+      const key = event.target.closest("button")?.dataset.clearFilter;
+      if (!key) return;
+      if (key === "stage") state.status = "all";
+      else if (key === "orderStatus") state.orderStatus = "";
+      else state.filters = { ...state.filters, [key]: "" };
+      renderTable({ resetScroll: true });
+      (ledger.tags.querySelector("button") ?? ui.search).focus();
+    });
 
-      for (const [select, key, placeholder] of [[ledger.type, "type", "全部订单类型"], [ledger.customer, "customer", "全部客户"]]) {
-        const values = [...new Set(source.map(order => order[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-        select.replaceChildren(new Option(placeholder, ""), ...values.map(value => new Option(value, value)));
-        select.value = state[key];
-      }
+    function renderOrderLedger(orders, statuses, today) {
+      orderDemoStatus.hidden = !showingDemoOrders();
+      const source = listRecords().filter(scopeFilters[state.scope]);
+      const unavailable = orderSourceState() === "unavailable";
+      const loading = orderSourceState() === "loading";
+      const noData = !source.length && (loading || unavailable || orderSourceState() === "unconnected");
+      const missing = statuses.find(status => status.value === state.orderStatus && status.count === "—");
+      const empty = loading ? '<span class="ol-loading">正在读取订单…</span>' :
+        unavailable ? '暂时无法读取订单 <button type="button" class="button" data-ol-retry>重新读取</button>' :
+        noData ? "订单记录尚未接入" :
+        !source.length ? (state.scope === "mine" ? "暂无分配给我的订单" : "暂无已转单的销售订单") :
+        missing ? "暂无可判断「" + textValue(missing.label) + "」的记录" : "没有符合当前条件的订单";
+      renderLedgerTags(statuses, source);
+      orderDesk.render({ source, orders, statuses, today, empty, selection: currentSelection() });
       ledger.fields.value = state.fields;
       const amounts = orders.map(order => order.amount).filter(Number.isFinite);
-      byId("order-ledger-count").textContent = orders.length;
+      byId("order-ledger-count").textContent = noData || missing ? "—" : orders.length;
       byId("order-ledger-amount").textContent = formatAmount(amounts.length === orders.length && amounts.length
         ? amounts.reduce((sum, amount) => sum + amount, 0) : null);
-      byId("order-ledger-overdue").textContent = orders.filter(isOverdue).length;
+      byId("order-ledger-overdue").textContent = noData || missing ||
+        orders.some(order => order.stage !== "closed") && !orders.some(order => desk.statusKnown(order, "delivery-overdue"))
+        ? "—" : orders.filter(isOverdue).length;
     }
+    ui.rows.addEventListener("click", event => {
+      if (event.target.closest("[data-ol-retry]")) orderRefresh.click();
+    });
 
     let contractDocuments;
     let contractRequest;
@@ -3530,9 +3570,11 @@
       ui.filterCount.hidden = filterCount === 0;
       ui.filterToggle.classList.toggle("has-filters", filterCount > 0);
       ui.amountLabel.textContent = state.orders ? "订单金额" : amountNames[state.role];
-      ui.resultCount.textContent = state.orders ? `${visibleCount} 张订单` : `共 ${visibleCount} 个项目`;
-      ui.clearAll.hidden = filterCount === 0 && !state.query.trim() && state.scope === "all"
-        && !(state.orders && (state.type || state.customer || state.orderStatus));
+      ui.resultCount.textContent = !state.orders ? `共 ${visibleCount} 个项目` :
+        byId("order-ledger-count").textContent === "—" ? "" : `${visibleCount} 张订单`;
+      ui.clearAll.hidden = filterCount === 0 && !state.query.trim() && (state.orders
+        ? !state.orderStatus && !Object.values(state.filters).some(Boolean) && !state.orderRange
+        : state.scope === "all");
 
       const options = scopeOptions.map(option => ({
         ...option,
@@ -3572,14 +3614,27 @@
       ledger.head.hidden = ledger.tools.hidden = ledger.metrics.hidden = ledger.fields.hidden = !state.orders;
       orderStatusHost.hidden = !state.orders;
       scopeHost.hidden = ui.filterAnchor.hidden = state.orders;
-      if (state.orders) renderOrderScope?.(state.orderStatus, orderStatuses.map(option => ({
-        ...option, count: scoped.filter(order => matchesStatus(order, option.value)).length,
-      })));
+      const statuses = !state.orders ? [] : orderStatuses.map(option => {
+        const count = scoped.filter(order => matchesStatus(order, option.value)).length;
+        const unknown = !count && (scoped.some(order => order.stage !== "closed" || option.value === "invoice")
+          ? !scoped.some(order => desk.statusKnown(order, option.value, finance.get(order.id)))
+          : !listRecords().length && orderSourceState() !== "ready");
+        return { ...option, count: unknown ? "—" : count };
+      });
+      if (state.orders) {
+        const quick = statuses.slice(0, 5);
+        const other = statuses.slice(5).find(item => item.value === state.orderStatus);
+        renderOrderScope?.(state.orderStatus, other ? [...quick, other] : quick);
+      } else ledger.tags.hidden = true;
+      const widths = ledger.table.querySelector(".ol-widths");
+      if (widths) widths.hidden = !state.orders;
       ledger.table.classList.toggle("order-ledger", state.orders);
       ledger.table.setAttribute("aria-label", state.orders ? "订单台账" : "项目列表");
-      ui.search.placeholder = state.orders ? "搜索订单、客户或产品" : "搜索项目名称或编号";
+      ui.search.placeholder = state.orders ? "订单、客户，空格分词" : "搜索项目名称或编号";
       ui.search.setAttribute("aria-label", state.orders ? "搜索订单、客户、合同或产品" : ui.search.placeholder);
-      if (state.orders) renderOrderLedger(list);
+      if (state.orders) {
+        renderOrderLedger(list, statuses, today);
+      }
       else {
         ui.rows.innerHTML = list.length ? list.map(rowMarkup).join("")
           : '<tr><td class="empty-table" colspan="5">没有符合当前条件的项目</td></tr>';
@@ -3606,11 +3661,17 @@
 
     function clearFilters({ includeSearch = false } = {}) {
       state.status = "all";
-      state.type = "";
-      state.customer = "";
+      state.filters = desk.emptyFilters;
       state.orderStatus = "";
       if (includeSearch) {
-        state.scope = state.orders && !canUseSales && !supervisorLayout ? "mine" : "all";
+        if (!state.orders) state.scope = "all";
+        else {
+          state.orderRange = null;
+          orderConfirmedRange.hidden = true;
+          const url = new URL(location.href);
+          for (const key of ["status", "orderFrom", "orderTo"]) url.searchParams.delete(key);
+          history.replaceState({ ...history.state, orderListPosition: null }, "", url);
+        }
         state.query = "";
         ui.search.value = "";
       }
@@ -3678,13 +3739,26 @@
       return `<section class="order-detail-section">
         <h3>整改单</h3>
         ${records.map(record => `<details class="attachment">
-          <summary>${textValue(record.id + " · " + record.issue)} ${businessPill("已完成", "green")}</summary>
+          <summary>${textValue(record.id + " · " + record.issue)} ${businessPill("已下发")}</summary>
           <p class="detail-meta">${orderMoment(record.issuedAt)}${record.department ? " · " + textValue(record.department) : ""}</p>
           <p class="order-rectification-note">${textValue(record.action)}</p>
         </details>`).join("")}
       </section>`;
     }
 
+    function orderPromise(order) {
+      const { text, tone } = desk.deadline(order, workbenchDay.format(new Date()));
+      const date = order.due ? textValue(order.due) : text ? "" : "未记录";
+      return date + (text ? `<span class="order-current-node" data-tone="${tone}">${textValue(text)}</span>` : "");
+    }
+    function orderDeliveryMarkup(order) {
+      const info = desk.deliveryInfo(order);
+      return `<section class="ol-delivery" aria-label="交付进度">
+        <strong>交付进度</strong>
+        ${info.percent == null ? "" : `<progress aria-label="已发货比例" max="100" value="${info.percent}"></progress>`}
+        <span>${textValue(info.label)}</span><span>${textValue(info.signed)}</span>
+      </section>`;
+    }
     function overviewMarkup(project) {
       if (state.orders) return `
         <div class="order-overview">
@@ -3693,11 +3767,12 @@
               ${project.currentNode && project.currentNode !== orderStages[project.stage]?.label ? `<span class="order-current-node">${textValue(project.currentNode)}</span>` : ""}
             </dd></div>
             <div><dt>订单负责人</dt><dd>${ownerMarkup(project.owner, project.ownerName)}</dd></div>
-            <div><dt>截止日期</dt><dd class="tabular${isOverdue(project) ? " overdue" : ""}">${textValue(project.due || "—")}</dd></div>
+            <div><dt>承诺交期</dt><dd class="tabular${isOverdue(project) ? " overdue" : ""}">${orderPromise(project)}</dd></div>
             <div><dt>客户</dt><dd>${textValue(project.customer || "—")}</dd></div>
             <div><dt>合同编号</dt><dd class="tabular">${textValue(project.contractNumber || "—")}</dd></div>
             <div><dt>来源报价</dt><dd class="tabular">${orderSourceMarkup(project)}</dd></div>
           </dl>
+          ${orderDeliveryMarkup(project)}
           ${orderLinesMarkup(project)}
           ${orderRectificationsMarkup(project)}
           ${orderDetailsMarkup(project, "订单记录", [
@@ -3809,6 +3884,12 @@
     }
 
     function orderDetailsMarkup(order, title, fields) {
+      const recorded = fields.filter(([, path]) => {
+        const value = path.split(".").reduce((record, key) => record?.[key], order);
+        return value !== null && value !== undefined && value !== "" && (!Array.isArray(value) || value.length);
+      });
+      if (!recorded.length) return `<section class="order-detail-section ol-no-data"><h3>${textValue(title)}</h3><p>暂无记录</p></section>`;
+      fields = recorded;
       return `<section class="order-detail-section"><h3>${textValue(title)}</h3><dl class="detail-facts">
         ${fields.map(field => `<div${field[3] ? ' class="order-detail-wide"' : ""}>
           <dt>${textValue(field[0])}</dt><dd>${orderFieldValue(order, field)}</dd></div>`).join("")}
@@ -3834,7 +3915,7 @@
         ["订单简要描述", "contract.summary", null, true], ["常规／加急", "contract.urgency"],
         ["合同金额", "contract.amount", "money"], ["金额大写", "contract.amountInWords"],
         ["税价口径", "contract.taxBasis"], ["付款方式", "contract.payment"]
-      ]) + orderLinesMarkup(order) + orderDetailsMarkup(order, "合同条款",
+      ]) + orderDetailsMarkup(order, "合同条款",
         orderColumnGroups.terms.columns.slice(7).map(([label, path]) => [label, path, null, true]));
     }
 
@@ -3845,8 +3926,7 @@
       ];
       if (canUseSales) fields.splice(3, 0, ["合同扫描件", "handoff.contractFiles", null, true]);
       if (order.layout?.attachments?.length) fields.push(["其他附件", "layout.attachments", null, true]);
-      return orderDetailsMarkup(order, "合同通知", fields) + (order.attachments?.length
-        ? `<section class="order-detail-section"><h3>随单附件</h3>${attachmentsMarkup(order.attachments)}</section>` : "");
+      return orderDetailsMarkup(order, "合同通知", fields);
     }
 
     function renderOrderMessages(id, items, logs) {
@@ -3864,15 +3944,14 @@
       const node = order.currentNode || orderStages[order.stage].label;
       const issued = orderRectifications(order).map(record => ({
         label: "下发整改单 · " + record.id, completedAt: record.issuedAt, owner: record.issuedBy,
-        action: "已完成", note: record.issue + "。 " + record.action
+        action: "已下发", note: record.issue + "。 " + record.action
       }));
       const entries = [...(order.activity ?? []), ...issued].sort((left, right) =>
         (Date.parse(right.completedAt ?? right.startedAt ?? right.date) || 0)
         - (Date.parse(left.completedAt ?? left.startedAt ?? left.date) || 0));
       const active = order.stage === "closed" ? null : entries.find(event => event.label === node && event.startedAt && !event.completedAt);
       const history = entries.filter(event => event !== active);
-      const actor = active?.owner || order.currentOwner || (order.stage === "technical" ? order.handoff?.technicalOwner
-        : order.stage === "sales" ? order.owner : null);
+      const actor = desk.activeOwner(order, orderStages);
       const historyItems = history.map((event, index) => {
         const duration = orderDuration(event.startedAt, event.completedAt);
         return `<details class="order-flow-step"${index === 0 ? " open" : ""}>
@@ -3910,15 +3989,17 @@
 
     const detailViews = {
       overview: overviewMarkup,
-      quote: order => `<section class="order-detail-section"><h3>相关报价</h3>
-        <dl class="detail-facts"><div><dt>来源报价</dt><dd>${order.sourceQuote?.code ? orderSourceMarkup(order) : "未记录"}</dd></div></dl></section>`,
-      parties: orderPartyMarkup,
-      contract: orderContractMarkup,
-      proofreading: order => orderDetailsMarkup(order, "合同校对", [
-        ["校对结论", "proofreading.result", null, true], ["提交时间", "proofreading.submittedAt", "moment"]
-      ]),
-      notice: orderNoticeMarkup,
-      design: orderDesignMarkup,
+      products: order => orderLinesMarkup(order) +
+        `<section class="order-detail-section"><h3>相关报价</h3><dl class="detail-facts">
+        <div><dt>来源报价</dt><dd>${orderSourceMarkup(order)}</dd></div></dl></section>`,
+      agreement: order => orderDetailsMarkup(order, "合同评审审批", [["是否同意", "review.approved", "boolean"]]) +
+        orderDetailsMarkup(order, "合同校对", [
+          ["校对结论", "proofreading.result", null, true], ["提交时间", "proofreading.submittedAt", "moment"]
+        ]) + orderContractMarkup(order) + orderPartyMarkup(order),
+      execution: order => orderDeliveryMarkup(order) + orderDesignMarkup(order) + detailViews.procurement(order) + orderNoticeMarkup(order),
+      updates: order => `<section class="order-detail-section"><h3>随单附件</h3>
+        ${order.attachments?.length ? attachmentsMarkup(order.attachments) : '<p class="order-lines-empty">暂无随单附件</p>'}</section>` +
+        orderRectificationsMarkup(order) + orderNoticeMarkup(order),
       procurement: order => orderDetailsMarkup(order, "物料申购管理", [
         ["是否非标喷塑", "procurement.nonStandardCoating", "boolean"],
         ["是否有物料需提前采购", "procurement.advancePurchaseRequired", "boolean"],
@@ -3927,8 +4008,15 @@
         ["提前采购物料", "handoff.purchaseMaterials"], ["采购反馈", "handoff.purchaseStatus"],
         ["不采购原因反馈", "procurement.noPurchaseReason", null, true]
       ]),
-      finance: order => orderDetailsMarkup(order, "财务登记", [["财务合同登记", "finance.registration", null, true], ["财务登记状态", "handoff.financeStatus"]]),
-      review: order => orderDetailsMarkup(order, "合同评审审批", [["是否同意", "review.approved", "boolean"]]),
+      finance: order => {
+        const finance = workbenchData.orderFinance?.find(item => item.orderId === order.id) ?? order.finance;
+        return orderDetailsMarkup(order, "财务登记", [
+          ["财务合同登记", "finance.registration", null, true], ["财务登记状态", "handoff.financeStatus"]
+        ]) + orderDetailsMarkup({ finance }, "回款与开票", [
+          ["计划回款", "finance.plannedAmount", "money"], ["已回款", "finance.receivedAmount", "money"],
+          ["开票金额", "finance.invoicedAmount", "money"], ["开票状态", "finance.invoiceStatus"]
+        ]);
+      },
       activity: activityMarkup,
       files: project => attachmentsMarkup(projectAttachments(project))
     };
@@ -3945,7 +4033,8 @@
         tab.hidden = !state.orders || (tab.dataset.orderDetail === "sales" && !canUseSales);
       }
       if (byId("tab-" + state.tab).hidden) state.tab = "overview";
-      byId("order-flow-panel").hidden = !state.orders;
+      byId("order-flow-panel").hidden = !state.orders || !["overview", "updates"].includes(state.tab);
+      ui.detail.querySelector(".detail-tabs").setAttribute("aria-label", state.orders ? "订单详情" : "项目详情");
       if (state.orders && updateFlow) renderOrderFlow(project);
       const origin = history.state?.projectOrigin;
       const showOrigin = Boolean(origin && !state.orders && project.id === new URLSearchParams(location.search).get("project"));
@@ -4023,7 +4112,7 @@
     }
 
     function renderOrderRecord(order) {
-      const phases = { sales: "销售", technical: "技术", production: "生产", quality: "质量" };
+      const phases = { sales: "销售", technical: "技术", production: "生产", quality: "质量", delivery: "交付", closed: "完成" };
       const department = phases[order.stage];
       const names = Object.values(phases);
       const completed = department ? names.slice(0, names.indexOf(department)) : names;
@@ -4032,6 +4121,10 @@
       drawOrderProgress(orderRecord.departments, department, completed);
       drawOrderProgress(orderRecord.operations, activeStep, production?.steps.slice(0, production.completed) ?? []);
       orderRecord.code.textContent = order.id;
+      const related = byId("order-related-tab");
+      const agreement = canUseSales && order.stage === "sales";
+      related.dataset.target = agreement ? "agreement" : order.stage === "closed" ? "updates" : "execution";
+      related.textContent = agreement ? "查看合同与评审" : order.stage === "closed" ? "查看订单动态" : "查看生产与交付";
       byId("order-rectification-new").hidden = !mayIssueRectification(order);
       byId("order-rectification-result").textContent = "";
       orderRecord.breadcrumb.href = history.state?.orderListPosition?.href ?? orderUrl().href;
@@ -4064,11 +4157,9 @@
       ui.announcement.textContent = state.orders ? `已打开订单 ${project.id}` : `已打开${project.name}的项目快览`;
     }
 
-    function openOrderFromList(id) {
+    function openOrderFromList(id, line = 0, preview = false) {
       const position = {
-        href: location.href, id, role: state.role, scope: state.scope, status: state.status,
-        query: state.query, sort: state.sort, fields: state.fields, type: state.type, customer: state.customer,
-        orderStatus: state.orderStatus,
+        href: location.href, id, line, preview, account: homeOwnerId, role: state.role, scope: state.scope, ...currentSelection(),
         top: listView.page.scrollTop, scrollTop: ui.scroll.scrollTop, left: ui.scroll.scrollLeft
       };
       history.replaceState({ ...history.state, orderListPosition: position }, "");
@@ -4112,6 +4203,19 @@
       openLinkedProject(target, "all", { focus: false });
       if (button.disabled) ui.title.focus({ preventScroll: true });
     }));
+
+    byId("order-copy-code").addEventListener("click", async () => {
+      const id = state.selected;
+      let message = "已复制订单编号";
+      try { await navigator.clipboard.writeText(id); }
+      catch { message = "请选中订单编号手动复制"; }
+      if (id === state.selected) byId("order-rectification-result").textContent = message;
+    });
+    byId("order-related-tab").addEventListener("click", event => {
+      const tab = byId("tab-" + event.currentTarget.dataset.target);
+      tab.click();
+      tab.focus();
+    });
 
     byId("order-record-refresh").addEventListener("click", () => location.reload());
 
@@ -4245,7 +4349,7 @@
       const row = trigger.closest(".data-row");
       if (state.orders) {
         event.preventDefault();
-        openOrderFromList(row.dataset.project);
+        openOrderFromList(row.dataset.project, Number(row.dataset.lineIndex));
         return;
       }
       selectProject(row.dataset.project);
@@ -4299,13 +4403,9 @@
       state.query = ui.search.value;
       renderTable({ resetScroll: true });
     });
-    for (const [select, key] of [[ledger.fields, "fields"], [ledger.type, "type"], [ledger.customer, "customer"]]) {
-      select.addEventListener("change", () => {
-        state[key] = select.value;
-        ui.scroll.scrollLeft = 0;
-        renderTable({ resetScroll: true });
-      });
-    }
+    ledger.fields.addEventListener("change", () => {
+      setLedgerSelection({ ...currentSelection(), fields: ledger.fields.value, sort: null });
+    });
     ui.filterToggle.addEventListener("click", () => setFilterOpen(ui.filter.hidden));
     ui.filterRole.addEventListener("change", () => changeRole(ui.filterRole.value));
     ui.filterStatus.addEventListener("change", () => {
@@ -4323,7 +4423,7 @@
       if (flowSettings.open && !flowSettings.contains(event.target)) flowSettings.open = false;
     });
     document.addEventListener("keydown", event => {
-      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (event.defaultPrevented || document.querySelector("dialog[open], .ol-panel, .ol-drawer")) return;
       if (event.key === "Escape") {
         if (event.defaultPrevented || event.target instanceof Element && workspaceSidebar.contains(event.target)) return;
         if (!ui.filter.hidden) {
@@ -4894,8 +4994,8 @@
         if (canUseSales || !state.orders) state.scope = "all";
         if (state.orders) {
           state.role = "all";
-          state.type = "";
-          state.customer = "";
+          state.filters = desk.emptyFilters;
+          state.orderStatus = "";
           renderStatusOptions();
         }
         state.status = "all";
@@ -5036,6 +5136,7 @@
     }
 
     function applyWorkspaceLocation() {
+      orderDesk.close();
       returningFromTask = false;
       returningFromProductionOrder = false;
       let route = new URLSearchParams(location.search);
@@ -5205,7 +5306,7 @@
         const recordId = route.get("project");
         const orders = role === "all" && !framePreview;
         const modeChanged = state.orders !== orders;
-        const saved = history.state?.orderListPosition;
+        const saved = history.state?.orderListPosition?.account === homeOwnerId ? history.state.orderListPosition : null;
         const restoreOrderFilters = orders && saved && (recordId ? history.state.orderFromList : saved.href === location.href);
         if (!orderRecord.page.hidden && (!orders || !recordId || !listRecords().some(order => order.id === recordId))) {
           closeDetail({ restoreFocus: false });
@@ -5235,14 +5336,16 @@
           state.query = saved.query;
           state.sort = saved.sort;
           state.fields = saved.fields;
-          state.type = saved.type;
-          state.customer = saved.customer;
+          state.filters = saved.filters;
           state.orderStatus = saved.orderStatus ?? "";
           ui.search.value = saved.query;
         } else if (useScope || useStatus || modeChanged || rangeChanged) {
           closeDetail({ restoreFocus: false });
           state.scope = useScope ? scope : "all";
           state.status = useStatus ? status : "all";
+          state.filters = desk.emptyFilters;
+          state.sort = null;
+          state.fields = "overview";
           state.orderStatus = "";
           state.query = "";
           ui.search.value = "";
@@ -5256,7 +5359,7 @@
         if (!recordId && restoreOrderFilters) {
           listView.page.scrollTop = saved.top;
           ui.scroll.scrollTo(saved.left, saved.scrollTop);
-          ui.rows.querySelector(`[data-project="${CSS.escape(saved.id)}"] .project-trigger`)?.focus({ preventScroll: true });
+          orderDesk.focus(saved.id, saved.line, saved.preview);
         }
       }
       refreshHomeTodos();
