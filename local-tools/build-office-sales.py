@@ -62,7 +62,7 @@ def build(source_repo, staging, reuse):
     for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
                  "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch",
                  "office-sales-account-switch.patch", "office-sales-home-polish.patch",
-                 "office-sales-interface.patch"):
+                 "office-sales-interface.patch", "office-sales-funnel.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")
@@ -74,6 +74,11 @@ def build(source_repo, staging, reuse):
     for name in ("quote-grid-workbook.ts", "sales-home-presentation.ts", "sales-home-polish.css", "nodo-interface.css"):
         relative = Path("arc-segmented-control", "src", name)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
+    # The sales dashboard is a separate entry point from the pinned supervisor report.
+    funnel = Path("arc-segmented-control/src/sales-funnel")
+    (source / funnel).mkdir(exist_ok=True)
+    for name in ("sales-funnel.tsx", "data.ts", "chart.tsx", "drawer.tsx", "funnel.css", "drawer.css"):
+        shutil.copyfile(SERVER_ROOT / funnel / name, source / funnel / name)
     face_prices = subprocess.check_output(
         ["git", "-C", str(source_repo), "show", f"{FACE_PRICE_REVISION}:{FACE_PRICE_DATA}"],
     )

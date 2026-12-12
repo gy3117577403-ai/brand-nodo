@@ -21,7 +21,7 @@
   & :is(.home-kpi-card, .home-todo-panel, .home-quote-card, .home-recent-quotes, .home-pipeline) {
     box-shadow: var(--home-card-shadow);
   }
-  & :is(.home-todo-heading, .home-quote-tab-heading, .quote-activity-heading, .home-funnel-heading, .pipeline-heading) h2 {
+  & :is(.home-todo-heading, .home-quote-tab-heading, .quote-activity-heading, .pipeline-heading) h2 {
     color: var(--text);
     font-size: 16px;
     font-weight: 600;
@@ -30,8 +30,7 @@
   & :is(.tabular, time, .pipeline-money, .home-kpi-value, .home-todo-date, .quote-activity-day, .home-quote-reminders) {
     font-variant-numeric: tabular-nums;
   }
-  & :is(.home-todo-open, .home-todo-note-trigger, .quote-activity-date, .home-funnel-controls button,
-        .home-funnel-stages button, .home-funnel-rates button, .recent-quotes-details, .order-flow-card):focus-visible {
+  & :is(.home-todo-open, .home-todo-note-trigger, .quote-activity-date, .recent-quotes-details, .order-flow-card):focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
@@ -92,7 +91,7 @@
   /* Keep the action and the time readable when notes or ownership take a column. */
   & .home-todo-panel { --home-todo-head-height: 38px; --space-4: 14px; }
   & .home-todo-heading { min-height: 56px; gap: 10px 12px; }
-  & :is(.home-quote-tab-heading, .quote-activity-heading, .home-funnel-heading, .pipeline-heading) { min-height: 56px; }
+  & :is(.home-quote-tab-heading, .quote-activity-heading, .pipeline-heading) { min-height: 56px; }
   & .home-todo-table td { vertical-align: middle; }
   & .home-todo-table tbody tr:hover > td { background: var(--well); }
   & .home-todo-table tbody tr:focus-within > td { background: var(--hover); }
@@ -200,46 +199,6 @@
   & .sales-activity-selection strong:first-child { padding-inline-end: 6px; font-weight: 500; }
   & .recent-quotes-details { padding-block: 4px; border-radius: 4px; font-size: 13px; }
 
-  /* One whole cohort per snap position. The next/previous controls also work with a keyboard. */
-  & .home-funnel-carousel { padding: 0 var(--home-card-inset) 12px; }
-  & .home-funnel-bar { min-height: 48px; padding: 0; }
-  & .home-funnel-owner { color: var(--text); font-size: 14px; font-weight: 600; }
-  & .home-funnel-heading > span, & .home-funnel-controls > span { color: var(--secondary); font-size: 12px; }
-  & .home-funnel-controls button { width: 29px; height: 29px; }
-  & .home-funnel-track { --funnel-peek: 0px; scrollbar-width: none; padding-block: 0; }
-  & .home-funnel-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(128px, 1fr);
-    align-items: center;
-    gap: 14px 10px;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-  }
-  & .home-funnel-card > :only-child { grid-column: 1 / -1; }
-  & .home-funnel-chart { height: 140px; margin: 0; }
-  & .home-funnel-chart text { font-size: 27px; font-weight: 600; }
-  & .home-funnel-chart-empty { text-align: center; font-size: 13px; }
-  & .home-funnel-stages { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 0; }
-  & .home-funnel-stages button {
-    gap: 7px;
-    min-height: 32px;
-    padding: 4px 8px;
-    font-size: 13px;
-    background: transparent;
-    border-radius: 7px;
-  }
-  & .home-funnel-stages strong { margin-inline-start: auto; color: var(--text); font-size: 14px; font-weight: 600; }
-  & .home-funnel-stages [title] strong { font-size: 12px; color: var(--secondary); font-weight: 400; }
-  & .home-funnel-dot { width: 8px; height: 8px; border-radius: 3px; }
-  & .home-funnel-stages button:is(:hover, [aria-pressed="true"]) { color: var(--accent); background: var(--selected); }
-  & .home-funnel-rates { grid-column: 1 / -1; padding-top: 10px; }
-  & .home-funnel-rates button { gap: 2px 4px; padding: 7px 10px; grid-template-columns: minmax(0, 1fr) auto; }
-  & .home-funnel-rates span { font-size: 13px; color: var(--text); }
-  & .home-funnel-rates small { grid-area: 2 / 1 / auto / -1; font-size: 12px; line-height: 18px; }
-  & .home-funnel-rates strong { grid-area: 1 / 2; font-size: 17px; }
-  & .home-funnel-rates [data-rate="win"] strong { color: var(--accent); }
-
   /* Short lists should end at the last row. Keep the sticky header for long lists. */
   & .home-pipeline[data-view="production"]:has([data-order-view="table"]),
   & .home-pipeline .pipeline-tabs:has([data-order-view="table"]) { block-size: auto; }
@@ -278,23 +237,8 @@
   #home-workbench[data-sales-home] .home-kpi-open-mark { display: none; }
   #home-workbench[data-sales-home] .home-kpi-card h3 { max-width: 100%; font-size: 13px; }
 }
-@container quote-funnel (width < 365px) {
-  #home-workbench[data-sales-home] {
-    & .home-funnel-rates button { grid-template-columns: 1fr; padding: 6px 8px; }
-    & .home-funnel-rates strong { grid-area: 2 / 1; }
-    & .home-funnel-rates small { grid-area: 3 / 1; }
-    & .home-funnel-heading { flex-wrap: wrap; }
-  }
-}
-@container quote-funnel (width < 315px) {
-  #home-workbench[data-sales-home] {
-    & .home-funnel-card { grid-template-columns: minmax(0, 1fr); }
-    & .home-funnel-stages { grid-template-columns: repeat(2, 1fr); }
-    & .home-funnel-stages button { white-space: normal; }
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
-  #home-workbench[data-sales-home] :is(.home-todo-open, .home-funnel-stages button, .home-funnel-rates button, .order-flow-card) {
+  #home-workbench[data-sales-home] :is(.home-todo-open, .order-flow-card) {
     transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
   }
   #home-workbench[data-sales-home] .home-todo-open > svg { transition: transform 140ms ease; }
@@ -317,7 +261,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #home-workbench[data-sales-home] :is(.home-funnel-track, .quote-activity-viewport, .order-flow-viewport) {
+  #home-workbench[data-sales-home] :is(.quote-activity-viewport, .order-flow-viewport) {
     scroll-behavior: auto;
   }
   #home-workbench[data-sales-home] .quote-activity-date::before,
@@ -380,8 +324,6 @@
   }
   & .home-quote-reminders button[aria-expanded] > span:first-child::first-line { color: var(--text); font-weight: 600; }
   & .home-quote-reminders button[aria-expanded]:is(:hover, [aria-expanded="true"]) > span:first-child::first-line { color: var(--accent); }
-  & .home-funnel-rates button { align-content: start; }
-  & .home-funnel-rates small { font-weight: 400; }
   & .quote-activity-owners { min-height: 40px; }
   & .quote-activity-owner { line-height: 18px; }
   & .sales-activity-quiet { align-self: center; color: var(--secondary); font-size: 12px; }
@@ -435,8 +377,6 @@
     box-sizing: border-box;
     border: 2px solid var(--activity-order);
   }
-  & .home-funnel-rates small { text-wrap: pretty; }
-  & .home-funnel-rates small b { font-weight: 500; color: var(--secondary); }
   & .sales-omitted-orders:not(:empty) { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
   & .pipeline-due small { display: block; font-size: 12px; color: var(--amber-ink); line-height: 18px; }
   & .pipeline-due small[data-overdue="true"] { color: var(--overdue); }

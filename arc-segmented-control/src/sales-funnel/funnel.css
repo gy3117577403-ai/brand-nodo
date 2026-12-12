@@ -1,0 +1,242 @@
+/* Office sales only. Keep the Arc sources and print surface independent. */
+.sales-funnel {
+  container: sales-funnel / inline-size;
+  --sf-gap: clamp(12px, 1.15vw, 20px);
+  font: 400 14px/1.5 var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  & .sf-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 56px;
+    padding: 10px var(--home-card-inset);
+    gap: 4px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  & h2 { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; line-height: 24px; }
+  & .sf-heading span { font-size: 12px; color: var(--secondary); }
+  & .sf-content { padding: 12px var(--sf-gap) 10px; }
+  & .sf-stages {
+    --sf-count: 54px;
+    --sf-pct: 58px;
+    --sf-name: 66px;
+    display: grid;
+    padding-block: 4px 8px;
+    font-size: 13px;
+  }
+  & .sf-target {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    align-items: center;
+    border-radius: 9px;
+    text-align: left;
+    padding: 0 4px;
+    gap: 0 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    border: none;
+    white-space: nowrap;
+  }
+  & button.sf-target { cursor: pointer; }
+  & button.sf-target:is(:hover, :focus-visible) {
+    background: var(--hover);
+    & .sf-name, & .sf-next { color: var(--sf-ink, var(--accent)); }
+    & .sf-next { transform: translateX(2px); }
+    & .sf-band { filter: saturate(1.28); }
+  }
+  & .sf-target:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  & .sf-next { color: var(--muted); justify-self: end; }
+  & .sf-stages .sf-target {
+    height: 46px;
+    grid-template-columns: minmax(0, 1fr) var(--sf-name) var(--sf-count) var(--sf-pct) 16px;
+  }
+  & .sf-stages:has(button.sf-target:is(:hover, :focus-visible))
+    .sf-target:not(:hover, :focus-visible) .sf-band { opacity: .55; }
+  & .sf-sent { --sf-color: color-mix(in srgb, var(--accent) 43%, var(--selected)); }
+  & .sf-won { --sf-color: color-mix(in srgb, var(--accent) 78%, var(--selected)); }
+  & .sf-converted, & .sf-conversion {
+    --sf-color: color-mix(in srgb, var(--operation-ink) 94%, var(--operation-surface));
+    --sf-ink: var(--operation-ink);
+  }
+  & .sf-band {
+    display: grid;
+    grid-template: 100% / minmax(0, 1fr);
+    place-items: center;
+    min-width: 0;
+    height: 44px;
+    padding-inline-end: clamp(4px, 2.6cqi, 18px);
+    color: var(--sf-color);
+  }
+  & .sf-band svg { display: block; max-width: 230px; fill: currentColor; }
+  & .sf-empty-band { display: block; height: 1px; width: 80%; border-top: 1px dashed var(--control-outline); }
+  & .sf-count, & .sf-pct { justify-self: end; }
+  & .sf-name { font-weight: 500; }
+  & .sf-count { font-size: 16px; font-weight: 600; }
+  & .sf-figure { display: inline-block; }
+  & .sf-count small, & .sf-pct, & .sf-result small, & .sf-missing {
+    color: var(--secondary);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  & .sf-count small { margin-inline-start: 4px; }
+  & .sf-missing { grid-column: 3 / -1; justify-self: end; }
+  & .sf-partial { grid-area: 2 / 2 / 3 / -2; color: var(--amber-ink); font-size: 12px; line-height: 16px; }
+  & .sf-converted:has(.sf-partial) {
+    grid-template-rows: 25px 19px;
+    & .sf-band { grid-area: 1 / 1 / 3 / 2; }
+    & .sf-next { grid-area: 1 / -2 / 3 / -1; }
+    & .sf-partial { align-self: start; }
+  }
+  & .sf-signed {
+    display: flex;
+    gap: 7px;
+    padding: 0 7px;
+    min-height: 40px;
+    font-size: 13px;
+    color: var(--secondary);
+  }
+  & .sf-signed span:last-of-type { margin-left: auto; font-size: 12px; }
+  & .sf-signed[data-unavailable] { background: var(--well); border-radius: 8px; cursor: help; min-height: 34px; padding: 0 10px; }
+  & .sf-rates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    position: relative;
+    gap: 14px;
+    border-top: 1px solid var(--line);
+    margin-top: 11px;
+    padding-top: 9px;
+  }
+  & .sf-rates::after { content: ""; position: absolute; left: 50%; inset-block: 14px 6px; width: 1px; background: var(--line); }
+  & .sf-rates .sf-target {
+    padding: 6px 8px;
+    font-size: 13px;
+    line-height: 20px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    align-content: start;
+    color: var(--secondary);
+  }
+  & .sf-rates .sf-next { grid-row: 1; grid-column: 2; }
+  & .sf-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; grid-column: 1 / -1; }
+  & .sf-result strong { font-weight: 600; font-size: 22px; line-height: 28px; letter-spacing: -.02em; color: var(--sf-ink, var(--accent)); }
+  & .sf-result small { white-space: normal; }
+  & .sf-empty { margin: 0; padding: 24px 4px; font-size: 13px; color: var(--secondary); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sales-funnel {
+    & .sf-target, & .sf-next, & .sf-name, & .sf-band {
+      transition: color 140ms ease, background-color 140ms ease, transform 140ms ease, opacity 150ms ease, filter 150ms ease;
+    }
+    & button.sf-target:active:not(:disabled) { transform: scale(.989); }
+  }
+}
+@container sales-funnel (width > 500px) {
+  .sales-funnel .sf-stages { --sf-name: 20%; --sf-count: 14%; --sf-pct: 14%; }
+  .sales-funnel .sf-stages .sf-target { padding-inline: 10px; column-gap: 12px; }
+  .sales-funnel .sf-name { font-size: 14px; }
+  .sales-funnel .sf-pct { font-size: 13px; }
+}
+@container sales-funnel (width < 340px) {
+  .sales-funnel .sf-stages { --sf-name: 57px; --sf-count: 46px; --sf-pct: 47px; }
+  .sales-funnel .sf-stages .sf-target { column-gap: 3px; }
+  .sales-funnel .sf-count { font-size: 14px; }
+  .sales-funnel .sf-count small { margin-inline-start: 2px; }
+  .sales-funnel .sf-result strong { font-size: 19px; }
+  .sales-funnel .sf-rates .sf-target { padding: 6px 3px; }
+  .sales-funnel .sf-result { gap: 0 5px; }
+}
+@container sales-funnel (width < 265px) {
+  .sales-funnel .sf-stages .sf-target { padding: 0; grid-template-columns: 1fr 54px 58px 15px; }
+  .sales-funnel .sf-count, .sales-funnel .sf-pct { grid-column: 3; line-height: 1.3; }
+  .sales-funnel .sf-name, .sales-funnel .sf-band, .sales-funnel .sf-next { grid-row: 1 / 3; }
+  .sales-funnel .sf-next { grid-column: 4; }
+  .sales-funnel .sf-stages .sf-target:has(.sf-partial) {
+    grid-template-columns: minmax(0, 1fr) 54px 42px 42px 14px;
+    & .sf-name, & .sf-count, & .sf-pct { grid-area: auto; }
+  }
+  .sales-funnel .sf-rates { grid-template-columns: 1fr; gap: 2px; }
+  .sales-funnel .sf-rates::after { display: none; }
+}
+
+/* Owner controls do not change width when the selected person changes. */
+.sales-funnel {
+  & .sf-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 6px;
+  }
+  & .sf-controls [data-segment-style] { flex: none; --space-3: 9px; }
+  & .sf-controls [data-segment-style] button { min-inline-size: clamp(48px, 16cqi, 70px); }
+  & .sf-controls ~ .sf-empty {
+    min-block-size: 267px;
+    display: grid;
+    gap: 12px;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+  & .sf-empty button {
+    background: var(--well);
+    color: var(--operation-ink);
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font: inherit;
+    cursor: pointer;
+  }
+  & .sf-empty button:hover { background: var(--hover); }
+  & .sf-empty button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  & .sf-seller {
+    flex: 1;
+    min-width: 0;
+    max-width: 198px;
+    --option-list-max-height: min(212px, 36vh);
+    --option-list-radius: 11px;
+    --foreground: var(--text);
+    --control-height-md: 38px;
+    --radius-control: 9px;
+    --space-3: 8px;
+    --space-2: 5px;
+    --text-field: 13px;
+    --text-sm: 13px;
+  }
+  & .sf-seller label, & > .sf-content > .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  & .sf-seller input { min-width: 0; font: 400 13px/20px var(--workspace-font-body); text-overflow: ellipsis; }
+  & .sf-seller input::placeholder { color: var(--secondary); }
+  & .sf-seller div:has(> input) { background: var(--well); }
+  & .sf-seller div:has(> input:focus) { background: var(--surface); border-color: var(--focus); }
+  & .sf-seller .nodo-option-panel { min-width: min(100cqi - 30px, 168px); left: auto; width: 100%; }
+}
+@container sales-funnel (width < 365px) {
+  .sales-funnel .sf-seller { --space-3: 6px; --space-2: 3px; }
+}
+@container sales-funnel (width < 312px) {
+  .sales-funnel .sf-controls { flex-wrap: wrap; gap: 8px; }
+  .sales-funnel .sf-seller { flex: 1 0 100%; max-width: none; }
+}
+[data-radix-popper-content-wrapper] [data-side]:has(> .sf-tip) {
+  max-width: min(272px, calc(100vw - 32px));
+  color: var(--surface);
+  background: var(--text);
+  font: 400 12px/18px var(--workspace-font-body);
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 0;
+  box-shadow: var(--workbench-floating-shadow);
+  pointer-events: none;
+}

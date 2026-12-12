@@ -1,0 +1,145 @@
+/* The Arc panel lives in its own portal. Only the table body scrolls in normal windows. */
+.arc-workbench-theme.sf-drawer[data-side="right"] {
+  --drawer-size: min(clamp(680px, 50vw, 760px), 100vw);
+  --radius-control: 10px;
+  --space-6: clamp(16px, 1.7vw, 26px);
+  --text-lg: 20px;
+  --surface: var(--raised);
+  --surface-raised: var(--raised);
+  --surface-muted: var(--well);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--edge);
+  --border-subtle: var(--line);
+  font: 400 14px/1.5 var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
+  border-radius: 18px 0 0 18px;
+  box-sizing: border-box;
+  & *, & *::before, & *::after { box-sizing: border-box; }
+  & h2 { font-weight: 600; }
+  & > div:first-child { align-items: center; padding-block: 20px; }
+  & > div:first-child p { margin-top: 4px; font-size: 13px; }
+  & > div:first-child button { margin-top: 0; }
+  & > div:last-child { flex: 1; padding-block: 18px; }
+  & a, & button { -webkit-tap-highlight-color: transparent; }
+  & :is(button, a):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 5px; }
+  & button:disabled { cursor: not-allowed; }
+  & button:not(:disabled) { cursor: pointer; }
+  & a {
+    color: var(--operation-ink);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    overflow-wrap: anywhere;
+    text-underline-offset: 3px;
+    text-decoration: none;
+    min-height: 23px;
+    max-width: 100%;
+  }
+  & a:is(:hover, :focus-visible) { text-decoration: underline; }
+  & .sf-detail {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 355px;
+    gap: 15px;
+    font-size: 13px;
+  }
+  & .sf-detail > * { flex-shrink: 0; }
+  & .sf-detail > [data-segment-style] { align-self: flex-start; max-width: 100%; }
+  & .sf-summary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--well);
+    border-radius: 12px;
+    padding: 14px 17px;
+  }
+  & .sf-summary strong { font-size: 26px; line-height: 34px; color: var(--operation-ink); font-weight: 600; white-space: nowrap; }
+  & .sf-summary div { border-inline-start: 1px solid var(--control-outline); padding-inline-start: 16px; }
+  & .sf-summary p { margin: 0 0 3px; color: var(--text); font-weight: 500; font-size: 14px; }
+  & .sf-summary small, & .sf-detail-search > span { color: var(--secondary); font-size: 12px; }
+  & .sf-detail-search { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  & .sf-detail-search label {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: min(360px, 75%);
+    min-width: 0;
+    border-radius: 9px;
+    border: 1px solid var(--control-outline);
+    color: var(--muted);
+    padding: 0 8px 0 12px;
+  }
+  & .sf-detail-search label:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px var(--selected); }
+  & .sf-detail-search input {
+    flex: 1; border: none; background: transparent; min-width: 0; padding: 0; font: inherit; color: var(--text); outline: none;
+  }
+  & .sf-detail-search input::placeholder { color: var(--muted); }
+  & .sf-detail-search input::-webkit-search-cancel-button { display: none; }
+  & .sf-detail-search button, & .sf-pagination button, & .sf-no-match button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; font: inherit;
+    color: var(--secondary); border: 0; background: transparent; border-radius: 7px; padding: 5px;
+  }
+  & :is(.sf-detail-search, .sf-pagination, .sf-no-match) button:enabled:hover { background: var(--hover); color: var(--accent); }
+  & .sf-list {
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+    border-radius: 11px;
+    border: 1px solid var(--edge);
+    scroll-padding-block-start: 45px;
+  }
+  & .sf-list > div { min-width: 590px; border: 0; border-radius: 0; overflow: visible; }
+  & .sf-list > div > div:has(table) { overflow: visible; }
+  & .sf-list table { table-layout: fixed; width: 100%; font-size: 13px; min-width: 0; }
+  & .sf-list th {
+    top: 0;
+    position: sticky;
+    z-index: 3;
+    background: var(--well);
+    box-shadow: 0 -3px 0 var(--well);
+    font-size: 12px;
+    height: 40px;
+    font-weight: 500;
+    color: var(--secondary);
+  }
+  & .sf-list th[aria-sort]:not([aria-sort="none"]) { color: var(--accent); }
+  & .sf-list th:not([data-sortable]), & .sf-list button[data-nav="head"] { padding: 0 8px; }
+  & .sf-list button[data-nav="head"] { height: 40px; outline-offset: -3px; }
+  & .sf-list td { padding: 10px 8px; line-height: 19px; vertical-align: middle; }
+  & .sf-list :is(td:first-child, th:first-child button[data-nav="head"]) { padding-left: 13px; }
+  & .sf-list td[data-sorted] { --column-tint: var(--well); }
+  & .sf-list tr:is(:hover, :focus-within) td { --cell-fill: var(--hover); }
+  & .sf-money { font-weight: 500; }
+  & .sf-document, & .sf-progress { display: flex; align-items: flex-start; flex-direction: column; gap: 3px; }
+  & .sf-document small { font-size: 12px; font-weight: 500; }
+  & .sf-document span, & .sf-progress small { color: var(--secondary); font-size: 12px; }
+  & .sf-progress a { font-size: 12px; font-weight: 500; gap: 2px; }
+  & .sf-progress [data-tone] { font-size: 12px; line-height: 20px; color: var(--secondary); padding: 1px 7px; background: var(--controls); border-radius: 6px; }
+  & .sf-progress [data-tone="partial"] { color: var(--amber-ink); background: var(--amber-surface); }
+  & .sf-progress :is([data-tone="order"], [data-tone="won"]) { color: var(--operation-ink); background: var(--operation-surface); }
+  & .sf-progress [data-tone="lost"] { color: var(--rose-ink); background: var(--rose-surface); }
+  & .sf-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 15px; color: var(--secondary); }
+  & .sf-pagination button { min-height: 32px; padding-inline: 9px; border: 1px solid var(--edge); }
+  & .sf-pagination button:disabled { opacity: .55; }
+  & .sf-no-match { display: grid; justify-items: center; gap: 10px; padding-block: 40px; color: var(--secondary); }
+  & .sf-no-match button { color: var(--operation-ink); }
+}
+
+@media (max-height: 760px) {
+  .arc-workbench-theme.sf-drawer[data-side="right"] {
+    & > div:first-child { padding-block: 12px; }
+    & > div:last-child { padding-block: 12px; }
+    & .sf-detail { gap: 11px; }
+    & .sf-summary { padding-block: 10px; }
+    & .sf-list td { padding-block: 8px; }
+  }
+}

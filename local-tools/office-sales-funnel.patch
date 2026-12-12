@@ -1,0 +1,75 @@
+--- a/arc-segmented-control/src/home-quote-followup.tsx
++++ b/arc-segmented-control/src/home-quote-followup.tsx
+@@ -9,7 +9,7 @@
+ import type { FloatingButtonGroupItem } from "./arc/floating-button-group/floating-button-group";
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
+ import { HomeNextFollowup, scheduledFollowups } from "./home-next-followup";
+-import { HomeQuoteFunnel } from "./home-quote-funnel";
++import { SalesFunnel } from "./sales-funnel/sales-funnel";
+ import type { WorkbenchContract, WorkbenchOrder } from "./home-order-data";
+ import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
+ import type { QuoteFollowup } from "./quote-flow-api";
+@@ -315,9 +315,9 @@
+         />
+       </section>
+     </div>
+-    {!loading && createPortal(<HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
++    {!loading && createPortal(<SalesFunnel host={funnelHost} person={person} quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
+       salespeople={links.team ? sellers : [person]} team={Boolean(links.team)} formatAmount={links.formatAmount}
+-      quoteHref={links.quoteHref} compact />, funnelHost)}
++      quoteHref={links.quoteHref} orderHref={links.orderHref} />, funnelHost)}
+     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
+     <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} pending={loading} unavailable={unavailable} {...links} /></ToolDialog>
+   </>;
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1065,7 +1065,7 @@
+   </style>
+   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
+   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
+-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b">
++  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-funnel-20261212">
+ </head>
+ <body>
+   <div class="workspace">
+@@ -2052,7 +2052,7 @@
+       <button class="button" type="submit">退出登录</button>
+     </form>
+   </dialog>
+-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
++  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-funnel-20261212"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
+   <script src="/sales-workbench/workbench-sales.js?v=nodo-workspace-20261212b"></script>
+@@ -5104,6 +5104,11 @@
+         if (activeView === salesView) salesWorkbench.leaveList();
+         activeView = nextView;
+         homeView.page.hidden = activeView !== homeView;
++        // The drawer is portalled outside the page. Follow the same history entry as the source link.
++        const returnToFunnel = history.state?.reminderPosition?.region === "home-quote-funnel";
++        byId("home-quote-funnel").dispatchEvent(new CustomEvent("nodo:funnel-view", {
++          detail: !onHome ? "away" : returnToFunnel ? "return" : "reset",
++        }));
+         salesView.page.hidden = activeView !== salesView;
+         salesRecordView.page.hidden = activeView !== salesRecordView;
+         customerView.page.hidden = !onCustomers;
+@@ -5329,7 +5334,8 @@
+               if (openingRecord) salesOrigin = "reminder";
+               else projectOrigin = "工作台";
+               const pipeline = Boolean(link?.closest("#home-pipeline"));
+-              const region = link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
++              const region = link?.closest(".sf-drawer") ? "home-quote-funnel" :
++                link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
+               history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
+             }
+           } else if (openingRecord && activeView === customerView) {
+@@ -5361,6 +5367,9 @@
+     }
+     workspaceSidebar.addEventListener("click", navigateWorkspace);
+     homeView.page.addEventListener("click", navigateWorkspace);
++    document.addEventListener("click", event => {
++      if (event.target instanceof Element && event.target.closest(".sf-drawer a")) navigateWorkspace(event);
++    });
+     salesView.page.addEventListener("click", navigateWorkspace);
+     customerView.page.addEventListener("click", navigateWorkspace);
+     salesRecordView.page.addEventListener("click", navigateWorkspace);
