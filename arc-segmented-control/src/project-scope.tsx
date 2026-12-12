@@ -100,3 +100,6 @@ export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationV
 }
 
 export { newRecordId } from "./record-id";
+
+// Import shared NODO tokens after page styles. Keep Arc sources unchanged.
+import "./nodo-interface.css";

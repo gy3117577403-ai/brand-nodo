@@ -131,6 +131,7 @@ function getHomeWorkbenchTasks({
       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
       isExample: quote.isExample, previewOnly: Boolean(quote.previewRecord),
       label: nextAt < now ? "跟进逾期" : "今日跟进", tone: nextAt < now ? "amber" : "green",
+      deadlineAt: nextAt, urgency: nextAt < now ? "overdue" : "today",
       assignee: quote.ownerId ?? currentOwner, updated: plan.recordedAt,
       next: plan.note || "查看本版报价并记录客户反馈。",
       href: salesRecordUrl(quote, undefined, true).href
@@ -260,11 +261,17 @@ function getSalesHomeMetrics({ sentQuotes, available, quoteHref, todoTasks, todo
     (todoScope === "all" || (task.assignee === currentOwner) === (todoScope === "mine"))
   ).map(task => ({
     id: task.id, title: task.title, description: [task.isExample ? "本地演示" : "", task.docCode ?? task.id, task.customer].filter(Boolean).join(" · "),
-    value: task.label, href: task.stageHref
+    value: task.label, href: task.stageHref, mine: task.assignee === currentOwner,
+    owner: task.owner, updatedAt: task.updatedAt
   }));
   const rows = taskRows(todoTasks);
   const exampleRows = taskRows(todoExamples);
   const pendingCount = rows.length + exampleRows.length;
+  const mine = [...rows, ...exampleRows].filter(row => row.mine).length;
+  for (const group of [rows, exampleRows]) {
+    group.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    for (const row of group) row.description += " · " + (row.mine ? "待我处理" : row.owner || "等待协作");
+  }
   const followups = available ? sentQuotes.filter(quote => Date.parse(quote.nextFollowup?.nextAt ?? "") < now)
     .map(quote => ({
       id: "followup:" + (quote.versionId ?? quote.requestId ?? quote.id), title: quote.subject,
@@ -273,11 +280,14 @@ function getSalesHomeMetrics({ sentQuotes, available, quoteHref, todoTasks, todo
     })) : [];
   return [{
     id: "pending", title: "待办", value: available || pendingCount ? String(pendingCount) : "—",
-    unit: available || pendingCount ? "项" : "", note: available ? "" : "报价记录暂不可用",
+    unit: available || pendingCount ? "项" : "",
+    context: pendingCount ? (mine ? "本人 " + mine : "协作 " + pendingCount) : "",
+    note: [pendingCount ? "待我处理 " + mine + " 项，等待协作 " + (pendingCount - mine) + " 项" : "",
+      available ? "" : "报价记录暂不可用"].filter(Boolean).join(" · "),
     detailLabel: "待办事项", emptyMessage: available ? "暂无待办" : "报价记录暂不可用", rows, exampleRows
   }, {
     id: "overdue-followup", title: "逾期跟进", value: available ? String(followups.length) : "—",
-    unit: available ? "项" : "", note: available ? "" : "报价记录暂不可用",
+    unit: available ? "项" : "", note: available ? "已超过约定跟进时间，可能与待办重复。" : "报价记录暂不可用",
     detailLabel: "逾期跟进", emptyMessage: available ? "暂无逾期跟进" : "报价记录暂不可用", rows: followups
   }];
 }
@@ -299,7 +309,7 @@ function getSalesDeliveryAlerts({ orders, deliveryRisks, orderHref, now = Date.n
     if (!hasOpenDueDate(order) || order.due > near || exceptions.has(order.id)) continue;
     exceptions.set(order.id, {
       id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
-      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
+      urgent: order.due < today, value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
     });
   }
   return { available: orders !== null || deliveryRisks !== null, rows: [...exceptions.values()] };

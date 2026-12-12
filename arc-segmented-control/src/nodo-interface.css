@@ -1,0 +1,281 @@
+/* NODO screen UI shared by the pinned sales build, engineering and costing.
+   The quote print stylesheet and Arc sources remain independent. */
+@media screen {
+  :root:has(#sales-workbench, #costing) {
+    --workspace-font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --workspace-page-title-size: 20px;
+    --workspace-page-title-leading: 28px;
+    --workspace-detail-title-size: 18px;
+    --workspace-detail-title-leading: 26px;
+    --workspace-section-size: 16px;
+    --workspace-section-leading: 24px;
+    --workspace-title-weight: 600;
+    --workspace-body-size: 14px;
+    --workspace-body-leading: 21px;
+    --workspace-control-size: 13px;
+    --workspace-caption-size: 12px;
+    --workspace-control-height: 36px;
+    --workspace-control-radius: 9px;
+    --nodo-panel-radius: 14px;
+    --nodo-panel-shadow: 0 2px 4px rgb(var(--shadow-rgb) / .025);
+    --nodo-control-gap: 8px;
+    --nodo-inset: clamp(14px, 1.25vw, 20px);
+    --nodo-duration: 140ms;
+    --background: var(--canvas);
+    --control-text: var(--secondary);
+    --eng-accent: var(--accent);
+    --eng-operation: var(--operation-ink);
+    --eng-operation-fill: var(--operation-surface);
+    --eng-action: var(--action-top);
+    --eng-action-hover: var(--action-hover);
+    --focus: var(--accent);
+    --scope-border: var(--control-outline);
+    --workspace-link-ink: var(--operation-ink);
+    --workspace-header-selection: var(--selected);
+    --green-ink: var(--operation-ink);
+    --green-surface: var(--operation-surface);
+    --action-bottom: var(--action-top);
+    --action-ink: #fff;
+    --avatar-surface: var(--selected);
+    --avatar-ink: var(--accent);
+  }
+
+  :root:has(#sales-workbench, #costing):not([data-theme="dark"]) {
+    --canvas: #f4f6fa;
+    --canvas-glow: var(--canvas);
+    --eng-card-surface: #fff;
+    --surface: #fff;
+    --detail-surface: #fff;
+    --raised: #fff;
+    --well: #f8f9fc;
+    --controls: #f3f5f9;
+    --hover: #f3f2fa;
+    --selected: #efecfa;
+    --selected-strong: #e6e1f5;
+    --text: #252c3e;
+    --secondary: #515c72;
+    --muted: #5f6a80;
+    --accent: #624f91;
+    --edge: #e1e6ef;
+    --line: #e8ebf2;
+    --control-outline: #cdd3e1;
+    --selected-outline: #bbafd8;
+    --selected-line: #8d7aac;
+    --scroll-thumb: #b9c1d2;
+    --shadow-rgb: 35 44 58;
+    --operation-ink: #16696c;
+    --operation-surface: #e5f4f2;
+    --action-top: #19676c;
+    --action-outline: #19676c;
+    --action-hover: #12575b;
+    --blue-surface: #eaf2ff;
+    --blue-ink: #28589b;
+    --amber-surface: #fff2e1;
+    --amber-ink: #8a4b13;
+    --overdue: #a33142;
+    --rose-ink: var(--overdue);
+    --rose-surface: #ffebed;
+  }
+  :root:has(#sales-workbench, #costing)[data-theme="dark"] {
+    --canvas: #19181f;
+    --canvas-glow: var(--canvas);
+    --surface: #23232e;
+    --eng-card-surface: var(--surface);
+    --detail-surface: var(--surface);
+    --raised: #292936;
+    --well: #262631;
+    --controls: #30303e;
+    --hover: #343346;
+    --selected: #3d3653;
+    --selected-strong: #474063;
+    --text: #f0eff7;
+    --secondary: #c6c7d8;
+    --muted: #a6a9c0;
+    --accent: #d2c2fa;
+    --edge: #414152;
+    --line: #373747;
+    --control-outline: #56586f;
+    --selected-outline: #8d80b3;
+    --selected-line: #a799cd;
+    --scroll-thumb: #64637a;
+    --operation-ink: #95d9d6;
+    --operation-surface: #233f46;
+    --action-top: #226b71;
+    --action-outline: #528990;
+    --action-hover: #27747a;
+    --blue-surface: #293d58;
+    --blue-ink: #b8d6ff;
+    --amber-surface: #46382c;
+    --amber-ink: #ffd096;
+    --overdue: #ffa6ae;
+    --rose-ink: var(--overdue);
+    --rose-surface: #4b303e;
+  }
+
+  :root:has(#sales-workbench) body .workspace-sidebar {
+    --rail-hover: var(--hover);
+    --rail-current: var(--selected);
+    --rail-item-font-size: 14px;
+    --rail-secondary: var(--secondary);
+    --rail-text: var(--text);
+
+    & .workspace-rail-module[data-current] .workspace-nav-item {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    &:not([data-collapsed]) {
+      & .workspace-rail-business { margin-block-start: 18px; }
+      & .workspace-nav-item { height: 35px; gap: 10px; }
+      & .workspace-rail-child { min-height: 32px; font-size: 13px; }
+      & .workspace-rail-section-label, & .workspace-rail-business[aria-label="管理员工作台"]::before {
+        display: block;
+        padding: 0 8px 6px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      & .workspace-rail-business[aria-label="管理员工作台"]::before { content: attr(aria-label); }
+    }
+  }
+  :root:has(#sales-workbench, #costing) body {
+    font-family: var(--workspace-font-body);
+    color: var(--text);
+  }
+  :is(#sales-workbench, #sales-record, #project-workbench, #order-record, #customer-directory, #price-library, #engineering-workspace, #costing) {
+    font-family: var(--workspace-font-body);
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+    & :is(.tabular, time, .numeric, .order-ledger, .quote-grid-table, .customer-table, .eng-table, .cost-record, .price-table) {
+      font-variant-numeric: tabular-nums;
+    }
+    & :is(.workspace-title, .customer-page-head h1, .cost-content h1) {
+      font: 600 var(--workspace-page-title-size)/var(--workspace-page-title-leading) var(--workspace-font-body);
+    }
+    & :is(.engineering-card-heading h2, .order-detail-section h3, .form-heading h2, .customer-editor-label h2) {
+      font: 600 var(--workspace-section-size)/var(--workspace-section-leading) var(--workspace-font-body);
+    }
+    & :is(.sales-record-path, .order-ledger-tools, .customer-list-tools, .price-toolbar) {
+      gap: var(--nodo-control-gap);
+      row-gap: var(--nodo-control-gap);
+      flex-wrap: wrap;
+      font-size: var(--workspace-control-size);
+    }
+    & .sales-record-path { color: var(--secondary); }
+    & .sales-record-path :is(button, a) { min-height: 32px; color: var(--accent); border-radius: 6px; }
+    & .sales-record-path :is(button, a):hover { background: var(--selected); }
+    & :is(.button:not(.primary), .field input, .field select, .field textarea):not(:disabled):hover {
+      border-color: var(--selected-outline);
+    }
+    & :is(.button, .field input, .field select, .field textarea):disabled { cursor: not-allowed; }
+    & :is(.button, .field input, .field select, .field textarea, .sales-record-path a, .sales-record-path button,
+      .customer-row-name, .project-trigger, .eng-task-row, .cost-record summary):focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+    & :is(.field, .form-body) :is(input, select, textarea)[aria-invalid="true"] {
+      border-color: var(--overdue);
+    }
+    & :is(.field, .form-body) [role="alert"] { color: var(--overdue); }
+  }
+
+  /* Keep pinned columns opaque when a long table scrolls under them. */
+  :is(#sales-workbench .quote-grid-table, #project-workbench .order-ledger, #customer-directory .customer-table table,
+      #price-library .price-table, #engineering-workspace .eng-table table) {
+    & thead th {
+      color: var(--secondary);
+      font-size: 13px;
+      font-weight: 500;
+      background: var(--well);
+    }
+    & :is(a, button):focus-visible { outline-offset: -2px; }
+    & tbody tr:is(:hover, :focus-within) > td { background: var(--hover); }
+    & tbody tr:is([aria-selected="true"], :has(input[type="checkbox"]:checked)) > td { background: var(--selected); }
+    & tbody td :is(.project-trigger, .customer-row-name strong, .queue-row-trigger, .eng-task-row) { font-weight: 600; }
+  }
+  #sales-workbench {
+    --ledger-row: 40px;
+    --ledger-control: 34px;
+    --ledger-text: var(--workspace-control-size);
+    --ledger-caption: var(--workspace-caption-size);
+    & .quote-grid-toolbar { gap: var(--nodo-control-gap) 12px; padding-block: 9px; }
+    & .quote-grid-toolbar .sales-tools { gap: 6px; }
+    & .quote-grid-table td.quote-grid-number { color: var(--text); white-space: nowrap; }
+    & .quote-grid-table td[data-quote-column="price"] { font-weight: 600; }
+    & .quote-grid-footer { gap: var(--nodo-control-gap); font-variant-numeric: tabular-nums; }
+    & .quote-ledger-notice { line-height: 18px; }
+  }
+  #sales-record {
+    & [data-sales-record-title] { font-size: 18px; line-height: 26px; font-weight: 600; overflow-wrap: anywhere; }
+    & :is(.sales-output-audit, .sales-output-table, .sales-workspace-facts dd) { font-variant-numeric: tabular-nums; }
+  }
+  #project-workbench {
+    & .order-ledger .order-ledger-code a { font-size: 14px; font-weight: 600; }
+    & .order-ledger td { font-size: 13px; line-height: 20px; }
+    & .order-ledger-tools select { border-radius: 8px; color: var(--text); background: var(--surface); }
+  }
+  #order-record {
+    & .order-record-heading { gap: var(--nodo-control-gap) 16px; }
+    & .order-record-steps li { line-height: 18px; }
+    & .order-detail-section :is(dt, th) { color: var(--secondary); }
+    & .order-detail-section :is(dd, td) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  }
+  #customer-directory .customer-table table td { font-size: 14px; }
+  #customer-directory .customer-row-name { line-height: var(--workspace-body-leading); overflow-wrap: anywhere; }
+  #price-library .price-tabs-slot [role="tab"][data-state="active"] { color: var(--accent); }
+  #price-library .price-search { border-color: var(--control-outline); min-height: 34px; }
+  #price-library .price-search:focus-within { border-color: var(--focus); }
+  /* Empty Arc filter text is absolutely positioned and has no intrinsic width. */
+  :is(#price-library, #costing) .price-library-tools [aria-label="目录筛选"] {
+    min-inline-size: min(100%, 156px);
+    max-inline-size: 100%;
+  }
+  :is(#price-library, #costing) .price-library-tools [aria-label="目录筛选"]:not(:has(button)) {
+    min-inline-size: min(100%, 92px);
+    padding-inline: 10px;
+    gap: 0;
+    color: var(--secondary);
+    background: var(--well);
+  }
+  #engineering-workspace {
+    & .engineering-card { border-radius: var(--nodo-panel-radius); border-color: var(--edge); box-shadow: var(--nodo-panel-shadow); }
+    & .eng-table td { font-size: var(--workspace-control-size); }
+    & .eng-table-document strong { font-size: 14px; font-weight: 600; }
+    & .eng-task-row > span { font-size: 13px; font-weight: 400; line-height: 19px; color: var(--secondary); }
+    & .eng-task-row > strong { font-size: 15px; font-weight: 600; line-height: 21px; }
+    & .eng-table-deadline[data-urgency="soon"] { color: var(--amber-ink); }
+    & .eng-queue-toolbar { flex-wrap: wrap; gap: var(--nodo-control-gap); }
+  }
+  body:has(> #costing) { background: var(--canvas); }
+  #costing-session {
+    font: 400 13px/20px var(--workspace-font-body);
+    flex-wrap: wrap;
+    padding-block: 12px;
+    & a { color: var(--accent); text-underline-offset: 3px; }
+    & button { font: inherit; background: var(--surface); border: 1px solid var(--edge); padding: 5px 10px; border-radius: 8px; color: var(--text); }
+  }
+  #costing {
+    /* The standalone inbox has no workspace-wide border-box reset. */
+    & .price-library, & .price-library *, & .price-library *::before, & .price-library *::after { box-sizing: border-box; }
+    & .price-library { --page-gutter: clamp(16px, 2vw, 28px); }
+    & .price-library .price-tabs-slot [role="tab"][data-state="active"] { color: var(--accent); }
+    & .price-library .price-search:focus-within { border-color: var(--focus); }
+    & .cost-brand { color: var(--secondary); background: var(--surface); }
+    & .cost-brand strong { color: var(--accent); }
+    & .cost-inbox { font: 400 14px/21px var(--workspace-font-body); }
+    & .cost-record { border-radius: var(--nodo-panel-radius); background: var(--surface); box-shadow: var(--nodo-panel-shadow); }
+    & .cost-record summary { overflow-wrap: anywhere; line-height: 24px; }
+    & .cost-record summary:hover, & .cost-record[open] summary { color: var(--accent); }
+    & .cost-record[open] { border-color: var(--selected-outline); }
+    & .cost-record dd { overflow-wrap: anywhere; }
+    & .cost-content > p { color: var(--secondary); }
+    & .cost-content > p[role="alert"] { color: var(--overdue); }
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :is(#sales-workbench .quote-grid-toolbar .button, .order-ledger-tools .button, .sales-record-path button,
+      .customer-row-name, .cost-record, .cost-record summary, .price-search) {
+    transition: background-color var(--nodo-duration) ease, border-color var(--nodo-duration) ease, color var(--nodo-duration) ease;
+  }
+}

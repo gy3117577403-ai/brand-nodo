@@ -4,7 +4,12 @@ const { join } = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const home = vm.createContext({ formatQueueDate: value => value });
+const home = vm.createContext({
+  URL,
+  location: { href: "http://127.0.0.1/" },
+  salesRecordUrl: quote => new URL("?quote=" + quote.id, "http://127.0.0.1/"),
+  formatQueueDate: value => value,
+});
 vm.runInContext(readFileSync(join(__dirname, "../sales-workbench/workbench-home.js"), "utf8"), home);
 
 const now = Date.parse("2026-12-10T18:00:00Z");
@@ -59,4 +64,36 @@ test("报价与交付记录区分已接入的零与暂不可用", () => {
   assert.equal(alerts.rows[0].value, "待补资料");
   assert.equal(alerts.rows[0].href, "?project=SO1");
   assert.equal(alerts.rows[1].value, "3 天内到期");
+});
+
+test("待办责任区分本人、协作，明细以最近更新时间为准", () => {
+  const todoTasks = [{ ...ownTask, updatedAt: 1 }, { ...otherTask, updatedAt: 2, owner: "销售二" }];
+  const [pending] = home.getSalesHomeMetrics({ ...seed, todoTasks });
+  assert.equal(pending.value, "2");
+  assert.equal(pending.context, "本人 1");
+  assert.equal(pending.note, "待我处理 1 项，等待协作 1 项");
+  assert.equal(pending.rows[0].id, otherTask.id);
+  assert.match(pending.rows[0].description, /销售二/);
+  assert.match(pending.rows[1].description, /待我处理/);
+  const [waiting] = home.getSalesHomeMetrics({ ...seed, todoTasks, todoScope: "waiting" });
+  assert.equal(waiting.context, "协作 1");
+  assert.equal(waiting.note, "待我处理 0 项，等待协作 1 项");
+});
+
+test("待跟进按北京时间取当天和逾期的约定时刻，保留期限和实际更新时间", () => {
+  const recordedAt = "2026-12-09T10:35:00+08:00";
+  const sentQuotes = ["2026-12-10T17:59:00Z", "2026-12-10T18:00:00Z", "2026-12-11T15:59:00Z",
+    "2026-12-11T16:00:00Z", "无"].map((nextAt, i) => ({
+    id: "Q" + i, versionId: "V" + i, nextFollowup: { nextAt, recordedAt },
+  }));
+  const tasks = home.getHomeWorkbenchTasks({
+    now, projects: [], quotes: [], people: {}, currentOwner: "lin", sentQuotes,
+  });
+  assert.deepEqual(Array.from(tasks, task => [task.docCode, task.urgency, task.label]), [
+    ["Q0", "overdue", "跟进逾期"], ["Q1", "today", "今日跟进"], ["Q2", "today", "今日跟进"],
+  ]);
+  for (const [index, task] of tasks.entries()) {
+    assert.equal(task.deadlineAt, Date.parse(sentQuotes[index].nextFollowup.nextAt));
+    assert.equal(task.updatedAt, Date.parse(recordedAt));
+  }
 });

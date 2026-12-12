@@ -1528,7 +1528,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       return { step: "dispatched", label: prefix + (failure ? "报价失败" : version.versionOutcome === "won"
         ? "客户已确认" : "待客户反馈"), failure };
     }
-    if (version) return { step: "review", label: "待发出" };
+    if (version) return {
+      step: "review", label: "待发出",
+      reviewLabel: version.approvalRequired === false ? "已定稿" : "已批准"
+    };
     if (quote?.stage === "approval") return { step: "review", label: "待审批" };
     if (quote?.stage === "revision") return { step: "revision", label: "待修改" };
     return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft",
@@ -1572,8 +1575,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
           ? draft?.submitReason || (draft ? "提交审核" : "正在读取报价。")
           : "当前版本已批准。";
     outputGenerate.textContent = outputPrecheck ? "生成中…" : "生成报价单";
-    const { step, label, failure } = quoteRecordState(outputQuote);
+    const { step, label, failure, reviewLabel } = quoteRecordState(outputQuote);
     for (const item of outputProgress.children) {
+      if (item.dataset.quoteStep === "review") item.textContent = reviewLabel ?? "审核中";
       if (item.dataset.quoteStep === step) item.setAttribute("aria-current", "step");
       else item.removeAttribute("aria-current");
     }

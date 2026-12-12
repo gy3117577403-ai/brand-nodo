@@ -5,13 +5,37 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <script type="application/json" id="nodo-account">null</script>
     <title>核算收件 · NODO</title>
+    <script>
+      // Respect this account's workspace choice. Never change it from a receipt.
+      (() => {
+        const account = JSON.parse(document.getElementById("nodo-account").textContent);
+        const system = matchMedia("(prefers-color-scheme: dark)");
+        function refreshAppearance() {
+          let preference;
+          try { preference = localStorage.getItem("brand-nodo.theme" + (account ? "." + account.id : "")); }
+          catch { return; }
+          const dark = preference === "dark" || (preference === "system" && system.matches);
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+        }
+        refreshAppearance();
+        system.addEventListener("change", refreshAppearance);
+        window.addEventListener("storage", refreshAppearance);
+      })();
+    </script>
     <link rel="stylesheet" href="/workbench-theme.css" />
-    <link rel="stylesheet" href="/arc-segmented-control/dist/project-scope.css?v=72" />
+    <link rel="stylesheet" href="/arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b" />
     <style>
       body {
         margin: 0;
         background: var(--raised);
+        min-height: 100dvh;
+        display: grid;
+        grid-template-rows: auto 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
+      #costing { grid-row: 2; min-width: 0; }
+      #costing .cost-inbox { min-height: 100%; }
+      #costing-session { box-sizing: border-box; width: 100%; margin-block: 0; }
       .costing-session { display: flex; justify-content: flex-end; align-items: center;
         gap: 12px; max-width: 1360px; margin: auto; padding: 12px 24px 0;
         color: var(--secondary); font: 14px system-ui, sans-serif; }
@@ -33,7 +57,7 @@
       <button type="submit">退出登录</button>
     </form>
     <div id="costing"></div>
-    <script src="/arc-segmented-control/dist/project-scope.js?v=73"></script>
+    <script src="/arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
     <script>
       const account = JSON.parse(document.getElementById("nodo-account").textContent);
       if (account) {

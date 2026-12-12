@@ -1,0 +1,930 @@
+--- a/arc-segmented-control/src/home-kpis.tsx
++++ b/arc-segmented-control/src/home-kpis.tsx
+@@ -25,6 +25,7 @@
+   currency?: string;
+   unit: string;
+   note: string;
++  context?: string;
+   detailLabel: string;
+   rows: MetricRow[];
+   exampleRows?: MetricRow[];
+@@ -228,11 +229,14 @@
+ function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteHref, orderHref }: HomeKpiData): HomeMetric[] {
+   const today = beijingQuoteDayKey(Date.now());
+   const monthly = issuedQuotesInRange(quotes, today.slice(0, 7) + "-01", today);
+-  const confirmed = orders?.filter(order => confirmedOrderDay(order).startsWith(today.slice(0, 7))) ?? [];
++  const confirmed = orders?.filter(order => {
++    const day = confirmedOrderDay(order);
++    return day.startsWith(today.slice(0, 7)) && day <= today;
++  }) ?? [];
+   return [
+     {
+       id: "monthly-quotes", title: "本月已发报价", unit: publishedAvailable ? "份" : "",
+-      value: publishedAvailable ? String(monthly.length) : "—", note: publishedAvailable ? "按正式发出日期" : "报价发出记录暂不可用",
++      value: publishedAvailable ? String(monthly.length) : "—", note: publishedAvailable ? "本月 1 日至今天，同一报价版本按首次正式发出计 1 份。" : "报价发出记录暂不可用",
+       detailLabel: "本月正式发出报价",
+       emptyMessage: publishedAvailable ? "本月暂无正式发出的报价" : "报价发出记录暂不可用",
+       rows: monthly.map(quote => ({
+@@ -243,7 +247,7 @@
+     },
+     {
+       id: "monthly-orders", title: "本月已确认订单", value: orders ? String(confirmed.length) : "—", unit: orders ? "单" : "",
+-      note: orders ? "按订单确认日期" : "订单确认记录待接入", detailLabel: "本月已确认订单",
++      note: orders ? "本月 1 日至今天，按订单确认日期统计。" : "订单确认记录待接入", detailLabel: "本月已确认订单",
+       emptyMessage: orders ? "本月暂无已确认订单" : "订单确认记录待接入",
+       rows: confirmed.map(order => ({ id: order.id, title: order.name,
+         description: [order.id, order.customer, confirmedOrderDay(order)].filter(Boolean).join(" · "),
+@@ -281,6 +285,7 @@
+           <div className="home-kpi-value tabular">
+             {metric.value === "—" ? <span role="img" aria-label="数据暂不可用">—</span> : <span>{metric.value}</span>}
+             {metric.unit && <span className="home-kpi-unit">{metric.unit}</span>}
++            {metric.context && <span className="sales-metric-context" title={metric.note}>{metric.context}</span>}
+           </div>
+         </Card>)}
+       </div>);
+--- a/arc-segmented-control/src/home-order-data.ts
++++ b/arc-segmented-control/src/home-order-data.ts
+@@ -26,6 +26,7 @@
+   currentNode?: string;
+   confirmedOn?: string;
+   sourceQuote: QuoteReference;
++  lines?: { name: string; specification?: string; unit?: string; quantity?: number }[];
+   contract?: { signedOn?: string };
+ }
+
+--- a/arc-segmented-control/src/home-order-flow.tsx
++++ b/arc-segmented-control/src/home-order-flow.tsx
+@@ -6,6 +6,7 @@
+ import { Progress } from "./arc/progress/progress";
+ import type { WorkbenchOrder } from "./home-order-data";
+ import { currentProductionStep, type ProductionOrder } from "./home-pipeline-data";
++import { missingDueLabel, deliveryLabel } from "./sales-home-presentation";
+ import "./home-order-flow.css";
+
+ const productionFlow = ["下料", "折弯", "焊接", "装配"] as const;
+@@ -127,6 +128,13 @@
+   return cards.sort((a, b) => Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.id.localeCompare(b.id));
+ }
+
++export function PlannedDue({ due }: { due: string }) {
++  const label = deliveryLabel(due);
++  return <time className="pipeline-due tabular" dateTime={due}>{due}
++    {label && <small data-overdue={label === "已逾期"}>{label}</small>}
++  </time>;
++}
++
+ function OrderLane({ items, label, orderHref, productionLink, formatAmount, technical }: {
+   items: FlowCard[]; label?: string; orderHref: (id: string) => string;
+   productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
+@@ -142,7 +150,7 @@
+           {order.customer && <span className="order-flow-customer">{order.customer}</span>}
+           {order.label && <span className="order-flow-card-status"><Badge className="order-flow-card-activity" tone="info" size="sm">{order.label}</Badge></span>}
+           <span className="order-flow-card-facts">
+-            <span>计划交期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "未填写"}</span>
++            <span>计划交期 {!order.due ? "未填写" : technical ? <time dateTime={order.due}>{order.due}</time> : <PlannedDue due={order.due} />}</span>
+             {!technical && <span className="pipeline-money">{formatAmount(order.amount)}</span>}
+           </span>
+           {order.production?.steps.length ? <Progress className="pipeline-progress" value={order.production.completed}
+@@ -214,6 +222,7 @@
+       <span className="home-order-flow-count" aria-live="polite">
+         {compact && !visible.length ? (dueRange ? "所选交期内暂无流转订单" : "暂无流转订单") :
+           sales === null && production === null ? (technical ? "暂无可用技术订单" : "订单与生产记录待接入") : `${visible.length} 条流转中订单`}
++        {compact && dueRange && <span className="sales-omitted-orders">{missingDueLabel(cards)}</span>}
+       </span>
+       <PlannedDeliveryFilter range={dueRange} onChange={onDueChange} />
+       {(edges.back || edges.forward) && <div className="order-flow-arrows">
+--- a/arc-segmented-control/src/home-pipeline.tsx
++++ b/arc-segmented-control/src/home-pipeline.tsx
+@@ -13,9 +13,9 @@
+   collectPipeline, currentProductionStep, pipelineStages,
+   type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
+ } from "./home-pipeline-data";
+-import { orderTableRow } from "./sales-home-presentation";
++import { missingDueLabel, orderTableRow } from "./sales-home-presentation";
+ import "./home-pipeline.css";
+-import { buildOrderFlowCards, filterOrdersByDue, HomeOrderFlow, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
++import { buildOrderFlowCards, filterOrdersByDue, HomeOrderFlow, PlannedDue, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
+ import type { WorkbenchOrder } from "./home-order-data";
+
+ interface PipelineInput {
+@@ -190,7 +190,7 @@
+         row.production ? <ProductionStepWindow order={row.production} /> :
+           <Badge className="pipeline-step" size="sm" tone="info">{row.step}</Badge> },
+     { key: "due", label: "计划交期", width: "13%", render: (_, row) =>
+-      row.due ? <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> :
++      row.due ? <PlannedDue due={row.due} /> :
+           <span className="sales-missing-value">未填写</span> },
+     { key: "amount", label: "订单金额", width: "14%", numeric: true, render: (_, row) =>
+       <span className="pipeline-money">{formatAmount(row.amount)}</span> },
+@@ -256,7 +256,9 @@
+           {!technical && view === "production" && <div className="pipeline-production-tools">
+             {productionView === "table" && <>
+               <PlannedDeliveryFilter range={dueRange} onChange={setDueRange} />
+-              <span className="sales-home-result-count tabular">{orderRows.length} 条</span>
++              <span className="sales-home-result-count tabular">{orderRows.length} 条
++                {dueRange && <span className="sales-omitted-orders">{missingDueLabel(flowCards)}</span>}
++              </span>
+             </>}
+             <SegmentedControl variant="workbench" label="在制订单视图"
+               options={productionViews} value={productionView} onValueChange={setProductionView} />
+--- a/arc-segmented-control/src/home-quote-activity.tsx
++++ b/arc-segmented-control/src/home-quote-activity.tsx
+@@ -77,8 +77,16 @@
+         <path d={`${line} L ${width} ${contentHeight} H 0 Z`} fill={`url(#${id}-${name})`} />
+         <path className="quote-activity-line" d={line} />
+         <path className="quote-activity-active-line" d={line} clipPath={`url(#${id}-selected)`} />
+-        {points.map(({ x, y }, index) => <circle key={slots[index].from} cx={x} cy={y} r={index === selected ? 3.4 : 2}
+-          className="quote-activity-point" data-active={index === selected || undefined} />)}
++        {points.map(({ x, y }, index) => {
++          const shared = showQuotes && showOrders && slots[index].count === slots[index].orders;
++          if (shared && name === "quote") return null;
++          if (shared) return <g key={slots[index].from} className="sales-shared-point" data-active={index === selected || undefined}>
++            <circle cx={x} cy={y} r={index === selected ? 5.6 : 4.6} fill="var(--surface)" stroke="var(--activity-order)" strokeWidth="1.8" />
++            <circle cx={x} cy={y} r={index === selected ? 3 : 2.2} fill="var(--activity-quote)" />
++          </g>;
++          return <circle key={slots[index].from} cx={x} cy={y} r={index === selected ? 3.4 : 2}
++            className="quote-activity-point" data-active={index === selected || undefined} />;
++        })}
+       </g>;
+     })}
+   </svg>;
+@@ -122,6 +130,7 @@
+
+ export function QuoteActivity({ activity, today, period, detailsHref, orderDetailsHref, formatAmount, byOwner }: QuoteActivityProps) {
+   const [selectedDate, setSelectedDate] = useState("");
++  const [inspecting, setInspecting] = useState("");
+   const [geometry, setGeometry] = useState({ width: 0, columns: [] as { left: number; width: number }[] });
+   const stageRef = useRef<HTMLDivElement>(null);
+   const previousRange = useRef("");
+@@ -135,6 +144,11 @@
+   const selectedIndex = slots.findIndex(slot => slot.from === selectedDate);
+   const index = selectedIndex >= 0 ? selectedIndex : slots.length - 1;
+   const selected = slots[index];
++  const preview = slots.find(slot => slot.from === inspecting);
++  const previewLabel = (slot: ActivitySlot) => [
++    fullLabel(slot), showQuotes && ("报价 " + slot.count + " 份 · " + displayAmount(slot.amountCents)),
++    showOrders && ("订单 " + slot.orders + " 单")
++  ].filter(Boolean).join("，");
+   function fullLabel(slot: ActivitySlot) {
+     const date = new Date(`${slot.from}T00:00:00Z`);
+     return byMonth ? monthLabel.format(date) : dateLabel.format(date);
+@@ -187,6 +201,7 @@
+       default: return;
+     }
+     event.preventDefault();
++    setInspecting("");
+     setSelectedDate(slots[next].from);
+     stageRef.current?.querySelectorAll("button")[next]?.focus({ preventScroll: true });
+   }
+@@ -199,6 +214,7 @@
+         </dl>
+         <span className="quote-activity-range tabular">{formatQuotePeriod(slots[0].from, today)}</span>
+       </div>
++      <div className="sales-activity-plot">
+       <div className="quote-activity-viewport">
+         <div className="quote-activity-stage" ref={stageRef} style={{ "--activity-slots": slots.length } as CSSProperties}>
+           <div className="quote-activity-dates" role="group" aria-label={byMonth ? "按月查看报价和订单" : "按日期查看报价和订单"}>
+@@ -206,7 +222,10 @@
+               const active = slotIndex === index;
+               const label = byMonth ? `${Number(slot.from.slice(5, 7))}月` : slot.from === today ? "今天" : slot.from.slice(8);
+               return <button key={slot.from} className="quote-activity-date" type="button" aria-pressed={active}
+-                aria-label={[fullLabel(slot), showQuotes && slot.count + " 份报价", showOrders && slot.orders + " 单订单"].filter(Boolean).join("，")}
++                aria-label={previewLabel(slot)}
++                onPointerEnter={event => { if (event.pointerType === "mouse") setInspecting(slot.from); }}
++                onPointerLeave={() => setInspecting("")} onBlur={() => setInspecting("")}
++                onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setInspecting(slot.from); }}
+                 aria-describedby={active && byOwner ? ownerDescriptionId : undefined}
+                 tabIndex={active ? 0 : -1} onClick={() => setSelectedDate(slot.from)} onKeyDown={event => navigateDate(event, slotIndex)}>
+                 <span className="quote-activity-compact" aria-hidden="true">
+@@ -228,6 +247,7 @@
+                       {showOrders && <span data-series="order"><span>订单</span><strong className="tabular">{slot.orders}<small>单</small></strong></span>}
+                     </span>
+                     {byOwner && <span className="quote-activity-owners">
++                      {!slot.owners.size && <span className="sales-activity-quiet">{byMonth ? "当月暂无记录" : "当日暂无记录"}</span>}
+                       {[...slot.owners].map(([owner, totals]) => <span className="quote-activity-owner" key={owner}>
+                         <strong>{owner}</strong>
+                         {showQuotes && <span data-series="quote">报价 <b className="tabular">{totals.quotes}</b></span>}
+@@ -242,6 +262,10 @@
+           <ActivityProfile slots={slots} geometry={geometry} selected={index} showQuotes={showQuotes} showOrders={showOrders} />
+         </div>
+       </div>
++        {preview && preview !== selected && <span className="sales-date-preview tabular" aria-hidden="true">
++          {previewLabel(preview)}
++        </span>}
++      </div>
+       <footer className="quote-activity-footer">
+         {byOwner && <span className="sr-only" id={ownerDescriptionId}>{[...selected.owners].map(([owner, totals]) =>
+           [owner, showQuotes && "报价 " + totals.quotes, showOrders && "订单 " + totals.orders].filter(Boolean).join("，")).join("。")}</span>}
+--- a/arc-segmented-control/src/home-quote-followup.tsx
++++ b/arc-segmented-control/src/home-quote-followup.tsx
+@@ -1,5 +1,5 @@
+ import { ArrowUpRight, CalendarClock, Clock3, History, Scale, X } from "lucide-react";
+-import { useEffect, useRef, useState } from "react";
++import { useRef, useState } from "react";
+ import type { FormEvent, ReactNode, RefObject } from "react";
+ import { createPortal } from "react-dom";
+ import { createRoot } from "react-dom/client";
+@@ -13,11 +13,12 @@
+ import type { WorkbenchContract, WorkbenchOrder } from "./home-order-data";
+ import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
+ import type { QuoteFollowup } from "./quote-flow-api";
+-import { expiryLabel } from "./sales-home-presentation";
++import { expiryLabel, quoteOrderLink } from "./sales-home-presentation";
+ import "./home-quote-followup.css";
+
+ export interface SentQuote extends SentQuoteRecord {
+   versionId?: string;
++  approved?: { lineCount?: number; firstLine?: { name: string; specification?: string; unit?: string; quantity?: number } };
+   requestId?: string;
+   unit?: string;
+   subject: string;
+@@ -36,11 +37,12 @@
+   detailsHref: (from: string, through: string) => string;
+   salesperson?: string | { id: string; name: string };
+   team?: boolean;
++  orderHref?: (id: string) => string;
+ }
+
+ interface SalesDeliveryAlerts {
+   available: boolean;
+-  rows: { id: string; title: string; description: string; value: string; href?: string }[];
++  rows: { id: string; title: string; description: string; value: string; urgent?: boolean; href?: string }[];
+ }
+
+ const reminderDays = 3;
+@@ -73,11 +75,12 @@
+ }
+
+ function QuoteReminder({
+-  quote, validUntil, timestamp, urgent, quoteHref, formatAmount
+-}: ReturnType<typeof expiringQuotes>[number] & QuoteLinks) {
++  quote, validUntil, timestamp, urgent, quoteHref, formatAmount, orderHref, association
++}: ReturnType<typeof expiringQuotes>[number] & QuoteLinks & { association: ReturnType<typeof quoteOrderLink> }) {
+   const [copyFailed, setCopyFailed] = useState(false);
+   const expiry = expiryTime.format(timestamp);
+-  const message = "您好，" + quote.subject + "的报价 " + reference(quote) + " 有效至 " + expiry +
++  const message = association.ids.length ? "您好，" + quote.subject + "的报价 " + reference(quote) +
++    " 有效至 " + expiry + "。已确认的订单我们会继续跟进，如还有其他项目需要确认，请随时联系。" : "您好，" + quote.subject + "的报价 " + reference(quote) + " 有效至 " + expiry +
+     "。请问目前是否需要补充资料，或者方便告知预计确认时间？";
+
+   return <div className="quote-reminder">
+@@ -111,6 +114,11 @@
+         </a>
+       </div>
+     </div>
++    {association.ids.length > 0 && <div className="sales-quote-orders">
++      <span>{association.partial ? "部分转单" : "已关联订单"}</span>
++      {association.ids.map(id => orderHref ? <a key={id} href={orderHref(id)}>{id}<ArrowUpRight size={12} aria-hidden="true" /></a>
++        : <span key={id}>{id}</span>)}
++    </div>}
+     {copyFailed && <div className="quote-copy-fallback">
+       <p role="alert">复制失败，可选中下方话术手动复制。</p>
+       <textarea aria-label="催单话术" className="quote-tool-input" readOnly value={message} rows={3} />
+@@ -223,35 +231,25 @@
+     : <div className="home-quote-tab-panel">{children}</div>;
+ }
+
+-function HomeQuoteFollowup({ quotes, unavailable, orders, contracts, sellers, delivery, funnelHost, ...links }: {
+-  quotes: SentQuote[]; unavailable: boolean;
++function HomeQuoteFollowup({ quotes, unavailable, loading, orders, contracts, sellers, delivery, funnelHost, ...links }: {
++  quotes: SentQuote[]; unavailable: boolean; loading: boolean;
+   orders: readonly WorkbenchOrder[] | null; contracts: readonly WorkbenchContract[] | null;
+   sellers: readonly { id: string; name: string }[];
+   delivery: SalesDeliveryAlerts;
+   funnelHost: HTMLElement;
+ } & QuoteLinks) {
+-  const [now, setNow] = useState(Date.now);
++  const now = Date.now();
+   const [activeTab, setActiveTab] = useState("business");
+   const estimateDialog = useRef<HTMLDialogElement>(null);
+   const historyDialog = useRef<HTMLDialogElement>(null);
+   const expiring = unavailable ? [] : expiringQuotes(quotes, now);
+   const showDelivery = delivery.available && delivery.rows.length > 0;
+   const followups = unavailable ? [] : scheduledFollowups(quotes, now);
+-  const business = expiring.length > 0 || showDelivery;
++  const business = expiring.length > 0 || showDelivery || unavailable;
+   const customer = followups.length > 0;
+   const tab = customer && (!business || activeTab === "customer") ? "customer" : "business";
+   const person = typeof links.salesperson === "object" ? links.salesperson :
+     { id: quotes[0]?.ownerId ?? "", name: links.salesperson || quotes[0]?.owner || "本人" };
+-
+-  useEffect(() => {
+-    const syncTime = () => setNow(Date.now());
+-    const timer = window.setInterval(syncTime, 60_000);
+-    document.addEventListener("visibilitychange", syncTime);
+-    return () => {
+-      window.clearInterval(timer);
+-      document.removeEventListener("visibilitychange", syncTime);
+-    };
+-  }, []);
+
+   function openTool(id: string) {
+     const dialog = id === "estimate" ? estimateDialog.current : historyDialog.current;
+@@ -261,7 +259,7 @@
+
+   return <>
+     <div className="home-quote-stack">
+-      {(business || customer) && <section className="home-quote-card home-quote-alerts" aria-label="工作台预警">
++      <section className="home-quote-card home-quote-alerts" aria-label="工作台预警">
+         <Tabs className="home-quote-tabs arc-workbench-theme" value={tab} onValueChange={setActiveTab}>
+           <div className="home-quote-tab-heading">
+             <h2>预警</h2>
+@@ -270,23 +268,31 @@
+               <TabsTrigger value="customer">客户</TabsTrigger>
+             </TabsList>}
+           </div>
++          {!business && !customer && <p className="sales-home-status" role="status">
++            {delivery.available ? "暂无到期、跟进或交付提醒" : "暂无报价或跟进提醒，交付数据待接入"}
++          </p>}
+           {business && <AlertContent tab="business" switchable={customer}>
++            {unavailable && <p className="sales-home-status" role="status">{loading ? "正在读取报价与跟进…" : "报价和跟进提醒暂不可用"}</p>}
+             {expiring.length > 0 && <section className="home-quote-reminders" aria-label="报价到期提醒" aria-describedby="home-quote-window">
+               <div className="home-quote-alert-label">
+                 <span><Clock3 size={14} aria-hidden="true" />报价到期</span><small id="home-quote-window">{reminderWindow}</small>
+               </div>
+               <Accordion key={expiring.map(({ quote }) => reference(quote)).join(",")} defaultOpen={-1}
+-                items={expiring.map(item => ({
+-                  title: [item.relative, reference(item.quote), item.quote.customer].filter(Boolean).join(" · "),
+-                  content: <QuoteReminder {...item} {...links} />
+-                }))}
++                items={expiring.map(item => {
++                  const association = quoteOrderLink(item.quote, orders);
++                  return {
++                    title: [item.relative, reference(item.quote), item.quote.customer].filter(Boolean).join(" · ") +
++                      (association.label ? "\n" + association.label : ""),
++                    content: <QuoteReminder {...item} {...links} association={association} />
++                  };
++                })}
+               />
+             </section>}
+             {showDelivery && <section className="sales-home-delivery" aria-label="临期及异常交付">
+               <h3>临期及异常交付</h3>
+               <ul>
+                 {delivery.rows.map(row => {
+-                  const info = <><span><strong>{row.title}</strong><small>{row.description}</small></span><b>{row.value}</b></>;
++                  const info = <><span><strong>{row.title}</strong><small>{row.description}</small></span><b data-urgent={row.urgent ?? true}>{row.value}</b></>;
+                   return <li key={row.id}>{row.href ? <a href={row.href}>{info}</a> : <div>{info}</div>}</li>;
+                 })}
+               </ul>
+@@ -297,7 +303,7 @@
+             <HomeNextFollowup items={followups} quoteHref={links.quoteHref} />
+           </AlertContent>}
+         </Tabs>
+-      </section>}
++      </section>
+       <section className="home-quote-card home-quote-tools" aria-label="销售快捷工具">
+         <FloatingButtonGroup
+           className="home-quote-tool-group arc-workbench-theme"
+@@ -309,18 +315,18 @@
+         />
+       </section>
+     </div>
+-    {createPortal(<HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
++    {!loading && createPortal(<HomeQuoteFunnel quotes={quotes} orders={orders} contracts={contracts} now={now} unavailable={unavailable}
+       salespeople={links.team ? sellers : [person]} team={Boolean(links.team)} formatAmount={links.formatAmount}
+       quoteHref={links.quoteHref} compact />, funnelHost)}
+     <ToolDialog id="home-quote-estimate" title="估重算料" dialogRef={estimateDialog}><EstimateForm /></ToolDialog>
+-    <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} {...links} /></ToolDialog>
++    <ToolDialog id="home-quote-history" title="同款查价" dialogRef={historyDialog}><QuoteHistory quotes={quotes} pending={loading} unavailable={unavailable} {...links} /></ToolDialog>
+   </>;
+ }
+
+ export function mountHomeQuoteFollowup(host: HTMLElement, links: QuoteLinks & { funnelHost: HTMLElement }) {
+   const root = createRoot(host);
+   return (quotes: SentQuote[], unavailable: boolean, orders: readonly WorkbenchOrder[] | null,
+-    contracts: readonly WorkbenchContract[] | null, sellers: readonly { id: string; name: string }[], delivery: SalesDeliveryAlerts) =>
+-    root.render(<HomeQuoteFollowup quotes={quotes} unavailable={unavailable} orders={orders} contracts={contracts}
++    contracts: readonly WorkbenchContract[] | null, sellers: readonly { id: string; name: string }[], delivery: SalesDeliveryAlerts, loading = false) =>
++    root.render(<HomeQuoteFollowup quotes={quotes} loading={loading} unavailable={unavailable} orders={orders} contracts={contracts}
+       sellers={sellers} delivery={delivery} {...links} />);
+ }
+--- a/arc-segmented-control/src/home-quote-funnel.tsx
++++ b/arc-segmented-control/src/home-quote-funnel.tsx
+@@ -276,12 +276,11 @@
+
+   const emptyText = unavailable ? "报价发出记录暂不可用" :
+     funnelExamples.every(example => !example.byStage.sent.length) ? "近 30 天暂无正式发出的报价" : "";
+-  if (compact && emptyText) return null;
+
+   return <section className="home-quote-card home-quote-funnel" data-scope={team ? "team" : "personal"}
+     aria-labelledby="home-quote-funnel-title">
+     <header className="home-quote-heading home-funnel-heading">
+-      <h2 id="home-quote-funnel-title">报价转化漏斗</h2>{!emptyText && <span>阶段示意 · 近 30 天</span>}
++      <h2 id="home-quote-funnel-title">报价转化漏斗</h2>{!emptyText && <span title="同一报价按首次发出计入，图形仅表示阶段顺序。">近 30 天首次发出</span>}
+     </header>
+     {emptyText ? <p className="sales-home-status" role="status">{emptyText}</p> :
+     <div className="home-funnel-carousel" role="group" aria-roledescription={multiple ? "轮播" : undefined}
+@@ -328,9 +327,11 @@
+                 const { numerator, denominator, basis } = funnelRate(example, rate);
+                 const reason = status(rate, example);
+                 return <button key={rate} type="button" data-rate={rate} tabIndex={active ? 0 : -1}
++                  title={reason || (rate === "win" ? "已中标 ÷ 已登记中标或失标的报价" : "已转订单 ÷ 首次发出的报价")}
+                   onClick={() => { navigate(index); setDetail({ cohortId: example.id, view: rate }); }}>
+-                  <span>{funnelRateLabels[rate]}</span><strong className="tabular">{reason ? "—" : funnelPercent(numerator, denominator)}</strong>
+-                  {(!compact || !reason) && <small className="tabular">{reason || `${numerator} / ${denominator} ${basis}`}</small>}
++                  <span>{funnelRateLabels[rate]}</span>
++                  <strong className="tabular">{reason ? "—" : numerator + " / " + denominator}</strong>
++                  <small className="tabular">{reason || <><b>{funnelPercent(numerator, denominator)}</b> · {rate === "win" ? "中标或失标" : basis}</>}</small>
+                 </button>;
+               })}
+             </div>
+--- a/arc-segmented-control/src/home-recent-quotes.tsx
++++ b/arc-segmented-control/src/home-recent-quotes.tsx
+@@ -33,7 +33,6 @@
+   value, label, icon: <Icon strokeWidth={1.75} />
+ }));
+ const integer = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
+-const barPrecision = 100;
+ const barNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+ const brushDate = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", timeZone: "UTC" });
+ const dailySeries = [{ key: "issued", label: "发出份数", color: "var(--series-1)" }];
+@@ -62,6 +61,9 @@
+
+ function RecentQuoteChart({ kind, data, range, onRangeChange, emptyLabel }: ChartProps) {
+   const { days, groups, quantity } = data;
++  // Let Arc's four-row scale include a tick at 1 even for a single issued quote.
++  const barPrecision = days.every(day => day.value <= 1) ? 20_000 : 10_000;
++  const mean = Math.round(quantity * barPrecision / Math.max(1, days.length));
+   const customerSeries = useMemo(() => groups.map((group, index) => ({
+     ...group, color: "var(--series-" + (index + 1) + ")"
+   })), [groups]);
+@@ -73,7 +75,8 @@
+       return <BarChart data={days.map(day => ({ ...day, value: day.value * barPrecision }))}
+         label="每日发出份数" period={formatQuotePeriod(days[0].key, days[days.length - 1].key)}
+         unit="份" averageLabel="日均发出" valueLabel="当日发出" categoryLabel="日期"
+-        height={100} formatValue={value => barNumber.format(value / barPrecision)} />;
++        height={124} formatValue={value =>
++          value === mean || value % barPrecision === 0 ? barNumber.format(value / barPrecision) : ""} />;
+     case "line":
+       return <LineChart
+         data={days.map(day => ({ ...day, values: { issued: day.value } }))}
+@@ -115,13 +118,13 @@
+   }
+ }
+
+-export function HomeRecentQuotes({ quotes, available, detailsHref, formatAmount, orders, orderDetailsHref, salesperson, byOwner = false }: {
++export function HomeRecentQuotes({ quotes, available, loading = false, detailsHref, formatAmount, orders, orderDetailsHref, salesperson, byOwner = false }: {
+   quotes: SentQuoteRecord[];
+   available: boolean;
++  loading?: boolean;
+   orders: readonly WorkbenchOrder[] | null;
+ } & RecentQuoteLinks) {
+   const [mode, setMode] = useState("activity");
+-  const [hasChosenView, setHasChosenView] = useState(false);
+   const [activityPeriod, setActivityPeriod] = useState<QuoteActivityPeriod>("week");
+   const [kind, setKind] = useState<ChartKind>("bar");
+   const [period, setPeriod] = useState<QuotePeriod>("week");
+@@ -175,23 +178,30 @@
+     setSelectedDayKey(day.key);
+   }
+
+-  if (!hasActivity && !hasChosenView) return null;
++  const quietPeriod = activityPeriods.find(item => item.value === activityPeriod)!.label;
++  const activityMessage = loading ? "正在读取报价与订单…" : [
++    !available ? "报价数据暂不可用" : !activity.totalQuotes ? "暂无已发报价" : "",
++    orders === null ? "订单数据待接入" : !activity.totalOrders ? "暂无已确认订单" : "",
++  ].filter(Boolean).join("，");
+
+   return <section className="home-recent-quotes" aria-labelledby="recent-quotes-title">
+     <header className="quote-activity-heading">
+       <h2 id="recent-quotes-title">报价与订单动态</h2>
+       <div className="quote-activity-tools">
+         <SegmentedControl className="arc-workbench-theme" variant="workbench" label="动态视图"
+-          options={activityModes} value={mode} onValueChange={value => { setMode(value); setHasChosenView(true); }} />
++          options={activityModes} value={mode} onValueChange={setMode} />
+         {mode === "activity" && <Select className="quote-activity-period" label="业务动态统计时间" hideLabel
+           value={activityPeriod} onValueChange={value => {
+             setActivityPeriod(value as QuoteActivityPeriod);
+-            setHasChosenView(true);
+           }}
+           options={activityPeriods.map(option => ({ ...option }))} />}
+-        {mode === "activity" && !hasActivity && <span className="sales-home-result-count tabular" role="status">0 条</span>}
+       </div>
+     </header>
++    {mode === "activity" && activityMessage && <div className="sales-activity-status" role="status">
++      <span>{quietPeriod} · {activityMessage}</span>
++      {!hasActivity && activityPeriod !== "six-months" && (available || orders !== null) &&
++        <button type="button" onClick={() => setActivityPeriod("six-months")}>查看近 6 个月</button>}
++    </div>}
+     {hasActivity && <div hidden={mode !== "activity"}>
+       <QuoteActivity key={activityPeriod} activity={activity} today={todayKey} period={activityPeriod}
+         detailsHref={detailsHref} formatAmount={formatAmount} byOwner={byOwner} orderDetailsHref={orderDetailsHref} />
+@@ -217,6 +227,12 @@
+             onValueChange={next => { if (Object.hasOwn(charts, next)) setKind(next as ChartKind); }} />
+         </div>}
+       </div>
++      {!data.quantity && <div className="sales-activity-status" role="status">
++        <span>{loading ? "正在读取报价…" : available ? "所选周期暂无已发报价" : "报价数据暂不可用"}</span>
++        {available && period === "week" && <button type="button" onClick={() => {
++          setPeriod("month"); setSelectedDayKey(fullRange); setSelection(undefined);
++        }}>查看本月</button>}
++      </div>}
+       {data.quantity > 0 && <>
+       <div className="recent-quotes-plot arc-workbench-theme" data-chart={kind}
+         onClick={kind === "bar" ? selectBarWithPointer : undefined}
+@@ -250,6 +266,6 @@
+
+ export function mountHomeRecentQuotes(host: HTMLElement, links: RecentQuoteLinks) {
+   const root = createRoot(host);
+-  return (quotes: SentQuoteRecord[], available: boolean, orders: readonly WorkbenchOrder[] | null = null) =>
+-    root.render(<HomeRecentQuotes quotes={quotes} available={available} orders={orders} {...links} />);
+-}
++  return (quotes: SentQuoteRecord[], available: boolean, orders: readonly WorkbenchOrder[] | null = null, loading = false) =>
++    root.render(<HomeRecentQuotes quotes={quotes} loading={loading} available={available} orders={orders} {...links} />);
++}
+--- a/arc-segmented-control/src/home-workbench.tsx
++++ b/arc-segmented-control/src/home-workbench.tsx
+@@ -6,7 +6,8 @@
+ import { Select } from "./arc/select/select";
+ import SegmentedControl from "./arc/segmented-control/segmented-control";
+ import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+-import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout } from "./sales-home-presentation";
++import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout,
++  orderedTasks, taskSortOptions, taskDeadline, type TaskSort } from "./sales-home-presentation";
+ import "./home-workbench.css";
+ import "./sales-home-polish.css";
+
+@@ -25,10 +26,12 @@
+   flow?: { steps: string[]; current: number; completed: number } | null;
+   label: string;
+   tone?: string;
++  urgency?: "today" | "overdue";
++  deadlineAt?: number;
+   assignee: string;
+   owner?: string;
+   updated?: string;
+-  updatedAt: number;
++  updatedAt?: number;
+   date: string;
+   next: string;
+   stageHref: string;
+@@ -208,6 +211,10 @@
+   const [progressId, setProgressId] = useState<string | null>(null);
+   const progressTask = tasks.find(task => task.id === progressId);
+   const [noteWidth, setNoteWidth] = useState(noteWidths.initial);
++  const [order, setOrder] = useState<TaskSort>("recent");
++  // A new preset resets Arc's initial sort. Header clicks stay native and keep keyboard focus.
++  const [presetKey, setPresetKey] = useState(0);
++  const [numberSort, setNumberSort] = useState<"asc" | "desc" | null>(null);
+   const [tableWidth, setTableWidth] = useState(0);
+   const tableFrame = useRef<HTMLDivElement>(null);
+   const drag = useRef<{ id: number; startX: number; width: number } | null>(null);
+@@ -222,17 +229,6 @@
+   useLayoutEffect(() => {
+     if (progressId && !progressTask?.flow) setProgressId(null);
+   }, [progressId, progressTask]);
+-
+-  useLayoutEffect(() => {
+-    const frame = tableFrame.current;
+-    if (!frame) return;
+-    // clientWidth rounds up at fractional Windows scaling and can create a spurious scrollbar.
+-    const measure = () => setTableWidth(Math.floor(frame.getBoundingClientRect().width));
+-    measure();
+-    const observer = new ResizeObserver(measure);
+-    observer.observe(frame);
+-    return () => observer.disconnect();
+-  }, []);
+
+   const assignees = new Set([...tasks, ...examples].filter(task => !isFinished(task)).map(task => task.assignee));
+   const { dateColumnWidth, titleWidth, flowWidth, showOwnerColumn, maximumNoteWidth, showNoteColumn, visibleNoteWidth } =
+@@ -261,11 +257,33 @@
+   const activeCategory = availableCategories.some(option => option.value === category) ? category : "all";
+   const activeScope = technical && !supervisor ? "all" : scope;
+   const tasksForCategory = (value: string) => value === "all" ? groups[activeScope] : groups[activeScope].filter(task => task.activity === value);
+-  const visibleTasks = tasksForCategory(activeCategory);
++  const selected = tasksForCategory(activeCategory);
++  const visibleTasks = technical ? selected : orderedTasks(selected, order, currentOwner).map(task =>
++    task.updatedAt && task.docCode ? task : { ...task, docCode: task.docCode ?? task.id, updatedAt: task.updatedAt || undefined });
++  const hasRows = technical || visibleTasks.length > 0;
++  useLayoutEffect(() => {
++    const frame = tableFrame.current;
++    if (!frame) return;
++    const scroller = frame.querySelector("table")?.parentElement;
++    const measure = () => {
++      // Reserve only the actual scrollbar. Round down at fractional Windows scaling.
++      const gutter = scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
++      setTableWidth(Math.floor(frame.getBoundingClientRect().width) - gutter);
++    };
++    measure();
++    const observer = new ResizeObserver(measure);
++    observer.observe(frame);
++    if (scroller) observer.observe(scroller);
++    return () => observer.disconnect();
++  }, [hasRows, presetKey]);
++  useLayoutEffect(() => {
++    const scroller = tableFrame.current?.querySelector("table")?.parentElement;
++    if (scroller && !technical) scroller.scrollTop = 0;
++  }, [scope, activeCategory, order, numberSort, technical]);
+   const emptyMessage = activeCategory === "technical-task" ? "暂无待处理技术任务" :
+     technicalStatus || (activeCategory === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办");
+   const visibleExampleCount = visibleTasks.filter(task => examples.includes(task)).length;
+-  const showScope = technical ? supervisor : scope !== "all" || assignees.size > 1;
++  const showScope = technical ? supervisor : scope !== "all" || [...assignees].some(id => id !== currentOwner);
+   const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
+   const finishedKey = finished && completionKey(finished);
+   const [announcement, setAnnouncement] = useState("");
+@@ -362,7 +380,7 @@
+
+   const columns: DataColumn<WorkbenchTask>[] = [
+     {
+-      key: "id", label: "单号 / 客户", width: titleWidth,
++      key: technical ? "id" : "docCode", label: "单号 / 客户", width: titleWidth,
+       render: (_, task) => (
+         <div className="home-todo-item">
+           <div className="home-todo-item-heading">
+@@ -402,9 +420,12 @@
+       key: "label", label: "当前环节", width: flowWidth, sortable: false,
+       render: (_, task) => technical ? <TaskFlow task={task} /> :
+         <>
+-          <strong className="home-todo-current" data-tone={task.tone}>
++          <strong className="home-todo-current" data-tone={task.tone} data-urgency={task.urgency}>
+             <span className="home-todo-mark" aria-hidden="true" />{task.label}
+           </strong>
++          {task.deadlineAt && <time className="home-todo-deadline" dateTime={new Date(task.deadlineAt).toISOString()}>
++            {taskDeadline(task.deadlineAt)}
++          </time>}
+           {!showOwnerColumn && task.assignee !== currentOwner && (
+             <span className="home-todo-owner home-todo-owner-inline">{task.owner ? "处理人 " + task.owner : "等待协作"}</span>
+           )}
+@@ -501,7 +522,17 @@
+                 : (technical && filter.value === "waiting" ? "其他负责人" : filter.label) +
+                   " · " + groups[filter.value].filter(task => !isFinished(task)).length
+             }))} />}
+-          {(technical || visibleTasks.length > 0) && <Button
++          {!technical && (listedTasks.length > 0 || order !== "recent" || numberSort) &&
++            <Select className="home-todo-scope home-todo-sort" label="待办排序" hideLabel
++              value={numberSort ? "number" : order}
++              onValueChange={value => {
++                if (value === "number") return;
++                setNumberSort(null);
++                setOrder(value as TaskSort);
++                setPresetKey(key => key + 1);
++              }}
++              options={[...taskSortOptions, ...(numberSort ? [{ value: "number", label: numberSort === "asc" ? "单号升序" : "单号降序" }] : [])]} />}
++          {hasRows && <Button
+             className="home-todo-notes-toggle"
+             variant="secondary"
+             size="sm"
+@@ -515,19 +546,26 @@
+           </Button>}
+         </div>
+       </header>
++      {!technical && order === "due" && !numberSort &&
++        <p className="home-todo-sorting-note" role="status">按约定跟进时间从早到晚排列，未设时间的事项排在最后。</p>}
+       <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
+         {!technical && visibleTasks.length === 0 && (
+           <p className="sales-home-status home-todo-empty" role="status">
+             {emptyMessage !== "暂无待办" ? emptyMessage : activeCategory === "all" ? "当前范围暂无待办" : "此分类暂无待办"}
+           </p>
+         )}
+-        {(technical || visibleTasks.length > 0) && <SortableDataTable
++        {hasRows && <SortableDataTable<WorkbenchTask> key={presetKey}
+           rows={visibleTasks}
+           rowKey="id"
+           columns={cells}
+           caption="待办事项"
+           emptyMessage={emptyMessage}
+-          defaultSort={{ key: "updatedAt", direction: "desc" }}
++          defaultSort={numberSort ? { key: "docCode", direction: numberSort } :
++            order === "mine" || order === "due" ? undefined : { key: "updatedAt", direction: order === "recent" ? "desc" : "asc" }}
++          onSortChange={technical ? undefined : sort => {
++            setNumberSort(sort.key === "docCode" ? sort.direction : null);
++            if (sort.key === "updatedAt") setOrder(sort.direction === "asc" ? "oldest" : "recent");
++          }}
+         />}
+         {showNoteColumn && maximumNoteWidth > noteWidths.minimum && visibleTasks.length > 0 && (
+           <div
+--- a/arc-segmented-control/src/project-scope.tsx
++++ b/arc-segmented-control/src/project-scope.tsx
+@@ -120,3 +120,6 @@
+       currentChildHref={currentChildHref()} dashboardHref={dashboardHref} views={views} tools={tools} />));
+   };
+ }
++
++// Import shared NODO tokens after page styles. Keep Arc sources unchanged.
++import "./nodo-interface.css";
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1065,7 +1065,7 @@
+   </style>
+   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
+   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
+-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=sales-home-20261212">
++  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b">
+ </head>
+ <body>
+   <div class="workspace">
+@@ -1685,6 +1685,7 @@
+     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
+       <div id="home-workbench-scroll" class="home-workbench-scroll">
+         <div class="home-overview">
++          <h1 class="sales-workspace-title">销售工作台</h1>
+           <section id="home-workbench-kpis" aria-label="业务指标"></section>
+           <div id="home-create-inquiry"></div>
+         </div>
+@@ -2051,11 +2052,11 @@
+       <button class="button" type="submit">退出登录</button>
+     </form>
+   </dialog>
+-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=sales-home-20261212"></script>
++  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
+-  <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
+-  <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
++  <script src="/sales-workbench/workbench-sales.js?v=nodo-workspace-20261212b"></script>
++  <script src="/sales-workbench/workbench-home.js?v=nodo-workspace-20261212b"></script>
+   <script>
+     "use strict";
+
+@@ -4404,7 +4405,9 @@
+     let pendingSalesListReturn = null;
+     function refreshHomeTodos() {
+       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope, todoCategory,
+-        canUseSales && complaintsAvailable(), canUseSales ? "" : technicalOrderStatusMessage(), todoExamples());
++        canUseSales && complaintsAvailable(), !canUseSales ? technicalOrderStatusMessage() :
++          !salesWorkbench?.recordsLoaded ? "正在读取待办…" :
++            salesWorkbench.quoteServiceUnavailable ? "报价待办暂不可用" : "", todoExamples());
+     }
+     if (framePreview) {
+       document.documentElement.dataset.preview = "frame";
+@@ -4510,6 +4513,7 @@
+         const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
+         renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
+           funnelHost: byId("home-quote-funnel"),
++          orderHref: id => workspaceDestination({ project: id }, location.pathname),
+           quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
+             : workspaceDestination({ role: "sales", quote: quote.id }),
+           formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
+@@ -4534,7 +4538,25 @@
+         technical: !canUseSales
+       });
+       refreshHomeSalesCards();
+-      document.addEventListener("visibilitychange", refreshHomeTodos);
++      // Re-evaluate the local clock only. Do not fetch or replace records while someone is working.
++      let dashboardDay = workbenchDay.format(Date.now());
++      const refreshSalesTime = () => {
++        if (document.hidden || !canUseSales || activeView !== homeView) return;
++        homeTasks = tasksForQuotes();
++        refreshHomeTodos();
++        renderHomeKpis?.(true);
++        refreshHomeSalesCards();
++        const day = workbenchDay.format(Date.now());
++        if (dashboardDay !== day) {
++          dashboardDay = day;
++          refreshHomePipeline();
++        }
++      };
++      if (canUseSales) window.setInterval(refreshSalesTime, 60_000);
++      document.addEventListener("visibilitychange", () => {
++        if (canUseSales && !document.hidden) refreshSalesTime();
++        else refreshHomeTodos();
++      });
+     }
+     const workspaceTools = framePreview ? undefined : {
+       ownerId: homeOwnerId,
+@@ -4630,8 +4652,8 @@
+         orders: scopedOrders, deliveryRisks: scopedBusinessRecords("deliveryRisks"),
+         orderHref: order => workspaceDestination({ project: order.id }),
+       });
+-      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery);
+-      renderHomeRecentQuotes?.(quotes, available, orders);
++      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery, !salesWorkbench.recordsLoaded);
++      renderHomeRecentQuotes?.(quotes, available, orders, !salesWorkbench.recordsLoaded);
+     }
+
+     function refreshHomePipeline() {
+@@ -4962,12 +4984,12 @@
+
+     function restoreTodoPosition() {
+       if (!pendingTodoReturn || activeView !== homeView || !salesWorkbench?.recordsLoaded) return;
+-      const { taskId, top, left } = pendingTodoReturn;
++      const { taskId, top, left, listTop = 0 } = pendingTodoReturn;
+       pendingTodoReturn = null;
+       restoreTodoFocus(taskId);
+       byId("home-workbench-scroll").scrollTop = top;
+       const table = todoTableScroller();
+-      if (table) table.scrollLeft = left;
++      if (table) { table.scrollLeft = left; table.scrollTop = listTop; }
+     }
+
+     function salesListDestination(route) {
+@@ -5087,6 +5109,10 @@
+         customerView.page.hidden = !onCustomers;
+         priceView.page.hidden = !onPrices;
+         listView.page.hidden = activeView !== listView;
++        if (onHome && canUseSales && salesWorkbench) {
++          homeTasks = tasksForQuotes();
++          refreshHomeSalesCards();
++        }
+         renderHomeKpis?.(onHome);
+       }
+
+@@ -5094,7 +5120,8 @@
+       const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
+       if (reminderPosition) requestAnimationFrame(() => {
+         if (activeView !== homeView) return;
+-        const origin = reminderPosition.pipeline ? byId("home-pipeline") : homeView.page;
++        const origin = (reminderPosition.region && byId(reminderPosition.region)) ||
++          (reminderPosition.pipeline ? byId("home-pipeline") : homeView.page);
+         const links = origin.querySelectorAll("a");
+         [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
+         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
+@@ -5295,13 +5322,15 @@
+             if (taskId) {
+               if (openingRecord) salesOrigin = "todo";
+               else projectOrigin = "我的待办";
+-              const todoPosition = { scope: todoScope, category: todoCategory, taskId, top, left: todoTableScroller()?.scrollLeft ?? 0 };
++              const todoPosition = { scope: todoScope, category: todoCategory, taskId, top,
++                listTop: todoTableScroller()?.scrollTop ?? 0, left: todoTableScroller()?.scrollLeft ?? 0 };
+               history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
+             } else {
+               if (openingRecord) salesOrigin = "reminder";
+               else projectOrigin = "工作台";
+               const pipeline = Boolean(link?.closest("#home-pipeline"));
+-              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline } }, "");
++              const region = link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
++              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
+             }
+           } else if (openingRecord && activeView === customerView) {
+             salesOrigin = "customer";
+--- a/workbench-home.js
++++ b/workbench-home.js
+@@ -131,6 +131,7 @@
+       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
+       isExample: quote.isExample, previewOnly: Boolean(quote.previewRecord),
+       label: nextAt < now ? "跟进逾期" : "今日跟进", tone: nextAt < now ? "amber" : "green",
++      deadlineAt: nextAt, urgency: nextAt < now ? "overdue" : "today",
+       assignee: quote.ownerId ?? currentOwner, updated: plan.recordedAt,
+       next: plan.note || "查看本版报价并记录客户反馈。",
+       href: salesRecordUrl(quote, undefined, true).href
+@@ -260,11 +261,17 @@
+     (todoScope === "all" || (task.assignee === currentOwner) === (todoScope === "mine"))
+   ).map(task => ({
+     id: task.id, title: task.title, description: [task.isExample ? "本地演示" : "", task.docCode ?? task.id, task.customer].filter(Boolean).join(" · "),
+-    value: task.label, href: task.stageHref
++    value: task.label, href: task.stageHref, mine: task.assignee === currentOwner,
++    owner: task.owner, updatedAt: task.updatedAt
+   }));
+   const rows = taskRows(todoTasks);
+   const exampleRows = taskRows(todoExamples);
+   const pendingCount = rows.length + exampleRows.length;
++  const mine = [...rows, ...exampleRows].filter(row => row.mine).length;
++  for (const group of [rows, exampleRows]) {
++    group.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
++    for (const row of group) row.description += " · " + (row.mine ? "待我处理" : row.owner || "等待协作");
++  }
+   const followups = available ? sentQuotes.filter(quote => Date.parse(quote.nextFollowup?.nextAt ?? "") < now)
+     .map(quote => ({
+       id: "followup:" + (quote.versionId ?? quote.requestId ?? quote.id), title: quote.subject,
+@@ -273,11 +280,14 @@
+     })) : [];
+   return [{
+     id: "pending", title: "待办", value: available || pendingCount ? String(pendingCount) : "—",
+-    unit: available || pendingCount ? "项" : "", note: available ? "" : "报价记录暂不可用",
++    unit: available || pendingCount ? "项" : "",
++    context: pendingCount ? (mine ? "本人 " + mine : "协作 " + pendingCount) : "",
++    note: [pendingCount ? "待我处理 " + mine + " 项，等待协作 " + (pendingCount - mine) + " 项" : "",
++      available ? "" : "报价记录暂不可用"].filter(Boolean).join(" · "),
+     detailLabel: "待办事项", emptyMessage: available ? "暂无待办" : "报价记录暂不可用", rows, exampleRows
+   }, {
+     id: "overdue-followup", title: "逾期跟进", value: available ? String(followups.length) : "—",
+-    unit: available ? "项" : "", note: available ? "" : "报价记录暂不可用",
++    unit: available ? "项" : "", note: available ? "已超过约定跟进时间，可能与待办重复。" : "报价记录暂不可用",
+     detailLabel: "逾期跟进", emptyMessage: available ? "暂无逾期跟进" : "报价记录暂不可用", rows: followups
+   }];
+ }
+@@ -299,7 +309,7 @@
+     if (!hasOpenDueDate(order) || order.due > near || exceptions.has(order.id)) continue;
+     exceptions.set(order.id, {
+       id: order.id, title: order.name, description: [order.customer, order.due].filter(Boolean).join(" · "),
+-      value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
++      urgent: order.due < today, value: order.due < today ? "交付逾期" : "3 天内到期", href: orderHref(order)
+     });
+   }
+   return { available: orders !== null || deliveryRisks !== null, rows: [...exceptions.values()] };
+--- a/workbench-sales.js
++++ b/workbench-sales.js
+@@ -1528,7 +1528,10 @@
+       return { step: "dispatched", label: prefix + (failure ? "报价失败" : version.versionOutcome === "won"
+         ? "客户已确认" : "待客户反馈"), failure };
+     }
+-    if (version) return { step: "review", label: "待发出" };
++    if (version) return {
++      step: "review", label: "待发出",
++      reviewLabel: version.approvalRequired === false ? "已定稿" : "已批准"
++    };
+     if (quote?.stage === "approval") return { step: "review", label: "待审批" };
+     if (quote?.stage === "revision") return { step: "revision", label: "待修改" };
+     return { step: quote?.selection?.draftQuoteGenerated ? "quotation" : "draft",
+@@ -1572,8 +1575,9 @@
+           ? draft?.submitReason || (draft ? "提交审核" : "正在读取报价。")
+           : "当前版本已批准。";
+     outputGenerate.textContent = outputPrecheck ? "生成中…" : "生成报价单";
+-    const { step, label, failure } = quoteRecordState(outputQuote);
++    const { step, label, failure, reviewLabel } = quoteRecordState(outputQuote);
+     for (const item of outputProgress.children) {
++      if (item.dataset.quoteStep === "review") item.textContent = reviewLabel ?? "审核中";
+       if (item.dataset.quoteStep === step) item.setAttribute("aria-current", "step");
+       else item.removeAttribute("aria-current");
+     }

@@ -61,3 +61,83 @@ export function orderTableRow<T extends OrderStage>(card: T) {
     progress: production?.steps.length ? production.completed / production.steps.length : null,
   };
 }
+
+export const taskSortOptions = [
+  { value: "recent", label: "最近更新" },
+  { value: "mine", label: "待我处理优先" },
+  { value: "due", label: "最早到期" },
+  { value: "oldest", label: "最久未更新" },
+] as const;
+
+export type TaskSort = typeof taskSortOptions[number]["value"];
+interface TimedTask { assignee: string; updatedAt?: number; deadlineAt?: number }
+
+// Neither an update time nor a quote validity date is a deadline for processing the task.
+export function orderedTasks<T extends TimedTask>(tasks: readonly T[], mode: TaskSort, owner: string) {
+  const deadline = (task: T) => Number.isFinite(task.deadlineAt) ? task.deadlineAt! : Infinity;
+  const updated = (task: T) => Number.isFinite(task.updatedAt) && task.updatedAt ? task.updatedAt : null;
+  return [...tasks].sort((a, b) => {
+    if (mode === "mine" && (a.assignee === owner) !== (b.assignee === owner)) return a.assignee === owner ? -1 : 1;
+    if (mode === "due" && deadline(a) !== deadline(b)) return deadline(a) - deadline(b);
+    const x = updated(a), y = updated(b);
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    return mode === "oldest" ? x - y : y - x;
+  });
+}
+
+const taskDate = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+export function taskDeadline(timestamp?: number) {
+  return Number.isFinite(timestamp) ? taskDate.format(timestamp) : "";
+}
+
+interface SaleLine {
+  name: string;
+  specification?: string;
+  unit?: string;
+  quantity?: number;
+}
+interface LinkedOrder {
+  id: string;
+  sourceQuote?: { versionId?: string };
+  lines?: readonly SaleLine[];
+}
+
+// The summary API only guarantees the first approved line. A shortfall on that line
+// is conclusive when all corresponding quantities are known. Never use price/amount.
+export function quoteOrderLink(quote: {
+  versionId?: string;
+  approved?: { firstLine?: SaleLine; lineCount?: number };
+}, orders: readonly LinkedOrder[] | null) {
+  const linked = orders?.filter(order => quote.versionId && order.sourceQuote?.versionId === quote.versionId) ?? [];
+  const ids = linked.map(order => order.id);
+  const association = { ids, label: ids.length ? "已关联订单" : "", partial: false };
+  const first = quote.approved?.firstLine;
+  if (!first?.name || !first.unit || !(first.quantity && first.quantity > 0) ||
+      !linked.length || linked.some(order => !order.lines?.length)) return association;
+  const lines = linked.flatMap(order => order.lines!);
+  if (lines.some(line => !line.unit || !line.name || !Number.isFinite(line.quantity) || !(line.quantity! > 0))) return association;
+  const matches = lines.filter(line => line.name === first.name && line.unit === first.unit &&
+    (line.specification ?? "") === (first.specification ?? ""));
+  if (!matches.length || (quote.approved?.lineCount === 1 && matches.length !== lines.length)) return association;
+  if (lines.some(line => line.name === first.name &&
+      (line.unit !== first.unit || (first.specification && !line.specification)))) return association;
+  const converted = matches.reduce((sum, line) => sum + line.quantity!, 0);
+  if (converted + Number.EPSILON * Math.max(converted, first.quantity) * lines.length >= first.quantity) return association;
+  return { ids, label: "已关联订单 · 部分转单", partial: true };
+}
+
+export function missingDueLabel(cards: readonly { due?: string }[]) {
+  const missing = cards.filter(card => !card.due).length;
+  return missing ? "另有 " + missing + " 单未填交期，未计入筛选" : "";
+}
+
+export function deliveryLabel(due: string, now = Date.now()) {
+  const midnight = Date.parse(due + "T00:00:00+08:00");
+  const days = Math.ceil((midnight - now) / 86_400_000);
+  if (days < 0) return "已逾期";
+  if (days === 0) return "今天到期";
+  if (days > 0 && days <= 3) return days + " 天后到期";
+  return "";
+}

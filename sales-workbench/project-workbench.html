@@ -1065,7 +1065,7 @@
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=sales-home-20261212">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b">
 </head>
 <body>
   <div class="workspace">
@@ -1685,6 +1685,7 @@
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
+          <h1 class="sales-workspace-title">销售工作台</h1>
           <section id="home-workbench-kpis" aria-label="业务指标"></section>
           <div id="home-create-inquiry"></div>
         </div>
@@ -2051,11 +2052,11 @@
       <button class="button" type="submit">退出登录</button>
     </form>
   </dialog>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=sales-home-20261212"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
-  <script src="/sales-workbench/workbench-home.js?v=35448aa"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=nodo-workspace-20261212b"></script>
+  <script src="/sales-workbench/workbench-home.js?v=nodo-workspace-20261212b"></script>
   <script>
     "use strict";
 
@@ -4404,7 +4405,9 @@
     let pendingSalesListReturn = null;
     function refreshHomeTodos() {
       renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope, todoCategory,
-        canUseSales && complaintsAvailable(), canUseSales ? "" : technicalOrderStatusMessage(), todoExamples());
+        canUseSales && complaintsAvailable(), !canUseSales ? technicalOrderStatusMessage() :
+          !salesWorkbench?.recordsLoaded ? "正在读取待办…" :
+            salesWorkbench.quoteServiceUnavailable ? "报价待办暂不可用" : "", todoExamples());
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -4510,6 +4513,7 @@
         const quoteDetailsHref = (sentFrom, sentTo) => workspaceDestination({ role: "sales", queue: "followup", sentFrom, sentTo });
         renderHomeQuoteFollowup = window.WorkbenchArcScope?.mountHomeQuoteFollowup?.(byId("home-quote-followup"), {
           funnelHost: byId("home-quote-funnel"),
+          orderHref: id => workspaceDestination({ project: id }, location.pathname),
           quoteHref: (quote, followup) => quote.versionId ? salesRecordUrl(quote, undefined, followup).href
             : workspaceDestination({ role: "sales", quote: quote.id }),
           formatAmount, detailsHref: quoteDetailsHref, salesperson: { id: homeOwnerId, name: accountName }, team: supervisorLayout
@@ -4534,7 +4538,25 @@
         technical: !canUseSales
       });
       refreshHomeSalesCards();
-      document.addEventListener("visibilitychange", refreshHomeTodos);
+      // Re-evaluate the local clock only. Do not fetch or replace records while someone is working.
+      let dashboardDay = workbenchDay.format(Date.now());
+      const refreshSalesTime = () => {
+        if (document.hidden || !canUseSales || activeView !== homeView) return;
+        homeTasks = tasksForQuotes();
+        refreshHomeTodos();
+        renderHomeKpis?.(true);
+        refreshHomeSalesCards();
+        const day = workbenchDay.format(Date.now());
+        if (dashboardDay !== day) {
+          dashboardDay = day;
+          refreshHomePipeline();
+        }
+      };
+      if (canUseSales) window.setInterval(refreshSalesTime, 60_000);
+      document.addEventListener("visibilitychange", () => {
+        if (canUseSales && !document.hidden) refreshSalesTime();
+        else refreshHomeTodos();
+      });
     }
     const workspaceTools = framePreview ? undefined : {
       ownerId: homeOwnerId,
@@ -4630,8 +4652,8 @@
         orders: scopedOrders, deliveryRisks: scopedBusinessRecords("deliveryRisks"),
         orderHref: order => workspaceDestination({ project: order.id }),
       });
-      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery);
-      renderHomeRecentQuotes?.(quotes, available, orders);
+      renderHomeQuoteFollowup?.(quotes, !available, scopedOrders, workbenchData.contracts, [...sellers.values()], delivery, !salesWorkbench.recordsLoaded);
+      renderHomeRecentQuotes?.(quotes, available, orders, !salesWorkbench.recordsLoaded);
     }
 
     function refreshHomePipeline() {
@@ -4962,12 +4984,12 @@
 
     function restoreTodoPosition() {
       if (!pendingTodoReturn || activeView !== homeView || !salesWorkbench?.recordsLoaded) return;
-      const { taskId, top, left } = pendingTodoReturn;
+      const { taskId, top, left, listTop = 0 } = pendingTodoReturn;
       pendingTodoReturn = null;
       restoreTodoFocus(taskId);
       byId("home-workbench-scroll").scrollTop = top;
       const table = todoTableScroller();
-      if (table) table.scrollLeft = left;
+      if (table) { table.scrollLeft = left; table.scrollTop = listTop; }
     }
 
     function salesListDestination(route) {
@@ -5087,6 +5109,10 @@
         customerView.page.hidden = !onCustomers;
         priceView.page.hidden = !onPrices;
         listView.page.hidden = activeView !== listView;
+        if (onHome && canUseSales && salesWorkbench) {
+          homeTasks = tasksForQuotes();
+          refreshHomeSalesCards();
+        }
         renderHomeKpis?.(onHome);
       }
 
@@ -5094,7 +5120,8 @@
       const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
       if (reminderPosition) requestAnimationFrame(() => {
         if (activeView !== homeView) return;
-        const origin = reminderPosition.pipeline ? byId("home-pipeline") : homeView.page;
+        const origin = (reminderPosition.region && byId(reminderPosition.region)) ||
+          (reminderPosition.pipeline ? byId("home-pipeline") : homeView.page);
         const links = origin.querySelectorAll("a");
         [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
@@ -5295,13 +5322,15 @@
             if (taskId) {
               if (openingRecord) salesOrigin = "todo";
               else projectOrigin = "我的待办";
-              const todoPosition = { scope: todoScope, category: todoCategory, taskId, top, left: todoTableScroller()?.scrollLeft ?? 0 };
+              const todoPosition = { scope: todoScope, category: todoCategory, taskId, top,
+                listTop: todoTableScroller()?.scrollTop ?? 0, left: todoTableScroller()?.scrollLeft ?? 0 };
               history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
             } else {
               if (openingRecord) salesOrigin = "reminder";
               else projectOrigin = "工作台";
               const pipeline = Boolean(link?.closest("#home-pipeline"));
-              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline } }, "");
+              const region = link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
+              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
             }
           } else if (openingRecord && activeView === customerView) {
             salesOrigin = "customer";

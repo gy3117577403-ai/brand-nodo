@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   actionColumnWidth, expiryLabel, noteWidths, orderTableRow, ownerColumnWidth, todoColumnLayout,
+  orderedTasks, quoteOrderLink, taskDeadline, deliveryLabel, missingDueLabel,
 } from "../arc-segmented-control/src/sales-home-presentation.ts";
 
 const layout = (tableWidth, options = {}) => todoColumnLayout({
@@ -56,4 +57,55 @@ test("销售首页 · 尚无工序的流转订单保留看板信息，缺失进�
   assert.equal(orderTableRow(linked).step, "切割");
   assert.equal(orderTableRow(linked).progress, 0);
   assert.equal(orderTableRow({ ...linked, production: { ...linked.production, completed: 1 } }).progress, .5);
+});
+
+test("销售待办 · 10、30、100 行切换四种排列，不丢行、不改变输入，缺时间置后", () => {
+  for (const length of [10, 30, 100]) {
+    const rows = Array.from({ length }, (_, id) => ({
+      id, assignee: id % 3 ? "mine" : "others", updatedAt: id, deadlineAt: id % 2 ? length - id : undefined,
+    }));
+    for (const mode of ["recent", "oldest", "mine", "due"]) {
+      const sorted = orderedTasks(rows, mode, "mine");
+      assert.equal(new Set(sorted).size, length);
+      assert.equal(rows[0].id, 0);
+      assert.equal(rows.at(-1).id, length - 1);
+      assert.equal(sorted.at(-1).id, 0);
+      for (let i = 1; i < length; i++) {
+        const a = sorted[i - 1], b = sorted[i];
+        if (mode === "mine" && a.assignee !== b.assignee) assert.equal(a.assignee, "mine");
+        else if (mode === "due" && a.deadlineAt !== b.deadlineAt) assert.ok(a.deadlineAt < (b.deadlineAt ?? Infinity));
+        else if (b.updatedAt) assert.ok(mode === "oldest" ? a.updatedAt < b.updatedAt : a.updatedAt > b.updatedAt);
+      }
+    }
+  }
+  assert.equal(taskDeadline(undefined), "");
+  assert.match(taskDeadline(Date.parse("2026-12-11T16:00:00Z")), /12.12.*00:00/);
+});
+
+test("到期提醒 · 仅关联同版本订单，少量、全量、缺明细和金额差异分开处理", () => {
+  const line = { name: "控制柜", unit: "台", specification: "AE", quantity: 2 };
+  const quote = { versionId: "v2", approved: { firstLine: line, lineCount: 1 } };
+  const linked = { id: "o1", sourceQuote: { versionId: "v2" }, amount: 8 };
+  const one = { ...linked, lines: [{ ...line, quantity: 1 }] };
+  assert.equal(quoteOrderLink(quote, null).label, "");
+  assert.equal(quoteOrderLink({}, [{ id: "x" }]).label, "");
+  assert.equal(quoteOrderLink(quote, [{ ...one, sourceQuote: { versionId: "v1" } }]).label, "");
+  assert.equal(quoteOrderLink(quote, [one]).label, "已关联订单 · 部分转单");
+  for (const orders of [[linked], [{ ...linked, lines: [line] }], [one, { ...one, id: "o2" }],
+      [one, { ...linked, id: "o2" }], [{ ...one, lines: [{ ...line, quantity: 1, unit: "套" }] }],
+      [{ ...one, lines: [{ ...line, quantity: 1, specification: "BX" }] }]]) {
+    assert.equal(quoteOrderLink(quote, orders).label, "已关联订单");
+  }
+});
+
+test("订单 · 北京时间跨日、三天边界、缺失交期分开显示", () => {
+  const date = "2026-12-12";
+  assert.equal(deliveryLabel(date, Date.parse("2026-12-11T15:59:59Z")), "1 天后到期");
+  assert.equal(deliveryLabel(date, Date.parse("2026-12-11T16:00:00Z")), "今天到期");
+  assert.equal(deliveryLabel(date, Date.parse("2026-12-12T16:00:00Z")), "已逾期");
+  assert.equal(deliveryLabel(date, Date.parse("2026-12-08T16:00:00Z")), "3 天后到期");
+  assert.equal(deliveryLabel(date, Date.parse("2026-12-08T15:59:59Z")), "");
+  assert.equal(deliveryLabel(""), "");
+  assert.equal(missingDueLabel([{ due: date }]), "");
+  assert.equal(missingDueLabel([{ due: date }, {}, { due: "" }]), "另有 2 单未填交期，未计入筛选");
 });
