@@ -103,3 +103,5 @@ export { newRecordId } from "./record-id";
 
 // Import shared NODO tokens after page styles. Keep Arc sources unchanged.
 import "./nodo-interface.css";
+export { workspaceMotion } from "./workspace-motion";
+import "./workspace-motion.css";

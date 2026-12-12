@@ -107,6 +107,7 @@ function exampleRequestId(code) {
 
 function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, onQuoteChanged, intakeOptions) {
   const supervisor = Boolean(intakeOptions.supervisor);
+  const feedback = window.WorkbenchArcScope?.workspaceMotion;
   const canUseSales = intakeOptions.canUseSales !== false;
   let salesScope = supervisor ? "all" : "mine";
   const ownsQuote = quote => Boolean(quote) &&
@@ -554,7 +555,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     gridPage = Math.min(pages, Math.max(1, requested));
     const offset = (gridPage - 1) * perPage;
     rows.replaceChildren(...visible.slice(offset, offset + perPage).map(makeRow));
-    count.textContent = "共 " + visible.length + " 条报价";
+    count.textContent = recordsLoaded ? "共 " + visible.length + " 条报价" : "正在读取报价…";
     gridPageInput.value = gridPage;
     gridPageTotal.textContent = "/ " + pages;
     gridPrevious.disabled = gridPage <= 1;
@@ -573,14 +574,16 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     paintQuoteChecks();
   }
 
-  function moveQuoteGridPage(next) {
+  function moveQuoteGridPage(next, duration) {
     if (!Number.isSafeInteger(next)) {
       gridPageInput.value = gridPage;
       return;
     }
+    const previous = gridPage;
     gridPage = next;
     gridScroll.scrollTop = 0;
     renderQueue();
+    if (duration || previous !== gridPage) feedback?.change(empty.hidden ? rows : empty, duration ?? 120);
   }
 
   function sortQuoteGrid(visible) {
@@ -619,7 +622,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     column.visible.addEventListener("change", showQuoteColumns);
     column.head.querySelector(".quote-grid-sort").addEventListener("click", () => {
       gridSort = { key: column.key, direction: gridSort?.key === column.key && gridSort.direction === "ascending" ? "descending" : "ascending" };
-      moveQuoteGridPage(1);
+      moveQuoteGridPage(1, 100);
     });
     column.resize.addEventListener("keydown", event => {
       if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
@@ -653,10 +656,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   clearFilters.addEventListener("click", () => {
     ownerFilter.value = "";
     filter = "all";
-    moveQuoteGridPage(1);
+    moveQuoteGridPage(1, 100);
     clearFilters.closest("details").querySelector("summary").focus();
   });
-  gridPageSize.addEventListener("change", () => moveQuoteGridPage(1));
+  gridPageSize.addEventListener("change", () => moveQuoteGridPage(1, 120));
   gridPrevious.addEventListener("click", () => moveQuoteGridPage(gridPage - 1));
   gridNext.addEventListener("click", () => moveQuoteGridPage(gridPage + 1));
   function commitQuotePage() {
@@ -829,6 +832,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     ownerFilter.value = "";
     sentRange = null;
     renderQueue();
+    intakeOptions.onListModeChanged?.(url.searchParams);
   }
 
   function renderQueue(preferred = selected, { reveal = false, restorePage } = {}) {
@@ -882,6 +886,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (range) sentRangeText.textContent = "发出时间 · " +
       (range.from === range.through ? range.from : range.from + " 至 " + range.through);
     empty.hidden = visible.length > 0;
+    feedback?.loading(gridScroll, !recordsLoaded && !visible.length, empty.hidden ? rows : empty);
     const inactiveEmpty = ledgerMode === "trash" ? "回收站中没有匹配的草稿" : "归档中没有匹配的报价";
     empty.textContent = !canUseSales ? "当前账号无权查看销售报价" : !recordsLoaded ? "正在读取报价…"
       : ledgerMode !== "active" ? inactiveEmpty : range
@@ -911,10 +916,14 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     if (next === filter || !isSalesFilter(next)) return;
     filter = next;
     renderQueue();
+    feedback?.change(empty.hidden ? rows : empty, 100);
   }
 
   search.addEventListener("input", () => renderQueue());
-  ownerFilter.addEventListener("change", () => renderQueue());
+  ownerFilter.addEventListener("change", () => {
+    renderQueue();
+    feedback?.change(empty.hidden ? rows : empty, 100);
+  });
   period.addEventListener("change", renderStatistics);
   exportButton.addEventListener("click", () => quoteLedger ? quoteLedger.exportQuotes() : exportList());
   function findQuote(id, requestId, version = null) {
@@ -2626,7 +2635,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       renderQueue(findQuote(position.id, position.requestId, position.version), { restorePage: position.quotePage });
       gridScroll.scrollTo(position.left ?? 0, position.top);
       page.scrollTop = position.pageTop;
-      (rows.querySelector('tr[data-selected="true"] .queue-row-trigger') ?? search).focus({ preventScroll: true });
+      const source = rows.querySelector('tr[data-selected="true"] .queue-row-trigger');
+      (source ?? search).focus({ preventScroll: true });
+      feedback?.highlight(source);
     },
     openRoute(id, requestedFilter, range = null, requestId = null, scope = null) {
       useLocalQuoteService(rows.closest(".queue-panel"));

@@ -81,6 +81,7 @@ function mountQuoteLedger(page, options) {
   const operationBody = operationNode("operation-body");
   const operationNote = operationNode("operation-note");
   const drawerNote = drawerNode("drawer-note");
+  const drawerBody = drawer.querySelector(".quote-ledger-dialog-body");
   const confirm = operationNode("confirm");
   const openOriginal = drawerNode("open");
   const approve = drawerNode("approve");
@@ -272,7 +273,7 @@ function mountQuoteLedger(page, options) {
     stateButton.onclick = drawerAction ? () => void change(drawerAction, [record.id]) : null;
   }
 
-  async function loadDrawer(record, versionId, { reset = true } = {}) {
+  async function loadDrawer(record, versionId, { reset = true, switching = false } = {}) {
     drawerRun?.abort();
     const abort = new AbortController();
     drawerRun = abort;
@@ -283,6 +284,9 @@ function mountQuoteLedger(page, options) {
       returnReason.value = "";
       returnButton.textContent = "退回修改";
     }
+    const started = performance.now();
+    drawerBody.setAttribute("aria-busy", "true");
+    if (switching) drawerBody.scrollTop = 0;
     paintDrawer(record);
     note(drawerNote, "正在读取报价…");
     try {
@@ -298,6 +302,13 @@ function mountQuoteLedger(page, options) {
       if (abort.signal.aborted) return;
       note(drawerNote, error.message, true);
       drawerNote.append(" ", ledgerButton("重试", () => void loadDrawer(record, versionId)));
+    } finally {
+      if (!abort.signal.aborted) {
+        drawerBody.removeAttribute("aria-busy");
+        if (switching || performance.now() - started >= 200) {
+          window.WorkbenchArcScope?.workspaceMotion?.change(drawerBody);
+        }
+      }
     }
   }
 
@@ -308,12 +319,14 @@ function mountQuoteLedger(page, options) {
     const preview = { id, code: quote.id, subject: quote.subject, customer: quote.customer,
       ownerId: quote.ownerId ?? quote.intake?.ownerId ?? options.ownerId, owner: quote.owner ?? quote.intake?.owner,
       approved: quote.approved, version: quote.version, stage: quote.stage, state: mode };
+    const switching = drawer.open && drawerRecord?.id !== id;
     if (!drawer.open) drawer.showModal();
-    void loadDrawer(preview, quote.versionId);
+    void loadDrawer(preview, quote.versionId, { switching });
   }
 
   drawer.addEventListener("close", () => {
     drawerRun?.abort();
+    drawerBody.removeAttribute("aria-busy");
     drawerReview = undefined;
     const current = drawerRecord;
     requestAnimationFrame(() => { if (!page.hidden && current) options.focusRow(current.id); });
@@ -321,7 +334,9 @@ function mountQuoteLedger(page, options) {
   drawerNode("previous").addEventListener("click", () => showQuote(options.visible()[drawerIndex - 1]));
   drawerNode("next").addEventListener("click", () => showQuote(options.visible()[drawerIndex + 1]));
   drawerNode("drawer-history").addEventListener("click", () => void showHistory(drawerRecord.id));
-  versionSelect.addEventListener("change", () => void loadDrawer(drawerRecord, versionSelect.value));
+  versionSelect.addEventListener("change", () => {
+    void loadDrawer(drawerRecord, versionSelect.value, { switching: true });
+  });
   openOriginal.addEventListener("click", () => drawer.close());
 
   function reviewDecision(decision) {

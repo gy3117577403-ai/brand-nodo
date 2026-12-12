@@ -85,3 +85,14 @@
   margin: .55rem 0 0;
   color: #a54a3a;
 }
+
+:root[data-account-leaving] body { display: none; }
+:root[data-account-leaving]::before {
+  content: "正在切换账号…";
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  color: var(--secondary);
+  background: var(--canvas);
+  font: 14px/1.5 var(--workspace-font-body, system-ui);
+}

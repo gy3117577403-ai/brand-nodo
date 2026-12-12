@@ -89,8 +89,18 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
         }
         throw new Error(data.error || "切换账号失败。");
       }
-      location.assign(destination(ownerId, data));
+      const targetUrl = new URL(destination(ownerId, data), location.href);
+      // The server has changed identity. Never animate or retain the previous workspace on screen.
+      document.documentElement.setAttribute("data-account-leaving", "");
+      if (targetUrl.pathname === location.pathname && targetUrl.search === location.search) {
+        // Changing only the anchor would keep the previous account's document alive.
+        history.replaceState(null, "", targetUrl);
+        location.reload();
+      } else {
+        location.assign(targetUrl.href);
+      }
     } catch (cause) {
+      document.documentElement.removeAttribute("data-account-leaving");
       setError(cause instanceof Error ? cause.message : "切换账号失败。");
     } finally {
       setBusy(false);

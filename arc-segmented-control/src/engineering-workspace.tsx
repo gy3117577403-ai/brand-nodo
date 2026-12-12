@@ -1,4 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardList, History, RotateCcw } from "lucide-react";
+import { workspaceMotion } from "./workspace-motion";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ActionButton } from "./arc/action-button/action-button";
@@ -171,6 +172,17 @@ function EngineeringTasks({ active, openCabinet }: { active: boolean; openCabine
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
+  const previousFilter = useRef({ status, mineOnly });
+  useLayoutEffect(() => {
+    const section = layoutRef.current?.querySelector("#engineering-tasks");
+    const body = section?.querySelector("tbody");
+    if (!section || !body) return;
+    workspaceMotion.loading(section, !data && !loadError, body);
+    if (previousFilter.current.status !== status || previousFilter.current.mineOnly !== mineOnly) {
+      workspaceMotion.change(body, 100);
+    }
+    previousFilter.current = { status, mineOnly };
+  }, [status, mineOnly, data, loadError]);
   const activeFilter = useRef<ActiveFilter>(status === "done" ? "pending" : status);
   const restoreTask = useRef("");
   const detailOpener = useRef<HTMLElement | null>(null);

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { workspaceMotion } from "./workspace-motion";
 import { createRoot } from "react-dom/client";
 import { BookUser, ChevronRight, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import SortableDataTable, { type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { CustomerEditor } from "./customer-editor";
 import { defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
 import { CustomerProfile, ReadField, displayDate, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
@@ -28,12 +29,22 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const [saved, setSaved] = useState<Customer | null>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const previousCustomer = useRef(id);
+  const position = useRef({ top: 0, left: 0, page: 0 });
+  const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
   useEffect(() => { if (!active) setEditing(null); }, [active]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = previousCustomer.current;
     previousCustomer.current = active ? id : null;
-    if (active && !id && previous) rowsRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-customer="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
+    const rows = rowsRef.current;
+    if (!active || id || !previous || !rows) return;
+    const button = rows.querySelector<HTMLButtonElement>(`[data-customer="${CSS.escape(previous)}"]`);
+    const table = rows.querySelector("table");
+    rows.scrollTop = position.current.top;
+    if (table?.parentElement) table.parentElement.scrollLeft = position.current.left;
+    const page = rows.closest("main");
+    if (page) page.scrollTop = position.current.page;
+    button?.focus({ preventScroll: true });
+    workspaceMotion.highlight(button);
   }, [active, id]);
   const masters = saved && !items.some(item => item.id === saved.id && item.revision >= saved.revision)
     ? [saved, ...items.filter(item => item.id !== saved.id)] : items;
@@ -64,7 +75,17 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const ordersFor = (c: CustomerEntry) => c.unfiled ? null : orders?.filter(order => order.customerId === c.id) ?? null;
   const thisYear = (rows: WorkOrder[] | null) => rows?.filter(order => order.confirmedOn?.slice(0, 4) === currentYear) ?? null;
   const owner = (c: Customer) => c.ownerId === ownerId ? ownerName : c.ownerId;
-  const open = (c: Customer) => { setEditing(null); select(c.id); };
+  const open = (c: Customer) => {
+    const rows = rowsRef.current;
+    if (rows) {
+      const page = rows.closest("main");
+      position.current = { top: rows.scrollTop, left: rows.querySelector("table")?.parentElement?.scrollLeft ?? 0,
+        page: page?.scrollTop ?? 0 };
+      if (page) page.scrollTop = 0;
+    }
+    setEditing(null);
+    select(c.id);
+  };
   const columns: DataColumn<CustomerEntry>[] = [
     { key: "name", label: "客户 / 状态", width: "29%", render: (_, c) => <button type="button" className="customer-row-name" data-customer={c.id}
       onClick={() => open(c)}>
@@ -109,8 +130,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
           if (event.target instanceof Element && !event.target.closest("button, a, input")) {
             event.target.closest("tr")?.querySelector<HTMLButtonElement>("[data-customer]")?.click();
           }
-        }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={{ key:"name",direction:"asc" }}/></div> :
-          <div className="customer-empty"><div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
+        }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={sort} onSortChange={setSort}/></div> :
+          <div className="customer-empty" aria-busy={canUseDirectory && !loaded && !error}><div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
             <h2>{!canUseDirectory ? "当前账号无权查看客户档案"
               : !loaded ? error ? "暂时无法读取客户" : "正在读取客户…" : directory.length ? "没有匹配的客户" : "暂无客户档案"}</h2>
             <p>{loaded && !directory.length ? "可在这里建档，也可在新建询价时建立并选用。" : loaded ? "试试客户简称、编号或联系人。" : ""}</p></div>}

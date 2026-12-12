@@ -1065,7 +1065,7 @@
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-orders-20261213">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=nodo-motion-20261213">
 </head>
 <body>
   <div class="workspace">
@@ -2054,10 +2054,10 @@
       <button class="button" type="submit">退出登录</button>
     </form>
   </dialog>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-orders-20261213"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-motion-20261213"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
-  <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=nodo-workspace-20261212b"></script>
+  <script src="/sales-workbench/workbench-quote-ledger.js?v=nodo-motion-20261213"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=nodo-motion-20261213"></script>
   <script src="/sales-workbench/workbench-home.js?v=nodo-workspace-20261212b"></script>
   <script>
     "use strict";
@@ -2135,6 +2135,7 @@
     }));
 
     const byId = id => document.getElementById(id);
+    const motion = window.WorkbenchArcScope?.workspaceMotion;
     const framePreview = !workspaceAccount && new URLSearchParams(location.search).get("layout") === "frame";
     byId("office-account-actions").hidden = !workspaceAccount;
     const ui = {
@@ -2729,6 +2730,7 @@
       state.fields = next.fields;
       state.orderStatus = next.orderStatus;
       renderTable({ resetScroll: true });
+      motion?.change(ui.rows, 100);
     }
     const orderDesk = desk.mount({
       account: homeOwnerId, stages: orderStages, person: orderPerson, groups: orderColumnGroups,
@@ -2742,6 +2744,7 @@
     const renderOrderScope = window.WorkbenchArcScope?.mount(orderStatusHost, status => {
       state.orderStatus = state.orderStatus === status ? "" : status;
       renderTable({ resetScroll: true });
+      motion?.change(ui.rows, 100);
     }, { label: "订单状态筛选", controls: "project-rows", fullWidth: false, variant: "workbench" });
 
     const listStages = () => state.orders ? orderStages : stages;
@@ -2989,6 +2992,7 @@
         missing ? "暂无可判断「" + textValue(missing.label) + "」的记录" : "没有符合当前条件的订单";
       renderLedgerTags(statuses, source);
       orderDesk.render({ source, orders, statuses, today, empty, selection: currentSelection() });
+      motion?.loading(ui.rows, loading && !orders.length);
       ledger.fields.value = state.fields;
       const amounts = orders.map(order => order.amount).filter(Number.isFinite);
       byId("order-ledger-count").textContent = noData || missing ? "—" : orders.length;
@@ -3019,6 +3023,7 @@
       const params = new URLSearchParams(location.search);
       if ((!orderBusiness.hidden || !businessRecord.hidden) && params.get("view") === "order-contracts") {
         renderOrderBusiness("order-contracts", { focus: false, recordId: params.get("contract") || "" });
+        showDestination(params);
       }
     }
 
@@ -3094,6 +3099,8 @@
     function renderOrderBusiness(section, { focus = true, recordId = "" } = {}) {
       const view = orderBusinessViews[section];
       if (businessState.section !== section) {
+        listView.page.scrollTop = 0;
+        byId("order-business-scroll").scrollTo(0, 0);
         businessState.section = section;
         businessState.query = "";
         businessState.status = "";
@@ -3160,7 +3167,8 @@
             return `<tr data-business-id="${textValue(key)}" tabindex="0" class="${businessState.recordId === key ? "is-selected" : ""}">${view.columns.map(column => `<td class="${textValue(column.className ?? "")}">${column.render(record)}</td>`).join("")}</tr>`;
           }).join("")
           : `<tr><td colspan="${view.columns.length}"><div class="business-empty"><strong>${records.length ? "没有符合当前条件的记录" : "暂无" + textValue(view.label) + "记录"}</strong><p>${records.length ? "可调整筛选条件或清除搜索后重试。" : "数据接入或登记后会在此显示。"}</p></div></td></tr>`;
-      byId("order-business-count").textContent = filtered.length + " 条";
+      motion?.loading(table, Boolean(loading), table.tBodies[0]);
+      byId("order-business-count").textContent = loading ? "读取中" : filtered.length + " 条";
       orderBusiness.hidden = false;
       businessRecord.hidden = true;
       orderRecord.list.hidden = true;
@@ -3269,25 +3277,38 @@
       const view = orderBusinessViews[section];
       const url = new URL(location.href);
       url.searchParams.set(view.detailParam, id);
+      const scroll = byId("order-business-scroll");
+      const position = { id, section, account: homeOwnerId, top: listView.page.scrollTop,
+        left: scroll.scrollLeft, scrollTop: scroll.scrollTop };
+      history.replaceState({ ...history.state, businessPosition: position }, "");
       history.pushState({ businessRecord: true }, "", url);
       businessState.recordId = id;
       renderBusinessRecord(section, id);
+      listView.page.scrollTop = 0;
+      showDestination(url.searchParams);
     }
 
-    function closeBusinessRecord({ focus = true } = {}) {
+    function closeBusinessRecord() {
       const section = businessSection();
       if (!section) return;
-      const view = orderBusinessViews[section];
-      const id = new URL(location.href).searchParams.get(view.detailParam) || businessState.recordId;
-      const url = businessListUrl(section);
-      history.pushState({ businessRecord: false }, "", url);
-      businessState.recordId = "";
-      renderOrderBusiness(section, { focus });
-      if (focus) {
-        requestAnimationFrame(() => {
-          const row = byId("order-business-table").querySelector(`tr[data-business-id="${CSS.escape(id)}"]`);
-          (row ?? byId("order-business-title")).focus?.({ preventScroll: true });
-        });
+      if (history.state?.businessRecord) {
+        history.back();
+        return;
+      }
+      history.replaceState(null, "", businessListUrl(section));
+      applyWorkspaceLocation();
+    }
+
+    function restoreBusinessList(section) {
+      const position = history.state?.businessPosition;
+      if (!position || position.account !== homeOwnerId || position.section !== section) return;
+      const scroll = byId("order-business-scroll");
+      const row = scroll.querySelector(`tr[data-business-id="${CSS.escape(position.id)}"]`);
+      listView.page.scrollTop = position.top;
+      scroll.scrollTo(position.left, position.scrollTop);
+      if (row) {
+        row.focus({ preventScroll: true });
+        motion?.highlight(row);
       }
     }
 
@@ -3494,20 +3515,24 @@
     byId("order-business-segments").addEventListener("click", event => {
       const button = event.target.closest("[data-business-status]");
       if (!button) return;
+      if (businessState.status === button.dataset.businessStatus) return;
       businessState.status = button.dataset.businessStatus;
       const section = businessSection();
       if (section) {
         renderOrderBusiness(section, { focus: false });
+        motion?.change(byId("order-business-table").tBodies[0], 100);
         requestAnimationFrame(() => byId("order-business-segments").querySelector(`[data-business-status="${CSS.escape(businessState.status)}"]`)?.focus());
       }
     });
     byId("order-business-subsegments").addEventListener("click", event => {
       const button = event.target.closest("[data-business-sub]");
       if (!button) return;
+      if (businessState.sub === button.dataset.businessSub) return;
       businessState.sub = button.dataset.businessSub;
       const section = businessSection();
       if (section) {
         renderOrderBusiness(section, { focus: false });
+        motion?.change(byId("order-business-table").tBodies[0], 100);
         requestAnimationFrame(() => byId("order-business-subsegments").querySelector(`[data-business-sub="${CSS.escape(businessState.sub)}"]`)?.focus());
       }
     });
@@ -3647,6 +3672,7 @@
       if (scope === state.scope) return;
       state.scope = scope;
       renderTable({ resetScroll: true });
+      motion?.change(ui.rows, 100);
     }
 
     function changeRole(role) {
@@ -4140,12 +4166,12 @@
       document.title = order.name + " · 订单管理 · NODO";
     }
 
-    function selectProject(id, requestedTab) {
+    function selectProject(id, requestedTab, expanded = false) {
       const project = listRecords().find(item => item.id === id);
       const tab = requestedTab ?? (state.selected ? state.tab : "overview");
       if (!project || (state.selected === id && state.tab === tab)) return;
       if (state.selected !== id) {
-        orderLineFieldsExpanded = false;
+        orderLineFieldsExpanded = expanded;
         byId("order-flow-settings").open = false;
         if (state.orders) selectOrderSide("flow");
       }
@@ -4199,8 +4225,9 @@
       const positions = { first: 0, previous: index - 1, next: index + 1, last: ids.length - 1 };
       const target = ids[positions[button.dataset.orderNav]];
       if (!target || target === state.selected) return;
-      history.replaceState(history.state, "", orderUrl(target));
+      history.replaceState({ ...history.state, orderDetailPosition: null }, "", orderUrl(target));
       openLinkedProject(target, "all", { focus: false });
+      showDestination(new URLSearchParams(location.search));
       if (button.disabled) ui.title.focus({ preventScroll: true });
     }));
 
@@ -4377,10 +4404,15 @@
         if (!project || state.tab === tab.dataset.detailTab) return;
         state.tab = tab.dataset.detailTab;
         renderDetail(project, { updateFlow: false });
+        if (state.orders) motion?.change(ui.detailBody);
       });
     }
     bindWorkspaceTabKeys(byId("project-detail").querySelector(".detail-tabs"));
-    for (const tab of orderSideTabs) tab.addEventListener("click", () => selectOrderSide(tab.dataset.orderSide));
+    for (const tab of orderSideTabs) tab.addEventListener("click", () => {
+      if (tab.getAttribute("aria-selected") === "true") return;
+      selectOrderSide(tab.dataset.orderSide);
+      motion?.change(byId(tab.getAttribute("aria-controls")));
+    });
     bindWorkspaceTabKeys(byId("order-side-tabs"));
 
     if (!renderArcScope) {
@@ -4397,6 +4429,7 @@
         const direction = state.sort?.key === key ? -state.sort.direction : 1;
         state.sort = { key, direction };
         renderTable({ resetScroll: true });
+        motion?.change(ui.rows, 100);
       });
     }
     ui.search.addEventListener("input", () => {
@@ -4411,6 +4444,7 @@
     ui.filterStatus.addEventListener("change", () => {
       state.status = ui.filterStatus.value;
       renderTable({ resetScroll: true });
+      motion?.change(ui.rows, 100);
     });
     byId("reset-popup").addEventListener("click", () => clearFilters());
     ui.clearAll.addEventListener("click", () => {
@@ -4571,6 +4605,12 @@
         getProjects: () => workbenchRecords(projects).filter(project => project.stage !== "closed")
           .map(({ id, name, customer }) => ({ id, name, customer })),
         onRestored: () => applyWorkspaceLocation(),
+        onListModeChanged(route) {
+          if (activeView !== salesView) return;
+          document.title = "销售报价 · NODO";
+          showDestination(route);
+          syncWorkspaceNavigation();
+        },
         onDeleted() {
           const previous = new URL(history.state?.salesListHref ?? workspaceDestination({ role: "sales" }), location.href);
           previous.searchParams.delete("quote");
@@ -4993,7 +5033,10 @@
       const id = new URLSearchParams(location.search).get("project");
       const order = listRecords().find(record => record.id === id);
       if (order && state.selected === id) renderDetail(order);
-      else if (order) openLinkedProject(id, "all", { focus: false });
+      else if (order) {
+        openLinkedProject(id, "all", { focus: false });
+        showDestination(new URLSearchParams(location.search));
+      }
     }
 
     function openLinkedProject(id, role, { focus = true } = {}) {
@@ -5014,10 +5057,19 @@
         ui.search.value = "";
         renderTable({ resetScroll: true });
       }
-      selectProject(project.id, state.orders || state.tab === "task" ? "overview" : undefined);
+      const previous = history.state?.orderDetailPosition;
+      const restore = state.orders && previous?.account === homeOwnerId && previous.id === project.id
+        && Object.hasOwn(detailViews, previous.tab);
+      selectProject(project.id, restore ? previous.tab : state.orders || state.tab === "task" ? "overview" : undefined,
+        restore && previous.expanded);
       if (state.orders) {
         renderOrderRecord(project);
-        if (focus) {
+        if (restore) {
+          listView.page.scrollTop = previous.top;
+          ui.detailBody.scrollTop = previous.body;
+          byId("order-lines-scroll")?.scrollTo(previous.left, previous.lines);
+          ui.detailBody.querySelector('a[href*="quote="]')?.focus({ preventScroll: true });
+        } else if (focus) {
           listView.page.scrollTop = 0;
           ui.title.tabIndex = -1;
           ui.title.focus({ preventScroll: true });
@@ -5098,6 +5150,7 @@
       const { taskId, top, left, listTop = 0 } = pendingTodoReturn;
       pendingTodoReturn = null;
       restoreTodoFocus(taskId);
+      motion?.highlight(document.activeElement?.closest("#home-workbench-todos tr"));
       byId("home-workbench-scroll").scrollTop = top;
       const table = todoTableScroller();
       if (table) { table.scrollLeft = left; table.scrollTop = listTop; }
@@ -5124,7 +5177,8 @@
     function focusTodoList() {
       if (activeView !== homeView || location.hash !== todoAnchor) return;
       const list = byId("home-workbench-todos");
-      list.scrollIntoView({ block: "start" });
+      if (motion) motion.locate(list);
+      else list.scrollIntoView({ block: "start" });
       byId("home-todo-title")?.focus({ preventScroll: true });
     }
 
@@ -5144,6 +5198,22 @@
       // A bookmarked stage or a new tab has no previous workbench entry.
       history.replaceState(null, "", dashboard);
       applyWorkspaceLocation();
+    }
+
+    function showDestination(route) {
+      if (!motion) return;
+      if (activeView !== listView) return motion.workspace(activeView.page, route);
+      const group = state.orders ? "orders" : route.get("role") || "orders";
+      if (!businessRecord.hidden) return motion.visit(businessRecord, {
+        group: "orders", key: businessState.section, detail: businessState.recordId
+      });
+      if (!orderBusiness.hidden) return motion.visit(orderBusiness, { group: "orders", key: businessState.section });
+      if (!orderSalesReport.hidden) return motion.visit(orderSalesReport, { group: "orders" });
+      if (!orderRecord.page.hidden) return motion.visit(orderRecord.page, {
+        group: "orders", detail: state.selected, content: ui.detailBody
+      });
+      motion.visit(listView.page, { group, key: [route.get("role"), route.get("scope"), route.get("status"),
+        route.get("orderFrom"), route.get("orderTo")].join("/"), content: ui.rows });
     }
 
     function applyWorkspaceLocation() {
@@ -5240,7 +5310,9 @@
         const origin = (reminderPosition.region && byId(reminderPosition.region)) ||
           (reminderPosition.pipeline ? byId("home-pipeline") : homeView.page);
         const links = origin.querySelectorAll("a");
-        [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
+        const source = [...links].find(link => link.href === reminderPosition.href);
+        source?.focus({ preventScroll: true });
+        motion?.highlight(source?.closest("tr"));
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
       });
       const locateTodos = onHome && !stage && !hasTodoPosition && location.hash === todoAnchor;
@@ -5284,7 +5356,7 @@
       } else if (onRecord) {
         const origin = history.state?.salesOrigin;
         const fromTodos = origin === "todo" || history.state?.fromTodoList;
-        const returnLabel = fromTodos ? "我的待办"
+        const returnLabel = fromTodos ? "我的待办" : origin === "order" ? "订单详情"
           : origin === "reminder" ? "工作台" : origin === "customer" ? "客户档案" : origin === "report" ? "销售报表" : "";
         byId("sales-record-back").hidden = !returnLabel;
         byId("sales-record-return-label").textContent = returnLabel;
@@ -5312,7 +5384,10 @@
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
         const detailId = route.get(orderBusinessViews[section].detailParam) || "";
+        const returning = !businessRecord.hidden && !detailId;
         renderOrderBusiness(section, { recordId: detailId });
+        if (returning) restoreBusinessList(section);
+        else if (detailId) listView.page.scrollTop = 0;
       } else {
         const role = Object.hasOwn(roleNames, requestedRole) ? requestedRole : "all";
         const recordId = route.get("project");
@@ -5320,6 +5395,7 @@
         const modeChanged = state.orders !== orders;
         const saved = history.state?.orderListPosition?.account === homeOwnerId ? history.state.orderListPosition : null;
         const restoreOrderFilters = orders && saved && (recordId ? history.state.orderFromList : saved.href === location.href);
+        const returningFromOrder = !orderRecord.page.hidden && !recordId;
         if (!orderRecord.page.hidden && (!orders || !recordId || !listRecords().some(order => order.id === recordId))) {
           closeDetail({ restoreFocus: false });
         }
@@ -5371,7 +5447,9 @@
         if (!recordId && restoreOrderFilters) {
           listView.page.scrollTop = saved.top;
           ui.scroll.scrollTo(saved.left, saved.scrollTop);
-          orderDesk.focus(saved.id, saved.line, saved.preview);
+          if (orderDesk.focus(saved.id, saved.line, saved.preview) && returningFromOrder) {
+            motion?.highlight(document.activeElement.closest("tr"));
+          }
         }
       }
       refreshHomeTodos();
@@ -5395,6 +5473,7 @@
         renderCustomers(onCustomers, route.get("customer"), documents, orders, !salesWorkbench.recordsLoaded);
       }
       renderPrices?.(onPrices, route.get("library"));
+      showDestination(route);
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {
@@ -5453,6 +5532,14 @@
                 link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
               history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
             }
+          } else if (openingRecord && activeView === listView && !orderRecord.page.hidden) {
+            const lines = byId("order-lines-scroll");
+            salesOrigin = "order";
+            history.replaceState({ ...history.state, orderDetailPosition: {
+              account: homeOwnerId, id: state.selected, tab: state.tab, top: listView.page.scrollTop,
+              body: ui.detailBody.scrollTop, expanded: orderLineFieldsExpanded,
+              left: lines?.scrollLeft ?? 0, lines: lines?.scrollTop ?? 0
+            } }, "");
           } else if (openingRecord && activeView === customerView) {
             salesOrigin = "customer";
           } else if (openingProject) {

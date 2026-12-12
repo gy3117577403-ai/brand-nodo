@@ -8,6 +8,7 @@ import {
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
 import { workspaceLogin } from "./preview-account-switch";
+import { moveSelection } from "./workspace-motion";
 import "./workspace-navigation.css";
 
 const icons = {
@@ -78,6 +79,13 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const requestedFocus = useRef<string | null>(null);
   const collapsed = compact ? !narrowOpen : desktopCollapsed;
   const compactSheet = compact && narrowOpen;
+  const previousLink = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const link = host.querySelector<HTMLElement>('.workspace-rail-child[aria-current="page"]');
+    const marker = link?.querySelector<HTMLElement>(".workspace-rail-highlight");
+    if (marker && previousLink.current !== link) moveSelection(marker, previousLink.current);
+    previousLink.current = link;
+  }, [host, current, explicitChild, expanded, collapsed]);
 
   useLayoutEffect(() => {
     host.toggleAttribute("data-collapsed", collapsed);
@@ -238,7 +246,10 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
               <li key={child.href}>
                 <a className="workspace-rail-child" href={child.href}
                   aria-current={childActive && child.href === explicitChild ? "page" : undefined}
-                  onClick={onRouteClick}>{child.label}</a>
+                  onClick={onRouteClick}>
+                  {childActive && child.href === explicitChild && <span aria-hidden="true" className="workspace-rail-highlight" />}
+                  {child.label}
+                </a>
               </li>
             ))}
           </ul>

@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { workspaceMotion } from "../workspace-motion";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, PackageOpen } from "lucide-react";
 import { Drawer, DrawerContent, useDrawerItem } from "../arc/drawer/drawer";
 import { activeOwner, deadline, deliveryInfo, type Order } from "./data";
@@ -35,6 +36,12 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
   const saved = useDrawerItem(item);
   const scroll = useRef<HTMLDivElement>(null);
   const opening = useRef(false);
+  const previous = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = item?.order.id;
+    if (id && previous.current && previous.current !== id) workspaceMotion.change(scroll.current);
+    previous.current = id;
+  }, [item?.order.id]);
   if (!saved) return null;
   const { order, count, index, today } = saved;
   const { person, stages, money } = context;

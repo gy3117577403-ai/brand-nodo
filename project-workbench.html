@@ -641,7 +641,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=159">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=nodo-motion-20261213">
 </head>
 <body>
   <div class="workspace">
@@ -1259,7 +1259,7 @@
       <button type="submit" class="button ghost">退出登录</button>
     </form>
   </dialog>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=nodo-motion-20261213"></script>
   <script src="./workbench-queue.js?v=159"></script>
   <script src="./workbench-sales.js?v=157"></script>
   <script src="./workbench-sales-orders.js?v=159"></script>
@@ -1316,6 +1316,7 @@
     }));
 
     const byId = id => document.getElementById(id);
+    const motion = window.WorkbenchArcScope?.workspaceMotion;
     const framePreview = !workspaceAccount && !engineeringWorkspace && new URLSearchParams(location.search).get("layout") === "frame";
     const ui = {
       workarea: byId("workarea"),
@@ -2169,7 +2170,8 @@
     function focusTodoList() {
       if (activeView !== homeView || location.hash !== todoAnchor) return;
       const list = byId("home-workbench-todos");
-      list.scrollIntoView({ block: "start" });
+      if (motion) motion.locate(list);
+      else list.scrollIntoView({ block: "start" });
       byId("home-todo-title")?.focus({ preventScroll: true });
     }
 
@@ -2230,9 +2232,15 @@
         document.title = "价格库 · NODO";
       }
       showPriceLibrary(onPrices, route);
+      motion?.workspace(activeView.page, route);
       syncWorkspaceNavigation();
       if (!onPrices && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor) {
-        requestAnimationFrame(() => byId("engineering-tasks-title")?.focus());
+        requestAnimationFrame(() => {
+          if (activeView !== engineeringView || engineeringSection !== "tasks") return;
+          const title = byId("engineering-tasks-title");
+          if (title && motion) motion.locate(title);
+          title?.focus({ preventScroll: Boolean(motion) });
+        });
       } else if (focusNav) {
         workspaceSidebar.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
       }
@@ -2383,6 +2391,7 @@
       }
       refreshOrderPage();
       showPriceLibrary(onPrices, route);
+      motion?.workspace(activeView.page, route);
       syncWorkspaceNavigation();
       if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected && !openedQuote) {

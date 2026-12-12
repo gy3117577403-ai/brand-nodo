@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { workspaceMotion } from "./workspace-motion";
 import { createRoot } from "react-dom/client";
 import { RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
@@ -18,6 +19,11 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
   const target = new URLSearchParams(location.search).get("receipt");
+  const content = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (node) workspaceMotion.loading(node, loading && !rows.length, node.querySelector(".cost-record, p") ?? node);
+  }, [loading, rows]);
   async function refresh() {
     setLoading(true);
     setError("");
@@ -39,7 +45,7 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
         <span>核算岗</span>
         {showPriceLink && <a href="/project-workbench.html?view=prices">价格库</a>}
       </div>
-      <section className="cost-content">
+      <section className="cost-content" ref={content}>
         <header>
           <h1>核算收件</h1>
           <Button variant="secondary" size="sm" loading={loading} onClick={refresh}>

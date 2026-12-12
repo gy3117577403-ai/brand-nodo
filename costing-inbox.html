@@ -23,7 +23,7 @@
       })();
     </script>
     <link rel="stylesheet" href="/workbench-theme.css" />
-    <link rel="stylesheet" href="/arc-segmented-control/dist/project-scope.css?v=nodo-workspace-20261212b" />
+    <link rel="stylesheet" href="/arc-segmented-control/dist/project-scope.css?v=nodo-motion-20261213" />
     <style>
       body {
         margin: 0;
@@ -57,7 +57,7 @@
       <button type="submit">退出登录</button>
     </form>
     <div id="costing"></div>
-    <script src="/arc-segmented-control/dist/project-scope.js?v=nodo-workspace-20261212b"></script>
+    <script src="/arc-segmented-control/dist/project-scope.js?v=nodo-motion-20261213"></script>
     <script>
       const account = JSON.parse(document.getElementById("nodo-account").textContent);
       if (account) {
@@ -84,6 +84,7 @@
       } else {
         WorkbenchArcScope.mountCostingInbox(host, !account);
       }
+      WorkbenchArcScope.workspaceMotion?.visit(host, { key: showingPrices ? "prices" : "inbox" });
     </script>
   </body>
 </html>
