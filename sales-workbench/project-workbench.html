@@ -4456,10 +4456,14 @@
     });
 
     function syncWorkspaceNavigation() {
-      const role = new URLSearchParams(location.search).get("role");
+      const route = new URLSearchParams(location.search);
+      const role = route.get("role");
       let current = Object.hasOwn(roleNames, role) ? role : "all";
       if (activeView === homeView) current = "dashboard";
-      if ([salesView, salesRecordView, customerView].includes(activeView)) current = "sales";
+      if (activeView === customerView) current = "sales";
+      if (activeView === salesView || activeView === salesRecordView) {
+        current = isApprovalList(salesListRoute(route)) ? "dashboard" : "sales";
+      }
       if (activeView === priceView) current = "prices";
       if (renderWorkspaceNav) {
         renderWorkspaceNav(current, workspaceBrand.href);
@@ -4947,6 +4951,16 @@
       ]
     };
 
+    // A quote opened from the approval queue keeps the navigation of its originating list.
+    function salesListRoute(route) {
+      return activeView === salesRecordView && history.state?.salesListHref
+        ? new URL(history.state.salesListHref, location.href).searchParams : route;
+    }
+
+    function isApprovalList(route) {
+      return workspaceAccount && isSalesSupervisor && route.get("queue") === "approval" && route.get("scope") === "all";
+    }
+
     function currentChildHref() {
       const route = new URLSearchParams(location.search);
       if (activeView === homeView) {
@@ -4956,11 +4970,8 @@
       if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
       if (activeView === priceView) return workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
       if (activeView === salesView || activeView === salesRecordView) {
-        const listRoute = activeView === salesRecordView && history.state?.salesListHref
-          ? new URL(history.state.salesListHref, location.href).searchParams : route;
-        if (workspaceAccount && isSalesSupervisor && listRoute.get("queue") === "approval" && listRoute.get("scope") === "all") {
-          return navigationViews.dashboard[1].href;
-        }
+        const listRoute = salesListRoute(route);
+        if (isApprovalList(listRoute)) return navigationViews.dashboard[1].href;
         const requestedScope = listRoute.get("scope") ?? salesWorkbench.currentScope;
         const scope = supervisorLayout && requestedScope !== "mine" ? "all" : "mine";
         return workspaceDestination({ role: "sales", scope, queue: "all" });
@@ -5277,11 +5288,12 @@
           : origin === "reminder" ? "工作台" : origin === "customer" ? "客户档案" : origin === "report" ? "销售报表" : "";
         byId("sales-record-back").hidden = !returnLabel;
         byId("sales-record-return-label").textContent = returnLabel;
+        salesListBreadcrumb.textContent = isApprovalList(salesListRoute(route)) ? "待我审批" : "销售报价";
         salesListBreadcrumb.href = origin === "report" ? salesListDestination(route)
           : history.state?.salesListHref ?? salesListDestination(route);
         salesWorkbench.openRecord(route);
       } else if (onSales) {
-        document.title = "销售报价 · NODO";
+        document.title = isApprovalList(route) ? "待我审批 · NODO" : "销售报价 · NODO";
         const sentRange = window.WorkbenchArcScope?.parseQuoteSentRange?.(route.get("sentFrom"), route.get("sentTo"));
         openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), sentRange, route.get("rid"), route.get("scope"));
         if (pendingSalesListReturn && salesWorkbench.recordsLoaded) {

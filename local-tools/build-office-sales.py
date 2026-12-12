@@ -62,7 +62,8 @@ def build(source_repo, staging, reuse):
     for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
                  "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch",
                  "office-sales-account-switch.patch", "office-sales-home-polish.patch",
-                 "office-sales-interface.patch", "office-sales-funnel.patch", "office-sales-ledger.patch"):
+                 "office-sales-interface.patch", "office-sales-funnel.patch", "office-sales-ledger.patch",
+                 "office-sales-approval-nav.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")
