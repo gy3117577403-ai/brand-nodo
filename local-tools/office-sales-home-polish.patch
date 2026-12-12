@@ -1,0 +1,509 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1065,7 +1065,7 @@
+   </style>
+   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
+   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
+-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
++  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=sales-home-20261212">
+ </head>
+ <body>
+   <div class="workspace">
+@@ -2051,7 +2051,7 @@
+       <button class="button" type="submit">退出登录</button>
+     </form>
+   </dialog>
+-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
++  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=sales-home-20261212"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
+   <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
+@@ -4521,7 +4521,9 @@
+         });
+       }
+       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
+-        orderHref: id => canUseSales ? workspaceDestination({ project: id }) : technicalOrderHref(id),
++        // Stay in this document even when the sales dashboard was opened at "/".
++        // The workspace history handler can then restore the table, sort, filter and focus.
++        orderHref: id => canUseSales ? workspaceDestination({ project: id }, location.pathname) : technicalOrderHref(id),
+         originalHref(source, id) {
+           if (source === "production") return workspaceDestination({ view: "dashboard", productionOrder: id });
+           if (source === "quote") return workspaceDestination({ role: "sales", quote: id });
+@@ -4768,8 +4770,8 @@
+       applyWorkspaceLocation();
+     }
+
+-    function workspaceDestination(params) {
+-      const url = new URL("project-workbench.html", location.href);
++    function workspaceDestination(params, path = "project-workbench.html") {
++      const url = new URL(path, location.href);
+       for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+       if (framePreview) url.searchParams.set("layout", "frame");
+       return url.href;
+@@ -5092,7 +5094,8 @@
+       const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
+       if (reminderPosition) requestAnimationFrame(() => {
+         if (activeView !== homeView) return;
+-        const links = homeView.page.querySelectorAll("a");
++        const origin = reminderPosition.pipeline ? byId("home-pipeline") : homeView.page;
++        const links = origin.querySelectorAll("a");
+         [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
+         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
+       });
+@@ -5297,7 +5300,8 @@
+             } else {
+               if (openingRecord) salesOrigin = "reminder";
+               else projectOrigin = "工作台";
+-              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href } }, "");
++              const pipeline = Boolean(link?.closest("#home-pipeline"));
++              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline } }, "");
+             }
+           } else if (openingRecord && activeView === customerView) {
+             salesOrigin = "customer";
+--- a/arc-segmented-control/src/home-workbench.tsx
++++ b/arc-segmented-control/src/home-workbench.tsx
+@@ -6,7 +6,9 @@
+ import { Select } from "./arc/select/select";
+ import SegmentedControl from "./arc/segmented-control/segmented-control";
+ import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
++import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout } from "./sales-home-presentation";
+ import "./home-workbench.css";
++import "./sales-home-polish.css";
+
+ type WorkbenchTask = {
+   id: string;
+@@ -33,9 +35,6 @@
+   salesRecord?: boolean;
+ };
+
+-const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
+-const actionColumnWidth = 86;
+-const ownerColumnWidth = 112;
+ const completionTiming = { check: 160, hold: 600, collapse: 200 };
+
+ const filters = [
+@@ -115,7 +114,7 @@
+     <header className="form-heading home-todo-progress-heading">
+       <div>
+         <h2 id="home-todo-progress-title">{task.category === "询价" ? "询价进度" : "报价进度"}</h2>
+-        <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}</span> · {task.context}</p>
++        <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}{task.version && " / " + task.version}</span> · {task.context}</p>
+       </div>
+       <button className="button ghost icon-button" type="button" autoFocus aria-label="关闭进度"
+         onClick={() => dialog.current?.close()}>
+@@ -138,13 +137,21 @@
+             </span>
+             {state === "current" ? <details className="home-todo-timeline-entry" open>
+               <summary>{heading}<ChevronDown size={15} aria-hidden="true" /></summary>
+-              {task.owner && <span className="home-todo-timeline-owner">{task.owner}</span>}
++              {task.owner && <span className="home-todo-timeline-owner">处理人 {task.owner}</span>}
+               {task.next && <p>{task.next}</p>}
+             </details> : <div className="home-todo-timeline-entry">{heading}</div>}
+           </li>;
+         })}
+       </ol>
+     </div>
++    {task.salesRecord && !task.previewOnly && task.stageHref && <footer className="home-todo-progress-actions">
++      <a className="home-todo-open" data-task-id={task.id} href={task.stageHref}
++        onClick={event => {
++          if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) dialog.current?.close();
++        }}>
++        {task.category === "询价" ? "查看原询价" : "查看原报价"}<ArrowRight size={15} aria-hidden="true" />
++      </a>
++    </footer>}
+   </dialog>;
+ }
+
+@@ -219,26 +226,17 @@
+   useLayoutEffect(() => {
+     const frame = tableFrame.current;
+     if (!frame) return;
+-    const measure = () => setTableWidth(frame.clientWidth);
++    // clientWidth rounds up at fractional Windows scaling and can create a spurious scrollbar.
++    const measure = () => setTableWidth(Math.floor(frame.getBoundingClientRect().width));
+     measure();
+     const observer = new ResizeObserver(measure);
+     observer.observe(frame);
+     return () => observer.disconnect();
+   }, []);
+
+-  const dateColumnWidth = technical ? 126 : 105;
+-  const minFlowWidth = technical ? 238 : 112;
+-  const sideColumnsWidth = dateColumnWidth + (technical ? 0 : actionColumnWidth);
+-  const titleWidth = technical ? Math.min(244, Math.max(164, Math.round(tableWidth * .27)))
+-    : Math.min(264, Math.max(144, Math.round(tableWidth * .34)));
+-  const extraSpace = tableWidth - titleWidth - minFlowWidth - sideColumnsWidth;
+   const assignees = new Set([...tasks, ...examples].filter(task => !isFinished(task)).map(task => task.assignee));
+-  const showOwnerColumn = (technical || assignees.size > 1) &&
+-    extraSpace >= ownerColumnWidth + (notesOpen ? noteWidths.minimum : 0);
+-  const trailingColumnsWidth = sideColumnsWidth + (showOwnerColumn ? ownerColumnWidth : 0);
+-  const maximumNoteWidth = Math.min(noteWidths.maximum, tableWidth - titleWidth - minFlowWidth - trailingColumnsWidth);
+-  const showNoteColumn = notesOpen && tableWidth > 620 && maximumNoteWidth >= noteWidths.minimum;
+-  const visibleNoteWidth = Math.min(noteWidth, maximumNoteWidth);
++  const { dateColumnWidth, titleWidth, flowWidth, showOwnerColumn, maximumNoteWidth, showNoteColumn, visibleNoteWidth } =
++    todoColumnLayout({ tableWidth, technical, hasCollaborator: [...assignees].some(id => id !== currentOwner), notesOpen, noteWidth });
+
+   useLayoutEffect(() => {
+     for (const task of tasks) {
+@@ -309,6 +307,10 @@
+   }
+
+   function showTaskNote(id: string) {
++    if (notesOpen && activeNote === id) {
++      toggleNotes();
++      return;
++    }
+     setActiveNote(id);
+     setNotesOpen(true);
+   }
+@@ -382,8 +384,8 @@
+               variant="ghost"
+               size="sm"
+               type="button"
+-              aria-label={"查看" + task.title + "的备注"}
+-              title="查看备注"
++              aria-label={(notesOpen && activeNote === task.id ? "收起" : "查看") + task.title + "的备注"}
++              title={notesOpen && activeNote === task.id ? "收起备注" : "查看备注"}
+               aria-expanded={notesOpen}
+               aria-controls={notesOpen ? "home-todo-note-" + task.id : undefined}
+               data-active={activeNote === task.id || undefined}
+@@ -397,11 +399,16 @@
+       )
+     },
+     {
+-      key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - trailingColumnsWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
++      key: "label", label: "当前环节", width: flowWidth, sortable: false,
+       render: (_, task) => technical ? <TaskFlow task={task} /> :
+-        <strong className="home-todo-current" data-tone={task.tone}>
+-          <span className="home-todo-mark" aria-hidden="true" />{task.label}
+-        </strong>
++        <>
++          <strong className="home-todo-current" data-tone={task.tone}>
++            <span className="home-todo-mark" aria-hidden="true" />{task.label}
++          </strong>
++          {!showOwnerColumn && task.assignee !== currentOwner && (
++            <span className="home-todo-owner home-todo-owner-inline">{task.owner ? "处理人 " + task.owner : "等待协作"}</span>
++          )}
++        </>
+     },
+     {
+       key: technical ? "updatedAt" : "stageHref", label: technical ? "记录时间" : "操作",
+@@ -448,7 +455,7 @@
+   if (showOwnerColumn) {
+     columns.splice(2, 0, {
+       key: "owner", label: "处理人", width: ownerColumnWidth, sortable: false,
+-      render: (_, task) => <span className="home-todo-owner">{task.owner || "—"}</span>
++      render: (_, task) => <span className="home-todo-owner">{task.owner || (task.assignee === currentOwner ? "本人" : "—")}</span>
+     });
+   }
+   if (showNoteColumn) {
+@@ -509,6 +516,11 @@
+         </div>
+       </header>
+       <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
++        {!technical && visibleTasks.length === 0 && (
++          <p className="sales-home-status home-todo-empty" role="status">
++            {emptyMessage !== "暂无待办" ? emptyMessage : activeCategory === "all" ? "当前范围暂无待办" : "此分类暂无待办"}
++          </p>
++        )}
+         {(technical || visibleTasks.length > 0) && <SortableDataTable
+           rows={visibleTasks}
+           rowKey="id"
+@@ -517,7 +529,7 @@
+           emptyMessage={emptyMessage}
+           defaultSort={{ key: "updatedAt", direction: "desc" }}
+         />}
+-        {showNoteColumn && visibleTasks.length > 0 && (
++        {showNoteColumn && maximumNoteWidth > noteWidths.minimum && visibleTasks.length > 0 && (
+           <div
+             className="home-todo-note-resizer"
+             role="separator"
+--- a/arc-segmented-control/src/home-kpis.tsx
++++ b/arc-segmented-control/src/home-kpis.tsx
+@@ -1,4 +1,4 @@
+-import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react";
++import { ChevronLeft, ChevronRight, Clock3, ClipboardList, FileCheck2, Send, Timer } from "lucide-react";
+ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+ import { createRoot } from "react-dom/client";
+ import { Badge, type BadgeTone } from "./arc/badge/badge";
+@@ -252,6 +252,15 @@
+   ];
+ }
+
++const metricIcons: Record<string, typeof Clock3> = {
++  pending: ClipboardList, "overdue-followup": Timer, "monthly-quotes": Send, "monthly-orders": FileCheck2,
++};
++
++function MetricIcon({ id }: { id: string }) {
++  const Icon = metricIcons[id];
++  return Icon ? <span className="sales-metric-icon" aria-hidden="true"><Icon size={19} strokeWidth={1.7} /></span> : null;
++}
++
+ export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: (() => HomeKpiData) | null,
+   onNavigate: (event: MouseEvent) => void) {
+   const root = createRoot(host);
+@@ -268,6 +277,7 @@
+           data-metric={metric.id} data-attention={metric.id === "overdue-followup" && Number(metric.value) > 0 || undefined}
+           title={metric.title} details={<MetricDetails metric={metric} onNavigate={onNavigate} />}>
+           <ChevronRight className="home-kpi-open-mark" size={14} aria-hidden="true" />
++          <MetricIcon id={metric.id} />
+           <div className="home-kpi-value tabular">
+             {metric.value === "—" ? <span role="img" aria-label="数据暂不可用">—</span> : <span>{metric.value}</span>}
+             {metric.unit && <span className="home-kpi-unit">{metric.unit}</span>}
+--- a/arc-segmented-control/src/home-quote-followup.tsx
++++ b/arc-segmented-control/src/home-quote-followup.tsx
+@@ -13,6 +13,7 @@
+ import type { WorkbenchContract, WorkbenchOrder } from "./home-order-data";
+ import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
+ import type { QuoteFollowup } from "./quote-flow-api";
++import { expiryLabel } from "./sales-home-presentation";
+ import "./home-quote-followup.css";
+
+ export interface SentQuote extends SentQuoteRecord {
+@@ -66,7 +67,7 @@
+     const timestamp = Date.parse(validUntil ?? "");
+     if (!validUntil || !(timestamp > now && timestamp <= now + reminderDays * dayMs)) return [];
+     const days = chinaDay(timestamp) - chinaDay(now);
+-    const relative = days === 0 ? "今天到期" : days === 1 ? "明天到期" : "剩 " + days + " 天";
++    const relative = expiryLabel(days, timestamp, expiryTime.format(timestamp));
+     return [{ quote, validUntil, timestamp, relative, urgent: days <= 1 }];
+   }).sort((a, b) => a.timestamp - b.timestamp);
+ }
+--- a/arc-segmented-control/src/home-quote-funnel.tsx
++++ b/arc-segmented-control/src/home-quote-funnel.tsx
+@@ -281,7 +281,7 @@
+   return <section className="home-quote-card home-quote-funnel" data-scope={team ? "team" : "personal"}
+     aria-labelledby="home-quote-funnel-title">
+     <header className="home-quote-heading home-funnel-heading">
+-      <h2 id="home-quote-funnel-title">报价转化漏斗</h2>{!emptyText && <span>近 30 天</span>}
++      <h2 id="home-quote-funnel-title">报价转化漏斗</h2>{!emptyText && <span>阶段示意 · 近 30 天</span>}
+     </header>
+     {emptyText ? <p className="sales-home-status" role="status">{emptyText}</p> :
+     <div className="home-funnel-carousel" role="group" aria-roledescription={multiple ? "轮播" : undefined}
+@@ -307,16 +307,21 @@
+           const active = index === current;
+           const selected = active ? stage?.id : undefined;
+           return <article key={example.id} className="home-funnel-card" data-current={active || undefined}
+-            role="group" aria-roledescription={multiple ? "幻灯片" : undefined}
++            role="group" aria-hidden={!active || undefined} aria-roledescription={multiple ? "幻灯片" : undefined}
+             aria-label={team ? `${example.owner}转化漏斗，第 ${index + 1} 张，共 ${funnelExamples.length} 张` : "报价转化阶段和比率"}>
+             <FunnelChart example={example} active={active} selected={selected} showOwner={team} onStage={next => selectStage(index, next)}
+               status={stage => status(stage, example)} />
+             {example.byStage.sent.length > 0 && <>
+             <div className="home-funnel-stages" role="group" aria-label="转化阶段">
+-              {funnelStages.map(({ id, label }) => <button key={id} data-stage={id} type="button" tabIndex={active ? 0 : -1}
+-                aria-pressed={selected === id} onClick={() => selectStage(index, id)}>
+-                <span className="home-funnel-dot" aria-hidden="true" />{label}<strong className="tabular">{status(id, example) ? "—" : example.byStage[id].length}</strong>
+-              </button>)}
++              {funnelStages.map(({ id, label }) => {
++                const reason = status(id, example);
++                const disconnected = (id === "signed" && contracts === null) || (id === "converted" && orders === null);
++                return <button key={id} data-stage={id} type="button" tabIndex={active ? 0 : -1}
++                  title={reason || undefined} aria-pressed={selected === id} onClick={() => selectStage(index, id)}>
++                  <span className="home-funnel-dot" aria-hidden="true" />{label}
++                  <strong className="tabular">{reason ? (disconnected ? "未接入" : "—") : example.byStage[id].length}</strong>
++                </button>;
++              })}
+             </div>
+             <div className="home-funnel-rates">
+               {(["conversion", "win"] as const).map(rate => {
+--- a/arc-segmented-control/src/home-order-flow.tsx
++++ b/arc-segmented-control/src/home-order-flow.tsx
+@@ -142,7 +142,7 @@
+           {order.customer && <span className="order-flow-customer">{order.customer}</span>}
+           {order.label && <span className="order-flow-card-status"><Badge className="order-flow-card-activity" tone="info" size="sm">{order.label}</Badge></span>}
+           <span className="order-flow-card-facts">
+-            <span>计划交期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "—"}</span>
++            <span>计划交期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "未填写"}</span>
+             {!technical && <span className="pipeline-money">{formatAmount(order.amount)}</span>}
+           </span>
+           {order.production?.steps.length ? <Progress className="pipeline-progress" value={order.production.completed}
+@@ -153,8 +153,8 @@
+   </div>;
+ }
+
+-export function HomeOrderFlow({ sales, production, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false, compact = false }: {
+-  sales: readonly WorkbenchOrder[] | null; production: readonly ProductionOrder[] | null;
++export function HomeOrderFlow({ sales, production, flowCards, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false, compact = false }: {
++  sales: readonly WorkbenchOrder[] | null; production: readonly ProductionOrder[] | null; flowCards?: FlowCard[];
+   orderHref: (id: string) => string; productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
+   dueRange?: PlannedDeliveryRange; onDueChange: (range?: PlannedDeliveryRange) => void;
+   technical?: boolean;
+@@ -163,7 +163,7 @@
+   const viewport = useRef<HTMLDivElement>(null);
+   const board = useRef<HTMLDivElement>(null);
+   const [edges, setEdges] = useState({ back: false, forward: false });
+-  const cards = useMemo(() => buildOrderFlowCards(sales ?? [], production ?? []), [sales, production]);
++  const cards = useMemo(() => flowCards ?? buildOrderFlowCards(sales ?? [], production ?? []), [flowCards, sales, production]);
+   const visible = filterOrdersByDue(cards, dueRange);
+   const workshops = cards.some(order => order.lane === "工序待定") ? [...productionFlow, "工序待定" as const] : productionFlow;
+   const productionCount = visible.filter(order => workshops.some(lane => lane === order.lane)).length;
+@@ -212,7 +212,7 @@
+   return <>
+     <div className="order-flow-tools" data-filter-empty={compact && visible.length === 0 || undefined}>
+       <span className="home-order-flow-count" aria-live="polite">
+-        {compact && !visible.length ? "0 条" :
++        {compact && !visible.length ? (dueRange ? "所选交期内暂无流转订单" : "暂无流转订单") :
+           sales === null && production === null ? (technical ? "暂无可用技术订单" : "订单与生产记录待接入") : `${visible.length} 条流转中订单`}
+       </span>
+       <PlannedDeliveryFilter range={dueRange} onChange={onDueChange} />
+--- a/arc-segmented-control/src/home-pipeline.tsx
++++ b/arc-segmented-control/src/home-pipeline.tsx
+@@ -13,6 +13,7 @@
+   collectPipeline, currentProductionStep, pipelineStages,
+   type PipelineProject, type PipelineQuote, type PipelineRow, type PipelineSource, type PipelineStage, type ProductionOrder
+ } from "./home-pipeline-data";
++import { orderTableRow } from "./sales-home-presentation";
+ import "./home-pipeline.css";
+ import { buildOrderFlowCards, filterOrdersByDue, HomeOrderFlow, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
+ import type { WorkbenchOrder } from "./home-order-data";
+@@ -33,10 +34,10 @@
+   technical?: boolean;
+ }
+
+-interface OrderRow extends ProductionOrder, Record<string, unknown> {
++type OrderRow = ReturnType<typeof buildOrderFlowCards>[number] & {
+   step: string;
+-  progress: number;
+-}
++  progress: number | null;
++};
+
+ type OriginalLinkProps = Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "aria-haspopup" | "onClick">;
+
+@@ -60,14 +61,14 @@
+   return <Progress className="pipeline-progress" label={label} value={order.completed} max={order.steps.length} showValue />;
+ }
+
+-function ProductionStepWindow({ order }: { order: OrderRow }) {
++function ProductionStepWindow({ order }: { order: ProductionOrder }) {
+   const previous = order.steps[order.completed - 1];
+   const next = order.steps[order.completed + 1];
+   return <ol className="pipeline-neighbor-steps" aria-label="相邻工序" role="list">
+     {previous && <li><span className="sr-only">上一道 </span>{previous}</li>}
+     <li aria-current="step">
+       {previous && <ChevronRight size={13} aria-hidden="true" />}
+-      <Badge className="pipeline-step" size="sm" tone="info">{order.step}</Badge>
++      <Badge className="pipeline-step" size="sm" tone="info">{currentProductionStep(order)}</Badge>
+     </li>
+     {next && <li>
+       <ChevronRight size={13} aria-hidden="true" />
+@@ -115,7 +116,8 @@
+   const scrollBoundary = useRef<HTMLSpanElement>(null);
+
+   const { rows, counts, total, openOrders } = useMemo(() => collectPipeline(projects, quotes, orders), [projects, quotes, orders]);
+-  const hasOrderFlow = useMemo(() => buildOrderFlowCards(salesOrders ?? [], orders).length > 0, [salesOrders, orders]);
++  const flowCards = useMemo(() => buildOrderFlowCards(salesOrders ?? [], orders), [salesOrders, orders]);
++  const hasOrderFlow = flowCards.length > 0;
+   const showProduction = technical || hasOrderFlow || openOrders.length > 0;
+   const showOpportunity = !technical && rows.length > 0;
+   const hasViews = showProduction || showOpportunity;
+@@ -137,10 +139,9 @@
+
+   const activeStage = pipelineStages.find(item => item.value === stage);
+   const visible = stage ? rows.filter(row => row.stage === stage) : rows;
+-  const filteredOrders = filterOrdersByDue(openOrders, dueRange);
+-  const orderRows: OrderRow[] = filteredOrders.map(item => ({
+-    ...item, step: currentProductionStep(item), progress: item.completed / item.steps.length
+-  }));
++  // Share the same deduplicated orders and date range between both views.
++  const filteredOrders = filterOrdersByDue(flowCards, dueRange);
++  const orderRows: OrderRow[] = filteredOrders.map(orderTableRow);
+
+   function originalLinkProps(id: string, source: PipelineSource): OriginalLinkProps {
+     const opensOrder = source === "production";
+@@ -176,18 +177,26 @@
+       <span className="pipeline-money" data-missing={row.amount === null || undefined}>{formatAmount(row.amount)}</span> }
+   ];
+   const orderColumns: DataColumn<OrderRow>[] = [
+-    { key: "id", label: "生产单 / 项目", width: "26%", render: (_, row) =>
++    { key: "id", label: "订单 / 项目", width: "26%", render: (_, row) =>
+       <div className="pipeline-order-identity">
+-        {originalLink(row.id, "production")}
++        {row.kind === "production" ? originalLink(row.id, "production") :
++          <a className="pipeline-source" href={orderHref?.(row.id) ?? originalHref("project", row.id)}>
++            {row.id}<ExternalLink size={12} aria-hidden="true" />
++          </a>}
+         <CustomerProject {...row} />
++        {row.kind === "sales" && row.production && originalLink(row.production.id, "production")}
+       </div> },
+-    { key: "step", label: "工序", width: "29%", sortable: false, render: (_, row) => <ProductionStepWindow order={row} /> },
++    { key: "step", label: "阶段 / 工序", width: "29%", sortable: false, render: (_, row) =>
++        row.production ? <ProductionStepWindow order={row.production} /> :
++          <Badge className="pipeline-step" size="sm" tone="info">{row.step}</Badge> },
+     { key: "due", label: "计划交期", width: "13%", render: (_, row) =>
+-      <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> },
++      row.due ? <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> :
++          <span className="sales-missing-value">未填写</span> },
+     { key: "amount", label: "订单金额", width: "14%", numeric: true, render: (_, row) =>
+       <span className="pipeline-money">{formatAmount(row.amount)}</span> },
+     { key: "progress", label: "完成进度", width: "18%", render: (_, row) =>
+-      <OrderProgress order={row} /> }
++      row.production?.steps.length ? <OrderProgress order={row.production} /> :
++          <span className="sales-missing-value">暂无工序</span> }
+   ];
+
+   function clearStage() {
+@@ -219,12 +228,15 @@
+     </div>}
+   </>;
+   const activeOrderContent = productionView === "board"
+-    ? <HomeOrderFlow sales={salesOrders ?? null} production={production} dueRange={dueRange} onDueChange={setDueRange} compact={!technical}
++    ? <HomeOrderFlow sales={salesOrders ?? null} production={production} flowCards={flowCards}
++        dueRange={dueRange} onDueChange={setDueRange} compact={!technical}
+         orderHref={orderHref ?? (id => originalHref("project", id))}
+         productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical={technical} />
+-    : orderRows.length > 0 && <div className="pipeline-table">
+-        <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns} caption="在制订单明细" />
+-      </div>;
++    : orderRows.length > 0 ? <div className="pipeline-table">
++        <SortableDataTable rows={orderRows} rowKey={row => row.kind + ":" + row.id} columns={orderColumns} caption="流转中订单明细" />
++      </div> : <p className="sales-home-status" role="status">
++        {dueRange ? "所选交期内暂无流转订单" : "暂无流转订单"}
++      </p>;
+
+   return <>
+     {hasViews && <section className="home-pipeline arc-workbench-theme" data-view={view} data-filter-empty={compact || undefined}
+@@ -244,7 +256,7 @@
+           {!technical && view === "production" && <div className="pipeline-production-tools">
+             {productionView === "table" && <>
+               <PlannedDeliveryFilter range={dueRange} onChange={setDueRange} />
+-              {orderRows.length === 0 && <span className="sales-home-result-count tabular" role="status">{production ? "0 条" : "—"}</span>}
++              <span className="sales-home-result-count tabular">{orderRows.length} 条</span>
+             </>}
+             <SegmentedControl variant="workbench" label="在制订单视图"
+               options={productionViews} value={productionView} onValueChange={setProductionView} />
+--- a/arc-segmented-control/src/home-pipeline.css
++++ b/arc-segmented-control/src/home-pipeline.css
+@@ -335,7 +335,7 @@
+   }
+   .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity)::after { content: none; }
+   .pipeline-content-production td[data-primary] { grid-area: identity; }
+-  .pipeline-content-production td[data-label="工序"] { grid-area: steps; }
++  .pipeline-content-production td[data-label="阶段 / 工序"] { grid-area: steps; }
+   .pipeline-content-production td[data-label="计划交期"] { grid-area: due; }
+   .pipeline-content-production td[data-label="订单金额"] { grid-area: amount; }
+   .pipeline-content-production td[data-label="完成进度"] { grid-area: progress; }
+--- a/arc-segmented-control/src/home-quote-activity.tsx
++++ b/arc-segmented-control/src/home-quote-activity.tsx
+@@ -175,7 +175,7 @@
+       ? "smooth" : "instant";
+     viewport.scrollTo({ left: target, behavior });
+     previousRange.current = range;
+-  }, [index, period, today, slots.length, reducedMotion]);
++  }, [index, period, today, slots.length, geometry.width, reducedMotion]);
+
+   function navigateDate(event: KeyboardEvent<HTMLButtonElement>, slotIndex: number) {
+     let next: number;
+@@ -245,7 +245,10 @@
+       <footer className="quote-activity-footer">
+         {byOwner && <span className="sr-only" id={ownerDescriptionId}>{[...selected.owners].map(([owner, totals]) =>
+           [owner, showQuotes && "报价 " + totals.quotes, showOrders && "订单 " + totals.orders].filter(Boolean).join("，")).join("。")}</span>}
+-        {showQuotes && <span aria-live="polite">报价金额 <strong className="tabular">{displayAmount(selected.amountCents)}</strong></span>}
++        <span aria-live="polite" className="sales-activity-selection">
++          <strong>{fullLabel(selected)}</strong>
++          {showQuotes && <>报价金额 <strong className="tabular">{displayAmount(selected.amountCents)}</strong></>}
++        </span>
+         <div className="quote-activity-links">
+           {showQuotes && <a className="recent-quotes-details" href={detailsHref(selected.from, selected.through)}>查看报价 <ChevronRight size={14} aria-hidden="true" /></a>}
+           {showOrders && orderDetailsHref && <a className="recent-quotes-details" href={orderDetailsHref(selected.from, selected.through)}>查看订单 <ChevronRight size={14} aria-hidden="true" /></a>}

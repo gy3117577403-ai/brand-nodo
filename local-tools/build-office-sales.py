@@ -61,7 +61,7 @@ def build(source_repo, staging, reuse):
         (source / path).write_bytes(contents)
     for name in ("office-sales-work.patch", "office-sales-home.patch", "office-sales-orders.patch",
                  "office-sales-quote-grid.patch", "office-sales-quote-ledger.patch",
-                 "office-sales-account-switch.patch"):
+                 "office-sales-account-switch.patch", "office-sales-home-polish.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")
@@ -70,8 +70,9 @@ def build(source_repo, staging, reuse):
     for path in SIDEBAR:
         relative = Path("arc-segmented-control", "src", path)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
-    workbook = Path("arc-segmented-control/src/quote-grid-workbook.ts")
-    shutil.copyfile(SERVER_ROOT / workbook, source / workbook)
+    for name in ("quote-grid-workbook.ts", "sales-home-presentation.ts", "sales-home-polish.css"):
+        relative = Path("arc-segmented-control", "src", name)
+        shutil.copyfile(SERVER_ROOT / relative, source / relative)
     face_prices = subprocess.check_output(
         ["git", "-C", str(source_repo), "show", f"{FACE_PRICE_REVISION}:{FACE_PRICE_DATA}"],
     )

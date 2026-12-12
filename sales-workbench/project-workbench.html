@@ -1065,7 +1065,7 @@
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=35448aa">
   <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-ledger-1">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=70f91cf-orders">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=sales-home-20261212">
 </head>
 <body>
   <div class="workspace">
@@ -2051,7 +2051,7 @@
       <button class="button" type="submit">退出登录</button>
     </form>
   </dialog>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=70f91cf-orders"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=sales-home-20261212"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=1"></script>
   <script src="/sales-workbench/workbench-sales.js?v=quote-ledger-1"></script>
@@ -4521,7 +4521,9 @@
         });
       }
       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
-        orderHref: id => canUseSales ? workspaceDestination({ project: id }) : technicalOrderHref(id),
+        // Stay in this document even when the sales dashboard was opened at "/".
+        // The workspace history handler can then restore the table, sort, filter and focus.
+        orderHref: id => canUseSales ? workspaceDestination({ project: id }, location.pathname) : technicalOrderHref(id),
         originalHref(source, id) {
           if (source === "production") return workspaceDestination({ view: "dashboard", productionOrder: id });
           if (source === "quote") return workspaceDestination({ role: "sales", quote: id });
@@ -4768,8 +4770,8 @@
       applyWorkspaceLocation();
     }
 
-    function workspaceDestination(params) {
-      const url = new URL("project-workbench.html", location.href);
+    function workspaceDestination(params, path = "project-workbench.html") {
+      const url = new URL(path, location.href);
       for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
       if (framePreview) url.searchParams.set("layout", "frame");
       return url.href;
@@ -5092,7 +5094,8 @@
       const reminderPosition = onHome && viewChanged && history.state?.reminderPosition;
       if (reminderPosition) requestAnimationFrame(() => {
         if (activeView !== homeView) return;
-        const links = homeView.page.querySelectorAll("a");
+        const origin = reminderPosition.pipeline ? byId("home-pipeline") : homeView.page;
+        const links = origin.querySelectorAll("a");
         [...links].find(link => link.href === reminderPosition.href)?.focus({ preventScroll: true });
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
       });
@@ -5297,7 +5300,8 @@
             } else {
               if (openingRecord) salesOrigin = "reminder";
               else projectOrigin = "工作台";
-              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href } }, "");
+              const pipeline = Boolean(link?.closest("#home-pipeline"));
+              history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline } }, "");
             }
           } else if (openingRecord && activeView === customerView) {
             salesOrigin = "customer";
