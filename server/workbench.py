@@ -1288,8 +1288,12 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def preview_account_switch(self):
-        return (getattr(self.server, "preview_account_switch", False)
-                and self.office_origin == f"http://127.0.0.1:{self.server.server_port}")
+        if not getattr(self.server, "preview_account_switch", False):
+            return False
+        if self.office_origin != f"http://127.0.0.1:{self.server.server_port}" or not self.principal:
+            return False
+        direct_accounts = getattr(self.server, "preview_direct_accounts", ())
+        return not direct_accounts or self.principal.username.lower() in direct_accounts
 
     def log_message(self, *args):
         pass
@@ -1409,14 +1413,15 @@ class Handler(BaseHTTPRequestHandler):
     def serve_preview_accounts(self):
         need(self.preview_account_switch, "页面不存在。", 404)
         token = accounts.read_token(self.headers.get("Cookie"))
+        direct_accounts = getattr(self.server, "preview_direct_accounts", ())
         with closing(connect(self.server.db_path)) as db:
             if self.command == "GET":
-                rows = preview_accounts.options(db, self.principal, token)
+                rows = preview_accounts.options(db, self.principal, token, direct_accounts=direct_accounts)
                 return self.reply(200, encoded({"accounts": rows}).encode())
             need(self.command == "POST", "账号切换地址无效。", 405)
             form = self.form_data()
             number = form.get("number", "").strip()
-            password = form.get("password", "")
+            password = "" if direct_accounts else form.get("password", "")
             need(accounts.LOGIN_NAME.fullmatch(number), "工号格式无效。")
             if password:
                 self.server.login_attempts.take(number.lower())
@@ -1424,7 +1429,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    target, new_token = preview_accounts.switch(db, token, number, password)
+                    target, new_token = preview_accounts.switch(db, token, number, password,
+                                                                direct_accounts=direct_accounts)
             finally:
                 if password:
                     self.server.auth_slots.release()
@@ -2452,6 +2458,8 @@ def main():
     parser.add_argument("--allow-origin", action="append", default=[])
     parser.add_argument("--office-origin", help="办公网代理对浏览器提供的唯一来源，启用个人账号")
     parser.add_argument("--preview-account-switch", action="store_true", help="在环回预览中启用账号切换")
+    parser.add_argument("--preview-direct-accounts", nargs="+", default=[], metavar="工号",
+                        help="仅允许指定的本机预览账号互相直接切换")
     parser.add_argument("--price-catalog", type=Path, help="导入当前公司已授权的本机价格目录")
     parser.add_argument("--price-assets", type=Path, help="旧模型 catalog 目录，含 meshes 和 thumbnails")
     parser.add_argument("--price-viewer", type=Path, help="已授权的旧版 viewport.min.js")
@@ -2464,6 +2472,10 @@ def main():
     args = parser.parse_args()
     if args.preview_account_switch and args.office_origin != f"http://127.0.0.1:{args.port}":
         parser.error("账号切换需要本机环回预览来源。")
+    if args.preview_direct_accounts and not args.preview_account_switch:
+        parser.error("直接切换需要同时启用 --preview-account-switch。")
+    if not all(accounts.LOGIN_NAME.fullmatch(number) for number in args.preview_direct_accounts):
+        parser.error("本机切换名单中的工号格式无效。")
     if args.office_origin:
         origin = urlsplit(args.office_origin)
         if (origin.scheme not in {"http", "https"} or not origin.hostname or origin.username is not None
@@ -2509,6 +2521,7 @@ def main():
     service.db_path = args.database
     service.office_origin = args.office_origin
     service.preview_account_switch = args.preview_account_switch
+    service.preview_direct_accounts = frozenset(number.lower() for number in args.preview_direct_accounts)
     service.origins = ({args.office_origin} if args.office_origin else
                        {"http://127.0.0.1:" + str(service.server_port), *args.allow_origin})
     if args.office_origin:

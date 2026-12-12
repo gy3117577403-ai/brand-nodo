@@ -1,13 +1,18 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, UserRound } from "lucide-react";
+import { ArrowRight, Check, UserRound } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { pendingAccountSwitchDrafts } from "./preview-account-drafts";
 import "./preview-account-switch.css";
 
 type Identity = { id: string; role: string; previewAccountSwitch?: boolean };
 type Account = {
-  id: string; number: string; name: string; role: string; current: boolean; verified: boolean;
+  id: string; number: string; name: string; role: string; current: boolean;
+  direct?: boolean; verified?: boolean;
 };
+
+function needsPassword(account: Account) {
+  return !account.direct && !account.verified;
+}
 
 const endpoint = "/api/workspace/preview-accounts";
 const roles: Record<string, string> = { admin: "管理员", sales: "销售", engineering: "技术", costing: "核算" };
@@ -72,13 +77,12 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
       for (const draft of drafts) {
         if (!await draft.save()) throw new Error("草稿暂存失败，请处理页面上的提示后再切换。");
       }
-      const response = await fetch(endpoint, {
-        method: "POST",
-        body: new URLSearchParams({ number: target.number, password: credential }),
-      });
+      const body = new URLSearchParams({ number: target.number });
+      if (needsPassword(target)) body.set("password", credential);
+      const response = await fetch(endpoint, { method: "POST", body });
       const data = await response.json();
       if (!response.ok) {
-        if (response.status === 403 && !credential) {
+        if (response.status === 403 && !target.direct && !credential) {
           setSelected({ ...target, verified: false });
           setSaveDraft(false);
           return;
@@ -97,7 +101,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
     setError("");
     setPassword("");
     const hasDraft = pendingAccountSwitchDrafts().length > 0;
-    if (hasDraft || !target.verified) {
+    if (hasDraft || needsPassword(target)) {
       setSaveDraft(hasDraft);
       setSelected(target);
     } else {
@@ -111,7 +115,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
   }
 
   return <Dialog open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
-    <DialogContent title="切换账号" className="preview-account-dialog"
+    <DialogContent title="切换账号" className="arc-workbench-theme preview-account-dialog"
       closeLabel="关闭切换账号" onCloseAutoFocus={event => {
         event.preventDefault();
         document.querySelector<HTMLButtonElement>("#workspace-account button")?.focus();
@@ -121,7 +125,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
           <strong>{selected.name}</strong><span>{selected.number}</span>
         </div>
         {saveDraft && <p>当前草稿有未保存的修改，保存后即可切换。</p>}
-        {!selected.verified && <label>账号密码
+        {needsPassword(selected) && <label>账号密码
           <input type="password" autoComplete="current-password" required autoFocus value={password}
             onChange={event => setPassword(event.target.value)} />
         </label>}
@@ -139,7 +143,9 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
           <span className="preview-account-label">
             <strong>{row.name}</strong><span>{row.number} · {roles[row.role] || row.role}</span>
           </span>
-          {row.current ? <Check size={16} aria-label="当前账号" /> : <span>{row.verified ? "已验证" : "需验证"}</span>}
+          {row.current && <Check size={16} aria-label="当前账号" />}
+          {!row.current && row.direct && <ArrowRight size={16} aria-hidden />}
+          {!row.current && !row.direct && <span>{row.verified ? "已验证" : "需验证"}</span>}
         </button>)}
       </div>}
       {error && <p className="preview-account-error" role="alert">{error}</p>}
