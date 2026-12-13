@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, CalendarDays, Repeat2, UserRound } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
@@ -38,7 +38,8 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
   const calendarTrigger = useRef<HTMLButtonElement>(null);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
-  const [initialNotifications] = useState(() => {
+  const notificationVersion = JSON.stringify(notifications.map(item => item.id));
+  const initialNotifications = useMemo(() => {
     try {
       return notifications.flatMap(item => {
         const saved = localStorage.getItem(storagePrefix + item.id);
@@ -48,7 +49,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
     } catch {
       return notifications;
     }
-  });
+  }, [notificationVersion, storagePrefix]);
   const [unreadCount, setUnreadCount] = useState(() => initialNotifications.filter(item => !item.read).length);
 
   // Arc renders the icons inside its own buttons. Use those buttons as anchors without changing its renderer.
@@ -122,7 +123,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         open={surface === "meetings"}
         onOpenChange={open => changeSurface("meetings", open)}
       />
-      <NotificationCenter
+      <NotificationCenter key={notificationVersion}
         notifications={initialNotifications}
         triggerRef={notificationTrigger}
         onUnreadCountChange={setUnreadCount}

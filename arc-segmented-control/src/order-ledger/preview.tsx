@@ -32,6 +32,43 @@ function CopyNumber({ id }: { id: string }) {
   </button>;
 }
 
+function QuickWork({ order }: { order: Order }) {
+  const [mode, setMode] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const work = order.work!;
+  const service = (window as Window & { NodoOrders?: {
+    save: (order: Order, action: string, values: Record<string, string>) => Promise<void>
+  }}).NodoOrders;
+  if (!service) return null;
+  return <section className="ow-preview">
+    {work.reason && <p>{work.reason}</p>}
+    {work.files?.filter(file => file.current).map(file =>
+      <a key={file.id} href={"/api/workspace/order-work?file=" + encodeURIComponent(file.id)}>{file.name}</a>)}
+    <div className="ow-row">
+      {work.actions.includes("due") && <button className="ow-link" disabled={busy} onClick={() => setMode("due")}>确认交期</button>}
+      {work.actions.includes("comment") && <button className="ow-link" disabled={busy} onClick={() => setMode("comment")}>添加评论</button>}
+    </div>
+    {mode && <form key={mode} onSubmit={async e => {
+      e.preventDefault();
+      const value = String(new FormData(e.currentTarget).get("value") || "").trim();
+      if (!value || busy) return;
+      setBusy(true);
+      try {
+        await service.save(order, mode, { [mode === "due" ? "due" : "note"]: value });
+        setMode(""); setMessage(mode === "due" ? "已确认交期" : "已发送评论");
+      } catch (error) { setMessage((error as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <input type={mode === "due" ? "date" : "text"} name="value" required maxLength={1500}
+        aria-label={mode === "due" ? "承诺交期" : "内部评论"} placeholder="添加内部评论" autoFocus />
+      <button className="ow-link" type="submit" disabled={busy}>保存</button>
+      <button className="ow-link" type="button" disabled={busy} onClick={() => setMode("")}>取消</button>
+    </form>}
+    {message && <small role="status">{message}</small>}
+  </section>;
+}
+
 export function Preview({ context, item, close, restore, open, move }: Props) {
   const saved = useDrawerItem(item);
   const scroll = useRef<HTMLDivElement>(null);
@@ -65,7 +102,7 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
         event.preventDefault();
         if (!opening.current) restore();
       }} onKeyDown={event => {
-        if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey) return;
+        if ((event.target as HTMLElement).matches("input,textarea,select") || event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey) return;
         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
           go(index + (event.key === "ArrowUp" ? -1 : 1));
@@ -89,6 +126,7 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
           <div><dt>来源报价</dt><dd>{[order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · ")}</dd></div>
           <div><dt>合同编号</dt><dd>{order.contractNumber || "未关联"}</dd></div>
         </dl>
+        {order.work && <QuickWork key={order.id} order={order} />}
         <section className="ol-progress">
           <h4>交付进度</h4>
           <div><span>{delivery.label}</span><span>{delivery.signed}</span></div>

@@ -1,0 +1,88 @@
+"""Disposable, loopback-only sales + engineering acceptance workspace."""
+import secrets
+import tempfile
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from quote_flow_fixture import manifest, quotation, wb
+import order_work as work
+
+PROFILES = [("001", "销售二", "sales", "office"), ("002", "工程一", "engineering", "office"),
+            ("000", "管理员", "sales", "office"), ("grid-supervisor", "销售主管", "sales", "office"),
+            ("grid-external", "销售协作", "sales", "external")]
+NUMBER = "PO-2612-048"
+
+
+def seed(db):
+    password = secrets.token_urlsafe()
+    for username, name, role, team in PROFILES:
+        wb.accounts.create(db, username, name, role, team, False, password, "fixture")
+    db.execute("UPDATE office_accounts SET temporary=0")
+    admin = wb.accounts.find(db, "000")["id"]
+    supervisor = wb.accounts.find(db, "grid-supervisor")["id"]
+    wb.accounts.grant_administrator(db, admin, "fixture")
+    db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (supervisor,))
+    profiles = {p.username: p for p in work.roster(db).values()}
+    doc = quotation(db)
+    flow = wb.quote_flow
+    flow.import_approved_versions(db, wb.COMPANY, wb.OWNER, manifest(doc))
+    version = flow.versions(db, wb.COMPANY, wb.OWNER)[0]
+    now = datetime.now(timezone.utc)
+    flow.register_dispatch(db, wb.COMPANY, wb.OWNER, version["id"], {
+        "occurredAt": (now - timedelta(minutes=10)).isoformat(), "channel": "email", "recipient": "客户项目联系人"})
+    db.execute("UPDATE quotes SET owner=? WHERE id=?", (profiles["001"].id, doc["id"]))
+    db.execute("INSERT OR REPLACE INTO office_quote_teams VALUES(?,?)", (doc["id"], "office"))
+    order = {"id": NUMBER, "versionId": version["id"], "confirmedOn": now.isoformat(), "amountCents": 1090000,
+             "contractNumber": "HT-2612-048", "lines": [
+                 {"name": "双门控制柜", "quantity": 2, "unit": "台", "specification": "AE-202 · 1120 × 350 × 850",
+                  "drawingVersion":"B1", "unitPriceCents":525000, "amountCents":1050000},
+                 {"name": "安装板", "quantity": 4, "unit": "件", "specification": "SPCC · 1.5 mm",
+                  "drawingVersion":"A1", "unitPriceCents":10000, "amountCents":40000}]}
+    flow.import_sales_orders(db, wb.COMPANY, {"schemaVersion": 1, "orders": [order]})
+    return profiles, order
+
+
+def run():
+    with tempfile.TemporaryDirectory(prefix="nodo-order-flow-") as directory:
+        path = Path(directory) / "orders.sqlite3"
+        wb.init(path)
+        db = wb.connect(path)
+        with db:
+            people, _ = seed(db)
+        db.close()
+
+        class Fixture(wb.Handler):
+            def serve_office(self, route):
+                if route == "/order-fixture":
+                    self.reply(200, b'{"fixture":"order-work"}')
+                    return True
+                if route == "/start":
+                    conn = wb.connect(path)
+                    with conn:
+                        session = wb.accounts.new_session(conn, people["001"])
+                    conn.close()
+                    self.redirect("/?view=dashboard", wb.accounts.cookie_header(session))
+                    return True
+                return super().serve_office(route)
+
+        server = wb.ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+        server.office_origin = f"http://127.0.0.1:{server.server_port}"
+        server.origins = {server.office_origin}
+        server.db_path = path
+        server.role = "sales"
+        server.auth_slots = threading.BoundedSemaphore(1)
+        server.login_attempts = wb.accounts.LoginAttempts()
+        server.preview_account_switch = True
+        server.preview_direct_accounts = set(people)
+        print(server.office_origin + "/start", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+
+
+if __name__ == "__main__":
+    run()

@@ -1,4 +1,5 @@
 node_modules/
+output/playwright/.playwright-cli/
 __pycache__/
 *.sqlite3
 *.sqlite3-wal

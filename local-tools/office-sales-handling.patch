@@ -1,0 +1,295 @@
+--- a/arc-segmented-control/src/home-workbench.tsx
++++ b/arc-segmented-control/src/home-workbench.tsx
+@@ -20,7 +20,7 @@
+   title: string;
+   context: string;
+   customer?: string;
+-  category: "询价" | "报价" | "审批" | "回款" | "技术" | "补件" | "客诉";
++  category: "询价" | "报价" | "审批" | "回款" | "技术" | "补件" | "客诉" | "订单";
+   activity?: string;
+   isExample?: boolean;
+   previewOnly?: boolean;
+@@ -55,6 +55,7 @@
+   { value: "revision", label: "待修改" },
+   { value: "approved", label: "待发出" },
+   { value: "followup", label: "待跟进" },
++  { value: "order", label: "订单办理" },
+   { value: "complaint", label: "客诉处理" }
+ ];
+ const salespersonCategories = categories.filter(option => option.value !== "approval");
+@@ -459,7 +460,7 @@
+           </button> : <a
+             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
+             data-finished={finished || undefined} data-actionable={actionable || undefined}
+-            aria-controls={technical || task.salesRecord || complaint ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
++            aria-controls={technical || task.salesRecord || complaint || task.category === "订单" ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
+             aria-label={actionLabel}
+             title={task.label + " · " + task.context}
+             onKeyDown={focusAdjacentTask}
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1101,6 +1101,7 @@
+       <header class="page-heading sales-heading">
+         <h1 id="sales-title" class="workspace-title">报价管理</h1>
+       </header>
++      <section id="ow-approvals" class="ow-box" aria-label="订单待审批" hidden></section>
+       <section class="queue-panel quote-grid-panel" aria-labelledby="sales-queue-title">
+         <span class="sr-only" id="sales-queue-title">我的报价</span>
+         <div class="quote-grid-toolbar" aria-label="报价管理工具栏">
+@@ -1994,6 +1995,7 @@
+             <button type="button" class="button" id="order-copy-code">复制编号</button>
+             <button type="button" class="button" id="order-rectification-new" aria-haspopup="dialog" hidden>下发整改单</button>
+             <span class="queue-count" id="order-rectification-result" role="status"></span>
++            <div id="ow-actions" class="ow-actions" hidden></div>
+             <button type="button" class="button primary" id="order-related-tab"></button>
+             <button type="button" class="button icon-button" id="order-record-refresh" aria-label="更新数据" title="更新数据"><span aria-hidden="true">↻</span></button>
+           </div>
+@@ -2054,6 +2056,8 @@
+       <button class="button" type="submit">退出登录</button>
+     </form>
+   </dialog>
++  <link rel="stylesheet" href="/order-work.css">
++  <script src="/order-work.js"></script>
+   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=nodo-motion-20261213"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+   <script src="/sales-workbench/workbench-quote-ledger.js?v=nodo-motion-20261213"></script>
+@@ -2088,7 +2092,7 @@
+     };
+     const orderStages = {
+       sales: { label: "已转单", role: "sales", color: "lavender" },
+-      technical: { label: "技术处理中", role: "eng", color: "blue" },
++      technical: { label: "技术阶段", role: "eng", color: "blue" },
+       production: { label: "生产中", role: "eng", color: "blue" },
+       quality: { label: "质检中", role: "eng", color: "blue" },
+       delivery: { label: "交付处理中", role: "sales", color: "blue" },
+@@ -2244,7 +2248,8 @@
+       && project.due < (isSalesOrder(project) ? workbenchDay.format(new Date()) : demoDate);
+     const scopeFilters = {
+       all: () => true,
+-      mine: project => project.owner === homeOwnerId && (state.orders || project.stage !== "closed"),
++      mine: project => project.owner === homeOwnerId && (state.orders || project.stage !== "closed") ||
++        state.orders && !isSalesSupervisor && project.work?.assignee === homeOwnerId,
+       attention: project => isOverdue(project) || project.stage === "review"
+     };
+     const desk = window.WorkbenchArcScope.orderDesk;
+@@ -2593,7 +2598,7 @@
+       "order-rectifications": {
+         title: "客诉处理", label: "整改单", listTitle: "整改单列表", detailKind: "整改单详情", detailParam: "rectification",
+         searchPlaceholder: "搜索整改编号、订单、客户或事项", searchFields: ["id", "orderId", "customer", "issue"],
+-        statuses: [], statusOf: () => "已完成",
++        statuses: [], statusOf: record => record.stateLabel || "已下发",
+         metrics: records => [{ label: "已下发整改单", value: records.length, tone: "operation" }],
+         columns: [
+           { label: "整改单编号", render: record => `<span class="business-code">${textValue(record.id)}</span>` },
+@@ -2602,10 +2607,10 @@
+           { label: "整改事项", className: "business-col-issue", render: record => textValue(record.issue) },
+           { label: "整改来源", render: record => textValue(record.source || "—") },
+           { label: "下发时间", render: record => orderMoment(record.issuedAt) },
+-          { label: "状态", render: () => businessPill("已完成", "green") }
++          { label: "状态", render: record => businessPill(record.stateLabel || "已下发") }
+         ],
+         detail: record => `<section class="business-card">
+-          <header><h2>整改说明</h2>${businessPill("已完成", "green")}</header>
++          <header><h2>整改说明</h2>${businessPill(record.stateLabel || "已下发")}</header>
+           <div class="business-card-body">
+             <dl class="business-facts">
+               <div><dt>关联订单</dt><dd><a class="sales-line-link" href="${textValue(workspaceDestination({ project: record.orderId }))}">${textValue(record.orderId)}</a></dd></div>
+@@ -2732,6 +2737,13 @@
+       renderTable({ resetScroll: true });
+       motion?.change(ui.rows, 100);
+     }
++    window.NodoOrders?.connect({
++      refresh: () => salesWorkbench.refreshOrders(),
++      tab: name => byId("tab-" + name)?.click(),
++      side: name => selectOrderSide(name),
++      selected: () => state.orders && state.selected && !orderRecord.page.hidden ? state.selected : "",
++      body: () => ui.detailBody
++    });
+     const orderDesk = desk.mount({
+       account: homeOwnerId, stages: orderStages, person: orderPerson, groups: orderColumnGroups,
+       money: formatAmount, field: orderFieldValue, stage: statusMarkup, url: orderUrl, escape: textValue,
+@@ -2860,7 +2872,7 @@
+       }
+       if (!canUseSales) return technicalOrderRecords();
+       if (showingDemoOrders()) return demoSalesOrders.filter(order => isSalesSupervisor || order.owner === homeOwnerId);
+-      return scopedOrderRecords() ?? [];
++      return workbenchData.salesOrders?.filter(isSalesOrder) ?? [];
+     }
+
+     function orderUrl(id) {
+@@ -2868,6 +2880,7 @@
+       url.hash = "";
+       if (id) {
+         url.searchParams.set("project", id);
++        url.searchParams.delete("orderTask");
+         if (state.scope !== "all") url.searchParams.set("scope", state.scope);
+         else url.searchParams.delete("scope");
+         if (state.status !== "all") url.searchParams.set("status", state.status);
+@@ -3052,7 +3065,10 @@
+         const demo = showingDemoOrders();
+         const orders = demo ? demoSalesOrders.filter(order => isSalesSupervisor || order.owner === homeOwnerId)
+           : scopedOrderRecords() ?? [];
+-        const records = orders.flatMap(order => orderRectifications(order).map(record => ({
++        const records = orders.flatMap(order => [...orderRectifications(order),
++          ...(order.work?.tasks ?? []).filter(t => t.type === "issue").map(t => ({
++            ...t, issue:t.title, action:t.instructions, issuedAt:t.created, issuedBy:t.issuerName, department:"技术部"
++          }))].map(record => ({
+           ...record, orderId: order.id, customer: order.customer,
+           key: order.id + "/" + record.id
+         }))).sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt));
+@@ -3226,13 +3242,19 @@
+           ? [businessPill(businessFinanceStatus(record)), businessPill(record.invoiceStatus || "待开票")]
+           : [businessPill(record.severity), businessPill(record.status || "待受理"),
+             businessComplaintOverdue(record) ? businessPill("已超期", "rose") : ""];
+-      byId("business-record-tags").innerHTML = rectification ? businessPill("已完成", "green") : tags.filter(Boolean).join("");
++      byId("business-record-tags").innerHTML = rectification ? businessPill(record.stateLabel || "已下发") : tags.filter(Boolean).join("");
+
+       const action = byId("business-record-action");
+-      action.hidden = rectification;
++      action.hidden = false;
+       action.disabled = false;
+       action.title = "界面演示操作，不写入业务库";
+-      if (section === "order-contracts") {
++      if (rectification) {
++        action.textContent = "查看关联订单";
++        action.title = "打开订单查看办理结果";
++        action.onclick = () => openWorkspaceDestination(new URL(workspaceDestination({
++          project:record.orderId, orderTask:record.id
++        },location.pathname)));
++      } else if (section === "order-contracts") {
+         action.textContent = record.status === "已核对" ? "已核对" : "标记已核对";
+         action.disabled = record.status === "已核对";
+         action.onclick = () => { record.status = "已核对"; renderBusinessRecord(section, id, { focus: false }); };
+@@ -3755,7 +3777,7 @@
+
+     function orderRectifications(order) {
+       const demoRecords = order.isDemo ? demoIssuedRectifications[order.id] : null;
+-      return [...(order.rectifications ?? []), ...(Array.isArray(demoRecords) ? demoRecords : [])]
++      return [...(order.rectifications ?? []), ...(order.issuedRectifications ?? []), ...(Array.isArray(demoRecords) ? demoRecords : [])]
+         .filter(record => canUseSales || record.visibleToTechnical === true);
+     }
+
+@@ -3972,7 +3994,10 @@
+         label: "下发整改单 · " + record.id, completedAt: record.issuedAt, owner: record.issuedBy,
+         action: "已下发", note: record.issue + "。 " + record.action
+       }));
+-      const entries = [...(order.activity ?? []), ...issued].sort((left, right) =>
++      const records = (order.work?.events ?? []).filter(e => e.flow).map(e => ({
++        label: e.title, owner: e.name, completedAt: e.at, note: e.note
++      }));
++      const entries = [...records, ...(order.activity ?? []), ...issued].sort((left, right) =>
+         (Date.parse(right.completedAt ?? right.startedAt ?? right.date) || 0)
+         - (Date.parse(left.completedAt ?? left.startedAt ?? left.date) || 0));
+       const active = order.stage === "closed" ? null : entries.find(event => event.label === node && event.startedAt && !event.completedAt);
+@@ -4076,6 +4101,9 @@
+       const content = state.tab === "task" ? projectTaskMarkup(project, task) +
+         (showOrigin ? "" : '<button type="button" class="button ghost" data-return-to-todos>返回工作台</button>') : detailViews[state.tab](project);
+       ui.detailBody.innerHTML = '<div class="detail-content">' + content + "</div>";
++      if (state.orders && project.work) {
++        window.NodoOrders.detail(project, state.tab, ui.detailBody.firstElementChild);
++      }
+       ui.detailBody.scrollTop = 0;
+       ui.detailBody.setAttribute("aria-labelledby", "tab-" + state.tab);
+       for (const tab of detailTabs) {
+@@ -4147,11 +4175,14 @@
+       drawOrderProgress(orderRecord.departments, department, completed);
+       drawOrderProgress(orderRecord.operations, activeStep, production?.steps.slice(0, production.completed) ?? []);
+       orderRecord.code.textContent = order.id;
++      if (order.work) window.NodoOrders.locate(order);
+       const related = byId("order-related-tab");
+       const agreement = canUseSales && order.stage === "sales";
+       related.dataset.target = agreement ? "agreement" : order.stage === "closed" ? "updates" : "execution";
+       related.textContent = agreement ? "查看合同与评审" : order.stage === "closed" ? "查看订单动态" : "查看生产与交付";
+-      byId("order-rectification-new").hidden = !mayIssueRectification(order);
++      byId("ow-actions").hidden = !order.work;
++      related.hidden = !!order.work;
++      byId("order-rectification-new").hidden = !!order.work || !mayIssueRectification(order);
+       byId("order-rectification-result").textContent = "";
+       orderRecord.breadcrumb.href = history.state?.orderListPosition?.href ?? orderUrl().href;
+       const origin = history.state?.projectOrigin;
+@@ -4457,7 +4488,7 @@
+       if (flowSettings.open && !flowSettings.contains(event.target)) flowSettings.open = false;
+     });
+     document.addEventListener("keydown", event => {
+-      if (event.defaultPrevented || document.querySelector("dialog[open], .ol-panel, .ol-drawer")) return;
++      if (event.defaultPrevented || document.querySelector("dialog[open], .ol-panel, .ol-drawer, .ow-menu")) return;
+       if (event.key === "Escape") {
+         if (event.defaultPrevented || event.target instanceof Element && workspaceSidebar.contains(event.target)) return;
+         if (!ui.filter.hidden) {
+@@ -4500,6 +4531,7 @@
+       }
+       if (activeView === priceView) current = "prices";
+       if (renderWorkspaceNav) {
++        if (workspaceTools) workspaceTools.notifications = getWorkspaceNotifications(homeTasks);
+         renderWorkspaceNav(current, workspaceBrand.href);
+         return;
+       }
+@@ -4515,11 +4547,11 @@
+         && (supervisorLayout || project.owner === homeOwnerId));
+     }
+
+-    const tasksForQuotes = () => getHomeWorkbenchTasks({
++    const tasksForQuotes = () => [...getHomeWorkbenchTasks({
+       projects: scopedWorkspaceProjects(), people, currentOwner: homeOwnerId,
+       quotes: scopedQuotes(salesWorkbench.homeQuotes), sentQuotes: scopedQuotes(salesWorkbench.sentQuotes),
+       complaints: scopedBusinessRecords("orderComplaints"), framePreview
+-    });
++    }), ...(window.NodoOrders?.todos(workbenchData.salesOrders) ?? [])];
+     const todoExamples = () => !framePreview && workspaceRoleSwitch && canUseSales
+       ? getHomeWorkbenchTasks({
+         projects: [], projectTasks: [], people, currentOwner: homeOwnerId,
+@@ -4588,6 +4620,13 @@
+           contractRequest = loadContractDocuments();
+         },
+         onOrdersChanged() {
++          window.NodoOrders?.approvals(workbenchData.salesOrders, isApprovalList(new URLSearchParams(location.search)));
++          for (const order of workbenchData.salesOrders ?? []) {
++            if (!order.work) continue;
++            for (const p of [...order.work.sales, ...order.work.engineering]) {
++              people[p.id] ??= { name: p.name, color: "" };
++            }
++          }
+           homeTasks = tasksForQuotes();
+           refreshHomeTodos();
+           refreshActiveOrderList();
+@@ -5032,7 +5071,12 @@
+       renderTable();
+       const id = new URLSearchParams(location.search).get("project");
+       const order = listRecords().find(record => record.id === id);
+-      if (order && state.selected === id) renderDetail(order);
++      if (order && state.selected === id) {
++        const top = ui.detailBody.scrollTop;
++        renderDetail(order);
++        renderOrderRecord(order);
++        ui.detailBody.scrollTop = top;
++      }
+       else if (order) {
+         openLinkedProject(id, "all", { focus: false });
+         showDestination(new URLSearchParams(location.search));
+@@ -5241,6 +5285,7 @@
+       const previousTask = homeTaskPanel.id;
+       const onRecord = isSalesRecord(route);
+       const onHome = !onRecord && (route.get("view") === "dashboard" || Boolean(stage));
++      if (onHome) window.NodoOrders?.reset();
+       const requestedRole = route.get("role");
+       const onCustomers = !framePreview && requestedRole === "sales" && route.get("view") === "customers" && !onRecord;
+       const onPrices = !framePreview && !onRecord && route.get("view") === "prices";
+@@ -5365,6 +5410,7 @@
+           : history.state?.salesListHref ?? salesListDestination(route);
+         salesWorkbench.openRecord(route);
+       } else if (onSales) {
++        window.NodoOrders?.approvals(workbenchData.salesOrders, isApprovalList(route));
+         document.title = isApprovalList(route) ? "待我审批 · NODO" : "销售报价 · NODO";
+         const sentRange = window.WorkbenchArcScope?.parseQuoteSentRange?.(route.get("sentFrom"), route.get("sentTo"));
+         openedQuote = salesWorkbench.openRoute(route.get("quote"), route.get("queue"), sentRange, route.get("rid"), route.get("scope"));
+@@ -5533,6 +5579,10 @@
+                 link?.closest("#home-pipeline, #home-quote-followup, #home-recent-quotes")?.id;
+               history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
+             }
++          } else if (next.searchParams.has("orderTask") && !businessRecord.hidden) {
++            projectOrigin = "整改单";
++          } else if (activeView === salesView && link?.closest("#ow-approvals")) {
++            projectOrigin = "待我审批";
+           } else if (openingRecord && activeView === listView && !orderRecord.page.hidden) {
+             const lines = byId("order-lines-scroll");
+             salesOrigin = "order";

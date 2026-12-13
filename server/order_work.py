@@ -1,0 +1,775 @@
+"""Order handling. Source snapshots remain immutable to the handling workflow."""
+import base64
+import binascii
+import hashlib
+import json
+import re
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import PurePath
+
+import accounts
+from quote_flow import current_time, required_text
+from workspace_common import encoded, need, string, uid
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS order_work(
+    company TEXT NOT NULL, number TEXT NOT NULL, document TEXT NOT NULL,
+    PRIMARY KEY(company,number), FOREIGN KEY(company,number) REFERENCES quote_sales_orders(company,id)
+);
+CREATE TABLE IF NOT EXISTS order_receipts(
+    company TEXT NOT NULL, actor TEXT NOT NULL, nonce TEXT NOT NULL, digest TEXT NOT NULL,
+    PRIMARY KEY(company,actor,nonce)
+);
+CREATE TABLE IF NOT EXISTS order_files(
+    company TEXT NOT NULL, number TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+    mime TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(company,id),
+    FOREIGN KEY(company,number) REFERENCES quote_sales_orders(company,id)
+);
+"""
+
+SALES = ("sales", "admin")
+NODES = {"draft": "待完善订单", "review": "待主管评审", "returned": "评审退回",
+         "approved": "待技术交接", "working": "技术处理中", "done": "技术处理完成"}
+SOURCE = """SELECT o.id,o.snapshot,o.version_id,v.snapshot AS approved,q.owner,g.team,w.document
+    FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
+    JOIN quotes q ON q.id=v.quote_id AND q.company=v.company
+    LEFT JOIN office_quote_teams g ON g.quote_id=q.id
+    LEFT JOIN order_work w ON w.company=o.company AND w.number=o.id
+    WHERE o.company=?"""
+
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def roster(db):
+    return {row["id"]: accounts.account(row) for row in db.execute(
+        "SELECT " + accounts.ACCOUNT_FIELDS + " FROM office_accounts a WHERE active=1 AND temporary=0")}
+
+
+def logged_in(db, actor):
+    person = roster(db).get(actor.id)
+    need(person and person == actor, "账号权限已更新，请刷新页面。", 403)
+
+
+def today():
+    return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+
+
+class Order:
+    def __init__(self, db, company, actor, row, people):
+        self.db, self.company, self.actor = db, company, actor
+        self.id, self.owner, self.team = row["id"], row["owner"], row["team"]
+        self.version_id = row["version_id"]
+        self.approved = row["approved"]
+        self.source = json.loads(row["snapshot"])
+        self.data = json.loads(row["document"]) if row["document"] else {}
+        self.version = digest([self.version_id, self.source, self.data, self.owner, self.team])
+        self.values = {**self.source, **self.data.get("fields", {})}
+        for key in ("contact", "phone", "address"):
+            self.values.setdefault(key, self.source.get("buyer", {}).get(key, ""))
+        self.phase = self.data.get("phase", "draft")
+        self.people = {p.id: p for p in people.values() if p.team == self.team or p.id == self.owner}
+        assigned = (self.data.get("assignee") == actor.id and actor.team == self.team
+                    and self.source.get("stage") != "closed")
+        self.sales = actor.role == "admin" or actor.role == "sales" and (
+            self.owner == actor.id or assigned or actor.review_quotes and self.team == actor.team)
+        self.reviewer = actor.role in SALES and actor.review_quotes and actor.team == self.team
+        self.assignee = self.data.get("assignee") or self.source.get("currentOwner") or self.owner
+        self.editor = self.sales and (actor.id == self.owner or assigned or self.reviewer)
+        self.active = self.source.get("stage") not in (None, "closed") and not self.source["cancelled"]
+        self.local = self.active and self.source["stage"] == "sales"
+        self.lines = self.values.get("lines", [])
+        self.now = current_time()
+
+    def name(self, key):
+        return self.people[key].name if key in self.people else key
+
+    def directory(self, role):
+        return [{"id": p.id, "name": p.name} for p in self.people.values()
+                if p.role == role and p.team == self.team]
+
+    def event(self, title, note="", *, changes=None, task=None, flow=True):
+        item = {"at": self.now, "actor": self.actor.id, "name": self.actor.name,
+                "title": title, "note": note, "flow": flow,
+                "stage": "技术" if task else "销售"}
+        if changes:
+            item["changes"] = changes
+        if task:
+            item["task"] = task["id"]
+            task["updated"] = self.now
+        self.data.setdefault("events", []).insert(0, item)
+
+    def describe(self, order):
+        w = self.data
+        order.update(w.get("fields", {}))
+        for key in ("contact", "phone", "address"):
+            if self.values.get(key):
+                order[key] = self.values[key]
+        if self.local:
+            node, responsible = current_node(self)
+            if node:
+                order.update(currentNode=node, currentOwner=responsible)
+                if w.get("nodeStarted") and (self.phase != "done" or w.get("change")):
+                    order["activity"] = [{"label": node, "startedAt": w["nodeStarted"], "owner": responsible},
+                                         *order.get("activity", [])]
+                if self.phase in ("working", "done"):
+                    order["stage"] = "technical"
+        if self.phase == "review":
+            order.pop("review", None)
+        elif w.get("reviewed"):
+            order["review"] = {"approved": self.phase in ("approved", "working", "done")}
+        if w.get("events"):
+            order["updated"] = w["events"][0]["at"]
+        if self.owner in self.people:
+            order["ownerName"] = self.name(self.owner)
+        work = {**w, "phase": self.phase, "version": self.version, "actor": self.actor.id,
+                "editor": self.editor, "reviewer": self.reviewer, "active": self.active,
+                "local": self.local, "actions": sales_actions(self), "tasks": sales_tasks(self),
+                "sales": self.directory("sales"), "engineering": self.directory("engineering"),
+                "todos": sales_todos(self)}
+        work["contacts"] = [{"id": p.id, "name": p.name} for p in self.people.values()
+                            if p.role in SALES and (p.id == self.owner or w.get("assignee") == p.id
+                            or p.review_quotes and p.team == self.team) and p.id != self.actor.id]
+        if "handoff" in work["actions"]:
+            work["drawings"] = {i: f["drawing"] for i, f in source_drawings(self).items()}
+        work["unread"] = [x["id"] for x in unread(self)]
+        work.pop("submitted", None)
+        work.pop("previous", None)
+        order["work"] = work
+
+
+def enrich(db, company, actor, orders):
+    if actor.role not in SALES or not orders:
+        return
+    people = roster(db)
+    by_id = {item["id"]: item for item in orders}
+    for row in db.execute(SOURCE, (company,)):
+        if row["id"] in by_id:
+            Order(db, company, actor, row, people).describe(by_id[row["id"]])
+
+
+def load(db, company, actor, number):
+    row = db.execute(SOURCE + " AND o.id=?", (company, number)).fetchone()
+    need(row, "找不到该订单。", 404)
+    case = Order(db, company, actor, row, roster(db))
+    need(not case.source["cancelled"] and (case.sales or actor.role == "engineering"
+         and case.team == actor.team), "找不到可访问的订单。", 404)
+    return case
+
+
+def act(db, company, actor, data):
+    logged_in(db, actor)
+    need(data.get("actor") == actor.id, "账号已切换，请刷新后继续。", 409)
+    number = required_text(data.get("id"), 100, "订单编号")
+    ref = (company, actor.id, uid(data.get("nonce")))
+    case = load(db, company, actor, number)
+    prior = db.execute("SELECT digest FROM order_receipts WHERE company=? AND actor=? AND nonce=?", ref).fetchone()
+    if prior:
+        need(prior[0] == digest(data), "该操作已提交，请刷新。", 409)
+        return {"saved": True}
+    need(case.version == data.get("version"), "订单已有更新，请保留本次输入并刷新核对。", 409)
+    action = required_text(data.get("action"), 40, "操作")
+    if actor.role == "engineering":
+        need(case.active, "订单已结束。", 409)
+        handle_engineer(case, action, data)
+    else:
+        need(action in sales_actions(case), "当前账号或订单状态不允许此操作。", 403)
+        handle_sales(case, action, data)
+    if action in ("due", "assign", "submit", "approve", "reject", "change", "acceptChange", "denyChange",
+                  "handoff", "take", "finish", "return", "supplement", "edit"):
+        task = next((t for t in case.data.get("tasks", []) if t["id"] == data.get("ref")), None)
+        if not task or task["type"] == "handoff":
+            if action != "edit" or not case.data.get("nodeStarted"):
+                case.data["nodeStarted"] = case.now
+            if action in ("due", "edit") and not case.data.get("assignee") and not case.source.get("currentOwner"):
+                case.data["assignee"] = case.owner
+    db.execute("""INSERT INTO order_work(company,number,document) VALUES(?,?,?)
+        ON CONFLICT(company,number) DO UPDATE SET document=excluded.document""",
+        (company, number, encoded(case.data)))
+    db.execute("INSERT INTO order_receipts VALUES(?,?,?,?)", (*ref, digest(data)))
+    accounts.audit(db, actor.id, "订单办理 · " + action, number)
+    return {"saved": True}
+
+FIELDS = {
+    "name": "项目名称", "type": "订单类型", "notes": "内部备注", "contact": "联系人",
+    "phone": "联系电话", "address": "交货地址", "shipping": "交货方式", "batchesAllowed": "分批交付",
+    "technicalNotes": "技术要求", "packaging": "包装及运输", "deadline": "办理期限", "due": "承诺交期",
+}
+IMPORTANT = {"due", "shipping", "address", "batchesAllowed", "technicalNotes", "packaging", "name", "type"}
+EXTERNAL = {"quantity": "订货数量", "amount": "订单金额", "drawing": "生效图纸", "specification": "产品规格"}
+
+
+def checked_date(value, label):
+    text = required_text(value, 10, label)
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        day = None
+    need(day and day.isoformat() == text, label + "无效。")
+    return text
+
+
+def validate_field(key, value):
+    need(key in FIELDS, "该字段不可直接修改。")
+    text = string(value, 1500 if key in ("notes", "packaging", "technicalNotes") else 200)
+    if key in ("deadline", "due") and (text or key == "due"):
+        return checked_date(text, FIELDS[key])
+    if key == "name":
+        need(text, "项目名称不能为空。")
+    if key == "batchesAllowed":
+        need(text in ("", "是", "否"), "分批交付选项无效。")
+    return text
+
+
+def edit(c, action, data):
+    fields = data.get("fields") if action == "edit" else {"due": data.get("due")}
+    need(isinstance(fields, dict), "订单字段格式无效。")
+    changes = []
+    for key, raw in fields.items():
+        if key == "due" and not raw and not c.values.get("due") and action == "edit":
+            continue
+        value = validate_field(key, raw)
+        before = c.values.get(key) or ""
+        if value == before:
+            continue
+        need(not (key == "due" and before) and not (key in IMPORTANT and c.phase not in ("draft", "returned")),
+             "已确认的交期或已评审的订单内容请通过变更申请修改。", 409)
+        changes.append([FIELDS[key], before, value])
+        c.data.setdefault("fields", {})[key] = value
+    need(changes, "尚未修改任何内容。")
+    c.event("确认交期" if action == "due" else "更新订单资料", changes=changes)
+
+
+def line_index(c, value):
+    text = string(value, 8)
+    need(text.isascii() and text.isdecimal() and int(text) < len(c.lines), "请选择有效的订货明细。")
+    return int(text)
+
+
+def apply_change(c, data):
+    key = required_text(data.get("key"), 50, "变更字段")
+    reason = required_text(data.get("note"), 1500, "变更原因")
+    need(key in IMPORTANT or key in EXTERNAL, "该字段不支持变更。")
+    line = None
+    label = FIELDS.get(key) or EXTERNAL.get(key)
+    if key in IMPORTANT:
+        before = c.values.get(key, "")
+        value = validate_field(key, data.get("value"))
+    else:
+        value = required_text(data.get("value"), 200, "变更后的内容")
+        if key == "amount":
+            before = c.values.get(key)
+        else:
+            line = line_index(c, data.get("line"))
+            label = f"第 {line + 1} 项 · {label}"
+            before = c.lines[line].get("drawingVersion" if key == "drawing" else key)
+        if key in ("amount", "quantity"):
+            need(re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", value) and Decimal(value) > 0, "请输入有效的正数。")
+            if before is not None:
+                need(Decimal(str(before)) != Decimal(value), "变更前后相同。")
+    need(value and str(before or "") != value, "请填写与原值不同的内容。")
+    diff = [[label, before, value]]
+    c.data["change"] = {"key": key, "line": line, "value": value, "note": reason, "by": c.actor.id,
+                        "at": c.now, "changes": diff, "external": key in EXTERNAL}
+    c.event("申请变更", reason, changes=diff)
+
+
+def decide_change(c, data, approve):
+    pending = c.data.pop("change")
+    reason = string(data.get("note"), 1500)
+    need(approve or reason, "请填写退回原因。")
+    if approve:
+        c.data.pop("reviewHash", None)
+    if approve and pending["external"]:
+        c.data.setdefault("externalChanges", []).append({**pending, "approvedBy": c.actor.name, "approvedAt": c.now})
+        title = "变更已核准 · 待业务系统执行"
+    elif approve:
+        c.data.setdefault("fields", {})[pending["key"]] = pending["value"]
+        title = "变更已生效"
+    else:
+        title = "变更退回"
+    c.data.setdefault("changeHistory", []).append({**pending, "result": title, "reason": reason, "at": c.now})
+    c.event(title, reason, changes=pending["changes"])
+
+
+def assign(c, data):
+    target = required_text(data.get("person"), 100, "经办人")
+    need(target in {p["id"] for p in c.directory("sales")}, "只能指派本组销售人员。", 403)
+    previous = c.data.get("assignee") or c.source.get("currentOwner")
+    need(target != previous, "该人员已是当前经办人。")
+    c.data["assignee"] = target
+    c.event("调整销售经办人", string(data.get("note"), 1500), changes=[["经办人", c.name(previous) or "未分配", c.name(target)]])
+
+def review_content(c):
+    # Include the approved source version and every contractual value, never just a boolean.
+    return {"version": c.version_id, "lines": c.lines, "amount": c.values.get("amount"),
+            "contract": c.values.get("contractNumber"), "terms": c.values.get("contract"),
+            "customer": c.values.get("customer"),
+            "attachments": [[f["name"], f["digest"]] for f in c.data.get("files", [])
+                            if f["current"] and f["category"] in ("合同资料", "技术资料")],
+            **{k: c.values.get(k, "") for k in sorted(IMPORTANT)}}
+
+
+def reuse_contract(c, content):
+    if not content["contract"] or not content["lines"] or c.phase != "draft":
+        return False
+    previous = c.db.execute("""SELECT w.document FROM order_work w JOIN quote_sales_orders o
+        ON o.company=w.company AND o.id=w.number WHERE w.company=? AND w.number<>?
+        AND json_extract(o.snapshot,'$.cancelled')=0 AND json_extract(w.document,'$.reviewHash')=?""",
+        (c.company, c.id, digest(content)))
+    for row in previous:
+        record = json.loads(row[0])
+        if record.get("submitted") == content and record.get("reviewed", {}).get("approved"):
+            c.data["reviewed"] = record["reviewed"]
+            c.data["phase"] = "approved"
+            c.event("复用同内容合同评审", "原评审人 " + record["reviewed"]["name"])
+            return True
+    return False
+
+
+def submit(c, data):
+    need(c.values.get("due"), "请先确认交期。")
+    need(c.lines and all((l.get("quantity") or 0) > 0 for l in c.lines), "请先核实订货明细和数量。")
+    content = review_content(c)
+    previous = c.data.get("submitted", {})
+    c.data["submitted"] = content
+    if reuse_contract(c, content):
+        return
+    reviewers = [p for p in c.people.values() if p.review_quotes and p.role in SALES
+                 and p.team == c.team and p.id != c.actor.id]
+    need(reviewers, "本组暂无其他有评审权限的主管，请由销售经办人提交。", 409)
+    changes = []
+    if previous:
+        for key in sorted(IMPORTANT):
+            if previous.get(key) != content[key]:
+                changes.append([FIELDS[key], previous.get(key), content[key]])
+        if previous["attachments"] != content["attachments"]:
+            def files_label(snapshot):
+                return "、".join(f[0] + " · " + f[1][:8] for f in snapshot["attachments"])
+            changes.append(["评审附件", files_label(previous), files_label(content)])
+        if previous.get("contract") != content["contract"]:
+            changes.append(["合同编号", previous.get("contract"), content["contract"]])
+    c.data.update(phase="review", submittedBy=c.actor.id, submittedAt=c.now, differences=changes,
+                  round=c.data.get("round", 0)+1)
+    c.event("重新提交评审" if previous else "提交订单评审", string(data.get("note"), 1500), changes=changes)
+
+
+def review(c, data, approved):
+    reason = string(data.get("note"), 1500)
+    line = line_index(c, data["line"]) if data.get("line") else None
+    if line is not None and reason:
+        reason = f"第 {line + 1} 项 · " + reason
+    need(approved or reason, "请填写退回原因。")
+    if approved:
+        need(c.data["submitted"] == review_content(c), "送审内容已发生变化，请退回更新后再审。", 409)
+        c.data["reviewHash"] = digest(c.data["submitted"])
+    c.data.update(phase="approved" if approved else "returned", reason="" if approved else reason,
+                  reviewed={"name": c.actor.name, "at": c.now, "approved": approved, "note": reason})
+    c.event("订单评审通过" if approved else "评审退回", reason)
+
+
+def guard_import(db, company, number, item, snapshot, old):
+    row = db.execute("SELECT document FROM order_work WHERE company=? AND number=?", (company, number)).fetchone()
+    if not row:
+        return
+    w = json.loads(row[0])
+    for key, source_key in (("name", "name"), ("lines", "lines"), ("amount", "amountCents"), ("stage", "stage"),
+                            ("due", "due"), ("currentNode", "currentNode"), ("cancelled", "cancelled")):
+        if source_key not in item and key in old:
+            snapshot[key] = old[key]
+    if snapshot.get("cancelled"):
+        return
+    if w.get("submitted") or w.get("tasks") or w.get("change"):
+        protected = ["lines", "amount", "contract", "due", "name", "type", "buyer"]
+        if old.get("contractNumber"):
+            protected.append("contractNumber")
+        for key in protected:
+            if key in w.get("fields", {}) and snapshot.get(key) == w["fields"][key]:
+                continue
+            need(old.get(key) == snapshot.get(key), "订单已进入办理，请先核对变更，不能覆盖原单。", 409)
+    if old.get("stage") == "sales" and snapshot.get("stage") != "sales":
+        need(w.get("phase") == "done" and not w.get("change"), "该订单尚未办结技术交接。", 409)
+
+
+def current_node(c):
+    w = c.data
+    if w.get("change") or c.phase == "review":
+        author = w["change"]["by"] if w.get("change") else w["submittedBy"]
+        eligible = [p.id for p in c.people.values() if p.team == c.team and p.review_quotes
+                    and p.role in SALES and p.id != author]
+        return ("待审批变更" if w.get("change") else NODES["review"], eligible[0] if len(eligible) == 1 else "")
+    if c.phase == "working":
+        tasks = [t for t in w["tasks"] if t["type"] == "handoff" and t["state"] != "done"]
+        if any(t["state"] == "returned" for t in tasks):
+            return "待补技术资料", c.assignee
+        owners = {t["person"] for t in tasks}
+        return ("技术待接收" if all(t["state"] == "waiting" for t in tasks) else "技术处理中",
+                owners.pop() if len(owners) == 1 else "")
+    if c.phase == "done":
+        return "技术处理完成", ""
+    if c.phase == "draft" and (c.source.get("currentNode") or c.source.get("currentOwner")) and not w.get("assignee"):
+        return "", ""
+    responsible = w.get("assignee", "") if c.phase == "draft" else c.assignee
+    return NODES[c.phase] if c.values.get("due") else "交期待确认", responsible
+
+
+def sales_actions(c):
+    if not c.sales:
+        return []
+    actions = ["mark"]
+    if not c.active or not c.editor:
+        return actions
+    can_send = any(p.role in SALES and p.team == c.team and p.review_quotes and p.id != c.actor.id
+                   for p in c.people.values())
+    w = c.data
+    actions += ["comment", "upload", "issue"]
+    if c.reviewer and c.phase != "review":
+        actions.append("assign")
+    if w.get("change"):
+        if c.reviewer and w["change"]["by"] != c.actor.id:
+            actions += ["decide", "acceptChange", "denyChange"]
+    elif c.local and c.phase == "review":
+        if c.reviewer and w["submittedBy"] != c.actor.id:
+            actions += ["review", "approve", "reject"]
+    else:
+        if c.local:
+            actions.append("edit")
+            if c.phase in ("draft", "returned"):
+                if not c.values.get("due"):
+                    actions.append("due")
+                elif c.lines and can_send:
+                    actions.append("submit")
+            if c.phase in ("approved", "working") and available_lines(c):
+                actions.append("handoff")
+        if c.values.get("due") and can_send:
+            actions.append("change")
+    if w.get("tasks"):
+        actions.append("tasks")
+        for task in w["tasks"]:
+            if task["state"] == "returned":
+                actions.append("supplement")
+            if task["state"] == "verify" and (task["issuer"] == c.actor.id or c.reviewer):
+                actions += ["verify", "rework"]
+    return actions
+
+
+def handle_sales(c, action, data):
+    if action in ("edit", "due"):
+        edit(c, action, data)
+    elif action == "assign":
+        assign(c, data)
+    elif action == "change":
+        apply_change(c, data)
+    elif action in ("acceptChange", "denyChange"):
+        decide_change(c, data, action == "acceptChange")
+    elif action == "submit":
+        submit(c, data)
+    elif action in ("approve", "reject"):
+        review(c, data, action == "approve")
+    elif action in ("handoff", "issue"):
+        issue(c, action, data)
+    elif action in ("supplement", "verify", "rework"):
+        progress(c, action, data)
+    elif action in ("comment", "upload", "mark"):
+        collaboration(c, action, data)
+    else:
+        need(False, "该操作不可提交。")
+
+TASK_STATES = {"waiting": "待接收", "active": "处理中", "returned": "待补资料", "verify": "待验收", "done": "已完成"}
+
+
+def available_lines(c):
+    taken = {i for t in c.data.get("tasks", []) if t["type"] == "handoff" for i in t["lines"]}
+    return [i for i in range(len(c.lines)) if i not in taken]
+
+
+def selected_files(c, data):
+    ids = data.get("files", [])
+    need(isinstance(ids, list) and len(ids) <= 50, "附件选择无效。")
+    valid = {f["id"] for f in c.data.get("files", []) if f["current"] and f["category"] in ("技术资料", "整改资料")}
+    need(all(isinstance(file, str) and file in valid for file in ids), "只可交接当前技术或整改资料。")
+    return list(dict.fromkeys(ids))
+
+
+def source_drawings(c):
+    """Only recommend uniquely matched lines of the order's approved version."""
+    originals = json.loads(c.approved).get("lines", [])
+    selected = {}
+    for i, line in enumerate(c.lines):
+        matches = [src for src in originals
+                   if all(line.get(k) == src.get(k) for k in ("name", "specification", "unit"))
+                   and (not line.get("drawingVersion") or line["drawingVersion"] == src.get("revision"))]
+        if len(matches) == 1 and matches[0].get("fileId") and matches[0].get("drawing"):
+            selected[i] = matches[0]
+    return selected
+
+
+def attach_original(c, task, source):
+    row = c.db.execute("""SELECT f.content FROM files f JOIN quote_versions v ON f.quote_id=v.quote_id
+                          WHERE v.company=? AND v.id=? AND f.id=? AND f.line_id=?""",
+                       (c.company, c.version_id, source["fileId"], source["lineId"])).fetchone()
+    need(row, "批准版原图已不可用，请核对交接资料。", 409)
+    content = row[0]
+    name = source["drawing"]
+    mime, signature = TYPES.get(PurePath(name).suffix.lower(), ("application/octet-stream", b""))
+    if not content.startswith(signature):
+        mime = "application/octet-stream"
+    file_id = str(uuid.uuid4())
+    c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
+    c.data.setdefault("files", []).append({
+        "id": file_id, "name": name, "category": "技术资料", "at": c.now, "by": c.actor.name,
+        "size": len(content), "version": 1, "revision": source.get("revision"), "current": True,
+        "digest": hashlib.sha256(content).hexdigest(), "task": task["id"],
+        "preview": mime != "application/octet-stream"})
+    return file_id
+
+
+def issue(c, action, data):
+    target = string(data.get("person"), 100)
+    eligible = c.directory("engineering")
+    need(eligible and (not target or target in {p["id"] for p in eligible}), "本办理组没有可接收的技术人员。")
+    deadline = checked_date(data.get("deadline"), "办理期限")
+    instructions = required_text(data.get("note"), 1500, "办理要求")
+    lines = data.get("lines", [])
+    need(isinstance(lines, list) and len(lines) <= len(c.lines), "明细选择无效。")
+    lines = [line_index(c, value) for value in lines]
+    task_id = ("TH-" if action == "handoff" else "RC-") + data["nonce"][:12].upper()
+    task = {"id": task_id, "type": action, "person": target, "issuer": c.actor.id, "issuerName": c.actor.name,
+            "deadline": deadline, "instructions": instructions, "lines": lines, "state": "waiting",
+            "created": c.now, "files": selected_files(c, data)}
+    if action == "handoff":
+        need(lines and len(set(lines)) == len(lines) and set(lines) <= set(available_lines(c)), "请选择尚未交接的明细。")
+        claimed = source_drawings(c)
+        for i in lines:
+            if i in claimed and data.get("originals") == "on":
+                task["files"].append(attach_original(c, task, claimed[i]))
+        task["title"] = "订单技术交接"
+        task["requirements"] = c.values.get("technicalNotes", "")
+        c.data["phase"] = "working"
+        label = "发起技术交接"
+    else:
+        task["title"] = required_text(data.get("issue"), 200, "整改事项")
+        task["source"] = string(data.get("source"), 50)
+        need(task["source"] in ("客户新要求", "部门工作差错"), "请选择整改来源。")
+        label = "下发整改单"
+    c.data.setdefault("tasks", []).append(task)
+    c.event(label + " · " + task_id, instructions, task=task)
+
+
+def visible_task(c, task):
+    return (c.actor.role == "engineering" and c.team == c.actor.team and
+            (task["person"] == c.actor.id or not task["person"] and task["state"] == "waiting"))
+
+
+def get_task(c, data):
+    task = next((t for t in c.data.get("tasks", []) if t["id"] == data.get("ref")), None)
+    need(task and (c.sales or visible_task(c, task)), "没有可办理的任务。", 403)
+    return task
+
+
+def progress(c, action, data):
+    task = get_task(c, data)
+    note = string(data.get("note"), 1500)
+    if action == "supplement":
+        need(task["state"] == "returned", "当前任务不需要补件。", 409)
+        need(note, "请填写补充说明。")
+        task["files"] = list(dict.fromkeys(task["files"] + selected_files(c, data)))
+        task.update(state="active", supplement=note)
+        title = "补充资料并重提"
+    else:
+        need(task["state"] == "verify" and (c.actor.id == task["issuer"] or c.reviewer),
+             "只有发起人或本组主管可验收该整改。", 403)
+        need(note, "请填写验收意见。")
+        task["acceptance"] = note
+        if action == "verify":
+            task.update(state="done", completed=c.now)
+            title = "整改验收通过"
+        else:
+            task["state"] = "active"
+            title = "退回整改"
+    c.event(title + " · " + task["id"], note, task=task)
+
+
+def handle_engineer(c, action, data):
+    task = get_task(c, data)
+    need(not (task["type"] == "handoff" and not c.local), "当前订单已离开技术办理阶段。", 409)
+    note = string(data.get("note"), 1500)
+    if action == "take":
+        need(task["state"] == "waiting", "任务已被接收，请刷新。", 409)
+        task.update(person=c.actor.id, state="active", started=c.now)
+        title = "接收任务"
+    else:
+        need(task["person"] == c.actor.id and task["state"] == "active", "请先接收该任务。", 403)
+        if action == "upload":
+            return upload(c, data, task)
+        need(action in ("return", "finish") and note, "请填写处理结果或退回原因。")
+        if action == "return":
+            task.update(state="returned", reason=note)
+            title = "退回补资料"
+        elif task["type"] == "issue":
+            task.update(state="verify", result=note)
+            title = "提交整改验收"
+        else:
+            task.update(state="done", result=note, completed=c.now)
+            if not available_lines(c) and all(t["state"] == "done" for t in c.data["tasks"] if t["type"] == "handoff"):
+                c.data["phase"] = "done"
+            title = "完成技术处理"
+    c.event(title + " · " + task["id"], note, task=task)
+
+
+def sales_tasks(c):
+    return [{**t, "stateLabel": TASK_STATES[t["state"]], "personName": c.name(t["person"]) or "技术待接收队列"}
+            for t in c.data.get("tasks", [])]
+
+
+def inbox(db, company, actor):
+    need(actor.role == "engineering", "请使用技术岗位查看任务。", 403)
+    people = roster(db)
+    results = []
+    for row in db.execute(SOURCE + " AND g.team=? AND w.number IS NOT NULL", (company, actor.team)):
+        c = Order(db, company, actor, row, people)
+        if not c.active:
+            continue
+        for task in sales_tasks(c):
+            if not visible_task(c, task):
+                continue
+            lines = [{k: line.get(k) for k in ("name", "specification", "quantity", "unit", "drawingVersion", "material", "color")}
+                     | {"index": i} for i, line in enumerate(c.lines) if i in task["lines"]]
+            # Allow-list fields. No sales snapshot, financial data, sales notes or other tasks.
+            results.append({"id": c.id, "name": c.values.get("name"), "customer": c.values.get("customer"),
+                            "due": c.values.get("due"), "lines": lines, "task": task,
+                            "work": {"actor": actor.id, "version": c.version,
+                                     "files": [f for f in c.data.get("files", []) if f["id"] in task["files"]],
+                                     "events": [e for e in c.data["events"] if e.get("task") == task["id"]]}})
+    return {"items": sorted(results, key=lambda row: (row["task"]["deadline"], row["id"]))}
+
+CATEGORIES = ("客户资料", "合同资料", "技术资料", "交付资料", "整改资料", "其他附件")
+TYPES = {".pdf": ("application/pdf", b"%PDF-"), ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
+         ".jpeg": ("image/jpeg", b"\xff\xd8\xff"), ".png": ("image/png", b"\x89PNG\r\n\x1a\n")}
+
+
+def upload(c, data, task=None):
+    category = string(data.get("category"), 20)
+    need(category in CATEGORIES, "请选择附件类型。")
+    if task:
+        need(category == ("整改资料" if task["type"] == "issue" else "技术资料"), "请选择对应任务的资料类型。")
+    elif category in ("技术资料", "合同资料"):
+        need(c.phase != "review", "评审中的合同和技术资料已锁定。", 409)
+        c.data.pop("reviewHash", None)
+    name = required_text(data.get("filename"), 150, "文件名")
+    need(not any(ch in name for ch in "/\\:") and all(ord(ch) >= 32 for ch in name), "文件名无效。")
+    extension = PurePath(name).suffix.lower()
+    need(extension in TYPES or extension in (".docx", ".xlsx", ".dxf", ".dwg", ".step", ".stp", ".zip", ".txt"),
+         "此文件类型暂不支持。")
+    try:
+        content = base64.b64decode(string(data.get("content"), 15_000_000), validate=True)
+    except (ValueError, binascii.Error):
+        need(False, "文件数据无效。")
+    need(0 < len(content) <= 10 * 1024 * 1024, "文件不能为空或超过 10 MB。")
+    mime, signature = TYPES.get(extension, ("application/octet-stream", b""))
+    need(content.startswith(signature), "文件内容与扩展名不符。")
+    key = task["id"] if task else ""
+    files = c.data.setdefault("files", [])
+    versions = [f for f in files if f["name"].casefold() == name.casefold()
+                and f["category"] == category and f.get("task", "") == key]
+    checksum = hashlib.sha256(content).hexdigest()
+    if versions:
+        prior = versions[-1]
+        need(prior["digest"] != checksum, "与当前版本内容相同，无需重复上传。")
+        prior["current"] = False
+    file_id = str(uuid.uuid4())
+    record = {"id": file_id, "name": name, "category": category, "at": c.now, "by": c.actor.name,
+              "size": len(content), "version": len(versions)+1, "current": True, "digest": checksum,
+              "task": key, "preview": extension in TYPES}
+    c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
+    files.append(record)
+    if task:
+        task["files"].append(file_id)
+    c.event("上传" + category, name + " · V" + str(record["version"]), task=task, flow=False)
+    return file_id
+
+
+def download(db, company, actor, file_id):
+    ref = (company, uid(file_id))
+    row = db.execute("SELECT number FROM order_files WHERE company=? AND id=?", ref).fetchone()
+    need(row, "找不到该附件。", 404)
+    c = load(db, company, actor, row[0])
+    need(c.sales or c.active and any(visible_task(c, t) and file_id in t["files"] for t in c.data.get("tasks", [])),
+         "找不到可访问的附件。", 404)
+    return tuple(db.execute("SELECT name,content,mime FROM order_files WHERE company=? AND id=?", ref).fetchone())
+
+
+def collaboration(c, action, data):
+    if action == "mark":
+        c.data.setdefault("read", {})[c.actor.id] = c.now
+        return
+    if action == "upload":
+        return upload(c, data)
+    text = required_text(data.get("note"), 1500, "评论内容")
+    line = line_index(c, data["line"]) if data.get("line") else None
+    users = {p.id for p in c.people.values() if p.role in SALES and (p.id == c.owner
+             or c.data.get("assignee") == p.id or p.review_quotes and p.team == c.team)}
+    mention = string(data.get("mention"), 100)
+    parent = string(data.get("ref"), 100)
+    need(not mention or mention in users, "仅可提醒有本单权限的人员。", 403)
+    comments = c.data.setdefault("comments", [])
+    reply = next((x for x in comments if x["id"] == parent), None)
+    need(not parent or reply, "原评论不存在。", 404)
+    attached = upload(c, {**data, "category": "其他附件"}) if data.get("filename") else None
+    recipients = {mention, reply["actor"] if reply else None} - {"", None, c.actor.id}
+    comments.insert(0, {"id": data["nonce"], "at": c.now, "actor": c.actor.id, "name": c.actor.name,
+                        "text": text, "line": line, "parent": parent, "attachment": attached,
+                        "mention": c.name(mention), "recipients": sorted(recipients)})
+    c.event("回复评论" if reply else "发表评论", flow=False)
+
+def unread(c):
+    last = c.data.get("read", {}).get(c.actor.id, "")
+    return [item for item in c.data.get("comments", []) if c.actor.id in item["recipients"] and item["at"] > last]
+
+
+def sales_todos(c):
+    w = c.data
+    todos = []
+
+    def add(key, label, owner, note="", deadline="", *, approval=False, at=None):
+        todos.append({"key": key, "label": label, "person": owner, "personName": c.name(owner),
+                      "note": note, "deadline": deadline, "approval": approval,
+                      "at": at or (w.get("events") or [{}])[0].get("at")})
+
+    if unread(c):
+        message = unread(c)[0]
+        add("comments", "评论提醒", c.actor.id, message["name"] + " · " + message["text"], at=message["at"])
+    if not c.active or not c.editor:
+        return todos
+    actions = sales_actions(c)
+    if w.get("change") or c.phase == "review":
+        mine = "review" in actions or "decide" in actions
+        title = "订单变更审批" if w.get("change") else "订单评审"
+        add("review", title if mine else "等待主管审批", c.actor.id if mine else "销售主管",
+            w.get("change", {}).get("note", ""), c.values.get("deadline"), approval=mine)
+    elif c.local and c.phase in ("draft", "returned", "approved", "working"):
+        if c.phase in ("draft", "returned") or "handoff" in actions:
+            label = "待技术交接" if "handoff" in actions else "评审退回" if c.phase == "returned" else (
+                "交期待确认" if not c.values.get("due") else "订单待提交评审" if c.lines else "待核对订货明细")
+            add("order", label, c.assignee, w.get("reason", ""), c.values.get("deadline"))
+    if c.reviewer and not c.source.get("currentOwner") and not w.get("assignee") and not w.get("phase") and not w.get("change"):
+        add("assign", "待分配经办人", c.actor.id, "请确认销售经办人")
+    for task in sales_tasks(c):
+        if task["state"] == "done":
+            continue
+        owner = task["person"] or "技术组"
+        label = task["title"] + " · " + task["stateLabel"]
+        note = task["instructions"]
+        if task["state"] == "verify":
+            owner = task["issuer"]
+            note = task["result"]
+        elif task["state"] == "returned":
+            owner = c.assignee
+            note = task["reason"]
+        if task["deadline"] < today():
+            label = "超期 · " + label
+        add(task["id"], label, owner, note, task["deadline"], at=task["updated"])
+    return todos

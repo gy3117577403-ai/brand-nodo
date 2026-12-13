@@ -337,7 +337,15 @@ def sales_orders(db, company, owner=None, *, team=None):
              JOIN quotes q ON q.id=v.quote_id AND q.company=v.company WHERE o.company=?"""
     params = (company,) if owner is None else (company, owner)
     if owner is not None:
-        sql += " AND q.owner=?"
+        actor = getattr(db, "principal", None)
+        if actor and actor.role == "sales" and actor.id == owner:
+            sql += """ AND (q.owner=? OR EXISTS(
+                SELECT 1 FROM order_work w JOIN office_quote_teams g ON g.quote_id=q.id
+                WHERE w.company=o.company AND w.number=o.id AND g.team=?
+                AND json_extract(w.document,'$.assignee')=? AND json_extract(o.snapshot,'$.stage')!='closed'))"""
+            params += (actor.team, owner)
+        else:
+            sql += " AND q.owner=?"
     if team is not None:
         sql += " AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?)"
         params += (team,)
@@ -351,6 +359,9 @@ def sales_orders(db, company, owner=None, *, team=None):
             "sourceQuote": {"quoteId": row["quote_id"], "code": row["code"], "version": f'V{row["number"]}',
                             "versionId": row["version_id"]},
         })
+    if getattr(db, "principal", None):
+        import order_work
+        order_work.enrich(db, company, db.principal, result)
     return result
 
 
@@ -552,6 +563,9 @@ def import_sales_orders(db, company, manifest):
         processing = snapshot.get("technicalProcessing", {})
         if processing.get("startedAt") and processing.get("completedAt"):
             need(processing["startedAt"] <= processing["completedAt"], "技术完成时间不得早于开始时间。")
+        if previous:
+            import order_work
+            order_work.guard_import(db, company, order_id, item, snapshot, old_snapshot)
         if "issuedRectifications" in old_snapshot:
             snapshot["issuedRectifications"] = old_snapshot["issuedRectifications"]
         db.execute(
@@ -680,6 +694,7 @@ def convert_to_sales_order(db, company, owner, version_id, data):
         lines.append({
             **{key: line[key] for key in ("name", "specification", "unit", "unitPriceCents")},
             "quantity": quantity, "amountCents": int(amount),
+            **({"drawingVersion": line["revision"]} if line.get("revision") else {}),
         })
     contract = generated_contract(db, row)
     source_order = {"id": order_id, "versionId": row["id"], "confirmedOn": data.get("confirmedOn"),

@@ -1,0 +1,214 @@
+"""nodo · isolated order lifecycle and role boundaries."""
+import base64
+import json
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+from order_work_fixture import NUMBER, seed, wb, work
+
+
+class OrderWorkTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "order.sqlite3"
+        wb.init(path)
+        self.db = wb.connect(path)
+        self.addCleanup(self.db.close)
+        with self.db:
+            people, self.source = seed(self.db)
+        self.seller, self.reviewer = people["001"], people["grid-supervisor"]
+        self.engineer, self.outside, self.admin = people["002"], people["grid-external"], people["000"]
+        self.number = NUMBER
+
+    def case(self, actor=None):
+        return work.load(self.db, wb.COMPANY, actor or self.seller, self.number)
+
+    def payload(self, actor, action, **fields):
+        return {"id": self.number, "actor": actor.id, "action": action, "version": self.case().version,
+                "nonce": str(uuid.uuid4()), **fields}
+
+    def send(self, actor, body):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return work.act(self.db, wb.COMPANY, actor, body)
+
+    def act(self, actor, action, **fields):
+        return self.send(actor, self.payload(actor, action, **fields))
+
+    def deny(self, actor, action, **fields):
+        with self.assertRaises(wb.Problem):
+            self.act(actor, action, **fields)
+
+    def confirm(self):
+        self.act(self.seller, "due", due="2027-01-01")
+        self.act(self.seller, "submit")
+
+    def approve(self):
+        self.confirm()
+        self.act(self.reviewer, "approve")
+
+    def assign_task(self, lines=None, **values):
+        self.act(self.seller, "handoff", deadline="2027-01-01", note="核对", lines=lines or ["0"], **values)
+        return self.case().data["tasks"][-1]["id"]
+
+    def upload(self, category, name, content):
+        self.act(self.seller, "upload", category=category, filename=name, content=base64.b64encode(content).decode())
+        return self.case().data["files"][-1]["id"]
+
+    def test_source_owner_does_not_invent_processing_history(self):
+        case = self.case()
+        record = dict(case.source)
+        case.describe(record)
+        self.assertFalse(record.get("currentOwner"))
+        self.assertFalse(record.get("activity"))
+        self.act(self.reviewer, "assign", person=self.seller.id)
+        self.case().describe(record)
+        self.assertEqual(record["currentOwner"], self.seller.id)
+        self.assertNotEqual(record["activity"][0]["startedAt"], self.source["confirmedOn"])
+
+    def test_edit_due_and_conflicts(self):
+        body = self.payload(self.seller, "edit", fields={"contact":"陈工", "due":""})
+        self.send(self.seller, body)
+        self.send(self.seller, body)
+        self.assertEqual(len(self.case().data["events"]), 1)
+        self.deny(self.seller, "edit", fields={"amount":2})
+        self.deny(self.seller, "submit")
+        self.deny(self.seller, "due", due="2027-02-30")
+        self.deny(self.seller, "edit", version=body["version"], fields={"phone":"123"})
+        self.deny(self.seller, "comment", nonce=body["nonce"], note="重复")
+        self.act(self.seller, "due", due="2027-01-01")
+        self.deny(self.seller, "edit", fields={"due":"2027-02-01"})
+        self.deny(self.seller, "due", due="2027-01-02")
+
+    def test_review_return_and_no_self_approval(self):
+        self.confirm()
+        for actor in (self.admin, self.seller, self.outside, self.engineer):
+            self.deny(actor, "approve")
+        self.deny(self.reviewer, "reject")
+        self.deny(self.seller, "handoff", lines=["0"])
+        self.act(self.reviewer, "reject", line="0", note="包装")
+        self.act(self.seller, "edit", fields={"packaging":"防潮"})
+        self.act(self.seller, "submit")
+        self.assertEqual(self.case().data["differences"], [["包装及运输", "", "防潮"]])
+        self.act(self.reviewer, "approve")
+        self.deny(self.reviewer, "approve")
+        self.deny(self.seller, "edit", fields={"packaging":"改装"})
+
+    def test_contract_reuse_requires_exact_approved_content(self):
+        self.approve()
+        self.number = "PO-2612-049"
+        with self.db:
+            wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[
+                {**self.source, "id":self.number, "review":{"approved":True}}]})
+        self.assertEqual(self.case().phase, "draft")
+        self.confirm()
+        self.assertEqual(self.case().phase, "approved")
+        self.number = "PO-2612-050"
+        with self.db:
+            wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[
+                {**self.source, "id":self.number, "amountCents":500000, "review":{"approved":True}}]})
+        self.confirm()
+        self.assertEqual(self.case().phase, "review")
+
+    def test_change_decision_and_source_preservation(self):
+        self.approve()
+        self.act(self.seller, "change", key="due", value="2027-02-01", note="客户要求")
+        self.deny(self.seller, "acceptChange")
+        self.assertEqual(self.case().values["due"], "2027-01-01")
+        self.act(self.reviewer, "acceptChange")
+        self.assertEqual(self.case().values["due"], "2027-02-01")
+        self.act(self.seller, "change", key="quantity", value="8", line="0", note="增补")
+        self.act(self.reviewer, "acceptChange")
+        self.assertEqual(self.case().lines[0]["quantity"], 2)
+        self.assertEqual(len(self.case().data["externalChanges"]), 1)
+        with self.db:
+            wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[self.source]})
+        self.assertEqual(self.case().values["due"], "2027-02-01")
+        with self.assertRaises(wb.Problem), self.db:
+            wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[
+                {**self.source,"lines":self.source["lines"][:1]}]})
+
+    def test_handoff_and_technical_visibility(self):
+        self.approve()
+        self.deny(self.seller, "handoff", lines=["0"], person=self.outside.id, deadline="2027-01-02", note="图纸")
+        task = self.assign_task()
+        self.deny(self.seller, "handoff", lines=["0"], deadline="2027-01-02", note="重复")
+        view = work.inbox(self.db, wb.COMPANY, self.engineer)
+        for name in ("amount","unitPrice","contractNumber","comments","changeLog"):
+            self.assertNotIn(name, json.dumps(view))
+        self.deny(self.engineer, "finish", ref=task, note="未接收")
+        self.act(self.engineer, "take", ref=task)
+        self.act(self.engineer, "return", ref=task, note="补件")
+        self.act(self.seller, "supplement", ref=task, note="补齐")
+        self.act(self.engineer, "finish", ref=task, note="核对")
+        self.assertEqual(work.available_lines(self.case()), [1])
+        task = self.assign_task(["1"], person=self.engineer.id)
+        self.act(self.engineer, "take", ref=task)
+        self.act(self.engineer, "finish", ref=task, note="已核")
+        self.assertEqual(self.case().phase,"done")
+
+    def test_rectification_rework_and_reviewer_substitution(self):
+        self.act(self.seller,"issue",issue="整改",source="部门工作差错",note="更正",deadline="2027-01-02")
+        task = self.case().data["tasks"][0]["id"]
+        self.act(self.engineer,"take",ref=task)
+        self.act(self.engineer,"finish",ref=task,note="初次")
+        self.deny(self.admin,"verify",ref=task,note="无权")
+        self.act(self.seller,"rework",ref=task,note="再核")
+        self.act(self.engineer,"finish",ref=task,note="复核")
+        self.act(self.reviewer,"verify",ref=task,note="已确认")
+        self.assertEqual(self.case().data["tasks"][0]["state"], "done")
+        self.assertEqual(self.case().phase, "draft")
+
+    def test_files_scoped_versions_and_task_pinning(self):
+        self.approve()
+        original = self.upload("技术资料", "原图.pdf", b"%PDF-1.4")
+        private = self.upload("合同资料", "合同.txt", b"private")
+        self.assign_task(files=[original])
+        updated = self.upload("技术资料", "原图.pdf", b"%PDF-1.5")
+        self.assertFalse(self.case().data["files"][0]["current"])
+        self.assertEqual(work.download(self.db,wb.COMPANY,self.engineer,original)[1], b"%PDF-1.4")
+        for actor, file in ((self.engineer,private),(self.engineer,updated),(self.outside,original)):
+            with self.assertRaises(wb.Problem):
+                work.download(self.db, wb.COMPANY, actor, file)
+        self.deny(self.seller,"upload",category="客户资料",filename="a.html",content="YQ==")
+
+    def test_only_exact_approved_drawings_travel_with_their_line(self):
+        original = json.loads(self.db.execute("SELECT snapshot FROM quote_versions WHERE id=?",
+                                               (self.source["versionId"],)).fetchone()[0])["lines"][0]
+        row = self.source["lines"][0]
+        row.update(name=original["name"], specification=original["specification"])
+        with self.db:
+            wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[self.source]})
+        self.approve()
+        self.assertIn(0,work.source_drawings(self.case()))
+        self.assign_task(originals="on")
+        task, = work.inbox(self.db, wb.COMPANY, self.engineer)["items"]
+        attachment, = task["work"]["files"]
+        self.assertEqual(attachment["revision"],"B1")
+        self.assertEqual(attachment["name"],original["drawing"])
+        self.assertEqual(work.download(self.db, wb.COMPANY, self.engineer, attachment["id"])[0],original["drawing"])
+
+    def test_comments_and_mentions(self):
+        self.deny(self.seller,"comment",note="外组",mention=self.outside.id)
+        self.act(self.seller,"comment",note="明细",mention=self.reviewer.id,line="1")
+        message = work.unread(self.case(self.reviewer))[0]
+        self.act(self.reviewer,"comment",ref=message["id"],note="确认")
+        self.assertTrue(work.unread(self.case()))
+        self.act(self.reviewer,"mark")
+        self.assertFalse(work.unread(self.case(self.reviewer)))
+
+    def test_assignee_and_read_only_admin(self):
+        self.deny(self.seller,"assign",person=self.outside.id)
+        self.deny(self.reviewer,"assign",person=self.outside.id)
+        self.deny(self.outside,"edit",fields={"name":"越权"})
+        self.deny(self.admin,"edit",fields={"name":"越权"})
+        self.act(self.reviewer,"assign",person=self.reviewer.id)
+        self.assertEqual(self.case().assignee,self.reviewer.id)
+        self.assertEqual(self.case().owner,self.seller.id)
+
+
+if __name__ == "__main__":
+    unittest.main()

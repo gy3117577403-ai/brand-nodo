@@ -1,6 +1,8 @@
 import type { WorkbenchOrder } from "../home-order-data";
 
 export interface Order extends WorkbenchOrder {
+  work?: { actor: string; version: string; actions: string[]; reason?: string;
+    files?: {id: string; name: string; current: boolean}[] };
   ownerName?: string;
   currentOwner?: string;
   contractNumber?: string;

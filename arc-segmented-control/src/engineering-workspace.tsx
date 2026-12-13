@@ -373,6 +373,7 @@ function EngineeringTasks({ active, openCabinet }: { active: boolean; openCabine
   }
   return <>
     <div className="engineering-task-layout arc-workbench-theme eng-theme" ref={layoutRef}>
+      <div className="ow-engineering" hidden ref={orderTaskSlot} />
       <section className="engineering-card eng-queue-card" id="engineering-tasks" aria-labelledby="engineering-tasks-title">
         <header className="engineering-card-heading eng-queue-heading">
           <h1 id="engineering-tasks-title" tabIndex={-1}><ClipboardList size={18} aria-hidden="true" />{queueTitle}</h1>
@@ -541,4 +542,11 @@ export function mountEngineeringWorkspace(host: HTMLElement, catalogHref: string
     root.render(view && <EngineeringWorkspace view={view} catalogHref={catalogHref} host={host}
       taskId={taskId} taskScroll={taskScroll} navigate={navigate} />);
   };
+}
+
+function orderTaskSlot(node: HTMLDivElement | null) {
+  if (!node) return;
+  return (window as Window & { NodoOrders?: {
+    engineering: (host: HTMLElement) => (() => void) | undefined
+  }}).NodoOrders?.engineering(node);
 }

@@ -28,6 +28,7 @@ import engineering_handoff as engineering
 import engineering_hole_import as hole_import
 import engineering_models
 import office_pages
+import order_work
 import engineering_projects
 import engineering_stock
 import engineering_takeoff
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 );
 """
 STATIC = {
+    "/order-work.js", "/order-work.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -158,7 +160,8 @@ def init(path):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA)
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
+                         + order_work.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
             price_library.ensure_schema(db)
@@ -1547,6 +1550,26 @@ class Handler(BaseHTTPRequestHandler):
                     result = quote_ledger.import_rows(db, COMPANY, data, register)
         return self.reply(200, encoded(result).encode())
 
+    def serve_order_work(self, route, origin):
+        need(self.principal and self.role in {"sales", "admin", "engineering"}, "请登录订单工作区。", 403)
+        with closing(self.connect_workspace()) as db, db:
+            if self.command == "GET":
+                args = parse_qs(route.query)
+                if "file" in args:
+                    name, content, mime = order_work.download(db, COMPANY, self.principal, args["file"][0])
+                    from urllib.parse import quote
+                    mode = "inline" if "preview" in args and mime != "application/octet-stream" else "attachment"
+                    return self.reply(200, content, mime, extra={
+                        "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
+                        "Content-Security-Policy": "sandbox; default-src 'none'",
+                    })
+                result = order_work.inbox(db, COMPANY, self.principal)
+            else:
+                data = self.workspace_post(origin, limit=16 * 1024 * 1024)
+                db.execute("BEGIN IMMEDIATE")
+                result = order_work.act(db, COMPANY, self.principal, data)
+        return self.reply(200, encoded(result).encode())
+
     def serve_sales_workspace(self, path, origin):
         if path == WORKSPACE + "/order-rectifications":
             quote_flow.require_role(self.role)
@@ -2169,6 +2192,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_preview_accounts()
         if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
             return self.serve_quote_ledger(route, origin)
+        if path == WORKSPACE + "/order-work":
+            return self.serve_order_work(route, origin)
         if path.startswith(WORKSPACE + "/"):
             return self.serve_sales_workspace(path, origin)
         if path in (quote_flow.BASE, quote_flow.ORDERS) or path.startswith(quote_flow.BASE + "/"):
