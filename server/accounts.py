@@ -79,8 +79,14 @@ class Account:
     temporary: bool
     review_quotes: bool = False
 
+    @property
+    def can_review_quotes(self):
+        return self.role == "admin" or (self.role == "sales" and self.review_quotes)
 
-ACCOUNT_FIELDS = """a.*, EXISTS(SELECT 1 FROM office_administrators m WHERE m.account_id=a.id) AS administrator"""
+
+ACCOUNT_FIELDS = """a.*,
+    EXISTS(SELECT 1 FROM office_administrators m WHERE m.account_id=a.id) AS administrator,
+    EXISTS(SELECT 1 FROM office_quote_reviewers r WHERE r.account_id=a.id) AS review_quotes"""
 
 
 def account(row):
@@ -178,7 +184,7 @@ def session_account(db, token):
     if not token:
         return None
     row = db.execute(
-        f"""SELECT {ACCOUNT_FIELDS}, EXISTS(SELECT 1 FROM office_quote_reviewers r WHERE r.account_id=a.id) AS review_quotes
+        f"""SELECT {ACCOUNT_FIELDS}
            FROM office_sessions s JOIN office_accounts a ON a.id=s.account_id
            WHERE s.digest=? AND s.expires>? AND a.active=1""",
         (token_digest(token), int(time.time())),

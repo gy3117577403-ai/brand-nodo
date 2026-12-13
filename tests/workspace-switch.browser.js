@@ -1,4 +1,4 @@
-// Run with playwright-cli from output/playwright on tests/workspace_motion_fixture.py's URL.
+// Run from output/playwright on the URL from python -B tests/workspace_motion_fixture.py --admin.
 async page => {
   const context = await page.context().browser().newContext({
     viewport: { width: 1366, height: 820 }, locale: "zh-CN", reducedMotion: "reduce"
@@ -32,17 +32,16 @@ async page => {
   }
   try {
     await tab.goto(base + "?scope=all");
+    await button("账号菜单，管理员").waitFor();
     await tab.locator("#project-rows .project-trigger").first().waitFor();
     await checkLinks(names[0]);
     assert(!await nav.getByText("3D 模型配置", { exact: true }).count(), "销售侧栏无模型快捷方式");
-    await tab.screenshot({ path: "workspace-switch-sales.jpg", quality: 90 });
     checks.push("订单管理内仅保留两项，标出销售工作台");
 
     await link(names[1]).click();
     await tab.getByRole("main", exact("技术工作台")).waitFor();
     await checkLinks(names[1]);
     await nav.getByRole("group", exact("业务模块")).getByRole("link", exact("3D 模型配置")).waitFor();
-    await tab.screenshot({ path: "workspace-switch-engineering.jpg", quality: 90 });
     checks.push("从同路径订单页进入技术工作台，保留技术业务菜单");
 
     await button("收起侧栏").click();

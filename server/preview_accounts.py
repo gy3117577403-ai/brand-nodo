@@ -34,7 +34,7 @@ def options(db, current, token, *, direct_accounts=frozenset()):
     choices = []
     for item in map(accounts.account, rows):
         choice = {"id": item.id, "number": item.username, "name": item.name, "role": item.role,
-                  "current": item.id == current.id}
+                  "canReviewQuotes": item.can_review_quotes, "current": item.id == current.id}
         if direct_accounts:
             if item.temporary or item.username.lower() not in direct_accounts:
                 continue

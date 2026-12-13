@@ -33,7 +33,7 @@ class MotionHandler(Handler):
         if path in {"/login", "/account/password"}:
             return self.respond(office_pages.form("login" if path == "/login" else "password"), "text/html")
         if path == "/project-workbench.html" and params.get("accounts") == ["1"]:
-            user = dict(id="sales-supervisor", name="销售主管", role="admin", canReviewQuotes=True, previewAccountSwitch=True)
+            user = dict(self.sales_account, previewAccountSwitch=True)
             page = (ROOT / "sales-workbench/project-workbench.html").read_text(encoding="utf8")
             return self.respond(page.replace('id="nodo-account">null', 'id="nodo-account">' + json.dumps(user)).encode(), "text/html")
         engineering = params.get("workspace") == ["engineering"] or params.get("view") == ["models"]
@@ -42,9 +42,8 @@ class MotionHandler(Handler):
             file = "project-workbench.html" if engineering else "costing-inbox.html"
             html = (ROOT / file).read_text(encoding="utf-8")
             user = dict(id=role, name="技术一" if engineering else "核算", role=role)
-            # The workspace changes, but the administrator's account stays the same as in the sales fixture.
-            if engineering and params.get("clerk") != ["1"]:
-                user = dict(id="sales-supervisor", name="销售主管", role="admin", canReviewQuotes=True)
+            if engineering and self.sales_account["role"] == "admin" and params.get("clerk") != ["1"]:
+                user = self.sales_account
             html = html.replace('nodo-workspace-role" content="preview"', 'nodo-workspace-role" content="engineering"')
             html = html.replace('id="nodo-account">null', 'id="nodo-account">' + json.dumps(user))
             return self.respond(html.encode(), "text/html")
@@ -73,8 +72,13 @@ class MotionHandler(Handler):
         super().do_GET()
 
 
+class AdministratorHandler(MotionHandler):
+    sales_account = dict(id="admin", name="管理员", role="admin", canReviewQuotes=True)
+
+
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 0), MotionHandler) as server:
+    handler = AdministratorHandler if "--admin" in sys.argv[1:] else MotionHandler
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         print(f"http://127.0.0.1:{server.server_port}/project-workbench.html?view=dashboard", flush=True)
         try:
             server.serve_forever()

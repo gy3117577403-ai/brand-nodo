@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bell, CalendarDays, CreditCard, Repeat2, Settings, UserRound } from "lucide-react";
+import { Bell, CalendarDays, Repeat2, UserRound } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import { WorkspaceMeetings } from "./meetings/workspace-meetings";
-import { PreviewAccountSwitch, workspaceLogin } from "./preview-account-switch";
+import { accountCaption, PreviewAccountSwitch, workspaceLogin } from "./preview-account-switch";
 
 export interface WorkspaceToolsOptions {
   ownerId: string;
@@ -25,7 +25,16 @@ type ToolSurface = "account" | "account-switch" | "notifications" | "meetings";
 export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance,
   onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
-  const canSwitch = workspaceLogin()?.previewAccountSwitch === true;
+  const account = workspaceLogin();
+  const canSwitch = account?.previewAccountSwitch === true;
+  const logout = account && document.querySelector<HTMLFormElement>('form[action="/logout"]');
+  useEffect(() => {
+    if (!account) return;
+    // A document restored from browser history may belong to the previous account.
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, [account?.id]);
   const calendarTrigger = useRef<HTMLButtonElement>(null);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
@@ -128,22 +137,20 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
       <div className="workspace-account" id="workspace-account">
         <UserMenu
           className="workspace-account-trigger"
-          user={{ name, caption: previewRole ? "岗位预览" : "当前账号" }}
+          user={{ name, caption: account ? accountCaption(account) : previewRole ? "岗位预览" : "当前账号" }}
           side="right"
           showName
           open={surface === "account"}
           onOpenChange={open => changeSurface("account", open)}
           defaultTheme={appearance.preference}
           onThemeChange={appearance.select}
-          showSignOut={!previewRole}
+          onSignOut={logout ? () => logout.requestSubmit() : undefined}
           items={[
             ...(canSwitch ? [{
               label: "切换账号", icon: <Repeat2 size={16} strokeWidth={1.75} />,
               onSelect: () => changeSurface("account-switch", true),
             }] : []),
-            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile },
-            { label: "设置", icon: <Settings size={16} strokeWidth={1.75} />, disabled: true, title: "设置功能待接入" },
-            { label: "账单", icon: <CreditCard size={16} strokeWidth={1.75} />, disabled: true, title: "账单功能待接入" }
+            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile }
           ]}
         />
       </div>

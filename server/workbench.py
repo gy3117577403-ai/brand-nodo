@@ -1275,9 +1275,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def can_review_quotes(self):
-        return self.role == "admin" or bool(
-            self.principal and self.principal.role == "sales" and self.principal.review_quotes
-        )
+        return self.principal.can_review_quotes if self.principal else self.role == "admin"
 
     def connect_workspace(self):
         return connect(self.server.db_path, principal=self.principal)
@@ -1471,7 +1469,10 @@ class Handler(BaseHTTPRequestHandler):
                 need(self.command == "GET", "订单记录接口不支持此操作。", 405)
                 with db:
                     db.execute("BEGIN")
-                    orders = quote_flow.sales_orders(db, COMPANY, read_owner)
+                    if self.can_review_quotes:
+                        orders = quote_flow.sales_orders(db, COMPANY, team=self.office_team)
+                    else:
+                        orders = quote_flow.sales_orders(db, COMPANY, owner)
                 return self.reply(200, encoded({"orders": orders}).encode())
             suffix = path[len(quote_flow.BASE):]
             parts = suffix[1:].split("/") if suffix else []
@@ -1572,9 +1573,7 @@ class Handler(BaseHTTPRequestHandler):
                               for version in quote_flow.versions(db, COMPANY, owner)
                               if scope is None or version["quoteId"] in scope]
                     records = team_quote_records(db, owners, scope)
-                    orders = quote_flow.sales_orders(db, COMPANY)
-                    if scope is not None and orders is not None:
-                        orders = [order for order in orders if order["sourceQuote"]["quoteId"] in scope]
+                    orders = quote_flow.sales_orders(db, COMPANY, team=self.office_team)
                     team_owners = list(dict.fromkeys(record["ownerId"] for record in records)) if scope is not None else owners
                 return self.reply(200, encoded({"reviews": reviews, "versions": quotes, "quotes": records, "teamOwners": team_owners,
                                                  "orders": orders}).encode())
@@ -1975,6 +1974,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = engineering.queue(db, COMPANY, member, team=team)
                     result["recentResources"] = price_library.recent_views(db, COMPANY, member)
                 elif steps[0] == "models":
+                    # The standalone admin preview has no authenticated technical identity.
+                    need(role == "engineering" or self.principal is not None, "当前岗位无权查看技术模型资料。", 403)
                     need(len(steps) <= 2, "模型资料地址无效。", 404)
                     db.execute("BEGIN")
                     if len(steps) == 1:
@@ -2224,9 +2225,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
             office_sales = self.principal is not None and self.role in {"sales", "admin"}
             query = parse_qs(route.query)
-            admin_engineering = self.role == "admin" and (
-                query.get("workspace") == ["engineering"] or query.get("view") == ["models"]
-            )
+            technical_page = query.get("workspace") == ["engineering"] or query.get("view") == ["models"]
+            if office_sales and self.role == "sales" and path == WORKBENCH_PAGE and (
+                    technical_page or query.get("role") == ["eng"]):
+                return self.redirect("/")
+            admin_engineering = self.role == "admin" and technical_page
             need(path in STATIC or office_sales and path in OFFICE_SALES_ASSETS, "页面不存在。", 404)
             sales_page = office_sales and path == WORKBENCH_PAGE and not admin_engineering
             file = ROOT / (OFFICE_SALES_PAGE[1:] if sales_page else path[1:])
@@ -2236,10 +2239,12 @@ class Handler(BaseHTTPRequestHandler):
                 role_meta = f'<meta name="nodo-workspace-role" content="{page_role}">'.encode("ascii")
                 body = body.replace(WORKSPACE_ROLE_META, role_meta, 1)
             if self.principal and path in {WORKBENCH_PAGE, "/costing-inbox.html"}:
-                identity = encoded({"id": self.owner, "name": self.principal.name, "role": self.role,
-                                    "canReviewQuotes": self.can_review_quotes,
-                                    "previewAccountSwitch": self.preview_account_switch})
-                identity = identity.replace("<", "\\u003c")
+                account = {"id": self.owner, "name": self.principal.name, "role": self.role,
+                           "canReviewQuotes": self.can_review_quotes,
+                           "previewAccountSwitch": self.preview_account_switch}
+                if self.preview_account_switch:
+                    account["number"] = self.principal.username
+                identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
                 body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
             return self.reply(200, body, MIMES[file.suffix])

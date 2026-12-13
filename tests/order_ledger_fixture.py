@@ -50,6 +50,8 @@ def order(i):
 
 
 class Handler(BaseHTTPRequestHandler):
+    sales_account = dict(id="sales-supervisor", name="销售主管", canReviewQuotes=True, role="sales")
+
     def log_message(self, *args):
         pass
 
@@ -57,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         kind = "application/json"
         if path == "/project-workbench.html":
-            account = dict(id="sales-supervisor", name="销售主管", canReviewQuotes=True, role="admin")
+            account = self.sales_account
             if "clerk" in self.path:
                 account = dict(id="lin", name="林予安", canReviewQuotes=False, role="sales")
             page = (ROOT / "sales-workbench/project-workbench.html").read_text(encoding="utf-8")

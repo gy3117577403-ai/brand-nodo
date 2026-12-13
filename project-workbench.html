@@ -1370,6 +1370,10 @@
     }));
     const workspaceSidebar = byId("workspace-sidebar");
     const workspaceBrand = workspaceSidebar.querySelector(".workspace-brand");
+    if (engineeringWorkspace && workspaceAccount?.role === "admin") {
+      workspaceBrand.href = workspaceDestination({ view: "dashboard" });
+      workspaceSidebar.querySelector('[data-workspace-view="models"]').href = workspaceDestination({ view: "models" });
+    }
     const accountProfileDialog = byId("account-profile-dialog");
     const sortButtons = [...document.querySelectorAll("[data-sort]")];
     const detailTabs = [...document.querySelectorAll("[data-detail-tab]")];
@@ -1790,7 +1794,6 @@
     const homeOwnerName = workspaceAccount?.name ?? people.lin.name;
     if (workspaceAccount) {
       byId("account-session-actions").hidden = false;
-      addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
     }
     const tasksForQuotes = () => getHomeWorkbenchTasks({
       projects: workbenchRecords(projects), people, currentOwner: homeOwnerId,
@@ -1983,6 +1986,7 @@
 
     function workspaceDestination(params) {
       const url = new URL("project-workbench.html", location.href);
+      if (engineeringWorkspace && workspaceAccount?.role === "admin") url.searchParams.set("workspace", "engineering");
       for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
       if (framePreview) url.searchParams.set("layout", "frame");
       return url.href;

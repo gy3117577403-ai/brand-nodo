@@ -4,9 +4,9 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { pendingAccountSwitchDrafts } from "./preview-account-drafts";
 import "./preview-account-switch.css";
 
-type Identity = { id: string; role: string; previewAccountSwitch?: boolean };
-type Account = {
-  id: string; number: string; name: string; role: string; current: boolean;
+type Identity = { id: string; role: string; number?: string; canReviewQuotes?: boolean; previewAccountSwitch?: boolean };
+type Account = Identity & {
+  number: string; name: string; current: boolean;
   direct?: boolean; verified?: boolean;
 };
 
@@ -17,6 +17,11 @@ function needsPassword(account: Account) {
 const endpoint = "/api/workspace/preview-accounts";
 const roles: Record<string, string> = { admin: "管理员", sales: "销售", engineering: "技术", costing: "核算" };
 const returnPages = new Set(["/", "/project-workbench.html", "/costing", "/costing-inbox.html"]);
+
+export function accountCaption(account: Identity) {
+  const job = account.role === "sales" && account.canReviewQuotes ? "销售主管" : roles[account.role] || "当前账号";
+  return account.number ? account.number + " · " + job : job;
+}
 
 export function workspaceLogin(): Identity | null {
   const element = document.getElementById("nodo-account");
@@ -97,7 +102,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
         history.replaceState(null, "", targetUrl);
         location.reload();
       } else {
-        location.assign(targetUrl.href);
+        location.replace(targetUrl.href);
       }
     } catch (cause) {
       document.documentElement.removeAttribute("data-account-leaving");
@@ -151,7 +156,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
           aria-current={row.current ? "true" : undefined} disabled={row.current || busy} onClick={() => select(row)}>
           <span className="preview-account-avatar"><UserRound size={16} aria-hidden /></span>
           <span className="preview-account-label">
-            <strong>{row.name}</strong><span>{row.number} · {roles[row.role] || row.role}</span>
+            <strong>{row.name}</strong><span>{accountCaption(row)}</span>
           </span>
           {row.current && <Check size={16} aria-label="当前账号" />}
           {!row.current && row.direct && <ArrowRight size={16} aria-hidden />}

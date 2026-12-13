@@ -329,7 +329,7 @@ def get_version(db, company, owner, version_id):
     return version_view(db, version_rows(db, company, owner, version_id), detail=True)
 
 
-def sales_orders(db, company, owner=None):
+def sales_orders(db, company, owner=None, *, team=None):
     if not db.execute("SELECT 1 FROM quote_order_sources WHERE company=?", (company,)).fetchone():
         return None
     sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner
@@ -338,6 +338,9 @@ def sales_orders(db, company, owner=None):
     params = (company,) if owner is None else (company, owner)
     if owner is not None:
         sql += " AND q.owner=?"
+    if team is not None:
+        sql += " AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?)"
+        params += (team,)
     result = []
     for row in db.execute(sql + " ORDER BY o.confirmed_at DESC,o.id", params):
         snapshot = json.loads(row["snapshot"])
