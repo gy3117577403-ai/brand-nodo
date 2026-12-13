@@ -1,6 +1,6 @@
 /* Employee records are loaded only while the authorized workspace page is visible.
    No personnel data, names or searches belong in history, client storage or telemetry. */
-window.NodoStaffDirectory = function (host) {
+window.NodoStaffDirectory = function (host,navigate) {
   "use strict";
   const escape = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -19,15 +19,17 @@ window.NodoStaffDirectory = function (host) {
   const collator = new Intl.Collator("zh-CN", {numeric:true});
   const filters = [
     ["all","全部",()=>true], ["review","待复核",p=>p.review==="待复核"],
-    ["vacant","岗位未填",p=>!p.title], ["same","同名",p=>p.same], ["unknown","暂无复核记录",p=>p.review==="暂无复核记录"]
+    ["vacant","岗位未填",p=>!p.title], ["same","同名",p=>p.same], ["unknown","暂无复核记录",p=>p.review==="暂无复核记录"], ["checked","已复核",p=>p.review==="已复核"]
   ];
   const find = selector => host.querySelector(selector);
   const normal = s => s.normalize("NFKC").toLowerCase().trim();
   const identity = p => `<span aria-hidden="true" class="sd-avatar" data-color="${p.department%5}">${escape([...p.name][0])}</span>`;
-  const review = p => `<span class="sd-status" data-pending="${p.review==="待复核"}">${escape(p.review)}</span>`;
+  const review = p => `<span class="sd-status" data-approved="${p.review==="已复核"}" data-pending="${p.review==="待复核"}">${escape(p.review)}</span>`;
   const job = p => escape(p.title) || '<span class="sd-unset">待补充</span>';
   const personLabel = p => `${escape(p.name)}${p.same?'<span class="sd-same">同名</span>':""}`;
   let active=false, controller, expiry, dialog, data, root, people=[], units=[], rows=[], expanded, state, trigger;
+  const admin=window.NodoStaffManagement(host,{escape,icon,identity,submit,apply,reload:load,navigate,rows:()=>rows,unit:()=>state?.unit});
+  const section=()=>new URLSearchParams(location.search).get("tab")||"directory";
   function resetState() {
     state={unit:root.id,query:"",filter:0,page:1,size:20,sort:"default",direction:1};
     expanded=new Set(units.filter(u=>u.path.length<=2).map(u=>u.id));
@@ -46,9 +48,10 @@ window.NodoStaffDirectory = function (host) {
     people=data.people.map((p,id)=>{
       const dept=units[p.department], path=dept.path.map(x=>x.name);
       for(const u of [root,...dept.path]) u.count++;
-      return {...p,id,dept,path,same:same.get(p.name)>1,search:normal([p.name,...path,p.title,p.number].join(" "))};
+      return {...p,id,dept,path,same:same.get(p.name)>1,search:normal([p.name,...path,p.title,...p.extra.map(key=>data.jobs[key]?.name),p.number].join(" "))};
     });
     resetState();
+    admin.attach(data,units,people,section());
   }
   const label = u => u===root?"全部员工":u.name;
   const deep = u => u.children.flatMap(c=>[c,...deep(c)]);
@@ -73,11 +76,7 @@ window.NodoStaffDirectory = function (host) {
   }
   function shell() {
     host.innerHTML=`<div class="sd-wrap">
-      <header class="sd-heading">
-        <div><h1>员工目录</h1><span class="sd-private">${icon("lock")}仅管理员可见</span></div>
-        <div><span class="sd-asof">名单日期　${escape(data.asOf)}</span>
-          <button type="button" class="sd-button" data-action="refresh">${icon("refresh")}刷新</button></div>
-      </header>
+      ${admin.render()}
       <div class="sd-layout">
         <aside class="sd-panel sd-org" aria-label="组织架构">
           <header><h2>${icon("group")}组织架构</h2><button class="sd-link" type="button" data-action="expand">全部展开</button></header>
@@ -93,6 +92,7 @@ window.NodoStaffDirectory = function (host) {
           </div>
           <div class="sd-bar"><div class="sd-filters" role="group" aria-label="筛选员工"></div>
             <button class="sd-link" type="button" data-action="reset">重置</button></div>
+          <div class="mg-selected" hidden></div>
           <div class="sd-grid" tabindex="0" aria-label="员工名单表格">
             <table aria-label="员工目录"><thead><tr></tr></thead><tbody></tbody></table>
             <div class="sd-empty" hidden><h3>没有匹配的员工</h3><p>请更换关键词或调整部门与筛选条件。</p>
@@ -139,17 +139,18 @@ window.NodoStaffDirectory = function (host) {
     find("thead tr").innerHTML=fields.map(([key,label])=>{
       const sorted=state.sort===key, asc=state.direction===1;
       return `<th scope="col" aria-sort="${sorted?asc?"ascending":"descending":"none"}">
-        <button type="button" data-sort="${key}">${label}${icon(sorted?asc?"up":"down":"sort")}</button></th>`;
+        ${key==="name"?admin.selectStaff():""}<button type="button" data-sort="${key}">${label}${icon(sorted?asc?"up":"down":"sort")}</button></th>`;
     }).join("")+'<th scope="col"><span class="sr-only">详情</span></th>';
     find("tbody").innerHTML=visible.map(p=>{
       const trail=p.path.slice(0,-1).join(" / ");
       return `<tr data-person="${p.id}">
-        <th scope="row"><button type="button" aria-label="查看${escape(p.name)}的档案，${escape(pathText(p))}">
-          ${identity(p)}<span>${personLabel(p)}</span></button></th>
+        <th scope="row">${admin.checkbox(p)}<button type="button" aria-label="查看${escape(p.name)}的档案，${escape(pathText(p))}">
+          ${identity(p)}<span>${personLabel(p)}${p.active?"":'<small class="mg-muted">'+escape(p.status)+'</small>'}</span></button></th>
         <td title="${escape(pathText(p))}"><b>${escape(p.dept.name)}</b>${trail?`<small>${escape(trail)}</small>`:""}</td>
         <td>${job(p)}</td><td>${review(p)}</td><td>${icon("right")}</td>
       </tr>`;
     }).join("");
+    admin.selection(visible);
     find(".sd-empty").hidden=!!visible.length;
     find(".sd-summary").textContent=rows.length?`第 ${start+1}–${start+visible.length} 名，共 ${rows.length} 人`:"共 0 人";
     find(".sd-pages").textContent=state.page+" / "+pages;
@@ -158,22 +159,16 @@ window.NodoStaffDirectory = function (host) {
     find("[data-size]").value=String(state.size);
     find(".sd-grid").scrollTop=0;
   }
-  function profile(p) {
+  function profile(p,tab=0) {
     const index=rows.indexOf(p);
     const names=p.same?people.filter(x=>x!==p&&x.name===p.name):[];
-    const fact=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`;
     const prev=dialog.querySelector(":focus")?.dataset.move;
     dialog.dataset.person=String(p.id);
     dialog.innerHTML=`<div class="sd-sheet">
       <header><strong>员工档案</strong><button type="button" class="sd-icon" aria-label="关闭员工档案" data-action="close" autofocus>${icon("close")}</button></header>
       <div class="sd-detail">
         <div class="sd-id">${identity(p)}<div><h2>${personLabel(p)}</h2><p>${escape(p.dept.name)}　·　${job(p)}</p></div></div>
-        <h3>组织信息</h3>
-        <dl>${fact("部门路径",escape(p.path.join("　/　")))}${fact("岗位",job(p))}
-          ${fact("正式工号",escape(p.number)||'<span class="sd-unset">未填写</span>')}
-          ${fact("个人账号","未开通")}</dl>
-        <h3>档案核对</h3>
-        <dl>${fact("复核状态",review(p))}${fact("名单日期",escape(data.asOf))}</dl>
+        ${admin.detail(p,tab)}
         ${names.length?`<div class="sd-note"><strong>另有 ${names.length} 名同名员工</strong>
           ${names.map(x=>`<p>${escape(pathText(x))}　·　${job(x)}</p>`).join("")}</div>`:""}
       </div>
@@ -183,7 +178,7 @@ window.NodoStaffDirectory = function (host) {
       </div></footer>
     </div>`;
     if (!dialog.open) dialog.showModal();
-    else (dialog.querySelector(`[data-move="${prev}"]:enabled`)||dialog.querySelector("[data-action=close]")).focus();
+    else (dialog.querySelector(`[data-move="${prev}"]:enabled`)||dialog.querySelector(`[data-profile-tab="${tab}"]`)).focus({preventScroll:true});
   }
   function moveProfile(step) {
     const index=rows.indexOf(people[Number(dialog.dataset.person)])+step;
@@ -192,7 +187,7 @@ window.NodoStaffDirectory = function (host) {
     if (page!==state.page) {state.page=page;draw();}
     trigger=find(`tr[data-person="${rows[index].id}"] button`);
     trigger?.scrollIntoView({block:"nearest"});
-    profile(rows[index]);
+    profile(rows[index],Number(dialog.querySelector("[data-profile-tab][aria-pressed=true]")?.dataset.profileTab)||0);
   }
   function chooseUnit(id) {
     state.unit=id;state.page=1;
@@ -200,7 +195,7 @@ window.NodoStaffDirectory = function (host) {
     renderTree();draw();
   }
   host.addEventListener("input",ev=>{
-    if (ev.target.type!=="search") return;
+    if (!ev.target.matches(".sd-tools input[type=search]")) return;
     state.query=ev.target.value; state.page=1; draw();
   });
   host.addEventListener("change",ev=>{
@@ -210,6 +205,9 @@ window.NodoStaffDirectory = function (host) {
     }
   });
   host.addEventListener("click",ev=>{
+    if(ev.target.closest(".mg-check,.mg-dialog,.mg-layout,[data-mg],.mg-person-picker"))return;
+    const tab=ev.target.closest("[data-profile-tab]");
+    if(tab)return profile(people[Number(dialog.dataset.person)],Number(tab.dataset.profileTab));
     if(ev.target===dialog) {dialog.close();return;}
     const row=ev.target.closest("tr[data-person]");
     if(row) {
@@ -225,7 +223,7 @@ window.NodoStaffDirectory = function (host) {
     if(move) return moveProfile(Number(move));
     if(action==="reset") {
       const size=state.size;
-      resetState(); state.size=size;
+      resetState(); admin.resetChosen();state.size=size;
       find("input").value="";
       renderTree();draw();find("input").focus();return;
     }
@@ -258,10 +256,13 @@ window.NodoStaffDirectory = function (host) {
     }
   });
 
+  let heldEditor=false,forgetTimer;
   function clear() {
+    heldEditor=false;clearTimeout(forgetTimer);
     clearInterval(expiry);
     controller?.abort();
     if(dialog?.open)dialog.close();
+    admin.reset();
     host.replaceChildren();
     data=root=trigger=expanded=state=dialog=null;
     units=[];people=[];rows=[];
@@ -272,15 +273,48 @@ window.NodoStaffDirectory = function (host) {
       "请使用管理员账号登录。通过预览切换的账号无法查看员工档案。":"请检查服务连接，或联系管理员核对人员库。"}</p>
       <button type="button" class="sd-button" data-action="refresh">重新读取</button></div>`;
   }
-  const request=(signal,method="GET")=>fetch("/api/workspace/staff-directory",{
-    signal, method, cache:"no-store", credentials:"same-origin", headers:{"X-NODO-Request":"staff-directory"}
+  const request=(signal,method="GET",body)=>fetch("/api/workspace/staff-directory/manage",{
+    signal,method,cache:"no-store",credentials:"same-origin",headers:{"X-NODO-Request":"staff-directory",
+      ...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined
   });
+  async function submit(body) {
+    const signal=controller.signal;
+    let response;
+    try {response=await request(signal,"POST",body);}
+    catch {throw new Error("连接中断，请刷新核对保存结果。");}
+    if(signal.aborted)return;
+    if(response.status===401||response.status===403){unavailable(response.status);return;}
+    const payload=await response.json();
+    if(!response.ok)throw Object.assign(new Error(payload.error||"保存失败，请重试。"),{status:response.status});
+    if(!signal.aborted)return payload;
+  }
+  function display() {
+    document.title=admin.title+" · NODO";
+    host.setAttribute("aria-label",admin.title);
+    host.dataset.section=admin.section;
+    if(admin.section==="directory")shell();
+    else admin.render();
+  }
+  function apply(payload) {
+    const previous=state;
+    const openUnits=expanded;
+    const top=find(".sd-grid")?.scrollTop;
+    index(payload);
+    if(previous&&units[previous.unit]){
+      state=previous;expanded=openUnits;
+    }
+    display();
+    if(find(".sd-tools input")){
+      find(".sd-tools input").value=state.query;
+      find(".sd-grid").scrollTop=top||0;
+    }
+  }
   async function checkAccess() {
-    if(!active || !data || document.hidden)return;
+    if(!active || !data || heldEditor || document.hidden)return;
     const signal=controller.signal;
     try {
       const response=await request(signal,"HEAD");
-      if(!signal.aborted&&!response.ok) unavailable(response.status);
+      if(!signal.aborted&&(!response.ok||response.headers.get("X-NODO-Editor")!==data.editor))unavailable(response.ok?403:response.status);
     } catch { if(!signal.aborted) unavailable(); }
   }
   async function load() {
@@ -295,15 +329,47 @@ window.NodoStaffDirectory = function (host) {
       if(!response.ok)return unavailable(response.status);
       const payload=await response.json();
       if(signal.aborted)return;
-      index(payload);shell();
+      index(payload);display();
       expiry=setInterval(checkAccess,60000);
     } catch {
       if(!signal.aborted)unavailable();
     }
   }
   function leave(){active=false;clear();}
-  function enter(){if(!active){active=true;load();}}
-  document.addEventListener("visibilitychange",()=>{if(active)document.hidden?clear():load();});
+  function enter(){
+    if(!active){active=true;load();}
+    else if(data&&section()!==admin.section){
+      if(dialog?.open)dialog.close();
+      admin.go(section());display();
+    }
+  }
+  window.addEventListener("beforeunload",ev=>{
+    if(active&&(admin.dirty||admin.busy)){ev.preventDefault();ev.returnValue="";}
+  });
+  // Preserve only an unsaved editor in memory during a short tab switch.
+  // A fresh password-authorized request must confirm the same session first.
+  document.addEventListener("visibilitychange",async()=>{
+    if(!active)return;
+    if(document.hidden) {
+      if(!admin.dirty||admin.busy)return clear();
+      if(heldEditor)return;
+      heldEditor=true;
+      clearInterval(expiry);controller.abort();admin.pauseEditor();host.replaceChildren();
+      forgetTimer=setTimeout(clear,300000);
+      return;
+    }
+    if(!heldEditor)return load();
+    controller=new AbortController();
+    const signal=controller.signal;
+    try{
+      const response=await request(signal,"HEAD");
+      if(signal.aborted||!active||document.hidden)return;
+      if(!response.ok)return unavailable(response.status);
+      if(response.headers.get("X-NODO-Editor")!==data.editor)return load();
+      clearTimeout(forgetTimer);heldEditor=false;display();admin.restoreEditor();
+      expiry=setInterval(checkAccess,60000);
+    }catch{if(!signal.aborted)unavailable();}
+  });
   window.addEventListener("focus",checkAccess);
   window.addEventListener("pagehide",clear);
   window.addEventListener("pageshow",event=>{if(active&&event.persisted)load();});

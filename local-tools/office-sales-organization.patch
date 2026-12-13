@@ -1,0 +1,122 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -2062,6 +2062,9 @@
+   </dialog>
+   <link rel="stylesheet" href="/order-work.css">
+   <link rel="stylesheet" href="/staff-directory.css">
++  <link rel="stylesheet" href="/staff-management.css">
++  <script src="/staff-planning.js"></script>
++  <script src="/staff-management.js"></script>
+   <script src="/staff-directory.js"></script>
+   <link rel="stylesheet" href="/order-fulfillment.css">
+   <script src="/order-fulfillment.js"></script>
+@@ -2214,7 +2217,8 @@
+     const priceView = { page: byId("price-library") };
+     const staffView = { page: byId("staff-directory") };
+     const canReadStaff = !framePreview && workspaceAccount?.role === "admin" && workspaceAccount.staffDirectory === true;
+-    const staffDirectory = canReadStaff ? window.NodoStaffDirectory(staffView.page) : null;
++    const staffDirectory = canReadStaff ? window.NodoStaffDirectory(staffView.page,tab=>
++      openWorkspaceDestination(new URL(workspaceDestination({view:"staff",...(tab?{tab}:{})})))) : null;
+     let renderCustomers;
+     let renderPrices;
+     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
+@@ -2230,7 +2234,7 @@
+     const workspaceBrand = workspaceSidebar.querySelector(".workspace-brand");
+     if (canReadStaff) {
+       byId("workspace-navigation").querySelector("ul").insertAdjacentHTML("beforeend",
+-        '<li><a class="workspace-nav-item" href="?view=staff" data-workspace-view="staff"><span class="workspace-nav-label">员工目录</span></a></li>');
++        '<li><a class="workspace-nav-item" href="?view=staff&amp;tab=organization" data-workspace-view="staff"><span class="workspace-nav-label">组织管理</span></a></li>');
+     }
+     if (!framePreview) {
+       const excludedViews = canUseSales ? ["eng"] : ["sales", "prices"];
+@@ -3099,6 +3103,11 @@
+       action.disabled = false;
+       const related=fulfillmentOrders().find(o=>section==="order-contracts"?
+         o.contractNumber===record.id:o.id===record.orderId);
++      const planningEntry=businessRecord.querySelector("[data-plan-flow]");
++      if(planningEntry){
++        const ambiguous=section==="order-contracts"&&fulfillmentOrders().filter(o=>o.contractNumber===record.id).length!==1;
++        planningEntry.dataset.planOrder=ambiguous?"":related?.id||"";
++      }
+       action.hidden=!related && !rectification;
+       action.textContent="查看关联订单";
+       action.title="查看关联订单及办理记录";
+@@ -4786,6 +4795,16 @@
+
+     const todoAnchor = "#home-workbench-todos";
+     const navigationViews = {
++      ...(canReadStaff ? {staff: [
++        viewLink("员工目录","contacts",{view:"staff"}),
++        viewLink("组织架构","projects",{view:"staff",tab:"tree"}),
++        viewLink("部门管理","overview",{view:"staff",tab:"units"}),
++        viewLink("岗位管理","technical",{view:"staff",tab:"jobs"}),
++        viewLink("角色与权限","personal",{view:"staff",tab:"roles"}),
++        viewLink("账号管理","contacts",{view:"staff",tab:"accounts"}),
++        viewLink("业务预排","delivery",{view:"staff",tab:"plans"}),
++        viewLink("变更记录","waiting",{view:"staff",tab:"log"})
++      ]} : {}),
+       dashboard: [
+         viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
+         ...(isSalesSupervisor ? [viewLink("待我审批", "quote", workspaceAccount
+@@ -4846,6 +4865,10 @@
+         if (location.hash !== todoAnchor) return null;
+         return navigationViews.dashboard[isSalesSupervisor && route.get("todo") === "approval" ? 1 : 0].href;
+       }
++      if(activeView===staffView){
++        const tab=route.get("tab");
++        return workspaceDestination({view:"staff",...(tab&&tab!=="directory"?{tab}:{})});
++      }
+       if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
+       if (activeView === priceView) return workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
+       if (activeView === salesView || activeView === salesRecordView) {
+@@ -4866,6 +4889,50 @@
+       workspaceSidebar, navigationViews, currentChildHref, workspaceTools
+     );
+
++    if(canReadStaff){
++      const makeButton=(label,flow)=>{
++        const button=document.createElement("button");
++        button.type="button";button.className="button mg-business-entry";
++        button.textContent=label;button.dataset.planFlow=flow;
++        button.title="仅预排，不修改业务经办人";
++        return button;
++      };
++      const add=(anchor,label,flow)=>byId(anchor)?.before(makeButton(label,flow));
++      add("ow-actions","人员预排","订单全流程");
++      add("sales-output-refresh","人员预排","销售报价");
++      add("sales-create-quote","人员预排","销售报价");
++      add("order-business-refresh","人员预排","选择业务");
++      add("business-record-action","人员预排","选择业务");
++      const watch=(node,selector,flow)=>{
++        const attach=()=>{
++          const bar=node.querySelector(selector);
++          if(!bar||bar.querySelector("[data-plan-flow]"))return;
++          const report=node===orderHub&&node.dataset.mode==="order-insights";
++          bar.append(makeButton(report?"人员负荷":"人员预排",report?"人员负荷":flow));
++        };
++        new MutationObserver(attach).observe(node,{subtree:true,childList:true});
++        attach();
++      };
++      watch(customerView.page,".customer-page-head","客户管理");
++      watch(orderHub,".fo-title","生产与交付");
++      document.addEventListener("click",ev=>{
++        const entry=ev.target.closest("[data-plan-flow]");
++        if(!entry||ev.defaultPrevented)return;
++        const at=new URLSearchParams(location.search);
++        let flow=entry.dataset.planFlow, ref="";
++        if(flow==="选择业务"){
++          flow=({"order-contracts":"合同管理","order-finance":"回款与开票","order-complaints":"客诉处理",
++            "order-rectifications":"客诉处理"})[at.get("view")]||"订单全流程";
++          ref=entry.dataset.planOrder||"";
++        }
++        else if(flow==="订单全流程")ref=state.selected;
++        else if(flow==="销售报价")ref=at.get("quote")||"";
++        else if(flow==="客户管理")ref=at.get("customer")||"";
++        window.NodoStaffIntent=flow==="人员负荷"?{overview:true}:{flow,ref};
++        openWorkspaceDestination(new URL(workspaceDestination({view:"staff",tab:"plans"})));
++      });
++    }
++
+     function refreshActiveOrderList() {
+       if (activeView !== listView || !state.orders || !orderHub.hidden || !businessRecord.hidden || !orderBusiness.hidden || !orderSalesReport.hidden) return;
+       renderTable();

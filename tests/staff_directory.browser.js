@@ -30,6 +30,7 @@ async page => {
   };
   await page.setViewportSize({width:1460,height:920});
   await page.goto(origin+"/start");
+  await btn("组织管理").click();
   await by("link","员工目录").click();
   await btn("全部员工 48").waitFor();
   await has(main,"共 48 人");
@@ -89,9 +90,9 @@ async page => {
   await page.goBack();
   await btn("全部员工 48").waitFor();
   await change("管理员","销售二");
-  expect("销售隐藏目录",!(await by("link","员工目录").count()));
+  expect("销售隐藏目录",!(await btn("组织管理").count()));
   await change("销售二","管理员");
-  expect("免密切换不显示目录",!(await by("link","员工目录").count()));
+  expect("免密切换不显示目录",!(await btn("组织管理").count()));
   await page.goto(origin+"/project-workbench.html?view=staff");
   await has(main,"预览切换不开放员工档案");
   expect("未泄露数据",!(await page.locator("#staff-directory tr").count()));

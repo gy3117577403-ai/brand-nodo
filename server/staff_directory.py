@@ -1,4 +1,4 @@
-"""Read-only employee directory. No account creation, assignments or uploads."""
+"""Access gate for local personnel records and simulations. No account creation."""
 from contextlib import closing
 import hashlib
 import json
@@ -9,6 +9,7 @@ import sqlite3
 from workspace_common import need
 
 PATH = "/api/workspace/staff-directory"
+MANAGE = PATH + "/manage"
 VERSION = 1
 
 
@@ -65,17 +66,34 @@ def available(handler):
             and store_path(handler.server.db_path).is_file())
 
 
-def serve(handler):
+def serve(handler, company, *, manage=False):
     import accounts
+    import organization
     need(available(handler), "当前账号无权访问员工目录。", 403)
-    need(handler.command in {"GET", "HEAD"}, "员工目录只支持查看。", 405)
+    need(handler.command in {"GET", "HEAD"} or manage and handler.command == "POST", "员工目录操作方式无效。", 405)
     need(handler.headers.get("X-NODO-Request") == "staff-directory", "请从工作台打开员工目录。", 403)
     token = accounts.read_token(handler.headers.get("Cookie"))
     need(accounts.is_password_session(token),
          "请退出当前会话并使用管理员账号和密码重新登录。", 403)
+    # Short opaque session marker lets a hidden unsaved editor resume only in its original session.
+    editor = digest(["staff-editor", token])[:24]
     if handler.command == "HEAD":
-        return handler.reply(204)
+        return handler.reply(204, extra={"X-NODO-Editor": editor} if manage else None)
     database = handler.server.db_path
-    result = present(snapshot(store_path(database), database))
+    command = None
+    if handler.command == "POST":
+        need(handler.headers.get("Origin") == handler.office_origin, "请在本机工作台操作。", 403)
+        need(handler.headers.get_content_type() == "application/json", "请用工作台提交。", 415)
+        length = int(handler.headers.get("Content-Length", 0))
+        need(0 < length <= 131072, "本次修改内容过多。", 413)
+        command = json.loads(handler.rfile.read(length))
+        need(type(command) is dict, "提交内容无效。")
+        with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            need(accounts.session_account(db, token) == handler.principal, "登录已失效，请重新登录。", 401)
+    base = snapshot(store_path(database), database)
+    result = organization.session(database, base, company, handler.principal.name, command, summary=not manage)
+    if manage:
+        result["editor"] = editor
     handler.reply(200, json.dumps(result, ensure_ascii=False).encode("utf-8"),
                   extra={"Cross-Origin-Resource-Policy": "same-origin"})

@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 """
 STATIC = {
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
-    "/staff-directory.js", "/staff-directory.css",
+    "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
+    "/staff-planning.js",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -2192,8 +2193,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
-        if path == staff_directory.PATH:
-            return staff_directory.serve(self)
+        if path in (staff_directory.PATH, staff_directory.MANAGE):
+            return staff_directory.serve(self, COMPANY, manage=path == staff_directory.MANAGE)
         if path == preview_accounts.PATH:
             return self.serve_preview_accounts()
         if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
