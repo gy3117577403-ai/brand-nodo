@@ -1,7 +1,7 @@
 /* Shared by order details, sales ledgers and the restricted operator queue. */
 window.NodoFulfillment = function (kit) {
   "use strict";
-  const {esc:e, today, date, openForm, field, note, select, pickFile, notify, account} = kit;
+  const {discuss, esc:e, today, date, openForm, field, note, select, pickFile, notify, account} = kit;
   const number = n => Number(n).toLocaleString("zh-CN", {maximumFractionDigits:6});
   const money = cents => Number.isFinite(cents) ? "¥" + (cents/100).toLocaleString("zh-CN", {
     minimumFractionDigits:2,maximumFractionDigits:2}) : "—";
@@ -51,7 +51,7 @@ window.NodoFulfillment = function (kit) {
       return `<li class="${r?"done":active?"now":""}"><span>${s}</span><small>${r?e(r.name)+" · "+date(r.at):
         active?"进行中 · "+date(p.stepStart):"待开始"}</small>${r?.note?`<small>${e(r.note)}</small>`:""}</li>`;
     }).join("");
-    return card("生产跟进",badge(state,p.qualified?"ok":"")+controls(o)+assign,`
+    return card("生产跟进",badge(state,p.qualified?"ok":"")+discuss("exception",o.id,"","异常讨论")+controls(o)+assign,`
       ${w.externalChanges?.length?hint("变更已核准，待业务系统执行。履约办理暂停。"):w.change?hint("变更审批中，暂不能继续办理。"):""}
       ${p.reworkNote?hint(e(p.reworkNote)):""}
       <div class="fo-facts">${attr("计划周期",e(p.start)+" 至 "+e(p.end))}${attr("实际开始",date(p.started))}
@@ -399,31 +399,47 @@ window.NodoFulfillment = function (kit) {
   }
 
   let queue=[], refreshQueue, generation=0;
-  async function tasks(host) {
+  const entry=new URLSearchParams(location.search);
+  let jump=entry.get("workQueue")==="production" && entry.get("workItem");
+  async function tasks(host,reopen=[]) {
     const tick=++generation;
     try {
       const res=await fetch("/api/workspace/order-work?assigned=1",{cache:"no-store"});
       if(!res.ok) throw Error("履约任务读取失败");
       const result=await res.json();
       if(tick!==generation||!host.isConnected)return;
-      const expanded=new Set([...host.querySelectorAll("details[open]")].map(x=>x.dataset.queue));
+      const expanded=new Set([...reopen,...openedTasks(host)]);
       queue=result.orders;
       host.hidden=!queue.length;
       host.innerHTML=queue.map(o=>`<details class="fo-assignment" data-queue="${e(o.id)}" ${expanded.has(o.id)?"open":""}>
         <summary>${e(o.id)}　${e(o.name)}　${badge(o.work.roles.join(" / "))}　${e(o.currentNode)}</summary>
         <div class="fo-stack">${production(o)}${delivery(o,true)}</div></details>`).join("");
+      if(jump){
+        const row=[...host.querySelectorAll("[data-queue]")].find(el=>el.dataset.queue===jump);
+        if(row){
+          jump=null;
+          row.open=true;
+          row.querySelector("summary").focus();
+          row.scrollIntoView({block:"center"});
+        }
+      }
     } catch {
       if (!host.isConnected||tick!==generation) return;
       host.hidden=false;host.innerHTML='<p>履约任务读取失败，请刷新后重试。</p>';
     }
   }
-  function connectQueue(host) {
+  function openedTasks(host) {
+    return [...host.querySelectorAll(".fo-assignment[open]")].map(el=>el.dataset.queue);
+  }
+  function connectQueue(host,reopen=[]) {
     refreshQueue=()=>tasks(host);
-    refreshQueue();
+    tasks(host,reopen);
   }
   function hub(host,orders,mode,status,refresh) {
     const insights=mode==="order-insights", route=new URLSearchParams(location.search);
     const returning=host.dataset.mode===mode;
+    // A second render follows when the sales ledger finishes loading.
+    const reopen=returning?openedTasks(host):[];
     host.dataset.mode=mode;
     if (!returning || (route.get("focus")||"")!==state.focus) {
       Object.assign(state,{search:"",owner:"",from:"",to:"",risk:"",drill:null});
@@ -440,7 +456,7 @@ window.NodoFulfillment = function (kit) {
         至 <input data-filter="to" type="date" value="${state.to}" aria-label="结束日期">`:
       `<div class="fo-segment" role="group" aria-label="交付视图">${["表格","看板","日历"].map(x=>`<button data-mode="${x}" aria-pressed="${x===state.mode}">${x}</button>`).join("")}</div>`}
       <button type="button" class="ow-link" data-reset>重置</button></div><div class="fo-results fo-stack"></div>`;
-    if(!insights) connectQueue(host.querySelector("[data-queue-host]"));
+    if(!insights) connectQueue(host.querySelector("[data-queue-host]"),reopen);
     function draw() {
       const rows=orders.filter(o=>(!state.owner||state.owner===o.owner)&&(!insights||
         ((!state.from||orderDay(o)>=state.from)&&(!state.to||orderDay(o)<=state.to)))&&

@@ -6,6 +6,8 @@
   const account = JSON.parse(byId("nodo-account")?.textContent || "null");
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c =>
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+  const discuss = (kind,ref,task="",label="发起讨论") => account?.messages ?
+    `<button type="button" class="ow-btn" data-chat-kind="${kind}" data-chat-ref="${esc(ref)}" data-chat-task="${esc(task)}">${label}</button>` : "";
   const portrait = (id,name)=>window.NodoPortrait?.(id,name,22)||"";
   const date = value => value ? new Date(value).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit",
@@ -45,7 +47,7 @@
   toast.hidden = true;
   document.body.append(dialog, toast);
 
-  const fulfillment = window.NodoFulfillment({esc,today,date,openForm,field,note,select,notify,account,
+  const fulfillment = window.NodoFulfillment({discuss,esc,today,date,openForm,field,note,select,notify,account,
     tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>api?.orders?.()||[]});
   function notify(text) {
     toast.textContent = text;
@@ -201,6 +203,7 @@
     const other = ["edit","assign","change","issue","comment","upload","tasks","files","records"]
       .filter(key => key !== main && (w.actions.includes(key) || ["files","records"].includes(key)));
     toolbar.innerHTML = `<span class="ow-node">${esc(order.currentNode || "订单详情")}</span>
+      ${discuss("order",order.id)}
       ${btn("more","更多操作　⌄")}${btn(main, main === "submit" && w.phase === "returned" ? "重新提交" : labels[main], true)}`;
     toolbar.querySelector("[data-ow=more]").setAttribute("aria-expanded","false");
     toolbar.more = other;
@@ -436,6 +439,7 @@
     return `<section class="ow-stack ow-task-cards"><h3>技术交接与整改</h3>${w.tasks.map(task=>
       `<div class="ow-row ow-box"><div><b>${esc(task.title)}</b>　${esc(task.stateLabel)}
       <small>${portrait(task.person,task.personName)}${esc(task.personName)} · ${task.deadline} · ${task.lines.length} 项</small></div>
+      ${discuss("handoff",order.id,task.id,"讨论")}
       ${btn("details","查看",false,task.id)}
       ${task.state === "returned" && w.actions.includes("supplement") ? btn("supplement",undefined,true,task.id) : ""}
       ${task.state === "verify" && (task.issuer===w.actor || w.reviewer) && w.actions.includes("verify")
@@ -473,14 +477,17 @@
     host.prepend(assigned);
     fulfillment.connectQueue(assigned);
     const target = host.querySelector(".ow-eng-list");
+    const entry = new URLSearchParams(location.search);
+    let jump = entry.get("workTask");
     function draw() {
       const rows = items.map(({task:t,id,customer,lines},i)=>{
         const text = [id,customer,t.title,...lines.flatMap(l=>[l.name,l.specification])].join(" ").toLowerCase();
         if ((filter==="open" ? t.state==="done" : t.state!==filter) ||
             !query.toLowerCase().split(/\s+/).every(word=>text.includes(word))) return "";
-        return `<div class="ow-row"><div><b>${esc(t.title)}</b>　${esc(id)}
+        return `<div class="ow-row" data-work-index="${i}"><div><b>${esc(t.title)}</b>　${esc(id)}
           <small>${esc(customer)}　${esc(lines.map(l=>l.specification||l.name).join("、"))}</small></div>
           <span>${esc(t.stateLabel)}</span><time data-late="${t.deadline<today() && t.state!=="done"}">${t.deadline}</time>
+          ${t.person===account.id?discuss("handoff",id,t.id,"讨论"):""}
           ${t.state==="active"?btn("taskFile","上传资料",false,i):""}
           ${btn("engTask",t.state==="waiting"?"查看并接收":t.state==="active"?"办理":"查看",false,i)}</div>`;
       }).join("");
@@ -492,7 +499,15 @@
         const result = await request();
         if (!host.isConnected || run !== seq) return false;
         items = result.items;
+        const index = jump ? items.findIndex(row=>row.id===entry.get("workItem") && row.task.id===jump) : -1;
+        if (index>=0) host.querySelector("select").value=filter=items[index].task.state;
         draw();
+        if(index>=0){
+          jump=null;
+          const row=target.querySelector(`[data-work-index="${index}"]`);
+          row?.querySelector("[data-ow=engTask]")?.focus();
+          row?.scrollIntoView({block:"center"});
+        }
         return true;
       } catch (error) {
         target.textContent = error.message;

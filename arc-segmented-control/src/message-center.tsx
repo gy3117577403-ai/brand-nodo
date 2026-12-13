@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowLeft, BellOff, Check, ChevronRight, CircleAlert, Ellipsis, FolderKanban, Pin,
+  PinOff, Search, SquarePen, Users, X } from "lucide-react";
+import { Composer, Thread } from "./message-thread";
+import { Contact, Create, Details, Face, Filter, Icon, Modal, SearchResults, Source, type Pane } from "./message-panels";
+import { count, draft, encode, note, personMatches, request, useInbox, when,
+  type Draft, type Room, type Start, type Topic } from "./message-service";
+import "./message-center.css";
+
+type Props={me:string;open:boolean;show:(v:boolean)=>void;badge:(n:number)=>void};
+const initial:Draft={text:"",files:[],mentions:[],nonce:""};
+const pending=(d?:Draft)=>!!(d&&(d.text.trim()||d.files.length||d.reply));
+const matchCount=(n:number)=>n>99?"99+":String(n);
+
+function Welcome({create,available}:{create:(v:Start)=>void;available:boolean}){
+  return <div className="mc-welcome">
+    <div className="mc-art" aria-hidden="true"><span/><i><Check/></i><b><i/><i/></b></div>
+    <h3>{available?"开始一段对话":"查看公司公告"}</h3>
+    <p>{available?"与同组成员沟通，或围绕一张单据展开讨论。":"当前办理组还没有其他可联系的成员。"}</p>
+    {available&&<div><button className="mc-primary" onClick={()=>create("direct")}><SquarePen/>发起会话</button>
+      <button className="mc-secondary" onClick={()=>create("project")}><FolderKanban/>业务讨论</button></div>}
+  </div>;
+}
+
+export function MessageCenter({me,open,show,badge}:Props){
+  const {mail,offline,expired}=useInbox(me);
+  const [selected,setSelected]=useState("");
+  const [focus,setFocus]=useState({seq:0});
+  const [tab,setTab]=useState("全部");
+  const [search,setSearch]=useState("");
+  const [pane,setPane]=useState<Pane>();
+  const [create,setCreate]=useState<Start>();
+  const [announce,setAnnounce]=useState(false);
+  const [issue,setIssue]=useState("");
+  const [opening,setOpening]=useState("");
+  const [drafts,setDrafts]=useState<Record<string,Draft>>({});
+  const [sending,setSending]=useState<Record<string,boolean>>({});
+  const [errors,setErrors]=useState<Record<string,string>>({});
+  const [signals,setSignals]=useState<Record<string,number>>({});
+  const pendingIds=useRef(new Set<string>());
+  const triggered=useRef<HTMLElement|null>(null);
+  const [target,setTarget]=useState<Topic>();
+  const [choose,setChoose]=useState<Topic>();
+  const rooms=mail?.rooms||[];
+  const people=mail?.people||[];
+  const unread=rooms.reduce((n,r)=>n+count(r),0);
+  const room=rooms.find(r=>r.id===selected);
+  const current=drafts[selected]||initial;
+  const q=search.trim();
+  const notice=room?.kind==="notice";
+  const members=people.filter(p=>p.id!==me);
+  const available=members.length>0;
+  const topicKey=(c:Topic)=>JSON.stringify([c.kind,c.ref,c.task]);
+  const groups=new Map<string,Room[]>();
+  for(const item of rooms){
+    if(!item.card)continue;
+    const key=topicKey(item.card);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key)!.push(item);
+  }
+  const related=(topic:Topic)=>groups.get(topicKey(topic))||[];
+  const memberNames=(r:Room)=>members.filter(p=>r.members.includes(p.id)).map(p=>p.name).join("、")||"仅自己";
+  const contacts=members.filter(p=>!rooms.some(r=>r.kind==="direct"&&r.members.includes(p.id))&&personMatches(p,q));
+  const list=rooms.filter(r=>q?
+    r.title.toLowerCase().includes(q.toLowerCase())||r.card?.title.includes(q)||r.card?.number.toLowerCase().includes(q.toLowerCase()):
+    tab==="全部"||tab==="未读"&&r.unread||tab==="群聊"&&(r.kind==="group"||r.kind==="project"))
+    .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updated-a.updated);
+
+  const locate=useCallback((id:string,seq=0)=>{
+    setSelected(id);setFocus({seq});setSearch("");setTab("全部");setPane(undefined);
+    setIssue("");setCreate(undefined);setAnnounce(false);setChoose(undefined);
+  },[]);
+  useEffect(()=>{badge(unread)},[unread,badge]);
+  useEffect(()=>{
+    const hash=()=>{if(location.hash==="#messages")show(true)};
+    const openCard=(ev:MouseEvent)=>{
+      const button=(ev.target as Element).closest<HTMLElement>("[data-chat-kind]");
+      if(!button)return;
+      const {chatKind,chatRef,chatTask}=button.dataset;
+      if(!chatKind||!chatRef)return;
+      ev.preventDefault();ev.stopPropagation();
+      const drawer=button.closest<HTMLDialogElement>("dialog[data-ledger-drawer][open]");
+      drawer?.close();
+      triggered.current=drawer?null:button;
+      setTarget({kind:chatKind as Topic["kind"],ref:chatRef,task:chatTask||""});
+      show(true);
+    };
+    hash();
+    window.addEventListener("hashchange",hash);
+    document.addEventListener("click",openCard,true);
+    return ()=>{window.removeEventListener("hashchange",hash);document.removeEventListener("click",openCard,true)};
+  },[show]);
+  useEffect(()=>{
+    if(!mail||!target||!open)return;
+    const matches=related(target);
+    locate(matches.length===1?matches[0].id:"");
+    if(!matches.length)setCreate(target);
+    if(matches.length>1)setChoose(target);
+    setTarget(undefined);
+  },[mail,target,open,locate]);
+  const wasOpen=useRef(false);
+  useEffect(()=>{
+    if(!open&&wasOpen.current){
+      setCreate(undefined);setChoose(undefined);setPane(undefined);setTarget(undefined);setIssue("");setAnnounce(false);setSearch("");
+      if(location.hash==="#messages")history.replaceState(history.state,"",location.pathname+location.search);
+    }
+    wasOpen.current=open;
+  },[open]);
+  useEffect(()=>{
+    if(expired){setDrafts({});locate("");return}
+    if(!mail)return;
+    const allowed=new Set(mail.rooms.map(r=>r.id));
+    setDrafts(old=>Object.keys(old).some(id=>!allowed.has(id))?
+      Object.fromEntries(Object.entries(old).filter(([id])=>allowed.has(id))):old);
+  },[mail,expired,locate]);
+  const previous=useRef("");
+  useEffect(()=>{
+    if(room)previous.current=room.id;
+    else if(selected&&previous.current===selected){
+      previous.current="";
+      locate("");setIssue("该会话已不可用");
+    }
+  },[room,selected,locate]);
+  useEffect(()=>{
+    if(!Object.values(drafts).some(pending))return;
+    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    window.addEventListener("beforeunload",guard);
+    return ()=>window.removeEventListener("beforeunload",guard);
+  },[drafts]);
+  function update(d:Draft){
+    setDrafts(old=>({...old,[selected]:d}));setErrors(old=>({...old,[selected]:""}));
+  }
+  async function direct(id:string){
+    if(opening)return;
+    setOpening(id);
+    try{locate((await request<{room:string}>(me,"start",{kind:"direct",members:[id]})).room)}
+    catch(e){setIssue(note(e))}
+    finally{setOpening("")}
+  }
+  async function toggle(key:"pinned"|"muted"){
+    if(!room)return;
+    try{await request(me,"setting",{room:selected,[key]:!room[key]});setIssue("")}
+    catch(e){setIssue(note(e))}
+  }
+  async function send(){
+    const id=selected;
+    if(!room||!room.post||pendingIds.current.has(id))return;
+    pendingIds.current.add(id);
+    setSending(old=>({...old,[id]:true}));
+    setErrors(old=>({...old,[id]:""}));
+    setAnnounce(false);
+    try{
+      const {text,reply,files,nonce,mentions}=current;
+      const payload={room:id,text,parent:reply?.seq||0,nonce,
+        mentions:mentions.filter(p=>text.includes("@"+p.name)).map(p=>p.id),files:await Promise.all(files.map(encode))};
+      await request(me,"send",payload);
+      setDrafts(old=>({...old,[id]:draft()}));
+      setSignals(old=>({...old,[id]:(old[id]||0)+1}));
+    }catch(e){setErrors(old=>({...old,[id]:note(e)}))}
+    finally{
+      pendingIds.current.delete(id);
+      setSending(old=>({...old,[id]:false}));
+    }
+  }
+  const close=()=>show(false);
+  return <Dialog.Root open={open} onOpenChange={show}><Dialog.Portal>
+    <Dialog.Overlay className="mc-scrim"/>
+    <Dialog.Content className="mc-ui mc-shell" data-active={!!room} aria-describedby={undefined}
+      onOpenAutoFocus={e=>{e.preventDefault();(e.target as HTMLElement).focus()}}
+      onCloseAutoFocus={e=>{
+        e.preventDefault();
+        const el=triggered.current?.isConnected?triggered.current:document.querySelector<HTMLElement>('[data-message-toggle]');
+        el?.focus({preventScroll:true});triggered.current=null;
+      }}
+      onEscapeKeyDown={e=>{
+        if(e.defaultPrevented)return;
+        if(document.querySelector(".mc-suggest")){e.preventDefault();return}
+        if(pane){e.preventDefault();setPane(undefined)}
+        else if(search){e.preventDefault();setSearch("")}
+        else if(room&&window.innerWidth<=720){e.preventDefault();locate("")}
+      }}>
+      <div className="mc-side">
+        <div className="mc-heading">
+          <Dialog.Title>消息</Dialog.Title>
+          {unread>0&&<span className="mc-total">{matchCount(unread)}</span>}
+          <span className="mc-space"/>
+          {available&&<Icon icon={SquarePen} label="新建会话" click={()=>setCreate("direct")}/>}
+          <Icon icon={X} label="关闭消息" click={close} extra="mc-mobile"/>
+        </div>
+        <Filter value={search} change={setSearch} placeholder="搜索会话、成员和消息"/>
+        {!q&&<div className="mc-tabs">{["全部","未读","群聊"].map(s=>
+          <button key={s} aria-pressed={tab===s} onClick={()=>setTab(s)}>{s}</button>)}</div>}
+        <div className="mc-scroll mc-list">
+          {q&&list.length>0&&<div className="mc-caption">会话</div>}
+          {list.map(r=><button className="mc-conversation" key={r.id} aria-current={selected===r.id} onClick={()=>locate(r.id)}>
+            <Face me={me} room={r}/>
+            <span className="mc-text">
+              <span><strong title={r.title}>{r.title}</strong>{r.pinned&&<Pin/>}{r.muted&&<BellOff/>}
+                {r.last>0&&<time>{when(r.updated)}</time>}</span>
+              {r.card&&related(r.card).length>1&&<small className="mc-recipients" title={memberNames(r)}>{memberNames(r)}</small>}
+              <span><small>{r.id!==selected&&pending(drafts[r.id])?<em>草稿 · </em>:r.important>0?<em>有人提醒你 · </em>:null}
+                {r.id!==selected&&pending(drafts[r.id])?(drafts[r.id].text||"附件或回复"):r.summary||r.card?.title||
+                  (r.kind==="notice"?"暂无公告":"暂无消息")}</small>
+                {r.unread>0&&<b data-muted={!count(r)}>{matchCount(r.unread)}</b>}</span>
+            </span>
+          </button>)}
+          {mail&&!list.length&&!q&&<p className="mc-quiet">{tab==="未读"?"没有未读消息":"还没有群聊"}</p>}
+          {(q||tab==="全部")&&!!contacts.length&&<>
+            <div className="mc-caption">同组成员</div>
+            {contacts.map(p=><Contact key={p.id} p={p} click={()=>direct(p.id)}>{opening===p.id?"…":<ChevronRight/>}</Contact>)}
+          </>}
+          {q&&mail&&<SearchResults key={q} me={me} mail={mail} query={q} locate={locate}/>}
+          {!mail&&!expired&&!offline&&<p className="mc-quiet">正在同步消息…</p>}
+        </div>
+        {available&&<div className="mc-side-foot"><button onClick={()=>setCreate("group")}><Users/>建群</button>
+          <button onClick={()=>setCreate("project")}><FolderKanban/>业务讨论</button></div>}
+      </div>
+      <div className="mc-main">
+        <div className="mc-heading">
+          {room?<><Icon icon={ArrowLeft} label="返回会话列表" extra="mc-mobile" click={()=>locate("")}/>
+            <Face room={room} me={me}/><button className="mc-room-name" onClick={()=>setPane("info")}>
+              <strong>{room.title}</strong>
+              <small>{notice?"全员可见":room.kind==="direct"?people.find(p=>room.members.includes(p.id)&&p.id!==me)?.job:room.count+" 位成员"}</small>
+            </button>
+            <Icon label={room.pinned?"取消置顶":"置顶会话"} icon={room.pinned?PinOff:Pin} active={room.pinned} extra="mc-pin" click={()=>toggle("pinned")}/>
+            <Icon label="查找聊天记录" icon={Search} active={pane==="history"} click={()=>setPane(pane==="history"?undefined:"history")}/>
+            <Icon label="会话详情" icon={Ellipsis} active={pane==="info"} click={()=>setPane(pane==="info"?undefined:"info")}/>
+          </>:<span className="mc-space"/>}
+          <Icon icon={X} label="关闭消息" click={close}/>
+        </div>
+        {room&&mail?<div className="mc-split" key={room.id}>
+          <div className="mc-body-pane">
+            {room.card&&<Source card={room.card}/>}
+            <Thread me={me} room={room} focus={focus} signal={signals[selected]||0}
+              visible={!create&&!announce&&!choose&&(!pane||window.innerWidth>970)}
+              reply={m=>{if(!sending[selected])update({...current,reply:m,nonce:crypto.randomUUID()})}}/>
+            <Composer {...{room,me,people,update,offline}} busy={sending[selected]||false}
+              error={errors[selected]||""} value={current} send={()=>notice?setAnnounce(true):void send()}/>
+          </div>
+          {pane&&<Details key={pane} me={me} mail={mail} pane={pane} room={room} locate={locate}
+            start={setCreate} show={setPane} close={()=>setPane(undefined)} toggle={toggle} leave={()=>locate("")}/>}
+        </div>:!expired&&mail&&(!selected?<Welcome create={setCreate} available={available}/>:<p className="mc-quiet">正在进入会话…</p>)}
+      </div>
+      {(issue||offline||expired)&&<div className="mc-alert" role="alert"><CircleAlert/>
+        {expired?"登录状态已变化，请刷新工作台":offline?"连接中断，正在重连…":issue}
+        {expired?<button onClick={()=>location.reload()}>刷新</button>:!offline&&<Icon icon={X} label="关闭提示" click={()=>setIssue("")}/>}</div>}
+      {mail&&choose&&<Modal title="选择讨论组" close={()=>setChoose(undefined)}>
+        <div className="mc-scroll mc-picker">
+          {related(choose).map(r=><button key={r.id} className="mc-row" onClick={()=>locate(r.id)}>
+            <Face room={r} me={me}/><span className="mc-text"><strong>{memberNames(r)}</strong>
+            <small>{r.summary||r.title}</small></span><ChevronRight/>
+          </button>)}
+        </div>
+        <div className="mc-foot"><small>{related(choose)[0]?.title}</small>
+          <button className="mc-primary" onClick={()=>{setCreate(choose);setChoose(undefined)}}>另建讨论组</button>
+        </div>
+      </Modal>}
+      {mail&&create&&<Create start={create} me={me} mail={mail} close={()=>setCreate(undefined)} locate={locate}/>}
+      {room&&notice&&announce&&<Modal title="发布公司公告？" close={()=>setAnnounce(false)}>
+        <p className="mc-copy">所有办理组的已启用账号都能看到这条公告和随附文件。</p>
+        <div className="mc-confirm mc-scroll">{current.text}{current.files.map(f=><div key={f.name}>{f.name}</div>)}</div>
+        <div className="mc-foot"><button onClick={()=>setAnnounce(false)}>返回编辑</button>
+          <button className="mc-primary" onClick={send}>确认发布</button></div>
+      </Modal>}
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
+}

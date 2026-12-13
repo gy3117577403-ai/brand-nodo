@@ -31,6 +31,7 @@ import office_pages
 import staff_directory
 import account_profile
 import staff_business
+import messages
 import order_work
 import fulfillment
 import engineering_projects
@@ -168,9 +169,10 @@ def init(path):
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
-                         + order_work.SCHEMA)
+                         + order_work.SCHEMA + messages.SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
+            messages.initialize(db, COMPANY)
             price_library.ensure_schema(db)
             engineering.ensure_schema(db)
             engineering_drawings.ensure_schema(db)
@@ -2217,6 +2219,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_price_library(route, origin)
         if path in (staff_directory.PATH, staff_directory.MANAGE):
             return staff_directory.serve(self, COMPANY, manage=path == staff_directory.MANAGE)
+        if path == messages.PATH:
+            return messages.serve(self, COMPANY, route)
         if path == account_profile.PATH:
             return account_profile.serve(self)
         if path == preview_accounts.PATH:
@@ -2297,6 +2301,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.principal and path in {WORKBENCH_PAGE, "/costing-inbox.html"}:
                 account = {"id": self.owner, "name": self.principal.name, "role": self.role,
                            "canReviewQuotes": self.can_review_quotes,
+                           "messages": self.role in messages.ROLES,
                            "previewAccountSwitch": self.preview_account_switch}
                 with closing(self.connect_workspace()) as profile_db:
                     photos = account_profile.thumbnails(profile_db, self.principal)

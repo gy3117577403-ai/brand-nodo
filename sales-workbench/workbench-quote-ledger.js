@@ -84,6 +84,14 @@ function mountQuoteLedger(page, options) {
   const drawerBody = drawer.querySelector(".quote-ledger-dialog-body");
   const confirm = operationNode("confirm");
   const openOriginal = drawerNode("open");
+  const discuss = document.createElement("button");
+  if (JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages) {
+    discuss.type = "button";
+    discuss.className = "button";
+    discuss.textContent = "发起讨论";
+    discuss.dataset.chatKind = "quote";
+    drawerNode("owner").after(discuss);
+  }
   const approve = drawerNode("approve");
   const returnButton = drawerNode("return");
   const returnFields = drawer.querySelector(".quote-ledger-return");
@@ -213,6 +221,8 @@ function mountQuoteLedger(page, options) {
     drawer.querySelector("h2").textContent = record.subject || "报价详情";
     drawerNode("drawer-customer").textContent = record.customer;
     drawerStatus(record);
+    discuss.dataset.chatRef = record.id;
+    discuss.hidden = record.state === "trash" || !returnFields.hidden;
     const version = record.approved?.version ?? record.version ?? "草稿";
     const available = options.visible();
     drawerIndex = available.findIndex(row => (row.requestId ?? row.intake?.requestId) === record.id);
@@ -345,6 +355,7 @@ function mountQuoteLedger(page, options) {
     if (!record || !review || drawerBusy) return;
     if (decision === "return" && returnFields.hidden) {
       returnFields.hidden = false;
+      discuss.hidden = true;
       returnButton.textContent = "确认退回";
       returnReason.focus();
       return;
@@ -360,6 +371,7 @@ function mountQuoteLedger(page, options) {
     if (reason && decision === "return") operationBody.append(ledgerElement("p", reason));
     setOperationAction(decision === "approve" ? "确认批准" : "确认退回", async () => {
       drawerBusy = true;
+      discuss.disabled = true;
       try {
         await window.WorkbenchArcScope.decideQuoteReview(record.id, review.round, decision, reason);
         operation.close();
@@ -367,7 +379,7 @@ function mountQuoteLedger(page, options) {
         await options.onChanged();
         await loadDrawer(record, undefined);
         notifyList(message + " · " + record.code);
-      } finally { drawerBusy = false; }
+      } finally { drawerBusy = false; discuss.disabled = false; }
     });
   }
   approve.addEventListener("click", () => reviewDecision("approve"));

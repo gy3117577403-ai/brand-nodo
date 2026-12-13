@@ -1522,6 +1522,18 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     else recordCode.setAttribute("aria-current", "page");
     recordLine.hidden = !current;
     recordLineSeparator.hidden = !current;
+    recordPage.querySelector("[data-chat-kind=quote]")?.remove();
+    const ref = new URLSearchParams(location.search).get("rid");
+    if (!preview && ref && JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages &&
+        currentQuotes().some(q=>q.id===code && !q.isExample && (q.requestId ?? q.intake?.requestId)===ref)) {
+      const discuss = document.createElement("button");
+      discuss.type = "button";
+      discuss.className = "ow-btn";
+      discuss.textContent = "发起讨论";
+      discuss.dataset.chatKind = "quote";
+      discuss.dataset.chatRef = ref;
+      recordLine.after(discuss);
+    }
     document.title = [current, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
   }
 

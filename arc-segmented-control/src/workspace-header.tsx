@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bell, CalendarDays, Repeat2, UserRound, KeyRound } from "lucide-react";
+import { MessageCenter } from "./message-center";
+import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
@@ -22,12 +23,20 @@ export interface WorkspaceToolsOptions {
   onNavigate: (event: MouseEvent) => void;
 }
 
-type ToolSurface = "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
+type ToolSurface = "messages" | "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
 
 export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance,
   onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
+  const [messageCount, setMessageCount] = useState(0);
+  const messageTrigger = useRef<HTMLButtonElement>(null);
+  const attachMessage = useCallback((icon: HTMLSpanElement | null) => {
+    messageTrigger.current = icon?.closest("button") ?? null;
+  }, []);
+  const showMessages = useCallback((open:boolean) => {
+    setSurface(current => open ? "messages" : current === "messages" ? null : current);
+  }, []);
   const [avatar, setAvatar] = useState<string>();
   const canSwitch = account?.previewAccountSwitch === true;
   const logout = account && document.querySelector<HTMLFormElement>('form[action="/logout"]');
@@ -64,6 +73,11 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
   }, []);
 
   useLayoutEffect(() => {
+    const message = messageTrigger.current;
+    message?.setAttribute("data-message-toggle", "");
+    message?.setAttribute("aria-label", messageCount ? "消息，" + messageCount + " 条未读" : "消息");
+    message?.setAttribute("aria-haspopup", "dialog");
+    message?.setAttribute("aria-expanded", String(surface === "messages"));
     const calendar = calendarTrigger.current;
     const notice = notificationTrigger.current;
     calendar?.setAttribute("aria-label", "会议日历");
@@ -72,7 +86,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
     notice?.setAttribute("aria-label", unreadCount ? "通知，" + unreadCount + " 条未读" : "通知");
     notice?.setAttribute("aria-haspopup", "dialog");
     notice?.setAttribute("aria-expanded", String(surface === "notifications"));
-  }, [collapsed, surface, unreadCount]);
+  }, [collapsed, surface, unreadCount, messageCount]);
 
   useEffect(() => {
     const close = () => setSurface(null);
@@ -103,6 +117,14 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         orientation="vertical"
         iconOnly={collapsed}
         items={[
+          ...(account?.messages ? [{
+            id: "messages", label: "消息", pressed: surface === "messages",
+            icon: <span className="workspace-rail-tool-icon" ref={attachMessage}>
+              <MessagesSquare />
+              {messageCount > 0 && <span className="workspace-rail-unread">{messageCount > 9 ? "9+" : messageCount}</span>}
+            </span>,
+            onSelect: () => showMessages(true),
+          }] : []),
           {
             id: "meetings", label: "日历", pressed: surface === "meetings",
             icon: <span className="workspace-rail-tool-icon" ref={attachCalendar}><CalendarDays /></span>,
@@ -118,6 +140,8 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
           },
         ]}
       />
+      {account?.messages && <MessageCenter key={account.id} me={account.id}
+        open={surface === "messages"} show={showMessages} badge={setMessageCount}/>}
       <WorkspaceMeetings
         ownerId={ownerId}
         ownerName={name}

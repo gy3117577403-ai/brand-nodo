@@ -5,7 +5,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { pendingAccountSwitchDrafts } from "./preview-account-drafts";
 import "./preview-account-switch.css";
 
-type Identity = { id: string; role: string; number?: string; canReviewQuotes?: boolean; previewAccountSwitch?: boolean };
+type Identity = { id: string; role: string; number?: string; canReviewQuotes?: boolean; messages?: boolean; previewAccountSwitch?: boolean };
 type Account = Identity & {
   number: string; name: string; current: boolean;
   direct?: boolean; verified?: boolean;

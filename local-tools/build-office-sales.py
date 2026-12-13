@@ -24,7 +24,8 @@ SIDEBAR = (
     "workspace-navigation.tsx",
     "workspace-navigation.css",
     "workspace-navigation-search.tsx",
-    "workspace-header.tsx",
+    "workspace-header.tsx", "message-center.tsx", "message-service.ts",
+    "message-panels.tsx", "message-thread.tsx", "message-center.css",
     "account-settings.tsx", "portrait.tsx", "portrait.css",
     "preview-account-switch.tsx",
     "preview-account-switch.css",
@@ -67,7 +68,7 @@ def build(source_repo, staging, reuse):
                  "office-sales-approval-nav.patch", "office-sales-motion.patch", "office-sales-handling.patch",
                  "office-sales-fulfillment.patch", "office-sales-staff.patch", "office-sales-organization.patch",
                  "office-sales-access.patch", "office-sales-accounts.patch", "office-sales-staff-edit.patch",
-                 "office-sales-portraits.patch"):
+                 "office-sales-portraits.patch", "office-sales-messages.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")
