@@ -69,8 +69,8 @@ window.NodoStaffPlanner=function(t){
     const rows=plans.filter(p=>(!filter||stateOf(p)===filter)&&match(p));
     const eligibleCount=context().people.filter(p=>p.active&&p.review==="已复核"&&p.group&&p.job&&p.roles.length&&!p.profile.planningBlocked).length;
     if(!rows.length&&!plans.length&&!eligibleCount)return intro+empty("先配置首批计划负责人",
-      `<p>在员工目录核对岗位，指定办理组和业务角色，再确认复核。完成后即可预排，无需开通账号。</p>
-      ${primary("前往员工目录","directory")} ${link("查看角色权限","viewRoles")}`);
+      `<p>先在员工账号核对岗位和办理组，再到权限管理分配角色。预排无需开通账号。</p>
+      ${primary("前往员工账号","directory")} ${link("前往权限管理","goto","access")}`);
     if(!rows.length)return intro+empty(plans.length?"没有符合条件的预排":"还没有业务预排",plans.length?link("清除筛选","mode","list"):
       `<p>选择客户、报价或订单，按流程安排负责人。也可以先建立独立的预排。</p>${primary("创建第一份预排","plan")}`);
     const selected=rows.find(x=>x.key===getFocus())||rows[0];
@@ -226,8 +226,8 @@ window.NodoStaffPlanner=function(t){
     mode="list";filter=query="";focus(key);render();
   }
   function handle(cmd,key){
-    if(cmd==="directory"||cmd==="viewRoles"){
-      t.navigate(cmd==="directory"?"":"roles");
+    if(cmd==="directory"){
+      t.navigate("");
       return;
     }
     if(cmd==="mode"){mode=key;query=filter="";render();}

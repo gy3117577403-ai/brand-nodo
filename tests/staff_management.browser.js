@@ -29,13 +29,21 @@ async page=>{
     if(response.status()!==200)throw Error((await response.json()).error);
     await dialog.waitFor({state:"hidden"}); checks.push(label);
   }
-  const tab=async name=>{await role("link",name,page).click();await root.getByRole("heading",{name,exact:true}).first().waitFor();};
+  const tab=async name=>{
+    if(["员工账号","权限管理"].includes(name))await role("link",name,page).click();
+    else {
+      if(!await btn(name).count())await btn("更多").click();
+      await btn(name).click();
+    }
+    await root.getByRole("heading",{name,exact:true}).first().waitFor();
+  };
+  const ed=page.locator(".staff-editor");
   await page.setViewportSize({width:1440,height:910});
   await page.goto(o+"/start");
   if(run("people")){
     await go("plans");
-    await btn("前往员工目录").click();
-    await btn("全部员工 48").waitFor();
+    await btn("前往员工账号").click();
+    await has("共 48 人");
     checks.push("无可选人员时可返回目录");
     const line=root.locator("tbody tr");
     await line.nth(0).getByRole("checkbox").check();
@@ -43,26 +51,32 @@ async page=>{
     await has("已选 2 人");
     await btn("批量复核").click();
     await save("确认复核");
-    await has("已复核",line.first());
-    await btn("撤销上次修改").click();await save("确认撤销");
-    await has("待复核",line.first());
+    await has("批量复核已保存");
+    await btn("更多").click();await btn("撤销上次修改").click();await save("确认撤销");
+    await has("共 48 人");
     await line.nth(0).getByRole("checkbox").check();
     await line.nth(1).getByRole("checkbox").check();
     await btn("批量修改").click();
-    for(const key of ["team","roles","review"]){
+    for(const key of ["team","review"]){
       await dialog.locator(`input[name=change][value=${key}]`).check();
     }
     await choose("team","office");
     await choose("review","已复核");
+    check(!await dialog.locator("[name=roles]").count(),"批量改资料无角色项");
+    await save("保存 2 人");
+    await tab("权限管理");
+    await line.nth(0).getByRole("checkbox").check();
+    await line.nth(1).getByRole("checkbox").check();
+    await btn("分配角色",root.locator(".ac-foot")).click();
     for(const role of ["sales","supervisor","design","techLead","ship","factoryLead","factory","inspect"])
       await dialog.locator(`[name=roles][value=${role}]`).check();
-    await save("保存 2 人");
-    await line.nth(0).locator("th button").click();
-    await btn("任职信息").click();await has("office",root.locator(".mg-details"));
-    await btn("权限配置").click();await has("敏感字段");
-    await btn("变更记录").click();await has("批量修改");
-    await btn("基本资料").click();await btn("编辑档案").click();
-    await fill("number","EMP-01");await shot("edit");
+    await save("替换 2 人的角色");
+    await has("销售人员",line.first());
+    await tab("员工账号");
+    await line.first().locator("button[popovertarget]").click();await btn("变更记录",line.first()).click();
+    await has("批量修改",dialog);await has("分配业务角色",dialog);await btn("关闭",dialog).click();
+    await line.first().locator(".aa-id").click();
+    await fill("number","EMP-01",ed);await shot("edit");
     // Chromium headless keeps background pages visible. Exercise the browser event explicitly.
     const visible=show=>page.evaluate(show=>{
       if(!show)Object.defineProperty(document,"hidden",{configurable:true,value:true});
@@ -70,12 +84,12 @@ async page=>{
       document.dispatchEvent(new Event("visibilitychange"));
     },show);
     await visible(false);
-    check(await root.locator("tbody tr").count()===0&&await root.locator("dialog").count()===0,"切到后台清空显示");
+    check(await root.locator("tbody tr").count()===0&&await ed.count()===0,"切到后台清空显示");
     await visible(true);
-    await dialog.waitFor();
-    check(await dialog.locator("[name=number]").inputValue()==="EMP-01","同会话保留未保存工号");
-    await btn("取消",dialog).click();await has("尚未保存");await btn("继续编辑").click();
-    await save("保存档案");
+    await ed.waitFor();
+    check(await ed.locator("[name=number]").inputValue()==="EMP-01","同会话保留未保存工号");
+    await btn("取消",ed).click();await has("未保存",ed);await btn("继续编辑",ed).click();
+    await btn("保存",ed).click();await ed.waitFor({state:"hidden"});
     await page.reload();await root.locator(".sd-wrap").waitFor();
     await fillSearch("EMP-01");
     await has("共 1 人");
@@ -86,12 +100,11 @@ async page=>{
     await save("保存");await has("新项目组");
     await tab("岗位管理");await btn("新增岗位").click();
     await fill("name","项目协调员");await save("保存");await has("项目协调员");
-    await tab("角色与权限");await btn("复制角色").click();
+    await tab("权限管理");await tab("角色模板");await btn("复制角色").click();
     await fill("name","部门协作");await choose("scope","本部门");
     await save("保存角色");await has("部门协作");
     await root.locator(".mg-picker-list button").filter({hasText:"销售主管"}).click();await shot("roles");
-    await tab("账号管理");await has("已开通 0");
-    await btn("权限预览").first().click();await has("仅预览配置");await btn("关闭",dialog).click();
+    await tab("员工账号");await has("共 48 人");
     await tab("变更记录");await has("新增角色");
   }
   async function fillSearch(text){await role("searchbox","搜索员工").fill(text);}
@@ -187,11 +200,11 @@ async page=>{
     await go();
     await root.locator("tbody tr").first().getByRole("checkbox").check();
     await fillSearch("结构组");
-    await has("筛选外人员",root.locator(".mg-selected"));
-    await btn("取消选择").click();
+    check(!await root.locator("[data-aa-id]:checked").count(),"筛选自动清除勾选");
     await btn("重置").click();
-    await btn("已复核 "+await root.locator("[data-filter='5'] span").innerText()).click();
-    check(await root.locator(".sd-filters [data-filter='5']").getAttribute("aria-pressed")==="true","复核筛选");
+    await root.locator("[popovertarget=aa-panel]").first().click();
+    await root.locator("[data-aa-filter=flag]").selectOption("approved");await btn("完成").click();
+    check(await root.locator("[data-aa-filter=flag]").inputValue()==="approved","复核筛选");
     await page.goto(o+"/project-workbench.html?view=order-contracts&contract=HT-2612-048");
     await page.locator("#business-record [data-plan-flow]").click();await dialog.waitFor();
     check(await dialog.locator("[name=ref]").inputValue()==="PO-2612-048","合同唯一订单自动关联");

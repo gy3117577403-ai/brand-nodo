@@ -4800,15 +4800,8 @@
     const todoAnchor = "#home-workbench-todos";
     const navigationViews = {
       ...(canReadStaff ? {staff: [
-        viewLink("员工目录","contacts",{view:"staff"}),
-        viewLink("岗位与权限配置","personal",{view:"staff",tab:"access"}),
-        viewLink("组织架构","projects",{view:"staff",tab:"tree"}),
-        viewLink("部门管理","overview",{view:"staff",tab:"units"}),
-        viewLink("岗位管理","technical",{view:"staff",tab:"jobs"}),
-        viewLink("角色与权限","personal",{view:"staff",tab:"roles"}),
-        viewLink("账号管理","contacts",{view:"staff",tab:"accounts"}),
-        viewLink("业务预排","delivery",{view:"staff",tab:"plans"}),
-        viewLink("变更记录","waiting",{view:"staff",tab:"log"})
+        viewLink("员工账号","contacts",{view:"staff"}),
+        viewLink("权限管理","personal",{view:"staff",tab:"access"})
       ]} : {}),
       dashboard: [
         viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor),
@@ -4872,7 +4865,7 @@
       }
       if(activeView===staffView){
         const tab=route.get("tab");
-        return workspaceDestination({view:"staff",...(tab&&tab!=="directory"?{tab}:{})});
+        return navigationViews.staff?.[["access","roles","match"].includes(tab)?1:0]?.href ?? null;
       }
       if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
       if (activeView === priceView) return workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
@@ -5263,7 +5256,7 @@
           loadTechnicalOrders();
         }
       } else if (onStaff) {
-        document.title = "员工目录 · NODO";
+        document.title = "员工账号 · NODO";
         if (staffDirectory) staffDirectory.enter();
         else staffView.page.textContent = workspaceAccount?.role === "admin" && workspaceAccount.staffDirectory === false
           ? "预览切换不开放员工档案。请退出当前会话，使用管理员账号和密码重新登录。"

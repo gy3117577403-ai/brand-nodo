@@ -2,16 +2,17 @@
 window.NodoStaffAccounts = function(host,tools) {
   "use strict";
   const {context,person,identity,icon,e,open,save,submit,header,history,action,link,primary,
-    field,select,search,searchMatch,empty,facts,list,tag,items,reason,val,fail}=tools;
+    field,select,searchMatch,empty,facts,list,tag,items,reason,val,fail}=tools;
   const find=s=>host.querySelector(s);
   const check=p=>context().data.accountChecks[p.key];
   const role=id=>context().data.proposals[id];
   const names=ids=>list(ids.map(id=>role(id)?.name));
   const proposed=p=>check(p).suggested?check(p).roles:[];
-  const tabs=["账号信息","岗位与角色","权限明细","业务关系","变更记录"];
   const states=["全部员工","资料待完善","权限待确认","具备开通条件","暂不办理","待激活","已启用","已停用"];
   const flags={
-    review:["待核对",p=>p.review!=="已复核"],identity:["同名待核",p=>p.profile.special.includes("同名待核对")],
+    review:["待核对",p=>p.review!=="已复核"],approved:["已复核",p=>p.review==="已复核"],
+    unknown:["暂无复核记录",p=>p.review==="暂无复核记录"],vacant:["岗位未填",p=>!p.job],
+    identity:["同名待核",p=>p.profile.special.includes("同名待核对")],
     number:["工号待处理",p=>!!check(p).loginIssue&&!p.profile.secondary],manager:["未配置主管",p=>!p.manager&&!p.head],
     group:["未配置办理组",p=>!p.group],role:["未配置角色",p=>!p.roles.length],inactive:["非在职",p=>!p.active],
     multiple:["兼岗与多角色",p=>check(p).concurrent],sensitive:["含敏感权限",p=>check(p).guarded],
@@ -20,10 +21,10 @@ window.NodoStaffAccounts = function(host,tools) {
   const defaults=()=>({dept:"",job:"",role:"",flag:"",query:"",state:states[0]});
   let filter=defaults(),page=1,size=20,rows=[],visible=[],selected=new Set(),scroll=0;
   function clear(){
-    filter=defaults();page=1;size=20;rows=[];visible=[];selected.clear();scroll=0;
+    pause();sort="";direction=1;filter=defaults();page=1;size=20;rows=[];visible=[];selected.clear();scroll=0;
   }
   function attach(){
-    scroll=find(".aa-page .ac-grid")?.scrollTop||0;
+    pause();scroll=find(".aa-page .ac-grid")?.scrollTop??scroll;
     selected.clear();rows=[];visible=[];
   }
   function subset(){
@@ -39,52 +40,60 @@ window.NodoStaffAccounts = function(host,tools) {
   const tone=s=>s==="具备开通条件"||s==="已启用"?"good":s==="权限待确认"?"warm":"muted";
   const who=p=>`<div class="ac-name">${identity(p)}<div><b>${e(p.name)}</b>${p.profile.secondary?tag("兼任"):p.same?tag("同名"):""}
     <small>${e(p.number||"工号待核")}</small></div></div>`;
-  function row(p){
-    const a=check(p),first=a.status==="暂不办理"?a.issues[0]:p.profile.special[0]||a.issues[0];
-    const cue=a.prepared?"已保存准备":a.hasDraft?"准备已失效":a.ready?(a.individual?"须逐人核对":"可批量准备"):
-      a.status==="暂不办理"?first:first+(a.issues.length>1?" 等 "+a.issues.length+" 项":"");
-    return `<tr>
-      <td><div class="ac-who"><input type="checkbox" data-aa-id="${p.key}" aria-label="选择${e(p.name)}，${e(p.dept.full)}">
-      <button type="button" class="aa-id" data-mg="acct-detail" data-key="${p.key}" aria-label="查看${e(p.name)}的账号详情">${who(p)}</button></div></td>
-      <td data-label="部门与岗位"><span title="${e(p.dept.full)}">${e(p.dept.name)}</span><small>${e(p.title||"岗位待补充")}${a.concurrent?" · 兼任":""}</small></td>
-      <td data-label="角色与入口"><span class="aa-role" title="${e(names(a.roles))}">${a.suggested?"建议 · ":""}${e(a.roles.length?names(a.roles):"未配置")}</span>
-        <small>${e(a.entry||(a.entries.length?"入口待选":"—"))}</small></td>
-      <td data-label="准备状态"><button type="button" class="aa-status" data-mg="acct-detail" data-key="${p.key}"
-        aria-label="检查${e(p.name)}的开通条件">${tag(status(p),tone(status(p)))}${icon("right")}</button>
-        <small title="${e(list(a.issues))}">${e(cue)}</small></td>
-      <td class="ac-links">${link("权限预览","acct-rights",p.key)}${a.roles.length?link("开通预演","acct-preview",p.key):link("查看详情","acct-detail",p.key)}</td></tr>`;
+  const collator=new Intl.Collator("zh-CN",{numeric:true});
+  let sort="",direction=1,unmountSearch;
+  const pause=()=>{unmountSearch?.();unmountSearch=null;};
+  const columns={name:"员工",number:"工号",dept:"所属部门",title:"岗位"};
+  const order=(p,key)=>key==="dept"?p.dept.full:p[key]||"";
+  function row(p,number){
+    const a=check(p);
+    const hint=!p.active?tag(p.status):p.profile.secondary?tag("兼任"):p.same?tag("同名"):a.prepared?
+      tag("已准备","good"):a.hasDraft?tag("准备失效","warm"):"";
+    const label=e(p.name)+"，"+e(p.dept.full);
+    return `<tr data-employee="${p.key}">
+      <td><div class="ac-who"><input type="checkbox" data-aa-id="${p.key}" aria-label="选择${label}">
+      <button type="button" class="aa-id" data-mg="edit" data-key="${p.key}" aria-label="编辑${label}的账号">${identity(p)}<b>${e(p.name)}</b>${hint}${icon("edit")}</button></div></td>
+      ${number?`<td data-label="工号" class="aa-code">${e(p.number||"—")}</td>`:""}
+      <td data-label="部门" title="${e(p.dept.full)}">${e(p.dept.full)}</td>
+      <td data-label="岗位">${e(p.title||"—")}${p.extra.length?`<span class="aa-extra" title="${e(list(p.extra.map(k=>context().data.jobs[k]?.name)))}">+${p.extra.length}</span>`:""}</td>
+      <td><button type="button" class="sd-icon" popovertarget="more-${p.key}" aria-label="${label}的更多操作">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><circle r="1.6" cx="4" cy="10"/><circle r="1.6" cx="10" cy="10"/><circle r="1.6" cx="16" cy="10"/></svg></button>
+        <div id="more-${p.key}" popover="auto" class="staff-pop staff-menu">${link("管理权限","roles-for",p.key)}${link("开通检查","acct-detail",p.key)}
+        ${a.roles.length?link("开通预演","acct-preview",p.key):""}${link("业务关系","acct-relations",p.key)}${link("变更记录","acct-history",p.key)}</div></td>
+      </tr>`;
   }
   function draw(){
     const base=subset();
-    const labels=states.map(key=>{
-      const count=key===states[0]?base.length:base.filter(p=>status(p)===key).length;
-      return {key,count,name:key+" "+count};
-    });
     rows=base.filter(p=>filter.state===states[0]||status(p)===filter.state);
-    find(".aa-page .ac-filters").innerHTML=labels.map(({key,count})=>`<button type="button" data-mg="acct-state" data-key="${key}"
-      aria-pressed="${key===filter.state}">${key}<span>${count}</span></button>`).join("");
-    find(".aa-page .ac-picker").innerHTML=tools.options(labels,filter.state);
-    find(".aa-page [data-mg=acct-reset]").disabled=Object.keys(filter).every(k=>filter[k]===defaults()[k]);
+    if(sort)rows.sort((a,b)=>direction*collator.compare(order(a,sort),order(b,sort)));
     const pages=Math.max(1,Math.ceil(rows.length/size));
     page=Math.min(Math.max(1,page),pages);
     const start=(page-1)*size;
     visible=rows.slice(start,start+size);
     const grid=find(".aa-page .ac-grid");
-    grid.innerHTML=rows.length?`<table aria-label="账号准备名单"><thead><tr>
-      <th><input type="checkbox" data-aa-all aria-label="选择本页员工">员工与工号</th>
-      <th>部门与岗位</th><th>角色与默认入口</th><th>准备状态</th><th>操作</th>
-      </tr></thead><tbody>${visible.map(row).join("")}</tbody></table>`:
-      empty(["待激活","已启用","已停用"].includes(filter.state)?"暂无"+filter.state+"的个人账号":"当前筛选下没有员工",
-        (["待激活","已启用","已停用"].includes(filter.state)?"<p>个人账号未开放，预览账号不计入名单。</p>":"")+link("清除筛选","acct-reset"));
+    const number=context().people.some(p=>p.number);
+    const keys=Object.keys(columns).filter(k=>k!=="number"||number);
+    const filters=Object.keys(filter).filter(k=>filter[k]!==defaults()[k]);
+    const count=filters.filter(k=>k!=="query"&&k!=="dept").length;
+    find(".aa-reset").hidden=!filters.length;
+    find(".aa-count").textContent=count?" "+count:"";
+    const state=find("[data-aa-filter=state]");
+    state.innerHTML=tools.options(states.map((key,i)=>({key,name:key+" "+(i?base.filter(p=>status(p)===key).length:base.length)})),filter.state);
+    grid.innerHTML=rows.length?`<table aria-label="员工账号名单"><thead><tr>
+      ${keys.map(key=>`<th aria-sort="${key!==sort?"none":direction===1?"ascending":"descending"}">
+      ${key==="name"?'<input type="checkbox" data-aa-all aria-label="选择本页员工">':""}<button type="button" data-mg="acct-sort" data-key="${key}">${columns[key]}${icon(key!==sort?"sort":direction===1?"up":"down")}</button></th>`).join("")}
+      <th aria-label="更多操作"></th>
+      </tr></thead><tbody>${visible.map(p=>row(p,number)).join("")}</tbody></table>`:
+      empty(["待激活","已启用","已停用"].includes(filter.state)?"暂无"+filter.state+"的个人账号":"没有符合条件的员工",
+        filters.length?link("清除筛选","acct-reset"):primary("新增员工","new"));
     grid.scrollTop=scroll;
-    find(".aa-pages").innerHTML=`<span role="status">共 ${rows.length} 份档案</span>${select("aaSize",[20,50,100].map(n=>({key:String(n),name:"每页 "+n+" 人"})),String(size),null,'aria-label="每页人数"')}
+    find(".aa-pages").innerHTML=`${select("aaSize",[20,50,100].map(n=>({key:String(n),name:"每页 "+n+" 人"})),String(size),null,'aria-label="每页人数"')}
       <button type="button" class="sd-icon" data-mg="acct-prev" aria-label="上一页" ${page<=1?"disabled":""}>${icon("left")}</button>
       <span>${page} / ${pages}</span><button type="button" class="sd-icon" data-mg="acct-next" aria-label="下一页" ${page>=pages?"disabled":""}>${icon("right")}</button>`;
     selection();
   }
   function selection(){
-    const count=selected.size;
-    const head=find("[data-aa-all]");
+    const count=selected.size,head=find("[data-aa-all]");
     if(head){
       const n=visible.filter(p=>selected.has(p.key)).length;
       head.checked=n===visible.length;head.indeterminate=n>0&&!head.checked;
@@ -92,39 +101,44 @@ window.NodoStaffAccounts = function(host,tools) {
         el.checked=selected.has(el.dataset.aaId);el.closest("tr").classList.toggle("ac-selected",el.checked);
       }
     }
-    find(".aa-actions").innerHTML=`${count?`<span role="status">已选 ${count} 份</span>${link("取消选择","acct-none")}`:""}
-      ${count<rows.length?link("选择全部 "+rows.length+" 份","acct-all"):""}
-      <button type="button" class="sd-button mg-primary" data-mg="acct-batch" ${count?"":"disabled"}>批量检查</button>`;
+    find(".aa-actions").innerHTML=count?`<span role="status">已选 ${count} 人</span>${link("取消选择","acct-none")}
+      ${count<rows.length?link("选择全部 "+rows.length+" 人","acct-all"):""}
+      ${action(count===1?"编辑账号":"批量修改","acct-edit") }${action("批量复核","acct-review")}${action("开通检查","acct-batch")}`:
+      `<span role="status">共 ${rows.length} 人</span>`;
   }
   function render(){
-    const {units,jobs,roles,people,data}=context();
+    pause();
+    const {units,jobs,roles,people}=context();
     const opts=(name,rows,title)=>select("aa"+name,rows,filter[name],title,`aria-label="${title}" data-aa-filter="${name}"`);
     const depts=units.filter(u=>u.parent!==null).map(u=>({key:u.key,name:u.full}));
     const conditions=Object.entries(flags).map(([key,[name]])=>({key,name}));
-    const loginCount=people.filter(flags.number[1]).length;
     const suggestions=[...new Set(people.flatMap(proposed))].map(k=>({key:"suggest:"+k,name:"建议 · "+role(k).name}));
     if(filter.role.startsWith("suggest:")&&!suggestions.some(x=>x.key===filter.role))filter.role="";
-    const rolePicker=`<select name="aarole" aria-label="全部角色" data-aa-filter="role">
-      <option value="">全部角色</option><optgroup label="已配置">${tools.options(roles,filter.role)}</optgroup>
-      ${suggestions.length?`<optgroup label="尚未分配">${tools.options(suggestions,filter.role)}</optgroup>`:""}</select>`;
-    host.innerHTML=`<div class="sd-wrap">${header(action("岗位与权限配置","configure"))}
+    host.innerHTML=`<div class="sd-wrap">${header(primary("新增员工","new"))}
       <section class="sd-panel mg-layout ac-page aa-page">
         <div class="aa-tools">
-        ${search("搜索姓名、工号、岗位或角色",filter.query,"aaSearch")}
-        ${opts("dept",depts,"全部部门")}${opts("job",jobs,"全部岗位")}${rolePicker}
-        ${opts("flag",conditions,"全部检查项")}${link("重置","acct-reset")}</div>
-        <div class="ac-filters" role="group" aria-label="按账号状态筛选"></div>
-        <select class="ac-picker" aria-label="按账号状态筛选" data-aa-filter="state"></select>
-        <div class="ac-info aa-context">${icon("lock")}<span>已开通 ${Object.keys(data.personalAccounts).length}</span><i></i>
-          <span>已保存准备 ${people.filter(p=>check(p).prepared).length}</span>
-          ${loginCount?`<i></i><button type="button" class="aa-number" data-mg="acct-number" title="查看全部工号缺失、格式不符或被占用的档案">工号待处理 ${loginCount}</button>`:""}
-          <i></i><span>仅保存准备方案，个人账号未开放。</span></div>
-        <div class="ac-grid" tabindex="0" aria-label="账号准备名单"></div>
-        <div class="ac-foot"><div class="aa-pages"></div><div class="aa-actions"></div></div>
+          <div class="aa-search arc-workbench-theme"></div>${opts("dept",depts,"全部部门")}
+          <button class="sd-button" type="button" popovertarget="aa-panel">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M2 6h5m4 0h7M2 14h9m4 0h3"/><circle cx="9" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>筛选<span class="aa-count"></span></button>
+          <div class="aa-reset">${link("重置","acct-reset")}</div>
+          <div id="aa-panel" popover="auto" class="staff-pop aa-filters">
+            ${field("岗位",opts("job",jobs,"全部岗位"))}
+            ${field("角色",`<select name="aarole" aria-label="全部角色" data-aa-filter="role">
+              <option value="">全部角色</option><optgroup label="已配置">${tools.options(roles,filter.role)}</optgroup>
+              ${suggestions.length?`<optgroup label="尚未分配">${tools.options(suggestions,filter.role)}</optgroup>`:""}</select>`)}
+            ${field("开通条件",opts("flag",conditions,"全部检查项"))}
+            ${field("账号状态",'<select name="aaState" aria-label="按账号状态筛选" data-aa-filter="state"></select>')}
+            <div>${link("重置","acct-reset")}<button type="button" class="sd-button mg-primary" popovertarget="aa-panel" popovertargetaction="hide">完成</button></div>
+          </div>
+        </div>
+        <div class="ac-grid" tabindex="0" aria-label="员工名单"></div>
+        <div class="ac-foot"><div class="aa-actions"></div><div class="aa-pages"></div></div>
       </section></div>`;
+    unmountSearch=window.WorkbenchArcScope.mountStaffSearch(find(".aa-search"),filter.query,q=>{
+      filter.query=q;resetPage();
+    });
     draw();
   }
-
   const heading=p=>`<div class="ac-profile">${who(p)}<div>${e(p.dept.full)}<small>${e(p.title||"岗位待补充")}</small></div></div>`;
   const manager=p=>person(p.manager)?.name||(p.head?"无直属主管（已核实）":"未配置");
   function permissions(a){
@@ -153,25 +167,16 @@ window.NodoStaffAccounts = function(host,tools) {
       ["在职状态",p.active,p.status,"status"],["部门与岗位",!!(p.job&&p.dept.active),p.title||"缺主岗位","job"],
       ["直属主管",!!(p.manager||p.head)&&!mgrIssue,mgrIssue?"主管身份待核对":manager(p),mgrIssue?"ac-same":"manager",mgrIssue?p.manager:p.key],
       ["办理组",context().data.catalog.teams.includes(p.group),p.group?(v.issues.includes("办理组无效")?"办理组无效":p.group):"未配置","team"],
-      ["业务角色",!!p.roles.length&&!v.issues.some(s=>s.includes("角色")),p.roles.length?names(p.roles):"未配置",!p.roles.length&&a.suggested?"ac-suggest":"roles"],
-      ["权限核验",v.approved,v.status,"ac-check"]
+      ["业务角色",!!p.roles.length&&!v.issues.some(s=>s.includes("角色")),p.roles.length?names(p.roles):"未配置","roles"],
+      ["权限核验",v.approved,v.status,"verify"]
     ];
     return summary+`<div class="mg-section-line"><h3>开通条件</h3><span>已满足 ${checks.filter(x=>x[1]).length} / ${checks.length} 项</span></div>
       <ol class="aa-checks">${checks.map(([label,ok,detail,cmd,key])=>`<li data-ok="${ok}"><span>${label}</span><span>${e(detail)}</span>
-      ${ok?tag("通过","good"):cmd.startsWith("ac-")?link(cmd==="ac-suggest"?"看建议":"核对",cmd,key||p.key):
+      ${ok?tag("通过","good"):cmd==="roles"?link("分配角色","roles-for",p.key):cmd==="verify"?link("核验权限","verify-for",p.key):cmd.startsWith("ac-")?link("核对",cmd,key||p.key):
         link("完善","acct-fix",cmd)}</li>`).join("")}</ol>
       ${why?`<p class="mg-callout is-warning">${why}</p>`:""}
       ${v.issues.includes("系统管理与业务角色须分开")?'<p class="mg-callout is-warning">系统管理与业务角色须分开。</p>':""}
       ${a.hasDraft&&!a.prepared?action("撤回准备","acct-withdraw",p.key):""}`;
-  }
-  function rolesTab(p){
-    const {data}=context(),a=check(p),group=p.profile.identity;
-    const others=group.primary===p.key?group.ids.map(person).filter(x=>x!==p&&x.active):[];
-    return facts([["所属部门",p.dept.full],["主岗位",p.title],["兼任岗位",list(p.extra.map(k=>data.jobs[k].name))],
-      ["跨部门兼任",list(others.map(x=>x.dept.full+" · "+x.title))],["已配角色",names(p.roles)],
-      ["岗位建议",names(p.profile.match.suggestions)],["可选入口",list(a.entries)]])+
-      `<p class="mg-callout">兼任岗位共用主档案。入口优先跟随主岗位，角色分别限定操作和数据范围。</p>
-      ${!p.profile.secondary&&p.active?link("查看岗位建议","ac-suggest",p.key):""}`;
   }
   function relations(p){
     const {data}=context();
@@ -187,59 +192,12 @@ window.NodoStaffAccounts = function(host,tools) {
           <small>${e(x.team)} · ${e(x.due||"未定日期")}</small></div>`;
       }).join("")||empty("尚未参与业务预排")}`;
   }
-  function detail(p,tab=0){
-    const a=check(p),{data}=context();
-    const index=rows.indexOf(p);
-    const events=data.history.filter(x=>(["account","person"].includes(x.kind)&&x.ids.includes(p.key))||
-      x.affected?.includes(p.key)||x.expiredDrafts?.includes(p.key));
-    const sections=[()=>info(p),()=>rolesTab(p),()=>`<p class="mg-callout">${p.profile.approved?"已确认岗位权限":"仅预览配置"}，个人账号未开通。${a.suggested?"当前展示建议角色。":""}</p>
-      ${permissions(a)||empty("暂无可预览角色")}${p.active&&!p.profile.secondary?link("核验权限","ac-check",p.key):""}`,
-      ()=>relations(p),()=>history(events,p.key)];
-    const switcher=index<0?"":`<div class="aa-step"><span>${index+1} / ${rows.length}</span>
-      ${[-1,1].map(n=>`<button type="button" class="sd-icon" aria-label="${n<0?"上一位":"下一位"}" data-offset="${n}" ${rows[index+n]?"":"disabled"}>${icon(n<0?"left":"right")}</button>`).join("")}</div>`;
-    const d=open("账号详情",`<div class="aa-person">${heading(p)}${switcher}</div>
-      <div class="mg-tabbar" role="tablist" aria-label="账号详情页签">${tabs.map((name,i)=>`<button type="button" role="tab" id="aa-tab-${i}" aria-controls="aa-panel" data-tab="${i}">${name}</button>`).join("")}</div>
-      <section id="aa-panel" role="tabpanel" tabindex="0"></section>`,null,{size:"aa-drawer",
-      actions:action("编辑档案","edit",p.key)+(a.roles.length?action("开通预演","acct-preview",p.key):"")+
+  function detail(p){
+    const a=check(p);
+    const d=open("开通检查",heading(p)+info(p),null,{
+      actions:(a.roles.length?action("开通预演","acct-preview",p.key):"")+
         (a.prepared?action("撤回准备","acct-withdraw",p.key):a.ready?primary("核对准备方案","acct-prepare",p.key):"")});
     d.dataset.person=p.key;
-    const panel=d.querySelector("#aa-panel"),buttons=[...d.querySelectorAll("[data-tab]")];
-    function change(next,focus=true){
-      tab=next;
-      buttons.forEach((b,i)=>{b.tabIndex=i===tab?0:-1;b.setAttribute("aria-selected",i===tab);});
-      panel.setAttribute("aria-labelledby",buttons[tab].id);
-      panel.innerHTML=sections[tab]();panel.scrollTop=0;
-      if(focus)buttons[tab].focus({preventScroll:true});
-      buttons[tab].scrollIntoView({block:"nearest",inline:"nearest"});
-    }
-    buttons.forEach((b,i)=>{
-      b.onclick=()=>change(i);
-      b.onkeydown=ev=>{
-        const next={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[ev.key];
-        if(next!==undefined){ev.preventDefault();ev.stopPropagation();change(next);}
-      };
-    });
-    function step(n){
-      if(rows[index+n]){
-        const dest=Math.floor((index+n)/size)+1;
-        if(dest!==page){page=dest;scroll=0;draw();}
-        const trigger=find(`.aa-page [data-mg="acct-detail"][data-key="${rows[index+n].key}"]`);
-        trigger?.scrollIntoView({block:"nearest"});
-        const next=detail(rows[index+n],tab);
-        (next.querySelector(`[data-offset="${n}"]:enabled`)||next.querySelector("[data-offset]:enabled"))?.focus();
-        next.addEventListener("close",()=>{
-          if(!tools.dialog()&&trigger?.isConnected)trigger.focus({preventScroll:true});
-        });
-      }
-    }
-    d.querySelectorAll("[data-offset]").forEach(b=>b.onclick=()=>step(Number(b.dataset.offset)));
-    d.addEventListener("keydown",ev=>{
-      if(index<0||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.target.closest('[role="tablist"]'))return;
-      if(ev.key==="ArrowLeft"||ev.key==="ArrowRight"){
-        ev.preventDefault();step(ev.key==="ArrowRight"?1:-1);
-      }
-    });
-    change(tab,false);return d;
   }
 
   const tips=a=>[a.concurrent?"兼任岗位或多角色":"",a.entries.length>1?"多入口":"",
@@ -314,7 +272,7 @@ window.NodoStaffAccounts = function(host,tools) {
       <div><b>只读预演</b><small>不切换账号，不展示正式单据，不提交业务。</small></div>
       ${field("业务场景",select("aaCase",items(data.cases),"mine"))}</div>
       <section class="aa-simulation" aria-live="polite"></section>`,null,{size:"aa-simulator",
-        hint:"个人账号未开通",actions:action("账号详情","acct-detail",p.key)});
+        hint:"个人账号未开通",actions:action("开通检查","acct-detail",p.key)});
     const scene=d.querySelector("[name=aaCase]"),body=d.querySelector(".aa-simulation");
     let seq=0,menu="",op="查看";
     function display(report){
@@ -375,36 +333,40 @@ window.NodoStaffAccounts = function(host,tools) {
   function handle(cmd,key,button){
     const p=person(key);
     switch(cmd){
-      case "fix":{
-        const id=tools.dialog().dataset.person;
-        tools.edit([id],key==="roles"?"roles":"");
-        const target=tools.dialog().querySelector(`[name="${key}"]`);
-        if(target){target.focus();target.scrollIntoView({block:"center"});}
-        return;
-      }
+      case "fix":return tools.edit([tools.dialog().dataset.person],key);
       case "detail":return detail(p);
-      case "rights":return detail(p,2);
+      case "relations":return open("业务关系",heading(p)+relations(p),null);
+      case "history":{
+        const events=context().data.history.filter(x=>(["account","person"].includes(x.kind)&&x.ids.includes(p.key))||
+          x.affected?.includes(p.key)||x.expiredDrafts?.includes(p.key));
+        return open("变更记录",heading(p)+history(events,p.key),null);
+      }
+      case "review":return tools.bulkReview([...selected]);
+      case "edit":return tools.edit([...selected]);
+      case "sort":
+        if(sort===key&&direction===-1)sort="";
+        else {direction=sort===key?-1:1;sort=key;}
+        page=1;scroll=0;draw();find('[data-mg="acct-sort"][data-key="'+key+'"]')?.focus({preventScroll:true});return;
       case "preview":return preview(p);
       case "prepare":return prepare([p],true);
       case "withdraw":return withdraw(p);
       case "batch":if(selected.size)return prepare(rows.filter(x=>selected.has(x.key)),false);return;
       case "all":case "none":
         selected=new Set(cmd==="all"?rows.map(x=>x.key):[]);selection();
-        find(cmd==="all"?"[data-mg=acct-batch]":"[data-mg=acct-all]")?.focus({preventScroll:true});return;
-      case "state":
-        filter.state=key;resetPage();
-        find(".aa-page .ac-filters [aria-pressed=true]")?.focus({preventScroll:true});return;
+        find(cmd==="all"?"[data-mg=acct-batch]":"[data-aa-all]")?.focus({preventScroll:true});return;
       case "reset":
-        clear();render();find("[name=aaSearch]").focus();return;
-      case "number":
-        clear();filter.flag="number";render();find("[data-aa-filter=flag]").focus({preventScroll:true});return;
+        filter=defaults();page=1;selected.clear();scroll=0;render();requestAnimationFrame(()=>find("[name=aaSearch]")?.focus());return;
       case "prev":case "next":
         page+=cmd==="prev"?-1:1;scroll=0;draw();
         (find(`[data-mg="${button.dataset.mg}"]:enabled`)||find(".aa-pages button:enabled"))?.focus({preventScroll:true});
     }
   }
-  host.addEventListener("input",ev=>{
-    if(ev.target.name==="aaSearch"){filter.query=ev.target.value;resetPage();}
+  host.addEventListener("click",ev=>{
+    if(ev.target.closest("input,button,.staff-pop,dialog")||window.getSelection()?.toString())return;
+    const row=ev.target.closest("[data-employee]");
+    if(!row)return;
+    row.querySelector(".aa-id").focus({preventScroll:true});
+    tools.edit([row.dataset.employee]);
   });
   host.addEventListener("change",ev=>{
     const el=ev.target;
@@ -420,5 +382,5 @@ window.NodoStaffAccounts = function(host,tools) {
       selection();
     }
   });
-  return {attach,clear,render,handle};
+  return {attach,pause,clear,render,handle};
 };

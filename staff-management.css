@@ -7,7 +7,7 @@
 #staff-directory [hidden]{display:none!important}
 #staff-directory :is(.mg-check,.mg-ticks,.mg-ticks label,.mg-matrix label,.mg-pick-info,.mg-slot,.mg-section-line,
   .mg-toolbar,.mg-toolbar>div,.mg-caption,.mg-caption>div+div,.mg-tabbar,.mg-run,.mg-candidate,.mg-pick-filters,
-  .mg-hintline,.mg-tree,.mg-load,.mg-selected,.mg-person-token,.mg-tags) {
+  .mg-hintline,.mg-tree,.mg-load,.mg-person-token,.mg-tags) {
   display:flex;align-items:center;gap:9px
 }
 #staff-directory .mg-business-entry,.mg-business-entry{white-space:nowrap;flex:none}
@@ -18,26 +18,12 @@
   border:0;color:var(--sd-accent);white-space:normal;text-align:left;overflow-wrap:anywhere;font-size:12.5px}
 #staff-directory .mg-text:hover:enabled{text-decoration:underline;text-underline-offset:3px}
 #staff-directory input:is([type=checkbox],[type=radio]){accent-color:var(--mg-brand);width:15px;height:15px;flex-shrink:0;margin:0;cursor:pointer}
-#staff-directory .sd-grid .mg-check {display:inline-flex;height:31px;vertical-align:middle;margin-right:13px;cursor:pointer}
-#staff-directory .sd-grid :is(th button,td){vertical-align:middle}
-#staff-directory .sd-grid th:first-child{width:27%;padding-left:17px}
-#staff-directory .sd-grid thead th:nth-child(2){width:31%}
-#staff-directory .sd-grid tbody button{max-width:calc(100% - 30px);overflow-wrap:anywhere}
-#staff-directory .sd-status[data-pending=false]{color:var(--secondary)}
-.sd-status[data-approved=true]::before{background:var(--sd-accent)}
-.mg-muted{display:block;color:var(--secondary);font-weight:400}
-.mg-selected{padding:9px 16px;background:var(--sd-soft);flex-wrap:wrap;border-bottom:1px solid var(--line)}
-.mg-selected span{flex:1}
-#staff-directory .sd-dialog{width:min(490px,100vw)}
-#staff-directory .sd-detail .sd-id{margin-bottom:18px}
 .mg-tabbar{overflow:auto;scrollbar-width:none;min-width:0}
 #staff-directory .mg-tabbar {gap:22px}
 #staff-directory .mg-tabbar button {height:43px;border-bottom:2px solid transparent;font-size:13px;white-space:nowrap;
   flex:none;color:var(--secondary)}
 #staff-directory .mg-tabbar button[aria-pressed=true]{border-color:currentColor;color:var(--sd-accent);font-weight:600}
 #staff-directory .mg-tabbar button:hover{color:var(--sd-accent)}
-.sd-detail .mg-tabbar{border-bottom:1px solid var(--line)}
-.mg-details {margin:9px 0 18px}
 #staff-directory .mg-facts{margin:0}
 #staff-directory .mg-facts>div{display:grid;grid-template-columns:95px minmax(0,1fr);gap:10px;padding:12px 0;border-bottom:1px solid var(--sd-rule)}
 .mg-facts dt{color:var(--secondary)}
@@ -155,9 +141,6 @@
 #staff-directory .mg-ticks{gap:8px 12px}
 #staff-directory .mg-ticks label{gap:6px;cursor:pointer;line-height:1.9;overflow-wrap:anywhere}
 .mg-formbody>.mg-ticks label,.mg-extras .mg-ticks label,.mg-batch .mg-ticks label{min-width:calc(25% - 12px)}
-.mg-extras{background:var(--mg-fill);border-radius:8px;padding:10px 13px}
-.mg-extras .sd-search{width:100%;margin:10px 0}
-.mg-extras .mg-ticks{max-height:170px;overflow:auto}
 .mg-matrix{border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .mg-matrix>div{display:grid;grid-template-columns:116px minmax(0,1fr);align-items:center;padding:10px 12px}
 .mg-matrix>div+div{border-top:1px solid var(--sd-rule)}
@@ -203,11 +186,11 @@
 .mg-run span{margin-right:auto}
 .mg-load progress{max-width:82px;height:8px;accent-color:var(--mg-brand)}
 @media(prefers-reduced-motion:no-preference){
-  .mg-dialog[open],.mg-toast,.mg-info,.mg-details,.mg-layout,.mg-selected {animation:mg-appear .16s ease-out}
+  .mg-dialog[open],.mg-toast,.mg-info,.mg-layout {animation:mg-appear .16s ease-out}
   @keyframes mg-appear{from{opacity:0;translate:0 4px}to{opacity:1;translate:0}}
 }
 @container staff (max-width:840px) {
-  #staff-directory .mg-heading .sd-private,#staff-directory .mg-heading .sd-asof{display:none}
+
   .mg-split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   #staff-directory .mg-picker-list{display:flex;gap:7px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding-block:8px}
   #staff-directory .mg-picker-list button{flex:none;width:auto;max-width:215px;padding:7px 12px;min-height:34px;margin:0}
@@ -217,12 +200,12 @@
   #staff-directory .mg-toolbar{padding:10px 13px}
 }
 @container staff (max-width:620px) {
-  #staff-directory .sd-grid tbody th:first-child{width:auto;padding:0}
-  #staff-directory .sd-grid tbody tr{grid-template-columns:minmax(0,1fr) auto}
-  #staff-directory .sd-grid .mg-check{margin-right:9px}
-  #staff-directory .sd-grid tbody td:nth-child(2){padding-left:65px}
+
+
+
+
   #staff-directory .mg-heading{flex-wrap:wrap;gap:8px}
-  #staff-directory .mg-heading>div,#staff-directory .mg-selected{gap:6px}
+  #staff-directory .mg-heading>div{gap:6px}
   #staff-directory .mg-toolbar>div{flex-wrap:wrap;flex:1}
   .mg-toolbar .sd-search{width:100%;min-width:136px;flex:1}
   #staff-directory .mg-toolbar select{max-width:100%}

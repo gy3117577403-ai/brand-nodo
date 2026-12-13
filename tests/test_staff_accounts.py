@@ -41,6 +41,61 @@ class Preparation(unittest.TestCase):
         return self.read(dict(revision=self.data["revision"], action="accountPreview",
                               data=dict(id=self.ids[n], case=case, **extra)))
 
+    def test_account_edit_never_changes_roles_or_creates_logins(self):
+        self.approve(3)
+        pid = self.ids[3]
+        previous = self.data["people"][3]
+        self.send("accountEdit", dict(ids=[pid], patch=dict(contact="分机 807")))
+        self.assertEqual(self.data["people"][3], {**previous, "contact": "分机 807"})
+        self.assertTrue(self.profile(3)["approved"])
+        self.assertFalse(self.data["personalAccounts"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM office_accounts").fetchone()[0], 3)
+
+    def test_account_edit_and_role_assignment_reject_mixed_fields(self):
+        pid = self.ids[3]
+        for action, data in [
+            ("accountEdit", dict(ids=[pid], patch=dict(name="改动", roles=["admin"]))),
+            ("accountEdit", dict(ids=[pid], patch=dict(enabled=True))),
+            ("accountEdit", dict(ids=[pid], patch=dict(password=""))),
+            ("assignRoles", dict(ids=[pid], roles=["sales"], name="改动")),
+            ("assignRoles", dict(ids=[pid], roles=["unknown"])),
+            ("assignRoles", dict(ids=[pid])),
+            ("assignRoles", dict(ids=[], roles=["sales"])),
+        ]:
+            with self.subTest(action=action, fields=list(data)), self.assertRaises(Problem):
+                self.send(action, data)
+        self.assertEqual(self.read()["revision"], 0)
+
+    def test_permission_edit_invalidates_approval_and_preparation_only(self):
+        self.approve(3)
+        self.stage(3)
+        pid = self.ids[3]
+        previous = self.data["people"][3]
+        self.send("assignRoles", dict(ids=[pid], roles=["sales"]))
+        self.assertEqual(self.data["people"][3], {**previous, "roles": ["sales"]})
+        self.assertEqual(self.profile(3)["status"], "需重审")
+        self.assertTrue(self.row(3)["hasDraft"])
+        self.assertFalse(self.row(3)["prepared"])
+        self.assertFalse(self.data["personalAccounts"])
+        self.assertEqual(self.data["history"][0]["title"], "分配业务角色")
+
+    def test_account_creation_batch_and_conflict(self):
+        pid = self.send("accountEdit", dict(ids=[], create=True, patch=dict(
+            name="何雪松", department=self.data["units"][0]["id"], number="EMP-078")))
+        self.assertFalse(self.data["people"][-1]["roles"])
+        self.send("assignRoles", dict(ids=[pid, self.ids[3]], roles=["sales"]))
+        self.send("accountEdit", dict(ids=[pid, self.ids[3]], patch=dict(team="office")))
+        for p in (self.data["people"][-1], self.data["people"][3]):
+            self.assertEqual(p["roles"], ["sales"])
+            self.assertEqual(p["team"], "office")
+        with self.assertRaises(Problem):
+            self.send("accountEdit", dict(ids=[self.ids[3]], patch=dict(number="emp-078")))
+        with self.assertRaises(Problem) as err:
+            self.read(dict(revision=1, action="assignRoles", data=dict(ids=[pid], roles=[])))
+        self.assertEqual(err.exception.status, 409)
+        self.assertEqual(self.read()["revision"], 3)
+        self.assertFalse(self.data["personalAccounts"])
+
     def test_readonly_reports_no_login_or_workspace(self):
         original = self.database.read_bytes()
         result = self.check([3, 2, 1])
@@ -231,8 +286,12 @@ class Preparation(unittest.TestCase):
                 return client.request(setup.staff.MANAGE, origin=origin, data=value, route="staff-directory")[0]
             self.assertEqual(post(body), 200 if user == "000" else 403)
             if user == "001":
+                for action in ("accountEdit", "assignRoles"):
+                    self.assertEqual(post(dict(body, action=action)), 403)
                 self.assertEqual(client.request(setup.preview.preview_accounts.PATH, form={"number":"000"})[0], 200)
                 self.assertEqual(post(body), 403)
+                for action in ("accountEdit", "assignRoles"):
+                    self.assertEqual(post(dict(body, action=action)), 403)
             else:
                 self.assertEqual(post(dict(body, action="activateAccount")), 403)
         self.assertEqual(self.db.execute("SELECT count(*) FROM office_accounts").fetchone()[0], 3)

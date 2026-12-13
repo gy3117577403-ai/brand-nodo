@@ -2,8 +2,8 @@
 window.NodoStaffManagement = function(host,hooks) {
   "use strict";
   const {escape:e,icon,identity}=hooks;
-  const sections={directory:"员工目录",tree:"组织架构",units:"部门管理",jobs:"岗位管理",roles:"角色与权限",
-    access:"岗位与权限配置",accounts:"账号管理",plans:"业务预排",log:"变更记录"};
+  const sections={tree:"组织架构",units:"部门管理",jobs:"岗位管理",roles:"角色模板",identity:"身份核对",match:"岗位建议",
+    access:"权限管理",accounts:"员工账号",plans:"业务预排",log:"变更记录"};
   const values = map => Object.entries(map).map(([key,v])=>({...v,key}));
   const ref = (arr,key) => arr.find(x=>x.key===key);
   const list = arr => arr.filter(Boolean).join("、")||"—";
@@ -34,19 +34,18 @@ window.NodoStaffManagement = function(host,hooks) {
   const val=(el,name)=>el.querySelector(`[name="${name}"]`)?.value??"";
   const tools={e,icon,identity,action,primary,link,tag,options,select,field,input,search,table,facts,values,ref,items,list,
     empty,date,reason,searchMatch,checked,val,ticks};
-  let data,people,units,jobs,roles,section,focusKey="",query="",viewFilter="",chosen=new Set(),currentDialog,editor;
-  let timer,saving=false,stale=false,displayed=[],orgFilter="";
+  let data,people,units,jobs,roles,section,focusKey="",query="",viewFilter="",currentDialog,editor;
+  let timer,saving=false,stale=false,orgFilter="";
   const find=q=>host.querySelector(q);
   const person=id=>ref(people,id);
   const deptList=()=>units.filter(u=>u.active).map(u=>({key:u.key,name:u.full}));
   const nameOf=p=>p?`${p.name} · ${p.dept.full}${p.number?" · "+p.number:""}`:"—";
-  const jobNames=p=>list(p.extra.map(k=>ref(jobs,k)?.name));
   const roleNames=p=>list(p.roles.map(k=>ref(roles,k)?.name));
   const unitPeople=u=>people.filter(p=>u.parent==null||p.dept.path.includes(u));
   const context=()=>({data,people,units,jobs,roles});
   const review=window.NodoStaffAccess(host,{...tools,context,person,open,save,fail,notify,header,
-    submit:hooks.submit,edit:staffEditor,bulkReview,dialog:()=>currentDialog});
-  const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,
+    submit:hooks.submit,edit:staffEditor,bulkReview,assignRoles,dialog:()=>currentDialog});
+  const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,bulkReview,
     submit:hooks.submit,dialog:()=>currentDialog});
   const planner=window.NodoStaffPlanner({...tools,context,navigate:hooks.navigate,deptList,person,open,save,fail,render,dirty:()=>{if(editor)editor.dirty=true;},focus:id=>{focusKey=id;},getFocus:()=>focusKey});
   function attach(payload,nodes,staff,key) {
@@ -55,14 +54,14 @@ window.NodoStaffManagement = function(host,hooks) {
     for (const p of people) {p.key=data.people[p.id].id;p.profile=data.profiles[p.key];}
     jobs=values(data.jobs).sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
     roles=values(data.roles);
-    section=Object.hasOwn(sections,key)?key:"directory";
-    chosen.clear();stale=false;review.attach();accounts.attach();
+    section=Object.hasOwn(sections,key)?key:"accounts";
+    stale=false;review.attach();accounts.attach();
   }
   function reset() {
-    clearTimeout(timer);
+    clearTimeout(timer);endEditor();
     for (const d of host.querySelectorAll("dialog[open]"))d.close();
     currentDialog=editor=data=units=people=jobs=roles=null;
-    focusKey=query=viewFilter=orgFilter="";displayed=[];chosen.clear();
+    focusKey=query=viewFilter=orgFilter="";
     saving=stale=false;planner.clear();review.clear();accounts.clear();
   }
   function notify(message) {
@@ -138,11 +137,38 @@ window.NodoStaffManagement = function(host,hooks) {
     }
   }
   function header(extra="") {
-    const latest=data.history[0];
-    return `<header class="sd-heading mg-heading"><div><h1>${sections[section]}</h1><span class="sd-private">${icon("lock")}仅管理员可见</span></div>
-      <div>${section==="directory"?`<span class="sd-asof">名单日期　${e(data.asOf)}</span>`:""}
-      ${latest&&data.canUndo?link("撤销上次修改","undo"):""}${action("刷新","reload")}${extra}</div></header>`;
+    const rights=["access","match","roles"].includes(section);
+    const home=rights?"access":"accounts";
+    const back=section===home?"":`<button type="button" class="sd-icon" data-mg="goto" data-key="${home}" aria-label="返回${sections[home]}">${icon("left")}</button>`;
+    const links=(rights?["log"]:["tree","units","jobs","identity","plans","log"])
+      .filter(x=>x!==section).map(x=>link(sections[x],"goto",x)).join("");
+    return `<header class="sd-heading mg-heading"><div>${back}<h1>${sections[section]}</h1></div>
+      <div><button type="button" class="sd-button" popovertarget="mg-more">更多${icon("down")}</button>
+      <div id="mg-more" popover="auto" class="staff-pop staff-menu">${links}<hr>
+        ${data.history.length&&data.canUndo?link("撤销上次修改","undo"):""}${link("刷新名单","reload")}</div>
+      ${extra}</div></header>`;
   }
+  // Keep menus above scrolling tables. Native popovers provide light dismissal and Escape.
+  host.addEventListener("beforetoggle",ev=>{
+    const panel=ev.target;
+    if(ev.newState!=="open"||!panel.matches(".staff-pop"))return;
+    const anchor=find('[popovertarget="'+panel.id+'"]');
+    if(!anchor)return;
+    panel.dataset.gridTop=String(anchor.closest(".ac-grid")?.scrollTop??0);
+    const rect=anchor.getBoundingClientRect();
+    const width=panel.classList.contains("aa-filters")?282:158;
+    panel.style.right=Math.max(12,Math.min(innerWidth-width-12,innerWidth-rect.right))+"px";
+    const above=innerHeight-rect.bottom<245 && rect.top>innerHeight-rect.bottom;
+    panel.style.top=above?"auto":rect.bottom+6+"px";
+    panel.style.bottom=above?innerHeight-rect.top+6+"px":"auto";
+    panel.style.maxHeight=Math.max(90,(above?rect.top:innerHeight-rect.bottom)-20)+"px";
+  },true);
+  host.addEventListener("scroll",ev=>{
+    if(!ev.target.matches(".ac-grid"))return;
+    const panel=ev.target.querySelector(".staff-pop:popover-open");
+    // Ignore a scroll event queued before the menu opened, e.g. just after filtering.
+    if(panel&&Math.abs(ev.target.scrollTop-Number(panel.dataset.gridTop))>1)panel.hidePopover();
+  },true);
   function history(rows,pid="") {
     return rows.length?`<ol class="mg-events">${rows.map(row=>{
       const delta=pid?row.changes[pid]||[]:Object.values(row.changes).flat();
@@ -169,64 +195,102 @@ window.NodoStaffManagement = function(host,hooks) {
       ${facts(Object.entries(r.rights).map(([m,ops])=>[m,["查看",...ops].join("、")]))}
       <p>敏感字段　${e(list(r.sensitive))}</p></section>`).join(""):empty("暂未分配业务角色")}`;
   }
-  function detail(p,tab=0) {
-    const tabs=["基本资料","任职信息","权限配置","变更记录"];
-    const content=[
-      ()=>facts([["姓名",p.name],["正式工号",p.number||"未填写"],["在职状态",p.status],["联系方式",p.contact||"未填写"],
-        ["复核状态",p.review],["个人账号","未开通"],["名单日期",data.asOf]]),
-      ()=>facts([["部门路径",p.dept.full],["主岗位",p.title||"待补充"],["兼任岗位",jobNames(p)],
-        ["直属主管",person(p.manager)?.name||"未设置"],["办理组",p.group||"未配置"],["业务角色",roleNames(p)]]),
-      ()=>access(p),()=>history(data.history.filter(row=>row.kind==="person"&&row.ids.includes(p.key)||row.affected?.includes(p.key)),p.key)
-    ];
-    return `<div class="mg-tabbar">${tabs.map((s,i)=>`<button type="button" data-profile-tab="${i}" aria-pressed="${tab===i}">${s}</button>`).join("")}</div>
-      <div class="mg-details">${content[tab]()}</div>${tab!==3?primary(tab===2?"配置权限":tab===1?"调整任职":"编辑档案","edit",p.key):""}`;
+  let accountEditor,unmountEditor;
+  function detachEditor() {
+    unmountEditor?.();unmountEditor=null;
+    find(".staff-mount")?.remove();
   }
-
-
-  function staffEditor(ids,mode="") {
-    const bulk=ids.length>1,create=!ids.length;
-    const p=bulk||create?{status:"在职",extra:[],roles:[],review:"待复核"}:person(ids[0]);
-    const active=jobs.filter(j=>j.active||p.job===j.key||p.extra.includes(j.key));
-    const allRoles=roles.filter(r=>r.active||p.roles.includes(r.key));
-    const managers=people.filter(x=>!ids.includes(x.key)&&!x.profile.secondary&&(x.active||x.key===p.manager)).map(x=>({key:x.key,name:nameOf(x)}));
-    if(!bulk)managers.unshift({key:"head",name:"无直属主管（已核实）"});
-    const row=(key,title,control,wide=false)=>bulk?
-      `<div class="mg-batch mg-wide"><label><input type="checkbox" name="change" value="${key}">${title}</label>
-        <fieldset disabled>${control}</fieldset></div>`:field(title,control,wide);
-    const startUnit=create?units[hooks.unit()]?.key:"";
-    const reviewOptions=p.review==="暂无复核记录"?["暂无复核记录","待复核","已复核"]:["待复核","已复核"];
-    const selectJob=select("job",active,p.job,"待补充");
-    const teamPick=select("team",data.catalog.teams,p.team,"继承部门办理组");
-    const chooseRoles=ticks("roles",allRoles,p.roles);
-    const intro=bulk?`<p class="mg-callout">已选择 ${ids.length} 人。仅修改勾选项，角色将整体替换。${ids.map(id=>e(nameOf(person(id)))).join("，")}</p>`:
-      `<h3>基本资料</h3><div class="mg-fields">${field("姓名 *",input("name",p.name,"请输入姓名",60,"required autofocus"))}
-      ${field("正式工号",input("number",p.number||"","待人事确认",32))}
-      ${field("联系方式",input("contact",p.contact,"选填",100))}
-      ${row("status","在职状态",select("status",["在职","停用","离职"],p.status))}</div><h3>任职信息</h3>`;
-    const body=`${p.profile?review.editHelp(p):""}${intro}<div class="mg-fields">
-      ${row("department","所属部门",select("department",units.filter(u=>u.active||u===p.dept).map(u=>({key:u.key,name:u.full})),p.dept?.key||startUnit),true)}
-      ${row("job","主岗位",selectJob)}${row("manager","直属主管",select("manager",managers,p.head?"head":p.manager,"未设置"))}
-      ${bulk?row("status","在职状态",select("status",["在职","停用","离职"],p.status)):
-        `<details class="mg-wide mg-extras"><summary>兼任岗位　${e(jobNames(p))}</summary>${search("查找兼任岗位","","extraSearch")}${ticks("extra",active,p.extra)}</details>`}
-      ${row("review","复核状态",select("review",reviewOptions,p.review))}
-      ${row("team","办理组",teamPick)}</div>
-      <h3 id="mg-role-assign">业务角色</h3><p class="mg-sub">角色可用于业务预排。更改已确认的权限需重审，不会开通账号。</p>
-      ${bulk?row("roles","业务角色",chooseRoles):chooseRoles}
-      <div class="mg-fields mg-last">${reason()}</div>`;
-    const submit=d=>{
-      const keys=bulk?checked(d,"change"):["name","contact","number","status","job","department","manager","review","team","roles","extra"];
+  function endEditor() {
+    const pending=accountEditor;
+    accountEditor=null;detachEditor();
+    if(pending?.origin?.isConnected)pending.origin.focus({preventScroll:true});
+  }
+  function showEditor() {
+    const owner=accountEditor;
+    const mount=document.createElement("div");
+    mount.className="staff-mount";host.append(mount);
+    unmountEditor=window.WorkbenchArcScope.mountStaffEditor(mount,{
+      ...owner,
+      onChange(draft,dirty){owner.draft=draft;owner.dirty=dirty;},
+      onClose(){if(owner===accountEditor)endEditor();},
+      onReload(){if(owner===accountEditor)hooks.reload();},
+      async onSave(draft) {
+        if(saving||owner!==accountEditor)return;
+        const {ids,create}=owner;
+        const {reason,manager,...rest}=draft;
+        const patch=Object.fromEntries(Object.entries(rest).filter(([key,value])=>
+          create||JSON.stringify(value)!==JSON.stringify(owner.initial[key])));
+        if(create||manager!==owner.initial.manager){
+          patch.head=manager==="head";patch.manager=patch.head?"":manager;
+        }
+        if(!Object.keys(patch).length)throw new Error("请先修改账号资料。备注会随修改一起保存。");
+        saving=true;
+        try{
+          const payload=await hooks.submit({revision:data.revision,action:"accountEdit",data:{ids,create,patch},reason:reason.trim()});
+          if(!payload||owner!==accountEditor)return;
+          const event=payload.history[0];
+          endEditor();
+          hooks.apply(payload);
+          notify((create?"已新增员工，个人登录未开通":"账号资料已保存")+
+            (event.affected?.length?"，权限需重审":"")+(event.expiredDrafts?.length?"，账号准备已失效":""));
+          const row=find('[data-mg="edit"][data-key="'+event.ids[0]+'"]');
+          (row||find(".ac-grid"))?.focus({preventScroll:true});
+        }finally{if(!accountEditor||owner===accountEditor)saving=false;}
+      }
+    });
+  }
+  function staffEditor(ids,focus="") {
+    if(saving||accountEditor)return;
+    if(ids.length>1)return bulkEditor(ids);
+    close(true);
+    const create=!ids.length,p=create?null:person(ids[0]);
+    const initial={name:p?.name||"",number:p?.number||"",contact:p?.contact||"",department:p?.dept.key||"",
+      status:p?.status||"在职",job:p?.job||"",extra:p?.extra||[],team:p?.team||"",
+      review:p?.review||"待复核",manager:p?.head?"head":p?.manager||"",reason:""};
+    const toChoice=(value,label)=>({value,label});
+    accountEditor={ids,initial,draft:initial,dirty:false,create,focus,origin:document.activeElement,
+      confirmed:p?.profile.approved,staged:p&&data.accountChecks[p.key]?.prepared,
+      departments:units.filter(u=>u.active||u===p?.dept).map(u=>toChoice(u.key,u.full)),
+      jobs:jobs.filter(j=>j.active||p?.job===j.key||p?.extra.includes(j.key)).map(j=>toChoice(j.key,j.name)),
+      teams:data.catalog.teams,managers:[toChoice("head","无直属主管（已核实）"),
+        ...people.filter(x=>x!==p&&(!x.profile.secondary&&x.active||x.key===p?.manager)).map(x=>toChoice(x.key,nameOf(x)))]};
+    showEditor();
+  }
+  function bulkEditor(ids){
+    const row=(key,title,control)=>`<div class="mg-batch mg-wide"><label><input type="checkbox" name="change" value="${key}">${title}</label>
+      <fieldset disabled>${control}</fieldset></div>`;
+    const managers=people.filter(x=>!ids.includes(x.key)&&!x.profile.secondary&&x.active).map(x=>({key:x.key,name:nameOf(x)}));
+    const body=`<p class="mg-callout">已选择 ${ids.length} 人。仅更新勾选项。</p>
+      <details><summary>查看所选员工</summary>${ids.map(id=>e(nameOf(person(id)))).join("，")}</details><div class="mg-fields">
+      ${row("department","所属部门",select("department",deptList()))}
+      ${row("job","主岗位",select("job",jobs.filter(j=>j.active),"","待补充"))}
+      ${row("manager","直属主管",select("manager",managers,"","未设置"))}
+      ${row("status","在职状态",select("status",["在职","停用","离职"]))}
+      ${row("review","复核状态",select("review",["待复核","已复核"]))}
+      ${row("team","办理组",select("team",data.catalog.teams,"","继承部门办理组"))}${reason()}</div>`;
+    const dlg=open("批量修改",body,d=>{
+      const keys=checked(d,"change");
       if(!keys.length)return fail("请勾选需要修改的内容。");
-      const patch=Object.fromEntries(keys.map(k=>[k,["roles","extra"].includes(k)?checked(d,k):val(d,k).trim()]));
-      if(!bulk){patch.head=patch.manager==="head";if(patch.head)patch.manager="";}
-      save("person",{ids,patch,create},val(d,"reason"));
-    };
-    const dlg=open(create?"新增员工":bulk?"批量修改":`编辑档案 · ${p.name}`,body,submit,
-      {size:"wide",submit:bulk?`保存 ${ids.length} 人`:"保存档案",hint:"仅更新员工档案"});
+      const patch=Object.fromEntries(keys.map(k=>[k,val(d,k)]));
+      save("accountEdit",{ids,patch},val(d,"reason"));
+    },{submit:`保存 ${ids.length} 人`});
     dlg.querySelectorAll("[name=change]").forEach(box=>box.onchange=()=>box.closest(".mg-batch").querySelector("fieldset").disabled=!box.checked);
-    const searchJobs=dlg.querySelector("[name=extraSearch]");
-    if(searchJobs)searchJobs.oninput=()=>dlg.querySelectorAll(".mg-extras .mg-ticks label").forEach(l=>l.hidden=!searchMatch(l.innerText||l.textContent,searchJobs.value));
-    if(mode==="roles")dlg.querySelector("#mg-role-assign").scrollIntoView({block:"start"});
-    if(mode==="post")dlg.querySelector("[name=department]").focus();
+  }
+  function assignRoles(ids){
+    const selected=ids.map(person);
+    const single=ids.length===1?selected[0]:null;
+    if(!ids.length||selected.some(p=>p.profile.secondary))return notify("请在主档案上分配角色。");
+    const available=roles.filter(r=>r.active||single?.roles.includes(r.key));
+    const body=`<div class="mg-assign">${single?`${identity(single)}<div><strong>${e(single.name)}</strong><small>${e(single.dept.full)} · ${e(single.title||"未指定岗位")}</small></div>`:`<strong>已选 ${ids.length} 人</strong>`}</div>
+      ${single?"":`<p class="mg-callout is-warning">本次将替换所选员工的全部业务角色。</p>${table(["员工","当前角色"],selected.map(p=>`<tr><td>${e(nameOf(p))}</td><td>${e(roleNames(p))}</td></tr>`).join(""))}`}
+      <h3>业务角色</h3><div class="mg-role-list">${available.map(r=>`<label><input type="checkbox" name="roles" value="${r.key}" ${single?.roles.includes(r.key)?"checked":""}>
+        <span>${e(r.name)}${r.active?"":tag("已停用")}<small>${e(r.scope)} · ${e(r.desk)}</small></span></label>`).join("")}</div>
+      <p class="mg-sub">保存后需核验权限，个人登录保持关闭。</p>${reason()}`;
+    open("分配角色",body,d=>{
+      const assigned=checked(d,"roles");
+      if(!single&&!assigned.length)return fail("批量替换时请至少选择一个角色。");
+      save("assignRoles",{ids,roles:assigned},val(d,"reason"));
+    },{size:"wide",submit:single?"保存角色":`替换 ${ids.length} 人的角色`});
   }
   function catalogEditor(kind,key="") {
     const isUnit=kind==="unit", source=isUnit?units:jobs;
@@ -280,37 +344,10 @@ window.NodoStaffManagement = function(host,hooks) {
     const unknown=rows.some(x=>x.review==="暂无复核记录");
     const blocked=missing.length||unknown||reviewed===ids.length;
     open("批量复核",`<p class="mg-callout">${missing.length?`有 ${missing.length} 人缺少主岗位，请先补齐或取消选择。`:
-      unknown?"缺少复核记录的员工需单独核实，并在编辑档案时填写复核依据。":blocked?"所选员工都已复核。":`请逐项核对姓名、部门和岗位。保存后将有 ${ids.length-reviewed} 人标记为已复核。`}</p>
+      unknown?"缺少复核记录的员工需单独核实，并在编辑账号时填写复核依据。":blocked?"所选员工都已复核。":`请逐项核对姓名、部门和岗位。保存后将有 ${ids.length-reviewed} 人标记为已复核。`}</p>
       ${table(["姓名","部门","主岗位","复核状态"],rows.map(p=>`<tr><td>${e(p.name)}</td><td>${e(p.dept.full)}</td><td>${e(p.title||"待补充")}</td><td>${e(p.review)}</td></tr>`).join(""))}`,
-      blocked?null:()=>save("person",{ids,patch:{review:"已复核"}}),{size:"wide",submit:"确认复核"});
+      blocked?null:()=>save("accountEdit",{ids,patch:{review:"已复核"}}),{size:"wide",submit:"确认复核"});
   }
-  function selection(rows) {
-    displayed=rows;
-    const bar=find(".mg-selected"),all=find("[data-select-all]");
-    if(!bar||!all)return;
-    const count=rows.filter(p=>chosen.has(p.key)).length;
-    all.checked=rows.length>0&&count===rows.length;all.indeterminate=!!count&&!all.checked;all.disabled=!rows.length;
-    bar.hidden=!chosen.size;
-    const outside=chosen.size-hooks.rows().filter(p=>chosen.has(p.key)).length;
-    if(chosen.size)bar.innerHTML=`<b>已选 ${chosen.size} 人</b>${outside?tag("含 "+outside+" 名筛选外人员","warm"):""}${link("选中全部筛选结果","match")}<span></span>${action("批量修改","batch")}${primary("批量复核","review")}${link("取消选择","none")}`;
-    host.querySelectorAll("[data-select-person]").forEach(x=>x.checked=chosen.has(x.dataset.selectPerson));
-  }
-  function selectStaff() {
-    return `<label class="mg-check"><input type="checkbox" aria-label="选择本页员工" data-select-all></label>`;
-  }
-  const checkbox=p=>`<label class="mg-check"><input type="checkbox" data-select-person="${p.key}" aria-label="选择${e(p.name)}，${e(p.dept.full)}"></label>`;
-  host.addEventListener("change",ev=>{
-    if(ev.target.hasAttribute("data-select-all")){
-      for(const p of displayed) ev.target.checked?chosen.add(p.key):chosen.delete(p.key);
-      selection(displayed);
-    }
-    if(ev.target.hasAttribute("data-select-person")){
-      ev.target.checked?chosen.add(ev.target.dataset.selectPerson):chosen.delete(ev.target.dataset.selectPerson);
-      selection(displayed);
-    }
-  });
-
-
   const badge=x=>tag(x.active?"启用":"停用",x.active?"good":"muted");
   function listing(rows,fn) {
     const active=ref(rows,focusKey)||rows[0];focusKey=active?.key||"";
@@ -327,7 +364,7 @@ window.NodoStaffManagement = function(host,hooks) {
       ${!p.active?tag(p.status,"muted"):""}</td>
       <td title="${e(p.dept.full)}">${e(p.dept.name)}<small>${e(p.title||"待补充")}</small></td><td>${e(p.group||"未配置")}</td>
       <td><span title="${e(roleNames(p))}">${e(ref(roles,p.roles[0])?.name||"—")}${p.roles.length>1?" "+tag("+"+(p.roles.length-1)):""}</span></td><td>${tag(p.review,p.review==="已复核"?"good":"warm")}</td>
-      <td>${link("编辑档案","edit",p.key)}</td></tr>`).join(""),"当前范围暂无员工");
+      <td>${link("编辑账号","edit",p.key)}</td></tr>`).join(""),"当前范围暂无员工");
   }
   function inherited(u) {
     for(let x=u;x;x=units[x.parent])if(x.team)return x.team+(x===u?"":" · 继承");
@@ -392,10 +429,9 @@ window.NodoStaffManagement = function(host,hooks) {
     }
   }
   function render() {
-    const add={directory:primary("新增员工","new"),tree:primary("新增部门","unit"),units:primary("新增部门","unit"),
+    const add={tree:primary("新增部门","unit"),units:primary("新增部门","unit"),
       jobs:primary("新增岗位","job"),roles:primary("新增角色","role"),plans:primary("新建预排","plan")};
-    if(section==="directory")return header(action("岗位与权限配置","configure")+add.directory);
-    if(section==="access")return review.render();
+    if(["access","match","identity"].includes(section))return review.render(section==="access"?"verify":section);
     if(section==="accounts")return accounts.render();
     const counts={tree:`${units.length} 个组织节点　·　${people.length} 人`,units:`${units.length} 个组织节点`,
       jobs:`${jobs.length} 个岗位`,roles:`${roles.length} 个角色`,log:`${data.history.length} 次变更`};
@@ -412,7 +448,7 @@ window.NodoStaffManagement = function(host,hooks) {
   function editFromList(id) {
     const p=person(id);
     open("权限预览",`<h2>${e(p.name)}</h2><p class="mg-sub">${e(p.dept.full)}　·　${e(p.title||"待补充")}</p>${access(p)}`,
-      null,{actions:action("编辑档案","edit",id)});
+      null,{actions:action("编辑账号","edit",id)});
   }
   host.addEventListener("input",ev=>{
     if(!data||!ev.target.closest(".mg-layout"))return;
@@ -428,33 +464,32 @@ window.NodoStaffManagement = function(host,hooks) {
     const btn=ev.target.closest("[data-mg]");
     if(!btn||!data)return;
     const {mg:cmd,key}=btn.dataset;
+    btn.closest(".staff-pop")?.hidePopover();
     if(cmd==="reload")return hooks.reload();
     if(saving)return;
     if(cmd==="stay"){btn.closest(".mg-error").hidden=true;return;}
     if(cmd==="dismiss"||cmd==="discard")return close(cmd==="discard");
     if(cmd==="undo")return undo();
     if(cmd==="new")return staffEditor([]);
-    if(cmd==="configure")return hooks.navigate("access");
+    if(cmd==="goto")return hooks.navigate(key==="accounts"?"":key);
+    if(cmd==="roles-for"||cmd==="verify-for"){
+      const p=person(key);
+      const target=p.profile.secondary?p.profile.identity.primary:key;
+      hooks.navigate("access");
+      // Route by section only. Resolve the employee by internal key, even for identical names.
+      if(section==="access"){
+        const control=find(`[data-mg="${cmd==="roles-for"?"assign":"ac-check"}"][data-key="${target}"]`);
+        control?.scrollIntoView({block:"center"});control?.focus({preventScroll:true});control?.click();
+      }
+      return;
+    }
+    if(cmd==="assign")return assignRoles([key]);
     if(cmd.startsWith("acct-")){
       if(editor?.dirty)return close();
       return accounts.handle(cmd.slice(5),key,btn);
     }
-    if(cmd.startsWith("ac-")){
-      find(".sd-dialog[open]")?.close();
-      return review.handle(cmd.slice(3),key,btn);
-    }
-    if(cmd==="edit"){
-      const tab=host.querySelector("[data-profile-tab][aria-pressed=true]")?.dataset.profileTab;
-      const dialog=find(".sd-dialog[open]");
-      if(dialog)dialog.close();
-      return staffEditor([key],tab==="1"?"post":tab==="2"?"roles":"");
-    }
-    if(cmd==="review")return bulkReview([...chosen]);
-    if(cmd==="batch")return staffEditor([...chosen]);
-    if(cmd==="match"||cmd==="none"){
-      chosen=new Set(cmd==="match"?hooks.rows().map(p=>p.key):[]);
-      selection(displayed);return;
-    }
+    if(cmd.startsWith("ac-"))return review.handle(cmd.slice(3),key,btn);
+    if(cmd==="edit")return staffEditor([key]);
     if(cmd==="focus"||cmd==="drill"){
       focusKey=key;
       if(cmd==="drill"){query="";find("[name=query]").value="";}
@@ -466,16 +501,21 @@ window.NodoStaffManagement = function(host,hooks) {
     if(cmd==="preview")return editFromList(key);
     planner.handle(cmd,key,btn);
   });
-  return {attach,reset,render,detail,selectStaff,checkbox,selection,notice:notify,
-    resetChosen(){chosen.clear();}, get section(){return section;},
+  return {attach,reset,render,get section(){return section;},
     pauseEditor(){
+      detachEditor();accounts.pause();
       const picker=find(".mg-person-picker");
       if(picker){picker.close();picker.remove();}
       if(currentDialog){currentDialog.close();currentDialog.remove();}
     },
     restoreEditor(){
+      if(accountEditor)showEditor();
       if(currentDialog){host.append(currentDialog);currentDialog.showModal();}
     },
-    go(key){close(true);query=viewFilter=focusKey=orgFilter="";chosen.clear();review.clear();accounts.clear();section=Object.hasOwn(sections,key)?key:"directory";},
-    get title(){return sections[section];},get dirty(){return !!editor?.dirty;},get busy(){return saving;}};
+    go(key){
+      endEditor();close(true);query=viewFilter=focusKey=orgFilter="";
+      review.clear();accounts.attach();
+      section=Object.hasOwn(sections,key)?key:"accounts";
+    },
+    get title(){return sections[section];},get dirty(){return !!(accountEditor?.dirty||editor?.dirty);},get busy(){return saving;}};
 };

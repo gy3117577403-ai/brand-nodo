@@ -65,7 +65,7 @@ def build(source_repo, staging, reuse):
                  "office-sales-interface.patch", "office-sales-funnel.patch", "office-sales-ledger.patch",
                  "office-sales-approval-nav.patch", "office-sales-motion.patch", "office-sales-handling.patch",
                  "office-sales-fulfillment.patch", "office-sales-staff.patch", "office-sales-organization.patch",
-                 "office-sales-access.patch", "office-sales-accounts.patch"):
+                 "office-sales-access.patch", "office-sales-accounts.patch", "office-sales-staff-edit.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")
@@ -75,8 +75,10 @@ def build(source_repo, staging, reuse):
         relative = Path("arc-segmented-control", "src", path)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
     for name in ("quote-grid-workbook.ts", "sales-home-presentation.ts", "sales-home-polish.css", "nodo-interface.css",
-                 "workspace-motion.ts", "workspace-motion.css"):
+                 "workspace-motion.ts", "workspace-motion.css", "staff-editor.tsx",
+                 "arc/search-field/search-field.tsx", "arc/search-field/search-field.module.css"):
         relative = Path("arc-segmented-control", "src", name)
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
     # The sales dashboard is a separate entry point from the pinned supervisor report.
     funnel = Path("arc-segmented-control/src/sales-funnel")

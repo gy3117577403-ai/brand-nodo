@@ -1,19 +1,11 @@
 /* Organization review uses the workbench palette and a single pinned list. */
 #staff-directory .ac-page{overflow:hidden;--ac-gap:clamp(12px,1.7cqi,24px)}
-.ac-tools,.ac-find,.ac-tabs,.ac-foot,.ac-foot>div,.ac-flags,.ac-name,.ac-who,.ac-profile,.ac-mini,.ac-reason,.ac-pair,.ac-filters {
+.ac-tools,.ac-find,.ac-foot,.ac-foot>div,.ac-flags,.ac-name,.ac-who,.ac-profile,.ac-mini,.ac-reason,.ac-pair,.ac-filters {
   display:flex;align-items:center;gap:10px;min-width:0
 }
 .ac-page b,.ac-profile b,.ac-scope b,.ac-reason b {font-weight:580}
 .ac-tools,.ac-foot,.ac-reason,.ac-profile {justify-content:space-between}
 .ac-tools,.ac-foot {padding:13px var(--ac-gap);flex:none}
-.ac-tabs {gap:3px;background:var(--mg-fill);border:1px solid var(--sd-rule);border-radius:10px;padding:3px}
-#staff-directory .ac-tabs button {
-  color:var(--secondary);min-height:30px;white-space:nowrap;padding:0 clamp(10px,1.2cqi,18px);
-  font-size:13px;font-weight:520;border-radius:7px;flex:1
-}
-#staff-directory .ac-tabs button:hover {color:var(--text)}
-#staff-directory .ac-tabs button[aria-pressed=true] {color:var(--mg-brand);background:var(--surface);
-  box-shadow:0 1px 4px #10273b1c,0 0 0 1px var(--sd-rule);font-weight:630}
 #staff-directory .ac-find select {height:35px;max-width:clamp(115px,16cqi,220px);text-overflow:ellipsis;min-width:0}
 #staff-directory .ac-find .sd-search {width:clamp(180px,23cqi,286px);height:35px;min-width:0}
 .ac-filters {gap:4px 8px;padding:0 calc(var(--ac-gap) - 7px) 8px;flex:none;flex-wrap:wrap}
@@ -35,6 +27,8 @@
 .ac-grid :is(td,th):nth-child(2) {width:18%}
 .ac-grid :is(td,th):nth-child(3) {width:20%}
 .ac-grid tr:hover {background:var(--mg-fill)}
+.ac-grid tr[data-permission-row] {cursor:pointer}
+.ac-grid tr[data-permission-row]:hover .ac-name b {color:var(--sd-accent)}
 .ac-grid tr.ac-selected {background:var(--sd-soft)}
 .ac-grid small,.ac-profile small,.ac-reason small,.ac-scope small {display:block;margin-top:2px;font-size:12px;color:var(--secondary)}
 .ac-who {gap:13px}
@@ -103,11 +97,10 @@
 @container staff (max-width:600px){
   .ac-page .ac-filters{display:none}
   #staff-directory .ac-page .ac-picker{display:flex;align-items:center;justify-content:space-between;margin:0 12px 7px;width:calc(100% - 24px);max-width:100%}
-  .ac-tabs,.ac-find {width:100%}
+  .ac-find {width:100%}
   .ac-tools {gap:9px;padding-block:10px}
   .ac-info{padding-block:2px 8px;font-size:12px}
   .ac-page .ac-filters {padding-bottom:6px}
-  #staff-directory .ac-tabs button {padding:0 5px;font-size:12.5px}
   #staff-directory .ac-filters button {padding:4px 6px;font-size:12px}
   #staff-directory .ac-find select {max-width:35%}
   .ac-who{gap:7px}

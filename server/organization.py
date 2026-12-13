@@ -254,7 +254,16 @@ def apply(state, command, catalog, taken):
     need(type(data) is dict, "请提供有效的编辑内容。")
     if action == "accountDraft":
         return preparation.change(state, data, command.get("reason"), catalog, taken)
-    if action == "person":
+    if action == "accountEdit":
+        fields(data.get("patch"), PERSON - {"roles"})
+        event = update_people(state, data, catalog["teams"], command.get("reason"))
+    elif action == "assignRoles":
+        fields(data, {"ids", "roles"})
+        need(bool(data.get("ids")) and isinstance(data.get("roles"), list), "请提供员工与角色列表。")
+        event = update_people(state, {"ids": data["ids"], "patch": {"roles": data["roles"]}},
+                              catalog["teams"], command.get("reason"))
+        event["title"] = "分配业务角色"
+    elif action == "person":
         event = update_people(state, data, catalog["teams"], command.get("reason"))
     elif action == "identity":
         event = identity.change(state, data, command.get("reason"))
