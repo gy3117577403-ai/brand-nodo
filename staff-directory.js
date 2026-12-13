@@ -342,6 +342,7 @@ window.NodoStaffDirectory = function (host,navigate) {
       if(dialog?.open)dialog.close();
       admin.go(section());display();
     }
+    else if(data)document.title=admin.title+" · NODO";
   }
   window.addEventListener("beforeunload",ev=>{
     if(active&&(admin.dirty||admin.busy)){ev.preventDefault();ev.returnValue="";}

@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 STATIC = {
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
-    "/staff-planning.js",
+    "/staff-planning.js", "/staff-access.js", "/staff-access.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",

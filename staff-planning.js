@@ -67,7 +67,7 @@ window.NodoStaffPlanner=function(t){
           <td>${e(names(p.slots[stepOf(p).label]))}</td><td>${e(p.due||"—")}</td><td>${link("查看流程","viewPlan",p.key)}</td></tr>`).join(""),"暂无模拟待办")}</div>`;
     }
     const rows=plans.filter(p=>(!filter||stateOf(p)===filter)&&match(p));
-    const eligibleCount=context().people.filter(p=>p.active&&p.review==="已复核"&&p.group&&p.job&&p.roles.length).length;
+    const eligibleCount=context().people.filter(p=>p.active&&p.review==="已复核"&&p.group&&p.job&&p.roles.length&&!p.profile.planningBlocked).length;
     if(!rows.length&&!plans.length&&!eligibleCount)return intro+empty("先配置首批计划负责人",
       `<p>在员工目录核对岗位，指定办理组和业务角色，再确认复核。完成后即可预排，无需开通账号。</p>
       ${primary("前往员工目录","directory")} ${link("查看角色权限","viewRoles")}`);
@@ -79,6 +79,8 @@ window.NodoStaffPlanner=function(t){
       ${detail(selected)}</div>`;
   }
   function eligible(p,step) {
+    if(p.profile.secondary)return "请使用主档案";
+    if(p.profile.planningBlocked)return "权限已撤回或需重审";
     if(!p.active)return "非在职";
     if(p.review!=="已复核")return "待复核";
     if(!p.title)return "岗位未填";

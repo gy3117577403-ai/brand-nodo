@@ -120,14 +120,17 @@ def catalog(database, company):
 
 def allowed(state, pid, group, step):
     from organization import team_of
+    from staff_access import for_person, Resource
     person = state["people"].get(pid)
     if not person or person["status"] != "在职" or person["review"] != "已复核" or not person["job"]:
         return False
     if team_of(state, person) != group:
         return False
-    return any(state["roles"][rid]["active"] and
-               step["op"] in state["roles"][rid]["rights"].get(step["menu"], [])
-               for rid in person["roles"])
+    # A candidate receives exactly this assignment. Same-person conflicts are
+    # checked across the actual slots in issues() below, never supplied by a client.
+    policy = for_person(state, pid, [group], "planning", rehearsal=True)
+    task = Resource("", person["department"], group, (pid,), "separate", "planning")
+    return bool(policy.grants(step["menu"], step["op"], task))
 
 
 def find_source(catalog, flow, source):

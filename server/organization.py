@@ -12,6 +12,9 @@ import uuid
 from workspace_common import encoded, need, string
 import staff_directory as directory
 import staff_planning as planning
+import staff_identity as identity
+import staff_access as access
+import staff_matching as matching
 
 
 def ident():
@@ -68,10 +71,10 @@ STATUS = ("在职", "停用", "离职")
 LABELS = dict(name="名称", department="所属部门", number="正式工号", contact="联系方式", status="在职状态",
               job="主岗位", extra="兼任岗位", manager="直属主管", review="复核状态", team="办理组",
               roles="业务角色", parent="上级部门", kind="组织类型", active="启用状态", rights="菜单与操作",
-              scope="数据范围", sensitive="敏感字段", desk="工作台")
+              scope="数据范围", sensitive="敏感字段", desk="工作台", head="已核实无直属主管")
 LINKS = dict(department="units", parent="units", manager="people", job="jobs", extra="jobs", roles="roles")
 BATCH = {"department", "job", "status", "review", "team", "roles", "manager"}
-PERSON = BATCH | {"name", "number", "contact", "extra"}
+PERSON = BATCH | {"name", "number", "contact", "extra", "head"}
 
 
 def explain(state, key, value):
@@ -80,6 +83,8 @@ def explain(state, key, value):
         return "、".join(state[LINKS[key]][x]["name"] for x in items if x) or "未设置"
     if key == "active":
         return "启用" if value else "停用"
+    if key == "head":
+        return "是" if value else "否"
     if key == "rights":
         return "，".join(m + "（" + "、".join(ops) + "）" for m, ops in value.items()) or "未配置"
     if key == "kind":
@@ -131,7 +136,7 @@ def check_all(state):
     for pid, p in people.items():
         check_chain(people, pid, "manager", "直属主管关系存在循环，请重新选择。")
         if p["number"]:
-            code = p["number"].casefold()
+            code = identity.normalize(p["number"])
             need(code not in numbers, "正式工号已使用，不能重复。")
             numbers.add(code)
         need(not p["job"] or p["job"] not in p["extra"], "主岗位不能同时作为兼任岗位。")
@@ -143,9 +148,10 @@ def check_all(state):
         need(all(roles[r]["active"] for r in p["roles"]), "角色已停用或仍有在职员工使用。")
         if p["manager"]:
             need(people[p["manager"]]["status"] == "在职", "请先调整下属的直属主管，或选择在职主管。")
+    identity.check(state)
 
 
-def update_people(state, payload, teams):
+def update_people(state, payload, teams, reason=""):
     fields(payload, {"ids", "patch", "create"})
     people, patch = state["people"], payload["patch"]
     ids = many(payload["ids"], people, "员工")
@@ -159,8 +165,14 @@ def update_people(state, payload, teams):
         ids = [pid]
     changed = {}
     for pid in ids:
-        prev = people[pid]
+        prev = {"head": False, **people[pid]}
         p = {**prev, **patch}
+        need(type(p["head"]) is bool, "请确认直属主管。")
+        if p["manager"]:
+            need(not patch.get("head"), "已有直属主管，不能同时选择无直属主管。")
+            p["head"] = False
+        if p["head"] and not prev["head"]:
+            need(reason, "核实为无直属主管时，请填写依据。")
         p["name"] = text(p["name"], 60, True)
         p["contact"] = text(p["contact"], 100)
         p["number"] = text(p["number"], 32)
@@ -175,7 +187,10 @@ def update_people(state, payload, teams):
         many(p["roles"], state["roles"], "业务角色")
         if p["review"] == "暂无复核记录":
             need(prev["review"] == p["review"], "不能清除已有复核记录。")
-        if not p["job"] and p["review"] == "已复核" and "review" not in patch:
+        elif prev["review"] == "暂无复核记录":
+            need(len(ids) == 1 and reason, "缺少复核记录的档案请单独核实，并在备注中填写复核依据。")
+        if (prev["review"] == "已复核" and p["review"] == "已复核"
+                and any(p[k] != prev[k] for k in ("name", "department", "job", "extra", "status"))):
             p["review"] = "待复核"
         delta = differences(state, prev, p)
         if delta:
@@ -237,7 +252,15 @@ def apply(state, command, catalog):
     action, data = command.get("action"), command.get("data")
     need(type(data) is dict, "请提供有效的编辑内容。")
     if action == "person":
-        event = update_people(state, data, catalog["teams"])
+        event = update_people(state, data, catalog["teams"], command.get("reason"))
+    elif action == "identity":
+        event = identity.change(state, data, command.get("reason"))
+    elif action == "rule":
+        event = matching.set_rule(state, data, command.get("reason"))
+    elif action == "adopt":
+        event = matching.adopt(state, data, command.get("reason"), access.directory(state, catalog["teams"]))
+    elif action == "authorize":
+        event = access.change(state, data, command.get("reason"), catalog["teams"])
     elif action in ("unit", "job", "role"):
         event = update_catalog(state, action, data, catalog["teams"])
     elif action in ("plan", "move"):
@@ -245,6 +268,7 @@ def apply(state, command, catalog):
     else:
         need(False, "该操作未开放。", 403)
     check_all(state)
+    access.invalidate(state, catalog["teams"], event)
     return event
 
 
@@ -262,13 +286,17 @@ def session(database, base, company, actor, command=None, *, summary=False):
     path = store_path(database)
     key = directory.workspace_key(database)
     mark = directory.digest([key, base])
-    changing = command is not None
-    if changing:
+    inspect = command is not None and command.get("action") == "verify"
+    changing = command is not None and not inspect
+    if command is not None:
         fields(command, {"revision", "action", "reason", "data"})
         need(type(command.get("revision")) is int, "缺少当前版本，请刷新。", 409)
     catalog = planning.catalog(database, company) if not summary else {}
     if not changing and not path.exists():
         state = initial(base, key)
+        if inspect:
+            need(command["revision"] == 0, "请刷新后重新核验。", 409)
+            return access.verify(state, catalog, company, command.get("data"))
         return result(state, base, catalog, 0, [], False, summary)
     uri = path.resolve().as_uri() + ("?mode=rwc" if changing else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=6)) as db:
@@ -287,11 +315,15 @@ def session(database, base, company, actor, command=None, *, summary=False):
         else:
             state, revision, previous = initial(base, key), 0, None
             content = encoded(state)
+        if inspect:
+            need(command["revision"] == revision, "权限已变更，请刷新后重新核验。", 409)
+            return access.verify(state, catalog, company, command.get("data"))
         history = [] if summary else [json.loads(r[0]) for r in db.execute(
             "SELECT entry FROM history ORDER BY revision DESC")]
         if changing:
             need(revision == command["revision"], "其他页面已保存新版本。请核对最新资料后再提交。", 409)
             reason = text(command.get("reason"), 250)
+            command = {**command, "reason": reason}
             if command["action"] == "undo":
                 need(previous is not None and history, "当前没有可撤销的修改。")
                 need(command.get("data") == {}, "撤销参数无效。")
@@ -330,4 +362,6 @@ def result(state, base, catalog, revision, history, can_undo, summary):
             plan["issues"] = planning.issues(state, plan, catalog)
         response.update(revision=revision, history=history, canUndo=can_undo, roles=state["roles"],
                         jobs=state["jobs"], plans=state["plans"], catalog=catalog, kinds=KINDS)
+        response.update(profiles=access.directory(state, catalog["teams"]), cases=access.CASES,
+                        rules=state.get("rules", {}), proposals=matching.candidates(state))
     return response

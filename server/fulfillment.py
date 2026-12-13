@@ -5,6 +5,7 @@ import re
 import uuid
 
 from quote_flow import required_text
+from staff_access import Policy, Resource
 from workspace_common import need, string
 
 STEPS = ("下料", "折弯", "焊接", "装配")
@@ -207,8 +208,27 @@ def replace(c, data):
     row.update(resolved=c.now, decision=note, reviewer=c.actor.name)
     event(c, "交付", "核实异常并开放补发 · " + row["id"], note)
 
+OPERATOR_RIGHTS = {"factory": ("生产管理", "生产"), "inspector": ("质量管理", "检验"),
+                   "dispatcher": ("发货管理", "发货")}
+
+
+def operator_grants(c):
+    # Existing logins receive only their server-side per-order delegation. Never
+    # infer a staff identity from an account's name, login, team or request body.
+    actor = c.actor
+    if (actor.role not in ("sales", "engineering", "admin") or actor.team != c.team
+            or c.people.get(actor.id) != actor):
+        return {}
+    operators = c.data.get("operators", {})
+    roles = {key: dict(active=True, scope="本人", rights={menu: [op]}, sensitive=[])
+             for key, (menu, op) in OPERATOR_RIGHTS.items() if operators.get(key) == actor.id}
+    policy = Policy(actor.id, c.company, "", actor.team, roles)
+    record = Resource(c.owner, "", c.team, tuple(operators.values()), "", c.company)
+    return {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)}
+
+
 def member(c):
-    return bool(c.actor.team == c.team and c.actor.id in c.data.get("operators", {}).values())
+    return bool(operator_grants(c))
 
 
 def production(c, action, data, today):
@@ -309,9 +329,9 @@ def actions(c):
         result.append("plan")
     if c.phase != "done":
         return result
-    if c.reviewer and c.actor.role == "sales":
+    if c.actor.role == "sales" and c.permits("订单管理", "指派"):
         result.append("delegate")
-    roles = w.get("operators", {}) if member(c) else {}
+    roles = operator_grants(c)
     state = w.get("production", {}).get("state")
     if roles.get("factory") == who and state in ("waiting", "working"):
         result.append("receiveProduction" if state == "waiting" else "step")
@@ -323,7 +343,8 @@ def actions(c):
             result.append("ship")
         if c.reviewer and c.actor.role == "sales" and any(a["pending"] for a in allocations.values()):
             result.append("replace")
-        if c.editor and c.actor.role == "sales" and any(outstanding(s, i) for s in w.get("shipments", []) for i in s["parts"]):
+        if (c.actor.role == "sales" and c.permits("订单管理", "登记签收")
+                and any(outstanding(s, i) for s in w.get("shipments", []) for i in s["parts"])):
             result.append("receipt")
     return result
 
@@ -391,10 +412,11 @@ def assigned(db, company, actor):
     results = []
     for row in db.execute(SOURCE + " AND g.team=? AND w.number IS NOT NULL", (company, actor.team)):
         c = Order(db, company, actor, row, people)
-        if not c.active or not member(c) or c.data.get("delivered"):
+        grants = operator_grants(c)
+        if not c.active or not grants or c.data.get("delivered"):
             continue
         w = c.data
-        shipping = w["operators"]["dispatcher"] == actor.id
+        shipping = "dispatcher" in grants
         d = progress(c) if shipping else {}
         if shipping:
             d["shipments"] = [{k: s[k] for k in ("id", "parts", "plan", "sent", "expected", "carrier",
@@ -406,8 +428,10 @@ def assigned(db, company, actor):
                        customer=c.values["customer"] if shipping else "",
                        lines=[{k: line.get(k) for k in ("name", "specification", "unit", "quantity", "drawingVersion")}
                               for line in c.lines],
-                       work=dict(actor=actor.id, version=c.version, production={k: v for k, v in p.items() if k != "inspections"},
-                                 roles=[label for k, label in ROLES.items() if w["operators"][k] == actor.id],
+                       work=dict(actor=actor.id, version=c.version, production={k: p[k] for k in
+                                 ("start", "end", "state", "steps", "started", "receiver", "stepStart", "finished",
+                                  "qualifiedOn", "qualified", "inspector", "reworkNote") if k in p},
+                                 roles=[label for k, label in ROLES.items() if k in grants],
                                  ops=[a for a in actions(c) if a in ("receiveProduction", "step", "inspect", "ship")])))
     return {"orders": results}
 
@@ -469,11 +493,11 @@ def commercial_actions(c):
     if f:
         if f["available"]:
             result.append("installment")
-        if f["paid"] < f["total"]:
+        if f["paid"] < f["total"] and c.permits("回款与开票", "登记回款"):
             result.append("payment")
-        if f["billed"] < f["total"]:
+        if f["billed"] < f["total"] and c.permits("回款与开票", "登记开票"):
             result.append("invoice")
-        if c.reviewer and any(not r.get("reversal") for r in c.data.get("entries", [])):
+        if c.permits("回款与开票", "冲正") and any(not r.get("reversal") for r in c.data.get("entries", [])):
             result.append("reverse")
     return result
 

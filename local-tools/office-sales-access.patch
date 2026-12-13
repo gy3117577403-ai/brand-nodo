@@ -1,0 +1,20 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -2063,7 +2063,9 @@
+   <link rel="stylesheet" href="/order-work.css">
+   <link rel="stylesheet" href="/staff-directory.css">
+   <link rel="stylesheet" href="/staff-management.css">
++  <link rel="stylesheet" href="/staff-access.css">
+   <script src="/staff-planning.js"></script>
++  <script src="/staff-access.js"></script>
+   <script src="/staff-management.js"></script>
+   <script src="/staff-directory.js"></script>
+   <link rel="stylesheet" href="/order-fulfillment.css">
+@@ -4797,6 +4799,7 @@
+     const navigationViews = {
+       ...(canReadStaff ? {staff: [
+         viewLink("员工目录","contacts",{view:"staff"}),
++        viewLink("岗位与权限配置","personal",{view:"staff",tab:"access"}),
+         viewLink("组织架构","projects",{view:"staff",tab:"tree"}),
+         viewLink("部门管理","overview",{view:"staff",tab:"units"}),
+         viewLink("岗位管理","technical",{view:"staff",tab:"jobs"}),

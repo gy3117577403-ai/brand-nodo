@@ -11,6 +11,8 @@ from pathlib import PurePath
 
 import accounts
 import fulfillment
+from staff_access import Policy, Resource
+import staff_planning
 from quote_flow import current_time, required_text
 from workspace_common import encoded, need, string, uid
 
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS order_files(
 """
 
 SALES = ("sales", "admin")
+OFFICE_ROLES = staff_planning.templates()
 NODES = {"draft": "待完善订单", "review": "待主管评审", "returned": "评审退回",
          "approved": "待技术交接", "working": "技术处理中", "done": "技术处理完成"}
 SOURCE = """SELECT o.id,o.snapshot,o.version_id,v.snapshot AS approved,q.owner,g.team,w.document
@@ -80,10 +83,20 @@ class Order:
         self.reviewer = actor.role in SALES and actor.review_quotes and actor.team == self.team
         self.assignee = self.data.get("assignee") or self.source.get("currentOwner") or self.owner
         self.editor = self.sales and (actor.id == self.owner or assigned or self.reviewer)
+        # Existing account capabilities come from the authenticated order context.
+        # Never bind an employee, import a proposal or trust roles in the POST body.
+        self.policy = Policy(actor.id, company, "", actor.team, {
+            **({"sales": OFFICE_ROLES["sales"]} if self.editor else {}),
+            **({"supervisor": OFFICE_ROLES["supervisor"]} if self.reviewer else {}),
+        })
         self.active = self.source.get("stage") not in (None, "closed") and not self.source["cancelled"]
         self.local = self.active and self.source["stage"] == "sales"
         self.lines = self.values.get("lines", [])
         self.now = current_time()
+
+    def permits(self, menu, operation, author=""):
+        scope = Resource(self.owner, "", self.team, (self.actor.id,) if self.editor else (), author, self.company)
+        return bool(self.policy.grants(menu, operation, scope))
 
     def name(self, key):
         return self.people[key].name if key in self.people else key
@@ -443,15 +456,15 @@ def sales_actions(c):
                    for p in c.people.values())
     w = c.data
     actions += ["comment", "upload", "issue"]
-    if c.reviewer and c.phase != "review":
+    if c.permits("订单管理", "指派") and c.phase != "review":
         actions.append("assign")
     if w.get("delivered"):
         actions = [a for a in actions if a != "assign"]
     elif w.get("change"):
-        if c.reviewer and w["change"]["by"] != c.actor.id:
+        if c.permits("订单管理", "审批", w["change"]["by"]):
             actions += ["decide", "acceptChange", "denyChange"]
     elif c.local and c.phase == "review":
-        if c.reviewer and w["submittedBy"] != c.actor.id:
+        if c.permits("订单管理", "审批", w["submittedBy"]):
             actions += ["review", "approve", "reject"]
     else:
         if c.local:
