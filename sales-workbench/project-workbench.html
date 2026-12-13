@@ -2773,7 +2773,7 @@
 
     function ownerMarkup(owner, ownerName) {
       const person = people[owner] ?? (owner ? { name: ownerName ?? owner, color: "" } : null);
-      return person ? `<span class="person"><span class="avatar ${person.color}" aria-hidden="true">${textValue(person.name[0])}</span><span class="person-name">${textValue(person.name)}</span></span>` : "—";
+      return person ? `<span class="person">${window.NodoPortrait?.(owner,person.name,24)||""}<span class="person-name">${textValue(person.name)}</span></span>` : "—";
     }
 
     function rowMarkup(project) {

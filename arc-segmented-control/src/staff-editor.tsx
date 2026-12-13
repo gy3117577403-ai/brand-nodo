@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronRight, LockKeyhole } from "lucide-react";
+import { PortraitButton } from "./portrait";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
@@ -11,9 +12,11 @@ import { Combobox } from "./arc/combobox/combobox";
 type Choice = { value: string; label: string };
 type Draft = {
   name: string; number: string; department: string; job: string; extra: string[];
-  contact: string; status: string; manager: string; team: string; review: string; reason: string;
+  portrait?: string; contact: string; status: string; manager: string; team: string; review: string; reason: string;
 };
 type Editor = {
+  numbers: string[]; loginIssue?:string;
+  ids: string[]; thumbnail: string; onRead:()=>Promise<string>; onPermissions:()=>void;
   create: boolean; initial: Draft; draft: Draft; focus: string; confirmed: boolean; staged: boolean;
   departments: Choice[]; jobs: Choice[]; managers: Choice[]; teams: string[];
   onChange: (v: Draft, dirty: boolean) => void;
@@ -36,6 +39,12 @@ function AccountEditor(props: Editor) {
   const saving = useRef(false);
   const closing = useRef(false);
   const initial = props.initial;
+  const [portraitOpen, startPortrait] = useState(props.focus==="portrait");
+  const number=v.number.trim();
+  const numberIssue=number && (
+    props.numbers.includes(number.normalize("NFKC").toLowerCase())?"正式工号已使用，请核对。":
+    !/^[a-z0-9][a-z0-9._-]*$/i.test(number)?"工号以字母或数字开头，可含点、横线和下划线。":
+    number===initial.number?props.loginIssue:"");
   const isDirty = (d: Draft) => JSON.stringify(d) !== JSON.stringify(initial);
   const dirty = isDirty(v);
   const postChanged = ["name", "status", "department", "job", "extra"].some(k =>
@@ -50,6 +59,7 @@ function AccountEditor(props: Editor) {
     (props.confirmed || props.staged) && affectsAccess ? "保存后请重新核对权限和开通条件。" : "";
   function change(patch: Partial<Draft>) {
     const next = {...v, ...patch};
+    if (next.portrait === "" && !props.thumbnail) delete next.portrait;
     setDraft(next);
     props.onChange(next, isDirty(next));
     setDiscard(false);
@@ -69,6 +79,7 @@ function AccountEditor(props: Editor) {
   }
   async function save() {
     if (saving.current || stale || discard || (!props.create && !dirty)) return;
+    if (numberIssue && number!==initial.number) { focus("number"); return; }
     if (!v.name.trim()) { setError("请填写姓名。"); focus("name"); return; }
     if (!v.department) { setError("请选择所属部门。"); focus("department"); return; }
     if (evidence && !v.reason.trim()) { setError("请填写核实依据。"); focus("reason"); return; }
@@ -102,11 +113,23 @@ function AccountEditor(props: Editor) {
         if (form.current?.querySelector('input[aria-expanded="true"]')) ev.preventDefault();
         else if (discard) { ev.preventDefault(); setDiscard(false); }
       }}>
+      <div className="np-summary">
+        <PortraitButton id={props.ids[0]||"new"} name={v.name} size={64} start={portraitOpen}
+          disabled={pending} onDismiss={()=>startPortrait(false)} value={v.portrait??props.thumbnail}
+          onRead={v.portrait===undefined && props.thumbnail ? props.onRead:undefined}
+          onChange={portrait=>change({portrait})}/>
+        <div><strong>{v.name.trim()||"新员工"}{v.number && <span className="np-number">{v.number}</span>}</strong>
+          <span className="np-post">{[props.departments.find(d=>d.value===v.department)?.label,props.jobs.find(j=>j.value===v.job)?.label]
+            .filter(Boolean).map((item,i)=><span key={i}>{item}</span>)}
+            {!v.department&&!v.job&&"完善员工资料"}</span></div>
+        {!props.create && <button type="button" className="np-link" disabled={pending||dirty}
+          title={dirty?"请先保存资料":"在权限管理中编辑"} onClick={props.onPermissions}>管理权限</button>}
+      </div>
       <form ref={form} autoComplete="off" onSubmit={ev => { ev.preventDefault(); void save(); }}>
         <fieldset disabled={pending} className="staff-fields">
           <Input label="姓名 *" name="name" value={v.name} placeholder="员工姓名" maxLength={60}
             onChange={ev => change({name: ev.target.value})}/>
-          <Input label="正式工号" name="number" value={v.number} placeholder="确认后用作登录名" maxLength={32}
+          <Input label="正式工号" name="number" error={numberIssue||undefined} value={v.number} placeholder="确认后用作登录名" maxLength={32}
             onChange={ev => change({number: ev.target.value})}/>
           {pick("department","所属部门 *",props.departments,"选择部门")}
           {pick("job","主岗位",[blank("暂未指定"), ...props.jobs])}

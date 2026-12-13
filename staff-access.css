@@ -118,3 +118,16 @@
   #staff-directory .mg-dialog:has(.ac-profile) footer {flex-wrap:wrap;padding:10px;gap:6px}
   #staff-directory .mg-dialog:has(.ac-profile) footer span {display:none}
 }
+
+.ac-record {margin-top:16px;padding:12px 15px;border:1px solid var(--line);border-radius:10px}
+.ac-record summary {cursor:pointer;font-weight:530;font-size:13px}
+.ac-record .mg-fields {margin-top:12px}
+.ac-record [data-decision]:not(:empty) {margin-top:10px;font-size:13px}
+.ac-record .mg-facts {margin-bottom:0}
+.ac-grid .ac-links button {white-space:nowrap}
+#staff-directory .ac-grid .mg-sub {margin:0;color:var(--secondary);line-height:1.6}
+#staff-directory .ac-filters {scrollbar-width:thin}
+@media(max-width:480px) {
+  #staff-directory .mg-dialog footer {flex-wrap:wrap;gap:7px}
+  #staff-directory .mg-dialog footer>span {display:none}
+}

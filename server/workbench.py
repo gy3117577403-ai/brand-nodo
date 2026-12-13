@@ -29,6 +29,8 @@ import engineering_hole_import as hole_import
 import engineering_models
 import office_pages
 import staff_directory
+import account_profile
+import staff_business
 import order_work
 import fulfillment
 import engineering_projects
@@ -1167,6 +1169,8 @@ def supervisor_review(db, qid, owners):
     ).fetchone()
     need(quote and allowed and quote["owner"] in owners and quote["owner"] != excluded_owner,
          "找不到可审批的销售人员报价。", 404)
+    if db.principal:
+        staff_business.review_quote(db.principal, COMPANY, quote["owner"])
     review = latest_review(db, qid)
     need(review and review["submitted_at"] and review["submitted_snapshot"] and
          not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
@@ -1373,6 +1377,7 @@ class Handler(BaseHTTPRequestHandler):
                             current = accounts.authenticate(db, username, password)
                             accounts.end_session(db, token)
                             new_token = accounts.new_session(db, current, password_verified=True)
+                            account_profile.remember(db, new_token, self.headers, "密码登录")
                     finally:
                         self.server.auth_slots.release()
                     self.server.login_attempts.clear(username)
@@ -1407,8 +1412,16 @@ class Handler(BaseHTTPRequestHandler):
                         accounts.authenticate(db, current.username, old)
                         accounts.change_password(db, current, password, temporary=False, actor=current.id)
                         new_token = accounts.new_session(db, current, password_verified=True)
+                        account_profile.remember(db, new_token, self.headers, "修改密码")
                     self.redirect("/", accounts.cookie_header(new_token, secure=secure))
                 return True
+            employee = staff_business.binding(db, self.principal)
+            if employee is not None:
+                need(accounts.is_password_session(token) and self.principal.role != "admin",
+                     "请使用已核实的员工身份。", 403)
+                need(path in {account_profile.PATH, WORKSPACE + "/order-work"},
+                     "该入口未向个人账号开放。", 403)
+                self.bound_employee = employee
             if self.principal.temporary:
                 if reading and not path.startswith("/api/"):
                     self.redirect("/account/password")
@@ -1437,6 +1450,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("BEGIN IMMEDIATE")
                     target, new_token = preview_accounts.switch(db, token, number, password,
                                                                 direct_accounts=direct_accounts)
+                    account_profile.remember(db, new_token, self.headers, "切换账号")
             finally:
                 if password:
                     self.server.auth_slots.release()
@@ -1558,6 +1572,15 @@ class Handler(BaseHTTPRequestHandler):
     def serve_order_work(self, route, origin):
         need(self.principal and self.role in {"sales", "admin", "engineering"}, "请登录订单工作区。", 403)
         with closing(self.connect_workspace()) as db, db:
+            if self.command != "GET":
+                data = self.workspace_post(origin, limit=16 * 1024 * 1024)
+                db.execute("BEGIN IMMEDIATE")
+            else:
+                db.execute("BEGIN")
+            employee = staff_business.binding(db, self.principal)
+            need(employee == getattr(self, "bound_employee", None), "身份已变化，请刷新。", 403)
+            if employee is not None:
+                db.staff_policy = staff_business.read_policy(self.server.db_path, db, self.principal, employee, COMPANY)
             if self.command == "GET":
                 args = parse_qs(route.query)
                 if "file" in args:
@@ -1571,8 +1594,6 @@ class Handler(BaseHTTPRequestHandler):
                 result = (fulfillment.assigned(db, COMPANY, self.principal) if args.get("assigned") == ["1"]
                           else order_work.inbox(db, COMPANY, self.principal))
             else:
-                data = self.workspace_post(origin, limit=16 * 1024 * 1024)
-                db.execute("BEGIN IMMEDIATE")
                 result = order_work.act(db, COMPANY, self.principal, data)
         return self.reply(200, encoded(result).encode())
 
@@ -2196,6 +2217,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_price_library(route, origin)
         if path in (staff_directory.PATH, staff_directory.MANAGE):
             return staff_directory.serve(self, COMPANY, manage=path == staff_directory.MANAGE)
+        if path == account_profile.PATH:
+            return account_profile.serve(self)
         if path == preview_accounts.PATH:
             return self.serve_preview_accounts()
         if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
@@ -2275,6 +2298,10 @@ class Handler(BaseHTTPRequestHandler):
                 account = {"id": self.owner, "name": self.principal.name, "role": self.role,
                            "canReviewQuotes": self.can_review_quotes,
                            "previewAccountSwitch": self.preview_account_switch}
+                with closing(self.connect_workspace()) as profile_db:
+                    photos = account_profile.thumbnails(profile_db, self.principal)
+                    if photos:
+                        account["portraits"] = photos
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
                 if sales_page and staff_directory.available(self):

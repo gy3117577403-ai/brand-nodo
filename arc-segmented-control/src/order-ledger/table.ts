@@ -1,3 +1,4 @@
+import { badge } from "../portrait";
 import { activeOwner, arrange, deadline, deliveryInfo, overview, type Column, type Field, type Labels, type Layout,
   type Order, type Person, type Selection } from "./data";
 
@@ -26,6 +27,8 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
   const { escape: esc, stage, money, person, stages } = ctx;
   const secondary = (value?: string) => value ? `<small title="${esc(value)}">${esc(value)}</small>` : "";
   const primary = (value: string) => `<span class="ol-main" title="${esc(value)}">${esc(value)}</span>`;
+  const profile = (id: string | undefined, name: string) =>
+    `<span class="np-person">${badge(id||"",name,22)}${primary(name)}</span>`;
   switch (key) {
     case "name":
       return primary(order.name) + secondary([order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · "));
@@ -34,7 +37,7 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
     case "actor": {
       const id = activeOwner(order, stages);
       const name = person(id, id === order.owner ? order.ownerName : undefined);
-      return name ? primary(name) : secondary(order.stage === "closed" ? "已结束" : "未记录");
+      return name ? profile(id,name) : secondary(order.stage === "closed" ? "已结束" : "未记录");
     }
     case "due": {
       const { tone, text } = deadline(order, today);
@@ -49,7 +52,7 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
         `<span class="ol-shipped" title="${esc(info.signed)}">${esc(info.label)}</span><progress aria-label="已发货比例" value="${info.percent}" max="100"></progress>`;
     }
     case "amount": return `<span class="ol-money">${money(order.amount ?? null)}</span>`;
-    case "owner": return primary(person(order.owner, order.ownerName) || "未记录");
+    case "owner": return profile(order.owner,person(order.owner, order.ownerName) || "未记录");
     case "confirmedOn": return ctx.field(order, ["", "confirmedOn", "date"]);
     case "contractNumber": case "type": return primary(order[key] || "—");
     default: return "";

@@ -6,6 +6,7 @@ import uuid
 
 from quote_flow import required_text
 from staff_access import Policy, Resource
+import staff_business
 from workspace_common import need, string
 
 STEPS = ("下料", "折弯", "焊接", "装配")
@@ -220,11 +221,14 @@ def operator_grants(c):
             or c.people.get(actor.id) != actor):
         return {}
     operators = c.data.get("operators", {})
-    roles = {key: dict(active=True, scope="本人", rights={menu: [op]}, sensitive=[])
+    roles = {key: dict(active=True, scope="指定任务", rights={menu: [op]}, sensitive=[])
              for key, (menu, op) in OPERATOR_RIGHTS.items() if operators.get(key) == actor.id}
     policy = Policy(actor.id, c.company, "", actor.team, roles)
     record = Resource(c.owner, "", c.team, tuple(operators.values()), "", c.company)
-    return {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)}
+    bound = getattr(c.db, "staff_policy", None)
+    return {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)
+            and (not bound or bound.grants(*OPERATOR_RIGHTS[key],
+                                           staff_business.order_resource(c, OPERATOR_RIGHTS[key][0])))}
 
 
 def member(c):
@@ -420,7 +424,8 @@ def assigned(db, company, actor):
         d = progress(c) if shipping else {}
         if shipping:
             d["shipments"] = [{k: s[k] for k in ("id", "parts", "plan", "sent", "expected", "carrier",
-                               "plate", "driver", "waybill", "boxes", "address", "contact", "by", "note")}
+                               "plate", "driver", "waybill", "boxes", "address", "contact", "by", "note")
+                               if not getattr(db, "staff_policy", None) or k not in ("contact", "address", "note")}
                               for s in d["shipments"]]
         p = w["production"]
         results.append(dict(id=c.id, name=c.values["name"], due=c.values.get("due"),
@@ -488,7 +493,8 @@ def commercial_actions(c):
     if any(x["status"] != "已关闭" for x in c.data.get("cases", [])):
         result.append("caseStep")
     if c.values.get("contractNumber") and not c.data.get("signature") and not c.values.get("contract", {}).get("signedOn"):
-        result.append("signContract")
+        if c.permits("合同管理", "确认签订"):
+            result.append("signContract")
     f = financial(c)
     if f:
         if f["available"]:

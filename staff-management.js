@@ -32,7 +32,14 @@ window.NodoStaffManagement = function(host,hooks) {
   const ticks=(name,rows,selected=[])=>`<div class="mg-ticks">${rows.map(x=>`<label><input type="checkbox" name="${name}" value="${e(x.key)}" ${selected.includes(x.key)?"checked":""}>${e(x.name)}</label>`).join("")}</div>`;
   const checked=(el,name)=>[...el.querySelectorAll(`input[name="${name}"]:checked`)].map(x=>x.value);
   const val=(el,name)=>el.querySelector(`[name="${name}"]`)?.value??"";
-  const tools={e,icon,identity,action,primary,link,tag,options,select,field,input,search,table,facts,values,ref,items,list,
+  function projectPicker(person){
+    const refs=[...new Set(Object.values(data.roleLimits[person.key]||{}).map(v=>v.project).filter(Boolean))];
+    if(refs.length<2)return "";
+    const rows=refs.map(key=>({key,name:data.catalog.sources.order.find(x=>x.id===key&&x.team===person.group)?.name||"项目已失效"}));
+    return field("核验项目",select("checkProject",rows,refs[0]),true);
+  }
+  const entry=role=>data.entries[role.key||Object.keys(data.proposals).find(key=>data.proposals[key]===role)]||role.desk;
+  const tools={projectPicker,entry,e,icon,identity,action,primary,link,tag,options,select,field,input,search,table,facts,values,ref,items,list,
     empty,date,reason,searchMatch,checked,val,ticks};
   let data,people,units,jobs,roles,section,focusKey="",query="",viewFilter="",currentDialog,editor;
   let timer,saving=false,stale=false,orgFilter="";
@@ -191,7 +198,7 @@ window.NodoStaffManagement = function(host,hooks) {
     return `<p class="mg-callout">${p.profile.approved?"岗位权限已确认。":"仅预览配置。"}个人账号未开通。预览账号独立使用。</p>
       ${review.summary(p)}
       ${facts([["办理组",p.group?p.group+(p.team?" · 个人指定":" · 部门继承"):"未配置"],["个人账号","未开通"]])}
-      ${selected.length?selected.map(r=>`<section class="mg-permissions"><h3>${e(r.name)}</h3><p>${e(r.desk)}　·　${e(r.scope)}</p>
+      ${selected.length?selected.map(r=>`<section class="mg-permissions"><h3>${e(r.name)}</h3><p>${e(entry(r))}　·　${e(r.scope)}</p>
       ${facts(Object.entries(r.rights).map(([m,ops])=>[m,["查看",...ops].join("、")]))}
       <p>敏感字段　${e(list(r.sensitive))}</p></section>`).join(""):empty("暂未分配业务角色")}`;
   }
@@ -211,22 +218,32 @@ window.NodoStaffManagement = function(host,hooks) {
     mount.className="staff-mount";host.append(mount);
     unmountEditor=window.WorkbenchArcScope.mountStaffEditor(mount,{
       ...owner,
+      thumbnail:data.thumbnails?.[owner.ids[0]]||"",
+      async onRead(){
+        const r=await hooks.submit({revision:data.revision,action:"portraitRead",data:{id:owner.ids[0]}});
+        return r?.photo||"";
+      },
+      onPermissions(){
+        if(saving||owner.dirty||owner!==accountEditor)return;
+        endEditor();
+        routeRights("roles-for",owner.ids[0]);
+      },
       onChange(draft,dirty){owner.draft=draft;owner.dirty=dirty;},
       onClose(){if(owner===accountEditor)endEditor();},
       onReload(){if(owner===accountEditor)hooks.reload();},
       async onSave(draft) {
         if(saving||owner!==accountEditor)return;
         const {ids,create}=owner;
-        const {reason,manager,...rest}=draft;
+        const {reason,manager,portrait,...rest}=draft;
         const patch=Object.fromEntries(Object.entries(rest).filter(([key,value])=>
           create||JSON.stringify(value)!==JSON.stringify(owner.initial[key])));
         if(create||manager!==owner.initial.manager){
           patch.head=manager==="head";patch.manager=patch.head?"":manager;
         }
-        if(!Object.keys(patch).length)throw new Error("请先修改账号资料。备注会随修改一起保存。");
+        if(portrait===undefined&&!Object.keys(patch).length)throw new Error("请先修改账号资料。备注会随修改一起保存。");
         saving=true;
         try{
-          const payload=await hooks.submit({revision:data.revision,action:"accountEdit",data:{ids,create,patch},reason:reason.trim()});
+          const payload=await hooks.submit({revision:data.revision,action:"accountEdit",data:{ids,create,patch,portrait},reason:reason.trim()});
           if(!payload||owner!==accountEditor)return;
           const event=payload.history[0];
           endEditor();
@@ -249,6 +266,8 @@ window.NodoStaffManagement = function(host,hooks) {
       review:p?.review||"待复核",manager:p?.head?"head":p?.manager||"",reason:""};
     const toChoice=(value,label)=>({value,label});
     accountEditor={ids,initial,draft:initial,dirty:false,create,focus,origin:document.activeElement,
+      numbers:people.filter(x=>x!==p&&x.number).map(x=>x.number.normalize("NFKC").toLowerCase()),
+      loginIssue:p?.number?data.accountChecks[p.key]?.loginIssue:"",
       confirmed:p?.profile.approved,staged:p&&data.accountChecks[p.key]?.prepared,
       departments:units.filter(u=>u.active||u===p?.dept).map(u=>toChoice(u.key,u.full)),
       jobs:jobs.filter(j=>j.active||p?.job===j.key||p?.extra.includes(j.key)).map(j=>toChoice(j.key,j.name)),
@@ -280,17 +299,85 @@ window.NodoStaffManagement = function(host,hooks) {
     const selected=ids.map(person);
     const single=ids.length===1?selected[0]:null;
     if(!ids.length||selected.some(p=>p.profile.secondary))return notify("请在主档案上分配角色。");
-    const available=roles.filter(r=>r.active||single?.roles.includes(r.key));
-    const body=`<div class="mg-assign">${single?`${identity(single)}<div><strong>${e(single.name)}</strong><small>${e(single.dept.full)} · ${e(single.title||"未指定岗位")}</small></div>`:`<strong>已选 ${ids.length} 人</strong>`}</div>
-      ${single?"":`<p class="mg-callout is-warning">本次将替换所选员工的全部业务角色。</p>${table(["员工","当前角色"],selected.map(p=>`<tr><td>${e(nameOf(p))}</td><td>${e(roleNames(p))}</td></tr>`).join(""))}`}
-      <h3>业务角色</h3><div class="mg-role-list">${available.map(r=>`<label><input type="checkbox" name="roles" value="${r.key}" ${single?.roles.includes(r.key)?"checked":""}>
-        <span>${e(r.name)}${r.active?"":tag("已停用")}<small>${e(r.scope)} · ${e(r.desk)}</small></span></label>`).join("")}</div>
-      <p class="mg-sub">保存后需核验权限，个人登录保持关闭。</p>${reason()}`;
-    open("分配角色",body,d=>{
+    const limits=single?data.roleLimits[single.key]||{}:{};
+    const options=single?values(data.proposals):roles;
+    const recommended=single?.profile.match.suggestions||[];
+    const rank=r=>single?.roles.includes(r.key)?0:recommended.includes(r.key)?1:data.roles[r.key]?2:3;
+    const available=options.filter(r=>r.active||single?.roles.includes(r.key)).sort((a,b)=>rank(a)-rank(b));
+    const projects=data.catalog.sources.order.filter(o=>single?.group&&single.group===o.team)
+      .map(o=>({key:o.id,name:o.name}));
+    const personal=r=>{
+      const v=limits[r.key]||{}, choices=projects.slice();
+      if(v.project&&!choices.some(p=>p.key===v.project))choices.push({key:v.project,name:"原项目已不可用"});
+      const requires=Object.keys(r.rights).some(m=>(r.scopes?.[m]||r.scope)==="指定项目");
+      return `<fieldset class="mg-limit" data-role="${r.key}" hidden disabled>
+        <legend>${e(r.name)}</legend>
+        <div class="mg-limit-fields">
+          ${field("指定项目"+(requires?" *":""),select("project",choices,v.project,requires?"请选择同组订单":"不限定项目",
+            requires?"required":""))}
+          ${field("有效期至",`<input name="until" type="date" min="${data.today}" value="${e(v.until)}">`)}
+          <label><input type="checkbox" name="taskOnly" ${v.taskOnly?"checked":""}>仅限获派任务</label>
+        </div>
+        <small>${e(Object.keys(r.rights).map(m=>m+" · "+(r.scopes?.[m]||r.scope)).join("　"))}</small>
+        ${r.sensitive.length?`<small class="mg-risk">可见敏感字段　${e(list(r.sensitive))}</small>`:""}
+        ${requires&&!projects.length?'<small class="mg-risk">请先配置办理组及同组在办订单。</small>':""}
+      </fieldset>`;
+    };
+    const body=`<div class="mg-assign">${single?`${identity(single,44)}<div><strong>${e(single.name)}</strong>
+      <small>${e(single.dept.full)} · ${e(single.title||"待补岗位")}${single.group?" · "+e(single.group):""}</small></div>`:`<strong>已选 ${ids.length} 人</strong>`}</div>
+      ${single?"":`<p class="mg-callout is-warning">本次将替换所选员工的全部业务角色。保留相同角色的个人限制。</p>${table(["员工","当前角色"],selected.map(p=>`<tr><td>${e(nameOf(p))}</td><td>${e(roleNames(p))}</td></tr>`).join(""))}`}
+      <div class="mg-role-tools"><h3>业务角色 <span data-total></span></h3>${search("搜索角色或菜单","","findRole")}</div>
+      <div class="mg-role-list">${available.map(r=>`<label data-choose-role title="${e(Object.keys(r.rights).join("、"))}">
+        <input type="checkbox" name="roles" value="${r.key}" ${single?.roles.includes(r.key)?"checked":""}>
+        <span>${e(r.name)}${!r.active?tag("已停用"):rank(r)===1?tag("建议","good"):""}<small>${e(r.scope)} · ${e(Object.keys(r.rights)[0])}</small></span></label>`).join("")}
+        <p class="mg-sub" data-empty hidden>没有匹配的角色</p></div>
+      ${single?`<details class="mg-limits" ${Object.keys(limits).length?"open":""}><summary>范围与有效期 <span data-limited></span></summary>
+      <p class="mg-sub">按角色分别限制。项目按同组订单核对，截止日当天有效。</p>
+      ${available.map(personal).join("")}</details>`:""}
+      <div class="mg-last">${reason()}</div>`;
+    const dlg=open("分配角色",body,d=>{
       const assigned=checked(d,"roles");
       if(!single&&!assigned.length)return fail("批量替换时请至少选择一个角色。");
-      save("assignRoles",{ids,roles:assigned},val(d,"reason"));
-    },{size:"wide",submit:single?"保存角色":`替换 ${ids.length} 人的角色`});
+      const payload={ids,roles:assigned};
+      if(single){
+        const next={};
+        for(const box of d.querySelectorAll(".mg-limit:enabled")){
+          const project=val(box,"project"),until=val(box,"until"),taskOnly=box.querySelector("[name=taskOnly]").checked;
+          if(project||until||taskOnly)next[box.dataset.role]={project,taskOnly,until};
+        }
+        if(Object.keys(next).length||Object.keys(limits).length)payload.limits=next;
+      }
+      save("assignRoles",payload,val(d,"reason"));
+    },{size:"wide mg-roles",hint:"保存为草案，个人登录未开通",submit:single?"保存角色":`替换 ${ids.length} 人的角色`});
+    const picker=dlg.querySelector("[name=findRole]");
+    const cards=[...dlg.querySelectorAll("[data-choose-role]")];
+    picker.addEventListener("input",()=>{
+      cards.forEach((card,i)=>card.hidden=!searchMatch([available[i].name,...Object.keys(available[i].rights)].join(" "),picker.value));
+      dlg.querySelector("[data-empty]").hidden=cards.some(c=>!c.hidden);
+    });
+    picker.addEventListener("keydown",ev=>{if(ev.key==="Enter")ev.preventDefault();});
+    function refresh(){
+      const selected=checked(dlg,"roles");
+      dlg.querySelector("[data-total]").textContent=`已选 ${selected.length} 项`;
+      if(!single)return;
+      const details=dlg.querySelector(".mg-limits");
+      details.hidden=!selected.length;
+      let count=0;
+      for(const box of details.querySelectorAll(".mg-limit")){
+        box.disabled=box.hidden=!selected.includes(box.dataset.role);
+        const project=box.querySelector("[name=project]");
+        const until=box.querySelector("[name=until]");
+        until.required=!!project.value;
+        if(!box.disabled){
+          if(project.required&&!project.value||until.required&&!until.value)details.open=true;
+          if(until.value||project.value||box.querySelector("[name=taskOnly]").checked)count++;
+        }
+      }
+      details.querySelector("[data-limited]").textContent=count?count+" 项限制":"按角色默认范围";
+    }
+    dlg.addEventListener("change",refresh);
+    dlg.addEventListener("invalid",event=>{if(event.target.closest(".mg-limit"))dlg.querySelector(".mg-limits").open=true;},true);
+    refresh();
   }
   function catalogEditor(kind,key="") {
     const isUnit=kind==="unit", source=isUnit?units:jobs;
@@ -314,28 +401,71 @@ window.NodoStaffManagement = function(host,hooks) {
   function roleEditor(key,copy=false) {
     const c=data.catalog;
     const r=ref(roles,key)||{name:"",desk:c.desks[0],scope:c.scopes[0],sensitive:[],active:true,rights:{}};
+    const common=["新增","编辑","审批","导出"];
+    function matrixRow(menu,ops,i){
+      const visible=!!r.rights[menu],selected=r.rights[menu]||[];
+      const opBox=op=>`<input type="checkbox" name="ops${i}" value="${op}" aria-label="${menu} · ${op}" ${selected.includes(op)?"checked":""}>`;
+      const other=ops.filter(x=>!common.includes(x));
+      return `<div class="mg-perm-row" data-menu="${menu}">
+        <label><input type="checkbox" name="menu" value="${menu}" ${visible?"checked":""}>${menu}</label>
+        <fieldset ${visible?"":"disabled"}>
+          ${common.map(op=>ops.includes(op)?`<label>${opBox(op)}<span>${op}</span></label>`:'<span class="mg-na">—</span>').join("")}
+          <div class="mg-ticks">${other.map(op=>`<label>${opBox(op)}${op}</label>`).join("")||"—"}</div>
+          ${select("range"+i,c.scopes,r.scopes?.[menu],"继承默认",`aria-label="${menu}数据范围"`)}
+        </fieldset>
+      </div>`;
+    }
     const body=`<div class="mg-fields">
       ${field("角色名称 *",input("name",copy?r.name+"副本":r.name,"例如　交付协调员",60,"required autofocus"))}
-      ${field("默认工作台",select("desk",c.desks,r.desk))}${field("数据范围",select("scope",c.scopes,r.scope))}
+      ${field("默认工作台",select("desk",c.desks,r.desk))}${field("默认数据范围",select("scope",c.scopes,r.scope))}
       ${field("状态",select("active",items({yes:"启用",no:"停用"}),r.active?"yes":"no"))}</div>
-      <h3>菜单与操作</h3><p class="mg-sub">勾选菜单即允许查看。附加操作按需选择，仅在模拟中使用。</p>
-      <div class="mg-matrix">${Object.entries(c.menus).map(([m,ops],i)=>`<div>
-        <label><input type="checkbox" name="menu" value="${m}" ${r.rights[m]?"checked":""}>${m}</label>
-        <fieldset ${r.rights[m]?"":"disabled"}>${ticks("ops"+i,items(Object.fromEntries(ops.map(s=>[s,s]))),r.rights[m]||[])}</fieldset>
-      </div>`).join("")}</div>
+      <div class="mg-role-tools"><h3>菜单与操作 <span data-total></span></h3>${search("筛选菜单或操作","","findMenu")}</div>
+      <div class="mg-matrix mg-permissions-grid">
+        <header><span>菜单 / 查看</span>${common.map(op=>`<span>${op}</span>`).join("")}<span>业务操作</span><span>数据范围</span></header>
+        ${Object.entries(c.menus).map(([m,ops],i)=>matrixRow(m,ops,i)).join("")}
+        <p data-empty hidden>未找到相关菜单或操作</p>
+      </div>
       <h3>可见的敏感字段</h3>${ticks("sensitive",c.sensitive.map(s=>({key:s,name:s})),r.sensitive)}
-      <div class="mg-last">${reason()}</div>`;
+      <p data-impact class="mg-sub" role="status"></p><div class="mg-last">${reason()}</div>`;
     const dlg=open(copy?"复制角色":key?"编辑角色":"新增角色",body,d=>{
-      const rights={};
+      const rights={},scopes={},scope=val(d,"scope");
       const enabled=checked(d,"menu");
-      Object.keys(c.menus).forEach((m,i)=>{if(enabled.includes(m))rights[m]=checked(d,"ops"+i);});
-      save("role",{id:copy?"":key,name:val(d,"name"),desk:val(d,"desk"),scope:val(d,"scope"),
+      if(!enabled.length)return fail("请至少勾选一个菜单。");
+      Object.keys(c.menus).forEach((m,i)=>{
+        if(enabled.includes(m)){
+          rights[m]=c.menus[m].filter(op=>checked(d,"ops"+i).includes(op));
+          if(val(d,"range"+i)&&val(d,"range"+i)!==scope)scopes[m]=val(d,"range"+i);
+        }
+      });
+      save("role",{id:copy?"":key,name:val(d,"name"),desk:val(d,"desk"),scope,scopes,
         active:val(d,"active")==="yes",sensitive:checked(d,"sensitive"),rights},val(d,"reason"));
-    },{size:"wide",hint:"配置不会产生登录权限",submit:"保存角色"});
-    dlg.querySelectorAll("[name=menu]").forEach(box=>box.onchange=()=>{
-      const fs=box.parentElement.nextElementSibling;fs.disabled=!box.checked;
-      if(!box.checked)fs.querySelectorAll("input").forEach(x=>x.checked=false);
-    });
+    },{size:"wide mg-role-config",hint:"保存模板不授予登录权限",submit:"保存角色"});
+    const rows=[...dlg.querySelectorAll(".mg-perm-row")];
+    const picker=dlg.querySelector("[name=findMenu]");
+    picker.onkeydown=ev=>{if(ev.key==="Enter")ev.preventDefault();};
+    picker.oninput=()=>{
+      for(const row of rows)row.hidden=!searchMatch([row.dataset.menu,...c.menus[row.dataset.menu]].join(" "),picker.value);
+      dlg.querySelector("[data-empty]").hidden=rows.some(row=>!row.hidden);
+    };
+    const affected=copy?0:people.filter(p=>p.roles.includes(key)).length;
+    function refresh(){
+      const scope=val(dlg,"scope");
+      dlg.querySelector("[data-total]").textContent=checked(dlg,"menu").length+" / "+rows.length;
+      const risks=[];
+      if(checked(dlg,"sensitive").length)risks.push("可见敏感字段");
+      for(const row of rows){
+        const menu=row.querySelector("[name=menu]"), box=row.querySelector("fieldset");
+        box.disabled=!menu.checked;
+        const range=box.querySelector("select");
+        range.options[0].textContent="默认 · "+scope;
+        if(!box.disabled&&(range.value||scope)==="全公司")risks.push("全公司可见");
+        if(!box.disabled&&[...box.querySelectorAll("input:checked")].some(x=>["导出","审批","冲正","配置权限","审核","发货"].includes(x.value)))risks.push("含关键操作");
+      }
+      const msg=dlg.querySelector("[data-impact]");
+      msg.classList.toggle("mg-risk",!!risks.length);
+      msg.textContent=[...new Set(risks),affected?`影响 ${affected} 人，已确认的权限需重审`:""].filter(Boolean).join(" · ");
+    }
+    dlg.addEventListener("change",refresh);refresh();
   }
   function bulkReview(ids) {
     const missing=ids.map(person).filter(x=>!x.job);
@@ -396,12 +526,12 @@ window.NodoStaffManagement = function(host,hooks) {
     });
   }
   function rolePane() {
-    return panel(roles.filter(r=>searchMatch([r.name,r.desk,r.scope,...Object.keys(r.rights)].join(" "),query)),
-      r=>`<div><b>${e(r.name)}</b><small>${e(r.active?r.desk+" · "+r.scope:"已停用")}</small></div><span>${people.filter(p=>p.roles.includes(r.key)).length}</span>`,r=>{
+    return panel(roles.filter(r=>searchMatch([r.name,entry(r),r.scope,...Object.keys(r.rights)].join(" "),query)),
+      r=>`<div><b>${e(r.name)}</b><small>${e(r.active?entry(r)+" · "+r.scope:"已停用")}</small></div><span>${people.filter(p=>p.roles.includes(r.key)).length}</span>`,r=>{
       const rows=people.filter(p=>p.roles.includes(r.key));
-      return heading(r.name,r.desk+"　/　"+r.scope+"　/　"+rows.length+" 人",action("复制角色","copy",r.key)+primary("编辑角色","role",r.key))+
+      return heading(r.name,entry(r)+"　/　"+r.scope+"　/　"+rows.length+" 人",action("复制角色","copy",r.key)+primary("编辑角色","role",r.key))+
         `<p class="mg-callout">每个角色的数据范围独立。修改角色后，相关人员已确认的权限需重审。</p>
-        <h3>菜单与操作</h3>${table(["可见菜单","允许操作"],Object.entries(r.rights).map(([m,ops])=>`<tr><td>${e(m)}</td><td><div class="mg-tags">${["查看",...ops].map(s=>tag(s)).join("")}</div></td></tr>`).join(""))}
+        <h3>菜单与操作</h3>${table(["可见菜单","允许操作","数据范围"],Object.entries(r.rights).map(([m,ops])=>`<tr><td>${e(m)}</td><td><div class="mg-tags">${["查看",...ops].map(s=>tag(s)).join("")}</div></td><td>${e(r.scopes?.[m]||r.scope)}</td></tr>`).join(""))}
         <h3>敏感字段</h3><div class="mg-tags">${data.catalog.sensitive.map(s=>tag(s+" · "+(r.sensitive.includes(s)?"可见":"隐藏"),r.sensitive.includes(s)?"good":"muted")).join("")}</div>
         <h3>已配置员工</h3>${staffTable(rows)}`;
     });
@@ -460,6 +590,16 @@ window.NodoStaffManagement = function(host,hooks) {
     if(ev.target.name==="viewFilter"){viewFilter=ev.target.value;redraw();}
     if(ev.target.name==="planFilter"){planner.filter(ev.target.value);redraw();}
   });
+  function routeRights(cmd,key){
+      const p=person(key);
+      const target=p.profile.secondary?p.profile.identity.primary:key;
+      hooks.navigate("access");
+      // Route by section only. Resolve the employee by internal key, even for identical names.
+      if(section==="access"){
+        const control=find(`[data-mg="${cmd==="roles-for"?"assign":"ac-check"}"][data-key="${target}"]`);
+        control?.scrollIntoView({block:"center"});control?.focus({preventScroll:true});control?.click();
+      }
+  }
   host.addEventListener("click",ev=>{
     const btn=ev.target.closest("[data-mg]");
     if(!btn||!data)return;
@@ -472,23 +612,14 @@ window.NodoStaffManagement = function(host,hooks) {
     if(cmd==="undo")return undo();
     if(cmd==="new")return staffEditor([]);
     if(cmd==="goto")return hooks.navigate(key==="accounts"?"":key);
-    if(cmd==="roles-for"||cmd==="verify-for"){
-      const p=person(key);
-      const target=p.profile.secondary?p.profile.identity.primary:key;
-      hooks.navigate("access");
-      // Route by section only. Resolve the employee by internal key, even for identical names.
-      if(section==="access"){
-        const control=find(`[data-mg="${cmd==="roles-for"?"assign":"ac-check"}"][data-key="${target}"]`);
-        control?.scrollIntoView({block:"center"});control?.focus({preventScroll:true});control?.click();
-      }
-      return;
-    }
+    if(cmd==="roles-for"||cmd==="verify-for")return routeRights(cmd,key);
     if(cmd==="assign")return assignRoles([key]);
     if(cmd.startsWith("acct-")){
       if(editor?.dirty)return close();
       return accounts.handle(cmd.slice(5),key,btn);
     }
     if(cmd.startsWith("ac-"))return review.handle(cmd.slice(3),key,btn);
+    if(cmd==="portrait")return staffEditor([key],"portrait");
     if(cmd==="edit")return staffEditor([key]);
     if(cmd==="focus"||cmd==="drill"){
       focusKey=key;

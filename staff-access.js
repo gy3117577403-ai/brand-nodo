@@ -8,8 +8,8 @@ window.NodoStaffAccess = function(host,tools) {
   const filters={
     identity:{all:"全部",special:"专项核对",same:"同名待核",vacant:"缺岗位",unknown:"缺复核记录",
       number:"缺工号",manager:"缺主管",group:"缺办理组",review:"待复核",linked:"兼任档案"},
-    match:{all:"全部",bulk:"可批量采纳",single:"逐人核对",manual:"人工选择",blocked:"需先处理",done:"已配置"},
-    verify:{all:"全部",pending:"待补齐",ready:"待确认",approved:"已确认",stale:"需重审",revoked:"已撤回"}
+    match:{all:"全部",todo:"待处理",bulk:"可批量采纳",single:"逐人核对",manual:"人工选择",blocked:"需先处理",done:"已配置"},
+    verify:{all:"全部",draft:"角色草案",missing:"待分配",limited:"限期或限范围",pending:"待补齐",ready:"待确认",approved:"已确认",stale:"需重审",revoked:"已撤回"}
   };
   const statusFilter={"待补齐":"pending","待确认":"ready","已确认":"approved","需重审":"stale","已撤回":"revoked"};
   let tab="identity",dept="",query="",filter="all",selected=new Set(),rows=[],scroll=0;
@@ -48,7 +48,10 @@ window.NodoStaffAccess = function(host,tools) {
   function include(p,key) {
     if(key==="all")return true;
     const a=p.profile;
-    if(tab==="match")return type(p)===key;
+    if(tab==="match")return key==="todo"?type(p)!=="done"&&p.active&&!a.secondary:type(p)===key;
+    if(tab==="verify"&&key==="draft")return p.roles.length&&a.status==="待补齐";
+    if(tab==="verify"&&key==="missing")return !p.roles.length&&!a.secondary&&p.active;
+    if(tab==="verify"&&key==="limited")return Object.keys(context().data.roleLimits[p.key]||{}).length;
     if(tab==="verify")return statusFilter[a.status]===key;
     return {special:a.special.length,same:a.identity.ids&&!a.identity.primary,vacant:!p.job,
       unknown:p.review==="暂无复核记录",number:!p.number&&!a.secondary,manager:!p.manager&&!p.head&&!a.secondary,
@@ -84,10 +87,20 @@ window.NodoStaffAccess = function(host,tools) {
         <small>${p.roles.length?"已有 "+e(names(p.roles)):Object.hasOwn(context().data.rules,ruleFor(p))?"指定规则":"当前未分配"}</small>`)
         +col("处理方式",tag(filters.match[type(p)],m.bulk||type(p)==="done"?"good":type(p)==="manual"?"muted":"warm")
         +`<small>${e(m.blocks[0]||m.alerts[0]||m.reasons[0]?.why||"")}</small>`)
-        +col("操作",`${p.job?link("规则","ac-rule",p.key):""}${link("查看建议","ac-suggest",p.key)}`,"ac-links");
+        +col("操作",`${a.secondary?link("查看主档","ac-check",a.identity.primary):
+          a.special.includes("同名待核对")?link("核对同名","ac-same",p.key):
+          a.special.length?link("编辑账号","edit",p.key):
+          type(p)==="manual"?link("分配角色","assign",p.key):
+          type(p)==="done"?link("核验权限","ac-check",p.key):p.job?link("规则","ac-rule",p.key):""}${link("查看建议","ac-suggest",p.key)}`,"ac-links");
     }
-    return post+col("当前角色",e(p.roles.length?names(p.roles):"—"))+
-      col("权限状态",status(a))+
+    const draft=p.roles.length&&a.status==="待补齐";
+    const limits=context().data.roleLimits[p.key]||{};
+    const until=Object.values(limits).map(x=>x.until).filter(Boolean).sort()[0];
+    const note=until?(until<context().data.today?"已到期 · ":"截至 ")+until:
+      Object.keys(limits).length?"已限制范围":"";
+    return post+col("当前角色",p.roles.length?e(names(p.roles))+(note?`<small>${e(note)}</small>`:""):
+      `<span class="mg-sub">${e(m.blocks[0]||(m.suggestions.length?"建议 · "+names(m.suggestions):"人工选择"))}</span>`)+
+      col("权限状态",draft?tag("角色草案","muted"):!p.roles.length&&a.status==="待补齐"?tag("待分配"):status(a))+
       col("操作",`${a.secondary?link("查看主档","ac-check",a.identity.primary):link("分配角色","assign",p.key)+link("核验权限","ac-check",p.key)}`,"ac-links");
   }
   const eligible=p=>tab==="verify"?!p.profile.secondary:tab==="identity"?p.active&&!p.profile.special.length&&!p.profile.secondary:p.profile.match.bulk;
@@ -98,11 +111,13 @@ window.NodoStaffAccess = function(host,tools) {
     const count=pickable.length;
     const all=find(".ac-filters");
     const left=all.scrollLeft;
-    all.innerHTML=Object.entries(filters[tab]).map(([k,t])=>`<button type="button" data-mg="ac-filter" data-key="${k}"
-      aria-pressed="${filter===k}">${t}<span>${base.filter(p=>include(p,k)).length}</span></button>`).join("");
+    const totals=Object.entries(filters[tab]).map(([k,t])=>[k,t,base.filter(p=>include(p,k)).length]);
+    const choices=totals.filter(([k,,count])=>tab==="identity"||k==="all"||k===filter||count>0&&!(tab==="verify"&&k==="pending"&&count===base.length));
+    all.innerHTML=choices.map(([k,t,count])=>`<button type="button" data-mg="ac-filter" data-key="${k}"
+      aria-pressed="${filter===k}">${t}<span>${count}</span></button>`).join("");
     all.scrollLeft=left;
-    find(".ac-picker").innerHTML=Object.entries(filters[tab]).map(([k,t])=>
-      `<option value="${k}" ${filter===k?"selected":""}>${t}　${base.filter(p=>include(p,k)).length}</option>`).join("");
+    find(".ac-picker").innerHTML=choices.map(([k,t,count])=>
+      `<option value="${k}" ${filter===k?"selected":""}>${t}　${count}</option>`).join("");
     const labels=["员工","部门与岗位",...(tab==="match"?["建议角色","处理方式"]:tab==="identity"?["直属主管 / 办理组","核对进度"]:["当前角色","权限状态"]),"操作"];
     const box=(p)=>`<input type="checkbox" ${p?`data-ac-row="${p.key}" aria-label="选择${e(label(p))}" ${eligible(p)?"":"disabled title='需逐人处理或无新增建议'"}`:
       `data-ac-all aria-label="选择筛选内可批量处理的档案" ${count?"":"disabled"}`}>`;
@@ -134,6 +149,7 @@ window.NodoStaffAccess = function(host,tools) {
        `<div>${tab==="identity"&&pickable.length?link("选择常规档案","ac-all"):""}${link("清除筛选","ac-reset")}</div>`}`;
   }
   function render(mode=tab){
+    if(tab!==mode){filter="all";query=dept="";selected.clear();scroll=0;}
     tab=mode;
     const {units}=context();
     const deptList=units.filter(u=>u.parent!==null).map(u=>({key:u.key,name:u.full}));
@@ -170,7 +186,7 @@ window.NodoStaffAccess = function(host,tools) {
   }
   function roleScope(role) {
     return `<div class="ac-scope"><b>${e(role.name)}</b>${tag(role.scope)}
-      <p>${e(role.desk)}　${e(Object.entries(role.rights).map(([menu,ops])=>menu+"（"+["查看",...ops].join("、")+"）").join("，"))}</p>
+      <p>${e(tools.entry(role))}　${e(Object.entries(role.rights).map(([menu,ops])=>menu+(role.scopes?.[menu]?" · "+role.scopes[menu]:"")+"（"+["查看",...ops].join("、")+"）").join("，"))}</p>
       <small>敏感字段　${e(role.sensitive.length?list(role.sensitive):"全部隐藏")}</small></div>`;
   }
   function rule(p) {
@@ -211,48 +227,83 @@ window.NodoStaffAccess = function(host,tools) {
       actions:single?action("编辑账号","edit",p.key):"",hint:ready?"只追加角色，个人账号未开通":"保留现有配置",
       submit:single?"采纳建议":"采纳 "+group.length+" 份建议"});
   }
+  function restrictions(p){
+    const {data}=context();
+    const entries=Object.entries(data.roleLimits[p.key]||{}).map(([rid,v])=>{
+      const order=data.catalog.sources.order.find(o=>o.id===v.project&&o.team===p.group);
+      return [data.roles[rid].name,[v.project?order?.name||"原项目已失效":"",v.taskOnly?"仅限获派任务":"",
+        v.until?"截至 "+v.until:""].filter(Boolean).join(" · ")];
+    });
+    return entries.length?facts(entries):"";
+  }
   function commit(p,mode) {
     const revoke=mode==="revoke",a=p.profile;
     const title=revoke?"撤回岗位权限":"确认岗位权限";
     open(title,heading(p)+notes(revoke?["撤回后，关联的在办预排需重新核对，原角色配置保留。"]:
       ["仅确认这份档案的权限方案，个人账号仍未开通。",...a.warnings])+
       facts([["主管",person(p.manager)?.name||(p.head?"无直属主管":"未配置")],["办理组",p.group],["正式工号",p.number]])+
-      p.roles.map(k=>roleScope(context().data.roles[k])).join("")+
+      p.roles.map(k=>roleScope(context().data.roles[k])).join("")+restrictions(p)+
       `<div class="mg-fields mg-last">${reason(true)}</div>`,d=>save("authorize",{id:p.key,mode,stamp:a.stamp},val(d,"reason")),
       {size:"wide",submit:revoke?"确认撤回":"确认权限",hint:"记录本次操作与原因"});
   }
   function check(p) {
     const {data}=context();
-    const a=p.profile,canConfirm=!a.approved&&!a.issues.length,canRevoke=a.approved||a.status==="需重审";
+    const a=p.profile,canConfirm=!a.approved&&!a.issues.length&&!a.expired.length,canRevoke=a.approved||a.status==="需重审";
     const dialog=open("权限核验",heading(p)+`<div class="ac-mini">${status(a)}<span>个人账号未开通</span></div>
       ${notes(a.issues.length?["请先补齐或核实以下内容",list(a.issues)]:a.warnings)}
+      ${restrictions(p)}
+      ${tools.projectPicker(p)}
       <div class="mg-fields">${field("核验场景",select("acCase",items(data.cases),"mine"))}
         ${field("办理组",`<span class="ac-context">${e(p.group?p.group+(p.team?"　个人指定":"　部门继承"):"未配置")}</span>`)}</div>
+      <details class="ac-record"><summary>按业务单据核验</summary>
+        <div class="mg-fields">${field("单据类型",select("acKind",items({order:"订单",quote:"报价",customer:"客户"}),"order"))}
+        ${field("业务单据",'<select name="acRef"></select>')}</div><div data-decision role="status"></div></details>
       <div data-ac-result aria-live="polite"></div>`,null,{
       size:"wide",actions:action("编辑账号","edit",p.key)+(canRevoke?reviewButton("撤回权限","revoke",p):"")+
         (canConfirm?reviewButton("确认权限","confirm",p,true):"")});
-    let seq=0;
+    let seq=0,decisionId=0;
+    const kind=dialog.querySelector("[name=acKind]"),target=dialog.querySelector("[name=acRef]");
+    const decision=dialog.querySelector("[data-decision]");
+    kind.onchange=()=>{
+      decisionId++;decision.replaceChildren();
+      const list=data.catalog.sources[kind.value];
+      target.replaceChildren(new Option(list.length?"选择单据":"暂无可核验记录",""),...list.map(x=>new Option(x.name,x.id)));
+      target.disabled=!list.length;
+    };
+    kind.onchange();
+    target.onchange=async()=>{
+      const n=++decisionId;
+      decision.textContent="";
+      if(!target.value)return;
+      decision.textContent="正在读取业务归属…";
+      try {
+        const r=await submit({revision:data.revision,action:"businessCheck",data:{id:p.key,kind:kind.value,ref:target.value}});
+        if(!r||n!==decisionId||!dialog.open)return;
+        decision.innerHTML=`<p class="mg-sub">${r.linked?"":"尚未绑定个人账号，不视为单据负责人或获派人。"}${r.sameTeam?"同一办理组。":p.group?"办理组不同。":"尚未分配办理组。"}以下仅核对权限范围。</p>`+
+          (r.items.length?facts(r.items.map(x=>[x.menu,x.visible?["查看",...x.actions].join("、")+(x.fields.length?" · 可见"+list(x.fields):""):"无权访问"])):empty("该角色没有相关菜单"));
+      }catch(err){if(n===decisionId&&dialog.open)decision.textContent=err.message;}
+    };
     const result=dialog.querySelector("[data-ac-result]");
     const show=async()=>{
       const index=++seq;
       result.innerHTML='<div class="ac-checking">正在核验权限…</div>';
       try{
-        const r=await submit({revision:data.revision,action:"verify",data:{id:p.key,case:val(dialog,"acCase")}});
+        const r=await submit({revision:data.revision,action:"verify",data:{id:p.key,case:val(dialog,"acCase"),project:val(dialog,"checkProject")||undefined}});
         if(!r||index!==seq||dialog!==tools.dialog()||!dialog.open)return;
         const menus=r.confirmed?r.active:r.draft;
         const fields=ops=>e(ops.sensitive.length?list(ops.sensitive):"全部隐藏");
         const entries=menus.map(v=>`<details class="ac-menu">
           <summary><b>${e(v.menu)}</b><span>${e(["查看",...v.actions].join("、"))}</span><small>${fields(v)}</small></summary>
           <div>${v.operations.map(op=>`<div class="ac-op">
-            <span>${e(op.op)}</span><span>${op.roles.map(id=>e(data.proposals[id].name+" / "+data.proposals[id].scope)).join("<br>")}</span>
+            <span>${e(op.op)}</span><span>${op.roles.map(id=>e(data.proposals[id].name+" / "+(data.proposals[id].scopes?.[v.menu]||data.proposals[id].scope))).join("<br>")}</span>
             <span>${fields(op)}</span></div>`).join("")}</div>
         </details>`).join("");
         const tasks=r.tasks.map(t=>`<li>${e(t.flow)}　${e(t.step)}　${e(t.due||"未定日期")}</li>`).join("");
-        const desks=list([...new Set(menus.flatMap(m=>m.roles.map(k=>data.proposals[k].desk)))]);
+        const desks=list([...new Set(menus.flatMap(m=>m.roles.map(k=>data.entries[k])))]);
         const configured=[...new Set(r.roles.flatMap(k=>Object.keys(data.proposals[k].rights)))];
         const hidden=configured.filter(k=>!menus.some(v=>v.menu===k));
         result.innerHTML=`<h3>${r.confirmed?"已确认权限":r.suggested?"建议角色推演":"角色草案推演"}</h3>
-          <p class="mg-sub">${r.confirmed?"按当前权限方案核验。":"尚无已生效的员工授权。以下只展示假设结果。"}${menus.length?"工作台　"+e(desks):""}</p>
+          <p class="mg-sub">${r.confirmed?"按当前权限方案核验。":"尚无已生效的员工授权。以下只展示假设结果。"}${menus.length?"建议入口　"+e(desks):""}</p>
           ${entries?`<p class="mg-sub">展开菜单可逐项核对操作来源、数据范围和可用字段。</p>
             <div class="ac-head"><span>可见菜单</span><span>允许操作</span><span>查看时可见的敏感字段</span></div>
             ${entries}`:empty("该场景没有可用菜单")}
@@ -266,7 +317,8 @@ window.NodoStaffAccess = function(host,tools) {
         }
       }
     };
-    dialog.querySelector("[name=acCase]").onchange=show;show();
+    dialog.querySelector("[name=acCase]").onchange=show;
+    dialog.querySelector("[name=checkProject]")?.addEventListener("change",show);show();
   }
   function handle(cmd,key) {
     const p=person(key);

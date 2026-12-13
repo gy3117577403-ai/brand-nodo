@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bell, CalendarDays, Repeat2, UserRound } from "lucide-react";
+import { Bell, CalendarDays, Repeat2, UserRound, KeyRound } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
 import { WorkspaceMeetings } from "./meetings/workspace-meetings";
+import { AccountSettings } from "./account-settings";
+import { portraitSource } from "./portrait";
 import { accountCaption, PreviewAccountSwitch, workspaceLogin } from "./preview-account-switch";
 
 export interface WorkspaceToolsOptions {
@@ -20,12 +22,13 @@ export interface WorkspaceToolsOptions {
   onNavigate: (event: MouseEvent) => void;
 }
 
-type ToolSurface = "account" | "account-switch" | "notifications" | "meetings";
+type ToolSurface = "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
 
 export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance,
   onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
+  const [avatar, setAvatar] = useState<string>();
   const canSwitch = account?.previewAccountSwitch === true;
   const logout = account && document.querySelector<HTMLFormElement>('form[action="/logout"]');
   useEffect(() => {
@@ -138,7 +141,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
       <div className="workspace-account" id="workspace-account">
         <UserMenu
           className="workspace-account-trigger"
-          user={{ name, caption: account ? accountCaption(account) : previewRole ? "岗位预览" : "当前账号" }}
+          user={{ name, avatarSrc: account ? portraitSource(account.id, name, avatar) : undefined, caption: account ? accountCaption(account) : previewRole ? "岗位预览" : "当前账号" }}
           side="right"
           showName
           open={surface === "account"}
@@ -147,14 +150,20 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
           onThemeChange={appearance.select}
           onSignOut={logout ? () => logout.requestSubmit() : undefined}
           items={[
+            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />,
+              onSelect: account ? () => changeSurface("profile", true) : onProfile },
+            ...(account ? [{label:"账号安全",icon:<KeyRound size={16} strokeWidth={1.75}/>,
+              onSelect:()=>changeSurface("security", true)}]:[]),
             ...(canSwitch ? [{
               label: "切换账号", icon: <Repeat2 size={16} strokeWidth={1.75} />,
               onSelect: () => changeSurface("account-switch", true),
-            }] : []),
-            { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />, onSelect: onProfile }
+            }] : [])
           ]}
         />
       </div>
+      {account && (surface==="profile" || surface==="security") && <AccountSettings
+        id={account.id} tab={surface} job={accountCaption({...account,number:undefined})}
+        onPhoto={setAvatar} onClose={()=>changeSurface(surface,false)}/>}
       {canSwitch && <PreviewAccountSwitch ownerId={ownerId} open={surface === "account-switch"}
         onOpenChange={open => changeSurface("account-switch", open)} />}
     </div>

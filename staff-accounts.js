@@ -52,10 +52,14 @@ window.NodoStaffAccounts = function(host,tools) {
     const label=e(p.name)+"，"+e(p.dept.full);
     return `<tr data-employee="${p.key}">
       <td><div class="ac-who"><input type="checkbox" data-aa-id="${p.key}" aria-label="选择${label}">
-      <button type="button" class="aa-id" data-mg="edit" data-key="${p.key}" aria-label="编辑${label}的账号">${identity(p)}<b>${e(p.name)}</b>${hint}${icon("edit")}</button></div></td>
+      <button type="button" class="aa-picture" data-mg="portrait" data-key="${p.key}" aria-label="更换${label}的头像">${identity(p,36)}
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button type="button" class="aa-id" data-mg="edit" data-key="${p.key}" aria-label="编辑${label}的账号"><b>${e(p.name)}</b>${hint}${icon("edit")}</button></div></td>
       ${number?`<td data-label="工号" class="aa-code">${e(p.number||"—")}</td>`:""}
       <td data-label="部门" title="${e(p.dept.full)}">${e(p.dept.full)}</td>
       <td data-label="岗位">${e(p.title||"—")}${p.extra.length?`<span class="aa-extra" title="${e(list(p.extra.map(k=>context().data.jobs[k]?.name)))}">+${p.extra.length}</span>`:""}</td>
+      ${Object.keys(context().data.personalAccounts).length?`<td data-label="账号状态">${tag(accountStatus(p),tone(accountStatus(p)))}</td>
+      <td data-label="最近登录">${e(context().data.personalAccounts[p.key]?.lastLogin||"—")}</td>`:""}
       <td><button type="button" class="sd-icon" popovertarget="more-${p.key}" aria-label="${label}的更多操作">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><circle r="1.6" cx="4" cy="10"/><circle r="1.6" cx="10" cy="10"/><circle r="1.6" cx="16" cy="10"/></svg></button>
         <div id="more-${p.key}" popover="auto" class="staff-pop staff-menu">${link("管理权限","roles-for",p.key)}${link("开通检查","acct-detail",p.key)}
@@ -72,6 +76,7 @@ window.NodoStaffAccounts = function(host,tools) {
     visible=rows.slice(start,start+size);
     const grid=find(".aa-page .ac-grid");
     const number=context().people.some(p=>p.number);
+    const hasLogins=Object.keys(context().data.personalAccounts).length>0;
     const keys=Object.keys(columns).filter(k=>k!=="number"||number);
     const filters=Object.keys(filter).filter(k=>filter[k]!==defaults()[k]);
     const count=filters.filter(k=>k!=="query"&&k!=="dept").length;
@@ -82,6 +87,7 @@ window.NodoStaffAccounts = function(host,tools) {
     grid.innerHTML=rows.length?`<table aria-label="员工账号名单"><thead><tr>
       ${keys.map(key=>`<th aria-sort="${key!==sort?"none":direction===1?"ascending":"descending"}">
       ${key==="name"?'<input type="checkbox" data-aa-all aria-label="选择本页员工">':""}<button type="button" data-mg="acct-sort" data-key="${key}">${columns[key]}${icon(key!==sort?"sort":direction===1?"up":"down")}</button></th>`).join("")}
+      ${hasLogins?"<th>账号状态</th><th>最近登录</th>":""}
       <th aria-label="更多操作"></th>
       </tr></thead><tbody>${visible.map(p=>row(p,number)).join("")}</tbody></table>`:
       empty(["待激活","已启用","已停用"].includes(filter.state)?"暂无"+filter.state+"的个人账号":"没有符合条件的员工",
@@ -145,7 +151,7 @@ window.NodoStaffAccounts = function(host,tools) {
     return a.roles.map(k=>{
       const r=role(k);
       return `<section class="ac-scope"><b>${e(r.name)}</b>${tag(r.scope)}
-        <small>${e(r.desk)}${r.active?"":" · 角色已停用"}</small>
+        <small>${e(tools.entry(r))}${r.active?"":" · 角色已停用"}</small>
         ${facts(Object.entries(r.rights).map(([m,ops])=>[m,["查看",...ops].join("、")]))}
         <p>敏感字段　${e(r.sensitive.length?list(r.sensitive):"全部隐藏")}</p></section>`;
     }).join("");
@@ -271,6 +277,7 @@ window.NodoStaffAccounts = function(host,tools) {
     const d=open("开通预演",heading(p)+`<div class="aa-sim-tools">
       <div><b>只读预演</b><small>不切换账号，不展示正式单据，不提交业务。</small></div>
       ${field("业务场景",select("aaCase",items(data.cases),"mine"))}</div>
+      ${tools.projectPicker(p)}
       <section class="aa-simulation" aria-live="polite"></section>`,null,{size:"aa-simulator",
         hint:"个人账号未开通",actions:action("开通检查","acct-detail",p.key)});
     const scene=d.querySelector("[name=aaCase]"),body=d.querySelector(".aa-simulation");
@@ -279,7 +286,7 @@ window.NodoStaffAccounts = function(host,tools) {
       const {menus,entry,tasks}=report;
       const first=menus.find(m=>m.menu===menu)||menus.find(m=>m.menu===entry||
         (entry==="订单履约"&&["生产管理","质量管理","发货管理"].includes(m.menu)))||
-        menus.find(m=>m.roles.some(k=>role(k).desk===entry))||menus[0];
+        menus.find(m=>m.roles.some(k=>data.entries[k]===entry))||menus[0];
       const source=report.confirmed?"已确认权限":report.suggested?"建议角色推演":"角色草案推演";
       const scope=`<div class="aa-lead">${tag(source,report.confirmed?"good":"warm")}<span>默认入口　${e(entry||"待指定")}</span>
         <span>${menus.length} 个可见菜单</span></div>`;
@@ -297,7 +304,7 @@ window.NodoStaffAccounts = function(host,tools) {
         <div class="aa-viewport">
           <h3>${e(menu)}</h3><p class="mg-sub">选择操作查看授权范围</p>
           <div class="aa-ops" role="group" aria-label="预演操作">${available.map(x=>choose(x.op,"op",x.op===op)).join("")}</div>
-          <h4>权限来源</h4>${active.roles.map(id=>`<div class="aa-grant"><b>${e(role(id).name)}</b>${tag(role(id).scope)}</div>`).join("")}
+          <h4>权限来源</h4>${active.roles.map(id=>`<div class="aa-grant"><b>${e(role(id).name)}</b>${tag(role(id).scopes?.[menu]||role(id).scope)}</div>`).join("")}
           <h4>${e(op)}时的敏感字段</h4><div class="aa-fields">${fields.map(name=>`<div>${e(name)}${active.sensitive.includes(name)?tag("可见","good"):tag("隐藏")}</div>`).join("")}</div>
           ${omitted.length?`<p class="aa-denied">不可操作　${e(list(omitted))}</p>`:""}
         </div></div>
@@ -318,14 +325,14 @@ window.NodoStaffAccounts = function(host,tools) {
       body.setAttribute("aria-busy","true");
       body.innerHTML='<p class="ac-checking">正在核对可见范围…</p>';
       try{
-        const res=await submit({revision:data.revision,action:"accountPreview",data:{id:p.key,case:scene.value}});
+        const res=await submit({revision:data.revision,action:"accountPreview",data:{id:p.key,case:scene.value,project:val(d,"checkProject")||undefined}});
         if(res&&valid())display(res);
       }catch(err){
         if(valid())body.innerHTML=empty(err.status===409?"资料已变化，请关闭预演并刷新。":"预演暂不可用",
           err.status===409?link("刷新资料","reload"):link("重新预演","acct-preview",p.key));
       }finally{if(valid())body.removeAttribute("aria-busy");}
     }
-    scene.onchange=load;load();
+    scene.onchange=load;d.querySelector("[name=checkProject]")?.addEventListener("change",load);load();
   }
   function resetPage(){
     selected.clear();scroll=0;page=1;draw();

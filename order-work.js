@@ -6,6 +6,7 @@
   const account = JSON.parse(byId("nodo-account")?.textContent || "null");
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c =>
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+  const portrait = (id,name)=>window.NodoPortrait?.(id,name,22)||"";
   const date = value => value ? new Date(value).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit",
     hour:"2-digit", minute:"2-digit", hour12:false
@@ -422,7 +423,7 @@
       <div class="ow-box ow-stack"><b>${esc(task.title)} · ${esc(task.stateLabel)}</b>
       <small>${esc(task.id)}　${esc(task.issuerName)} 发起　${esc(task.source || "")}</small>
       <p>${esc(order.customer)}　承诺交期 ${esc(order.due || "未记录")}</p>
-      <p>${esc(task.personName)}　办理期限 ${esc(task.deadline)}</p>${lines}</div>
+      <p>${portrait(task.person,task.personName)}${esc(task.personName)}　办理期限 ${esc(task.deadline)}</p>${lines}</div>
       ${[["技术要求",task.requirements],["办理说明",task.instructions],["退回原因",task.reason],["补充说明",task.supplement],
          ["处理结果",task.result],["验收意见",task.acceptance]].filter(([,value])=>value)
         .map(([title,value])=>`<p><small>${title}</small>　${esc(value)}</p>`).join("")}
@@ -434,7 +435,7 @@
     if (!w.tasks?.length) return "";
     return `<section class="ow-stack ow-task-cards"><h3>技术交接与整改</h3>${w.tasks.map(task=>
       `<div class="ow-row ow-box"><div><b>${esc(task.title)}</b>　${esc(task.stateLabel)}
-      <small>${esc(task.personName)} · ${task.deadline} · ${task.lines.length} 项</small></div>
+      <small>${portrait(task.person,task.personName)}${esc(task.personName)} · ${task.deadline} · ${task.lines.length} 项</small></div>
       ${btn("details","查看",false,task.id)}
       ${task.state === "returned" && w.actions.includes("supplement") ? btn("supplement",undefined,true,task.id) : ""}
       ${task.state === "verify" && (task.issuer===w.actor || w.reviewer) && w.actions.includes("verify")
@@ -523,7 +524,7 @@
   }
 
   function eventRow(event) {
-    return `<article class="ow-event"><b>${esc(event.title)}</b><small>${esc(event.name)} · ${date(event.at)}</small>
+    return `<article class="ow-event"><b>${esc(event.title)}</b><small>${portrait(event.actor,event.name)}${esc(event.name)} · ${date(event.at)}</small>
       ${event.note ? `<p>${esc(event.note)}</p>` : ""}${diff(event.changes)}</article>`;
   }
 
@@ -618,7 +619,7 @@
       ${comments.map(c=>{
         const parent = comments.find(p=>p.id===c.parent);
         return `<article class="ow-event" data-comment="${esc(c.id)}" data-unread="${w.unread.includes(c.id)}">
-          <b>${esc(c.name)}</b><small>${date(c.at)}</small>
+          <b>${portrait(c.actor,c.name)}${esc(c.name)}</b><small>${date(c.at)}</small>
           ${parent?`<blockquote>${esc(parent.name)}　${esc(parent.text)}</blockquote>`:""}
           ${c.line != null ? `<small>第 ${c.line+1} 项 · ${esc(order.lines?.[c.line]?.name)}</small>`:""}
           <p>${c.mention ? `<b>@${esc(c.mention)} </b>` : ""}${esc(c.text)}</p>

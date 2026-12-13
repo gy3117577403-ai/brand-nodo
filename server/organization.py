@@ -16,6 +16,7 @@ import staff_identity as identity
 import staff_access as access
 import staff_matching as matching
 import staff_accounts as preparation
+import portraits
 
 
 def ident():
@@ -72,7 +73,7 @@ STATUS = ("在职", "停用", "离职")
 LABELS = dict(name="名称", department="所属部门", number="正式工号", contact="联系方式", status="在职状态",
               job="主岗位", extra="兼任岗位", manager="直属主管", review="复核状态", team="办理组",
               roles="业务角色", parent="上级部门", kind="组织类型", active="启用状态", rights="菜单与操作",
-              scope="数据范围", sensitive="敏感字段", desk="工作台", head="已核实无直属主管")
+              scope="数据范围", scopes="菜单范围", sensitive="敏感字段", desk="工作台", head="已核实无直属主管")
 LINKS = dict(department="units", parent="units", manager="people", job="jobs", extra="jobs", roles="roles")
 BATCH = {"department", "job", "status", "review", "team", "roles", "manager"}
 PERSON = BATCH | {"name", "number", "contact", "extra", "head"}
@@ -86,6 +87,8 @@ def explain(state, key, value):
         return "启用" if value else "停用"
     if key == "head":
         return "是" if value else "否"
+    if key == "scopes":
+        return "、".join(f"{menu} · {scope}" for menu, scope in value.items()) or "继承角色"
     if key == "rights":
         return "，".join(m + "（" + "、".join(ops) + "）" for m, ops in value.items()) or "未配置"
     if key == "kind":
@@ -223,11 +226,14 @@ def update_catalog(state, action, payload, teams):
     elif action == "job":
         fields(payload, {"id", "name", "active"})
     else:
-        fields(payload, {"id", "name", "active", "scope", "sensitive", "rights", "desk"})
+        fields(payload, {"id", "name", "active", "scope", "scopes", "sensitive", "rights", "desk"})
         item.update(planning.validate_role(payload))
     need(prev != item, "没有发生变更。")
     key = key or ident()
     delta = differences(state, prev, item) if prev else []
+    if action == "role" and prev and ("scopes" in prev) != ("scopes" in item):
+        delta.append(["菜单范围", explain(state, "scopes", prev.get("scopes", {})),
+                      explain(state, "scopes", item.get("scopes", {}))])
     catalog[key] = item
     title = ("修改" if prev else "新增") + {"unit": "部门", "job": "岗位", "role": "角色"}[action]
     return dict(title=title, ids=[key], target=item["name"], changes={key: delta}, kind=action)
@@ -255,14 +261,22 @@ def apply(state, command, catalog, taken):
     if action == "accountDraft":
         return preparation.change(state, data, command.get("reason"), catalog, taken)
     if action == "accountEdit":
+        fields(data, {"ids", "patch", "create", "portrait"})
         fields(data.get("patch"), PERSON - {"roles"})
-        event = update_people(state, data, catalog["teams"], command.get("reason"))
+        person_data = {k: v for k, v in data.items() if k != "portrait"}
+        if "portrait" in data:
+            ids = many(data.get("ids"), state["people"], "员工")
+            creating = data.get("create") is True
+            need((creating and not ids) or (not creating and len(ids) == 1), "请单独编辑一人的头像。")
+            event = (update_people(state, person_data, catalog["teams"], command.get("reason"))
+                     if creating or data["patch"] else None)
+            event = portraits.edit(state, event["ids"][0] if creating else ids[0], data["portrait"], event)
+        else:
+            event = update_people(state, person_data, catalog["teams"], command.get("reason"))
     elif action == "assignRoles":
-        fields(data, {"ids", "roles"})
+        fields(data, {"ids", "roles", "limits"})
         need(bool(data.get("ids")) and isinstance(data.get("roles"), list), "请提供员工与角色列表。")
-        event = update_people(state, {"ids": data["ids"], "patch": {"roles": data["roles"]}},
-                              catalog["teams"], command.get("reason"))
-        event["title"] = "分配业务角色"
+        event = access.assign(state, data, catalog, command.get("reason"))
     elif action == "person":
         event = update_people(state, data, catalog["teams"], command.get("reason"))
     elif action == "identity":
@@ -279,6 +293,10 @@ def apply(state, command, catalog, taken):
         event = planning.change(state, action, data, catalog, command.get("reason"))
     else:
         need(False, "该操作未开放。", 403)
+    for pid, limits in state.get("roleLimits", {}).items():
+        for rid in list(limits):
+            if rid not in state["people"][pid]["roles"]:
+                del limits[rid]
     check_all(state)
     access.invalidate(state, catalog["teams"], event)
     preparation.invalidate(state, catalog, taken, event)
@@ -299,12 +317,14 @@ def session(database, base, company, actor, command=None, *, summary=False):
     path = store_path(database)
     key = directory.workspace_key(database)
     mark = directory.digest([key, base])
-    inspect = command is not None and command.get("action") in ("verify", "accountCheck", "accountPreview")
+    inspect = command is not None and command.get("action") in ("verify", "accountCheck", "accountPreview", "portraitRead", "businessCheck")
     changing = command is not None and not inspect
     if command is not None:
         fields(command, {"revision", "action", "reason", "data"})
         need(type(command.get("revision")) is int, "缺少当前版本，请刷新。", 409)
     catalog = planning.catalog(database, company) if not summary else {}
+    if inspect and command["action"] == "businessCheck":
+        catalog["_database"] = database
     taken = preparation.reserved(database) if not summary and (not inspect or command["action"] != "verify") else set()
     if not changing and not path.exists():
         state = initial(base, key)
@@ -374,10 +394,14 @@ def result(state, base, catalog, revision, history, can_undo, summary, taken):
     else:
         for plan in state["plans"].values():
             plan["issues"] = planning.issues(state, plan, catalog)
+        response["roleLimits"] = state.get("roleLimits", {})
+        response["today"] = access.today()
+        response["thumbnails"] = {pid: v["thumb"] for pid, v in state.get("portraits", {}).items()}
         response.update(revision=revision, history=history, canUndo=can_undo, roles=state["roles"],
                         jobs=state["jobs"], plans=state["plans"], catalog=catalog, kinds=KINDS)
         response.update(profiles=access.directory(state, catalog["teams"]), cases=access.CASES,
                         rules=state.get("rules", {}), proposals=matching.candidates(state))
+        response["entries"] = {rid: preparation.entry_for(role) for rid, role in response["proposals"].items()}
         response["accountChecks"] = preparation.summaries(state, response["profiles"], taken)
         response["personalAccounts"] = {}  # No provisioned principals in the preparation phase.
     return response

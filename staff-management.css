@@ -267,3 +267,65 @@
 @container staff (max-width:342px) {
   #staff-directory .sd-filters {grid-template-columns:repeat(2,max-content)}
 }
+
+/* Keep the role name, menu and scope visible while reviewing actions. */
+#staff-directory .mg-dialog.mg-role-config {width:900px}
+#staff-directory .mg-dialog.mg-roles {width:760px}
+.mg-role-tools {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 12px}
+#staff-directory .mg-dialog .mg-role-tools h3 {font-size:14px;margin:0;white-space:nowrap}
+.mg-role-tools [data-total],.mg-limits summary span {font-size:12px;color:var(--secondary);font-weight:450;margin-left:5px;font-variant-numeric:tabular-nums}
+.mg-role-tools .sd-search {width:min(47%,238px);height:32px;min-width:0}
+.mg-role-list {max-height:min(34dvh,282px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:1px}
+.mg-role-list label {font-size:13px;font-weight:540;transition:background-color .15s,border-color .15s}
+.mg-role-list label small {font-weight:420}
+.mg-role-list .mg-tag {margin-left:6px}
+#staff-directory .mg-roles [hidden],#staff-directory .mg-role-config [hidden] {display:none}
+.mg-limits {margin-top:16px;border-block:1px solid var(--line);padding-block:12px}
+.mg-limits summary {font-size:13px;font-weight:560;cursor:pointer}
+.mg-roles .mg-limit {padding-block:6px 10px;margin-top:12px}
+.mg-limit legend {padding:0;font-size:13px;font-weight:560}
+.mg-limit-fields {display:grid;grid-template-columns:minmax(0,1fr) 156px auto;gap:12px;align-items:end;margin-bottom:6px}
+.mg-limit-fields>label:last-child {display:flex;gap:7px;font-size:13px;align-items:center;height:36px}
+#staff-directory .mg-risk {color:light-dark(#98550b,#f2c184)}
+.mg-permissions-grid {--mg-left:118px;--mg-col:50px;--mg-right:145px;
+  max-height:min(45dvh,415px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.mg-matrix.mg-permissions-grid>header,.mg-matrix.mg-permissions-grid>div {
+  display:grid;align-items:center;gap:0;grid-template-columns:var(--mg-left) minmax(0,1fr);padding:8px 13px}
+.mg-matrix.mg-permissions-grid>header {position:sticky;top:0;z-index:1;
+  grid-template-columns:var(--mg-left) repeat(4,var(--mg-col)) minmax(0,1fr) var(--mg-right);
+  background:color-mix(in srgb,var(--surface) 94%,var(--text));gap:0;
+  font-size:12px;font-weight:550;color:var(--secondary)}
+.mg-matrix.mg-permissions-grid>header span:not(:first-child,:last-child,:nth-last-child(2)) {text-align:center}
+.mg-perm-row>label {cursor:pointer;min-height:32px}
+.mg-perm-row>fieldset {display:grid;grid-template-columns:repeat(4,var(--mg-col)) minmax(0,1fr) var(--mg-right);align-items:center}
+.mg-perm-row>fieldset>label {display:flex;align-items:center;justify-content:center;cursor:pointer;min-height:32px}
+.mg-perm-row>fieldset>label>span {display:none}
+.mg-perm-row .mg-na {text-align:center;color:var(--muted)}
+#staff-directory .mg-perm-row .mg-ticks {gap:2px 10px;padding-right:8px}
+#staff-directory .mg-perm-row select {width:100%;min-width:0;font-size:12px;height:30px;padding-inline:6px}
+.mg-perm-row:hover {background-color:var(--mg-fill)}
+.mg-permissions-grid [data-empty] {padding:12px;color:var(--secondary)}
+.mg-perm-row:has(:focus-visible) {outline:2px solid var(--focus);outline-offset:-2px}
+@media(max-width:800px){
+  .mg-permissions-grid {--mg-left:108px;--mg-col:40px;--mg-right:134px}
+}
+@media(max-width:710px){
+  .mg-matrix.mg-permissions-grid>header,.mg-perm-row .mg-na {display:none}
+  .mg-matrix.mg-permissions-grid>.mg-perm-row {grid-template-columns:1fr;gap:3px}
+  .mg-perm-row>fieldset {display:flex;flex-wrap:wrap;gap:2px 13px;align-items:center}
+  .mg-perm-row>fieldset>label>span {display:inline;margin-left:6px}
+  .mg-perm-row>fieldset:disabled {display:none}
+  #staff-directory .mg-perm-row select {margin-block:6px}
+  .mg-limit-fields {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .mg-limit-fields>label:first-child {grid-column:1/-1}
+  #staff-directory .mg-role-tools h3 span {display:block;margin:3px 0 0}
+  .mg-role-tools .sd-search {width:56%}
+  .mg-role-tools .sd-search input {min-width:0}
+  .mg-roles .mg-role-list {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .mg-roles .mg-role-list label {padding:9px;gap:7px;align-items:flex-start}
+  .mg-roles .mg-role-list label input {margin-top:2px}
+}
+@media(max-width:410px){
+  .mg-roles .mg-role-list {grid-template-columns:1fr}
+  .mg-limit-fields {grid-template-columns:minmax(0,1fr)}
+}

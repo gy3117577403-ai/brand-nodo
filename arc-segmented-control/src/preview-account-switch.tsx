@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, Check, UserRound } from "lucide-react";
+import { Avatar } from "./portrait";
+import { ArrowRight, Check } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { pendingAccountSwitchDrafts } from "./preview-account-drafts";
 import "./preview-account-switch.css";
@@ -137,7 +138,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
       }}>
       {selected ? <form className="preview-account-form" onSubmit={submit}>
         <div className="preview-account-target">
-          <strong>{selected.name}</strong><span>{selected.number}</span>
+          <Avatar id={selected.id} name={selected.name}/><strong>{selected.name}</strong><span>{selected.number}</span>
         </div>
         {saveDraft && <p>当前草稿有未保存的修改，保存后即可切换。</p>}
         {needsPassword(selected) && <label>账号密码
@@ -154,7 +155,7 @@ export function PreviewAccountSwitch({ open, onOpenChange, ownerId }: {
         {!rows && !error && <p role="status">正在读取账号…</p>}
         {rows?.map(row => <button key={row.id} type="button" className="preview-account-option"
           aria-current={row.current ? "true" : undefined} disabled={row.current || busy} onClick={() => select(row)}>
-          <span className="preview-account-avatar"><UserRound size={16} aria-hidden /></span>
+          <Avatar id={row.id} name={row.name} size={34}/>
           <span className="preview-account-label">
             <strong>{row.name}</strong><span>{accountCaption(row)}</span>
           </span>

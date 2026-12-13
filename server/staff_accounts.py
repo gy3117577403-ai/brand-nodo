@@ -19,8 +19,12 @@ def reserved(database):
 
 def entry_for(role):
     menus = set(role["rights"])
-    if menus == {"采购跟进"}:
-        return "采购跟进"
+    if menus and menus <= {"员工目录", "组织管理"}:
+        return "员工账号"
+    if menus == {"经营分析"}:
+        return "经营汇总"
+    if len(menus) == 1 and menus.intersection({"采购跟进", "回款与开票"}):
+        return next(iter(menus))
     if menus.intersection({"生产管理", "质量管理", "发货管理"}) and "技术交接" not in menus:
         return "订单履约"
     return role["desk"]
@@ -50,7 +54,7 @@ def classify(state, pid, profile, taken, options):
     elif p["status"] != "在职":
         issues = [p["status"] + "，暂不办理"]
     roles = p["roles"] or profile["match"]["suggestions"]
-    active = {k: options[k] for k in roles if options[k]["active"]}
+    active = {k: options[k] for k in roles if options[k]["active"] and k not in profile["expired"]}
     entries = list(dict.fromkeys(entry_for(role) for role in active.values()))
     primary = matching.match_one(state, p["department"], p["job"])[0] if p["job"] else ""
     default = entry_for(active[primary]) if primary in active else entries[0] if len(entries) == 1 else ""
@@ -58,7 +62,7 @@ def classify(state, pid, profile, taken, options):
     # Include review, administrative and financial capabilities even on custom self-scoped roles.
     critical = {"审批", "复核", "审核", "配置权限", "冲正", "登记回款", "登记开票", "指派", "导出", "分配", "核算"}
     controls = sorted({op for role in active.values() for ops in role["rights"].values() for op in ops} & critical)
-    guarded = bool(controls or any(matching.privileged(r) for r in active.values()))
+    guarded = bool(controls or state.get("roleLimits", {}).get(pid) or any(matching.privileged(r) for r in active.values()))
     if secondary or p["status"] != "在职":
         status = "暂不办理"
         entries, default, roles = [], "", []
@@ -91,6 +95,13 @@ def inspect(state, catalog, company, command, taken):
     from organization import fields, many, one
     data = command.get("data")
     action = command["action"]
+    if action == "businessCheck":
+        import staff_business
+        return staff_business.check(state, catalog, company, data)
+    if action == "portraitRead":
+        fields(data, {"id"})
+        pid = one(data.get("id"), state["people"], "员工")
+        return {"photo": state.get("portraits", {}).get(pid, {}).get("full", "")}
     if action == "verify":
         return access.verify(state, catalog, company, data)
     profiles = access.directory(state, catalog["teams"])
@@ -101,7 +112,7 @@ def inspect(state, catalog, company, command, taken):
         need(ids, "请先选择员工。")
         return dict(items=[dict(id=pid, **rows[pid]) for pid in ids])
     need(action == "accountPreview", "不支持该预演。")
-    fields(data, {"id", "case"})
+    fields(data, {"id", "case", "project"})
     pid = one(data.get("id"), rows, "员工")
     one(data.get("case"), access.CASES, "核验场景")
     item = rows[pid]

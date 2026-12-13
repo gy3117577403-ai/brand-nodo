@@ -19,9 +19,9 @@ MENUS = {
     "回款与开票": ["登记回款", "登记开票", "冲正"], "客诉处理": ["受理", "处理", "复核"],
     "经营分析": ["导出"]
 }
-SCOPES = ["本人", "本办理组", "本部门", "全公司"]
+SCOPES = ["本人", "本办理组", "本部门", "全公司", "本班组", "指定任务", "指定项目"]
 DESKS = ["销售工作台", "技术工作台", "核算收件"]
-SENSITIVE = ["销售价格", "成本", "利润", "回款"]
+SENSITIVE = ["销售价格", "成本", "利润", "回款", "客户联系方式", "报价底价"]
 
 
 def templates():
@@ -42,9 +42,9 @@ def templates():
         "costing": role("核算人员", 2, 1, [1], 销售报价="核算"),
         "buy": role("采购人员", 0, 1, [], 采购跟进="采购 跟单"),
         "factoryLead": role("生产主管", 1, 2, [], 生产管理="排产 生产", 质量管理="", 客诉处理="处理"),
-        "factory": role("生产人员", 1, 0, [], 生产管理="生产"),
-        "inspect": role("质检人员", 1, 0, [], 质量管理="检验 复检", 客诉处理="处理"),
-        "ship": role("仓库及发货人员", 1, 0, [], 发货管理="备货 发货")
+        "factory": role("生产人员", 1, 5, [], 生产管理="生产"),
+        "inspect": role("质检人员", 1, 5, [], 质量管理="检验 复检", 客诉处理="处理"),
+        "ship": role("仓库及发货人员", 1, 5, [], 发货管理="备货 发货")
     }
 
 
@@ -55,7 +55,10 @@ def validate_role(item):
     need(rights, "请选择至少一个可见菜单。")
     for menu, ops in rights.items():
         many(ops, MENUS[menu], "操作权限")
-    return dict(rights=rights, desk=one(item["desk"], DESKS, "工作台"), scope=one(item["scope"], SCOPES, "数据范围"),
+    scopes = item.get("scopes", {})
+    fields(scopes, rights)
+    overrides = {m: one(scope, SCOPES, "菜单范围") for m, scope in scopes.items() if scope != item["scope"]}
+    return dict(**({"scopes": overrides} if overrides else {}), rights=rights, desk=one(item["desk"], DESKS, "工作台"), scope=one(item["scope"], SCOPES, "数据范围"),
                 sensitive=many(item["sensitive"], SENSITIVE, "敏感字段"))
 
 
@@ -118,7 +121,7 @@ def catalog(database, company):
                 scopes=SCOPES, desks=DESKS, sensitive=SENSITIVE, menus=MENUS)
 
 
-def allowed(state, pid, group, step):
+def allowed(state, pid, group, step, project=""):
     from organization import team_of
     from staff_access import for_person, Resource
     person = state["people"].get(pid)
@@ -129,7 +132,7 @@ def allowed(state, pid, group, step):
     # A candidate receives exactly this assignment. Same-person conflicts are
     # checked across the actual slots in issues() below, never supplied by a client.
     policy = for_person(state, pid, [group], "planning", rehearsal=True)
-    task = Resource("", person["department"], group, (pid,), "separate", "planning")
+    task = Resource("", person["department"], group, (pid,), "separate", "planning", policy.crew, project)
     return bool(policy.grants(step["menu"], step["op"], task))
 
 
@@ -149,7 +152,7 @@ def issues(state, plan, catalog):
         if i < plan["index"]:
             continue
         ids = plan["slots"].get(step["label"], [])
-        if ids and not all(allowed(state, pid, group, step) for pid in ids):
+        if ids and not all(allowed(state, pid, group, step, plan["ref"] if FLOWS[flow][0] == "order" else "") for pid in ids):
             messages.append(step["label"] + "的人员已调岗、停用或权限不匹配。")
         if step["avoid"] and set(plan["slots"].get(step["avoid"], [])) & set(ids):
             messages.append(step["label"] + "须与" + step["avoid"] + "分开安排。")

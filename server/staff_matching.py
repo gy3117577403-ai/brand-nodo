@@ -20,11 +20,11 @@ def alternatives():
         "hr": template("人事档案维护", 0, "本部门", 员工目录="维护"),
         "hrCheck": template("人事档案复核", 0, "本部门", 员工目录="复核"),
         "qualityLead": template("质检主管", 1, "本部门", 质量管理="复检"),
-        "preparation": template("仓库备货", 1, 发货管理="备货"),
+        "preparation": template("仓库备货", 1, "指定任务", 发货管理="备货"),
         "stockLead": template("仓库主管", 1, "本部门", 发货管理="备货"),
         "schedule": template("生产协作", 1, 生产管理=""),
-        "teamLead": template("生产班组长", 1, "本部门", 生产管理="生产"),
-        "operator": template("工序报工", 1, 生产管理="生产"),
+        "teamLead": template("生产班组长", 1, "本班组", 生产管理="生产"),
+        "operator": template("工序报工", 1, "指定任务", 生产管理="生产"),
         "drawing": template("制图协作", 1, 技术交接="设计"),
         "designLead": template("技术分配与审核", 1, "本部门", 技术交接="分配 审核"),
     }
@@ -92,7 +92,7 @@ def match_one(state, department, job):
 
 
 def privileged(role):
-    return (role["scope"] != "本人" or bool(role["sensitive"])
+    return (role["scope"] not in ("本人", "指定任务") or bool(role.get("scopes") or role["sensitive"])
             or bool({"员工目录", "组织管理"}.intersection(role["rights"]))
             or any(set(actions) & {"审批", "审核", "冲正", "导出", "发货", "删除", "指派", "确认签订"}
                    for actions in role["rights"].values()))

@@ -1,0 +1,30 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -2774,4 +2774,4 @@
+     function ownerMarkup(owner, ownerName) {
+       const person = people[owner] ?? (owner ? { name: ownerName ?? owner, color: "" } : null);
+-      return person ? `<span class="person"><span class="avatar ${person.color}" aria-hidden="true">${textValue(person.name[0])}</span><span class="person-name">${textValue(person.name)}</span></span>` : "—";
++      return person ? `<span class="person">${window.NodoPortrait?.(owner,person.name,24)||""}<span class="person-name">${textValue(person.name)}</span></span>` : "—";
+     }
+--- a/workbench-sales.js
++++ b/workbench-sales.js
+@@ -507,4 +507,7 @@
+       if (cell.textContent) cell.title = cell.textContent;
+     }
++    const owner = quote.ownerId || quote.intake?.ownerId;
++    if (owner) row.querySelector('[data-field="owner"]')?.insertAdjacentHTML("afterbegin",
++      window.NodoPortrait?.(owner,fields.owner,22)||"");
+     return row;
+   }
+--- a/arc-segmented-control/src/customer-directory.tsx
++++ b/arc-segmented-control/src/customer-directory.tsx
+@@ -2,2 +2,3 @@
+ import { workspaceMotion } from "./workspace-motion";
++import { Avatar } from "./portrait";
+ import { createRoot } from "react-dom/client";
+@@ -96,3 +97,4 @@
+     } },
+-    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) || "—" },
++    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) ? <span className="np-person">
++      <Avatar id={c.ownerId} name={owner(c)} size={24}/>{owner(c)}</span> : "—" },
+     { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },

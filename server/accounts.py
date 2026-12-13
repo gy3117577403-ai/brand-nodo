@@ -41,6 +41,19 @@ CREATE TABLE IF NOT EXISTS office_sessions(
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS office_sessions_account ON office_sessions(account_id);
+-- Reserved for an explicitly verified one-to-one binding. No provisioning endpoint.
+CREATE TABLE IF NOT EXISTS office_staff_bindings(
+    account_id TEXT PRIMARY KEY REFERENCES office_accounts(id),
+    employee_id TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS office_portraits(
+    account_id TEXT PRIMARY KEY REFERENCES office_accounts(id),
+    thumb TEXT NOT NULL, full_size TEXT NOT NULL, version INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS office_session_details(
+    digest TEXT PRIMARY KEY REFERENCES office_sessions(digest) ON DELETE CASCADE,
+    started INTEGER NOT NULL, device TEXT NOT NULL, via TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS office_administrators(
     account_id TEXT PRIMARY KEY REFERENCES office_accounts(id)
 );

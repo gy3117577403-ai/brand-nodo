@@ -1,3 +1,4 @@
+import { Avatar } from "../portrait";
 import { useLayoutEffect, useRef, useState } from "react";
 import { workspaceMotion } from "../workspace-motion";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, PackageOpen } from "lucide-react";
@@ -120,8 +121,8 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
         </div>
         <dl>
           <div><dt>当前节点</dt><dd>{order.currentNode || (order.stage === "closed" ? "已结束" : "未记录")}</dd></div>
-          <div><dt>当前负责人</dt><dd>{actor ? person(actor, actor === order.owner ? order.ownerName : undefined) : "未记录"}</dd></div>
-          <div><dt>销售负责人</dt><dd>{person(order.owner, order.ownerName) || "未记录"}</dd></div>
+          <div><dt>当前负责人</dt><dd>{actor ? <span className="np-person"><Avatar size={24} id={actor} name={person(actor,actor===order.owner?order.ownerName:undefined)}/>{person(actor, actor === order.owner ? order.ownerName : undefined)}</span> : "未记录"}</dd></div>
+          <div><dt>销售负责人</dt><dd><span className="np-person">{order.owner && <Avatar size={24} id={order.owner} name={person(order.owner,order.ownerName)}/>}{person(order.owner, order.ownerName) || "未记录"}</span></dd></div>
           <div><dt>订单类型</dt><dd>{order.type || "未记录"}</dd></div>
           <div><dt>来源报价</dt><dd>{[order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · ")}</dd></div>
           <div><dt>合同编号</dt><dd>{order.contractNumber || "未关联"}</dd></div>

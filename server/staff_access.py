@@ -1,5 +1,6 @@
 """Scope-aware grants. Keep each role's menu, action, resource and field checks together."""
 from dataclasses import dataclass
+from datetime import date, datetime, timezone, timedelta
 
 import staff_identity as identity
 import staff_matching as matching
@@ -17,34 +18,123 @@ class Resource:
     assigned: tuple = ()
     author: str = ""
     company: str = ""
+    crew: str = ""
+    project: str = ""
 
 
 # A field is disclosed only by the role authorizing this menu and operation.
 FIELDS = {
-    "销售报价": {"销售价格", "成本", "利润"},
+    "客户管理": {"客户联系方式"},
+    "销售报价": {"销售价格", "成本", "利润", "报价底价"},
     "商机管理": {"销售价格"},
     "订单管理": {"销售价格", "成本", "利润", "回款"},
     "合同管理": {"销售价格"},
     "回款与开票": {"销售价格", "回款"},
     "采购跟进": {"成本"},
-    "经营分析": set(planning.SENSITIVE),
+    "经营分析": {"销售价格", "成本", "利润", "回款"},
 }
 SEPARATE = {"审批", "审核", "复核"}
 TASK_OPS = {"设计", "生产", "检验", "复检", "发货", "备货", "登记签收", "登记回款", "登记开票"}
 RESTRICTED = {"配置权限", "冲正", "指派", "审批", "审核", "复核", "分配", "排产", "核算", *TASK_OPS}
 
 
+def today():
+    return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+
+
+def crew_of(state, person):
+    return next((uid for uid in matching.ancestry(state, person["department"])
+                 if state["units"][uid]["kind"] == "team" and state["units"][uid]["active"]), "")
+
+
+def scope_for(role, menu):
+    return role.get("scopes", {}).get(menu, role["scope"])
+
+
+def scopes_of(role):
+    return {scope_for(role, menu) for menu in role["rights"]}
+
+
+def assign(state, data, catalog, reason):
+    from organization import fields, many, update_people, team_of, one
+    ids = many(data["ids"], state["people"], "员工")
+    available = matching.candidates(state) if len(ids) == 1 else state["roles"]
+    selected = many(data["roles"], available, "角色")
+    for rid in selected:
+        state["roles"].setdefault(rid, available[rid])
+    need(ids and (len(ids) == 1 or selected), "请选择员工和角色。")
+    groups = identity.status(state)
+    need(all(not item.get("secondary") for item in
+             (profile(state, pid, groups, catalog["teams"]) for pid in ids)),
+         "请在主档案上分配角色。")
+    modified = [pid for pid in ids if state["people"][pid]["roles"] != selected]
+    if modified:
+        event = update_people(state, {"ids": ids, "patch": {"roles": selected}}, catalog["teams"], reason)
+    else:
+        need("limits" in data and len(ids) == 1, "没有发生变更。")
+        event = dict(target=state["people"][ids[0]]["name"], kind="person", ids=ids, changes={ids[0]: []})
+    event["title"] = "分配业务角色"
+    if "limits" not in data:
+        return event
+    need(len(ids) == 1, "项目范围与有效期须逐人核对。")
+    fields(data["limits"], selected)
+    pid = ids[0]
+    before = state.get("roleLimits", {}).get(pid, {})
+    group = team_of(state, state["people"][pid])
+    projects = {o["id"]: o["name"] for o in catalog["sources"]["order"] if group and o["team"] == group}
+    after = {}
+    for rid, config in data["limits"].items():
+        fields(config, {"until", "project", "taskOnly"})
+        until, project, task = config.get("until", ""), config.get("project", ""), config.get("taskOnly", False)
+        need(type(task) is bool and isinstance(until, str) and isinstance(project, str), "授权限制格式无效。")
+        if until:
+            try:
+                valid = date.fromisoformat(until).isoformat() == until and until >= today()
+            except ValueError:
+                valid = False
+            need(valid, "截止日期须为今天或以后。")
+        if project:
+            one(project, projects, "同组在办项目")
+            need(until, "指定项目必须设置截止日期。")
+        if project or task or until:
+            after[rid] = dict(project=project, taskOnly=task, until=until)
+    need(modified or before != after, "没有发生变更。")
+    def describe(v):
+        return " · ".join(filter(None, [projects.get(v["project"], "项目已失效") if v.get("project") else "",
+                       "仅获派任务" if v.get("taskOnly") else "", "截至 " + v["until"] if v.get("until") else ""])) or "按角色"
+    for rid in sorted(set(before) | set(after)):
+        if before.get(rid) != after.get(rid):
+            event["changes"][pid].append([state["roles"][rid]["name"] + "限制",
+                                           describe(before.get(rid, {})), describe(after.get(rid, {}))])
+    state.setdefault("roleLimits", {})[pid] = after
+    return event
+
+
 class Policy:
-    def __init__(self, subject, company, department, team, roles):
+    def __init__(self, subject, company, department, team, roles, *, crew="", limits=None):
         self.subject, self.company = subject, company
         self.department, self.team = department, team
+        self.crew, self.limits = crew, limits or {}
         self.roles = {k: v for k, v in roles.items() if v["active"]} if subject and company else {}
 
-    def matches(self, scope, resource):
+    def matches(self, scope, resource, key=""):
+        limit = self.limits.get(key, {})
+        if limit.get("until") and limit["until"] < today():
+            return False
+        if limit.get("project") and (resource.project != limit["project"] or not self.team or resource.team != self.team):
+            return False
+        if limit.get("taskOnly") and self.subject not in resource.assigned:
+            return False
         if resource.company != self.company:
             return False
         if scope == "本人":
             return resource.owner == self.subject or self.subject in resource.assigned
+        if scope == "本班组":
+            return bool(self.crew and self.crew == resource.crew)
+        if scope == "指定任务":
+            return self.subject in resource.assigned and bool(self.team and self.team == resource.team)
+        if scope == "指定项目":
+            return bool(limit.get("project") and limit.get("until"))
         if scope == "本部门":
             return bool(self.department and resource.department == self.department)
         if scope == "本办理组":
@@ -62,7 +152,7 @@ class Policy:
             return {}
         return {key: role for key, role in self.roles.items()
                 if menu in role["rights"] and (not op or op in role["rights"][menu])
-                and self.matches(role["scope"], resource)}
+                and self.matches(scope_for(role, menu), resource, key)}
 
     def authorize(self, menu, op, resource):
         grants = self.grants(menu, op, resource)
@@ -127,6 +217,19 @@ def profile(state, pid, groups, teams):
     if not p["roles"]:
         issues.append("未分配角色")
     roles = {r: state["roles"][r] for r in p["roles"]}
+    limits = state.get("roleLimits", {}).get(pid, {})
+    expired = []
+    for rid, role in roles.items():
+        limit = limits.get(rid, {})
+        if "本班组" in scopes_of(role) and not crew_of(state, p):
+            issues.append("未归属班组")
+        if "指定项目" in scopes_of(role) and not (limit.get("project") and limit.get("until")):
+            issues.append(role["name"] + "需指定项目和截止日期")
+        if limit.get("until") and limit["until"] < today():
+            expired.append(rid)
+            warnings.append(role["name"] + "已到期")
+    if expired and len(expired) == len(roles):
+        issues.append("所有角色均已到期")
     if any(not r["active"] for r in roles.values()):
         issues.append("角色已停用")
     if primary == pid and any(state["people"][i]["review"] != "已复核"
@@ -153,11 +256,13 @@ def profile(state, pid, groups, teams):
     stamp = digest([pid, relevant, bool(p.get("head")), roles, team, units, jobs,
                     identity.identity_key(state, pid, group),
                     [manager[k] for k in ("name", "number", "status")] if manager else None])
+    if limits:
+        stamp = digest([stamp, limits])
     stored = state.get("authorizations", {}).get(pid, {})
     approved = not issues and stored.get("stamp") == stamp
     status = ("已确认" if approved else "已撤回" if stored.get("revoked") else
               "需重审" if stored else "待补齐" if issues else "待确认")
-    return dict(identity=group, secondary=secondary, special=special, issues=issues, warnings=warnings,
+    return dict(crew=crew_of(state, p), expired=expired, identity=group, secondary=secondary, special=special, issues=issues, warnings=warnings,
                 status=status, approved=approved, stamp=stamp, planningBlocked=bool(secondary or stored and not approved))
 
 
@@ -183,6 +288,7 @@ def change(state, data, reason, teams):
     need(data["stamp"] == item["stamp"], "权限内容已变化，请刷新后核对。", 409)
     records = state.setdefault("authorizations", {})
     if mode == "confirm":
+        need(not item["expired"], "请先更新或移除已到期的角色。")
         need(not item["issues"], "请先处理：" + "、".join(item["issues"]))
         need(not item["approved"], "权限已经确认。")
         records[pid] = dict(stamp=item["stamp"])
@@ -214,31 +320,39 @@ def for_person(state, pid, teams, company, *, rehearsal=False):
     if rehearsal:
         ready = (not item["planningBlocked"] and person["status"] == "在职"
                  and person["job"] and person["review"] == "已复核" and team_of(state, person) in teams)
-    roles = {r: state["roles"][r] for r in person["roles"]} if ready else {}
-    return Policy(pid, company, person["department"], team_of(state, person), roles)
+    roles = {r: state["roles"][r] for r in person["roles"] if r not in item["expired"]} if ready else {}
+    return Policy(pid, company, person["department"], team_of(state, person), roles,
+                  crew=item["crew"], limits=state.get("roleLimits", {}).get(pid))
 
 
 CASES = {"mine": "本人获派", "self": "本人提交", "peer": "同组同部门他人",
-         "team": "同组跨部门", "department": "同部门跨组", "other": "跨组跨部门"}
+         "team": "同组跨部门", "department": "同部门跨组", "other": "跨组跨部门",
+         "crew": "本班组他人", "outsideCrew": "同部门其他班组", "unassigned": "本人负责但未获派",
+         "outsideProject": "项目范围外"}
 
 
 def verify(state, catalog, company, data):
     """A read-only diagnostic. No credentials, business side effects or impersonation."""
     from organization import fields, one, team_of
-    fields(data, {"id", "case"})
+    fields(data, {"id", "case", "project"})
     pid = one(data["id"], state["people"], "员工")
     case = one(data["case"], CASES, "核验场景")
     person = state["people"][pid]
-    own = case in ("mine", "self")
-    resource = Resource(pid if own else "peer", person["department"] if own or case in ("department", "peer") else "#other",
-                        (team_of(state, person) or "#unconfigured") if own or case in ("team", "peer") else "#other",
-                        (pid,) if own else (), pid if case == "self" else "peer", company)
+    own = case in ("mine", "self", "outsideProject", "unassigned")
+    crew = crew_of(state, person)
+    limits = state.get("roleLimits", {}).get(pid, {})
+    projects = list(dict.fromkeys(v["project"] for v in limits.values() if v.get("project")))
+    project = one(data["project"], projects, "授权项目") if "project" in data else next(iter(projects), "")
+    resource = Resource(pid if own else "peer", person["department"] if case not in ("other", "team") else "#other",
+                        (team_of(state, person) or "#unconfigured") if case not in ("other", "department") else "#other",
+                        (pid,) if own and case != "unassigned" else (), pid if case == "self" else "peer", company,
+                        crew if own or case == "crew" else "#other", "" if case == "outsideProject" else project)
     policy = for_person(state, pid, catalog["teams"], company)
     options = matching.candidates(state)
     proposed = person["roles"] or matching.propose(
         state, pid, profile(state, pid, identity.status(state), catalog["teams"]), options)["suggestions"]
     draft = Policy(pid, company, person["department"], team_of(state, person) or "#unconfigured",
-                   {rid: options[rid] for rid in proposed})
+                   {rid: options[rid] for rid in proposed}, crew=crew, limits=limits)
     # Only work actually assigned to the subject may be returned. Do not disclose source
     # records, other participants, free text, traces or amounts through this interface.
     tasks = []
@@ -252,7 +366,8 @@ def verify(state, catalog, company, data):
             continue
         author = plan["slots"].get(step["avoid"], []) if step["avoid"] else []
         task = Resource("", person["department"], plan["team"], assignees,
-                        author[0] if author else "", company)
+                        author[0] if author else "", company, crew,
+                        plan["ref"] if planning.FLOWS[plan["flow"]][0] == "order" else "")
         if policy.grants(step["menu"], step["op"], task):
             tasks.append(policy.project(step["menu"], step["op"], task,
                                         dict(flow=plan["flow"], step=step["label"], due=plan["due"]),

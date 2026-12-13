@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { workspaceMotion } from "./workspace-motion";
+import { Avatar } from "./portrait";
 import { createRoot } from "react-dom/client";
 import { BookUser, ChevronRight, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
@@ -94,7 +95,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     { key: "contacts", label: "主联系人", sortable: false, render: (_,c) => {
       const p = defaultContact(c); return p ? <div className="customer-row-contact">{p.name}<small>{p.phone || p.role}</small></div> : "—";
     } },
-    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) || "—" },
+    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) ? <span className="np-person">
+      <Avatar id={c.ownerId} name={owner(c)} size={24}/>{owner(c)}</span> : "—" },
     { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
     { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
     { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },

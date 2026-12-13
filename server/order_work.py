@@ -13,6 +13,7 @@ import accounts
 import fulfillment
 from staff_access import Policy, Resource
 import staff_planning
+import staff_business
 from quote_flow import current_time, required_text
 from workspace_common import encoded, need, string, uid
 
@@ -96,7 +97,10 @@ class Order:
 
     def permits(self, menu, operation, author=""):
         scope = Resource(self.owner, "", self.team, (self.actor.id,) if self.editor else (), author, self.company)
-        return bool(self.policy.grants(menu, operation, scope))
+        if not self.policy.grants(menu, operation, scope):
+            return False
+        bound = getattr(self.db, "staff_policy", None)
+        return not bound or bool(bound.grants(menu, operation, staff_business.order_resource(self, menu, author)))
 
     def name(self, key):
         return self.people[key].name if key in self.people else key
@@ -187,6 +191,7 @@ def act(db, company, actor, data):
         return {"saved": True}
     need(case.version == data.get("version"), "订单已有更新，请保留本次输入并刷新核对。", 409)
     action = required_text(data.get("action"), 40, "操作")
+    staff_business.check_write(case, action, data)
     if action in fulfillment.PRODUCTION | fulfillment.DELIVERY | fulfillment.COMMERCIAL:
         fulfillment.act(case, action, data)
     elif actor.role == "engineering":
@@ -455,7 +460,8 @@ def sales_actions(c):
     can_send = any(p.role in SALES and p.team == c.team and p.review_quotes and p.id != c.actor.id
                    for p in c.people.values())
     w = c.data
-    actions += ["comment", "upload", "issue"]
+    if c.permits("订单管理", "编辑"):
+        actions += ["comment", "upload", "issue"]
     if c.permits("订单管理", "指派") and c.phase != "review":
         actions.append("assign")
     if w.get("delivered"):
@@ -467,7 +473,7 @@ def sales_actions(c):
         if c.permits("订单管理", "审批", w["submittedBy"]):
             actions += ["review", "approve", "reject"]
     else:
-        if c.local:
+        if c.local and c.permits("订单管理", "编辑"):
             actions.append("edit")
             if c.phase in ("draft", "returned"):
                 if not c.values.get("due"):
@@ -476,7 +482,7 @@ def sales_actions(c):
                     actions.append("submit")
             if c.phase in ("approved", "working") and available_lines(c):
                 actions.append("handoff")
-        if c.values.get("due") and can_send:
+        if c.values.get("due") and can_send and c.permits("订单管理", "编辑"):
             actions.append("change")
     if w.get("tasks"):
         actions.append("tasks")
@@ -592,6 +598,10 @@ def issue(c, action, data):
 
 
 def visible_task(c, task):
+    policy = getattr(c.db, "staff_policy", None)
+    if policy and (task.get("person") != c.actor.id or not policy.grants(
+            "技术交接", "设计", staff_business.order_resource(c, "技术交接"))):
+        return False
     return (c.actor.role == "engineering" and c.team == c.actor.team and
             (task["person"] == c.actor.id or not task["person"] and task["state"] == "waiting"))
 
@@ -729,7 +739,7 @@ def download(db, company, actor, file_id):
     row = db.execute("SELECT number FROM order_files WHERE company=? AND id=?", ref).fetchone()
     need(row, "找不到该附件。", 404)
     c = load(db, company, actor, row[0])
-    need(c.sales or c.active and any(visible_task(c, t) and file_id in t["files"] for t in c.data.get("tasks", [])),
+    need((c.sales and not getattr(db, "staff_policy", None)) or c.active and any(visible_task(c, t) and file_id in t["files"] for t in c.data.get("tasks", [])),
          "找不到可访问的附件。", 404)
     return tuple(db.execute("SELECT name,content,mime FROM order_files WHERE company=? AND id=?", ref).fetchone())
 

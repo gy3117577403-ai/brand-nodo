@@ -6,6 +6,16 @@ window.NodoStaffPlanner=function(t){
   let mode="list",filter="",query="",draft,picker;
   const labels={list:"预排列表",tasks:"模拟待办",workload:"人员负荷"};
   const names=ids=>ids.map(k=>person(k)?.name||"已变更").join("、");
+  function participants(ids){
+    if(!ids.length)return "待安排";
+    const faces=ids.slice(0,3).map(k=>identity(person(k),26)).join("");
+    const entries=ids.map(k=>{const p=person(k);
+      return `<div>${identity(p,23)}${e([p.name,p.number,p.dept.name].filter(Boolean).join(" · "))}</div>`;
+    }).join("");
+    return `<span class="mg-stack"><details><summary aria-label="查看全部 ${ids.length} 名经办人">
+      <span>${faces}</span><span>${ids.length>3?"+"+(ids.length-3):e(names(ids))}</span>
+      </summary>${entries}</details></span>`;
+  }
   const records=()=>values(context().data.plans).sort((a,b)=>b.updated.localeCompare(a.updated));
   const flowOf=p=>context().data.catalog.flows[p.flow];
   const stepOf=p=>flowOf(p).steps[p.index];
@@ -36,7 +46,7 @@ window.NodoStaffPlanner=function(t){
       <ol class="mg-steps">${steps.map((s,i)=>{
         const ids=p.slots[s.label],current=pending(p)&&i===p.index;
         return `<li class="${i<p.index?"done":current?"now":""}"><span>${i<p.index?tick():i+1}</span>
-          <div><b>${e(s.label)}</b><div>${ids.map(k=>`<button type="button" data-mg="preview" data-key="${k}" title="${e(person(k).dept.full)}">${e(person(k).name)}${person(k).same?" · "+e(person(k).dept.name):""}</button>`).join("")||tag("待安排","warm")}</div></div>
+          <div><b>${e(s.label)}</b><div>${ids.map(k=>`<button type="button" data-mg="preview" data-key="${k}" title="${e(person(k).dept.full)}">${identity(person(k),22)}${e(person(k).name)}${person(k).same?" · "+e(person(k).dept.name):""}</button>`).join("")||tag("待安排","warm")}</div></div>
           ${current?tag("模拟待办","accent"):""}</li>`;
       }).join("")}</ol>
       ${edit?`<div class="mg-run"><span>${canStart?"仅推进模拟记录，不发送任务":blocked(p)?"请调整分工后继续":"可先存草稿，补齐人员后再模拟"}</span>
@@ -56,7 +66,7 @@ window.NodoStaffPlanner=function(t){
       }).sort((a,b)=>b.now.length-a.now.length||b.load.length-a.load.length);
       const max=Math.max(1,...rows.map(x=>x.load.length));
       return intro+`<div class="mg-scroll">${table(["员工","部门及岗位","办理组","未结束预排","模拟待办","相关业务"],
-        rows.map(({p,load,now})=>`<tr><td>${link(p.name,"preview",p.key)}</td><td>${e(p.dept.full)}<small>${e(p.title||"待补充")}</small></td><td>${e(p.group||"未配置")}</td>
+        rows.map(({p,load,now})=>`<tr><td>${identity(p,24)}${link(p.name,"preview",p.key)}</td><td>${e(p.dept.full)}<small>${e(p.title||"待补充")}</small></td><td>${e(p.group||"未配置")}</td>
           <td><div class="mg-load"><progress max="${max}" value="${load.length}"></progress>${load.length}</div></td><td>${now.length}</td>
           <td>${load.map(x=>link(x.label,"viewPlan",x.key)).join("")||"—"}</td></tr>`).join(""))}</div>`;
     }
@@ -64,7 +74,7 @@ window.NodoStaffPlanner=function(t){
       const rows=plans.filter(p=>pending(p)&&(!filter||p.team===filter)&&match(p));
       return intro+`<div class="mg-scroll">${table(["关联业务","流程","当前节点","计划负责人","计划日期",""],
         rows.map(p=>`<tr><td>${e(title(p))}</td><td>${e(p.flow)}</td><td>${tag(stepOf(p).label,"accent")}</td>
-          <td>${e(names(p.slots[stepOf(p).label]))}</td><td>${e(p.due||"—")}</td><td>${link("查看流程","viewPlan",p.key)}</td></tr>`).join(""),"暂无模拟待办")}</div>`;
+          <td>${participants(p.slots[stepOf(p).label])}</td><td>${e(p.due||"—")}</td><td>${link("查看流程","viewPlan",p.key)}</td></tr>`).join(""),"暂无模拟待办")}</div>`;
     }
     const rows=plans.filter(p=>(!filter||stateOf(p)===filter)&&match(p));
     const eligibleCount=context().people.filter(p=>p.active&&p.review==="已复核"&&p.group&&p.job&&p.roles.length&&!p.profile.planningBlocked).length;
@@ -89,6 +99,11 @@ window.NodoStaffPlanner=function(t){
     if(!p.roles.length)return "未配置角色";
     const match=p.roles.some(key=>{
       const r=context().data.roles[key];
+      const limit=context().data.roleLimits[p.key]?.[key]||{};
+      const scope=r.scopes?.[step.menu]||r.scope;
+      if(limit.until&&limit.until<context().data.today)return false;
+      if(limit.project&&(flowOf(draft).type!=="order"||limit.project!==draft.ref))return false;
+      if(scope==="本班组"&&!p.profile.crew||scope==="指定项目"&&!(limit.project&&limit.until))return false;
       return r.active&&r.rights[step.menu]?.includes(step.op);
     });
     if(!match)return "缺少"+step.op+"权限";
@@ -158,7 +173,7 @@ window.NodoStaffPlanner=function(t){
     dlg.querySelector(".mg-slot-list").innerHTML=steps.map((s,i)=>{
       const ids=draft.slots[s.label]||[],locked=i<draft.index;
       return `<div class="mg-slot"><div><b>${e(s.label)}</b><small>${e(s.menu)} · ${e(s.op)}</small></div>
-        <div>${ids.map(k=>`<span class="mg-person-token" title="${e(person(k).dept.full)}">${e(person(k).name)}
+        <div>${ids.map(k=>`<span class="mg-person-token" title="${e(person(k).dept.full)}">${identity(person(k),22)}${e(person(k).name)}
           ${person(k).same?" · "+e(person(k).dept.name):""}${locked?"":`<button type="button" aria-label="移除${e(person(k).name)}" data-remove="${k}" data-step="${i}">${icon("close")}</button>`}</span>`).join("")||'<small>待安排</small>'}</div>
         ${locked?tag("已完成"):`<button class="sd-button" type="button" aria-label="选择${e(s.label)}" data-choose="${i}" ${draft.team?"":"disabled"}>${ids.length?"调整":s.multi?"选择多人":"选择"}</button>`}</div>`;
     }).join("");

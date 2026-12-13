@@ -29,7 +29,7 @@ def grant_expiry(db, group, account_id):
 def options(db, current, token, *, direct_accounts=frozenset()):
     group = None if direct_accounts else group_id(db, token)
     rows = db.execute(
-        f"SELECT {accounts.ACCOUNT_FIELDS} FROM office_accounts a WHERE a.active=1 ORDER BY a.username"
+        f"SELECT {accounts.ACCOUNT_FIELDS} FROM office_accounts a WHERE a.active=1 AND NOT EXISTS (SELECT 1 FROM office_staff_bindings b WHERE b.account_id=a.id) ORDER BY a.username"
     ).fetchall()
     choices = []
     for item in map(accounts.account, rows):
@@ -80,6 +80,8 @@ def switch(db, token, number, password, *, direct_accounts=frozenset()):
     row = accounts.find(db, number)
     need(row and row["active"], "该账号当前不可用。", 403)
     target = accounts.account(row)
+    need(not db.execute("SELECT 1 FROM office_staff_bindings WHERE account_id IN (?,?)",
+                        (current.id, target.id)).fetchone(), "员工身份不能通过预览账号切换。", 403)
     need(target.id != current.id, "该账号已登录。", 409)
     need(not target.temporary, "请先登录该账号并修改初始密码。", 403)
     if direct_accounts:

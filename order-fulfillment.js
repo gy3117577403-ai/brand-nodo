@@ -56,7 +56,7 @@ window.NodoFulfillment = function (kit) {
       ${p.reworkNote?hint(e(p.reworkNote)):""}
       <div class="fo-facts">${attr("计划周期",e(p.start)+" 至 "+e(p.end))}${attr("实际开始",date(p.started))}
       ${attr("生产完成",date(p.finished))}${attr("工序进度",p.steps.length*25+"%")}
-      ${Object.entries(roles).filter(([k])=>names[k]).map(([k,v])=>attr(v,e(names[k]))).join("")}
+      ${Object.entries(roles).filter(([k])=>names[k]).map(([k,v])=>attr(v,(window.NodoPortrait?.(w.operators?.[k],names[k],23)||"")+e(names[k]))).join("")}
       ${p.qualified?attr("质检通过",date(p.qualified)):""}</div>
       ${(p.inspections||[]).map(x=>row(e(x.result)+" · "+e(x.by),date(x.at)+" · "+e(x.note),file(x.file))).join("")}
       <ol class="fo-track">${timeline}</ol>`,"production");
@@ -321,7 +321,7 @@ window.NodoFulfillment = function (kit) {
     return `<div class="fo-table" tabindex="0"><table><thead><tr><th>订单 / 客户</th><th>负责人</th>
       <th>交期</th><th>当前节点</th><th>${analytics?"订单金额":"净发货"}</th><th>${analytics?"已回款":"已签收"}</th><th>风险</th>
       </tr></thead><tbody>${orders.map(o=>`<tr><th>${orderLink(o,analytics?"overview":"execution",e(o.id))}
-      <small>${e(o.customer)}</small></th><td>${e(o.ownerName||"—")}</td><td>${e(o.due||"待确认")}</td>
+      <small>${e(o.customer)}</small></th><td>${window.NodoPortrait?.(o.owner,o.ownerName,22)||""}${e(o.ownerName||"—")}</td><td>${e(o.due||"待确认")}</td>
       <td>${e(o.currentNode||STATUS[o.stage]||"—")}</td>
       <td>${analytics?money(o.finance?.total):summaryQty(o,"sent")}</td>
       <td>${analytics?money(o.finance?.paid):summaryQty(o,"accepted")}</td>

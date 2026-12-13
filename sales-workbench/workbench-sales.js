@@ -506,6 +506,9 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     for (const cell of row.querySelectorAll("td[data-field]")) {
       if (cell.textContent) cell.title = cell.textContent;
     }
+    const owner = quote.ownerId || quote.intake?.ownerId;
+    if (owner) row.querySelector('[data-field="owner"]')?.insertAdjacentHTML("afterbegin",
+      window.NodoPortrait?.(owner,fields.owner,22)||"");
     return row;
   }
 

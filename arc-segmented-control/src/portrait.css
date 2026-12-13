@@ -1,0 +1,85 @@
+/* Identity is keyed to an opaque id. These styles are shared by both workbenches. */
+.nodo-portrait[data-tone="0"] {--np-bg:light-dark(#e8f0fc,#263a54);--np-ink:light-dark(#315ea8,#b4d2ff)}
+.nodo-portrait[data-tone="1"] {--np-bg:light-dark(#e0f3ee,#1e413e);--np-ink:light-dark(#247865,#9be0d0)}
+.nodo-portrait[data-tone="2"] {--np-bg:light-dark(#eee9fa,#403250);--np-ink:light-dark(#7051a8,#d8c2ff)}
+.nodo-portrait[data-tone="3"] {--np-bg:light-dark(#fbeedf,#503828);--np-ink:light-dark(#955518,#ffd19e)}
+.nodo-portrait[data-tone="4"] {--np-bg:light-dark(#e9edf3,#354051);--np-ink:light-dark(#536783,#cedaf1)}
+.nodo-portrait[data-tone="5"] {--np-bg:light-dark(#f9e8ed,#4b2e3c);--np-ink:light-dark(#a34f69,#fac1d1)}
+.nodo-photo,.nodo-portrait[data-tone] {display:inline-grid;place-items:center;flex:none;border-radius:50%;
+  vertical-align:middle;object-fit:cover;user-select:none;box-shadow:inset 0 0 0 1px rgb(36 51 76 / 4%)}
+.nodo-portrait[data-tone] {color:var(--np-ink);background-color:var(--np-bg);background-size:cover;
+  font:600 calc(var(--portrait) * .425)/1 var(--workspace-font-body,sans-serif);
+  width:var(--portrait);height:var(--portrait);letter-spacing:0;overflow:hidden;text-indent:0}
+.nodo-portrait[data-tone].has-picture {color:transparent}
+.nodo-portrait[data-office-person] {margin-right:6px}
+.np-person>.nodo-portrait[data-office-person] {margin:0}
+.np-person {min-width:0;display:inline-flex;gap:6px;align-items:center;vertical-align:middle}
+.np-summary {display:flex;align-items:center;gap:18px;margin-bottom:22px;min-width:0}
+.np-summary>div {display:grid;min-width:0;gap:4px;overflow-wrap:anywhere}
+.np-summary strong {font-size:18px;letter-spacing:.01em;color:var(--foreground);font-weight:620}
+.np-summary>div>span,.np-help {font-size:13px;color:var(--text-secondary);line-height:1.65}
+.np-summary .np-number {font-variant-numeric:tabular-nums;font-size:13px;font-weight:450;
+  color:var(--text-secondary);margin-left:10px}
+.np-trigger,.np-pick,.np-zoom button,.np-link {background:none;color:inherit;padding:0;border:0;font:inherit;cursor:pointer}
+.np-trigger {display:block;position:relative;flex:none;border-radius:50%;transition:box-shadow .18s}
+.np-trigger>span {display:grid;place-items:center;width:26px;height:26px;position:absolute;right:-3px;
+  bottom:-1px;border-radius:50%;color:var(--foreground);background:var(--surface-raised);border:1px solid var(--border);
+  box-shadow:0 2px 5px rgb(25 46 76 / 10%);transition:transform .2s}
+.np-trigger:hover {box-shadow:0 0 0 3px var(--surface-raised),0 0 0 5px var(--border)}
+.np-trigger:hover>span {transform:scale(1.08)}
+.np-trigger:focus-visible,.np-settings a:focus-visible,.np-dialog :focus-visible {outline:2px solid var(--focus,#307a7c);outline-offset:3px}
+.np-dialog.arc-workbench-theme,.np-settings.arc-workbench-theme {--space-6:22px;--radius-surface:18px;
+  --text-lg:18px;--text-sm:14px;--radius-control:9px;--control-height-md:36px;
+  font-family:var(--workspace-font-body);width:min(438px,calc(100vw - 26px));max-height:calc(100dvh - 24px)}
+:is(.np-dialog,.np-settings)>div:first-child {padding-block:16px}
+:is(.np-dialog,.np-settings) h2 {font-weight:620}
+.np-stage {min-height:min(274px,39dvh);padding:14px;display:grid;place-items:center;border:1px dashed var(--border);
+  background:var(--surface-muted);border-radius:13px;transition:border-color .18s}
+.np-stage[data-hover=true] {border-color:var(--foreground)}
+.np-pick {display:grid;justify-items:center;gap:19px;min-height:100%;width:100%;align-content:center}
+.np-pick span,.np-zoom,.np-link,.np-actions,.np-password,.np-session {display:flex;align-items:center;gap:9px}
+.np-pick span,.np-link {font-size:13px;font-weight:540;color:light-dark(#21666a,#9edcd7)}
+.np-mask {position:relative;overflow:hidden;border-radius:10px}
+.np-mask canvas {display:block;width:min(256px,68vw,41dvh);cursor:grab;touch-action:none}
+.np-mask canvas:active {cursor:grabbing}
+.np-mask:after {content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid white;
+  box-shadow:0 0 0 130px rgb(10 18 31 / 56%);pointer-events:none}
+.np-mask:focus-within {outline:2px solid var(--focus,#307a7c);outline-offset:2px}
+.np-zoom {margin:12px 0 0;gap:5px}
+.np-zoom button {display:grid;place-items:center;border-radius:7px;width:32px;height:32px}
+.np-zoom button:disabled {opacity:.35;cursor:default}
+.np-zoom button:hover:enabled,.np-password:hover {background:var(--surface-muted)}
+.np-zoom input {min-width:60px;flex:1;accent-color:light-dark(#246566,#89d5d2)}
+.np-dialog .np-help {text-align:center;font-size:12px;margin-top:10px}
+.np-error {font-size:13px;color:light-dark(#ad3d35,#ffafa1);margin-top:10px}
+.np-actions {margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.np-actions>.np-link {margin-right:auto}
+.np-link:hover {text-decoration:underline;text-underline-offset:4px}
+.np-details {margin:0}
+.np-details>div {display:flex;justify-content:space-between;gap:14px;padding-block:13px;border-top:1px solid var(--border)}
+.np-details dt {color:var(--text-secondary);flex:none}
+.np-details dd {margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.np-password {text-decoration:none;color:inherit;border-radius:10px;border:1px solid var(--border);padding:12px}
+.np-password svg:last-child {margin-left:auto}
+.np-settings h3 {font-size:13px;margin:23px 0 3px;color:var(--text-secondary);font-weight:550}
+.np-session {gap:14px;border-bottom:1px solid var(--border);padding:14px 1px}
+.np-session>svg {color:var(--text-secondary)}
+.np-session b {font-weight:560}
+.np-session span {display:block;margin-top:3px;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.np-session em {font-size:12px;font-style:normal;color:light-dark(#247865,#9be0d0);margin-left:9px}
+@media(max-width:480px) {
+  .np-dialog.arc-workbench-theme,.np-settings.arc-workbench-theme {--space-6:16px}
+  .np-actions {gap:6px}
+  .np-summary {gap:14px}
+}
+@media(prefers-reduced-motion:reduce){.np-trigger,.np-trigger>span,.np-stage {transition:none}}
+
+/* The cropper is a nested Arc dialog. Present one clear editing surface. */
+body:has(.np-dialog[data-state="open"]) :is(.staff-editor,.np-settings) {visibility:hidden}
+.np-post {display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 6px}
+.np-post>span+span:before {content:"·";margin-right:6px}
+.np-mask:focus-within {outline:none}
+.np-mask:has(canvas:focus-visible) {outline:2px solid var(--focus,#307a7c);outline-offset:2px}
+.np-mask canvas:focus-visible {outline:0}
+.np-settings .np-summary>div:has(>strong:only-child) {align-self:center}
+.np-dialog.arc-workbench-theme {z-index:53}

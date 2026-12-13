@@ -18,7 +18,8 @@ window.NodoStaffDirectory = function (host,navigate) {
   const icon = key => `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none"
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[key]}</svg>`;
   const normal = s => s.normalize("NFKC").toLowerCase().trim();
-  const identity = p => `<span aria-hidden="true" class="sd-avatar" data-color="${p.department%5}">${escape([...p.name][0])}</span>`;
+  const identity = (p,size=32) => window.NodoPortrait(p.key,p.name,size,data.thumbnails?.[p.key]||"",
+    [p.name,p.number,p.dept.full,p.title].filter(Boolean).join(" · "));
   let active=false, controller, expiry, data, root, people=[], units=[];
   const admin=window.NodoStaffManagement(host,{escape,icon,identity,submit,apply,reload:load,navigate});
   function section(){
@@ -47,8 +48,51 @@ window.NodoStaffDirectory = function (host,navigate) {
     admin.attach(data,units,people,section());
   }
   let heldEditor=false,forgetTimer;
+  // Keep identity previews within the protected host so leaving the directory removes them.
+  let tip,anchor,delay;
+  function clearTip(){
+    clearTimeout(delay);
+    tip?.remove();tip=anchor=null;
+  }
+  function showTip(button){
+    if(!button||button===anchor)return;
+    clearTip();anchor=button;
+    delay=setTimeout(()=>{
+      if(!active||document.hidden||!button.isConnected||button!==anchor||heldEditor)return;
+      const p=people.find(x=>x.key===button.dataset.key);
+      if(!p)return;
+      tip=document.createElement("div");
+      tip.className="sd-person-tip";tip.popover="manual";
+      tip.setAttribute("role","tooltip");
+      const detail=[p.number,p.title].filter(Boolean).join(" · ");
+      tip.innerHTML=`${identity(p,44)}<div><strong>${escape(p.name)}</strong>
+        ${detail?`<span>${escape(detail)}</span>`:""}<span>${escape(p.dept.full)}</span>
+        ${p.contact?`<span>${escape(p.contact)}</span>`:""}</div>`;
+      host.append(tip);tip.showPopover();
+      const box=button.getBoundingClientRect();
+      const left=box.right+10;
+      tip.style.left=Math.max(8,Math.min(left,innerWidth-tip.offsetWidth-8))+"px";
+      tip.style.top=Math.max(8,Math.min(box.top+box.height/2-tip.offsetHeight/2,innerHeight-tip.offsetHeight-8))+"px";
+    },420);
+  }
+  function inspectPicture(ev){
+    if(ev.pointerType==="mouse"&&!ev.buttons&&!anchor)showTip(ev.target.closest(".aa-picture"));
+  }
+  host.addEventListener("pointerover",inspectPicture);
+  host.addEventListener("pointermove",inspectPicture);
+  host.addEventListener("focusin",ev=>{
+    if(ev.target.matches(".aa-picture:focus-visible"))showTip(ev.target);
+  });
+  host.addEventListener("pointerout",ev=>{
+    if(anchor?.contains(ev.target)&&!anchor.contains(ev.relatedTarget))clearTip();
+  });
+  host.addEventListener("focusout",clearTip);
+  host.addEventListener("pointerdown",clearTip,true);
+  host.addEventListener("keydown",clearTip,true);
+  host.addEventListener("scroll",clearTip,true);
+  window.addEventListener("resize",clearTip);
   function clear() {
-    heldEditor=false;clearTimeout(forgetTimer);
+    clearTip();heldEditor=false;clearTimeout(forgetTimer);
     clearInterval(expiry);
     controller?.abort();
     admin.reset();
@@ -68,7 +112,7 @@ window.NodoStaffDirectory = function (host,navigate) {
   });
   async function submit(body) {
     const signal=controller.signal;
-    const inspect=["accountCheck","accountPreview","verify"].includes(body.action);
+    const inspect=["accountCheck","accountPreview","verify","portraitRead","businessCheck"].includes(body.action);
     let response;
     try {response=await request(signal,"POST",body);}
     catch {throw new Error(inspect?"连接中断，请重新检查。":"连接中断，请刷新核对保存结果。");}
@@ -130,6 +174,7 @@ window.NodoStaffDirectory = function (host,navigate) {
   document.addEventListener("visibilitychange",async()=>{
     if(!active)return;
     if(document.hidden) {
+      clearTip();
       if(!admin.dirty||admin.busy)return clear();
       if(heldEditor)return;
       heldEditor=true;
