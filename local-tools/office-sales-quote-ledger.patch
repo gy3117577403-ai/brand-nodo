@@ -191,11 +191,12 @@
          activeView = nextView;
          homeView.page.hidden = activeView !== homeView;
          salesView.page.hidden = activeView !== salesView;
-@@ -5171,7 +5255,7 @@
+@@ -5171,7 +5255,8 @@
 
      function navigateWorkspace(event) {
        const link = event.target.closest("a");
 -      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
++      if (link?.hasAttribute("data-workspace-switch")) return;
 +      if (event.defaultPrevented || !link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
        if (!orderRecord.page.hidden && (link === orderRecord.breadcrumb || link.dataset.workspaceView === "all")) {
          event.preventDefault();

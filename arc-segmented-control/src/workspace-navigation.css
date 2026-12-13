@@ -109,6 +109,17 @@
 .workspace-rail-list, .workspace-rail-subitems { padding: 0; list-style: none; }
 .workspace-rail-list { display: grid; gap: 2px; }
 .workspace-rail-business { margin-block-start: 12px; }
+.workspace-rail-switches {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--rail-border);
+}
+.workspace-rail-switches [aria-current="true"] {
+  --rail-module-icon: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+.workspace-rail-switches .workspace-nav-label + svg { margin-inline-start: auto; }
 .workspace-rail-section-label {
   padding: 0 8px 4px;
   color: var(--rail-muted);
@@ -292,6 +303,7 @@
 .workspace-sidebar[data-collapsed] :is(.workspace-rail-label, .workspace-nav-label, .workspace-rail-section-label,
     .workspace-account-trigger > :not(:first-child)) { display: none; }
 .workspace-sidebar[data-collapsed] .workspace-rail-business { margin-block-start: 8px; }
+.workspace-sidebar[data-collapsed] .workspace-rail-switches { margin-block-start: 8px; padding-block-start: 8px; }
 .workspace-sidebar[data-collapsed] .workspace-rail-business::before {
   display: block;
   width: 24px;

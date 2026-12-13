@@ -286,7 +286,7 @@ async page => {
       checks.push("慢请求仅在加载完成时渐显合同表格");
     }
     if (run("other")) {
-      await visit("workspace=engineering");
+      await visit("workspace=engineering&clerk=1");
       await by("#engineering-tasks").getByText("暂无待接收任务").waitFor();
       await expect("page", 200, "engineering-workspace");
       await button("处理中").click();

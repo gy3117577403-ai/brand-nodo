@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  BookUser, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText, FolderKanban,
-  House, Hourglass, Inbox, Layers3, Package, PanelLeft, Search, Truck, UserRound
+  BookUser, BriefcaseBusiness, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  FolderKanban, House, Hourglass, Inbox, Layers3, Package, PanelLeft, Search, Truck, UserRound, Wrench
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
@@ -21,6 +21,11 @@ const moduleIcons: Record<string, typeof House> = {
   dashboard: House, all: FolderKanban, sales: FileText, orders: ClipboardList,
   models: DraftingCompass, prices: Package, buy: Truck,
 };
+
+const workspaces = [
+  { key: "sales", label: "销售工作台", href: "/", Icon: BriefcaseBusiness },
+  { key: "engineering", label: "技术工作台", href: "/project-workbench.html?workspace=engineering", Icon: Wrench },
+];
 
 interface NavigationItem {
   value: string;
@@ -182,7 +187,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
       module.querySelector<HTMLElement>("[data-workspace-view]")?.focus();
       return;
     }
-    const links = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-workspace-view], .workspace-rail-child")]
+    const links = [...event.currentTarget.querySelectorAll<HTMLElement>(".workspace-nav-item, .workspace-rail-child")]
       .filter(link => !link.closest("[inert]"));
     const index = links.indexOf(event.target);
     if (index < 0) return;
@@ -208,6 +213,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
 
   const workbench = items.find(item => item.value === "dashboard");
   const businessModules = items.filter(item => item.value !== "dashboard");
+  const currentWorkspace = document.documentElement.dataset.workspaceRole === "engineering" ? "engineering" : "sales";
 
   function renderModule(item: NavigationItem) {
     const Icon = moduleIcons[item.value] ?? ClipboardList;
@@ -298,19 +304,19 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
           </div>
         )}
         {workspaceLogin()?.role === "admin" && (
-          <div className="workspace-rail-business" role="group" aria-label="管理员工作台">
-            <ul className="workspace-rail-list">
-              {[
-                ["销售工作台", "/"],
-                ["技术工作台", "/project-workbench.html?workspace=engineering"],
-                ...(!items.some(item => item.value === "models")
-                  ? [["3D 模型配置", "/project-workbench.html?view=models"]] : []),
-                ["核算收件", "/costing"],
-              ].map(([label, href]) => (
-                <li key={href}><a className="workspace-rail-child" href={href}>{label}</a></li>
-              ))}
-            </ul>
-          </div>
+          <ul className="workspace-rail-list workspace-rail-switches" aria-label="切换工作台">
+            {workspaces.map(({ key, label, href, Icon }) => (
+              <li key={key} className="workspace-rail-module">
+                <a className="workspace-nav-item" data-workspace-switch={key} href={href}
+                  aria-label={label} title={collapsed ? label : undefined}
+                  aria-current={currentWorkspace === key ? "true" : undefined}>
+                  <Icon size={15} strokeWidth={1.65} aria-hidden="true" />
+                  <span className="workspace-nav-label">{label}</span>
+                  {currentWorkspace === key && !collapsed && <Check size={14} aria-hidden="true" />}
+                </a>
+              </li>
+            ))}
+          </ul>
         )}
       </nav>
 

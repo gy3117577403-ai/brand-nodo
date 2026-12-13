@@ -127,7 +127,7 @@
       & .workspace-rail-business { margin-block-start: 18px; }
       & .workspace-nav-item { height: 35px; gap: 10px; }
       & .workspace-rail-child { min-height: 32px; font-size: 13px; }
-      & .workspace-rail-section-label, & .workspace-rail-business[aria-label="管理员工作台"]::before {
+      & .workspace-rail-section-label {
         display: block;
         padding: 0 8px 6px;
         font-size: 12px;
@@ -135,7 +135,6 @@
         color: var(--muted);
         font-weight: 500;
       }
-      & .workspace-rail-business[aria-label="管理员工作台"]::before { content: attr(aria-label); }
     }
   }
   :root:has(#sales-workbench, #costing) body {

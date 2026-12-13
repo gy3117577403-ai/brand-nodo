@@ -42,6 +42,9 @@ class MotionHandler(Handler):
             file = "project-workbench.html" if engineering else "costing-inbox.html"
             html = (ROOT / file).read_text(encoding="utf-8")
             user = dict(id=role, name="技术一" if engineering else "核算", role=role)
+            # The workspace changes, but the administrator's account stays the same as in the sales fixture.
+            if engineering and params.get("clerk") != ["1"]:
+                user = dict(id="sales-supervisor", name="销售主管", role="admin", canReviewQuotes=True)
             html = html.replace('nodo-workspace-role" content="preview"', 'nodo-workspace-role" content="engineering"')
             html = html.replace('id="nodo-account">null', 'id="nodo-account">' + json.dumps(user))
             return self.respond(html.encode(), "text/html")
