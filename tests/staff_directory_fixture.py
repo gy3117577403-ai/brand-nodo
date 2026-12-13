@@ -47,7 +47,7 @@ def inputs():
             review, [(name,*counts) for name,counts in summary.items()])
 
 
-def run():
+def run(prepare=None):
     with tempfile.TemporaryDirectory(prefix="nodo-directory-") as folder:
         os.environ["LOCALAPPDATA"]=folder
         db_path=Path(folder)/"office.sqlite3"
@@ -56,11 +56,13 @@ def run():
             users,_=seed(db)
         data=importer.prepare(*inputs())
         importer.run(db_path,data,importer.directory.digest(data))
+        if prepare:
+            prepare(db_path,data)
 
         class Fixture(wb.Handler):
             def serve_office(self,route):
                 if route=="/staff-fixture":
-                    self.reply(200,b'{"fixture":"staff-directory"}')
+                    self.reply(200,b'{"fixture":"staff-accounts"}' if prepare else b'{"fixture":"staff-directory"}')
                     return True
                 if route=="/start":
                     with closing(wb.connect(db_path)) as db, db:

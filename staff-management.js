@@ -46,6 +46,8 @@ window.NodoStaffManagement = function(host,hooks) {
   const context=()=>({data,people,units,jobs,roles});
   const review=window.NodoStaffAccess(host,{...tools,context,person,open,save,fail,notify,header,
     submit:hooks.submit,edit:staffEditor,bulkReview,dialog:()=>currentDialog});
+  const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,
+    submit:hooks.submit,dialog:()=>currentDialog});
   const planner=window.NodoStaffPlanner({...tools,context,navigate:hooks.navigate,deptList,person,open,save,fail,render,dirty:()=>{if(editor)editor.dirty=true;},focus:id=>{focusKey=id;},getFocus:()=>focusKey});
   function attach(payload,nodes,staff,key) {
     data=payload; units=nodes; people=staff;
@@ -54,14 +56,14 @@ window.NodoStaffManagement = function(host,hooks) {
     jobs=values(data.jobs).sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
     roles=values(data.roles);
     section=Object.hasOwn(sections,key)?key:"directory";
-    chosen.clear();stale=false;review.attach();
+    chosen.clear();stale=false;review.attach();accounts.attach();
   }
   function reset() {
     clearTimeout(timer);
     for (const d of host.querySelectorAll("dialog[open]"))d.close();
     currentDialog=editor=data=units=people=jobs=roles=null;
     focusKey=query=viewFilter=orgFilter="";displayed=[];chosen.clear();
-    saving=stale=false;planner.clear();review.clear();
+    saving=stale=false;planner.clear();review.clear();accounts.clear();
   }
   function notify(message) {
     find(".mg-toast")?.remove();
@@ -122,7 +124,9 @@ window.NodoStaffManagement = function(host,hooks) {
       const item=payload.history[0];
       if(["unit","job","role","plan"].includes(item.kind))focusKey=item.ids[0];
       hooks.apply(payload);
-      notify(item.title+"已保存"+(item.affected?.length?"，"+item.affected.length+" 人权限需重审":""));
+      notify((item.kind==="account"?item.title+"完成，个人账号仍未开通":item.title+"已保存")+
+        (item.affected?.length?"，"+item.affected.length+" 人权限需重审":"")+
+        (item.expiredDrafts?.length?"，"+item.expiredDrafts.length+" 份账号准备已失效":""));
       if(after)after(item);
     }catch(err){
       if(data!==previous||!data)return;
@@ -142,8 +146,10 @@ window.NodoStaffManagement = function(host,hooks) {
   function history(rows,pid="") {
     return rows.length?`<ol class="mg-events">${rows.map(row=>{
       const delta=pid?row.changes[pid]||[]:Object.values(row.changes).flat();
+      const scope=ids=>pid?ids?.filter(id=>id===pid):ids;
       return `<li><strong>${e(row.title)}</strong><small>${e(date(row.at))}　${e(row.actor)}</small>
-        ${row.affected?.length?`<p>权限需重审　${e(list(row.affected.map(id=>person(id)?.name)))}</p>`:""}
+        ${scope(row.affected)?.length?`<p>权限需重审　${e(list(scope(row.affected).map(id=>person(id)?.name)))}</p>`:""}
+        ${scope(row.expiredDrafts)?.length?`<p>账号准备已失效　${e(list(scope(row.expiredDrafts).map(id=>person(id)?.name)))}</p>`:""}
         ${pid?"":`<p>${e(row.target)}</p>`}${row.reason?`<p>${e(row.reason)}</p>`:""}
         ${delta.length?`<details><summary>查看变更（${delta.length}）</summary>${Object.entries(row.changes).filter(([id])=>!pid||id===pid).map(([id,changes])=>
           `${!pid&&row.ids.length>1?`<b>${e(person(id)?.name)}</b>`:""}${changes.map(([k,a,b])=>`<p>${e(k)}　${e(a)} → ${e(b)}</p>`).join("")}`).join("")}</details>`:""}</li>`;
@@ -315,13 +321,13 @@ window.NodoStaffManagement = function(host,hooks) {
     return `<div class="mg-split">${left}<div class="mg-info">${focusKey?content(ref(rows,focusKey)):empty("请选择左侧记录")}</div></div>`;
   }
   const heading=(title,description,buttons="")=>`<div class="mg-caption"><div><h2>${e(title)}</h2><p>${e(description)}</p></div><div>${buttons}</div></div>`;
-  function staffTable(rows,mode) {
-    return table(["员工","部门与岗位","办理组","业务角色",mode==="accounts"?"个人账号":"复核状态",""],
+  function staffTable(rows) {
+    return table(["员工","部门与岗位","办理组","业务角色","复核状态",""],
       rows.map(p=>`<tr><td><button type="button" class="mg-who" data-mg="preview" data-key="${p.key}">${identity(p)}<b>${e(p.name)}${p.same?tag("同名"):""}</b></button>
       ${!p.active?tag(p.status,"muted"):""}</td>
       <td title="${e(p.dept.full)}">${e(p.dept.name)}<small>${e(p.title||"待补充")}</small></td><td>${e(p.group||"未配置")}</td>
-      <td><span title="${e(roleNames(p))}">${e(ref(roles,p.roles[0])?.name||"—")}${p.roles.length>1?" "+tag("+"+(p.roles.length-1)):""}</span></td><td>${mode==="accounts"?tag("未开通"):tag(p.review,p.review==="已复核"?"good":"warm")}</td>
-      <td>${link(mode==="accounts"?"权限预览":"编辑档案",mode==="accounts"?"preview":"edit",p.key)}</td></tr>`).join(""),"当前范围暂无员工");
+      <td><span title="${e(roleNames(p))}">${e(ref(roles,p.roles[0])?.name||"—")}${p.roles.length>1?" "+tag("+"+(p.roles.length-1)):""}</span></td><td>${tag(p.review,p.review==="已复核"?"good":"warm")}</td>
+      <td>${link("编辑档案","edit",p.key)}</td></tr>`).join(""),"当前范围暂无员工");
   }
   function inherited(u) {
     for(let x=u;x;x=units[x.parent])if(x.team)return x.team+(x===u?"":" · 继承");
@@ -363,18 +369,12 @@ window.NodoStaffManagement = function(host,hooks) {
         <h3>已配置员工</h3>${staffTable(rows)}`;
     });
   }
-  function accountPane() {
-    const matches=p=>!viewFilter||({review:p.review!=="已复核",role:!p.roles.length,group:!p.group,inactive:!p.active})[viewFilter];
-    const rows=people.filter(p=>matches(p)&&searchMatch([p.name,p.number,p.dept.full,p.title,roleNames(p)].join(" "),query));
-    return `<div class="mg-hintline">${tag("已开通 0")}<span>个人账号暂未开放。原有预览账号保持独立。</span>${link("岗位与权限配置","configure")}</div>${staffTable(rows,"accounts")}`;
-  }
   function content() {
     if(section==="plans")return planner.content();
     if(section==="tree")return treePane();
     if(section==="roles")return rolePane();
     if(section==="units")return unitPane();
     if(section==="jobs")return jobPane();
-    if(section==="accounts")return accountPane();
     return `<div class="mg-info mg-history">${history(data.history.filter(r=>(!viewFilter||r.kind===viewFilter)&&searchMatch(r.title+" "+r.target+" "+r.reason+" "+r.actor,query)))}</div>`;
   }
   function redraw() {
@@ -396,12 +396,12 @@ window.NodoStaffManagement = function(host,hooks) {
       jobs:primary("新增岗位","job"),roles:primary("新增角色","role"),plans:primary("新建预排","plan")};
     if(section==="directory")return header(action("岗位与权限配置","configure")+add.directory);
     if(section==="access")return review.render();
+    if(section==="accounts")return accounts.render();
     const counts={tree:`${units.length} 个组织节点　·　${people.length} 人`,units:`${units.length} 个组织节点`,
-      jobs:`${jobs.length} 个岗位`,roles:`${roles.length} 个角色`,accounts:`${people.length} 份档案`,log:`${data.history.length} 次变更`};
-    const optionsBySection={accounts:{review:"待核对",group:"未配置办理组",role:"未配置角色",inactive:"非在职"},
-      log:{person:"员工",unit:"部门",job:"岗位",role:"角色",rule:"匹配规则",plan:"业务预排"}};
+      jobs:`${jobs.length} 个岗位`,roles:`${roles.length} 个角色`,log:`${data.history.length} 次变更`};
+    const optionsBySection={log:{person:"员工",account:"账号准备",unit:"部门",job:"岗位",role:"角色",rule:"匹配规则",plan:"业务预排"}};
     const filters=optionsBySection[section];
-    const labels={tree:"搜索部门",units:"搜索部门或办理组",jobs:"搜索岗位",roles:"搜索角色、工作台或菜单",accounts:"搜索员工、部门或角色",log:"搜索变更记录"};
+    const labels={tree:"搜索部门",units:"搜索部门或办理组",jobs:"搜索岗位",roles:"搜索角色、工作台或菜单",log:"搜索变更记录"};
     host.innerHTML=`<div class="sd-wrap">${header(add[section])}<section class="mg-layout sd-panel">
       ${section==="plans"?planner.toolbar():`<div class="mg-toolbar"><strong>${counts[section]}</strong>
         <div>${filters?select("viewFilter",items(filters),viewFilter,"全部", 'aria-label="筛选记录"'):""}${search(labels[section],query)}</div></div>`}
@@ -435,6 +435,10 @@ window.NodoStaffManagement = function(host,hooks) {
     if(cmd==="undo")return undo();
     if(cmd==="new")return staffEditor([]);
     if(cmd==="configure")return hooks.navigate("access");
+    if(cmd.startsWith("acct-")){
+      if(editor?.dirty)return close();
+      return accounts.handle(cmd.slice(5),key,btn);
+    }
     if(cmd.startsWith("ac-")){
       find(".sd-dialog[open]")?.close();
       return review.handle(cmd.slice(3),key,btn);
@@ -472,6 +476,6 @@ window.NodoStaffManagement = function(host,hooks) {
     restoreEditor(){
       if(currentDialog){host.append(currentDialog);currentDialog.showModal();}
     },
-    go(key){close(true);query=viewFilter=focusKey=orgFilter="";chosen.clear();review.clear();section=Object.hasOwn(sections,key)?key:"directory";},
+    go(key){close(true);query=viewFilter=focusKey=orgFilter="";chosen.clear();review.clear();accounts.clear();section=Object.hasOwn(sections,key)?key:"directory";},
     get title(){return sections[section];},get dirty(){return !!editor?.dirty;},get busy(){return saving;}};
 };

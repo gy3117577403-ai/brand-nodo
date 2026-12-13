@@ -15,6 +15,7 @@ import staff_planning as planning
 import staff_identity as identity
 import staff_access as access
 import staff_matching as matching
+import staff_accounts as preparation
 
 
 def ident():
@@ -248,9 +249,11 @@ def views(state):
     return dict(units=units, people=people)
 
 
-def apply(state, command, catalog):
+def apply(state, command, catalog, taken):
     action, data = command.get("action"), command.get("data")
     need(type(data) is dict, "请提供有效的编辑内容。")
+    if action == "accountDraft":
+        return preparation.change(state, data, command.get("reason"), catalog, taken)
     if action == "person":
         event = update_people(state, data, catalog["teams"], command.get("reason"))
     elif action == "identity":
@@ -269,6 +272,7 @@ def apply(state, command, catalog):
         need(False, "该操作未开放。", 403)
     check_all(state)
     access.invalidate(state, catalog["teams"], event)
+    preparation.invalidate(state, catalog, taken, event)
     return event
 
 
@@ -286,18 +290,19 @@ def session(database, base, company, actor, command=None, *, summary=False):
     path = store_path(database)
     key = directory.workspace_key(database)
     mark = directory.digest([key, base])
-    inspect = command is not None and command.get("action") == "verify"
+    inspect = command is not None and command.get("action") in ("verify", "accountCheck", "accountPreview")
     changing = command is not None and not inspect
     if command is not None:
         fields(command, {"revision", "action", "reason", "data"})
         need(type(command.get("revision")) is int, "缺少当前版本，请刷新。", 409)
     catalog = planning.catalog(database, company) if not summary else {}
+    taken = preparation.reserved(database) if not summary and (not inspect or command["action"] != "verify") else set()
     if not changing and not path.exists():
         state = initial(base, key)
         if inspect:
             need(command["revision"] == 0, "请刷新后重新核验。", 409)
-            return access.verify(state, catalog, company, command.get("data"))
-        return result(state, base, catalog, 0, [], False, summary)
+            return preparation.inspect(state, catalog, company, command, taken)
+        return result(state, base, catalog, 0, [], False, summary, taken)
     uri = path.resolve().as_uri() + ("?mode=rwc" if changing else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=6)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -317,7 +322,7 @@ def session(database, base, company, actor, command=None, *, summary=False):
             content = encoded(state)
         if inspect:
             need(command["revision"] == revision, "权限已变更，请刷新后重新核验。", 409)
-            return access.verify(state, catalog, company, command.get("data"))
+            return preparation.inspect(state, catalog, company, command, taken)
         history = [] if summary else [json.loads(r[0]) for r in db.execute(
             "SELECT entry FROM history ORDER BY revision DESC")]
         if changing:
@@ -334,7 +339,7 @@ def session(database, base, company, actor, command=None, *, summary=False):
                 entry = dict(kind=original["kind"], title="撤销" + original["title"], ids=original["ids"],
                              target=original["target"], changes={})
             else:
-                entry = apply(state, command, catalog)
+                entry = apply(state, command, catalog, taken)
                 previous = content
             revision += 1
             entry.update(revision=revision, actor=actor, reason=reason,
@@ -345,12 +350,12 @@ def session(database, base, company, actor, command=None, *, summary=False):
                        (mark, revision, content, previous, stamp))
             db.execute("INSERT INTO history VALUES(?,?)", (revision, encoded(entry)))
             history.insert(0, entry)
-        response = result(state, base, catalog, revision, history, previous is not None, summary)
+        response = result(state, base, catalog, revision, history, previous is not None, summary, taken)
         db.commit()
         return response
 
 
-def result(state, base, catalog, revision, history, can_undo, summary):
+def result(state, base, catalog, revision, history, can_undo, summary, taken):
     response = views(state)
     response["asOf"] = base["asOf"]
     if summary:
@@ -364,4 +369,6 @@ def result(state, base, catalog, revision, history, can_undo, summary):
                         jobs=state["jobs"], plans=state["plans"], catalog=catalog, kinds=KINDS)
         response.update(profiles=access.directory(state, catalog["teams"]), cases=access.CASES,
                         rules=state.get("rules", {}), proposals=matching.candidates(state))
+        response["accountChecks"] = preparation.summaries(state, response["profiles"], taken)
+        response["personalAccounts"] = {}  # No provisioned principals in the preparation phase.
     return response

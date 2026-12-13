@@ -65,7 +65,7 @@ def build(source_repo, staging, reuse):
                  "office-sales-interface.patch", "office-sales-funnel.patch", "office-sales-ledger.patch",
                  "office-sales-approval-nav.patch", "office-sales-motion.patch", "office-sales-handling.patch",
                  "office-sales-fulfillment.patch", "office-sales-staff.patch", "office-sales-organization.patch",
-                 "office-sales-access.patch"):
+                 "office-sales-access.patch", "office-sales-accounts.patch"):
         patch = Path(__file__).with_name(name)
         # Git may check the patch out with Windows line endings.
         contents = patch.read_bytes().replace(b"\r\n", b"\n")

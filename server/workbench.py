@@ -74,6 +74,7 @@ STATIC = {
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
     "/staff-planning.js", "/staff-access.js", "/staff-access.css",
+    "/staff-accounts.js", "/staff-accounts.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",

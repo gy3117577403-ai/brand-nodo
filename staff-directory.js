@@ -279,13 +279,14 @@ window.NodoStaffDirectory = function (host,navigate) {
   });
   async function submit(body) {
     const signal=controller.signal;
+    const inspect=["accountCheck","accountPreview","verify"].includes(body.action);
     let response;
     try {response=await request(signal,"POST",body);}
-    catch {throw new Error("连接中断，请刷新核对保存结果。");}
+    catch {throw new Error(inspect?"连接中断，请重新检查。":"连接中断，请刷新核对保存结果。");}
     if(signal.aborted)return;
     if(response.status===401||response.status===403){unavailable(response.status);return;}
     const payload=await response.json();
-    if(!response.ok)throw Object.assign(new Error(payload.error||"保存失败，请重试。"),{status:response.status});
+    if(!response.ok)throw Object.assign(new Error(payload.error||(inspect?"检查失败，请重试。":"保存失败，请重试。")),{status:response.status});
     if(!signal.aborted)return payload;
   }
   function display() {
