@@ -17,7 +17,10 @@ from workspace_common import need
 ROLES = {"sales", "costing", "engineering"}
 ACCESS_COOKIE = "brand_nodo_office"
 LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+# Password sessions include the marker in the stored digest. Old sessions
+# and preview switches still work for business pages, never for personnel.
+LOGIN_PREFIX = "login."
+SESSION_TOKEN = re.compile(rf"(?:{re.escape(LOGIN_PREFIX)})?[A-Za-z0-9_-]{{43}}")
 SESSION_SECONDS = 8 * 60 * 60
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS office_accounts(
@@ -162,8 +165,12 @@ def token_digest(token):
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
-def new_session(db, current):
-    token = secrets.token_urlsafe(32)
+def is_password_session(token):
+    return bool(token and token.startswith(LOGIN_PREFIX))
+
+
+def new_session(db, current, *, password_verified=False):
+    token = (LOGIN_PREFIX if password_verified else "") + secrets.token_urlsafe(32)
     now = int(time.time())
     db.execute("DELETE FROM office_sessions WHERE expires <= ?", (now,))
     db.execute("INSERT INTO office_sessions VALUES(?,?,?)",

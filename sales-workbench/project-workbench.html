@@ -1683,6 +1683,7 @@
 
     <main class="customer-page" id="customer-directory" aria-label="客户管理" hidden></main>
     <main class="price-page" id="price-library" aria-label="价格库" hidden></main>
+    <main id="staff-directory" aria-label="员工目录" hidden></main>
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
@@ -2060,6 +2061,8 @@
     </form>
   </dialog>
   <link rel="stylesheet" href="/order-work.css">
+  <link rel="stylesheet" href="/staff-directory.css">
+  <script src="/staff-directory.js"></script>
   <link rel="stylesheet" href="/order-fulfillment.css">
   <script src="/order-fulfillment.js"></script>
   <script src="/order-work.js"></script>
@@ -2209,6 +2212,9 @@
     const salesListBreadcrumb = byId("sales-record-list");
     const customerView = { page: byId("customer-directory") };
     const priceView = { page: byId("price-library") };
+    const staffView = { page: byId("staff-directory") };
+    const canReadStaff = !framePreview && workspaceAccount?.role === "admin" && workspaceAccount.staffDirectory === true;
+    const staffDirectory = canReadStaff ? window.NodoStaffDirectory(staffView.page) : null;
     let renderCustomers;
     let renderPrices;
     const homeTaskPanel = mountHomeTaskPanel(homeView.page, returnFromTodoStage);
@@ -2222,6 +2228,10 @@
     }));
     const workspaceSidebar = byId("workspace-sidebar");
     const workspaceBrand = workspaceSidebar.querySelector(".workspace-brand");
+    if (canReadStaff) {
+      byId("workspace-navigation").querySelector("ul").insertAdjacentHTML("beforeend",
+        '<li><a class="workspace-nav-item" href="?view=staff" data-workspace-view="staff"><span class="workspace-nav-label">员工目录</span></a></li>');
+    }
     if (!framePreview) {
       const excludedViews = canUseSales ? ["eng"] : ["sales", "prices"];
       for (const view of excludedViews) {
@@ -4305,6 +4315,7 @@
         current = isApprovalList(salesListRoute(route)) ? "dashboard" : "sales";
       }
       if (activeView === priceView) current = "prices";
+      if (activeView === staffView) current = "staff";
       if (renderWorkspaceNav) {
         if (workspaceTools) workspaceTools.notifications = getWorkspaceNotifications(homeTasks);
         renderWorkspaceNav(current, workspaceBrand.href);
@@ -5081,7 +5092,8 @@
       const requestedRole = route.get("role");
       const onCustomers = !framePreview && requestedRole === "sales" && route.get("view") === "customers" && !onRecord;
       const onPrices = !framePreview && !onRecord && route.get("view") === "prices";
-      const onSales = !onRecord && !onHome && !onCustomers && !onPrices && !framePreview && requestedRole === "sales" && !route.has("project");
+      const onStaff = !framePreview && !onRecord && !onHome && route.get("view") === "staff";
+      const onSales = !onRecord && !onHome && !onCustomers && !onPrices && !onStaff && !framePreview && requestedRole === "sales" && !route.has("project");
       const section = route.get("view");
       const onHub = canUseSales && !onHome && !onRecord && !framePreview && ["order-delivery","order-insights"].includes(section);
       if (!onHub && !orderHub.hidden) {
@@ -5105,6 +5117,7 @@
       if (onRecord) nextView = salesRecordView;
       if (onCustomers) nextView = customerView;
       if (onPrices) nextView = priceView;
+      if (onStaff) nextView = staffView;
       const viewChanged = activeView !== nextView;
       const restoreNavigationFocus = viewChanged && activeView?.page.contains(document.activeElement);
 
@@ -5137,6 +5150,8 @@
         salesRecordView.page.hidden = activeView !== salesRecordView;
         customerView.page.hidden = !onCustomers;
         priceView.page.hidden = !onPrices;
+        staffView.page.hidden = !onStaff;
+        if (!onStaff) staffDirectory?.leave();
         listView.page.hidden = activeView !== listView;
         if (onHome && canUseSales && salesWorkbench) {
           homeTasks = tasksForQuotes();
@@ -5175,6 +5190,12 @@
           refreshTechnicalHome();
           loadTechnicalOrders();
         }
+      } else if (onStaff) {
+        document.title = "员工目录 · NODO";
+        if (staffDirectory) staffDirectory.enter();
+        else staffView.page.textContent = workspaceAccount?.role === "admin" && workspaceAccount.staffDirectory === false
+          ? "预览切换不开放员工档案。请退出当前会话，使用管理员账号和密码重新登录。"
+          : "当前账号无法查看员工目录。";
       } else if (onPrices) {
         document.title = "价格库 · NODO";
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>

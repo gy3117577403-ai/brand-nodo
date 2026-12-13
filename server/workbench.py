@@ -28,6 +28,7 @@ import engineering_handoff as engineering
 import engineering_hole_import as hole_import
 import engineering_models
 import office_pages
+import staff_directory
 import order_work
 import fulfillment
 import engineering_projects
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 """
 STATIC = {
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
+    "/staff-directory.js", "/staff-directory.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -1368,7 +1370,7 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute("BEGIN IMMEDIATE")
                             current = accounts.authenticate(db, username, password)
                             accounts.end_session(db, token)
-                            new_token = accounts.new_session(db, current)
+                            new_token = accounts.new_session(db, current, password_verified=True)
                     finally:
                         self.server.auth_slots.release()
                     self.server.login_attempts.clear(username)
@@ -1402,7 +1404,7 @@ class Handler(BaseHTTPRequestHandler):
                         need(current, "登录已失效，请重新登录。", 401)
                         accounts.authenticate(db, current.username, old)
                         accounts.change_password(db, current, password, temporary=False, actor=current.id)
-                        new_token = accounts.new_session(db, current)
+                        new_token = accounts.new_session(db, current, password_verified=True)
                     self.redirect("/", accounts.cookie_header(new_token, secure=secure))
                 return True
             if self.principal.temporary:
@@ -2190,6 +2192,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
+        if path == staff_directory.PATH:
+            return staff_directory.serve(self)
         if path == preview_accounts.PATH:
             return self.serve_preview_accounts()
         if path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/"):
@@ -2271,6 +2275,9 @@ class Handler(BaseHTTPRequestHandler):
                            "previewAccountSwitch": self.preview_account_switch}
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
+                if sales_page and staff_directory.available(self):
+                    token = accounts.read_token(self.headers.get("Cookie"))
+                    account["staffDirectory"] = accounts.is_password_session(token)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
                 body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
