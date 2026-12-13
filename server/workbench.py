@@ -29,6 +29,7 @@ import engineering_hole_import as hole_import
 import engineering_models
 import office_pages
 import order_work
+import fulfillment
 import engineering_projects
 import engineering_stock
 import engineering_takeoff
@@ -69,7 +70,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 );
 """
 STATIC = {
-    "/order-work.js", "/order-work.css",
+    "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -1563,7 +1564,8 @@ class Handler(BaseHTTPRequestHandler):
                         "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
                         "Content-Security-Policy": "sandbox; default-src 'none'",
                     })
-                result = order_work.inbox(db, COMPANY, self.principal)
+                result = (fulfillment.assigned(db, COMPANY, self.principal) if args.get("assigned") == ["1"]
+                          else order_work.inbox(db, COMPANY, self.principal))
             else:
                 data = self.workspace_post(origin, limit=16 * 1024 * 1024)
                 db.execute("BEGIN IMMEDIATE")

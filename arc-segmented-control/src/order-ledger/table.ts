@@ -42,6 +42,9 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
     }
     case "delivery": {
       const info = deliveryInfo(order);
+      if (order.delivery?.items?.length && order.delivery.batches?.length) {
+        return primary(info.label) + secondary(info.signed);
+      }
       return info.percent == null ? secondary(info.label) :
         `<span class="ol-shipped" title="${esc(info.signed)}">${esc(info.label)}</span><progress aria-label="已发货比例" value="${info.percent}" max="100"></progress>`;
     }

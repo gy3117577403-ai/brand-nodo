@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import PurePath
 
 import accounts
+import fulfillment
 from quote_flow import current_time, required_text
 from workspace_common import encoded, need, string, uid
 
@@ -138,6 +139,7 @@ class Order:
         work["unread"] = [x["id"] for x in unread(self)]
         work.pop("submitted", None)
         work.pop("previous", None)
+        fulfillment.describe(self, order, work)
         order["work"] = work
 
 
@@ -155,7 +157,7 @@ def load(db, company, actor, number):
     row = db.execute(SOURCE + " AND o.id=?", (company, number)).fetchone()
     need(row, "找不到该订单。", 404)
     case = Order(db, company, actor, row, roster(db))
-    need(not case.source["cancelled"] and (case.sales or actor.role == "engineering"
+    need(not case.source["cancelled"] and (case.sales or fulfillment.member(case) or actor.role == "engineering"
          and case.team == actor.team), "找不到可访问的订单。", 404)
     return case
 
@@ -172,7 +174,9 @@ def act(db, company, actor, data):
         return {"saved": True}
     need(case.version == data.get("version"), "订单已有更新，请保留本次输入并刷新核对。", 409)
     action = required_text(data.get("action"), 40, "操作")
-    if actor.role == "engineering":
+    if action in fulfillment.PRODUCTION | fulfillment.DELIVERY | fulfillment.COMMERCIAL:
+        fulfillment.act(case, action, data)
+    elif actor.role == "engineering":
         need(case.active, "订单已结束。", 409)
         handle_engineer(case, action, data)
     else:
@@ -282,6 +286,13 @@ def decide_change(c, data, approve):
     reason = string(data.get("note"), 1500)
     need(approve or reason, "请填写退回原因。")
     if approve:
+        plans = c.data.get("plans", [])
+        if pending["key"] == "due":
+            need(not any(p["due"] > pending["value"] for p in plans), "请先调整晚于新交期的交付计划。", 409)
+        if pending["key"] == "batchesAllowed" and pending["value"] != "是" and plans:
+            lines, _ = fulfillment.totals(c)
+            need(len(plans) == 1 and all(x["planned"] == x["ordered"] for x in lines)
+                 and not c.data.get("shipments"), "已有分批安排，不能直接取消分批。", 409)
         c.data.pop("reviewHash", None)
     if approve and pending["external"]:
         c.data.setdefault("externalChanges", []).append({**pending, "approvedBy": c.actor.name, "approvedAt": c.now})
@@ -380,6 +391,12 @@ def guard_import(db, company, number, item, snapshot, old):
                             ("due", "due"), ("currentNode", "currentNode"), ("cancelled", "cancelled")):
         if source_key not in item and key in old:
             snapshot[key] = old[key]
+    if any(w.get(k) for k in ("plans", "production", "signature", "periods", "entries", "cases")):
+        need(not w.get("signature") or not snapshot.get("contract", {}).get("signedOn")
+             or snapshot["contract"]["signedOn"] == w["signature"]["date"],
+             "来源合同签订日期与本单履约记录不符。", 409)
+        need(not snapshot.get("cancelled") and all(old.get(key) == snapshot.get(key) for key in
+             ("stage", "lines", "amount", "contractNumber", "customer")), "已有履约记录，请先核对订单变更。", 409)
     if snapshot.get("cancelled"):
         return
     if w.get("submitted") or w.get("tasks") or w.get("change"):
@@ -428,7 +445,9 @@ def sales_actions(c):
     actions += ["comment", "upload", "issue"]
     if c.reviewer and c.phase != "review":
         actions.append("assign")
-    if w.get("change"):
+    if w.get("delivered"):
+        actions = [a for a in actions if a != "assign"]
+    elif w.get("change"):
         if c.reviewer and w["change"]["by"] != c.actor.id:
             actions += ["decide", "acceptChange", "denyChange"]
     elif c.local and c.phase == "review":

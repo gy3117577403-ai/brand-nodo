@@ -10,7 +10,8 @@ export interface Order extends WorkbenchOrder {
   handoff?: { technicalOwner?: string; drawingDue?: string; drawingStatus?: string };
   lines?: { code?: string; name: string; specification?: string; quantity?: number; unit?: string; amount?: number }[];
   activity?: { label: string; owner?: string; startedAt?: string; completedAt?: string; note?: string }[];
-  delivery?: { shipped?: number; received?: number; batches?: unknown[]; status?: string };
+  delivery?: { shipped?: number; received?: number; batches?: unknown[]; status?: string;
+    items?: { ordered: number; sent: number; accepted: number }[] };
   batches?: unknown[];
   changes?: unknown[];
   finance?: { invoiceStatus?: string; invoicedAmount?: number; settledAmount?: number };
@@ -117,6 +118,12 @@ export function deliveryInfo(order: Order) {
   const unit = lines[0]?.unit;
   const total = lines.length && unit && lines.every(line => line.unit === unit && Number.isFinite(line.quantity))
     ? lines.reduce((sum, line) => sum + line.quantity!, 0) : 0;
+  const items = order.delivery?.items?.filter(row => row.ordered > 0);
+  if (!total && items?.length && order.delivery?.batches?.length) {
+    return { label: "发齐 " + items.filter(row => row.sent === row.ordered).length + " / " + items.length + " 项",
+      signed: "签齐 " + items.filter(row => row.accepted === row.ordered).length + " / " + items.length + " 项",
+      percent: null };
+  }
   const valid = Number.isFinite(shipped) && shipped! >= 0 && total > 0 && shipped! <= total;
   return {
     label: Number.isFinite(shipped) ? "已发 " + shipped + (valid ? " / " + total + " " + unit : "") :

@@ -44,6 +44,8 @@
   toast.hidden = true;
   document.body.append(dialog, toast);
 
+  const fulfillment = window.NodoFulfillment({esc,today,date,openForm,field,note,select,notify,account,
+    tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>api?.orders?.()||[]});
   function notify(text) {
     toast.textContent = text;
     toast.hidden = false;
@@ -67,6 +69,7 @@
     if (data.content) await sendAttachment(body);
     else await request(body);
     const refreshed = await api.refresh().catch(() => false);
+    if (order.work.roles) await fulfillment.refresh();
     notify(refreshed === false ? "已保存，列表更新失败，请刷新查看。" :
       ({comment:"评论已发送",upload:"附件已保存",submit:"已提交主管评审",handoff:"已交给技术岗",issue:"整改单已下发",
         reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",finish:"处理结果已提交",
@@ -202,7 +205,7 @@
     toolbar.more = other;
     if (tab === "overview") {
       const facts = host.querySelector(".order-facts");
-      facts?.insertAdjacentHTML("beforeend",`<div><dt>当前处理人</dt><dd>${esc(w.phase==="done" && !w.change ? "已办结" : member(w,order.currentOwner))}</dd></div>
+      facts?.insertAdjacentHTML("beforeend",`<div><dt>当前处理人</dt><dd>${esc(w.delivered ? "已交付" : w.phase==="done" && !w.production && !w.change ? "待指派" : (w.operatorNames?.[Object.keys(w.operators||{}).find(k=>w.operators[k]===order.currentOwner)] || member(w,order.currentOwner)))}</dd></div>
         <div><dt>办理期限</dt><dd>${esc(order.deadline || "—")}</dd></div>
         <div><dt>交货方式</dt><dd>${esc(order.shipping || "—")}</dd></div>`);
       if (order.currentNode === "交期待确认") facts?.querySelector(".order-current-node")?.remove();
@@ -219,6 +222,7 @@
       if (tasks) host.insertAdjacentHTML(tab === "overview" ? "beforeend" : "afterbegin", tasks);
     }
     if (tab === "updates") host.insertAdjacentHTML("afterbegin",filePanel(order));
+    fulfillment.detail(order,tab,host);
     renderSide(order);
     for (const item of document.querySelectorAll("#order-record li[data-stage] > .order-record-stage-label")) {
       item.tabIndex = 0;
@@ -234,7 +238,13 @@
     const imported = (order.activity || []).filter(e => !stage || e.label.includes(stage));
     const items = [...events, ...imported.map(e => ({title:e.label, at:e.completedAt || e.startedAt,
       name:e.owner, note:e.note || e.action}))].sort((a,b) => Date.parse(b.at)-Date.parse(a.at));
-    openForm(order, "records", `<div class="ow-stack ow-wide">${items.map(eventRow).join("") ||
+    const p=order.work.production;
+    const status=p && ["生产","质量"].includes(stage) ?
+      `<div class="fo-hint ow-wide">生产 · ${esc(order.work.operatorNames.factory)}　质检 · ${esc(order.work.operatorNames.inspector)}
+      <br>计划 ${p.start} 至 ${p.end}　完成 ${p.steps.length*25}%<br>接收 ${date(p.started)}　完成 ${date(p.finished)}</div>` :
+      stage==="交付" && order.work.operators?.dispatcher ? `<div class="fo-hint ow-wide">发货经办人 · ${esc(order.work.operatorNames.dispatcher)}
+      <br>计划 ${order.delivery.batches.length} 批，已登记 ${order.delivery.shipments.length} 张发货单</div>`:"";
+    openForm(order, "records", status+`<div class="ow-stack ow-wide">${items.map(eventRow).join("") ||
       "当前阶段暂无办理记录。"} </div>`, {readOnly:true, title:stage ? stage+"办理记录" : "办理记录"});
   }
 
@@ -457,6 +467,10 @@
       <option value="active">处理中</option><option value="returned">待补资料</option>
       <option value="verify">待验收</option><option value="done">已完成</option></select>
       ${btn("reload","刷新")}</div><div class="ow-eng-list" aria-live="polite">正在读取订单任务…</div></section>`;
+    const assigned=document.createElement("section");
+    assigned.hidden=true;
+    host.prepend(assigned);
+    fulfillment.connectQueue(assigned);
     const target = host.querySelector(".ow-eng-list");
     function draw() {
       const rows = items.map(({task:t,id,customer,lines},i)=>{
@@ -490,14 +504,18 @@
       const trigger = event.target.closest("button[data-ow]");
       if (!trigger) return;
       event.stopPropagation();
-      if (trigger.dataset.ow === "reload") return refresh();
+      if (trigger.dataset.ow === "reload") { fulfillment.refresh(); return refresh(); }
       const order = items[Number(trigger.dataset.ref)];
       if (!order) return;
       if (trigger.dataset.ow === "taskFile") uploadForm(order,order.task.id);
       else processTask(order, "details",order.task.id);
     };
     api = {refresh};
-    const update = () => { if (!formState && !document.hidden) refresh(); };
+    const update = () => {
+      if (formState || document.hidden) return;
+      refresh();
+      if (!assigned.contains(document.activeElement)) fulfillment.refresh();
+    };
     window.addEventListener("focus",update);
     const interval = setInterval(update,60000);
     refresh();
@@ -664,7 +682,7 @@
       href.searchParams.set("project",order.id);
       href.searchParams.set("orderTask",item.key);
       const updated = item.at || order.confirmedOn, deadline = item.deadline;
-      return {id:"order:"+order.id+":"+item.key, docCode:order.id, title:item.label, customer:order.customer,
+      return {id:"order:"+order.id+":"+(item.uid||item.key), docCode:order.id, title:item.label, customer:order.customer,
         context:order.name, module:"订单管理",category:"订单",activity:item.approval?"approval":"order",
         label:item.label,tone:deadline && deadline<today() ? "amber":"blue",
         updated,updatedAt:Date.parse(updated)||0,deadlineAt:deadline ? Date.parse(deadline+"T23:59:00+08:00"):undefined,
@@ -689,6 +707,7 @@
     lastLocation = location.href;
     requestAnimationFrame(() => {
       if (api.selected() !== order.id) return;
+      if (fulfillment.locate(key)) return;
       if (key === "comments") {
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
@@ -727,5 +746,5 @@
       if (formState?.form.contains(e.target)) { lastURL = location.href; lastState = history.state; }
     });
   }
-  window.NodoOrders = {connect,approvals,save,detail,engineering,todos,locate,reset:()=>{lastLocation="";}};
+  window.NodoOrders = {fulfillment,connect,approvals,save,detail,engineering,todos,locate,reset:()=>{lastLocation="";}};
 })();

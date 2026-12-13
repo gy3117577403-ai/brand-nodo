@@ -43,13 +43,33 @@ def seed(db):
     return profiles, order
 
 
-def run():
+def prepare_production(db, people):
+    """Exercise the approval and handover prerequisites on the disposable order."""
+    import uuid
+    def send(user, action, **fields):
+        actor = people[user]
+        case = work.load(db, wb.COMPANY, actor, NUMBER)
+        work.act(db, wb.COMPANY, actor, dict(id=NUMBER, action=action, nonce=str(uuid.uuid4()),
+                 actor=actor.id, version=case.version, **fields))
+    due = (datetime.now(timezone(timedelta(hours=8))).date() + timedelta(days=3)).isoformat()
+    send("001", "edit", fields=dict(batchesAllowed="是", address="西区一号库", contact="收货组", due=due))
+    send("001", "submit")
+    send("grid-supervisor", "approve")
+    send("001", "handoff", deadline=due, lines=["0", "1"], note="按图核对")
+    task = work.load(db, wb.COMPANY, people["001"], NUMBER).data["tasks"][0]["id"]
+    send("002", "take", ref=task)
+    send("002", "finish", ref=task, note="资料核对完成")
+
+
+def run(fulfillment=False):
     with tempfile.TemporaryDirectory(prefix="nodo-order-flow-") as directory:
         path = Path(directory) / "orders.sqlite3"
         wb.init(path)
         db = wb.connect(path)
         with db:
             people, _ = seed(db)
+            if fulfillment:
+                prepare_production(db, people)
         db.close()
 
         class Fixture(wb.Handler):
@@ -60,7 +80,7 @@ def run():
                 if route == "/start":
                     conn = wb.connect(path)
                     with conn:
-                        session = wb.accounts.new_session(conn, people["001"])
+                        session = wb.accounts.new_session(conn, people["grid-supervisor" if fulfillment else "001"])
                     conn.close()
                     self.redirect("/?view=dashboard", wb.accounts.cookie_header(session))
                     return True
@@ -85,4 +105,5 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    import sys
+    run("--fulfillment" in sys.argv)
