@@ -95,6 +95,34 @@ def separate(doc, contours):
     return counts
 
 
+def layer_body_weld(info, params, path, mirrored):
+    """The weldment has its own projection origins and no door or mounting plate."""
+    from assembly_template import hole_annotations
+    from drawings import add_text
+    from ezdxf.enums import TextEntityAlignment
+    from parameters import face_specs
+    import ezdxf
+
+    layout = info["sourceLayout"]
+    holes = [h for h in params.get("holes", ()) if h["face"] in {"top", "bottom", "left", "right"}]
+    notes = hole_annotations({**params, "holes": holes}, layout)
+    data = {"holes": holes, "holeAnnotations": notes, "assemblyLayout": layout}
+    faces = {face["id"]: face for face in face_specs(params)}
+    doc = ezdxf.readfile(path)
+    counts = separate(doc, project_contours(data, faces, mirrored))
+    if counts:
+        info["oppositeEdges"] = counts
+    for view in layout["views"]:
+        if view["id"] in LABELS:
+            view["name"] = LABELS[view["id"]]
+            x, y = view["origin"]
+            scale = layout["plotRatio"]
+            where = x + view["size"][0] / 2, y - 5 * scale
+            text = add_text(doc, view["name"], where, 2.2 * scale)
+            text.set_placement(where, align=TextEntityAlignment.MIDDLE_CENTER)
+    doc.saveas(path)
+
+
 def adapt_assembly(mirrored):
     """Apply only to six-view assemblies composed in the current CAD job."""
     def configure(module):
@@ -121,7 +149,19 @@ def adapt_assembly(mirrored):
 
         module.sheet_layout = labelled
         module.compose = layered
-    return {"assembly_drawing": configure}
+
+    def configure_weld(module):
+        compose = module.compose
+
+        @wraps(compose)
+        def layered(ident, params, job, records):
+            info = compose(ident, params, job, records)
+            if ident == "body_weld" and info.get("sourceLayout") and not info.get("originalDesign"):
+                layer_body_weld(info, params, job / "drawing/body_weld.dxf", mirrored)
+            return info
+
+        module.compose = layered
+    return {"assembly_drawing": configure, "weld_drawing": configure_weld}
 
 
 def render_hidden_preview(work, files):
@@ -131,20 +171,21 @@ def render_hidden_preview(work, files):
 
     result = json.loads((work / "result.json").read_bytes())
     for index, item in enumerate(result["drawings"], start=1):
-        if item["category"] != "assembly" or not item.get("oppositeEdges"):
+        if not item.get("oppositeEdges"):
             continue
         key = f"d{index}"
-        if item["part"] != "assembly" or files[key] != "dwg/assembly.dwg":
-            raise ValueError("总装图映射不符")
-        doc = ezdxf.readfile(work / "roundtrip/assembly.dxf")
+        part = item["part"]
+        if (item["category"], part) not in {("assembly", "assembly"), ("weld", "body_weld")} or files[key] != f"dwg/{part}.dwg":
+            raise ValueError("六视图映射不符")
+        doc = ezdxf.readfile(work / f"roundtrip/{part}.dxf")
         layer = doc.layers.get(LAYER)
         count = sum(e.dxf.layer == LAYER for e in doc.modelspace())
         if not layer.is_off() or count != sum(item["oppositeEdges"].values()):
-            raise ValueError("总装图隐藏线图层回读不符")
+            raise ValueError("六视图隐藏线图层回读不符")
         layer.on()
         with TemporaryDirectory(dir=work) as folder:
             source = Path(folder) / "visible.dxf"
             doc.saveas(source)
-            relative = "preview/assembly-hidden.svg"
+            relative = f"preview/{part}-hidden.svg"
             render_svg(source, work / relative)
         files[key + "h"] = relative

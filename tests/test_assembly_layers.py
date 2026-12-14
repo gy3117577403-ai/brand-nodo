@@ -58,12 +58,42 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(result["bottom-hidden"][0][1][0][:2], [253, 148])
         self.assertEqual(result["bottom-hidden"][0][1][1][:2], [247, 148])
 
+    def test_body_weld_uses_its_own_six_views_and_skips_door_and_mount(self):
+        weld = SimpleNamespace(compose=Mock())
+        layers.adapt_assembly(True)["weld_drawing"](weld)
+        views = [dict(id=k, origin=[27, 150], size=[200, 120], hiddenLayer="source-" + k,
+                      uAxis=[1, 0, 0], vAxis=[0, 1, 0]) for k in ("top", "bottom")]
+        weld.compose.__wrapped__.return_value = {"sourceLayout": dict(views=views, plotRatio=8)}
+        params = dict(holes=[dict(id=k, face=k, type="circle", diameter=13) for k in ("top", "door", "mount")])
+        notes = Mock(return_value=[dict(id="top", view="top", worldCenter=[50, 100, 800])])
+        template = SimpleNamespace(hole_annotations=notes, project_point=lambda v, p: [v["origin"][0]+p[0], p[1]])
+        doc = Mock()
+        far = entity("CIRCLE", "source-bottom", center=(77, 100), radius=6.5)
+        doc.modelspace.return_value = [far]
+        cad = SimpleNamespace(readfile=Mock(return_value=doc))
+        with patch.dict(sys.modules, assembly_template=template, cut_shapes=Mock(), parameters=SimpleNamespace(face_specs=lambda p: []),
+                        drawings=Mock(), ezdxf=cad, **{"ezdxf.enums": Mock()}):
+            weld.compose("door_weld", params, Path("job"), {})
+            cad.readfile.assert_not_called()
+            info = weld.compose("body_weld", params, Path("job"), {})
+        self.assertEqual(notes.call_args.args[0]["holes"], params["holes"][:1])
+        self.assertEqual(info["oppositeEdges"], {"source-bottom": 1})
+        self.assertEqual(far.dxf.layer, layers.LAYER)
+        self.assertEqual([v["name"] for v in views], ["俯视（顶板）", "仰视（底板）"])
+        doc.saveas.assert_called_once_with(Path("job/drawing/body_weld.dxf"))
+
     def test_hidden_preview_requires_distinct_content_with_same_frame(self):
         primary = b'<svg width="1"><path d="M0,0"/></svg>'
         other = b'<svg width="1"><path d="M2,3"/></svg>'
         entry = dict(category="assembly", part="assembly")
         with patch.object(drawings, "sheet_preview", return_value=other):
             self.assertEqual(drawings.hidden_preview(None, entry, "preview/assembly-hidden.svg", primary), other)
+            weld = dict(category="weld", part="body_weld")
+            self.assertEqual(drawings.hidden_preview(None, weld, "preview/body_weld-hidden.svg", primary), other)
+            with self.assertRaises(drawings.PreviewError):
+                drawings.hidden_preview(None, weld, "preview/assembly-hidden.svg", primary)
+            with self.assertRaises(drawings.PreviewError):
+                drawings.hidden_preview(None, dict(category="weld", part="door_weld"), "preview/door_weld-hidden.svg", primary)
             for data in [other, primary.replace(b'"1"', b'"2"')]:
                 with self.assertRaises(drawings.PreviewError):
                     drawings.hidden_preview(None, entry, "preview/assembly-hidden.svg", data)

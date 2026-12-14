@@ -110,11 +110,12 @@ def sheet_preview(output, path):
 
 
 def hidden_preview(output, entry, path, main):
-    if entry["category"] != "assembly" or entry["part"] != "assembly" or path != "preview/assembly-hidden.svg":
-        raise PreviewError("总装图隐藏线预览与当前图纸不符")
+    part = entry["part"]
+    if (entry["category"], part) not in {("assembly", "assembly"), ("weld", "body_weld")} or path != f"preview/{part}-hidden.svg":
+        raise PreviewError("隐藏线预览与当前图纸不符")
     other = sheet_preview(output, path)
     if main == other or xml.fromstring(main).attrib != xml.fromstring(other).attrib:
-        raise PreviewError("总装图隐藏线预览与主图不一致")
+        raise PreviewError("隐藏线预览与主图不一致")
     return other
 
 
@@ -418,7 +419,7 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
             key = sheet["key"]
             sheets.append({**sheet, "preview": f"{url}/{key}.svg", "dwg": f"{url}/{key}.dwg",
                            "cut": f"{url}/{key}.dxf" if sheet["category"] == "flat" else None})
-            if sheet["category"] == "assembly" and sheet.get("hasHiddenLines"):
+            if sheet["category"] in {"assembly", "weld"} and sheet.get("hasHiddenLines"):
                 sheets[-1]["hiddenPreview"] = f"{url}/{key}-hidden.svg"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
