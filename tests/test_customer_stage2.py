@@ -1,4 +1,5 @@
 """Customer workflow invariants. All records and workbooks are synthetic."""
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -6,8 +7,11 @@ import secrets
 import tempfile
 import unittest
 import uuid
+from unittest.mock import patch
 
 from customer_stage2_fixture import seed, wb
+import customer_import
+import customer_recycle as recycle
 
 
 def new_key():
@@ -169,3 +173,114 @@ class CustomerDeskTests(unittest.TestCase):
         book.active.title = "客户预检"
         book.save(data)
         self.denied(422, check, self.db, wb.COMPANY, data.getvalue())
+
+    def sample(self):
+        blob = b"fixture"
+        digest = hashlib.sha256(blob).hexdigest()
+        clients = [(2, dict(编码="00112", 名称="云岫白檀一组", 暂停使用="0", 业务员="旧销售", 业务员2="旧协办",
+                            地址="西门", 邮编="000010", 主联系人="辰遥", 信用期限="0", 信用期限单位="月", 增值税税率="13")),
+                   (3, dict(编码="00113", 名称="云岫白檀二组", 暂停使用="1", 业务员=""))]
+        people = [(2, dict(客户="云岫白檀一组", 姓名="辰遥", ID="007", CSID="S1", 发货地址="东门")),
+                  (3, dict(客户="云岫白檀一组", 姓名="*", ID="008", CSID="S1", 发货地址="东门", **{"E-Mail":"?"}))]
+        parsed = patch.object(wb.customer_preflight, "read", return_value=((clients, people), False))
+        parsed.start()
+        self.addCleanup(parsed.stop)
+        return self.db, wb.COMPANY, blob, digest, dict(customers=2, contacts=2, addresses=2, paused=1)
+
+    def test_import_preserves_lineage_and_requires_explicit_assignment(self):
+        args = self.sample()
+        self.assertEqual(customer_import.write(*args), args[-1])
+        rows = [c for c in self.admin.directory() if c.get("imported")]
+        self.assertEqual(len(rows), 2)
+        paused, live = rows
+        self.assertTrue(paused["paused"])
+        self.assertEqual((live["sourceCode"],live["ownerId"],live["status"]), ("00112", "", ""))
+        self.assertNotIn("originalStaff", live)
+        key = live["id"]
+        detail = self.admin.view(self.admin.row(key), True)
+        self.assertEqual(detail["originalStaff"]["owner"], "旧销售")
+        self.assertEqual(detail["business"]["creditTerm"], "0月")
+        self.assertTrue(detail["contacts"][0]["isDefault"])
+        unknown = detail["contacts"][1]
+        self.assertEqual((unknown["name"], unknown["email"], unknown["paused"]), ("", "", True))
+        self.assertEqual(detail["addresses"][0]["postalCode"], "000010")
+        self.assertEqual(detail["addresses"][1]["contactIds"], [p["id"] for p in detail["contacts"]])
+        self.denied(404, self.agent.row, key)
+        for h in ({"customerId": key}, {"customer": live["name"]}):
+            self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, h)
+        self.denied(409, self.admin.save, key, dict(detail, sourceCode="009"))
+        self.admin.save(key, dict(detail, alias="白檀"))
+        self.admin.change(key, dict(action="assign", target=self.agent.me, revision=2))
+        assigned = self.agent.view(self.agent.row(key), True)
+        self.assertNotIn("originalStaff", assigned)
+        self.assertNotIn("pendingOwner", assigned)
+        self.assertEqual(wb.customers.quotation_party(self.db, wb.COMPANY, key, None)["customerId"], key)
+        self.denied(409, customer_import.withdraw, self.db, wb.COMPANY, args[3])
+
+    def test_import_checksums_count_duplicates_and_batch_withdrawal(self):
+        args = self.sample()
+        before = len(self.admin.directory())
+        self.denied(409, customer_import.write, *args[:3], "0"*64, args[4])
+        self.denied(409, customer_import.write, *args[:4], dict(args[4], contacts=0))
+        self.assertEqual(before, len(self.admin.directory()))
+        customer_import.write(*args)
+        self.denied(409, customer_import.write, *args)
+        self.assertEqual(customer_import.withdraw(self.db, wb.COMPANY, args[3]), dict(withdrawn=2))
+        self.assertEqual(before, len(self.admin.directory()))
+        self.assertEqual(len(recycle.listing(self.admin)), 2)
+        self.denied(409, customer_import.write, *args)
+
+    def test_recycle_auth_revision_scope_and_restore(self):
+        item = dict(id=self.key, revision=1)
+        trash = dict(action="trash", items=[item])
+        for actor in (self.lead, self.agent, self.other):
+            self.denied(403, recycle.listing, actor)
+            self.denied(403, recycle.apply, actor, trash)
+            self.denied(403, recycle.apply, actor, dict(trash,action="restore"))
+        self.denied(409, recycle.apply, self.admin, dict(trash,items=[dict(item,revision=9)]))
+        self.denied(422, recycle.apply, self.admin, dict(trash,items=[item,item]))
+        other = wb.customer_desk.Desk(self.db, "company-b", self.admin.actor, self.admin.me, "admin")
+        self.denied(404, recycle.apply, other, trash)
+        self.assertEqual(recycle.apply(self.admin, trash)["count"], 1)
+        self.assertEqual(recycle.listing(other), [])
+        removed, = recycle.listing(self.admin)
+        self.assertNotIn("contacts", removed)
+        self.assertEqual(removed["revision"], 2)
+        self.denied(404, self.admin.row, self.key)
+        self.denied(404, self.lead.save, self.key, self.first)
+        self.denied(404, wb.customers.get, self.db, wb.COMPANY, self.key)
+        self.assertNotIn(self.key, [x["id"] for x in wb.customers.directory(self.db, wb.COMPANY)])
+        self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, {"customer":self.first["name"]})
+        self.denied(409, self.admin.save, "", dict(id=new_key(),name="岫竹",sourceCode=self.first["sourceCode"]))
+        self.denied(409, recycle.apply, self.admin, trash)
+        recycle.apply(self.admin, dict(action="restore", items=[removed]))
+        current = self.lead.view(self.lead.row(self.key), True)
+        for field in ("code", "name", "ownerId", "contacts", "addresses"):
+            self.assertEqual(current[field], self.first[field])
+        self.assertEqual(current["revision"], 3)
+        self.assertEqual(recycle.listing(self.admin), [])
+
+    def test_link_created_after_preview_blocks_whole_batch_and_versions(self):
+        added = self.admin.save("",dict(id=new_key(), name="云岫另组"))
+        payload = dict(action="preview",items=[added, self.first])
+        self.assertEqual(recycle.apply(self.admin,payload)["blocked"], [])
+        qid = new_key()
+        self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)",
+                        (qid,wb.COMPANY,self.lead.me,"Q-01",json.dumps(dict(customerId=self.key))))
+        self.assertEqual(recycle.apply(self.admin,payload)["blocked"][0]["id"], self.key)
+        self.denied(409, recycle.apply, self.admin, dict(payload,action="trash"))
+        self.assertEqual(recycle.listing(self.admin), [])
+        self.db.execute("UPDATE quotes SET header='{}' WHERE id=?", (qid,))
+        self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
+                        (new_key(),wb.COMPANY,qid,1,json.dumps({"doc":{"customerId":self.key}}),"time","user","ref"))
+        self.denied(409, recycle.apply, self.admin, dict(payload,action="trash"))
+        self.assertEqual(recycle.listing(self.admin), [])
+
+    def test_open_claim_and_archived_customer(self):
+        self.release()
+        self.agent.change(self.key, dict(action="request", revision=2))
+        self.denied(409, recycle.apply, self.admin, dict(action="trash",items=[dict(id=self.key,revision=3)]))
+        paused = next(x for x in self.admin.directory() if x.get("paused"))
+        recycle.apply(self.admin,dict(action="trash",items=[paused]))
+        recycle.apply(self.admin,dict(action="restore",items=recycle.listing(self.admin)))
+        self.assertTrue(self.admin.view(self.admin.row(paused["id"]))["paused"])

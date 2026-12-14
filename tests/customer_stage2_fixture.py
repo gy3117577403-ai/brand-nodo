@@ -60,6 +60,21 @@ def seed(db, password):
     return first, actors
 
 
+def seed_batch(db):
+    # This independent workspace also has the twelve role-specific records from seed().
+    import hashlib
+    from unittest.mock import patch
+    import customer_import
+    clients = [(i+2, dict(编码=f"00-X-{i:04}", 名称=f"云岫资料组{i:04}", 暂停使用="0",
+                          业务员="原经办", 主联系人="雨澄", 地址="云岫收发点")) for i in range(801)]
+    people = [(i+2, dict(ID=f"C{i}", CSID=f"S{i}", 姓名="雨澄", 客户=r["名称"], 手机="00000011"))
+              for i, (_, r) in enumerate(clients)]
+    sample = b"isolated-customer-library"
+    with patch.object(wb.customer_preflight, "read", return_value=((clients, people), False)):
+        customer_import.write(db, wb.COMPANY, sample, hashlib.sha256(sample).hexdigest(),
+                              dict(customers=len(clients), contacts=len(people), addresses=len(clients), paused=0))
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix="nodo-customer-ui-") as temp:
         database = Path(temp) / "workspace.sqlite3"
@@ -67,6 +82,8 @@ def run():
         password = secrets.token_urlsafe(24)
         with closing(wb.connect(database)) as db, db:
             seed(db, password)
+            if "--recycle" in sys.argv:
+                seed_batch(db)
         service = wb.ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
         service.db_path, service.role = database, "sales"
         service.office_origin = "http://127.0.0.1:" + str(service.server_port)

@@ -155,7 +155,7 @@ def check(state, catalog, company, data):
         else:
             if kind == "customer":
                 sql = """SELECT c.owner,a.team FROM customers c JOIN office_accounts a ON a.id=c.owner
-                         WHERE c.company=? AND c.id=?"""
+                         WHERE c.company=? AND c.id=? AND json_extract(c.data,'$.trashed') IS NULL"""
             else:
                 sql = """SELECT q.owner,g.team FROM quotes q JOIN office_quote_teams g ON g.quote_id=q.id
                          WHERE q.company=? AND q.id=?"""

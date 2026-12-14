@@ -44,6 +44,8 @@ class Desk:
                     people=list(self.people.values()))
 
     def visible(self, row):
+        if json.loads(row["data"]).get("trashed"):
+            return False
         if self.admin or not self.actor or row["owner"] == self.me:
             return True
         data = json.loads(row["data"])
@@ -73,6 +75,14 @@ class Desk:
             return info
         if detail:
             c = customers.get(self.db, self.company, c["id"])
+            if self.admin and c.get("imported"):
+                source = self.db.execute("""SELECT original FROM customer_import_sources
+                    WHERE company=? AND customer_id=?""", (self.company, c["id"])).fetchone()
+                if source:
+                    original = json.loads(source[0])["customer"]
+                    c["originalStaff"] = dict(owner=original["业务员"], coordinator=original.get("销售内勤", ""),
+                        assistants=list(dict.fromkeys(original["业务员"+str(i)] for i in range(2, 7)
+                                                       if original.get("业务员"+str(i)))))
         c["canManage"] = bool(self.actor) and (self.admin or (self.supervisor and c["ownerId"] == self.me))
         c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me)
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
@@ -81,7 +91,7 @@ class Desk:
         return c
 
     def directory(self):
-        rows = self.db.execute("""SELECT * FROM customers WHERE company=? AND
+        rows = self.db.execute("""SELECT * FROM customers WHERE company=? AND json_extract(data,'$.trashed') IS NULL AND
             (? OR owner=? OR (owner='' AND json_extract(data,'$.poolTeam')=?))
             ORDER BY serial DESC""", (self.company, self.admin or not self.actor, self.me, self.team))
         return [self.view(r) for r in rows if self.visible(r)]
@@ -93,7 +103,7 @@ class Desk:
         else:
             existing = self.db.execute("SELECT * FROM customers WHERE id=?", (uid(raw.get("id")),)).fetchone()
             if existing:
-                need(existing["company"] == self.company and existing["owner"] == self.me,
+                need(existing["company"] == self.company and existing["owner"] == self.me and self.visible(existing),
                      "找不到本人可办理的客户档案。", 404)
                 return self.view(existing, True)
         owner = old["owner"] if old else self.me
@@ -147,7 +157,7 @@ class Desk:
                 c["paused"] = action == "pause"
                 label = "停用客户" if c["paused"] else "恢复使用"
             elif action == "release":
-                customers.require_available(c)
+                customers.require_available(c, assigning=True)
                 team = string(raw.get("team"), 120)
                 need(team and any(p["team"] == team and p["supervisor"] for p in self.people.values()),
                      "请选择设有可用销售主管的办理组。")
@@ -155,7 +165,7 @@ class Desk:
                 c["assistants"], c["coordinator"] = [], ""
             else:
                 need(action == "assign", "不支持该客户操作。")
-                customers.require_available(c)
+                customers.require_available(c, assigning=True)
                 target = self.people.get(string(raw.get("target"), 100))
                 need(target and target["sales"] and target["id"] != owner, "请选择其他有效的销售账号。")
                 owner, label = target["id"], "变更负责人"
@@ -163,6 +173,8 @@ class Desk:
                 c["assistants"] = [i for i in c.get("assistants", []) if i in valid]
                 if c.get("coordinator") not in valid:
                     c["coordinator"] = ""
+        if action in ("assign", "release", "approve"):
+            c.pop("pendingOwner", None)
         rev = row["revision"] + 1
         self.db.execute("UPDATE customers SET data=?,owner=?,revision=? WHERE company=? AND id=?",
                         (encoded(c), owner, rev, self.company, key))

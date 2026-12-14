@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceApiOrigin } from "./selection-api";
 
 export type Contact = { id: string; name: string; role: string; phone: string; email: string; isDefault: boolean;
-  mobile?: string; department?: string; fax?: string; sourceId?: string; notes?: string; paused?: boolean };
+  needsName?: boolean; mobile?: string; department?: string; fax?: string; sourceId?: string; notes?: string; paused?: boolean };
 export type Address = { id: string; kind: "main" | "delivery" | "invoice"; label: string; address: string; isDefault: boolean;
   postalCode?: string; contactIds?: string[] };
 export const businessFields = {
@@ -21,6 +21,7 @@ export const memberLabel = (desk:DirectoryOptions | undefined, id?:string) =>
 export type Customer = {
   id: string; code: string; ownerId: string; revision: number; name: string; alias: string; region: string;
   taxId: string; notes: string; status: string; priority: boolean; contacts: Contact[]; addresses: Address[];
+  imported?:boolean; pendingOwner?:boolean; originalStaff?:{owner:string; assistants:string[]; coordinator:string};
   sourceCode?:string; category?:string; sourceDepartment?:string; paused?:boolean; poolTeam?:string;
   assistants?:string[]; coordinator?:string; ownerName?:string; business?:Partial<Record<BusinessKey,string>>;
   requested?:boolean; mine?:boolean; canReview?:boolean; claimant?:string; requestedAt?:string;
@@ -33,10 +34,10 @@ export type Customer = {
 export type PartySnapshot = { name: string; code: string; contact: Contact | null; addresses: Address[] };
 export const addressTypes = { main: "主体地址", delivery: "送货地址", invoice: "开票地址" };
 export const defaultContact = (c: Customer) => c.contacts.find(p => p.isDefault && !p.paused) ?? null;
-export const available = (c:Customer) => !c.paused && !c.poolTeam;
-export const assignedStatus = (c:Customer) => c.paused ? "已停用" : c.poolTeam ? c.requested ? "认领审批中" : "公海" : c.status;
+export const available = (c:Customer) => !c.paused && !c.poolTeam && !c.pendingOwner;
+export const assignedStatus = (c:Customer) => c.paused ? "已停用" : c.poolTeam ? c.requested ? "认领审批中" : "公海" : c.pendingOwner ? "待分配" : c.status || "已分配";
 export const ownership = (c:Customer) => c.poolTeam ? c.requested ? "认领审批中" : "公海" :
-  c.ownerId && c.ownerName ? "已分配" : "待核对";
+  c.pendingOwner ? "待分配" : c.ownerId && c.ownerName ? "已分配" : "待核对";
 export const newContact = (): Contact => ({ id: newRecordId(), name: "", role: "", phone: "", email: "", isDefault: false });
 export const newCustomer = (name = ""): Customer => ({
   id: newRecordId(), code: "", ownerId: "", revision: 0, name, alias: "", region: "", taxId: "",
@@ -81,6 +82,18 @@ export async function act(c:Customer, action:string, target:string) {
   const result = await request<{message:string}>("/"+c.id+"/action","POST",{action, target, team:target, revision:c.revision});
   notifyChanges();
   return result.message;
+}
+
+export type CustomerRef = Pick<Customer,"id"|"name"|"code"|"revision">;
+export type RemovedCustomer = CustomerRef & {at:string; by:string};
+export const readRecycle = (signal:AbortSignal) => request<RemovedCustomer[]>("/recycle","GET",undefined,signal);
+const refs = (items:CustomerRef[]) => items.map(({id,revision})=>({id,revision}));
+export const previewRemoval = (items:CustomerRef[],signal:AbortSignal) =>
+  request<{blocked:{id:string;reason:string}[]}>("/recycle","POST",{action:"preview",items:refs(items)},signal);
+export async function moveCustomers(action:"trash"|"restore", items:CustomerRef[]) {
+  const {count} = await request<{count:number}>("/recycle","POST",{action,items:refs(items)});
+  notifyChanges();
+  return count;
 }
 
 export const readCustomer = (id: string) => request<Customer>("/" + encodeURIComponent(id));

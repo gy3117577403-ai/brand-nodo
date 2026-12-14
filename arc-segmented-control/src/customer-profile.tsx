@@ -4,6 +4,7 @@ import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
+import { CustomerMore } from "./customer-recycle";
 import { CustomerActions } from "./customer-tools";
 import { addressTypes, assignedStatus, available, businessFields, defaultContact, memberLabel, ownership, readCustomer, searchTerms, type BusinessKey, type Customer, type DirectoryOptions } from "./customers-api";
 
@@ -64,7 +65,8 @@ const historyColumns: DataColumn<HistoryRow>[] = [
 const masked=(v:string|undefined,revealed:boolean)=>!v||revealed?v:"•••• "+(v.length>4?v.slice(-4):"");
 
 export function CustomerProfile({ entry, customers, documents, allDocuments, orders, allOrders,
-  owner, openInquiry, openQuote, select, edit, desk, complete, refresh, tab, onTabChange }: {
+  owner, openInquiry, openQuote, select, edit, desk, complete, refresh, tab, onTabChange, remove }: {
+  remove?:()=>void;
   tab: string; onTabChange: (tab: string) => void;
   desk?:DirectoryOptions; complete:(message:string)=>void; refresh:()=>void;
   entry: CustomerEntry; customers: CustomerEntry[]; documents: WorkDocument[]; allDocuments: WorkDocument[];
@@ -147,16 +149,20 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
           <div className="customer-profile-meta"><span>{assignedStatus(c)}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
             {c.region && <span><MapPin size={13}/>{c.region}</span>}{!c.poolTeam && owner && <span>负责人 {owner}</span>}</div></div>
+        <div className="crm-profile-tools">
         {customers.length>1 && <div className="customer-switch"><Combobox label="切换客户"
           value="" onValueChange={value=>{if(value)select(value);}} placeholder="名称、编号或联系人" emptyMessage="没有匹配的客户"
           options={customers.filter(item=>item.id!==c.id).map(item=>({value:item.id,keywords:searchTerms(item),
             label:[item.name,item.code || (item.unfiled?"待建档":"")].filter(Boolean).join(" · ")}))}/></div>}
+        {remove&&<CustomerMore remove choose={remove}/>}
+        </div>
       </div>
       {!c.poolTeam&&<div className="customer-profile-actions">
         {available(c) && <>
         <Button type="button" className="customer-primary" size="sm" onClick={openQuote}><Plus size={15}/>新建报价</Button>
         {openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}</>}
         {(entry.unfiled || c.canEdit !== false) && <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>{entry.unfiled ? "建立档案" : "编辑资料"}</Button>}
+        {c.pendingOwner&&!c.paused&&<span className="customer-muted">分配负责人后可办理新业务</span>}
         {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
       </div>}
     </header>
@@ -190,6 +196,9 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
             <ReadField label="原所属部门" value={c.sourceDepartment}/><ReadField label="使用状态" value={c.paused?"已停用":"正常"}/>
             <ReadField label="协办人" value={c.assistants?.map(id=>memberLabel(desk,id)).join("、")}/>
             <ReadField label="销售内勤" value={memberLabel(desk,c.coordinator)}/>
+            {c.originalStaff?.owner&&<ReadField label="原业务员" value={c.originalStaff.owner}/>}
+            {Boolean(c.originalStaff?.assistants.length)&&<ReadField label="原协办人" value={c.originalStaff?.assistants.join("、")}/>}
+            {c.originalStaff?.coordinator&&<ReadField label="原销售内勤" value={c.originalStaff.coordinator}/>}
           </dl>{actions}
         </section>}
           <section className="customer-info-panel"><h3>下一次联系与跟进</h3>
@@ -208,7 +217,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
           {!c.contacts.length&&<p className="customer-muted">还没有联系人</p>}
           <ul className="customer-entries">{c.contacts.map(item=><li key={item.id}>
             <div><strong>{item.name}</strong>{item.department&&<span>{item.department}</span>}{item.role&&<span>{item.role}</span>}
-              {item.isDefault&&<small>主联系人</small>}{item.paused&&<small>已停用</small>}</div>
+              {item.isDefault&&<small>主联系人</small>}{item.needsName?<small>姓名待补</small>:item.paused&&<small>已停用</small>}</div>
             <dl className="customer-facts">
               <ReadField label="手机" value={item.mobile}/><ReadField label="电话" value={item.phone}/>
               <ReadField label="邮箱" value={item.email}/><ReadField label="传真" value={item.fax}/>

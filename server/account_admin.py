@@ -47,7 +47,8 @@ def transfer(db, kind, key, current, actor):
     need(current.role == "sales", "负责人须为启用的销售账号。")
     if kind == "customer":
         changed = db.execute(
-            "UPDATE customers SET owner=?,revision=revision+1 WHERE company=? AND id=?",
+            """UPDATE customers SET owner=?,revision=revision+1 WHERE company=? AND id=?
+            AND json_extract(data,'$.trashed') IS NULL AND json_extract(data,'$.pendingOwner') IS NULL""",
             (current.id, workbench.COMPANY, key),
         ).rowcount
     else:

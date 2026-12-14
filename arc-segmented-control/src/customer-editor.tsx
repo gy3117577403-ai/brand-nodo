@@ -71,7 +71,7 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
     if (showDuplicates && !sameName) return invalid("base","请核对同名档案，或确认是另一家客户。");
     const contacts = draft.contacts.filter(contactFilled);
     for(const p of contacts){
-      if(!/[\p{L}\p{N}]/u.test(p.name))return invalid("people","请为已填联系方式补上有效的联系人姓名或部门。","name-"+p.id);
+      if(!/[\p{L}\p{N}]/u.test(p.name)&&!(p.needsName&&p.paused&&!p.name.trim()))return invalid("people","请为已填联系方式补上有效的联系人姓名或部门。","name-"+p.id);
       if(p.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()))return invalid("people","请核对联系人邮箱。","email-"+p.id);
     }
     const addressMissing=draft.addresses.find(a=>!a.address.trim());
@@ -92,7 +92,7 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
     } finally { savingRef.current = false; setSaving(false); onBusy?.(false); }
   }
   const input=(key:"alias"|"sourceCode"|"sourceDepartment"|"category"|"region"|"taxId", label:string,placeholder="")=>
-    <Input label={label} maxLength={500} value={draft[key]??""} placeholder={placeholder} onChange={e=>update({[key]:e.target.value})}/>;
+    <Input label={label} readOnly={key==="sourceCode"&&draft.imported} maxLength={500} value={draft[key]??""} placeholder={placeholder} onChange={e=>update({[key]:e.target.value})}/>;
   const memberOptions=people.filter(p=>p.id!==(initial.ownerId||desk?.me)&&!assistants.includes(p.id));
   return <section className={"customer-editor"+(compact?" customer-editor-compact":" crm-editor")} ref={form}
     aria-label={initial.revision?"编辑客户资料":"建立客户档案"}
@@ -111,7 +111,7 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
             onChange={e=>{update({name:e.target.value});setSameName(false);setServerDuplicate(false);}}/>
           {compact?input("region","地区","省 / 市"):<>{input("alias","客户简称")}{input("sourceCode","原客户编码")}{input("category","客户类别")}
             {input("region","地区","省 / 市")}{input("sourceDepartment","原所属部门")}
-            <label>跟进状态<select value={draft.status} onChange={e=>update({status:e.target.value})}><option>跟进中</option><option>合作中</option></select></label>
+            <label>跟进状态<select value={draft.status} onChange={e=>update({status:e.target.value})}>{draft.imported&&!initial.status&&<option value="">未填写</option>}<option>跟进中</option><option>合作中</option></select></label>
             <label className="customer-check"><input type="checkbox" checked={draft.priority} onChange={e=>update({priority:e.target.checked})}/>重点客户</label>
           </>}
         </div>
@@ -152,8 +152,8 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
             <label className="customer-full">联系人备注<textarea rows={2} maxLength={4000} value={p.notes||""} onChange={e=>contact(p.id,{notes:e.target.value})}/></label>
             <div className="crm-buttons customer-full">
               <label className="customer-check"><input type="checkbox" disabled={p.paused} checked={p.isDefault} onChange={e=>contact(p.id,{isDefault:e.target.checked})}/>主联系人</label>
-              <label className="customer-check"><input type="checkbox" checked={Boolean(p.paused)}
-                onChange={e=>contact(p.id,{paused:e.target.checked,isDefault:e.target.checked?false:p.isDefault})}/>停用联系人</label>
+              <label className="customer-check"><input type="checkbox" checked={Boolean(p.paused)} disabled={p.needsName&&!p.name.trim()}
+                onChange={e=>contact(p.id,{paused:e.target.checked,isDefault:e.target.checked?false:p.isDefault})}/>{p.needsName&&!p.name.trim()?"补全姓名后可启用":"停用联系人"}</label>
               <button className="customer-remove" type="button" aria-label={"移除联系人 "+(p.name||i+1)} onClick={()=>removeContact(p.id)}><Trash2 size={14}/>移除</button>
             </div>
           </>}

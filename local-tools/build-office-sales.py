@@ -78,7 +78,7 @@ def build(source_repo, staging, reuse):
         relative = Path("arc-segmented-control", "src", path)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
     # Keep the office directory and inquiry picker on the same customer contract as the local workspace.
-    for name in ("customer-directory.tsx", "customer-editor.tsx", "customer-profile.tsx", "customer-tools.tsx",
+    for name in ("customer-directory.tsx", "customer-editor.tsx", "customer-profile.tsx", "customer-tools.tsx", "customer-recycle.tsx",
                  "customers-api.ts", "customers.css", "quote-intake.tsx", "quote-intake.css",
                  "arc/drawer/drawer.tsx", "arc/drawer/drawer.module.css",
                  "arc/sortable-data-table/sortable-data-table.tsx", "arc/filter-toolbar/filter-toolbar.module.css"):

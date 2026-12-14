@@ -99,7 +99,8 @@ def catalog(database, company):
             "SELECT DISTINCT team FROM office_accounts WHERE active=1 AND temporary=0 ORDER BY team")]
         targets = {"customer": [], "quote": [], "order": []}
         for cid, data, team in db.execute("""SELECT c.id,c.data,a.team FROM customers c
-                LEFT JOIN office_accounts a ON a.id=c.owner WHERE c.company=? ORDER BY c.serial DESC""", (company,)):
+                LEFT JOIN office_accounts a ON a.id=c.owner WHERE c.company=?
+                AND json_extract(c.data,'$.trashed') IS NULL ORDER BY c.serial DESC""", (company,)):
             targets["customer"].append(dict(id=cid, name=json.loads(data).get("name") or cid, team=team))
         for qid, code, header, team in db.execute("""SELECT q.id,q.code,q.header,coalesce(g.team,a.team) FROM quotes q
                 LEFT JOIN office_quote_teams g ON g.quote_id=q.id LEFT JOIN office_accounts a ON a.id=q.owner

@@ -33,6 +33,11 @@ async function run(){
    await fs.mkdir(out,{recursive:true});
    await open("admin");
    await button("导入预检").waitFor();
+   if(process.argv.includes("--recycle")){
+     await require("./customer_recycle.browser.cjs")({page,src,open,button,click,panel,close,shot});
+     assert.deepEqual(errors,[]);
+     return;
+   }
    const directory=page.getByRole("main",{name:"客户管理"});
    const table=directory.locator(".customer-table");
    const row=name=>table.locator("tbody tr").filter({hasText:name});
@@ -132,7 +137,7 @@ async function run(){
    await page.locator(".crm-list-footer").getByText(/符合条件 4 家/).waitFor();
    await shot("customer-filter");
    await click("清空筛选");
-   await click("多选核对");
+   await click("多选");
    const ticks=page.locator(".customer-table tbody input[type=checkbox]");
    await ticks.nth(0).check({force:true});await ticks.nth(1).check({force:true});
    await click(/核对所选（2）/);

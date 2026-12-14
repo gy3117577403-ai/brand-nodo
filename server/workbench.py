@@ -23,6 +23,7 @@ import preview_accounts
 import contracts
 import customers
 import customer_desk
+import customer_recycle
 import customer_preflight
 import engineering_cabinet
 import engineering_changes
@@ -2342,7 +2343,8 @@ class Handler(BaseHTTPRequestHandler):
                 desk = customer_desk.Desk(db, COMPANY, self.principal, self.owner, self.role, self.server.db_path)
                 key = path[len(CUSTOMERS):].lstrip("/")
                 if self.command == "GET":
-                    result = (desk.options() if key == "options" else desk.view(desk.row(key), True)
+                    result = (customer_recycle.listing(desk) if key == "recycle" else
+                              desk.options() if key == "options" else desk.view(desk.row(key), True)
                               if key else desk.directory())
                     if key == "options":
                         result["planning"] = staff_directory.available(self) and accounts.is_password_session(
@@ -2360,12 +2362,16 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, encoded(result).encode())
                     action = self.command == "POST" and key.endswith("/action")
                     updating = self.command == "PUT" and bool(key)
-                    need(updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
+                    recycling = self.command == "POST" and key == "recycle"
+                    need(recycling or updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
                     need(0 < length <= 512 * 1024, "客户资料过大。", 413)
                     data = json.loads(self.rfile.read(length))
                     need(isinstance(data, dict) and (not updating or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
-                    result = desk.change(uid(key[:-7]), data) if action else desk.save(key, data)
+                    if recycling:
+                        result = customer_recycle.apply(desk, data)
+                    else:
+                        result = desk.change(uid(key[:-7]), data) if action else desk.save(key, data)
                     db.commit()
             elif path == BASE + "/materials" and self.command == "GET":
                 need(self.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)

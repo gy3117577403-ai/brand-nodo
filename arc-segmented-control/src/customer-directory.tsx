@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BookUser, CheckCheck, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Search, X } from "lucide-react";
+import { BookUser, CheckCheck, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Search, Trash2, X } from "lucide-react";
 import { workspaceMotion } from "./workspace-motion";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import SortableDataTable, { sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import FilterToolbar, { type FilterChip, type FilterField } from "./arc/filter-toolbar/filter-toolbar";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { CustomerMore, RecycleDialog, RemovalDialog, type RemoveTarget } from "./customer-recycle";
 import { CustomerEditor } from "./customer-editor";
 import { DiscardDialog, PreflightPanel } from "./customer-tools";
 import { assignedStatus, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
@@ -46,6 +47,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const [profileTab,setProfileTab]=useState<{id:string; value:string}>();
   useEffect(()=>{setProfileTab(undefined);},[id,editing?.id]);
   const [checking,setChecking]=useState(false);
+  const [recycle,setRecycle]=useState(false);
+  const [removal,setRemoval]=useState<RemoveTarget[]>([]);
   const [multi,setMulti]=useState(false);
   const [marked,setMarked]=useState<string[]>([]);
   const [comparing,setComparing]=useState(false);
@@ -69,6 +72,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   useEffect(()=>{
     if(active)return;
     setEditing(null);setChecking(false);setComparing(false);setDiscard(null);setDirty(false);setMarked([]);
+    setRecycle(false);setRemoval([]);
   },[active]);
   useEffect(()=>{
     if(!dirty)return;
@@ -104,7 +108,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     {id:"status",label:"跟进状态",options:["跟进中","合作中","待建档"]},
     {id:"priority",label:"客户标记",options:["重点客户","普通客户"]},
     {id:"owner",label:"负责人",options:values(directory.map(owner))},
-    {id:"ownership",label:"归属状态",options:["已分配","待核对","公海","认领审批中"]},
+    {id:"ownership",label:"归属状态",options:["已分配","待核对","待分配","公海","认领审批中"]},
     {id:"category",label:"客户类别",options:values(directory.map(c=>c.category||""))},
     {id:"region",label:"地区",options:values(directory.map(c=>c.region))},
     {id:"contact",label:"联系资料",options:["已指定主联系人","未指定主联系人","暂无联系人"]},
@@ -116,7 +120,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     {value:"unfiled",label:"待建档"},{value:"paused",label:"已停用"}];
   const needle=normalizedName(term);
   const subset=directory.filter(c=>{
-    if(needle&&![...searchTerms(c),owner(c),...recordsFor(c).map(r=>r.code)].some(s=>normalizedName(s||"").includes(needle)))return false;
+    if(needle&&!searchTerms(c).some(s=>normalizedName(s||"").includes(needle))&&
+      !normalizedName(owner(c)).includes(needle)&&!recordsFor(c).some(r=>normalizedName(r.code||"").includes(needle)))return false;
     return filters.every(f=>{
       if(f.id==="priority")return c.priority===(f.value==="重点客户");
       if(f.id==="usage")return Boolean(c.paused)===(f.value==="已停用");
@@ -166,7 +171,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     opener.current=null;
   }
   function chip(c:Customer){
-    return <span className="crm-state" data-tone={c.paused?"muted":c.requested?"amber":c.poolTeam?"blue":c.status==="合作中"?"green":c.status==="待建档"?"amber":"violet"}>{assignedStatus(c)}</span>;
+    return <span className="crm-state" data-tone={c.paused?"muted":c.pendingOwner?"blue":c.requested?"amber":c.poolTeam?"blue":c.status==="合作中"?"green":c.status==="待建档"?"amber":"violet"}>{assignedStatus(c)}</span>;
   }
   const columns: DataColumn<Row>[]=[
     {key:"name",label:"名称",width:"44%",render:(_,c)=>
@@ -178,6 +183,9 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     {key:"ownerLabel",label:"负责人",width:"19%"}
   ];
   const limited=Boolean(term||filters.length||scope!=="all");
+  const pendingCount=directory.length-items.length;
+  const removeTargets=(rows:CustomerEntry[])=>setRemoval(rows.map(({id,name,code,revision,unfiled})=>({id,name,code,revision,unfiled})));
+  const linked=(key:string)=>Boolean(byRecord.get(key)?.length || byOrder.get(key)?.length);
   const canView=canUseDirectory&&loaded&&!error;
   const canCompare=multi&&picked.length>=2;
   const dialogTitle=checking?"导入预检":comparing?"客户核对":editing?(editing.revision?"编辑客户资料":"新建客户"):"客户档案";
@@ -193,6 +201,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
           <FileSpreadsheet size={15}/>导入预检</Button>}
         <Button type="button" size="sm" className="customer-primary" disabled={!canView}
           onClick={e=>{openTool(e.currentTarget);setEditing(newCustomer());}}><Plus size={16}/>新建客户</Button>
+        {desk?.admin&&<CustomerMore choose={()=>setRecycle(true)}/>}
       </div>
     </header>
     <section className="customer-card customer-list" aria-label="客户目录">
@@ -210,8 +219,10 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
               setFilters(prev=>[...prev.filter(f=>f.id!==chip.id),chip]);resetPage();}}}/>
         </div>
         {multi&&<Button size="sm" variant="secondary" onClick={e=>{openTool(e.currentTarget);setComparing(true);}} disabled={!canCompare}>核对所选（{picked.length}）</Button>}
+        {desk?.admin&&multi&&<Button size="sm" className="crm-remove-link" variant="secondary" disabled={!picked.length||documentsPending}
+          onClick={()=>removeTargets(picked)}><Trash2 size={14}/>删除所选（{picked.length}）</Button>}
         <Button size="sm" variant="ghost" aria-pressed={multi} onClick={()=>{setMarked([]);setMulti(!multi);}}>
-          <CheckCheck size={15}/>{multi?"完成选择":"多选核对"}</Button>
+          <CheckCheck size={15}/>{multi?"完成选择":desk?.admin?"多选":"多选核对"}</Button>
       </div>
       {optionsError&&<p className="customer-error" role="alert">人员与操作权限加载失败。<button type="button" onClick={()=>setAttempt(n=>n+1)}>重新读取</button></p>}
       {error&&<p className="customer-error" role="alert">{error} <button type="button" onClick={()=>void reload()}>重试</button></p>}
@@ -231,11 +242,13 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
             <p>点击新建客户，也可以在询价时建档。</p>)}
         </div>}
       {canView&&<footer className="crm-list-footer">
-        <span role="status" className="tabular">{limited?"符合条件 "+filtered.length+" 家，共 "+directory.length+" 家":"共 "+directory.length+" 家客户"}</span>
-        {multi && <span>勾选本页至少两家进行核对</span>}
+        <span role="status" className="tabular">{limited?"符合条件 "+filtered.length+" 家，共 "+directory.length+" 家":pendingCount?"共 "+items.length+" 家客户 · "+pendingCount+" 条待建档":"共 "+directory.length+" 家客户"}</span>
+        {multi && <span>{desk?.admin?"已选 "+picked.length+" 家，仅限本页":"勾选本页至少两家进行核对"}</span>}
         {pages>1&&<div className="crm-page"><Button size="sm" variant="secondary" aria-label="上一页" disabled={!shownPage}
           onClick={()=>{setPage(shownPage-1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronLeft size={15}/></Button>
-          <span>{shownPage+1} / {pages}</span>
+          {pages>4?<select aria-label="跳转客户页码" value={shownPage} onChange={event=>{
+            setPage(Number(event.target.value));setMarked([]);if(table.current)table.current.scrollTop=0;
+          }}>{Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1} / {pages}</option>)}</select>:<span>{shownPage+1} / {pages}</span>}
           <Button size="sm" variant="secondary" aria-label="下一页" disabled={shownPage+1===pages}
             onClick={()=>{setPage(shownPage+1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronRight size={15}/></Button></div>}
       </footer>}
@@ -259,6 +272,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
             setNotice(c.id===editing.id?"客户资料已保存":"已打开现有档案");}}
           onCancel={()=>dismiss("cancel")} onConflict={reload}/>:
           selected&&canView?<CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
+            remove={desk?.admin&&!selected.unfiled?()=>removeTargets([selected]):undefined}
             tab={profileTab?.id===selected.id?profileTab.value:"overview"}
             onTabChange={value=>setProfileTab({id:selected.id,value})}
             documents={recordsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders}
@@ -271,6 +285,15 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
             <Button size="sm" variant="secondary" onClick={()=>dismiss("close")}>返回客户目录</Button></div>}
       </DialogContent>
     </Dialog>
+    {desk?.admin&&<>
+      <RemovalDialog targets={removal} linked={linked} loading={documentsPending} dismiss={()=>setRemoval([])} refresh={reload}
+        complete={message=>{
+          setRemoval([]);setMulti(false);setMarked([]);setNotice(message);
+          if(id){lastRow.current="";select();}
+          else search.current?.focus({preventScroll:true});
+        }}/>
+      <RecycleDialog open={recycle} close={()=>setRecycle(false)}/>
+    </>}
     <DiscardDialog open={Boolean(discard)} cancel={()=>setDiscard(null)} confirm={()=>discard&&dismiss(discard,true)}/>
   </div>;
 }

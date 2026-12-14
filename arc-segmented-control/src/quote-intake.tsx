@@ -148,7 +148,7 @@ function QuoteIntake({ open, session, options, close }: {
   const [creating, setCreating] = useState<Customer | null>(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const visible = known && !directory.loaded && !directory.items.some(c => c.id === known.id) ? [known, ...directory.items] : directory.items;
-  const customers = visible.filter(c => !c.paused && !c.poolTeam).map(c =>
+  const customers = visible.filter(available).map(c =>
     c.contacts.some(p => p.paused) ? { ...c, contacts:c.contacts.filter(p=>!p.paused) } : c);
   const customer = customers.find(c => c.id === customerId);
   const contact = customer?.contacts.find(p => p.id === contactId);
@@ -250,7 +250,7 @@ function QuoteIntake({ open, session, options, close }: {
     event.preventDefault();
     if (locked.current || pendingImport || creating) return;
     const originalParty = session.draft?.intake;
-    if (customerId && visible.some(c=>c.id === customerId && (c.paused || c.poolTeam ||
+    if (customerId && visible.some(c=>c.id === customerId && (!available(c) ||
       c.contacts.some(p=>p.id===contactId && p.paused)))) {
       setErrors({customer:"客户或联系人已停用或待分配，请重新选择。"}); focusField("intake-customer"); return;
     }
