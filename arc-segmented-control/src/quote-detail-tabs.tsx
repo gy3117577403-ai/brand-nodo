@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
+import { partLabels, partTypeLabel } from "./part-labels";
 import "./quote-detail-tabs.css";
 
 export interface QuoteDetailLine {
@@ -19,12 +20,12 @@ export interface QuoteDetailLine {
   amount?: number;
 }
 
-export const costCategories = ["材料成本", "辅材成本", "制造成本", "人工成本", "附件成本", "喷涂费用", "管理费用", "税费", "运费"] as const;
+export const costCategories = ["材料成本", "辅材成本", "制造成本", "人工成本", "自制件成本", "喷涂费用", "管理费用", "税费", "运费"] as const;
 
 export interface QuoteCostLine {
   id: string;
   lineId?: string;
-  category: typeof costCategories[number];
+  category: typeof costCategories[number] | "附件成本";
   name: string;
   specification?: string;
   formula?: string;
@@ -46,7 +47,7 @@ export interface QuoteAccessory {
   lineId?: string;
   name: string;
   specification?: string;
-  type?: "自制件" | "外购件";
+  type?: "自制件" | "采购件" | "附件" | "辅料" | "外购件";
   cost?: number;
   price?: number;
   components?: Partial<Record<typeof accessoryComponents[number], AccessoryCost>>;
@@ -63,7 +64,7 @@ interface Props {
 
 const quoteColumns = ["序号", "物料名称", "规格", "材质", "销售数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格", "计算公式", "单位", "单价", "金额", "备注"];
-const accessoryColumns = ["序号", "附件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
+const accessoryColumns = ["序号", "自制件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
 
 interface DetailRow {
   id: string;
@@ -153,7 +154,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
       id: line.id, cells: [
         line.number ?? index + 1, line.name, specification || undefined, material || undefined,
         line.quantity === undefined ? undefined : [line.quantity, line.unit].filter(value => value != null).join(" "),
-        line.type, money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
+        partTypeLabel(line.type), money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
         <DiscountIndicator eligible={line.discount} />,
       ],
     };
@@ -162,25 +163,29 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
   function costSections(items: QuoteCostLine[]) {
     let number = 0;
     return costCategories.map(category => {
-      const rows = items.filter(line => line.category === category).map(line => ({
+      const rows = items.filter(line => (line.category === "附件成本" ? "自制件成本" : line.category) === category).map(line => ({
         id: line.id, cells: [++number, line.name, line.specification, line.formula, line.unit,
           money(line.unitPrice), money(line.amount), line.note],
       }));
       return { category, rows };
     });
   }
-  const accessorySections = (items: QuoteAccessory[]) => items.length ? [{ rows: items.map((item, index) => ({
-    id: item.id, cells: [
-      index + 1, item.name, item.specification, item.type, money(item.price), money(item.cost),
-      ...accessoryComponents.map(name => {
-        if (item.type === "外购件") return <span aria-label="不适用" />;
-        const detail = item.type === "自制件" ? item.components?.[name] : undefined;
-        return detail?.formula.trim() ? <div className="quote-formula-value">
-          <span>{detail.formula}</span><strong>{formatAmount(detail.amount)}</strong>
-        </div> : null;
-      }),
-    ],
-  })) }] : [];
+  function accessorySections(items: QuoteAccessory[]) {
+    const rows = items.map((item, index) => {
+      const type = partTypeLabel(item.type);
+      return { id: item.id, cells: [
+        index + 1, item.name, item.specification, type, money(item.price), money(item.cost),
+        ...accessoryComponents.map(name => {
+          if (type === partLabels.auxiliary) return <span aria-label="不适用" />;
+          const detail = type === partLabels.accessory ? item.components?.[name] : undefined;
+          return detail?.formula.trim() ? <div className="quote-formula-value">
+            <span>{detail.formula}</span><strong>{formatAmount(detail.amount)}</strong>
+          </div> : null;
+        }),
+      ] };
+    });
+    return rows.length ? [{ rows }] : [];
+  }
   function sectionsByProduct<T extends { id: string; lineId?: string }>(
     items: T[], sections: (items: T[]) => ProductGroup["sections"],
   ) {
@@ -194,7 +199,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
         <TabsTrigger value="cost">成本明细</TabsTrigger>
-        <TabsTrigger value="files">附件清单</TabsTrigger>
+        <TabsTrigger value="files">自制件清单</TabsTrigger>
       </TabsList>
       <TabsContent value="quote">
         <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
@@ -204,7 +209,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
         <DetailTable label="成本明细" columns={costColumns} groups={sectionsByProduct(costs, costSections)} empty="暂无成本数据" />
       </TabsContent>
       <TabsContent value="files">
-        <DetailTable label="附件清单" columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无附件明细" />
+        <DetailTable label="自制件清单" columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无自制件明细" />
       </TabsContent>
     </Tabs>
   </section>;

@@ -75,7 +75,7 @@ def selections(db, task, initial, saved, raw):
         if offset is not None:
             need(record["code"] == A3_CODE and isinstance(offset, dict) and set(offset) == {"u", "v"}
                  and all(type(value) in (int, float) and -1000 <= value <= 1000
-                         for value in offset.values()), "此附件的安装偏移无效。")
+                         for value in offset.values()), "此自制件的安装偏移无效。")
         clean = {field: value for field, value in record.items() if field != "placement"}
         result.append({
             **clean, "perUnit": float(quantity) if by_length else int(quantity),
@@ -111,7 +111,7 @@ def placement(task, source, dimensions, parts, *, local=False):
                 state, note = "placeable", "右门内侧"
         elif part["code"] == "JN-ATT-011" and part["kind"] == "accessory":
             note = "请核对 A4 安装孔距和右门定位基准。"
-        need(not part.get("placement") or state == "placeable", "当前规格缺少该附件的安装定位依据。")
+        need(not part.get("placement") or state == "placeable", "当前规格缺少该自制件的安装定位依据。")
         rows.append({**part, "state": state, "note": note,
                      "partId": A3_INSTANCE + "_model" if state == "placeable" else None})
     return rows
@@ -150,4 +150,4 @@ def verify_assembly_mesh(parts, accessories):
         if (part.get("accessoryId") != item["id"] or part.get("group") != item["face"]
                 or part.get("definitionVersion") != item["definition"]["version"]
                 or not part.get("valid") or not part.get("solids")):
-            raise ValueError("柜体网格缺少当前版本的附件装配")
+            raise ValueError("柜体网格缺少当前版本的自制件装配")

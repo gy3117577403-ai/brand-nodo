@@ -82,9 +82,9 @@ async page => {
       await open("订单管理", "我的订单");
       await expect("change", 150, "project-rows");
       await screenshot("menu");
-      await open("价格库", "附件库");
+      await open("价格库", "自制件库");
       await expect("page", 200, "price-library");
-      await open("价格库", "辅料库");
+      await open("价格库", "采购件库");
       assert(!(await logs()).some(a => a.target === "price-library"), "保留价格库自身过渡");
       await open("采购跟进", "采购总览");
       await expect("page", 200, "project-workbench");
@@ -297,7 +297,7 @@ async page => {
       await nav.getByText("3D 模型配置", { exact: true }).first().click();
       await tab.getByRole("heading", { name: "工程配置", exact: true }).waitFor();
       await expect("page", 200, "engineering-workspace");
-      await open("价格库", "附件库");
+      await open("价格库", "自制件库");
       await expect("page", 200, "price-library");
       await tab.goBack();
       await by("#engineering-workspace").waitFor();

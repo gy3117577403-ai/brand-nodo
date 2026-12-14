@@ -6,8 +6,8 @@ import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./pri
 import { PriceFacts } from "./price-detail";
 import { ModelViewer } from "./price-model-viewer";
 import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
+import { partLabels } from "./part-labels";
 
-const labels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅料" };
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
 export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: number };
 
@@ -77,7 +77,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
   }
 
   return <DrawerContent className="arc-workbench-theme price-drawer price-drawer-picker"
-    title={item?.name ?? ("选择" + labels[kind])}
+    title={item?.name ?? ("选择" + partLabels[kind])}
     description={item ? [item.code, item.specification].filter(Boolean).join(" · ") : undefined}
     onEscapeKeyDown={(event) => {
       if (previewId) { event.preventDefault(); closePreview(); }
@@ -151,11 +151,11 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
-    {modelKinds.map((kind) => <section key={kind} aria-label={labels[kind]}>
+    {modelKinds.map((kind) => <section key={kind} aria-label={partLabels[kind]}>
       <div className="price-material-heading">
-        <h3>{labels[kind]}</h3>
+        <h3>{partLabels[kind]}</h3>
         {onChange && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => open(kind)}>
-          <Plus size={14} aria-hidden="true" />添加{labels[kind]}
+          <Plus size={14} aria-hidden="true" />添加{partLabels[kind]}
         </Button>}
       </div>
       <QuotePartsList items={data[kind] ?? []} base={base}

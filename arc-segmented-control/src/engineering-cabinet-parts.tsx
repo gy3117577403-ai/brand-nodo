@@ -7,8 +7,8 @@ import { Input } from "./arc/input/input";
 import type { CabinetPart, EngineeringTask } from "./engineering-api";
 import { modelKinds, type ModelKind, type PricePart } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
+import { partLabels } from "./part-labels";
 
-const groupLabels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅料" };
 type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
@@ -70,7 +70,7 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2></header>
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
-      const label = groupLabels[kind];
+      const label = partLabels[kind];
       return <section key={kind} className="eng-assembly-group" aria-label={label}>
         <div className="eng-assembly-heading">
           <h3>{label}</h3>

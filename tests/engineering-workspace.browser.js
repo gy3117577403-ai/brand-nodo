@@ -62,7 +62,7 @@ async page => {
     await engineering.screenshot({ path: "output/playwright/engineering-model-configuration.png", animations: "disabled" });
     await models.getByRole("link", { name: /^查看价格库模型/ }).click();
     const priceLibrary = engineering.getByRole("main", exact("价格库"));
-    await priceLibrary.getByRole("tab", exact("附件库")).waitFor();
+    await priceLibrary.getByRole("tab", exact("自制件库")).waitFor();
     const mesh = engineering.waitForResponse(response => response.ok() &&
       /\/api\/price-library\/asset\/.+\/mesh$/.test(new URL(response.url()).pathname));
     await priceLibrary.getByRole("button", { name: /^查看 A3 资料盒/ }).first().click();

@@ -4,6 +4,7 @@ import { Button } from "./arc/button/button";
 import { Timeline, type TimelineEvent } from "./arc/timeline/timeline";
 import type { EngineeringSummary, EngineeringTask } from "./engineering-api";
 import type { Original } from "./selection-api";
+import { partLabels } from "./part-labels";
 
 const statusLabels = {
   pending: "待接收", working: "处理中", supplement: "待补资料", done: "已完成", superseded: "已换版",
@@ -75,8 +76,8 @@ export function EngineeringTaskDetail({
   const dimensions = spec.width && spec.depth && spec.height
     ? [spec.width, spec.depth, spec.height].join(" × ") + " mm" : "";
   const partGroups = [
-    { title: "附件", items: task.parts.accessory },
-    { title: "辅料", items: task.parts.auxiliary },
+    { title: partLabels.accessory, items: task.parts.accessory },
+    { title: partLabels.auxiliary, items: task.parts.auxiliary },
     { title: "标配与手工选配", items: task.parts.standard },
   ].filter(group => group.items.length > 0);
   const partCount = partGroups.reduce((total, group) => total + group.items.length, 0);

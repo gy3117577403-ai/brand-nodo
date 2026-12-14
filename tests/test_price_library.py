@@ -42,6 +42,22 @@ class PriceCatalogTest(unittest.TestCase):
     def selected(self, revision=1, qty=2):
         return {"accessory": [dict(id="accessory-rate-1", revision=revision, perUnit=qty, price="0.01")]}
 
+    def test_model_category_labels_do_not_rewrite_price_records(self):
+        for kind, old, current in (("accessory", "附件", "自制件"), ("accessory", "其他附件", "其他自制件"),
+                                   ("auxiliary", "辅料", "采购件"), ("auxiliary", "外购件", "采购件"),
+                                   ("auxiliary", "锁具与门控", "锁具与门控")):
+            with self.subTest(category=old):
+                key = kind + "-rate-1"
+                self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata, '$.category', ?) WHERE id=?",
+                                (old, key))
+                original = dict(prices.find(self.db, "nodo", key))
+                catalog = prices.directory(self.db, "nodo", kind, "admin", self.root, None)
+                item = next(row for row in catalog["items"] if row["id"] == key)
+                self.assertEqual(item["category"], current)
+                for field in ("kind", "price", "revision", "basis"):
+                    self.assertEqual(item[field], original[field])
+                self.assertEqual(dict(prices.find(self.db, "nodo", key)), original)
+
     def test_scope_and_mesh_are_independent_of_edit_rights(self):
         directory = lambda role, **scope: prices.directory(
             self.db, "nodo", "accessory", role, self.root, None, **scope

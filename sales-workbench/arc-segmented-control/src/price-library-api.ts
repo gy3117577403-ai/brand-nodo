@@ -1,12 +1,13 @@
 import { workspaceApiOrigin } from "./selection-api";
+import { partLabels } from "./part-labels";
 
 export type ModelKind = "accessory" | "auxiliary";
 export type RateKind = "sheet" | "coating" | "packaging";
 export type PriceKind = ModelKind | RateKind;
 export const priceKinds: PriceKind[] = ["accessory", "auxiliary", "sheet", "coating", "packaging"];
 export const priceLabels: Record<PriceKind, string> = {
-  accessory: "附件库",
-  auxiliary: "辅料库",
+  accessory: partLabels.accessory + "库",
+  auxiliary: partLabels.auxiliary + "库",
   sheet: "板料价格",
   coating: "喷涂价格",
   packaging: "包装价格",

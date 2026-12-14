@@ -937,7 +937,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             </fieldset>
             <section className="quote-pricing-breakdowns" aria-label={selectedProduct + "的报价明细"}>
               <div className="quote-product-pricing-summary">
-                <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项附件" : "无附件"}</small></div>
+                <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项自制件" : "无自制件"}</small></div>
                 <div><small>本产品小计</small><strong className="tabular">{calculationAmount(review ? productReviewAmount : productPrice?.amount)}</strong></div>
               </div>
               <PriceBreakdown label="固定报价" rows={productPriceRows(quoteResult?.fixed)} formatAmount={formatAmount}/>

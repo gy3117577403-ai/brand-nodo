@@ -66,7 +66,7 @@ def catalog(env):
             covered.add(model.id)
         result.append(dict(
             id=f"accessory-rate-{rate.id}", kind="accessory", code=rate.code, name=rate.name,
-            specification=rate.specification, category=dict(CATEGORIES).get(rate.category, "附件"),
+            specification=rate.specification, category=dict(CATEGORIES).get(rate.category, "自制件"),
             unit=UNIT_LABELS[rate.unit], measure=rate.unit, selectable=True,
             **model_info(model, "unmatched" if candidates else "unlinked"),
             **price_info(rate, "price_per_unit"),

@@ -195,7 +195,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     new_parts = {(row["kind"], row["id"]): row for row in proposal["assembly"]}
     for key in dict.fromkeys([*old_parts, *new_parts]):
         old, new = old_parts.get(key), new_parts.get(key)
-        append(("附件" if key[0] == "accessory" else "辅料") + " · " + (new or old)["name"],
+        append(price_library.MODEL_LABELS[key[0]] + " · " + (new or old)["name"],
                describe_part(old), describe_part(new))
     old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
     new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}

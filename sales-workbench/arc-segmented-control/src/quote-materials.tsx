@@ -5,9 +5,9 @@ import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { PriceFacts } from "./price-library";
 import { ModelViewer } from "./price-model-viewer";
-import { amount, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
+import { amount, priceLabels, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
+import { partLabels } from "./part-labels";
 
-const labels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅料" };
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
 type Picking = { kind: ModelKind; initial?: PricePart; sequence: number };
 
@@ -76,8 +76,8 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
   }
 
   return <DrawerContent className="arc-workbench-theme price-drawer price-drawer-picker"
-    title={item?.name ?? ("选择" + labels[kind])}
-    description={item ? [item.code, item.specification].filter(Boolean).join(" · ") : kind === "accessory" ? "价格库 / 附件库" : undefined}
+    title={item?.name ?? ("选择" + partLabels[kind])}
+    description={item ? [item.code, item.specification].filter(Boolean).join(" · ") : kind === "accessory" ? "价格库 / " + priceLabels[kind] : undefined}
     onEscapeKeyDown={(event) => {
       if (previewId) { event.preventDefault(); closePreview(); }
     }}
@@ -151,11 +151,11 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
-    <section aria-label="附件">
+    <section aria-label={partLabels.accessory}>
       <div className="price-material-heading">
-        <h3>附件</h3>
+        <h3>{partLabels.accessory}</h3>
         {onChange && <Button ref={accessoryTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>
-          <Plus size={14} aria-hidden="true" />添加附件
+          <Plus size={14} aria-hidden="true" />添加{partLabels.accessory}
         </Button>}
       </div>
       <QuotePartsList items={data.accessory ?? []} base={base}

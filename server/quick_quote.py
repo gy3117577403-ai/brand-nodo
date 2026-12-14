@@ -45,15 +45,15 @@ def reference_price(records, series, material, actual):
 
 def attachment_groups(db, company, line, fields, factor):
     extras = fields.get("extras", [])
-    need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "附件清单无效。")
-    need(not any(string(part.get("name"), 200) for part in extras), "手工附件缺少报价，请从附件库选用有业务价的附件。")
+    need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "自制件清单无效。")
+    need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有业务价的自制件。")
     saved = line["fields"].get("catalogParts", {}).get("accessory", [])
     raw = fields.get("accessories")
     picks = price_library.quote_picks(db, company, None if raw is None else {"accessory": raw},
                                      {"accessory": saved}).get("accessory", [])
     for part in picks:
         name = part["name"]
-        need(part.get("price") is not None and part.get("basis") == "业务价", f"附件「{name}」暂无可用于报价的业务价。")
+        need(part.get("price") is not None and part.get("basis") == "业务价", f"自制件「{name}」暂无可用于报价的业务价。")
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
         category = json.loads(record["metadata"]).get("category", "") if record else ""
         description = " ".join((category, name, part["code"]))

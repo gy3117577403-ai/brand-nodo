@@ -27,6 +27,17 @@ class EngineeringHandoffTests(unittest.TestCase):
     def doc(self):
         return wb.documents(self.db, QUOTE)
 
+    def test_historical_part_labels_preserve_names_notes_and_files(self):
+        labels = ["附件 · A4 资料盒", "辅料 · 密封条", "外购件 · 铰链", "图纸附件 · A4.pdf"]
+        history = json.dumps([dict(label=label, before="1", after="2") for label in labels])
+        row = dict(id="example", state="applied", author="zhou", reason="见附件", decision_by="",
+                   decision_note="", created="", decided="", candidate_revision=2, differences=history)
+        change = engineering.change_summary(row)
+        self.assertEqual([entry["label"] for entry in change["differences"]],
+                         ["自制件 · A4 资料盒", "采购件 · 密封条", "采购件 · 铰链", "图纸附件 · A4.pdf"])
+        self.assertEqual(change["reason"], "见附件")
+        self.assertEqual(row["differences"], history)
+
     def line(self):
         return self.doc()["lines"][0]
 

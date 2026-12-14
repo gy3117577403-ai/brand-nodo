@@ -709,7 +709,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .sales-quote-sheet dd[data-field="unitPrice" i], .quote-flow-total strong, .quote-flow-line-heading > strong:last-child,
   .quote-detail-table tfoot td[data-numeric], .quote-formula-value strong,
   [aria-label="报价明细表格"] tbody td[data-numeric]:not(:nth-child(5)),
-  :is([aria-label="成本明细表格"], [aria-label="附件清单表格"]) tbody td[data-numeric]) {
+  :is([aria-label="成本明细表格"], [aria-label="自制件清单表格"]) tbody td[data-numeric]) {
   color: var(--focus);
   font: var(--sales-amount-type);
   font-variant-numeric: tabular-nums;

@@ -155,7 +155,7 @@ async (page) => {
     await app.goto(endpoint.origin + uri + "?view=dashboard");
     const modules = app.locator("#workspace-navigation");
     await modules.getByRole("button", exact("价格库")).click();
-    await modules.getByRole("link", exact("附件库")).click();
+    await modules.getByRole("link", exact("自制件库")).click();
     const a4 = card(library, /^查看 A4 资料盒/);
     await a4.waitFor();
     assert(!(await library.getByRole("heading", exact("价格库")).count()), "价格库正文无重复标题");
@@ -188,9 +188,9 @@ async (page) => {
     await library.getByRole("menuitem", exact("价格状态")).click();
     await library.getByRole("menuitemradio", exact("已定价")).click();
     await library.getByRole("button", exact("清空筛选")).click();
-    results.push("附件宫格、高清封面、官方筛选和列表，A4 旋转/缩放/复位和切换返回");
+    results.push("自制件宫格、高清封面、官方筛选和列表，A4 旋转/缩放/复位和切换返回");
 
-    await library.getByRole("tab", exact("辅料库")).click();
+    await library.getByRole("tab", exact("采购件库")).click();
     await search(library).fill("JN-MS821-STAINLESS");
     await card(activeTab(), /^查看 MS821 大锁/).click();
     await exerciseViewer();
@@ -203,7 +203,7 @@ async (page) => {
     }
     await library.getByRole("tab", exact("包装价格")).click();
     await library.getByText("暂无价格档案。", exact("暂无价格档案。")).waitFor();
-    results.push("辅料 MS821 旋转/缩放/复位，板料和喷涂表格，包装真实空态");
+    results.push("采购件 MS821 旋转/缩放/复位，板料和喷涂表格，包装真实空态");
 
     await library.getByRole("button", exact("新建包装价格")).click();
     await modal().getByRole("heading", exact("新建包装价格")).waitFor();
@@ -291,7 +291,7 @@ async (page) => {
     const query = new URLSearchParams({ role: "sales", quote: quote.code, rid: qid, line });
     await app.goto(sales + uri + "?" + query);
     const quoteUI = app.locator(".sel-page");
-    await quoteUI.getByRole("button", exact("添加附件")).click();
+    await quoteUI.getByRole("button", exact("添加自制件")).click();
     await search(modal()).fill("资料盒");
     await card(modal(), /^查看 A3 资料盒/).click();
     await modal().getByRole("button", exact("选用此型号")).click();
@@ -304,7 +304,7 @@ async (page) => {
     await search(modal()).waitFor();
     await modal().getByRole("button", exact("加入清单")).click();
     await app.locator(".price-drawer").waitFor({ state: "detached" });
-    await quoteUI.getByRole("button", exact("添加辅料")).click();
+    await quoteUI.getByRole("button", exact("添加采购件")).click();
     await search(modal()).fill("JN-MS821-STAINLESS");
     await card(modal(), /^查看 MS821 大锁/).click();
     await canvas().waitFor();
@@ -315,8 +315,8 @@ async (page) => {
     await quoteUI.getByText("已保存草稿", exact("已保存草稿")).waitFor();
     const saved = (await from(selectionUrl)).lines[0].fields.catalogParts;
     assert(saved.accessory[0].code === "JN-ATT-010" && saved.accessory[0].perUnit === 2 &&
-      saved.auxiliary[0].code === "30104000002", "附件和辅料各自落到报价明细");
-    results.push("销售按原单访问模型，A3/A4 预览状态与选用分离，附件和辅料分别保存");
+      saved.auxiliary[0].code === "30104000002", "自制件和采购件各自落到报价明细");
+    results.push("销售按原单访问模型，A3/A4 预览状态与选用分离，自制件和采购件分别保存");
 
     await app.goto(endpoint.origin + uri + "?view=prices");
     await search(library).fill("A3");
@@ -360,12 +360,12 @@ async (page) => {
     await app.locator(".sel-page").getByRole("heading", exact(quote.code)).waitFor();
     assert(new URL(app.url()).searchParams.get("line") === line, "报价历史单号打开相同原单明细");
     await app.goBack();
-    await library.getByRole("tab", exact("附件库")).waitFor();
+    await library.getByRole("tab", exact("自制件库")).waitFor();
     await app.setViewportSize({ width: 390, height: 800 });
     assert(await library.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "390px 目录适配");
     await app.setViewportSize({ width: 1440, height: 900 });
     for (const [name, child] of [
-      ["工作台", "我的待办"], ["项目列表", "全部项目"], ["销售报价", "全部报价"], ["价格库", "附件库"]
+      ["工作台", "我的待办"], ["项目列表", "全部项目"], ["销售报价", "全部报价"], ["价格库", "自制件库"]
     ]) {
       const group = modules.getByRole("button", exact(name));
       if (await group.getAttribute("aria-expanded") === "false") await group.click();

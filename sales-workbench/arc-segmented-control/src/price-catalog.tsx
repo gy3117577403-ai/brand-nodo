@@ -81,7 +81,8 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const canCreate = !models && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const rows = data.items.filter((item) => {
-    const haystack = normalized([item.name, item.code, item.modelCode, item.specification].join(" "));
+    const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
+      ...(models ? [priceLabels[kind], item.category] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
   }).sort((a, b) =>
     (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||

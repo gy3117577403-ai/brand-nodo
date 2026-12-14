@@ -391,10 +391,10 @@ def checked_fields(data, files, confirm):
     need(fields["frontDoor"] in ("", "SINGLE", "DOUBLE"), "前门选项无效。")
     need(fields["rearDoor"] in ("", "PANEL", "SINGLE", "DOUBLE"), "后门选项无效。")
     extras = data.get("extras", [])
-    need(isinstance(extras, list) and len(extras) <= 300, "附件清单无效。")
+    need(isinstance(extras, list) and len(extras) <= 300, "自制件清单无效。")
     cleaned = []
     for part in extras:
-        need(isinstance(part, dict), "附件内容无效。")
+        need(isinstance(part, dict), "自制件内容无效。")
         name = string(part.get("name"), 200)
         qty = part.get("perUnit")
         need(type(qty) in (int, float) and positive(qty), "请填写有效的每件用量。")

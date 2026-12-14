@@ -16,7 +16,7 @@ async page => {
       ["客户管理", "?role=sales&view=customers"]
     ],
     价格库: [
-      ["附件库", "?view=prices&library=accessory"], ["辅料库", "?view=prices&library=auxiliary"],
+      ["自制件库", "?view=prices&library=accessory"], ["采购件库", "?view=prices&library=auxiliary"],
       ["板料价格", "?view=prices&library=sheet"], ["喷涂价格", "?view=prices&library=coating"],
       ["包装价格", "?view=prices&library=packaging"]
     ]
@@ -130,9 +130,9 @@ async page => {
     await groupToggle(admin, "价格库").click();
     await groupLinks(admin, "价格库").first().waitFor({ state: "hidden" });
     await groupToggle(admin, "价格库").press("ArrowRight");
-    await nav(admin).getByRole("link", exact("附件库")).and(admin.locator(":focus")).waitFor();
+    await nav(admin).getByRole("link", exact("自制件库")).and(admin.locator(":focus")).waitFor();
     await admin.keyboard.press("ArrowDown");
-    await nav(admin).getByRole("link", exact("辅料库")).and(admin.locator(":focus")).waitFor();
+    await nav(admin).getByRole("link", exact("采购件库")).and(admin.locator(":focus")).waitFor();
     await admin.keyboard.press("ArrowLeft");
     await primary(admin).and(admin.locator(":focus")).waitFor();
     check(await groupToggle(admin, "价格库").getAttribute("aria-expanded") === "false", "键盘退回上级");

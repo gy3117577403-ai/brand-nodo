@@ -864,7 +864,7 @@
                   <div><dt>辅材成本</dt><dd class="tabular">—</dd></div>
                   <div><dt>制造成本</dt><dd class="tabular">—</dd></div>
                   <div><dt>人工成本</dt><dd class="tabular">—</dd></div>
-                  <div><dt>附件成本</dt><dd class="tabular">—</dd></div>
+                  <div><dt>自制件成本</dt><dd class="tabular">—</dd></div>
                   <div><dt>喷涂费用</dt><dd class="tabular">—</dd></div>
                   <div><dt>管理费用</dt><dd class="tabular">—</dd></div>
                   <div><dt>税费</dt><dd class="tabular">—</dd></div>
@@ -1079,7 +1079,7 @@
           </section>
           <section class="sales-output-audit" id="sales-output-audit" aria-labelledby="sales-output-audit-title">
             <h2 id="sales-output-audit-title">核价汇总</h2>
-            <p id="sales-output-audit-edit-hint" hidden>柜体和附件按每台金额填写。修改后会重新计算折后单价。</p>
+            <p id="sales-output-audit-edit-hint" hidden>柜体和自制件按每台金额填写。修改后会重新计算折后单价。</p>
             <p id="sales-output-audit-status" hidden>当前报价版本未保存完整的核价分项。</p>
             <div class="sales-output-audit-scroll" role="region" aria-labelledby="sales-output-audit-title" tabindex="0">
               <table>
@@ -2035,8 +2035,8 @@
         viewLink("销售报表", "overview", { view: "order-sales" })
       ],
       prices: [
-        viewLink("附件库", "projects", { view: "prices", library: "accessory" }),
-        viewLink("辅料库", "projects", { view: "prices", library: "auxiliary" }),
+        viewLink("自制件库", "projects", { view: "prices", library: "accessory" }),
+        viewLink("采购件库", "projects", { view: "prices", library: "auxiliary" }),
         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" })

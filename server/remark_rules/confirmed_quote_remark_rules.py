@@ -61,7 +61,7 @@ def installation_state(item, fields, rows):
             issues.append('安装板数量待确认；负数不能自动解释为不含安装板')
             return dict(mode='unknown', quantity=None, issues=issues)
         if positives and sum(positives) != parsed:
-            issues.append('安装板数量字段与附件明细不一致，请核对')
+            issues.append('安装板数量字段与自制件明细不一致，请核对')
         return dict(mode='positive', quantity=parsed, issues=issues)
     if any(finite(q) is None for q in quantities): issues.append('安装板数量待确认')
     if any(finite(q) is not None and finite(q) < 0 for q in quantities):

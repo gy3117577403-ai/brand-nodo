@@ -130,8 +130,8 @@ function InlineSelection({ initial, onSave, onAddAccessory, accessoryHref, openA
         mark={() => {}} preview={() => {}} canMark={false} problem={null} />
     </fieldset>
     {accessoryHref
-      ? <a className="button quote-inline-accessory-link" href={accessoryHref} target="_blank" rel="noopener">添加附件</a>
-      : <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void apply(onAddAccessory)}>添加附件</Button>}
+      ? <a className="button quote-inline-accessory-link" href={accessoryHref} target="_blank" rel="noopener">添加自制件</a>
+      : <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void apply(onAddAccessory)}>添加自制件</Button>}
     {error && <p role="alert">{error}</p>}
     <Button type="submit" size="sm" loading={busy}>保存选型</Button>
   </form>;

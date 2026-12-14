@@ -11,7 +11,13 @@ from workspace_common import encoded, need, string
 
 
 BASE = "/api/price-library"
-MODEL_KINDS = ("accessory", "auxiliary")
+MODEL_LABELS = {"accessory": "自制件", "auxiliary": "采购件"}
+MODEL_KINDS = tuple(MODEL_LABELS)
+LEGACY_PART_LABELS = {
+    "附件": MODEL_LABELS["accessory"],
+    "辅料": MODEL_LABELS["auxiliary"],
+    "外购件": MODEL_LABELS["auxiliary"],
+}
 RATE_KINDS = ("sheet", "coating", "packaging")
 KINDS = (*MODEL_KINDS, *RATE_KINDS)
 BASIS = ("参考价", "业务价", "试算参考价")
@@ -164,6 +170,12 @@ def preview_url(key, kind, scope="", scale=None):
 
 def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
+    # Only translate the public model category. Pricing and edits use the stored metadata.
+    if row["kind"] in MODEL_KINDS:
+        category = meta.get("category", "")
+        base = category.removeprefix("其他")
+        if base in LEGACY_PART_LABELS:
+            meta["category"] = category.removesuffix(base) + LEGACY_PART_LABELS[base]
     asset = meta.pop("asset")
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
     has_thumb = meta.pop("thumbnail") and asset_path(root, asset, "thumbnail")
@@ -207,7 +219,7 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         need(kind in MODEL_KINDS, "报价选料分类无效。")
     else:
         need(can_open_library(role, office=office),
-             "请从报价原单的「添加附件」或「添加辅料」打开选料。", 403)
+             "请从报价原单的「添加自制件」或「添加采购件」打开选料。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
     view = scoped or can_preview_models(role, office=office)

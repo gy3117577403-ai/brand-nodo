@@ -6,6 +6,7 @@ import { Combobox } from "./arc/combobox/combobox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { getEngineeringModel, listEngineeringModels, type EngineeringModelEntry, type EngineeringModelPreview } from "./engineering-api";
 import { EngineeringCardArt } from "./engineering-card-art";
+import { partLabels } from "./part-labels";
 import { ReviewStatus } from "./engineering-task-detail";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { PriceRequestError, recentPriceViewsEvent, recordPriceView } from "./price-library-api";
@@ -130,7 +131,7 @@ export function EngineeringModelResources({ onOpenTask }: {
     return (entries ?? []).flatMap(item => {
       if (linked && !item.relatedQuotes.length) return [];
       if (viewed && (!item.openedAt || new Date(item.openedAt).getTime() < since)) return [];
-      const kind = item.kind === "accessory" ? "附件" : "辅料";
+      const kind = partLabels[item.kind];
       const version = versionLabel(item.version);
       const label = [item.name, version, item.code].filter(Boolean).join(" · ");
       const keywords = [kind, item.specification, ...item.relatedQuotes];
@@ -215,7 +216,7 @@ export function EngineeringModelResources({ onOpenTask }: {
       {directoryError ? <p className="eng-model-empty" role="status">{directoryError}{" "}
         <Button variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>重试</Button></p>
         : results.length === 0 && <p className="eng-model-empty" role="status">{!entries ? "正在读取模型资料…" :
-          entries.length ? "未找到符合条件的资料" : "暂无附件或辅料档案"}</p>}
+          entries.length ? "未找到符合条件的资料" : "暂无自制件或采购件档案"}</p>}
       {taskError && <p className="eng-model-empty" role="status">{taskError}</p>}
     </Card>
     <PriceDetailDialog open={opened} onOpenChange={setOpened} model className="eng-theme price-modal-preview"

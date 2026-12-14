@@ -6,6 +6,7 @@ import uuid
 from datetime import date, datetime, timezone
 from pathlib import PurePath
 
+from price_library import LEGACY_PART_LABELS
 from workspace_common import drawing_point, encoded, need, string, uid
 
 BASE = "/api/engineering"
@@ -126,12 +127,17 @@ def latest_change(db, task_id):
 def change_summary(row):
     if not row:
         return None
+    differences = json.loads(row["differences"])
+    for entry in differences:
+        group, separator, name = entry["label"].partition(" · ")
+        if separator and group in LEGACY_PART_LABELS:
+            entry["label"] = LEGACY_PART_LABELS[group] + separator + name
     return {
         "id": row["id"], "state": row["state"], "reason": row["reason"],
         "author": MEMBERS.get(row["author"], row["author"]),
         "decisionBy": row["decision_by"], "decisionNote": row["decision_note"],
         "created": row["created"], "decided": row["decided"],
-        "revision": row["candidate_revision"], "differences": json.loads(row["differences"]),
+        "revision": row["candidate_revision"], "differences": differences,
     }
 
 

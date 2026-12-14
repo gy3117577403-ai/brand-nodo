@@ -32,7 +32,7 @@ test("从 CAD 单个加工面读取板边和内孔，镜向时按各自 U/V 基�
   assert.deepEqual(contourCenter(mirrored.openings[0]), { x: 6, y: 4 });
 });
 
-test("角上的缺口沿板边保留，装配关联同时识别原孔和附件自己的孔", () => {
+test("角上的缺口沿板边保留，装配关联同时识别原孔和自制件自己的孔", () => {
   const mesh = plateMesh((x, y) => x === 0 && y === 2);
   assert.equal(projectPlate(mesh, face).openings.length, 0);
   assert(projectPlate(mesh, face).boundary.some(edge => edge.some(point => point.x === 2 && point.y === 6)));

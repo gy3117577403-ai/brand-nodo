@@ -435,5 +435,5 @@ def configuration_remark_review_issues(item):
     for row,kind in rows:
         if number(row.get('quantity')) is not None and number(row['quantity'])>0 and row.get('attachment_price_sign')!=-1:
             if any(text(entry) and text(entry) in _label(row,kind) for entry in excluded):
-                issues.append('附件同时出现配与不含，请核对')
+                issues.append('自制件同时出现配与不含，请核对')
     return list(dict.fromkeys(issues))

@@ -13,6 +13,8 @@ import {
 } from "./selection-api";
 import { labels } from "./selection-specs";
 import { QuotePartsList } from "./quote-materials";
+import { modelKinds } from "./price-library-api";
+import { partLabels } from "./part-labels";
 
 function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
   const [rows, setRows] = useState<Receipt[]>([]),
@@ -98,10 +100,10 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
                 </ul>
               </>
             )}
-            {([{ kind: "accessory", title: "附件" }, { kind: "auxiliary", title: "辅料" }] as const).map(({ kind, title }) => {
+            {modelKinds.map(kind => {
               const items = r.line.fields.catalogParts?.[kind] ?? [];
               return items.length > 0 && <section className="cost-catalog-parts" key={kind}>
-                <h3>{title}</h3>
+                <h3>{partLabels[kind]}</h3>
                 <QuotePartsList items={items} base={r.line.fields.unit || r.line.unit} />
               </section>;
             })}
