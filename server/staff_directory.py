@@ -1,10 +1,12 @@
-"""Access gate for local personnel records and simulations. No account creation."""
+"""Access gate for private personnel records and simulations. No account creation."""
 from contextlib import closing
 import hashlib
+from ipaddress import IPv4Address, IPv4Network
 import json
 import os
 from pathlib import Path
 import sqlite3
+from urllib.parse import urlsplit
 
 from workspace_common import need
 
@@ -21,7 +23,9 @@ def workspace_key(database):
 def store_path(database):
     # A local, private file per workspace, separate from both the repository and the business DB.
     root = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
-    return root / "brand-nodo" / "personnel" / (workspace_key(database) + ".sqlite3")
+    folder = Path(os.environ.get("NODO_PERSONNEL_DIR", root / "brand-nodo" / "personnel"))
+    need(folder.is_absolute(), "人员库目录须使用绝对路径。")
+    return folder / (workspace_key(database) + ".sqlite3")
 
 
 def digest(payload):
@@ -59,8 +63,41 @@ def present(data):
     ])
 
 
+class OfficeNetwork:
+    """Only for a loopback reverse proxy which replaces the three forwarded headers."""
+
+    def __init__(self, origin, network, setup_ip):
+        self.origin = origin
+        self.url = urlsplit(origin)
+        self.network = IPv4Network(network)
+        self.setup_ip = IPv4Address(setup_ip)
+        private = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        if (not any(self.network.subnet_of(IPv4Network(n)) for n in private)
+                or IPv4Address(self.url.hostname) not in self.network
+                or self.setup_ip not in self.network):
+            raise ValueError("办公入口和首次改密地址须在指定私有网段内。")
+
+    def accepts(self, handler, *, setup=False):
+        if handler.office_origin != self.origin or handler.client_address[0] != "127.0.0.1":
+            return False
+        headers = handler.headers
+        if (headers.get_all("X-Forwarded-Host") != [self.url.netloc]
+                or headers.get_all("X-Forwarded-Proto") != [self.url.scheme]):
+            return False
+        sources = headers.get_all("X-Forwarded-For", [])
+        if len(sources) != 1:
+            return False
+        try:
+            address = IPv4Address(sources[0])
+        except ValueError:
+            return False
+        return address == self.setup_ip if setup else address in self.network
+
+
 def available(handler):
-    return (handler.office_origin == f"http://127.0.0.1:{handler.server.server_port}"
+    network = getattr(handler.server, "office_network", None)
+    local = handler.office_origin == f"http://127.0.0.1:{handler.server.server_port}"
+    return ((local if network is None else network.accepts(handler))
             and handler.principal is not None and handler.role == "admin"
             and not handler.principal.temporary
             and store_path(handler.server.db_path).is_file())
@@ -82,7 +119,7 @@ def serve(handler, company, *, manage=False):
     database = handler.server.db_path
     command = None
     if handler.command == "POST":
-        need(handler.headers.get("Origin") == handler.office_origin, "请在本机工作台操作。", 403)
+        need(handler.headers.get("Origin") == handler.office_origin, "请在当前工作台操作。", 403)
         need(handler.headers.get_content_type() == "application/json", "请用工作台提交。", 415)
         length = int(handler.headers.get("Content-Length", 0))
         need(0 < length <= 131072, "本次修改内容过多。", 413)

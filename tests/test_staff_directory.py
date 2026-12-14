@@ -189,6 +189,65 @@ class DirectoryTests(unittest.TestCase):
         server.office_origin="https://office.invalid"
         self.assertEqual(self.request(admin)[0],403)
 
+    def test_private_office_config(self):
+        for host, prefix, client in (("10.1.2.4", "0.0.0.0/0", "10.1.2.3"),
+                                     ("10.1.2.4", "10.1.2.0/24", "10.1.3.3"),
+                                     ("10.1.3.4", "10.1.2.0/24", "10.1.2.3"),
+                                     ("127.0.0.1", "127.0.0.0/8", "127.0.0.1"),
+                                     ("office.invalid", "10.1.2.0/24", "10.1.2.3")):
+            with self.subTest(host=host, prefix=prefix), self.assertRaises(ValueError):
+                staff.OfficeNetwork("http://" + host, prefix, client)
+        private = Path(self.folder.name) / "separate"
+        with patch.dict(os.environ, NODO_PERSONNEL_DIR=str(private)):
+            self.assertEqual(staff.store_path(self.database), private / self.path.name)
+
+    def test_office_admin_setup_and_proxy(self):
+        self.install()
+        server, origin = self.start_server()
+        host, ip = "10.1.2.4:8000", "10.1.2.3"
+        address = "http://" + host
+        server.origins = {address}
+        server.office_origin = address
+        server.office_network = staff.OfficeNetwork(address, "10.1.2.0/24", ip)
+        with self.db:
+            self.db.execute("UPDATE office_accounts SET temporary=1 WHERE username='000'")
+
+        def forward(client, source=ip, name=host, proto="http"):
+            client.opener.addheaders = [("X-Forwarded-For", source), ("X-Forwarded-Host", name),
+                                        ("X-Forwarded-Proto", proto)]
+        def login(client, username="000", password="local-check"):
+            return client.request("/login", form=dict(username=username, password=password), origin=address)
+
+        admin = Client(origin)
+        self.assertEqual(login(admin)[0], 401)
+        forward(admin, "10.1.2.22")
+        self.assertEqual(login(admin)[0], 401)
+        forward(admin)
+        self.assertEqual(login(admin)[1]["Location"], "/account/password")
+        self.assertEqual(self.request(admin)[0], 403)
+        forward(admin, "10.1.2.22")
+        self.assertEqual(admin.request("/account/password")[0], 403)
+        forward(admin)
+        form = dict(password="local-check", new_password="updated-check", confirmation="updated-check")
+        self.assertEqual(admin.request("/account/password", form=form, origin=address)[0], 303)
+        self.assertEqual(self.request(admin)[0], 200)
+        for source, name, proto in (("10.1.2.3, 10.1.2.5", host, "http"), (ip, host, "https"),
+                                    (ip, "other.invalid", "http"), ("10.1.3.2", host, "http")):
+            forward(admin, source, name, proto)
+            self.assertEqual(self.request(admin)[0], 403)
+            self.assertEqual(admin.request("/project-workbench.html")[0], 403)
+        forward(admin, "10.1.2.22")
+        self.assertEqual(self.request(admin)[0], 200)
+        self.assertEqual(admin.request("/logout", form={}, origin=address)[0], 303)
+        self.assertEqual(login(admin)[0], 401)
+        self.assertEqual(login(admin, password="updated-check")[0], 303)
+        page = admin.request("/project-workbench.html?view=staff")[2]
+        self.assertTrue(json.loads(page.split(b'id="nodo-account">', 1)[1].split(b'</script>', 1)[0])["staffDirectory"])
+        sales = Client(origin)
+        self.assertEqual(login(sales, "001")[0], 303)
+        forward(sales)
+        self.assertEqual(self.request(sales)[0], 403)
+
     def test_existing_sessions_require_verified_admin_login(self):
         self.install()
         server, origin = self.start_server()

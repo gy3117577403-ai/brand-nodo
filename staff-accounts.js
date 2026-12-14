@@ -258,7 +258,7 @@ window.NodoStaffAccounts = function(host,tools) {
       };
       open(single?"核对准备方案":"批量检查",body+(valid.length?`<div class="mg-fields mg-last">${individual?
         field("逐人核对依据 *",tools.input("reason","","请填写已核实的职责和范围",250,"required"),true):reason()}</div>`:""),
-        valid.length?commit:null,{size:"wide aa-batch",hint:"仅保存本机准备方案",submit:single?"保存准备方案":"保存 "+valid.length+" 份准备方案"});
+        valid.length?commit:null,{size:"wide aa-batch",hint:"仅保存账号准备方案",submit:single?"保存准备方案":"保存 "+valid.length+" 份准备方案"});
     } catch(err){
       if(loading.open&&tools.dialog()===loading){
         loading.querySelector(".ac-checking").textContent="检查未完成，未保存任何记录。";
@@ -267,7 +267,7 @@ window.NodoStaffAccounts = function(host,tools) {
     }
   }
   function withdraw(p){
-    open("撤回账号准备",heading(p)+`<p class="mg-callout">仅撤回这份本机准备方案，岗位权限和历史记录保留。</p>
+    open("撤回账号准备",heading(p)+`<p class="mg-callout">仅撤回这份账号准备方案，岗位权限和历史记录保留。</p>
       <div class="mg-fields">${reason(true)}</div>`,d=>save("accountDraft",{mode:"withdraw",items:[{id:p.key}]},val(d,"reason")),
       {submit:"确认撤回"});
   }

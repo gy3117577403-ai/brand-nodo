@@ -1359,6 +1359,10 @@ class Handler(BaseHTTPRequestHandler):
         secure = self.office_origin.startswith("https://")
         with closing(connect(self.server.db_path)) as db:
             self.principal = accounts.session_account(db, token)
+            network = getattr(self.server, "office_network", None)
+            if network and self.principal and self.principal.role == "admin":
+                need(network.accepts(self, setup=self.principal.temporary)
+                     and accounts.is_password_session(token), "请从指定办公入口重新登录。", 403)
             if path == "/login":
                 if reading:
                     if not self.principal:
@@ -1376,6 +1380,10 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         with db:
                             db.execute("BEGIN IMMEDIATE")
+                            if network:
+                                row = accounts.find(db, username)
+                                if row and row["administrator"]:
+                                    need(network.accepts(self, setup=row["temporary"]), "工号或密码不正确。", 401)
                             current = accounts.authenticate(db, username, password)
                             accounts.end_session(db, token)
                             new_token = accounts.new_session(db, current, password_verified=True)
@@ -2530,6 +2538,8 @@ def main():
                         help="本机技术岗预览身份，只用于售前接单验收")
     parser.add_argument("--allow-origin", action="append", default=[])
     parser.add_argument("--office-origin", help="办公网代理对浏览器提供的唯一来源，启用个人账号")
+    parser.add_argument("--office-staff-network", help="人员管理专用的办公网 IPv4 网段，须由本机可信代理转发")
+    parser.add_argument("--office-admin-setup-ip", help="允许管理员使用初始密码并完成改密的办公网 IPv4 地址")
     parser.add_argument("--preview-account-switch", action="store_true", help="在环回预览中启用账号切换")
     parser.add_argument("--preview-direct-accounts", nargs="+", default=[], metavar="工号",
                         help="仅允许指定的本机预览账号互相直接切换")
@@ -2556,6 +2566,15 @@ def main():
             parser.error("--office-origin 需要完整来源地址，省略尾部斜杠。")
         if args.allow_origin or args.approved_quotes:
             parser.error("办公账号模式使用唯一来源。请用 account_admin.py 导入已批准版本。")
+    network = None
+    if args.office_staff_network is not None or args.office_admin_setup_ip is not None:
+        if not (args.office_origin and args.office_staff_network and args.office_admin_setup_ip) or args.preview_account_switch:
+            parser.error("办公网人员管理需要同时指定办公入口、私有网段和改密地址，不能启用预览切换。")
+        try:
+            network = staff_directory.OfficeNetwork(args.office_origin, args.office_staff_network,
+                                                    args.office_admin_setup_ip)
+        except ValueError:
+            parser.error("请检查办公网段、入口及管理员首次改密地址。")
     init(args.database)
     if not args.office_origin:
         with closing(connect(args.database)) as db:
@@ -2593,6 +2612,7 @@ def main():
     service.engineering_user = args.engineering_user
     service.db_path = args.database
     service.office_origin = args.office_origin
+    service.office_network = network
     service.preview_account_switch = args.preview_account_switch
     service.preview_direct_accounts = frozenset(number.lower() for number in args.preview_direct_accounts)
     service.origins = ({args.office_origin} if args.office_origin else
