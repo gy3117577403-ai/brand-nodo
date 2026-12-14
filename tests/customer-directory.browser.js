@@ -10,7 +10,7 @@ async page => {
   const errors = [], checks = [];
   tab.on("pageerror", error => errors.push(error.message));
   const directory = tab.getByRole("main", { name:"客户管理" });
-  const profile = tab.locator(".crm-drawer[data-state=open]");
+  const profile = tab.locator(".crm-customer-dialog[data-state=open]");
   const dialog = tab.getByRole("dialog", { name:"新建询价" });
   const firm = "岫芷配套工坊";
   let secondContext;
@@ -19,11 +19,12 @@ async page => {
     assert(await tab.locator("#project-dialog,#create-project").count() === 0, "项目列表仍有旧入口");
     if (!await tab.getByRole("link",{name:"客户管理",exact:true}).isVisible()) await tab.getByRole("button",{name:"销售报价",exact:true}).press("Enter");
     await tab.getByRole("link",{name:"客户管理",exact:true}).click();
-    await directory.getByRole("heading",{name:"客户管理"}).waitFor();
+    await directory.getByRole("searchbox",{name:"搜索客户"}).waitFor();
+    assert(await directory.getByRole("heading",{name:"客户管理"}).count()===0,"正文重复页面标题");
     checks.push("项目旧入口移除，销售报价菜单可进入客户管理");
 
     // Requires an active synthetic customer in the isolated office workspace.
-    await directory.getByRole("button",{name:"查看档案",exact:true}).first().click();
+    await directory.locator(".customer-table tbody tr").filter({hasText:/跟进中|合作中/}).first().locator(".customer-row-name").click();
     await profile.getByRole("button",{name:"新建询价",exact:true}).click();
     await dialog.getByLabel("产品或零件名称").fill("折弯安装板");
     await dialog.getByLabel("期望交期").fill("2027-01-16");
@@ -50,6 +51,8 @@ async page => {
     const original = profile.getByRole("link",{name:/XJ-/}).first();
     await original.click();
     await tab.locator("#sales-record").getByText("本单联系人 沈岚", {exact:false}).first().waitFor();
+    // Returning must work after the previous dialog has completely unmounted.
+    await tab.locator(".crm-customer-dialog").waitFor({state:"detached"});
     await tab.locator("#sales-record-back").click();
     await profile.getByRole("heading",{name:firm}).waitFor();
     assert(await profile.getByRole("tab",{name:"业务往来"}).getAttribute("aria-selected") === "true","返回档案丢失业务往来页签");
@@ -69,7 +72,7 @@ async page => {
     await profile.getByText("岫配",{exact:true}).waitFor();
     await profile.getByRole("tab",{name:"联系人与地址"}).click();
     await profile.getByRole("tabpanel",{name:"联系人与地址"}).getByText("云岫装配区三号库").waitFor();
-    await profile.getByRole("button",{name:"关闭客户面板"}).click();
+    await profile.getByRole("button",{name:"关闭客户弹窗"}).click();
     await directory.getByRole("button",{name:"新建客户",exact:true}).click();
     const create = profile.getByRole("region",{name:"建立客户档案"});
     await create.getByLabel("客户全称").fill(firm);
@@ -81,12 +84,13 @@ async page => {
     await create.getByRole("button",{name:"建立档案"}).click();
     await profile.getByText("澄川",{exact:true}).first().waitFor();
     assert(new URL(tab.url()).searchParams.get("customer") !== firstId,"同名客户共用标识");
-    await profile.getByRole("button",{name:"关闭客户面板"}).click();
+    await profile.getByRole("button",{name:"关闭客户弹窗"}).click();
     await directory.getByRole("searchbox",{name:"搜索客户"}).fill("岫配");
-    await directory.getByRole("button",{name:new RegExp(firstCode)}).click();
+    await directory.getByRole("button",{name:firm,exact:true}).click();
+    await profile.getByText(firstCode,{exact:true}).waitFor();
     await profile.getByRole("tab",{name:"联系人与地址"}).click();
     await profile.getByText("闻砚",{exact:true}).waitFor();
-    await profile.getByRole("button",{name:"关闭客户面板"}).click();
+    await profile.getByRole("button",{name:"关闭客户弹窗"}).click();
     await directory.getByRole("searchbox").fill("");
     await tab.screenshot({path:"output/playwright/customer-directory-inline.png", animations:"disabled"});
     checks.push("编辑联系人与默认地址、同名提示和区分、搜索简称并切换档案");
@@ -95,7 +99,7 @@ async page => {
     const fresh = await secondContext.newPage();
     fresh.setDefaultTimeout(6000);
     await fresh.goto(link("?role=sales&view=customers&customer="+firstId));
-    await fresh.locator(".crm-drawer").getByRole("button",{name:"新建询价",exact:true}).click();
+    await fresh.locator(".crm-customer-dialog").getByRole("button",{name:"新建询价",exact:true}).click();
     const freshForm = fresh.getByRole("dialog",{name:"新建询价"});
     const freshPicker = freshForm.getByRole("combobox",{name:"客户名称"});
     await freshPicker.fill(firm);
@@ -109,15 +113,15 @@ async page => {
     await freshForm.getByRole("button",{name:"创建草稿"}).click();
     await fresh.waitForURL(/quote=XJ-/);
     await fresh.goto(link("?role=sales&view=customers&customer="+firstId));
-    await fresh.locator(".crm-drawer").getByRole("tab",{name:"业务往来"}).click();
-    await fresh.locator(".crm-drawer").getByRole("link",{name:/XJ-/}).first().click();
+    await fresh.locator(".crm-customer-dialog").getByRole("tab",{name:"业务往来"}).click();
+    await fresh.locator(".crm-customer-dialog").getByRole("link",{name:/XJ-/}).first().click();
     const detail = fresh.locator("#sales-record");
     await detail.getByText(/本单联系人 闻砚/).waitFor();
     await fresh.reload();
     await detail.getByText(/本单联系人 闻砚/).waitFor();
     await detail.getByRole("link",{name:"查看客户档案"}).click();
-    await fresh.locator(".crm-drawer[data-state=open]").getByText("沈岚",{exact:true}).waitFor();
-    await fresh.locator(".crm-drawer[data-state=open]").getByRole("button",{name:"新建询价"}).click();
+    await fresh.locator(".crm-customer-dialog[data-state=open]").getByText("沈岚",{exact:true}).waitFor();
+    await fresh.locator(".crm-customer-dialog[data-state=open]").getByRole("button",{name:"新建询价"}).click();
     assert((await freshForm.getByLabel("本单联系人").locator("option:checked").innerText()).includes("沈岚"),"本单选择改写了默认联系人");
     await freshForm.getByRole("button",{name:"新建客户",exact:true}).click();
     const failedName = "云篆部件组";
@@ -133,7 +137,7 @@ async page => {
     checks.push("独立浏览器读取同一份档案、键盘搜联系人、改本单联系人和刷新均正确");
     checks.push("服务断开时报错并保留输入，取消建档恢复原有选客");
     await fresh.setViewportSize({width:390,height:740});
-    await fresh.getByRole("button",{name:"关闭客户面板"}).click();
+    await fresh.getByRole("button",{name:"关闭客户弹窗"}).click();
     await fresh.getByRole("main",{name:"客户管理"}).getByRole("searchbox").waitFor();
     assert(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),"窄屏溢出");
     assert(errors.length === 0,errors.join("\n"));

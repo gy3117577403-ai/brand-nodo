@@ -31,7 +31,7 @@ function orderTotal(orders: WorkOrder[] | null) {
 export const orderAmount = (orders: WorkOrder[] | null) => amountText(orderTotal(orders));
 
 export function ReadField({ label, value }: { label: string; value?: string | null }) {
-  return <div><dt>{label}</dt><dd>{value || "—"}</dd></div>;
+  return <div><dt>{label}</dt><dd>{value ?? ""}</dd></div>;
 }
 
 function metrics(documents: WorkDocument[], orders: WorkOrder[] | null) {
@@ -64,7 +64,8 @@ const historyColumns: DataColumn<HistoryRow>[] = [
 const masked=(v:string|undefined,revealed:boolean)=>!v||revealed?v:"•••• "+(v.length>4?v.slice(-4):"");
 
 export function CustomerProfile({ entry, customers, documents, allDocuments, orders, allOrders,
-  owner, openInquiry, openQuote, select, edit, desk, complete, refresh }: {
+  owner, openInquiry, openQuote, select, edit, desk, complete, refresh, tab, onTabChange }: {
+  tab: string; onTabChange: (tab: string) => void;
   desk?:DirectoryOptions; complete:(message:string)=>void; refresh:()=>void;
   entry: CustomerEntry; customers: CustomerEntry[]; documents: WorkDocument[]; allDocuments: WorkDocument[];
   orders: WorkOrder[] | null; allOrders: WorkOrder[] | null;
@@ -84,6 +85,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
   }, [entry.id, entry.revision, entry.unfiled, entry.poolTeam, historyAttempt]);
   const c = detail && detail.revision === entry.revision ? detail : entry;
   const main = defaultContact(c);
+  const latestOrder = orders?.map(o=>o.confirmedOn).filter(Boolean).sort().at(-1);
   const address = c.addresses.find(item => item.kind === "delivery" && item.isDefault);
   const result = metrics(documents, orders);
   const relevant = documents.filter(item => item.drawingChanges);
@@ -103,7 +105,11 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
   const peers = customers.filter(item => !item.unfiled && !item.poolTeam && item.id !== c.id).map(item => ({ item, summary:
     metrics(allDocuments.filter(document => document.customerId === item.id), allOrders?.filter(order => order.customerId === item.id) ?? null) }));
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [c.id]);
+  useEffect(() => {
+    const scrollArea=heading.current?.closest(".customer-profile")?.parentElement;
+    if(scrollArea)scrollArea.scrollTop=0;
+    heading.current?.focus({preventScroll:true});
+  }, [c.id]);
   const average = (key: "total" | "conversion" | "average" | "changes") => {
     const values = peers.flatMap(item => item.summary[key] ?? []);
     return values.length ? values.reduce((sum, item) => sum + item, 0) / values.length : null;
@@ -140,7 +146,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         <div><h1 ref={heading} tabIndex={-1}>{c.name}</h1>
           <div className="customer-profile-meta"><span>{assignedStatus(c)}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
-            {c.region && <span><MapPin size={13}/>{c.region}</span>}{!c.poolTeam && <span>负责人 {owner || "—"}</span>}</div></div>
+            {c.region && <span><MapPin size={13}/>{c.region}</span>}{!c.poolTeam && owner && <span>负责人 {owner}</span>}</div></div>
         {customers.length>1 && <div className="customer-switch"><Combobox label="切换客户"
           value="" onValueChange={value=>{if(value)select(value);}} placeholder="名称、编号或联系人" emptyMessage="没有匹配的客户"
           options={customers.filter(item=>item.id!==c.id).map(item=>({value:item.id,keywords:searchTerms(item),
@@ -154,7 +160,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
       </div>}
     </header>
-    {c.poolTeam ? actions : <Tabs defaultValue="overview" className="customer-tabs">
+    {c.poolTeam ? actions : <Tabs value={tab} onValueChange={onTabChange} className="customer-tabs">
       <TabsList aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
         <TabsTrigger value="contacts">联系人与地址</TabsTrigger><TabsTrigger value="credit">商务与开票</TabsTrigger><TabsTrigger value="business">业务往来</TabsTrigger>
         <TabsTrigger value="compare">对比</TabsTrigger><TabsTrigger value="changes">变更历史</TabsTrigger></TabsList>
@@ -174,7 +180,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
             <ReadField label="跟进状态" value={c.status}/>
             <ReadField label="联系人" value={main?.name}/><ReadField label="手机" value={main?.mobile}/><ReadField label="联系电话" value={main?.phone}/>
             <ReadField label="联系邮箱" value={main?.email}/><ReadField label="收货地址" value={address?.address}/>
-            <ReadField label="最近成交" value={displayDate(orders?.map(o=>o.confirmedOn||"").sort().at(-1))}/></dl>
+            <ReadField label="最近成交" value={latestOrder && displayDate(latestOrder)}/></dl>
             {c.notes && <p className="customer-notes">{c.notes}</p>}
           </section>
           <div className="crm-side">

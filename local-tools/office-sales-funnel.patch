@@ -68,7 +68,7 @@
      workspaceSidebar.addEventListener("click", navigateWorkspace);
      homeView.page.addEventListener("click", navigateWorkspace);
 +    document.addEventListener("click", event => {
-+      if (event.target instanceof Element && event.target.closest(".sf-drawer a")) navigateWorkspace(event);
++      if (event.target instanceof Element && event.target.closest(".sf-drawer a, .crm-customer-dialog a")) navigateWorkspace(event);
 +    });
      salesView.page.addEventListener("click", navigateWorkspace);
      customerView.page.addEventListener("click", navigateWorkspace);

@@ -2473,6 +2473,9 @@
     engineeringView.page.addEventListener("click", navigateWorkspace);
     salesView.page.addEventListener("click", navigateWorkspace);
     customerView.page.addEventListener("click", navigateWorkspace);
+    document.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest(".crm-customer-dialog a")) navigateWorkspace(event);
+    });
     ordersView.page.addEventListener("click", navigateWorkspace);
     reportView.page.addEventListener("click", navigateWorkspace);
     supervisorView.page.addEventListener("click", navigateWorkspace);

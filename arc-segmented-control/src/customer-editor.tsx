@@ -29,12 +29,18 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
   const [sameName, setSameName] = useState(false);
   const [serverDuplicate, setServerDuplicate] = useState(false);
   const form = useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    if (!compact && form.current?.parentElement) form.current.parentElement.scrollTop=0;
+  },[compact,initial.id]);
   const duplicates = customers.filter(c => c.id !== draft.id && normalizedName(c.name) === normalizedName(draft.name));
   const showDuplicates = serverDuplicate || duplicates.length > 0 && (!initial.revision || normalizedName(initial.name) !== normalizedName(draft.name));
   const update = (fields: Partial<Customer>) => { setDraft(v => ({ ...v, ...fields })); setError(""); onDirty?.(true); };
   const team = desk?.people.find(p=>p.id===initial.ownerId)?.team ?? desk?.team;
   const people = desk?.people.filter(p=>p.team===team) || [];
   const assistants=draft.assistants??[];
+  const ownerName=initial.revision
+    ? initial.ownerName || people.find(p=>p.id===initial.ownerId)?.name
+    : people.find(p=>p.id===desk?.me)?.name;
   const selectPart=(value:string)=>{
     setPart(value);
     if(form.current?.parentElement)form.current.parentElement.scrollTop=0;
@@ -116,7 +122,7 @@ export function CustomerEditor({ initial, compact = false, customers, onSaved, o
           <label className="customer-check"><input type="checkbox" checked={sameName} onChange={e=>setSameName(e.target.checked)}/>确认是另一家同名客户</label>
         </div>}
         {!compact&&<>
-          <div className="customer-editor-label"><h4>归属与协作</h4><small>负责人 · {initial.ownerName||people.find(p=>p.id===desk?.me)?.name||"当前账号"}</small></div>
+          <div className="customer-editor-label"><h4>归属与协作</h4>{ownerName&&<small>负责人　{ownerName}</small>}</div>
           {people.length>0?<div className="customer-fields">
             <Combobox key={assistants.join(",")} label="协办人" placeholder="按姓名或工号添加" options={memberOptions.map(optionFor)}
               emptyMessage="没有可添加的同组人员" value="" onValueChange={id=>id&&update({assistants:[...assistants,id]})}/>
