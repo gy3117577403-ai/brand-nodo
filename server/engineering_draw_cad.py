@@ -265,11 +265,30 @@ def build_failure(work, error):
     return "drawing" if progress >= 25 else "model"
 
 
+def configure_preview_fonts(manager, folder):
+    """Only adjust font resolution in this CAD process, never rewrite DWG text styles."""
+    fallback = "NotoSansCJKsc-Regular.otf"
+    if (folder / fallback).is_file():
+        manager.scan_folder(folder)
+        if not manager.has_font(fallback):
+            raise ValueError("CAD 中文预览字体加载失败")
+        # The legacy renderer uses the YaHei file names for model-space text.
+        # Missing or extended DXF styles also use the Unicode fallback face.
+        for alias in ("msyh.ttc", "msyhbd.ttc", "ArialUni.ttf", "arial.ttf"):
+            manager.add_synonyms({fallback: alias}, reverse=False)
+    cmap = manager.get_ttf_font("msyh.ttc").getBestCmap()
+    if not cmap or not all(cmap.get(ord(c)) for c in "总装图门板孔位明细"):
+        raise ValueError("CAD 预览字体缺少中文字形")
+
+
 def check_preview_runtime():
     # Import the native codec and the same drawing backend used by render_svg
     # before spending time on modelling and the DWG round trip.
     from PIL import Image
     from ezdxf.addons.drawing import Frontend, RenderContext, layout, svg
+    from ezdxf.fonts import fonts
+
+    return fonts.font_manager
 
 
 def run(legacy, folder):
@@ -288,7 +307,9 @@ def run(legacy, folder):
         if not (engine / "build.py").is_file() or not worker.oda_converter_path().is_file():
             raise ValueError("CAD 完整出图资源或 DWG 转换器尚未配置。")
         failure = "preview_runtime"
-        check_preview_runtime()
+        manager = check_preview_runtime()
+        failure = "preview_font"
+        configure_preview_fonts(manager, legacy.parent / "preview-fonts")
         parameters = request["parameters"]
         failure = "model"
         adapters = []

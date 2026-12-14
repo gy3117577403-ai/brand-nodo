@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SERVER = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER))
@@ -86,6 +86,43 @@ assert PIL.origin == "cad"
                 cad.run(self.root, self.root)
         status = json.loads((self.root / "status.json").read_text())
         self.assertEqual(status, {"state": "failed", "failure": "preview_runtime"})
+        self.assertFalse((self.root / "output/input.json").exists())
+
+    def test_native_chinese_font_needs_no_override(self):
+        manager = Mock()
+        manager.get_ttf_font.return_value.getBestCmap.return_value = {ord(c): c for c in "总装图门板孔位明细"}
+        cad.configure_preview_fonts(manager, self.root)
+        manager.scan_folder.assert_not_called()
+        manager.add_synonyms.assert_not_called()
+        manager.get_ttf_font.assert_called_once_with("msyh.ttc")
+
+    def test_preview_font_maps_missing_styles_in_the_cad_process(self):
+        filename = "NotoSansCJKsc-Regular.otf"
+        (self.root / filename).touch()
+        manager = Mock()
+        manager.get_ttf_font.return_value.getBestCmap.return_value = {ord(c): c for c in "总装图门板孔位明细"}
+        cad.configure_preview_fonts(manager, self.root)
+        manager.scan_folder.assert_called_once_with(self.root)
+        manager.add_synonyms.assert_any_call({filename: "msyh.ttc"}, reverse=False)
+        manager.add_synonyms.assert_any_call({filename: "msyhbd.ttc"}, reverse=False)
+        manager.has_font.return_value = False
+        with self.assertRaises(ValueError):
+            cad.configure_preview_fonts(manager, self.root)
+
+    def test_missing_chinese_glyphs_stop_before_model_build(self):
+        (self.root / "build.py").touch()
+        (self.root / "request.json").write_text('{"parameters":{}}')
+        worker = SimpleNamespace(oda_converter_path=lambda: self.root / "build.py")
+        manager = Mock()
+        manager.get_ttf_font.return_value.getBestCmap.return_value = {65: "A"}
+        with patch.object(cad, "runtime_paths", return_value=self.root), \
+                patch.dict(sys.modules, worker=worker), \
+                patch.object(cad, "check_preview_runtime", return_value=manager):
+            with self.assertRaisesRegex(ValueError, "中文字形"):
+                cad.run(self.root / "legacy", self.root)
+        status = json.loads((self.root / "status.json").read_text())
+        self.assertEqual(status, {"state": "failed", "failure": "preview_font"})
+        self.assertIn("中文字体", drawings.FAILURES[status["failure"]])
         self.assertFalse((self.root / "output/input.json").exists())
 
     def test_bad_preview_cannot_be_published(self):
