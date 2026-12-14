@@ -225,7 +225,7 @@ def right_hand(width):
 class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
-    names = frozenset({"engineering_openings", "engineering_opening_cad", "workspace_common"})
+    names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_assembly_layers", "workspace_common"})
     folder = Path(__file__).resolve().parent
 
     def find_spec(self, fullname, path=None, target=None):
@@ -312,14 +312,14 @@ def run(legacy, folder):
         configure_preview_fonts(manager, legacy.parent / "preview-fonts")
         parameters = request["parameters"]
         failure = "model"
-        adapters = []
+        from engineering_assembly_layers import adapt_assembly, render_hidden_preview
+        adapters = [adapt_assembly(request.get("doorHinge") == "right")]
         if uses_material_intersection(parameters):
             from engineering_opening_cad import ADAPTERS
             adapters.append(ADAPTERS)
         if request.get("doorHinge") == "right":
             adapters.append(right_hand(parameters["width"]))
-        if adapters:
-            install_adapters(engine / "src", *adapters)
+        install_adapters(engine / "src", *adapters)
         import build_cabinet
         worker.install_assets(work, parameters)
         component_root = work / "component-cache"
@@ -332,6 +332,8 @@ def run(legacy, folder):
         build_cabinet.main()
         failure = "archive"
         result = worker.make_outputs(work, request)
+        failure = "preview"
+        render_hidden_preview(work, result["files"])
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception as error:
         if failure == "build":

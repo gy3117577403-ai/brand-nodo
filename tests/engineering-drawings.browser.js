@@ -78,7 +78,31 @@ async page => {
   assert(current.downloads.map(item => item.name).join("/") === "图纸包/整柜三维/零件清单/孔位表", "整套图包、三维和明细可取件");
   await loaded(current.sheets[0].name);
 
+  const assembly = current.sheets[0];
+  const lines = root.getByRole("switch", { name: "显示隐藏线", exact: true });
+  if (assembly.hiddenPreview) {
+    assert(await lines.getAttribute("aria-checked") === "false", "总装默认隐藏对面孔投影");
+    await button("放大图纸").click();
+    await lines.click();
+    await root.getByRole("img", { name: assembly.name + "（含隐藏线）", exact: true }).waitFor();
+    await root.getByText("125%", { exact: true }).waitFor();
+    await lines.click();
+    await button("适应窗口").click();
+    await loaded(assembly.name);
+  } else assert(await lines.count() === 0, "无隐藏线预览的旧图包不提供空开关");
+  for (const [name, url] of [["下载当前 DWG", assembly.dwg], ["下载整包 ZIP", current.downloads[0].url]]) {
+    const [saved] = await Promise.all([page.waitForEvent("download"), button(name).click()]);
+    const response = await page.request.get(new URL(url, launch).toString());
+    const stream = await saved.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    assert(response.ok() && chunks.length && Buffer.concat(chunks).equals(await response.body()), name + " 与同版归档一致");
+    assert(saved.suggestedFilename().includes("_V03_"), "下载文件名含当前版号");
+    await button("关闭下载提示").click();
+  }
+
   await button("门板展开图").click();
+  assert(await lines.count() === 0, "展开图不显示总装图开关");
   await loaded("门板展开图");
   await button("放大图纸").click();
   await root.getByText("125%", { exact: true }).waitFor();
@@ -91,7 +115,7 @@ async page => {
   await root.getByText("100%", { exact: true }).waitFor();
   await loaded("门板展开图");
 
-  await button("下载").click();
+  await button("更多下载").click();
   const cutting = page.getByRole("link", { name: "当前切割轮廓 DXF", exact: true });
   const [download] = await Promise.all([page.waitForEvent("download"), cutting.click()]);
   assert(/^AE-101.*_V03_.*门板展开图.*\.dxf$/u.test(download.suggestedFilename()), "下载文件名含工程、V03 和图名");
@@ -107,7 +131,8 @@ async page => {
   await button("本版图纸").click();
   await root.getByRole("heading", { name: "本版未归档图包", exact: true }).waitFor();
   assert(await generate.count() === 0, "V02 可回查历史，无新出图入口");
-  assert(await button("下载").count() === 0, "未归档图包不会显示其他修订的下载");
+  assert(await button("下载当前 DWG").count() === 0 && await button("下载整包 ZIP").count() === 0,
+    "未归档图包不会显示其他修订的下载");
   const prior = await data(project, 2, "mesh");
   assert(prior.parts.find(part => part.id === "door").holes.length === 3, "V02 实体保留三个原孔");
   await button("查看已归档展开").click();

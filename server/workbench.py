@@ -1769,7 +1769,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, body, "image/svg+xml; charset=utf-8", {
                     "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
                 })
-            return self.reply_file(engineering_drawings.download_name(project, revision, asset, name), body)
+            filename = engineering_drawings.download_name(project, revision, asset, name)
+            # Provide both a portable ASCII fallback and the original, revision-bound Chinese name.
+            fallback = f"NODO_V{revision:02}_{asset}"
+            mime = "application/zip" if asset == "bundle.zip" else "application/octet-stream"
+            return self.reply(200, body, mime, {
+                "Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}",
+                "Access-Control-Expose-Headers": "Content-Disposition",
+            })
 
         result = engineering_drawings.public_drawings(db, subject, revision, workspace, exchange, root, payload, allowed, url)
         result["versions"] = engineering_drawings.archive_versions(

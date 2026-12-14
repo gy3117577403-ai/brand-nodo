@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, Download, FileText, Focus, History, Layers2, Minus, Plus } from "lucide-react";
+import { Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -9,6 +9,7 @@ import {
   type CabinetDrawingVersion, type ModelProject,
 } from "./engineering-api";
 import { assetUrl } from "./price-library-api";
+import { readDrawingFile, saveDrawingFile, type DrawingFormat } from "./engineering-drawing-file";
 import { explain } from "./selection-api";
 import "./engineering-cabinet-drawings.css";
 
@@ -36,11 +37,12 @@ function zoomed(view: typeof fit, multiplier: number, x = 0, y = 0) {
   return { scale, x: x - (x - view.x) * ratio, y: y - (y - view.y) * ratio };
 }
 
-function DrawingSurface({ sheet }: { sheet: CabinetDrawingSheet }) {
+function DrawingSurface({ sheet, children }: { sheet: CabinetDrawingSheet; children: ReactNode }) {
   const [view, setView] = useState(fit);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [lines, setLines] = useState<"off" | "loading" | "on" | "cached" | "failed">("off");
   const canvas = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
@@ -59,7 +61,21 @@ function DrawingSurface({ sheet }: { sheet: CabinetDrawingSheet }) {
   }, [loaded]);
   const preview = assetUrl(sheet.preview + (attempt ? "?retry=" + attempt : ""));
 
-  return <div className="eng-draw-surface">
+  const transform = "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")";
+  return <>
+    <header className="eng-draw-caption">
+      {children}
+      {sheet.hiddenPreview && <div className="eng-line-tools">
+        {lines === "failed" && <span role="alert">隐藏线读取失败，请重新开启。</span>}
+        {lines === "loading" && <span role="status">正在读取隐藏线…</span>}
+        <button type="button" role="switch" className="eng-line-toggle" aria-checked={lines === "on"}
+          disabled={!loaded || lines === "loading"} title="仅在预览中显示对面板件的开孔投影，DWG 内保留独立图层"
+          onClick={() => setLines(lines === "on" ? "cached" : lines === "cached" ? "on" : "loading")}>
+          显示隐藏线<i aria-hidden="true" />
+        </button>
+      </div>}
+    </header>
+    <div className="eng-draw-surface">
     <div ref={canvas} className="eng-draw-canvas" role="region" aria-label="图纸画布" tabIndex={0}
       onKeyDown={event => {
         if (event.key === "Home") setView(fit);
@@ -83,9 +99,12 @@ function DrawingSurface({ sheet }: { sheet: CabinetDrawingSheet }) {
       }}
       onLostPointerCapture={() => { drag.current = null; }}>
       <div ref={paper} className="eng-draw-paper">
-        <img src={preview} alt={sheet.name} draggable={false} hidden={!loaded}
+        <img key={preview} src={preview} alt={sheet.name} draggable={false} hidden={!loaded || lines === "on"}
           onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setError(true); }}
-          style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")" }} />
+          style={{ transform }} />
+        {sheet.hiddenPreview && lines !== "off" && lines !== "failed" &&
+          <img src={assetUrl(sheet.hiddenPreview)} alt={sheet.name + "（含隐藏线）"} draggable={false}
+            hidden={lines !== "on"} style={{ transform }} onLoad={() => setLines("on")} onError={() => setLines("failed")} />}
       </div>
       {!loaded && !error && <span role="status">正在读取矢量图纸…</span>}
       {error && <div role="alert" className="eng-draw-load-error">
@@ -103,7 +122,8 @@ function DrawingSurface({ sheet }: { sheet: CabinetDrawingSheet }) {
         <Focus size={14} aria-hidden="true" />适应窗口
       </Button>
     </div>
-  </div>;
+    </div>
+  </>;
 }
 
 function DrawingVersions({ project, label, revision, versions, disabled, onRevision }: {
@@ -146,31 +166,92 @@ function DrawingVersions({ project, label, revision, versions, disabled, onRevis
   </Popover.Root>;
 }
 
+type Transfer = { format: DrawingFormat; url: string; phase: "fetching" | "sent" | "failed"; message: string };
+
 function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingSheet; downloads: CabinetDrawingLink[]; label: string }) {
+  const [state, setState] = useState<Transfer | null>(null);
+  const [showLink, setShowLink] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
+  useEffect(() => {
+    if (state?.phase !== "sent" || showLink) return;
+    const timer = window.setTimeout(() => setState(null), 8500);
+    return () => window.clearTimeout(timer);
+  }, [state, showLink]);
+
+  async function download(url: string, format: DrawingFormat) {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 90_000);
+    setShowLink(false);
+    setState({ format, url, phase: "fetching", message: "正在获取 " + label + " " + format + "…" });
+    try {
+      const { file, name } = await readDrawingFile(assetUrl(url), format, controller.signal);
+      if (active.current !== controller) return;
+      controller.signal.throwIfAborted();
+      saveDrawingFile(file, name);
+      setState({ format, url, phase: "sent", message: "已发起下载 · " + name });
+    } catch (error) {
+      if (active.current !== controller) return;
+      const message = controller.signal.aborted ? "下载超时，请重试。" : error instanceof TypeError
+        ? "网络异常，未能下载文件。" : error instanceof Error ? error.message : "下载失败，请重试。";
+      setState({ format, url, phase: "failed", message });
+    } finally {
+      window.clearTimeout(timeout);
+      if (active.current === controller) active.current = null;
+    }
+  }
+
+  const bundle = downloads.find(item => item.url.endsWith("/bundle.zip"));
   const groups = [
-    { name: "当前图纸", links: sheet ? [
-      { name: "当前图纸", url: sheet.dwg, format: "DWG" },
-      ...(sheet.cut ? [{ name: "当前切割轮廓", url: sheet.cut, format: "DXF" }] : []),
-    ] : [] },
-    { name: "本版成果", links: downloads.map(item => ({ ...item, format: item.url.split(".").at(-1)?.toUpperCase() })) },
+    { name: "当前图纸", links: sheet?.cut ? [{ name: "当前切割轮廓", url: sheet.cut, format: "DXF" }] : [] },
+    { name: "本版成果", links: downloads.filter(item => item !== bundle)
+      .map(item => ({ ...item, format: item.url.split(".").at(-1)?.toUpperCase() })) },
   ];
   if (!sheet && !downloads.length) return null;
-  return <Popover.Root>
-    <Popover.Trigger asChild><Button size="sm" type="button" variant="secondary">
-      <Download size={14} aria-hidden="true" />下载<ChevronDown size={12} aria-hidden="true" />
-    </Button></Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content className="arc-workbench-theme eng-theme eng-draw-downloads" align="end" sideOffset={6}
-        collisionPadding={12} aria-label="下载图纸">
-        {groups.map(group => group.links.length > 0 && <div key={group.name} role="group" aria-label={group.name}>
-          <div className="eng-draw-download-heading"><span>{group.name}</span><span>{label}</span></div>
-          {group.links.map(item => <Popover.Close asChild key={item.url}>
-            <a href={assetUrl(item.url)} download><span>{item.name}</span><small>{item.format}</small></a>
-          </Popover.Close>)}
-        </div>)}
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+  const busy = state?.phase === "fetching";
+  return <div className="eng-file-actions">
+    {sheet && <Button type="button" size="sm" variant="secondary" disabled={busy}
+      onClick={() => void download(sheet.dwg, "DWG")} title={sheet.name + " · " + label}>
+      <Download size={14} aria-hidden="true" />下载当前 DWG
+    </Button>}
+    {bundle && <Button type="button" size="sm" className="eng-primary-action" disabled={busy}
+      onClick={() => void download(bundle.url, "ZIP")} title={label + " 全部图纸及配套文件"}>
+      <FileArchive size={14} aria-hidden="true" />下载整包 ZIP
+    </Button>}
+    {groups.some(group => group.links.length) && <Popover.Root>
+      <Popover.Trigger asChild><Button size="sm" type="button" variant="secondary" aria-label="更多下载" title="更多下载">
+        更多<ChevronDown size={12} aria-hidden="true" />
+      </Button></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="arc-workbench-theme eng-theme eng-draw-downloads" align="end" sideOffset={6}
+          collisionPadding={12} aria-label="更多下载">
+          {groups.map(group => group.links.length > 0 && <div key={group.name} role="group" aria-label={group.name}>
+            <div className="eng-draw-download-heading"><span>{group.name}</span><span>{label}</span></div>
+            {group.links.map(item => <Popover.Close asChild key={item.url}>
+              <a href={assetUrl(item.url)} download><span>{item.name}</span><small>{item.format}</small></a>
+            </Popover.Close>)}
+          </div>)}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>}
+    {state && <div className="eng-draw-transfer" data-phase={state.phase}>
+      <div>
+        <span role={state.phase === "failed" ? "alert" : "status"}>{state.message}</span>
+        {state.phase === "failed" && <button type="button" onClick={() => void download(state.url, state.format)}>重试</button>}
+        {!busy && <button type="button" aria-expanded={showLink} onClick={() => setShowLink(!showLink)}>下载帮助</button>}
+        <button type="button" aria-label={busy ? "取消下载" : "关闭下载提示"} onClick={() => {
+          active.current?.abort(); active.current = null; setState(null);
+        }}><X size={14} aria-hidden="true" /></button>
+      </div>
+      {showLink && <section>
+        <p>未收到文件？可用<a href={assetUrl(state.url)}>原链接下载</a>，或在已登录 NODO 的浏览器中打开以下地址。</p>
+        <input aria-label="本版下载地址" readOnly value={new URL(assetUrl(state.url), location.href).href}
+          onFocus={event => event.currentTarget.select()} onClick={event => event.currentTarget.select()} />
+      </section>}
+    </div>}
+  </div>;
 }
 
 export function CabinetDrawings({ project, revision, workspace, label, historical, draftGeometry, pendingDraft,
@@ -265,7 +346,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
         {onViewArchive && <Button type="button" size="sm" variant="secondary" onClick={onViewArchive}>查看已归档图纸</Button>}
         <Button type="button" size="sm" variant={measuring ? "secondary" : "ghost"} aria-pressed={measuring}
           onClick={() => pickTab(measuring ? paperTab : "takeoff")}><Layers2 size={14} aria-hidden="true" />取量</Button>
-        <DrawingDownloads key={revision + ":" + tab} label={label} sheet={showingPaper ? current : undefined}
+        <DrawingDownloads key={[task, revision, tab, current?.preview].join(":")} label={label} sheet={showingPaper ? current : undefined}
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />
         {canGenerate && <Button type="button" size="sm" className="eng-primary-action" onClick={() => void generate()}>
           <FileText size={14} aria-hidden="true" />{view.state === "failed" ? "重试出图" : "生成本版图纸"}
@@ -293,11 +374,10 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           })}
         </nav>
         <div className="eng-draw-workspace">
-          <header className="eng-draw-caption">
+          <DrawingSurface key={current.preview} sheet={current}>
             <div><h3>{current.name}</h3><p>{[current.code, label, (reference || reuse) && base?.label].filter(Boolean).join(" · ")}</p></div>
             {(reference || reuse) && base && <small>{[base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ")} mm</small>}
-          </header>
-          <DrawingSurface key={current.preview} sheet={current} />
+          </DrawingSurface>
           {pendingDraft && !reference && <small className="eng-draw-note">图纸对应已保存的 {label}。</small>}
         </div>
       </div> : showingPaper && <div className="eng-draw-empty">

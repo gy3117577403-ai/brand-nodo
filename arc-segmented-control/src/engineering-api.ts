@@ -298,6 +298,7 @@ export interface CabinetDrawingSheet {
   category: "assembly" | "formed" | "flat" | "weld" | "schedule" | "bom";
   code: string;
   preview: string;
+  hiddenPreview?: string;
   dwg: string;
   cut: string | null;
 }

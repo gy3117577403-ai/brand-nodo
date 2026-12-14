@@ -109,6 +109,15 @@ def sheet_preview(output, path):
         raise PreviewError("本版预览文件缺失或损坏") from error
 
 
+def hidden_preview(output, entry, path, main):
+    if entry["category"] != "assembly" or entry["part"] != "assembly" or path != "preview/assembly-hidden.svg":
+        raise PreviewError("总装图隐藏线预览与当前图纸不符")
+    other = sheet_preview(output, path)
+    if main == other or xml.fromstring(main).attrib != xml.fromstring(other).attrib:
+        raise PreviewError("总装图隐藏线预览与主图不一致")
+    return other
+
+
 def base_index(root, exchange, payload):
     params = payload["parameters"]
     kind = params["configuration"]["kind"]
@@ -332,6 +341,10 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
             files[key + ".dxf"] = (name + "·切割.dxf", file_bytes(output, paths[key + "c"]))
         sheets.append({"key": key, "name": name, "category": category,
                        "code": (entry.get("attributes") or {}).get("图纸编号", "")})
+        if entry.get("oppositeEdges"):
+            other = hidden_preview(output, entry, paths.get(key + "h"), preview)
+            files[key + "-hidden.svg"] = (name + "·隐藏线.svg", other)
+            sheets[-1]["hasHiddenLines"] = True
     if not sheets or sheets[0]["category"] != "assembly":
         raise ValueError("本版缺少总装图")
     for key, (label, path) in DOWNLOADS.items():
@@ -405,6 +418,8 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
             key = sheet["key"]
             sheets.append({**sheet, "preview": f"{url}/{key}.svg", "dwg": f"{url}/{key}.dwg",
                            "cut": f"{url}/{key}.dxf" if sheet["category"] == "flat" else None})
+            if sheet["category"] == "assembly" and sheet.get("hasHiddenLines"):
+                sheets[-1]["hiddenPreview"] = f"{url}/{key}-hidden.svg"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
     if state == "failed":
@@ -462,7 +477,8 @@ def download_name(project, revision, asset, stored_name):
 
 
 def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):
-    need(re.fullmatch(r"(?:basis_\d{2}|d[1-9]\d{0,3}|bundle|step|bom|holes)\.(?:svg|dwg|dxf|csv|zip|step)", asset),
+    need(re.fullmatch(r"(?:basis_\d{2}|d[1-9]\d{0,3})\.(?:svg|dwg)|d[1-9]\d{0,3}(?:-hidden\.svg|\.dxf)"
+                      r"|bundle\.zip|step\.step|(?:bom|holes)\.csv", asset),
          "图纸地址无效。", 404)
     if asset.startswith("basis_"):
         return reference_file(base_index(root, exchange, payload), asset)
