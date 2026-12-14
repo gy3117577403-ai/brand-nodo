@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>选择身份 · NODO</title>
+  <link rel="stylesheet" href="/workbench-theme.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center;
+      padding: clamp(16px, 5vw, 48px); background: var(--well); color: var(--text);
+      font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    }
+    main { width: min(100%, 680px); min-width: 0; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { color: var(--accent); font: 700 30px/1.1 "Space Grotesk", sans-serif; letter-spacing: -.055em; }
+    .local { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 13px; }
+    h1 { font-size: clamp(24px, 4vw, 28px); line-height: 1.4; margin: 36px 0 20px; font-weight: 600; }
+    form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    button {
+      position: relative; text-align: left; display: grid; justify-items: start; padding: 22px;
+      background: var(--surface); color: inherit; font: inherit; cursor: pointer;
+      border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 2px 4px rgb(var(--shadow-rgb) / .03);
+    }
+    svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linecap: round;
+      stroke-linejoin: round; stroke-width: 1.7; color: var(--accent); }
+    .local svg { width: 16px; height: 16px; color: inherit; }
+    .arrow { position: absolute; top: 24px; right: 20px; width: 18px; height: 18px; color: var(--muted); }
+    strong { margin-top: 22px; font-size: 17px; font-weight: 600; }
+    button span { margin-top: 3px; font-size: 13px; color: var(--secondary); }
+    button:hover, button:focus-visible { background: var(--hover); border-color: var(--selected-line); }
+    button:hover .arrow, button:focus-visible .arrow { color: var(--accent); }
+    button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    button:active { background: var(--selected); }
+    [role="alert"] { color: var(--overdue); }
+    @media (prefers-reduced-motion: no-preference) {
+      button { transition: border-color .15s, background-color .15s; }
+      .arrow { transition: transform .15s; }
+      button:hover .arrow { transform: translateX(3px); }
+    }
+    @media (max-width: 620px) {
+      form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      button { padding: 16px 14px; }
+      .arrow { top: 19px; right: 14px; }
+      strong { margin-top: 14px; }
+      h1 { margin: 24px 0 16px; }
+    }
+    @media (max-width: 335px) {
+      form { grid-template-columns: 1fr; }
+      button { grid-template-columns: 36px 1fr; align-items: center; padding: 12px 16px; }
+      button svg:first-child { grid-row: span 2; }
+      strong, button span { margin: 0; }
+      .arrow { top: calc(50% - 9px); }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; --well: #121915; --surface: #1b2520; --edge: #3a4d42;
+        --text: #e7efea; --secondary: #b6c6bd; --muted: #98aca1; --accent: #a3d9c0;
+        --hover: #25352c; --selected: #294036; --selected-line: #75b89c; --focus: #8dceb2; --overdue: #eba78e; }
+    }
+  </style>
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+    <symbol id="sales" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 12q10 5 20 0M12 13v3"/></symbol>
+    <symbol id="admin" viewBox="0 0 24 24"><path d="M12 2c3 2 5 3 9 4v5q0 7-9 11-9-4-9-11V6c4-1 6-2 9-4Z"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="engineering" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="lead" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m0-17a4 4 0 0 1 0 8m2 3q4 1 4 5v1"/></symbol>
+    <symbol id="costing" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h8m-8 5h.1m3.9 0h.1m3.9 0h.1M8 17h.1m3.9 0h.1M16 16v2"/></symbol>
+    <symbol id="other" viewBox="0 0 24 24"><circle cx="8" cy="7" r="4"/><path d="M1 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m0-12h7m-3-3 3 3-3 3"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  </svg>
+  <main>
+    <header><span class="brand">NODO</span><span class="local"><svg aria-hidden="true"><use href="#monitor"/></svg>本机预览</span></header>
+    <h1>选择登录身份</h1>
+    $feedback
+    <form action="$action" method="post">$buttons</form>
+  </main>
+</body>
+</html>
