@@ -49,6 +49,8 @@ class Desk:
         if self.admin or not self.actor or row["owner"] == self.me:
             return True
         data = json.loads(row["data"])
+        if data.get("pendingOwner") and not row["owner"] and not data.get("poolTeam"):
+            return True
         return bool(self.team and data.get("poolTeam") == self.team and not data.get("paused"))
 
     def row(self, key):
@@ -75,7 +77,7 @@ class Desk:
             return info
         if detail:
             c = customers.get(self.db, self.company, c["id"])
-            if self.admin and c.get("imported"):
+            if (self.admin or c.get("pendingOwner")) and c.get("imported"):
                 source = self.db.execute("""SELECT original FROM customer_import_sources
                     WHERE company=? AND customer_id=?""", (self.company, c["id"])).fetchone()
                 if source:
@@ -84,7 +86,7 @@ class Desk:
                         assistants=list(dict.fromkeys(original["业务员"+str(i)] for i in range(2, 7)
                                                        if original.get("业务员"+str(i)))))
         c["canManage"] = bool(self.actor) and (self.admin or (self.supervisor and c["ownerId"] == self.me))
-        c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me)
+        c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me or bool(c.get("pendingOwner")))
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:
             c["ownerName"] = self.actor.name
@@ -92,11 +94,11 @@ class Desk:
 
     def directory(self):
         rows = self.db.execute("""SELECT * FROM customers WHERE company=? AND json_extract(data,'$.trashed') IS NULL AND
-            (? OR owner=? OR (owner='' AND json_extract(data,'$.poolTeam')=?))
+            (? OR owner=? OR (owner='' AND (json_extract(data,'$.poolTeam')=? OR json_extract(data,'$.pendingOwner')=1)))
             ORDER BY serial DESC""", (self.company, self.admin or not self.actor, self.me, self.team))
         return [self.view(r) for r in rows if self.visible(r)]
 
-    def save(self, key, raw):
+    def save(self, key, raw, *, source=""):
         old = self.row(key) if key else None
         if old:
             need(not json.loads(old["data"]).get("poolTeam"), "请先完成公海认领。", 409)
@@ -109,9 +111,11 @@ class Desk:
         owner = old["owner"] if old else self.me
         team = self.people.get(owner, {}).get("team", self.team)
         allowed = {pid for pid, p in self.people.items() if p["team"] == team}
+        pending = old and not owner and json.loads(old["data"]).get("pendingOwner")
+        own_only = bool(self.actor and not self.admin and not pending)
+        attribution = (self.actor.name if self.actor else self.me) + ((" · " + source) if source else "")
         out = customers.save(self.db, self.company, self.me, raw, updating=bool(key),
-                             private=bool(self.actor and not self.admin), own_only=bool(self.actor and not self.admin),
-                             members=allowed)
+                             private=own_only, own_only=own_only, members=allowed, attribution=attribution)
         return self.view(self.row(out["id"]), True)
 
     def change(self, key, raw):

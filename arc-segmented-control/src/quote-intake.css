@@ -112,7 +112,7 @@
   --border: var(--edge);
   --radius-control: 8px;
   --control-height-md: 38px;
-  width: min(430px, calc(100vw - 24px));
+  width: min(512px, calc(100vw - 24px));
 }
 .quick-quote-form { display: grid; gap: 12px; }
 .quick-quote-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 3px; }

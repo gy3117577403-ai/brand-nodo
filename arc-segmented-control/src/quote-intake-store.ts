@@ -19,6 +19,7 @@ export interface IntakeLine {
 export interface IntakeSource { id: string; name: string; customer?: string }
 export interface DraftInput {
   requestId: string;
+  pendingLink?: boolean;
   kind: IntakeKind;
   originInquiryId?: string;
   companyId: string;
@@ -107,13 +108,39 @@ export async function loadIntake(workspace: Workspace): Promise<DraftRecord[]> {
   try {
     return await new Promise<DraftRecord[]>((resolve, reject) => {
       const request = db.transaction(storeName).objectStore(storeName).index("workspace").getAll([workspace.companyId, workspace.ownerId]);
-      request.onsuccess = () => resolve(request.result.reverse());
+      request.onsuccess = () => resolve(request.result.filter((item: DraftRecord) => !item.pendingLink).reverse());
       request.onerror = () => reject(request.error);
     });
   } finally { db.close(); }
 }
 
-export async function forgetQuoteDraft(workspace: Workspace, requestId: string) {
+export type LinkedParty = Required<Pick<DraftInput, "customer" | "customerId" | "contactId" | "customerSnapshot">>;
+
+// Publish the reserved number only after the server has committed the customer and its link.
+// Read the latest record in the same write transaction to preserve files and lines edited in another tab.
+export async function updateIntakeParty(workspace: Workspace, requestId: string, party: LinkedParty) {
+  const db = await openDatabase(workspace);
+  try {
+    return await new Promise<DraftRecord | undefined>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      const drafts = tx.objectStore(storeName);
+      const lookup = drafts.index("requestId").get(requestId);
+      let updated: DraftRecord | undefined;
+      lookup.onsuccess = () => {
+        const draft: DraftRecord | undefined = lookup.result;
+        if (draft?.kind === "quote" && draft.companyId === workspace.companyId && draft.ownerId === workspace.ownerId) {
+          updated = { ...draft, ...party };
+          delete updated.pendingLink;
+          drafts.put(updated);
+        }
+      };
+      tx.oncomplete = () => resolve(updated);
+      tx.onabort = () => reject(new Error("草稿未能写入此浏览器，请检查存储空间后重试。"));
+    });
+  } finally { db.close(); }
+}
+
+export async function forgetQuoteDraft(workspace: Workspace, requestId: string, onlyPending = false) {
   const db = await openDatabase(workspace);
   try {
     await new Promise<void>((resolve, reject) => {
@@ -122,7 +149,7 @@ export async function forgetQuoteDraft(workspace: Workspace, requestId: string) 
       const lookup = drafts.index("requestId").get(requestId);
       lookup.onsuccess = () => {
         const draft: DraftRecord | undefined = lookup.result;
-        if (draft?.kind === "quote" && draft.companyId === workspace.companyId && draft.ownerId === workspace.ownerId) {
+        if (draft?.kind === "quote" && draft.companyId === workspace.companyId && draft.ownerId === workspace.ownerId && (!onlyPending || draft.pendingLink)) {
           drafts.delete(draft.key);
         }
       };

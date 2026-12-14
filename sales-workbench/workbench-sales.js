@@ -1562,6 +1562,24 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       label: quote?.stage === "costing" ? "待核算" : quote ? "待选型" : "" };
   }
 
+  function editQuoteCustomer(quote) {
+    if (!intake || quote !== outputQuote || !ownsQuote(quote)) return;
+    intake.editCustomer(quote.intake, quote.id, party => {
+      Object.assign(quote.intake, party);
+      quote.customer = party.customer;
+      if (quote.selection) Object.assign(quote.selection, party, { draftQuoteGenerated:false });
+      renderOutputAvailability();
+      onQuoteChanged();
+      try { localStorage.setItem(draftSignal, quote.intake.requestId); } catch { /* Same-tab view is current. */ }
+      const notice = document.createElement("div");
+      notice.className = "quote-party-ack";
+      notice.setAttribute("role","status");
+      notice.textContent = "已同步到客户管理和本单";
+      document.body.append(notice);
+      setTimeout(() => notice.remove(), 2600);
+    });
+  }
+
   function renderOutputAvailability() {
     const approved = Boolean(outputQuote?.versionId && outputQuote.approved.lineCount > 0 &&
       (!outputQuote.previewRecord || intakeOptions.allowQuoteSimulation));
@@ -1613,6 +1631,19 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const metadata = recordPage.querySelector("#sales-output-record-meta");
     metadata.hidden = !outputQuote;
     metadata.textContent = outputQuote ? [outputQuote.version ?? "草稿", outputQuote.owner ?? outputQuote.intake?.owner].filter(Boolean).join(" · ") : "";
+    if (writable && outputQuote.intake?.customerId && outputQuote.stage === "selection" &&
+        !outputQuote.versionId && !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion &&
+        !outputQuote.selection?.lines.some(line => line.status === "submitted" || line.receipt)) {
+      const current = outputQuote;
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "quote-party-edit";
+      action.title = current.customer + " · 编辑客户资料";
+      action.textContent = "编辑客户资料";
+      action.disabled = busy;
+      action.addEventListener("click", () => editQuoteCustomer(current));
+      metadata.append(action);
+    }
     const order = linkedSalesOrder(outputQuote);
     const version = outputQuote?.approved;
     if (outputDispatch) {
@@ -2625,10 +2656,13 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       });
     },
     get pipelineQuotes() {
-      const byCode = new Map(workbenchRecords(currentQuotes()).map(quote => [quote.id, quote]));
-      return [...byCode.values()].map(quote => ({
+      const byRequest = new Map(workbenchRecords(currentQuotes()).map(quote => [
+        quote.requestId ?? quote.intake?.requestId ?? quote.id, quote
+      ]));
+      return [...byRequest.values()].map(quote => ({
         ...quote, statusLabel: stages[quote.stage].label, statusTone: stages[quote.stage].tone,
-        customerId: quote.intake?.customerId ?? (quote.requestId && findDraft(quote.id, quote.requestId)?.intake?.customerId)
+        customerId: quote.intake?.customerId ?? quote.approved?.customerId ??
+          (quote.requestId && findDraft(quote.id, quote.requestId)?.intake?.customerId)
       }));
     },
     get sentQuotes() { return currentSentQuotes(); },

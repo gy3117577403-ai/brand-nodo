@@ -18,7 +18,7 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   assert.deepEqual(await rows.locator("td").allInnerTexts(),["云岫资料组0123","待分配","雨澄",""]);
   await rows.locator("td").last().click();
   await panel().getByText("原经办",{exact:true}).waitFor();
-  assert.equal(await button("新建报价",panel()).count(),0);
+  assert.equal(await button("新建报价",panel()).count(),1);
   await shot("customer-import-profile");
   await more();
   await button("移入回收站",removal).waitFor();
@@ -41,10 +41,12 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   await click("关闭回收站",bin);
   await unmounted(".crm-recycle");
   await rows.filter({hasText:"云岫资料组0123"}).waitFor();
-  await search.fill("云岫资料组000");
+  await search.fill("云岫资料组");
   await click("多选");
   const checks=page.locator(".customer-table tbody input[type=checkbox]");
-  await checks.nth(0).check({force:true});await checks.nth(1).check({force:true});
+  await checks.nth(0).check({force:true});
+  await jump.selectOption({value:"2"});
+  await checks.nth(1).check({force:true});
   await click("删除所选（2）");
   await button("移入回收站（2 家）",removal).waitFor();
   assert.equal(await removal.locator("li").count(),2);
@@ -67,9 +69,9 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   await search.fill("云栖技术协作站");
   await click("云栖技术协作站");
   await more();
-  await removal.getByText("需先处理认领审批",{exact:true}).waitFor();
-  assert.equal(await button("移入回收站",removal).count(),0);
-  await click("返回",removal);await unmounted(".crm-remove");await close();
+  await removal.getByText("将关闭认领申请",{exact:true}).waitFor();
+  assert.equal(await button("移入回收站",removal).count(),1);
+  await click("取消",removal);await unmounted(".crm-remove");await close();
   await page.setViewportSize({width:1460,height:900});
   await search.fill("北岫装配一组");
   await click("北岫装配一组");
@@ -87,6 +89,7 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   assert.equal((await agent.request.get(src+"/api/customers/recycle")).status(),403);
   assert.equal((await agent.request.post(src+"/api/customers/recycle",{data:{action:"trash",items:[]},
     headers:{Origin:src,"X-NODO-Request":"customers"}})).status(),403);
-  assert(!(await agent.locator(".customer-table").innerText()).includes("云岫资料组"));
-  console.log("PASS claim guard, sales UI and API isolation");
+  await agent.getByRole("searchbox",{name:"搜索客户"}).fill("云岫资料组0123");
+  await agent.getByRole("button",{name:"云岫资料组0123"}).waitFor();
+  console.log("PASS claim warning, pending visibility, sales recycle isolation");
 };

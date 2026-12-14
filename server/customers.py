@@ -20,6 +20,17 @@ CREATE TABLE IF NOT EXISTS customer_changes(
     recorded_at TEXT NOT NULL, fields TEXT NOT NULL,
     PRIMARY KEY(company,customer_id,revision)
 );
+CREATE TABLE IF NOT EXISTS customer_unfiled_trash(
+    id TEXT PRIMARY KEY, company TEXT NOT NULL, name TEXT NOT NULL, sources TEXT NOT NULL,
+    removed_at TEXT NOT NULL, removed_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quote_customer_links(
+    company TEXT NOT NULL, request_id TEXT NOT NULL, actor TEXT NOT NULL,
+    customer_id TEXT NOT NULL REFERENCES customers(id), changed_at TEXT NOT NULL,
+    fingerprint TEXT NOT NULL, customer_revision INTEGER NOT NULL,
+    PRIMARY KEY(company, request_id)
+);
+CREATE INDEX IF NOT EXISTS quote_customer_recent ON quote_customer_links(company, actor, changed_at);
 CREATE TABLE IF NOT EXISTS customer_import_sources(
     company TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id), batch TEXT NOT NULL,
     source_key TEXT NOT NULL, source_line INTEGER NOT NULL, original TEXT NOT NULL,
@@ -42,6 +53,10 @@ def normalized(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+def compact_name(text):
+    return normalized(text).replace(" ", "")
+
+
 def require_available(data, *, assigning=False):
     need(not data.get("trashed"), "该客户已移入回收站。", 409)
     need(assigning or not data.get("pendingOwner"), "请先分配客户负责人，再办理新业务。", 409)
@@ -57,8 +72,8 @@ def check_business(db, company, header):
         need(row, "找不到关联的客户档案。", 409)
         require_available(json.loads(row[0]))
     elif header.get("customer"):
-        rows = db.execute("SELECT data FROM customers WHERE company=? AND name_key=?",
-                          (company, normalized(header["customer"])))
+        rows = db.execute("SELECT data FROM customers WHERE company=? AND replace(name_key,' ','')=?",
+                          (company, compact_name(header["customer"])))
         candidates = (json.loads(row[0]) for row in rows)
         need(not any(c.get("paused") or c.get("poolTeam") or c.get("pendingOwner") or c.get("trashed")
                      for c in candidates),
@@ -137,7 +152,7 @@ def child_rows(data, field, *, incomplete=()):
     return result
 
 
-def save(db, company, owner, raw, *, updating=False, own_only=False, private=False, members=None):
+def save(db, company, owner, raw, *, updating=False, own_only=False, private=False, members=None, attribution=""):
     key = uid(raw.get("id"))
     old = db.execute("SELECT * FROM customers WHERE id=? AND company=?", (key, company)).fetchone()
     need(not old or not json.loads(old["data"]).get("trashed"), "找不到此公司的客户档案。", 404)
@@ -168,8 +183,8 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
     if not old or old["name_key"] != name_key:
         check_business(db, company, {"customer": data["name"]})
         same = db.execute(
-            "SELECT 1 FROM customers WHERE company=? AND name_key=? AND (? IS NULL OR owner=?) LIMIT 1",
-            (company, name_key, owner if private else None, owner),
+            "SELECT 1 FROM customers WHERE company=? AND id<>? AND replace(name_key,' ','')=? LIMIT 1",
+            (company, key, compact_name(name_key)),
         ).fetchone()
         need(not same or raw.get("allowSameName") is True, "已有同名客户，请先核对档案，或确认另建。", 409)
     incomplete = {p["id"] for p in previous.get("contacts", []) if p.get("needsName")}
@@ -212,14 +227,16 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
         db.execute("INSERT INTO customers(id,company,serial,owner,name_key,revision,data) VALUES(?,?,?,?,?,1,?)",
                    (key, company, number, owner, name_key, encoded(data)))
     if fields:
+        if attribution:
+            fields.append(attribution)
         db.execute("INSERT INTO customer_changes VALUES(?,?,?,?,?)",
                    (company, key, revision, datetime.now(timezone.utc).isoformat(), encoded(fields)))
     return get(db, company, key)
 
 
-def quotation_party(db, company, customer_id, contact_id, *, owner=None, private=False):
+def quotation_party(db, company, customer_id, contact_id, *, owner=None, private=False, draft=False):
     customer = get(db, company, customer_id, owner=owner, private=private)
-    require_available(customer)
+    require_available(customer, assigning=draft)
     contact = None
     if contact_id:
         contact = next((c for c in customer["contacts"] if c["id"] == uid(contact_id)), None)
@@ -233,7 +250,7 @@ def quotation_party(db, company, customer_id, contact_id, *, owner=None, private
 
 def report_profile(db, company, customer_id):
     row = db.execute(
-        "SELECT data FROM customers WHERE id=? AND company=? AND json_extract(data,'$.trashed') IS NULL", (customer_id, company),
+        "SELECT data FROM customers WHERE id=? AND company=?", (customer_id, company),
     ).fetchone() if customer_id else None
     value = json.loads(row["data"]) if row else {}
     return {"industry": string(value.get("industry"), 200), "alias": string(value.get("alias"), 500)}

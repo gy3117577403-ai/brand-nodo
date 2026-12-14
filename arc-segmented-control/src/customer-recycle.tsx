@@ -33,27 +33,25 @@ export function RemovalDialog({targets, linked, loading, dismiss, complete, refr
   targets:RemoveTarget[]; linked:(id:string)=>boolean; loading:boolean;
   dismiss:()=>void;complete:(message:string)=>void;refresh:()=>void;
 }){
-  const [blocked,setBlocked]=useState<Map<string,string>>();
+  const [warnings,setWarnings]=useState<Map<string,string>>();
   const [error,setError]=useState("");
   const [attempt,retry]=useState(0);
   const [busy,setBusy]=useState(false);
   const guard=useRef(false);
   useEffect(()=>{
-    setBlocked(undefined);setError("");
+    setWarnings(undefined);setError("");
     if(!targets.length)return;
     const controller=new AbortController();
-    const records=targets.filter(r=>!r.unfiled);
-    if(!records.length){setBlocked(new Map());return;}
-    void previewRemoval(records,controller.signal).then(result=>{
-      if(!controller.signal.aborted)setBlocked(new Map(result.blocked.map(r=>[r.id,r.reason])));
+    void previewRemoval(targets,controller.signal).then(result=>{
+      if(!controller.signal.aborted)setWarnings(new Map(result.affected.map(r=>[r.id,
+        [r.claim?"将关闭认领申请":"",r.linked?"保留关联单据":""].filter(Boolean).join(" · ")])));
     }).catch(e=>{if(!controller.signal.aborted)setError(errorText(e));});
     return ()=>controller.abort();
   },[targets,attempt]);
-  const reason=(c:RemoveTarget)=>c.unfiled?"待建档，原单据需保留":blocked?.get(c.id)||(linked(c.id)?"已关联业务单据，只能停用":"");
-  const locked=targets.filter(c=>reason(c)).length;
-  const ready=blocked&&!loading&&!error;
+  const reason=(c:RemoveTarget)=>c.unfiled?"待建档 · 保留原单据":warnings?.get(c.id)||(linked(c.id)?"保留关联单据":"");
+  const ready=warnings&&!loading&&!error;
   async function remove(){
-    if(!ready||locked||guard.current)return;
+    if(!ready||guard.current)return;
     guard.current=true;setBusy(true);
     try {
       const count=await moveCustomers("trash",targets);
@@ -62,8 +60,8 @@ export function RemovalDialog({targets, linked, loading, dismiss, complete, refr
     finally{guard.current=false;setBusy(false);}
   }
   return <Dialog open={targets.length>0} onOpenChange={v=>{if(!v&&!guard.current)dismiss();}}>
-    <DialogContent className="arc-workbench-theme crm-dialog crm-remove" title={ready&&locked?"所选客户暂不能删除":"移入回收站？"}
-      description={ready&&locked?"请取消勾选受保护的客户，本次不会删除任何档案。":"移入后不能再用于新业务，管理员可在回收站恢复。"}
+    <DialogContent className="arc-workbench-theme crm-dialog crm-remove" title="移入回收站？"
+      description="移入后不再用于新业务。保留历史报价、订单和图纸，管理员可恢复。"
       closeLabel="关闭删除确认" onInteractOutside={e=>{if(busy)e.preventDefault();}}
       onEscapeKeyDown={e=>{if(busy)e.preventDefault();}}>
       <ul className="crm-removal-list">{targets.map(c=><li key={c.id}>
@@ -71,9 +69,9 @@ export function RemovalDialog({targets, linked, loading, dismiss, complete, refr
       </li>)}</ul>
       {error?<p role="alert" className="customer-error">{error}</p>:!ready&&<p role="status">正在核对关联业务…</p>}
       <div className="crm-actions">
-        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={dismiss}>{locked?"返回":"取消"}</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={dismiss}>取消</Button>
         {error?<Button size="sm" onClick={()=>retry(v=>v+1)}>重新核对</Button>:
-          !locked&&<Button size="sm" className="crm-danger" onClick={remove} disabled={busy||!ready}>
+          <Button size="sm" className="crm-danger" onClick={remove} disabled={busy||!ready}>
             {busy?"正在移入…":targets.length>1?"移入回收站（"+targets.length+" 家）":"移入回收站"}</Button>}
       </div>
     </DialogContent>
@@ -113,7 +111,7 @@ export function RecycleDialog({open,close}:{open:boolean;close:()=>void}){
     finally{guard.current=false;setBusy(false);}
   }
   return <Dialog open={open} onOpenChange={v=>{if(!v&&!guard.current)close();}}>
-    <DialogContent title="客户回收站" description="恢复后保留原客户编号、归属及使用状态。" closeLabel="关闭回收站"
+    <DialogContent title="客户回收站" description="恢复原档案或待建档记录。已关闭的认领申请不会重启。" closeLabel="关闭回收站"
       className="arc-workbench-theme crm-dialog crm-recycle" onEscapeKeyDown={e=>{
         if(busy||pending){e.preventDefault();if(!busy)setPending(undefined);}
       }} onInteractOutside={e=>{if(busy)e.preventDefault();}}>

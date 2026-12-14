@@ -295,6 +295,7 @@ def version_view(db, row, detail=False):
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
         "customerAlias": alias, "cabinetQuantity": cabinet_count,
+        **({"customerId": header["customerId"]} if header.get("customerId") else {}),
         "submittedAt": review["submitted_at"] if review else None,
         "material": snapshot["material"], "process": snapshot["process"], "validUntil": snapshot["validUntil"],
         "amountCents": snapshot["amountCents"], "lineCount": len(snapshot["lines"]), "firstLine": first,
@@ -332,7 +333,8 @@ def get_version(db, company, owner, version_id):
 def sales_orders(db, company, owner=None, *, team=None):
     if not db.execute("SELECT 1 FROM quote_order_sources WHERE company=?", (company,)).fetchone():
         return None
-    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner
+    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner,
+                    json_extract(q.header,'$.customerId') AS customer_id
              FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
              JOIN quotes q ON q.id=v.quote_id AND q.company=v.company WHERE o.company=?"""
     params = (company,) if owner is None else (company, owner)
@@ -356,6 +358,7 @@ def sales_orders(db, company, owner=None, *, team=None):
             continue
         result.append({
             **snapshot, "id": row["id"], "owner": row["owner"], "confirmedOn": row["confirmed_at"],
+            **({"customerId": row["customer_id"]} if row["customer_id"] else {}),
             "sourceQuote": {"quoteId": row["quote_id"], "code": row["code"], "version": f'V{row["number"]}',
                             "versionId": row["version_id"]},
         })

@@ -87,6 +87,8 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
   }, [entry.id, entry.revision, entry.unfiled, entry.poolTeam, historyAttempt]);
   const c = detail && detail.revision === entry.revision ? detail : entry;
   const main = defaultContact(c);
+  const quotes=documents.filter(d=>d.kind.includes("报价"));
+  const latestQuote=quotes.map(q=>q.date).filter(Boolean).sort().at(-1);
   const latestOrder = orders?.map(o=>o.confirmedOn).filter(Boolean).sort().at(-1);
   const address = c.addresses.find(item => item.kind === "delivery" && item.isDefault);
   const result = metrics(documents, orders);
@@ -100,6 +102,12 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
       date: displayDate(item.confirmedOn), amount: amountText(item.amount), status: item.stageLabel || "—" })),
   ];
   const businessHistory = <section className="customer-profile-block"><h3>业务往来</h3>
+    {tab==="business"&&history.length>0&&<dl className="customer-profile-metrics customer-metrics">
+      <ReadField label="报价单数" value={String(new Set(quotes.map(q=>q.key)).size)}/>
+      <ReadField label="最近报价" value={latestQuote&&displayDate(latestQuote)}/>
+      <ReadField label="累计成交额" value={amountText(result.total)}/>
+      <ReadField label="最近成交" value={latestOrder&&displayDate(latestOrder)}/>
+    </dl>}
     {history.length ? <div className="customer-profile-table"><SortableDataTable rows={history} columns={historyColumns}
       rowKey="key" caption="业务往来" defaultSort={{ key: "date", direction: "desc" }}/></div> :
       <p className="customer-muted">暂无关联的询价、报价或订单</p>}
@@ -158,11 +166,11 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         </div>
       </div>
       {!c.poolTeam&&<div className="customer-profile-actions">
-        {available(c) && <>
+        {!c.paused && <>
         <Button type="button" className="customer-primary" size="sm" onClick={openQuote}><Plus size={15}/>新建报价</Button>
-        {openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}</>}
+        {available(c) && openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}</>}
         {(entry.unfiled || c.canEdit !== false) && <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>{entry.unfiled ? "建立档案" : "编辑资料"}</Button>}
-        {c.pendingOwner&&!c.paused&&<span className="customer-muted">分配负责人后可办理新业务</span>}
+        {c.pendingOwner&&!c.paused&&<span className="customer-muted">可建报价草稿，提交前请先分配负责人</span>}
         {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
       </div>}
     </header>
@@ -186,7 +194,8 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
             <ReadField label="跟进状态" value={c.status}/>
             <ReadField label="联系人" value={main?.name}/><ReadField label="手机" value={main?.mobile}/><ReadField label="联系电话" value={main?.phone}/>
             <ReadField label="联系邮箱" value={main?.email}/><ReadField label="收货地址" value={address?.address}/>
-            <ReadField label="最近成交" value={latestOrder && displayDate(latestOrder)}/></dl>
+            <ReadField label="最近报价" value={latestQuote && displayDate(latestQuote)}/>
+          <ReadField label="最近成交" value={latestOrder && displayDate(latestOrder)}/></dl>
             {c.notes && <p className="customer-notes">{c.notes}</p>}
           </section>
           <div className="crm-side">
@@ -262,10 +271,12 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         </>}
       </TabsContent>
       <TabsContent value="business">
+        {businessHistory}
+        {(c.profile?.industry || c.profile?.scale || c.profile?.purchasing || result.changes>0)&&
         <dl className="customer-profile-metrics customer-facts"><ReadField label="主营业务" value={c.profile?.industry}/>
           <ReadField label="企业规模" value={c.profile?.scale}/><ReadField label="采购模式" value={c.profile?.purchasing}/>
-          <ReadField label="图纸变更" value={result.changes + " 次"}/></dl>
-        <div className="customer-profile-grid">
+          <ReadField label="图纸变更" value={result.changes + " 次"}/></dl>}
+        {(Boolean(totalsByType.size) || hasOrderDates)&&<div className="customer-profile-grid">
           <section className="customer-info-panel"><h3>产品结构占比</h3>
             {totalsByType.size && result.total ? <dl className="customer-facts">{[...totalsByType].map(([label, value]) =>
               <ReadField key={label} label={label} value={rateText(value / result.total!) + " · " + amountText(value)}/>)}</dl> :
@@ -273,8 +284,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
           <section className="customer-info-panel"><h3>近 6 个月成交趋势</h3>
             {hasOrderDates ? <dl className="customer-facts">{[...byMonth].map(([label, value]) => <ReadField key={label} label={label} value={amountText(value)}/>)}</dl> :
               <p className="customer-muted">暂无可核验的成交记录</p>}</section>
-        </div>
-        {businessHistory}
+        </div>}
       </TabsContent>
       <TabsContent value="compare">
         <div className="customer-profile-grid">

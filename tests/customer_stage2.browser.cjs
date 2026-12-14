@@ -33,6 +33,11 @@ async function run(){
    await fs.mkdir(out,{recursive:true});
    await open("admin");
    await button("导入预检").waitFor();
+   if(process.argv.includes("--link")){
+     await require("./customer_quote.browser.cjs")({page,src,open,button,click,panel,close,shot});
+     assert.deepEqual(errors,[]);
+     return;
+   }
    if(process.argv.includes("--recycle")){
      await require("./customer_recycle.browser.cjs")({page,src,open,button,click,panel,close,shot});
      assert.deepEqual(errors,[]);
@@ -193,8 +198,10 @@ async function run(){
        assert(await dialog.locator("#intake-contact").evaluate(e=>e===document.activeElement));
      await shot("customer-inquiry");
      }else{
-       await dialog.getByText(/已关联 KH-.*季澜/).waitFor();
-       assert.equal(await dialog.getByLabel("客户名称").inputValue(),"青栖云桥器件联络组");
+       await dialog.getByText(/已关联 KH-/).waitFor();
+       assert((await dialog.locator("select option:checked").innerText()).includes("季澜"));
+       if(await dialog.locator("#quote-customer").getAttribute("aria-expanded")==="true")await page.keyboard.press("Escape");
+       assert.equal(await dialog.locator("#quote-customer").inputValue(),"青栖云桥器件联络组");
      }
      await page.keyboard.press("Escape");
      await dialog.waitFor({state:"hidden"});

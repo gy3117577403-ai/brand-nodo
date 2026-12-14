@@ -8,13 +8,15 @@ import FileDropzone from "./arc/file-dropzone/file-dropzone";
 import { Input } from "./arc/input/input";
 import { Combobox } from "./arc/combobox/combobox";
 import { CustomerEditor } from "./customer-editor";
-import { available, customerLabel, defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Contact, type Customer } from "./customers-api";
+import { available, quotable, customerLabel, defaultContact, newCustomer, searchTerms, useCustomers, type Contact, type Customer } from "./customers-api";
 import { Textarea } from "./arc/textarea/textarea";
 import { draftQuoteDrawings, openSelection, type Original, type SelectionDoc } from "./selection-api";
 import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
 import "./quote-intake.css";
+import { QuickQuoteIntake, EditQuoteCustomer } from "./quote-customer";
+import type { LinkedParty } from "./quote-intake-store";
 
-interface IntakeOptions {
+export interface IntakeOptions {
   owner: string;
   ownerId: string;
   company: string;
@@ -23,7 +25,7 @@ interface IntakeOptions {
   getProjects: () => IntakeSource[];
   onCreated: (draft: SalesDraft, selection?: SelectionDoc) => void;
 }
-interface Session {
+export interface Session {
   id: string;
   kind: IntakeKind;
   trigger: HTMLElement | null;
@@ -45,82 +47,6 @@ function partyContact(person?: Contact | null) {
   if (!person) return null;
   const { id, name, role, department, phone, mobile, email, isDefault } = person;
   return { id, name, role, department, phone, mobile, email, isDefault };
-}
-
-function QuickQuoteIntake({ open, session, options, close }: {
-  open: boolean; session: Session; options: IntakeOptions; close: () => void;
-}) {
-  const [name, setName] = useState(session.customer?.name ?? session.customerName ?? "");
-  const directory = useCustomers(open);
-  const linked = session.customer?.name === name.trim() ? session.customer : undefined;
-  const match = linked && (directory.loaded ? directory.items.find(c => c.id === linked.id) : linked);
-  const blocked = linked ? !match || !available(match) || match.name !== linked.name :
-    directory.items.some(c => !available(c) && normalizedName(c.name) === normalizedName(name));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const locked = useRef(false);
-  const saved = useRef(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (locked.current) return;
-    const customerName = name.trim();
-    if (!customerName) {
-      setError("请输入客户名称。");
-      input.current?.focus();
-      return;
-    }
-    if (blocked || (linked && !directory.loaded)) {
-      setError(blocked ? "客户已停用、待分配或资料有变，请返回档案核对。" :
-        directory.error || "正在核对客户档案，请稍后再试。");
-      input.current?.focus();
-      return;
-    }
-    locked.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      const contact = match ? defaultContact(match) : undefined;
-      const draft = await saveIntake({
-        requestId: session.id, kind: "quote", ownerId: options.ownerId, companyId: options.companyId,
-        owner: options.owner, company: options.company, customer: customerName,
-        customerId: match?.id, contactId: contact?.id,
-        customerSnapshot: match ? { name: match.name, code: match.code, contact: partyContact(contact),
-          addresses: match.addresses.filter(address => address.isDefault) } : undefined,
-        project: null, source: "", due: "", lines: []
-      });
-      saved.current = true;
-      close();
-      options.onCreated(asSalesDraft(draft));
-    } catch {
-      setError("无法保存报价草稿，请检查此浏览器的存储空间后重试。");
-    } finally {
-      locked.current = false;
-      setSaving(false);
-    }
-  }
-
-  return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current) close(); }}>
-    <DialogContent id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="新建报价"
-      onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); }}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        if (!saved.current && session.trigger?.isConnected) session.trigger.focus({ preventScroll: true });
-      }}>
-      <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate>
-        <Input ref={input} label="客户名称" placeholder="输入客户名称" value={name} maxLength={200} required disabled={saving} aria-invalid={Boolean(error)}
-          onChange={event => { setName(event.currentTarget.value); setError(""); }} />
-        {match && !blocked && <p className="crm-quote-link">{["已关联 " + match.code, defaultContact(match)?.name].filter(Boolean).join(" · ")}</p>}
-        {linked && directory.error && <button type="button" className="customer-text-button" onClick={()=>void directory.reload()}>重新核对档案</button>}
-        {error && <p className="intake-error" role="alert">{error}</p>}
-        <div className="quick-quote-actions">
-          <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={close}>取消</Button>
-          <Button type="submit" variant="primary" size="sm" loading={saving}>创建草稿</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>;
 }
 
 function DrawingFiles({ line, onChange }: { line: IntakeLine; onChange: (files: File[]) => void }) {
@@ -148,7 +74,7 @@ function QuoteIntake({ open, session, options, close }: {
   const [creating, setCreating] = useState<Customer | null>(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const visible = known && !directory.loaded && !directory.items.some(c => c.id === known.id) ? [known, ...directory.items] : directory.items;
-  const customers = visible.filter(available).map(c =>
+  const customers = visible.filter(c => available(c) || (session.draft?.intake.customerId === c.id && quotable(c))).map(c =>
     c.contacts.some(p => p.paused) ? { ...c, contacts:c.contacts.filter(p=>!p.paused) } : c);
   const customer = customers.find(c => c.id === customerId);
   const contact = customer?.contacts.find(p => p.id === contactId);
@@ -250,7 +176,7 @@ function QuoteIntake({ open, session, options, close }: {
     event.preventDefault();
     if (locked.current || pendingImport || creating) return;
     const originalParty = session.draft?.intake;
-    if (customerId && visible.some(c=>c.id === customerId && (!available(c) ||
+    if (customerId && visible.some(c=>c.id === customerId && (!(isInquiry ? available(c) : quotable(c)) ||
       c.contacts.some(p=>p.id===contactId && p.paused)))) {
       setErrors({customer:"客户或联系人已停用或待分配，请重新选择。"}); focusField("intake-customer"); return;
     }
@@ -471,6 +397,12 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
         projects: options.getProjects(), inquiries: options.getInquiries() };
       open = true;
       render();
+    },
+    editCustomer(target: {requestId:string;customerId:string;contactId?:string;key?:number}, code:string, done:(party:LinkedParty)=>void) {
+      if (open) return;
+      open=true;
+      session=null;
+      root.render(<EditQuoteCustomer options={options} target={target} code={code} done={done} close={close}/>);
     },
     complete(draft: SalesDraft) {
       if (open || draft.intake.kind !== "quote" || draft.intake.lines.length) return;

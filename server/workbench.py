@@ -24,6 +24,7 @@ import contracts
 import customers
 import customer_desk
 import customer_recycle
+import quote_customers
 import customer_preflight
 import engineering_cabinet
 import engineering_changes
@@ -308,12 +309,18 @@ def register(db, header, parts):
         k: string(header.get(k), 500)
         for k in ("code", "customer", "subject", "due", "source", "owner", "company", "createdAt")
     }
+    link = db.execute("SELECT actor,customer_id FROM quote_customer_links WHERE company=? AND request_id=?",
+                      (COMPANY, qid)).fetchone()
+    if link:
+        need(link["actor"] == db.owner and link["customer_id"] == header.get("customerId"),
+             "当前客户和已保存的草稿不一致，请刷新后重试。", 409)
+        customer_desk.Desk(db, COMPANY, principal, db.owner, principal.role if principal else "sales").row(header["customerId"])
     if "customerId" in header:
         need(header["customerId"], "请从客户档案选择报价客户。")
         info.update(customers.quotation_party(
             db, COMPANY, header["customerId"], header.get("contactId"),
-            owner=None if db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
-            private=bool(principal),
+            owner=None if link or db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
+            private=bool(principal), draft=bool(link),
         ))
     else:
         customers.check_business(db, COMPANY, info)
@@ -589,6 +596,7 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
 
 def submit(db, qid, data):
     doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
     require_review_editable(doc.get("review"))
     selected = data.get("lines")
     need(isinstance(selected, list) and 0 < len(selected) <= len(doc["lines"]), "请选择已确认的明细。")
@@ -749,6 +757,7 @@ def record_review_return(db, qid, version, reason, reviewer):
 
 def resubmit_quote_review(db, qid, data):
     doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
     review = doc.get("review")
     need(review and type(data.get("round")) is int and data["round"] == review["round"],
          "审核记录已变化，请刷新报价。", 409)
@@ -792,6 +801,7 @@ def check_sales_review_fields(fields):
 def submit_sales_review(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
     need(not doc.get("review") and not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
          "当前报价已进入审核或已有批准版本。", 409)
     settings = doc.get("draftQuoteOutput", {})
@@ -2344,9 +2354,11 @@ class Handler(BaseHTTPRequestHandler):
                 key = path[len(CUSTOMERS):].lstrip("/")
                 if self.command == "GET":
                     result = (customer_recycle.listing(desk) if key == "recycle" else
+                              quote_customers.suggestions(desk) if key == "quote" else
                               desk.options() if key == "options" else desk.view(desk.row(key), True)
                               if key else desk.directory())
                     if key == "options":
+                        result["hiddenSources"] = customer_recycle.hidden_sources(desk)
                         result["planning"] = staff_directory.available(self) and accounts.is_password_session(
                             accounts.read_token(self.headers.get("Cookie")))
                 else:
@@ -2363,12 +2375,16 @@ class Handler(BaseHTTPRequestHandler):
                     action = self.command == "POST" and key.endswith("/action")
                     updating = self.command == "PUT" and bool(key)
                     recycling = self.command == "POST" and key == "recycle"
-                    need(recycling or updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
+                    syncing = self.command == "POST" and key == "quote"
+                    need(syncing or recycling or updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
                     need(0 < length <= 512 * 1024, "客户资料过大。", 413)
                     data = json.loads(self.rfile.read(length))
                     need(isinstance(data, dict) and (not updating or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
-                    if recycling:
+                    if syncing:
+                        need(not deleted_draft_token(db, uid(data.get("requestId"))), "此报价草稿已删除。", 410)
+                        result = quote_customers.sync(desk, data)
+                    elif recycling:
                         result = customer_recycle.apply(desk, data)
                     else:
                         result = desk.change(uid(key[:-7]), data) if action else desk.save(key, data)

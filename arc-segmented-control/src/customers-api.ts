@@ -13,7 +13,7 @@ export const businessFields = {
 };
 export type BusinessKey = keyof typeof businessFields;
 export type Member = { id:string; name:string; account:string; number:string; department:string; team:string; sales:boolean; supervisor:boolean };
-export type DirectoryOptions = { admin:boolean; supervisor:boolean; planning:boolean; me:string; team:string; people:Member[] };
+export type DirectoryOptions = { admin:boolean; supervisor:boolean; planning:boolean; hiddenSources?: string[]; me:string; team:string; people:Member[] };
 export const accountLabel = (p:Member) => [p.name, p.number ? "工号 "+p.number : "账号 "+p.account,
   p.department, p.team].filter(Boolean).join(" · ");
 export const memberLabel = (desk:DirectoryOptions | undefined, id?:string) =>
@@ -47,9 +47,10 @@ export const normalizedName = (text: string) => text.normalize("NFKC").trim().re
 export const customerLabel = (c: Customer) => [c.name, c.code, c.region, defaultContact(c)?.name].filter(Boolean).join(" · ");
 export const searchTerms = (c: Customer) => [c.name, c.alias, c.code, c.region, c.category || "", c.sourceCode || "",
   c.ownerName || "", ...c.contacts.flatMap(p => [p.name, p.phone, p.mobile || "", p.email, p.department || ""])];
+export const quotable = (c:Customer) => !c.paused && !c.poolTeam;
 const changed = "brand-nodo.customers.changed";
 
-async function request<T>(url = "", method = "GET", data?: unknown, signal?:AbortSignal): Promise<T> {
+export async function request<T>(url = "", method = "GET", data?: unknown, signal?:AbortSignal): Promise<T> {
   const file = data instanceof File;
   const res = await fetch(workspaceApiOrigin + "/api/customers" + url, {
     method, cache: "no-store", signal,
@@ -68,7 +69,7 @@ export async function saveCustomer(customer: Customer, allowSameName: boolean) {
   return saved;
 }
 
-function notifyChanges() {
+export function notifyChanges() {
   window.dispatchEvent(new Event(changed));
   try { localStorage.setItem(changed, newRecordId()); } catch { /* Cross-tab refresh is optional. */ }
 }
@@ -84,12 +85,12 @@ export async function act(c:Customer, action:string, target:string) {
   return result.message;
 }
 
-export type CustomerRef = Pick<Customer,"id"|"name"|"code"|"revision">;
+export type CustomerRef = Pick<Customer,"id"|"name"|"code"|"revision"> & {unfiled?:boolean; sources?:string[]};
 export type RemovedCustomer = CustomerRef & {at:string; by:string};
 export const readRecycle = (signal:AbortSignal) => request<RemovedCustomer[]>("/recycle","GET",undefined,signal);
-const refs = (items:CustomerRef[]) => items.map(({id,revision})=>({id,revision}));
+const refs = (items:CustomerRef[]) => items.map(({id,revision,unfiled,name,sources})=>unfiled?{id,revision,unfiled,name,sources}:{id,revision});
 export const previewRemoval = (items:CustomerRef[],signal:AbortSignal) =>
-  request<{blocked:{id:string;reason:string}[]}>("/recycle","POST",{action:"preview",items:refs(items)},signal);
+  request<{affected:{id:string;linked:boolean;claim:boolean}[]}>("/recycle","POST",{action:"preview",items:refs(items)},signal);
 export async function moveCustomers(action:"trash"|"restore", items:CustomerRef[]) {
   const {count} = await request<{count:number}>("/recycle","POST",{action,items:refs(items)});
   notifyChanges();

@@ -68,7 +68,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
     void directoryOptions().then(result=>{if(live){setDesk(result);setOptionsError(false);}})
       .catch(()=>{if(live){setDesk(undefined);setOptionsError(true);}});
     return ()=>{live=false;};
-  },[active,canUseDirectory,attempt]);
+  },[active,canUseDirectory,attempt,items]);
   useEffect(()=>{
     if(active)return;
     setEditing(null);setChecking(false);setComparing(false);setDiscard(null);setDirty(false);setMarked([]);
@@ -88,9 +88,10 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const byOrder=useMemo(()=>groupByCustomer(orders??[]),[orders]);
   const {directory,byRecord}=useMemo(()=>{
     const assigned=groupByCustomer(documents);
+    const hidden=new Set(desk?.hiddenSources);
     const unfiled=new Map<string,CustomerEntry>();
     for(const doc of documents){
-      if(doc.customerId || !doc.customerName?.trim())continue;
+      if(doc.customerId || !doc.customerName?.trim() || hidden.has(doc.key))continue;
       const key="unfiled:"+normalizedName(doc.customerName);
       if(!assigned.has(key))assigned.set(key,[]);
       assigned.get(key)!.push(doc);
@@ -98,7 +99,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
         revision:0,alias:"",region:"",taxId:"",notes:"",status:"待建档",priority:false,contacts:[],addresses:[],unfiled:true});
     }
     return {directory:[...items,...unfiled.values()] as CustomerEntry[],byRecord:assigned};
-  },[items,documents]);
+  },[items,documents,desk?.hiddenSources]);
   const recordsFor=(c:CustomerEntry)=>byRecord.get(c.id)??[];
   const ordersFor=(c:CustomerEntry)=>c.unfiled||!orders?null:byOrder.get(c.id)??[];
   const owner=(c:Customer)=>!c.ownerId||c.poolTeam ? "" :
@@ -142,7 +143,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   const sorted=sortDataTableRows(filtered,sort);
   const pages=Math.max(1,Math.ceil(sorted.length/pageSize)), shownPage=Math.min(page,pages-1);
   const showing=sorted.slice(shownPage*pageSize,(shownPage+1)*pageSize);
-  const picked=showing.filter(c=>marked.includes(c.id));
+  const picked=sorted.filter(c=>marked.includes(c.id));
+  const here=new Set(showing.map(c=>c.id));
   function begin(c:Customer){
     lastRow.current=c.id;
     opener.current=null;
@@ -184,7 +186,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
   ];
   const limited=Boolean(term||filters.length||scope!=="all");
   const pendingCount=directory.length-items.length;
-  const removeTargets=(rows:CustomerEntry[])=>setRemoval(rows.map(({id,name,code,revision,unfiled})=>({id,name,code,revision,unfiled})));
+  const removeTargets=(rows:CustomerEntry[])=>setRemoval(rows.map(c=>({id:c.id,name:c.name,code:c.code,revision:c.revision,unfiled:c.unfiled,
+    sources:c.unfiled?Array.from(new Set(recordsFor(c).map(doc=>doc.key))):undefined})));
   const linked=(key:string)=>Boolean(byRecord.get(key)?.length || byOrder.get(key)?.length);
   const canView=canUseDirectory&&loaded&&!error;
   const canCompare=multi&&picked.length>=2;
@@ -232,7 +235,8 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
         }
       }}><SortableDataTable rows={showing} columns={columns} rowKey="id" caption="客户目录" defaultSort={sort}
         getSortLabel={(label,direction)=>label+(direction==="asc"?"，当前升序":direction==="desc"?"，当前降序":"，点击排序")}
-        onSortChange={v=>{setSort(v);resetPage();}} selectable={multi} selectedKeys={marked} onSelectionChange={setMarked}
+        onSortChange={v=>{setSort(v);resetPage();}} selectable={multi} selectedKeys={marked.filter(k=>here.has(k))}
+        onSelectionChange={keys=>setMarked(prev=>[...prev.filter(k=>!here.has(k)),...keys])}
         itemName={{one:"家客户",other:"家客户"}}/></div>:
         <div className="customer-empty" aria-busy={canUseDirectory&&!loaded&&!error}>
           <div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
@@ -243,14 +247,14 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
         </div>}
       {canView&&<footer className="crm-list-footer">
         <span role="status" className="tabular">{limited?"符合条件 "+filtered.length+" 家，共 "+directory.length+" 家":pendingCount?"共 "+items.length+" 家客户 · "+pendingCount+" 条待建档":"共 "+directory.length+" 家客户"}</span>
-        {multi && <span>{desk?.admin?"已选 "+picked.length+" 家，仅限本页":"勾选本页至少两家进行核对"}</span>}
+        {multi && <span>{desk?.admin?"已选 "+picked.length+" 家，可跨页选择":"勾选本页至少两家进行核对"}</span>}
         {pages>1&&<div className="crm-page"><Button size="sm" variant="secondary" aria-label="上一页" disabled={!shownPage}
-          onClick={()=>{setPage(shownPage-1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronLeft size={15}/></Button>
+          onClick={()=>{setPage(shownPage-1);if(table.current)table.current.scrollTop=0;}}><ChevronLeft size={15}/></Button>
           {pages>4?<select aria-label="跳转客户页码" value={shownPage} onChange={event=>{
-            setPage(Number(event.target.value));setMarked([]);if(table.current)table.current.scrollTop=0;
+            setPage(Number(event.target.value));if(table.current)table.current.scrollTop=0;
           }}>{Array.from({length:pages},(_,i)=><option key={i} value={i}>{i+1} / {pages}</option>)}</select>:<span>{shownPage+1} / {pages}</span>}
           <Button size="sm" variant="secondary" aria-label="下一页" disabled={shownPage+1===pages}
-            onClick={()=>{setPage(shownPage+1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronRight size={15}/></Button></div>}
+            onClick={()=>{setPage(shownPage+1);if(table.current)table.current.scrollTop=0;}}><ChevronRight size={15}/></Button></div>}
       </footer>}
     </section>
     {notice&&!open&&<div className="crm-toast" role="status"><CheckCheck size={16}/>{notice}</div>}
@@ -272,7 +276,7 @@ function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuo
             setNotice(c.id===editing.id?"客户资料已保存":"已打开现有档案");}}
           onCancel={()=>dismiss("cancel")} onConflict={reload}/>:
           selected&&canView?<CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
-            remove={desk?.admin&&!selected.unfiled?()=>removeTargets([selected]):undefined}
+            remove={desk?.admin?()=>removeTargets([selected]):undefined}
             tab={profileTab?.id===selected.id?profileTab.value:"overview"}
             onTabChange={value=>setProfileTab({id:selected.id,value})}
             documents={recordsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders}

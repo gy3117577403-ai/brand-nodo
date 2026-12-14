@@ -205,7 +205,8 @@ class CustomerDeskTests(unittest.TestCase):
         self.assertEqual((unknown["name"], unknown["email"], unknown["paused"]), ("", "", True))
         self.assertEqual(detail["addresses"][0]["postalCode"], "000010")
         self.assertEqual(detail["addresses"][1]["contactIds"], [p["id"] for p in detail["contacts"]])
-        self.denied(404, self.agent.row, key)
+        for desk in (self.agent, self.other):
+            self.assertEqual(desk.view(desk.row(key), True), detail | {"canManage":False})
         for h in ({"customerId": key}, {"customer": live["name"]}):
             self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, h)
         self.denied(409, self.admin.save, key, dict(detail, sourceCode="009"))
@@ -260,26 +261,112 @@ class CustomerDeskTests(unittest.TestCase):
         self.assertEqual(current["revision"], 3)
         self.assertEqual(recycle.listing(self.admin), [])
 
-    def test_link_created_after_preview_blocks_whole_batch_and_versions(self):
+    def test_linked_batch_preserves_versions_and_quotes(self):
         added = self.admin.save("",dict(id=new_key(), name="云岫另组"))
         payload = dict(action="preview",items=[added, self.first])
-        self.assertEqual(recycle.apply(self.admin,payload)["blocked"], [])
+        self.assertEqual(recycle.apply(self.admin,payload)["affected"], [])
         qid = new_key()
-        self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)",
-                        (qid,wb.COMPANY,self.lead.me,"Q-01",json.dumps(dict(customerId=self.key))))
-        self.assertEqual(recycle.apply(self.admin,payload)["blocked"][0]["id"], self.key)
-        self.denied(409, recycle.apply, self.admin, dict(payload,action="trash"))
-        self.assertEqual(recycle.listing(self.admin), [])
-        self.db.execute("UPDATE quotes SET header='{}' WHERE id=?", (qid,))
+        header=json.dumps(dict(customerId=self.key))
+        self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)", (qid,wb.COMPANY,self.lead.me,"Q-01",header))
+        self.assertEqual(recycle.apply(self.admin,payload)["affected"][0]["id"], self.key)
+        snapshot=json.dumps({"doc":{"customerId":self.key}})
         self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
-                        (new_key(),wb.COMPANY,qid,1,json.dumps({"doc":{"customerId":self.key}}),"time","user","ref"))
-        self.denied(409, recycle.apply, self.admin, dict(payload,action="trash"))
-        self.assertEqual(recycle.listing(self.admin), [])
+                        (new_key(),wb.COMPANY,qid,1,snapshot,"time","user","ref"))
+        recycle.apply(self.admin, dict(payload,action="trash"))
+        self.assertEqual(len(recycle.listing(self.admin)), 2)
+        self.assertEqual(self.db.execute("SELECT header FROM quotes WHERE id=?",(qid,)).fetchone()[0],header)
+        self.assertEqual(self.db.execute("SELECT snapshot FROM quote_versions WHERE quote_id=?",(qid,)).fetchone()[0],snapshot)
+        self.denied(409,wb.customers.check_business,self.db,wb.COMPANY,{"customerId":self.key})
+        recycle.apply(self.admin,dict(action="restore",items=recycle.listing(self.admin)))
+        self.assertEqual(self.lead.row(self.key)["owner"], self.lead.me)
+
+    def test_unfiled_trash_by_source_and_large_batch(self):
+        qid=new_key()
+        self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)",
+                        (qid,wb.COMPANY,self.lead.me,"S00079",json.dumps(dict(customer="123"))))
+        legacy=dict(unfiled=True,name="123",sources=[qid],revision=0)
+        self.denied(409,recycle.apply,self.admin,dict(action="trash",items=[dict(legacy,name="other")]))
+        items=[self.admin.save("",dict(id=new_key(),name=f"岫云归档组{i}")) for i in range(40)]
+        self.assertEqual(recycle.apply(self.admin,dict(action="trash",items=items+[legacy]))["count"],41)
+        self.assertEqual(recycle.hidden_sources(self.lead),[qid])
+        self.assertEqual(recycle.hidden_sources(self.other),[])
+        self.assertEqual(self.db.execute("SELECT code FROM quotes WHERE id=?",(qid,)).fetchone()[0],"S00079")
+        self.denied(409,recycle.apply,self.admin,dict(action="trash",items=[legacy]))
+        recycle.apply(self.admin,dict(action="restore",items=recycle.listing(self.admin)))
+        self.assertEqual(recycle.hidden_sources(self.admin),[])
+
+    def test_quote_link_new_retry_duplicate_and_ownership(self):
+        payload=dict(requestId=new_key(),customerId=new_key(),code="S00048",create=True,
+                     fields=dict(name="上海岚桥组 A",ownerId=self.admin.me,priority=True))
+        result=wb.quote_customers.sync(self.agent,payload)
+        c=result["customer"]
+        self.assertEqual((c["ownerId"],c["priority"]),(self.agent.me,False))
+        self.assertEqual(wb.quote_customers.sync(self.agent,payload),result)
+        self.assertEqual(wb.quote_customers.suggestions(self.agent)["recent"],[c["id"]])
+        self.denied(403,wb.quote_customers.sync,self.other,payload)
+        self.denied(409,wb.quote_customers.sync,self.other,dict(payload,requestId=new_key(),customerId=new_key(),
+                    fields={"name":"上海 岚桥组ａ"}))
+        recycle.apply(self.admin,dict(action="trash",items=[c]))
+        self.assertEqual(wb.quote_customers.suggestions(self.agent),dict(recent=[],removed=[]))
+        self.assertEqual(wb.quote_customers.suggestions(self.admin)["removed"][0]["id"],c["id"])
+        self.denied(404,wb.quote_customers.sync,self.agent,payload)
+        self.denied(403,wb.customer_desk.Desk,self.db,wb.COMPANY,None,self.agent.me,"technical")
+
+    def test_contact_only_and_draft_deletion_leave_master_intact(self):
+        qid=new_key()
+        request=dict(requestId=qid,code="S00065",customerId=self.key,revision=1,
+                     contactId=self.first["contacts"][0]["id"],fields=self.first)
+        linked=wb.quote_customers.sync(self.lead,request)
+        self.assertEqual(linked["customer"]["revision"],1)
+        self.assertEqual(linked["party"]["contactId"],request["contactId"])
+        operator=self.db.owner
+        self.db.owner=self.lead.me
+        try:
+            token=wb.draft_deletion(self.db,qid)["token"]
+            wb.delete_draft(self.db,qid,dict(token=token))
+            self.assertEqual(wb.deleted_draft_token(self.db,qid),token)
+            self.assertEqual(self.lead.row(self.key)["revision"],1)
+        finally:
+            self.db.owner=operator
+
+    def test_pending_quote_edit_confirm_assignment_and_freeze(self):
+        customer_import.write(*self.sample())
+        c=next(c for c in self.agent.directory() if c.get("pendingOwner") and not c.get("paused"))
+        payload=dict(requestId=new_key(),code="S00198",customerId=c["id"],revision=c["revision"],
+                     contactId=c["contacts"][0]["id"],fields=dict(alias="岚桥",taxId="0009"))
+        sync=wb.quote_customers.sync
+        self.denied(409,sync,self.agent,payload)
+        result=sync(self.agent,dict(payload,confirmed=True))
+        self.assertEqual(result["customer"]["ownerId"],"")
+        self.assertEqual(result["party"]["customerSnapshot"]["contact"]["id"],payload["contactId"])
+        self.assertNotIn("taxId",result["party"]["customerSnapshot"])
+        self.assertEqual(sync(self.agent,dict(payload,confirmed=True)),result)
+        self.denied(409,sync,self.agent,dict(payload,fields=dict(alias="过期编辑"),confirmed=True))
+        self.denied(409,wb.quote_customers.guard_submission,self.db,wb.COMPANY,result["party"])
+        detail=self.agent.view(self.agent.row(c["id"]),True)
+        self.assertIn("S00198",str(detail["changes"]))
+        self.assertEqual((detail["alias"],detail["taxId"]),("岚桥","0009"))
+        self.admin.change(c["id"],dict(action="assign",target=self.agent.me,revision=2))
+        wb.quote_customers.guard_submission(self.db,wb.COMPANY,result["party"])
+        qid=payload["requestId"]
+        self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)",(qid,wb.COMPANY,self.agent.me,"S00198",
+                        json.dumps(dict(result["party"],draftQuoteGenerated=True))))
+        sync(self.agent,dict(payload,revision=3,confirmed=True,fields=dict(name="岚桥联合协作组")))
+        current=json.loads(self.db.execute("SELECT header FROM quotes WHERE id=?",(qid,)).fetchone()[0])
+        self.assertEqual(current["customer"],"岚桥联合协作组")
+        self.assertNotIn("draftQuoteGenerated",current)
+        self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
+                        (new_key(),wb.COMPANY,qid,1,json.dumps(current),"time","user","ref"))
+        self.denied(409,sync,self.agent,dict(payload,confirmed=True,revision=4))
 
     def test_open_claim_and_archived_customer(self):
         self.release()
         self.agent.change(self.key, dict(action="request", revision=2))
-        self.denied(409, recycle.apply, self.admin, dict(action="trash",items=[dict(id=self.key,revision=3)]))
+        items=[dict(id=self.key,revision=3)]
+        self.assertTrue(recycle.apply(self.admin,dict(action="preview",items=items))["affected"][0]["claim"])
+        recycle.apply(self.admin, dict(action="trash",items=items))
+        recycle.apply(self.admin,dict(action="restore",items=recycle.listing(self.admin)))
+        self.assertFalse(self.admin.view(self.admin.row(self.key))["requested"])
         paused = next(x for x in self.admin.directory() if x.get("paused"))
         recycle.apply(self.admin,dict(action="trash",items=[paused]))
         recycle.apply(self.admin,dict(action="restore",items=recycle.listing(self.admin)))

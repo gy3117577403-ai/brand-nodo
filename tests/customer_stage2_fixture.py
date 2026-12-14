@@ -60,13 +60,16 @@ def seed(db, password):
     return first, actors
 
 
-def seed_batch(db):
+def seed_batch(db, *, link=False):
     # This independent workspace also has the twelve role-specific records from seed().
     import hashlib
     from unittest.mock import patch
     import customer_import
     clients = [(i+2, dict(编码=f"00-X-{i:04}", 名称=f"云岫资料组{i:04}", 暂停使用="0",
                           业务员="原经办", 主联系人="雨澄", 地址="云岫收发点")) for i in range(801)]
+    if link:
+        for i in range(8):
+            clients[i][1]["名称"]=f"上海云岫工装组{i:02}"
     people = [(i+2, dict(ID=f"C{i}", CSID=f"S{i}", 姓名="雨澄", 客户=r["名称"], 手机="00000011"))
               for i, (_, r) in enumerate(clients)]
     sample = b"isolated-customer-library"
@@ -75,15 +78,45 @@ def seed_batch(db):
                               dict(customers=len(clients), contacts=len(people), addresses=len(clients), paused=0))
 
 
+def seed_customer_order(db, actor):
+    from datetime import datetime, timedelta, timezone
+    from quote_flow_fixture import submit_cabinet, manifest
+    from selection_fixture import fixture
+    customer = next(c for c in wb.customers.directory(db,wb.COMPANY) if c["name"]=="云砚成套协作组")
+    data, parts = fixture()
+    db.owner = actor.id
+    data.update(id=str(uuid.uuid4()), code="S00092", customerId=customer["id"], ownerId=actor.id, owner=actor.name)
+    for line in data["lines"]:
+        line["key"]=str(uuid.uuid4())
+    doc=submit_cabinet(db,data,parts)
+    db.execute("INSERT INTO office_quote_teams VALUES(?,?)",(doc["id"],actor.team))
+    flow=wb.quote_flow
+    flow.import_approved_versions(db,wb.COMPANY,actor.id,manifest(doc))
+    version=flow.versions(db,wb.COMPANY,actor.id)[0]
+    flow.register_dispatch(db,wb.COMPANY,actor.id,version["id"],dict(
+        occurredAt=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat(),
+        channel="email",recipient="云砚收件人"))
+    flow.import_sales_orders(db,wb.COMPANY,dict(schemaVersion=1,orders=[
+        dict(id="SO-C092",versionId=version["id"],confirmedOn=flow.current_time(),amountCents=328500)]))
+    assert version["customerId"] == flow.sales_orders(db,wb.COMPANY,actor.id)[0]["customerId"] == customer["id"]
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix="nodo-customer-ui-") as temp:
         database = Path(temp) / "workspace.sqlite3"
         wb.init(database)
         password = secrets.token_urlsafe(24)
         with closing(wb.connect(database)) as db, db:
-            seed(db, password)
-            if "--recycle" in sys.argv:
-                seed_batch(db)
+            _, actors = seed(db, password)
+            if "--recycle" in sys.argv or "--link" in sys.argv:
+                seed_batch(db, link="--link" in sys.argv)
+            if "--link" in sys.argv:
+                from selection_fixture import fixture
+                data, parts = fixture()
+                actor = actors["crm-admin"]
+                db.owner = actor.id
+                wb.register(db, dict(data, customer="123", ownerId=actor.id, owner=actor.name), parts)
+                seed_customer_order(db, actors["crm-agent"])
         service = wb.ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
         service.db_path, service.role = database, "sales"
         service.office_origin = "http://127.0.0.1:" + str(service.server_port)
