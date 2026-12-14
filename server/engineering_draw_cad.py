@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import sys
 import time
+import traceback
 
 
 def publish(path, value):
@@ -221,28 +222,73 @@ def right_hand(width):
     }
 
 
+class CadHelpers(MetaPathFinder):
+    """Only expose our pure Python helpers to the isolated CAD interpreter."""
+
+    names = frozenset({"engineering_openings", "engineering_opening_cad", "workspace_common"})
+    folder = Path(__file__).resolve().parent
+
+    def find_spec(self, fullname, path=None, target=None):
+        if path is None and fullname in self.names:
+            return PathFinder.find_spec(fullname, [str(self.folder)])
+        return None
+
+
 def runtime_paths(legacy):
     engine = legacy / ".nodo-draw" / "engineering" / "ae-cabinet"
-    sys.path[:0] = [str(legacy / "scripts" / "draw"), str(engine), str(engine / "src"),
-                    str(Path(__file__).resolve().parent)]
+    # Opening jobs bootstrap from this directory too. Even a fallback to the
+    # web process's native extensions can load the wrong Python ABI.
+    sys.path[:] = [entry for entry in sys.path if Path(entry).resolve() != CadHelpers.folder]
+    if not any(isinstance(finder, CadHelpers) for finder in sys.meta_path):
+        sys.meta_path.insert(0, CadHelpers())
+    sys.path[:0] = [str(legacy / "scripts" / "draw"), str(engine), str(engine / "src")]
     os.environ.update(CADGEN_DAEMON="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     return engine
 
 
+def build_failure(work, error):
+    """The DXF readback and all its previews share the 77% progress marker."""
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        code = frame.f_code
+        if (code.co_name in {"render_preview", "render_svg"}
+                or (code.co_name == "render" and Path(code.co_filename).name == "flat_style.py")):
+            return "preview"
+    try:
+        progress = json.loads((work / "progress.json").read_text(encoding="utf-8-sig"))["progress"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "build"
+    if type(progress) not in (int, float) or not 0 <= progress <= 100:
+        return "build"
+    # AE engine publishes 25 when projection begins, 94 for STEP/package checks.
+    if progress >= 94:
+        return "archive"
+    return "drawing" if progress >= 25 else "model"
+
+
+def check_preview_runtime():
+    # Import the native codec and the same drawing backend used by render_svg
+    # before spending time on modelling and the DWG round trip.
+    from PIL import Image
+    from ezdxf.addons.drawing import Frontend, RenderContext, layout, svg
+
+
 def run(legacy, folder):
     engine = runtime_paths(legacy)
-    from engineering_openings import uses_material_intersection
-    import worker
-
-    request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
     work = folder / "output"
-    work.mkdir()
     status = folder / "status.json"
     publish(status, {"state": "running"})
-    failure = "resources"
+    failure = "startup"
     try:
+        from engineering_openings import uses_material_intersection
+        import worker
+
+        request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+        work.mkdir()
+        failure = "resources"
         if not (engine / "build.py").is_file() or not worker.oda_converter_path().is_file():
             raise ValueError("CAD 完整出图资源或 DWG 转换器尚未配置。")
+        failure = "preview_runtime"
+        check_preview_runtime()
         parameters = request["parameters"]
         failure = "model"
         adapters = []
@@ -261,11 +307,14 @@ def run(legacy, folder):
         input_file = work / "input.json"
         publish(input_file, parameters)
         sys.argv = [build_cabinet.__file__, str(input_file), str(work), "--component-root", str(component_root)]
+        failure = "build"
         build_cabinet.main()
-        failure = "drawing"
+        failure = "archive"
         result = worker.make_outputs(work, request)
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
-    except Exception:
+    except Exception as error:
+        if failure == "build":
+            failure = build_failure(work, error)
         publish(status, {"state": "failed", "failure": failure})
         raise
 

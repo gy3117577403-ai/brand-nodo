@@ -51,7 +51,11 @@ DOWNLOADS = {"bundle": ("图纸包", "cabinet-drawings.zip"), "step": ("整柜�
 FAILURES = {
     "resources": "完整 CAD 出图资源或 DWG 转换器尚未配置，连接后可重试。",
     "model": "CAD 重建柜体失败，请核对本版板件、装配和孔位。",
-    "drawing": "CAD 生成图纸或转换 DWG 失败，请核对本版开孔和转换器状态。",
+    "build": "CAD 未能完成出图，请管理员查看本次出图日志。",
+    "drawing": "工程图生成、DWG 转换或回读失败，请检查图纸和转换器。",
+    "preview_runtime": "CAD 预览组件加载失败，请管理员检查图像库版本后重试。",
+    "preview": "图纸预览生成失败，本版图包尚未归档。请管理员检查预览服务。",
+    "archive": "图包整理或归档校验失败，请核对本版三维、图纸和孔位表。",
     "timeout": "CAD 出图超时，请在计算进程可用后重试。",
     "startup": "CAD 出图进程未正常启动，请核对计算环境后重试。",
 }
@@ -89,6 +93,19 @@ def digest(content):
 def check_svg(content):
     if b"<!DOCTYPE" in content or xml.fromstring(content).tag != "{http://www.w3.org/2000/svg}svg":
         raise ValueError("图纸预览不是有效的 SVG")
+
+
+class PreviewError(ValueError):
+    pass
+
+
+def sheet_preview(output, path):
+    try:
+        content = file_bytes(output, path)
+        check_svg(content)
+        return content
+    except (OSError, ValueError, xml.ParseError) as error:
+        raise PreviewError("本版预览文件缺失或损坏") from error
 
 
 def base_index(root, exchange, payload):
@@ -302,10 +319,10 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
         if (paths[key] != f"dwg/{item}.dwg" or paths[key + "p"] != f"preview/{item}.svg"
                 or not entry["validation"]["roundtripGeometryEqual"]):
             raise ValueError("出图清单与回读不符")
-        dwg, preview = file_bytes(output, paths[key]), file_bytes(output, paths[key + "p"])
+        dwg = file_bytes(output, paths[key])
         if digest(dwg) != entry["sha256"]:
             raise ValueError("出图校验值不符")
-        check_svg(preview)
+        preview = sheet_preview(output, paths[key + "p"])
         files[key + ".dwg"] = (name + ".dwg", dwg)
         files[key + ".svg"] = (name + ".svg", preview)
         if category == "flat":
@@ -347,12 +364,14 @@ def settle(db, task_id, revision, workspace, job, exchange, root, payload):
         if not state and time.time() - (folder / "launched").stat().st_mtime < 90:
             return "queued", "正在等待 CAD 出图。", 0
     manifest, files = None, {}
-    message = FAILURES.get(str(status.get("failure")), "CAD 出图未完成，请核对工程规格后重试。")
+    message = FAILURES.get(str(status.get("failure")), FAILURES["build"])
     if state == "done":
         try:
             manifest, files = collect(db, task_id, revision, workspace, job, folder, status, payload)
+        except PreviewError:
+            message = FAILURES["preview"]
         except (OSError, KeyError, TypeError, ValueError, xml.ParseError, zipfile.BadZipFile):
-            message = "图包回读校验失败。请核对本版三维、图纸和孔位表后重试。"
+            message = FAILURES["archive"]
     with db:
         changed = db.execute(
             """UPDATE engineering_drawing_jobs SET state=?,manifest=?,archived_at=?,message=?
@@ -388,7 +407,7 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
     if state == "failed":
-        message = job["message"] or "CAD 出图或同版回读未完成，请核对工程规格后重试。"
+        message = job["message"] or FAILURES["build"]
     return {"revision": revision, "state": state, "progress": progress, "message": message, "base": base,
             "canGenerate": allowed and not matched and engine_ready(root, exchange),
             "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads}
