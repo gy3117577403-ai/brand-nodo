@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build:ui": "tsc --noEmit && vite build",
     "build": "tsc --noEmit && vite build && vite build --config vite.quote-excel.config.ts"
   },
   "dependencies": {

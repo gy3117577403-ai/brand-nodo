@@ -10,6 +10,10 @@ from selection_fixture import fixture, wb
 def quotation(db):
     header, parts = fixture()
     header["subject"] = "AE-202 双门控制柜配套"
+    return submit_cabinet(db, header, parts)
+
+
+def submit_cabinet(db, header, parts):
     header["lines"] = header["lines"][:2]
     header["lines"][0]["files"] = [
         {"name": "AE-202-A0.pdf", "part": "p"},

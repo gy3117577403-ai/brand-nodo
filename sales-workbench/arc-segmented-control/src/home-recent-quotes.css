@@ -1,0 +1,199 @@
+.home-workbench-primary {
+  display: grid;
+  min-width: 0;
+  /* Fixed table columns can retain their previous width until ResizeObserver runs. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--home-section-gap);
+}
+
+#home-recent-quotes:empty { display: none; }
+
+.home-recent-quotes {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--home-card-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--home-card-shadow);
+}
+
+.recent-quotes-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 7px var(--home-card-inset);
+  border-bottom: 1px solid var(--line);
+}
+
+.recent-quotes-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+}
+
+.recent-quotes-title h2 { font-size: 17px; line-height: 22px; font-weight: 700; }
+.recent-quotes-title > span { color: var(--secondary); font-size: 12px; white-space: nowrap; }
+
+.recent-quotes-period.arc-workbench-theme,
+.recent-quotes-days.arc-workbench-theme {
+  --border: var(--line);
+  --surface-muted: var(--well);
+  --control-height-sm: 24px;
+  --radius-control: 9px;
+  --text-sm: 12px;
+}
+.recent-quotes-period [data-value] { min-inline-size: auto; padding-inline: 8px; }
+.recent-quotes-days [data-value] { min-inline-size: max-content; padding-inline: 7px; }
+
+.recent-quotes-summary {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.recent-quotes-summary > div + div {
+  margin-inline-start: 9px;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--edge);
+}
+
+.recent-quotes-summary dd { font-size: 15px; font-weight: 700; line-height: 20px; }
+.recent-quotes-summary dd > span { color: var(--secondary); font-size: 12px; font-weight: 500; }
+
+.recent-quotes-picker.arc-workbench-theme {
+  --surface: var(--detail-surface);
+  --surface-muted: var(--hover);
+  --surface-raised: var(--raised);
+  --foreground: var(--text);
+  --text-secondary: var(--control-text);
+  --text-muted: var(--muted);
+  --border: var(--edge);
+  --border-subtle: var(--line);
+  --border-strong: var(--control-outline);
+  --control-height-md: 32px;
+  --space-2: 5px;
+  --text-sm: 12px;
+  --shadow-resting: none;
+  --shadow-floating: var(--workbench-floating-shadow);
+  margin-inline-start: auto;
+}
+
+.recent-quotes-picker [role="combobox"]:focus-visible {
+  border-radius: 16px;
+  outline-offset: -2px;
+}
+
+
+.recent-quotes-plot.arc-workbench-theme {
+  --surface: var(--detail-surface);
+  --surface-raised: var(--raised);
+  --surface-muted: var(--well);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --text-muted: var(--muted);
+  --border: var(--line);
+  --border-strong: var(--edge);
+  --accent: var(--green-ink);
+  --series-1: var(--green-ink);
+  --series-2: var(--blue-ink);
+  --series-3: var(--amber-ink);
+  --series-4: var(--lavender-ink);
+  --series-5: var(--muted);
+  --font-body: var(--workspace-font-body);
+  --font-display: var(--font-body);
+  --text-base: 13px;
+  --text-sm: 12px;
+  --text-xs: 12px;
+  --text-3xl: 18px;
+  --space-5: 6px;
+  --space-6: 12px;
+  display: grid;
+  min-width: 0;
+  min-height: 160px;
+  align-content: center;
+  padding: 9px var(--home-card-inset) 4px;
+}
+
+.recent-quotes-plot:has(.recent-quotes-empty) { min-height: 96px; }
+
+/* The chart header already reports the average. Keep the reference line visible. */
+.recent-quotes-plot[data-chart="bar"] [class*="_meanLabel_"] { visibility: hidden; }
+/* Arc fades the neighboring tick to clear the average label's space. */
+.recent-quotes-plot[data-chart="bar"] [class*="_tick_"] > [class*="_tickText_"] { opacity: 1 !important; }
+.recent-quotes-plot[data-chart="bar"] [role="slider"] { cursor: pointer; }
+.recent-quotes-plot[data-chart="bar"] [role="slider"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Keep Arc's average, value and day readout on one line in the shorter chart. */
+.recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.recent-quotes-plot[data-chart="bar"] > figure > div[aria-hidden="true"] > :last-child {
+  margin-inline-start: auto;
+}
+
+.recent-quotes-empty {
+  padding-block: 10px;
+  color: var(--secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.recent-quotes-plot[data-chart="waffle"] [aria-roledescription="waffle chart"] { max-width: 148px; }
+
+/* Slope draws one SVG group per customer in input order. Apply the same inks
+   used by the interactive legend in the customer composition charts. */
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(1) { --ink: var(--series-1); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(2) { --ink: var(--series-2); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(3) { --ink: var(--series-3); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(4) { --ink: var(--series-4); }
+.recent-quotes-plot[data-chart="slope"] svg > g:nth-of-type(5) { --ink: var(--series-5); }
+
+.recent-quotes-footer {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 4px var(--home-card-inset);
+  border-top: 1px solid var(--line);
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.recent-quotes-days { flex: 1 1 260px; }
+.recent-quotes-footer-actions {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  margin-inline-start: auto;
+}
+.recent-quotes-selection { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.recent-quotes-selection :is(time, strong) { color: var(--text); font-weight: 650; }
+.recent-quotes-details {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.recent-quotes-details:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 620px) {
+  .recent-quotes-title { flex-basis: 100%; }
+  .recent-quotes-summary { flex: 1; }
+}
