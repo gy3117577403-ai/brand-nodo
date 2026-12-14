@@ -2,6 +2,12 @@ import type { Plugin } from "vite";
 
 // Localize the registry's fixed screen-reader copy without editing the vendored components.
 const copy: Record<string, [string, string][]> = {
+  "sortable-data-table": [
+    ['"Select all rows"', '"选择本页全部"'],
+    ['`Select ${String(row[columns[0]?.key as string] ?? key)}`', '`选择 ${String(row[columns[0]?.key as string] ?? key)}`'],
+    ['selectedCount ? "selected"', 'selectedCount ? "项已选"'],
+    ['>Clear selection<', '>清空选择<'],
+  ],
   drawer: [['"Close drawer"', '"关闭详情"']],
   dialog: [['"Close dialog"', '"关闭弹窗"']],
   "date-picker": [

@@ -1,13 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BookUser, CheckCheck, ChevronLeft, ChevronRight, FileSpreadsheet, LockKeyhole, Plus, Search, Star, X } from "lucide-react";
 import { workspaceMotion } from "./workspace-motion";
 import { Avatar } from "./portrait";
-import { createRoot } from "react-dom/client";
-import { BookUser, ChevronRight, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import SortableDataTable, { type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
+import SortableDataTable, { sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
+import FilterToolbar, { type FilterChip, type FilterField } from "./arc/filter-toolbar/filter-toolbar";
+import { Drawer, DrawerContent } from "./arc/drawer/drawer";
 import { CustomerEditor } from "./customer-editor";
-import { defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Customer } from "./customers-api";
+import { DiscardDialog, PreflightPanel } from "./customer-tools";
+import { assignedStatus, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
+  type Customer, type DirectoryOptions as Desk } from "./customers-api";
 import { CustomerProfile, ReadField, displayDate, orderAmount, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
@@ -19,138 +23,251 @@ type DirectoryProps = DirectoryOptions & {
   active: boolean; id: string | null; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean;
 };
 const yearKey = new Intl.DateTimeFormat("en", { timeZone: "Asia/Shanghai", year: "numeric" });
-
-function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuote, select, ownerId, ownerName, directoryHref,
+const pageSize=30;
+const values = (text:string[]) => Array.from(new Set(text.filter(Boolean))).sort((a,b)=>a.localeCompare(b,"zh-CN"));
+function groupByCustomer<T extends {customerId?:string}>(records:T[]){
+  const index=new Map<string,T[]>();
+  for(const row of records)if(row.customerId){
+    if(!index.has(row.customerId))index.set(row.customerId,[]);
+    index.get(row.customerId)!.push(row);
+  }
+  return index;
+}
+function CustomerDirectory({ active, id, documents, orders, openInquiry, openQuote, select, ownerId, ownerName,
   documentsPending, canUseDirectory = true }: DirectoryProps) {
   const { items, error, loaded, reload } = useCustomers(active && canUseDirectory);
-  const [scope, setScope] = useState("all");
-  const [mine, setMine] = useState(false);
-  const [term, setTerm] = useState("");
-  const [editing, setEditing] = useState<Customer | null>(null);
-  const [saved, setSaved] = useState<Customer | null>(null);
-  const rowsRef = useRef<HTMLDivElement>(null);
-  const previousCustomer = useRef(id);
-  const position = useRef({ top: 0, left: 0, page: 0 });
-  const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
-  useEffect(() => { if (!active) setEditing(null); }, [active]);
-  useLayoutEffect(() => {
-    const previous = previousCustomer.current;
-    previousCustomer.current = active ? id : null;
-    const rows = rowsRef.current;
-    if (!active || id || !previous || !rows) return;
-    const button = rows.querySelector<HTMLButtonElement>(`[data-customer="${CSS.escape(previous)}"]`);
-    const table = rows.querySelector("table");
-    rows.scrollTop = position.current.top;
-    if (table?.parentElement) table.parentElement.scrollLeft = position.current.left;
-    const page = rows.closest("main");
-    if (page) page.scrollTop = position.current.page;
-    button?.focus({ preventScroll: true });
-    workspaceMotion.highlight(button);
-  }, [active, id]);
-  const masters = saved && !items.some(item => item.id === saved.id && item.revision >= saved.revision)
-    ? [saved, ...items.filter(item => item.id !== saved.id)] : items;
-  const unfiled = new Map<string, CustomerEntry>();
-  const byCustomer = new Map<string, WorkDocument[]>();
-  for (const document of documents) {
-    const name = normalizedName(document.customerName);
-    const key = document.customerId || (name ? "unfiled:" + name : "");
-    if (!key) continue;
-    const records = byCustomer.get(key);
-    if (records) records.push(document);
-    else byCustomer.set(key, [document]);
-    if (!document.customerId && !unfiled.has(key)) {
-      unfiled.set(key, { id:key, name:document.customerName, code:"", ownerId:document.ownerId || "",
-        revision:0, alias:"", region:"", taxId:"", notes:"", status:"待建档", priority:false,
-        contacts:[], addresses:[], unfiled:true });
+  const [desk,setDesk]=useState<Desk>();
+  const [optionsError,setOptionsError]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  const [scope,setScope]=useState("all");
+  const [term,setTerm]=useState("");
+  const [filters,setFilters]=useState<FilterChip[]>([]);
+  const [page,setPage]=useState(0);
+  const [editing,setEditing]=useState<Customer | null>(null);
+  const [checking,setChecking]=useState(false);
+  const [multi,setMulti]=useState(false);
+  const [marked,setMarked]=useState<string[]>([]);
+  const [comparing,setComparing]=useState(false);
+  const [dirty,setDirty]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [discard,setDiscard]=useState<"cancel"|"close"|null>(null);
+  const [notice,setNotice]=useState("");
+  const [sort,setSort]=useState<SortState>({key:"name",direction:"asc"});
+  const table=useRef<HTMLDivElement>(null);
+  const lastRow=useRef("");
+  const [host,setHost]=useState<HTMLDivElement|null>(null);
+  const open=Boolean(active&&(checking||editing||comparing||id));
+  useEffect(()=>{
+    if(!active || !canUseDirectory)return;
+    let live=true;
+    void directoryOptions().then(result=>{if(live){setDesk(result);setOptionsError(false);}})
+      .catch(()=>{if(live){setDesk(undefined);setOptionsError(true);}});
+    return ()=>{live=false;};
+  },[active,canUseDirectory,attempt]);
+  useEffect(()=>{
+    if(active)return;
+    setEditing(null);setChecking(false);setComparing(false);setDiscard(null);setDirty(false);setMarked([]);
+  },[active]);
+  useEffect(()=>{
+    if(!dirty)return;
+    function protect(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true;}
+    window.addEventListener("beforeunload",protect);return ()=>window.removeEventListener("beforeunload",protect);
+  },[dirty]);
+  useEffect(()=>{
+    if(!notice)return;
+    const timer=setTimeout(()=>setNotice(""),3200);return ()=>clearTimeout(timer);
+  },[notice]);
+  function resetPage(){setPage(0);setMarked([]);if(table.current)table.current.scrollTop=0;}
+  function reset(){setScope("all");setTerm("");setFilters([]);resetPage();}
+  const byOrder=useMemo(()=>groupByCustomer(orders??[]),[orders]);
+  const {directory,byRecord}=useMemo(()=>{
+    const assigned=groupByCustomer(documents);
+    const unfiled=new Map<string,CustomerEntry>();
+    for(const doc of documents){
+      if(doc.customerId || !doc.customerName?.trim())continue;
+      const key="unfiled:"+normalizedName(doc.customerName);
+      if(!assigned.has(key))assigned.set(key,[]);
+      assigned.get(key)!.push(doc);
+      if(!unfiled.has(key))unfiled.set(key,{id:key,name:doc.customerName,code:"",ownerId:doc.ownerId||"",
+        revision:0,alias:"",region:"",taxId:"",notes:"",status:"待建档",priority:false,contacts:[],addresses:[],unfiled:true});
     }
+    return {directory:[...items,...unfiled.values()] as CustomerEntry[],byRecord:assigned};
+  },[items,documents]);
+  const recordsFor=(c:CustomerEntry)=>byRecord.get(c.id)??[];
+  const ordersFor=(c:CustomerEntry)=>c.unfiled||!orders?null:byOrder.get(c.id)??[];
+  const owner=(c:Customer)=>c.poolTeam?"":c.ownerId===ownerId?ownerName:c.ownerName || desk?.people.find(p=>p.id===c.ownerId)?.name || (c.ownerId?"原负责人":"");
+  const selected=directory.find(c=>c.id===id);
+  const currentYear=yearKey.format(new Date());
+  const thisYear=(rows:WorkOrder[]|null)=>rows?.filter(o=>o.confirmedOn?.slice(0,4)===currentYear)??null;
+  const options:FilterField[]=[
+    {id:"status",label:"跟进状态",options:["跟进中","合作中","待建档"]},
+    {id:"priority",label:"客户标记",options:["重点客户","普通客户"]},
+    {id:"owner",label:"负责人",options:values(directory.map(owner))},
+    {id:"ownership",label:"归属状态",options:["已分配","待核对","公海","认领审批中"]},
+    {id:"category",label:"客户类别",options:values(directory.map(c=>c.category||""))},
+    {id:"region",label:"地区",options:values(directory.map(c=>c.region))},
+    {id:"contact",label:"联系资料",options:["已指定主联系人","未指定主联系人","暂无联系人"]},
+    {id:"usage",label:"使用状态",options:["正常","已停用"]}
+  ].filter(f=>f.options.length);
+  const scopes=[
+    {value:"all",label:"全部客户"},{value:"mine",label:"我负责的"},{value:"pool",label:"公海"},
+    {value:"requests",label:desk?.admin?"待认领审批":desk?.supervisor?"认领审批":"我的申请"},
+    {value:"unfiled",label:"待建档"},{value:"paused",label:"已停用"}];
+  const needle=normalizedName(term);
+  const subset=directory.filter(c=>{
+    if(needle&&![...searchTerms(c),owner(c),...recordsFor(c).map(r=>r.code)].some(s=>normalizedName(s||"").includes(needle)))return false;
+    return filters.every(f=>{
+      if(f.id==="priority")return c.priority===(f.value==="重点客户");
+      if(f.id==="usage")return Boolean(c.paused)===(f.value==="已停用");
+      if(f.id==="ownership")return !c.unfiled && ownership(c)===f.value;
+      if(f.id==="contact")return !c.poolTeam && (f.value==="暂无联系人"?!c.contacts.length:
+        f.value==="已指定主联系人"?Boolean(defaultContact(c)):Boolean(c.contacts.length&&!defaultContact(c)));
+      return f.value===(f.id==="owner"?owner(c):f.id==="category"?c.category:f.id==="region"?c.region:c.status);
+    });
+  });
+  const inScope=(c:CustomerEntry,k:string)=>k==="all"|| (k==="paused"?c.paused:k==="unfiled"?c.unfiled:
+    k==="pool"?Boolean(c.poolTeam&&!c.paused):k==="requests"?c.requested&&(c.mine||c.canReview||desk?.admin):
+    !c.unfiled&&!c.paused&&c.ownerId===ownerId);
+  const filtered=subset.filter(c=>inScope(c,scope)).map(c=>({
+    ...c,ownerLabel:owner(c),useLabel:assignedStatus(c),lastOrder:ordersFor(c)?.map(o=>o.confirmedOn||"").sort().at(-1)??"",
+    primary:defaultContact(c)?.name??""
+  }));
+  type Row=typeof filtered[number];
+  const sorted=sortDataTableRows(filtered,sort);
+  const pages=Math.max(1,Math.ceil(sorted.length/pageSize)), shownPage=Math.min(page,pages-1);
+  const showing=sorted.slice(shownPage*pageSize,(shownPage+1)*pageSize);
+  const picked=showing.filter(c=>marked.includes(c.id));
+  function begin(c:Customer){lastRow.current=c.id;setNotice("");select(c.id);}
+  function dismiss(mode:"close"|"cancel",force=false){
+    if(busy)return;
+    if(dirty&&!force){setDiscard(mode);return;}
+    setDiscard(null);setEditing(null);setChecking(false);setComparing(false);setDirty(false);
+    if(id && mode==="close")select();
   }
-  const directory: CustomerEntry[] = [...masters, ...unfiled.values()];
-  const documentsFor = (c: CustomerEntry) => byCustomer.get(c.id) ?? [];
-  const selected = directory.find(c => c.id === id);
-  const needle = normalizedName(term);
-  const scoped = directory.filter(c => (!mine || c.ownerId === ownerId) && [...searchTerms(c), ...documentsFor(c).map(item => item.code)].some(s => normalizedName(s).includes(needle)));
-  const matchScope = (c: Customer, value: string) => value === "all" || (value === "priority" ? c.priority : c.status === value);
-  const filtered = scoped.filter(c => matchScope(c, scope));
-  const scopeOptions = [{ value:"all", label:"全部" }, { value:"priority", label:"重点客户" }, { value:"合作中", label:"合作中" }, { value:"跟进中", label:"跟进中" }];
-  const currentYear = yearKey.format(new Date());
-  const ordersFor = (c: CustomerEntry) => c.unfiled ? null : orders?.filter(order => order.customerId === c.id) ?? null;
-  const thisYear = (rows: WorkOrder[] | null) => rows?.filter(order => order.confirmedOn?.slice(0, 4) === currentYear) ?? null;
-  const owner = (c: Customer) => c.ownerId === ownerId ? ownerName : c.ownerId;
-  const open = (c: Customer) => {
-    const rows = rowsRef.current;
-    if (rows) {
-      const page = rows.closest("main");
-      position.current = { top: rows.scrollTop, left: rows.querySelector("table")?.parentElement?.scrollLeft ?? 0,
-        page: page?.scrollTop ?? 0 };
-      if (page) page.scrollTop = 0;
-    }
-    setEditing(null);
-    select(c.id);
-  };
-  const columns: DataColumn<CustomerEntry>[] = [
-    { key: "name", label: "客户 / 状态", width: "29%", render: (_, c) => <button type="button" className="customer-row-name" data-customer={c.id}
-      onClick={() => open(c)}>
-      <strong>{c.name}</strong>{(c.code || c.region) && <small>{[c.code, c.region].filter(Boolean).join(" · ")}</small>}
-      <span className="customer-row-tags"><span>{c.status}</span>{c.priority && <span>重点客户</span>}</span></button> },
-    { key: "contacts", label: "主联系人", sortable: false, render: (_,c) => {
-      const p = defaultContact(c); return p ? <div className="customer-row-contact">{p.name}<small>{p.phone || p.role}</small></div> : "—";
-    } },
-    { key: "ownerId", label: "负责人", render: (_,c) => owner(c) ? <span className="np-person">
-      <Avatar id={c.ownerId} name={owner(c)} size={24}/>{owner(c)}</span> : "—" },
-    { key: "sales-total", label: "累计成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(ordersFor(c))}</span> },
-    { key: "sales-year", label: "本年成交", sortable:false, render: (_,c) => <span className="tabular customer-amount">{orderAmount(thisYear(ordersFor(c)))}</span> },
-    { key: "document-count", label: "订单 / 报价", sortable:false, render: (_,c) => <span className="tabular">{ordersFor(c)?.length ?? "—"} / {documentsFor(c).filter(item => item.kind === "报价").length}</span> },
-    { key: "last-order", label: "最近成交", sortable:false, render: (_,c) => displayDate(ordersFor(c)?.map(order => order.confirmedOn ?? "").sort().at(-1)) },
-    { key: "actions", label: "操作", sortable:false, render: (_,c) => <button type="button" className="customer-text-button" onClick={() => open(c)}>查看档案 <ChevronRight size={14} /></button> }
+  function complete(message:string){
+    setNotice(message);setMarked([]);setEditing(null);setDirty(false);select();
+  }
+  function returnFocus(){
+    const link=table.current?.querySelector<HTMLButtonElement>('[data-customer="'+CSS.escape(lastRow.current)+'"]');
+    if(link){link.focus({preventScroll:true});workspaceMotion.highlight(link);}
+  }
+  function chip(c:Customer){
+    return <span className="crm-state" data-tone={c.paused?"muted":c.requested?"amber":c.poolTeam?"blue":c.status==="合作中"?"green":c.status==="待建档"?"amber":"violet"}>{assignedStatus(c)}</span>;
+  }
+  function primary(c:Customer){
+    const p=defaultContact(c);
+    return c.poolTeam?<span className="crm-protected"><LockKeyhole size={13}/>已隐藏</span>:
+      p?<div className="customer-row-contact">{p.name}<small>{p.mobile||p.phone||p.role}</small></div>:
+      <span className="customer-muted">{c.contacts.length?"未指定":"—"}</span>;
+  }
+  const columns: DataColumn<Row>[]=[
+    {key:"name",label:"客户名称",width:"30%",render:(_,c)=><button type="button" className="customer-row-name"
+      title={c.name} data-customer={c.id} onClick={()=>begin(c)}><strong>{c.priority&&<Star size={13} fill="currentColor" aria-label="重点客户"/>}{c.name}</strong>
+      <small>{[c.code,c.region,c.category].filter(Boolean).join(" · ")||"来源于历史单据"}</small></button>},
+    {key:"useLabel",label:"状态",width:"13%",render:(_,c)=>chip(c)},
+    {key:"primary",label:"主联系人",width:"16%",render:(_,c)=>primary(c)},
+    {key:"ownerLabel",label:"负责人",width:"15%",render:(_,c)=>c.ownerLabel?<span className="np-person">
+      <Avatar id={c.ownerId} name={c.ownerLabel} size={24}/>{c.ownerLabel}</span>:<span className="customer-muted">{c.poolTeam?"待分配":"—"}</span>},
+    {key:"lastOrder",label:"最近成交",width:"15%",render:(_,c)=><span className="tabular">{c.poolTeam?"—":displayDate(c.lastOrder)}</span>},
+    {key:"actions",label:"操作",width:"11%",sortable:false,render:(_,c)=><button type="button" className="customer-text-button"
+      onClick={()=>begin(c)}>{c.canReview?"审批":c.poolTeam?"查看":c.unfiled?"去建档":"查看档案"}<ChevronRight size={14}/></button>}
   ];
-  const onSaved = (c: Customer) => { setEditing(null); setSaved(c); select(c.id); void reload(); };
+  const limited=Boolean(term||filters.length||scope!=="all");
+  const canView=canUseDirectory&&loaded&&!error;
+  const canCompare=multi&&picked.length>=2;
+  const drawerTitle=checking?"导入预检":comparing?"客户核对":editing?(editing.revision?"编辑客户资料":"新建客户"):"客户档案";
   return <div className="customer-frame arc-workbench-theme">
     <header className="customer-page-head">
-      {selected && !editing ? <nav className="sales-record-path" aria-label="客户位置">
-        <a href={directoryHref}>客户管理</a><span aria-hidden="true">›</span>
-        <strong aria-current="page">{selected.name}</strong>
-      </nav> : <h1>客户管理</h1>}
-      <Button type="button" size="md" className="customer-primary" disabled={!canUseDirectory}
-        title={!canUseDirectory ? "当前账号无权新建客户" : undefined} onClick={() => setEditing(newCustomer())}><Plus size={17}/>新建客户</Button>
+      <h1>客户管理</h1>
+      <div className="crm-buttons">
+        {desk?.admin&&<Button type="button" size="sm" variant="secondary" onClick={()=>{lastRow.current="";setChecking(true);}}>
+          <FileSpreadsheet size={15}/>导入预检</Button>}
+        <Button type="button" size="sm" className="customer-primary" disabled={!canView}
+          onClick={()=>{lastRow.current="";setEditing(newCustomer());}}><Plus size={16}/>新建客户</Button>
+      </div>
     </header>
-    <div className="customer-layout">
-      {!editing && !id && <section className="customer-card customer-list" aria-label="客户目录">
-        <header className="customer-list-tools">
-          <SegmentedControl variant="workbench" label="客户状态" value={scope} onValueChange={setScope} options={scopeOptions.map(option => ({
-            ...option, accessory: <span className="nodo-segment-count tabular">{scoped.filter(c => matchScope(c, option.value)).length}</span>
-          }))}/>
-          <dl className="customer-metrics"><ReadField label="累计成交" value={orderAmount(orders)}/><ReadField label="本年成交" value={orderAmount(thisYear(orders))}/></dl>
-        </header>
-        <div className="customer-list-tools">
-          <p className="customer-muted" role="status">{filtered.length} / {directory.length} 家客户</p>
-          <label className="customer-search"><Search size={16} aria-hidden="true"/>
-          <input type="search" aria-label="搜索客户" placeholder="搜索客户、编号或联系人" value={term} onChange={e => setTerm(e.target.value)}/></label>
-          <label className="customer-check customer-muted"><input type="checkbox" checked={mine} onChange={event => setMine(event.target.checked)}/>我负责的</label>
+    <section className="customer-card customer-list" aria-label="客户目录">
+      <header className="customer-list-tools crm-sections">
+        <SegmentedControl variant="workbench" label="客户范围" value={scope}
+          onValueChange={v=>{setScope(v);resetPage();}} options={scopes.map(o=>({...o,
+            accessory:<span className="nodo-segment-count tabular">{subset.filter(c=>inScope(c,o.value)).length}</span>}))}/>
+      </header>
+      <div className="customer-list-tools crm-list-tools">
+        <label className="customer-search"><Search size={16} aria-hidden="true"/>
+          <input type="search" aria-label="搜索客户" placeholder="搜索客户、编号、联系人或负责人" value={term}
+            onChange={e=>{setTerm(e.target.value);resetPage();}} onKeyDown={e=>{if(e.key==="Escape"){setTerm("");resetPage();}}}/>
+          {term&&<button type="button" aria-label="清空搜索" onClick={()=>{setTerm("");resetPage();}}><X size={14}/></button>}
+        </label>
+        <div className="crm-toolbar" data-empty={!filters.length}>
+          <FilterToolbar label="客户筛选" filters={filters}
+            onRemove={key=>{setFilters(v=>v.filter(f=>f.id!==key));resetPage();}}
+            onClearAll={()=>{setFilters([]);resetPage();}}
+            addFilter={{fields:options,label:"筛选",align:"end",onAdd:chip=>{
+              setFilters(prev=>[...prev.filter(f=>f.id!==chip.id),chip]);resetPage();}}}/>
         </div>
-        {error && <p className="customer-error" role="alert">{error} <button type="button" onClick={() => void reload()}>重试</button></p>}
-        {filtered.length > 0 ? <div className="customer-table" ref={rowsRef} onClick={event => {
-          if (event.target instanceof Element && !event.target.closest("button, a, input")) {
-            event.target.closest("tr")?.querySelector<HTMLButtonElement>("[data-customer]")?.click();
-          }
-        }}><SortableDataTable rows={filtered} columns={columns} rowKey="id" caption="客户目录" defaultSort={sort} onSortChange={setSort}/></div> :
-          <div className="customer-empty" aria-busy={canUseDirectory && !loaded && !error}><div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
-            <h2>{!canUseDirectory ? "当前账号无权查看客户档案"
-              : !loaded ? error ? "暂时无法读取客户" : "正在读取客户…" : directory.length ? "没有匹配的客户" : "暂无客户档案"}</h2>
-            <p>{loaded && !directory.length ? "可在这里建档，也可在新建询价时建立并选用。" : loaded ? "试试客户简称、编号或联系人。" : ""}</p></div>}
-      </section>}
-      {editing ? <aside className="customer-card customer-edit-panel"><CustomerEditor key={editing.id} initial={editing} customers={masters} onSaved={onSaved} onCancel={() => setEditing(null)} onConflict={reload}/></aside> :
-        selected ? <CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
-          documents={documentsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders} select={select}
-          openInquiry={selected.unfiled ? undefined : () => openInquiry(selected)}
-          openQuote={() => selected.unfiled ? openQuote(undefined, selected.name) : openQuote(selected)}
-          edit={() => setEditing(selected.unfiled ? newCustomer(selected.name) : selected)}/> :
-        id && <aside className="customer-card customer-detail-empty">
-          <p role="status">{!canUseDirectory ? "当前账号无权查看客户档案"
-            : documentsPending || (!loaded && !error) ? "正在读取客户档案…" : error || "找不到此客户档案"}</p>
-          {error && <Button size="sm" variant="secondary" onClick={() => void reload()}>重试</Button>}
-          <Button size="sm" variant="ghost" onClick={() => select()}>返回客户目录</Button>
-        </aside>}
-    </div>
+        {multi&&<Button size="sm" variant="secondary" onClick={()=>setComparing(true)} disabled={!canCompare}>核对所选（{picked.length}）</Button>}
+        <Button size="sm" variant="ghost" aria-pressed={multi} onClick={()=>{setMarked([]);setMulti(!multi);}}>
+          <CheckCheck size={15}/>{multi?"完成选择":"多选核对"}</Button>
+      </div>
+      {optionsError&&<p className="customer-error" role="alert">人员与操作权限加载失败。<button type="button" onClick={()=>setAttempt(n=>n+1)}>重新读取</button></p>}
+      {error&&<p className="customer-error" role="alert">{error} <button type="button" onClick={()=>void reload()}>重试</button></p>}
+      {canView&&showing.length>0?<div className="customer-table" ref={table} onClick={event=>{
+        if(!multi&&event.target instanceof Element&&!event.target.closest("button, a, input, label")&&!window.getSelection()?.toString()){
+          event.target.closest("tr")?.querySelector<HTMLButtonElement>("[data-customer]")?.click();
+        }
+      }}><SortableDataTable rows={showing} columns={columns} rowKey="id" caption="客户目录" defaultSort={sort}
+        getSortLabel={(label,direction)=>label+(direction==="asc"?"，当前升序":direction==="desc"?"，当前降序":"，点击排序")}
+        onSortChange={v=>{setSort(v);resetPage();}} selectable={multi} selectedKeys={marked} onSelectionChange={setMarked}
+        itemName={{one:"家客户",other:"家客户"}}/></div>:
+        <div className="customer-empty" aria-busy={canUseDirectory&&!loaded&&!error}>
+          <div className="customer-empty-icon"><BookUser size={25} strokeWidth={1.5}/></div>
+          <h2>{!canUseDirectory?"当前账号无权查看客户档案":!loaded?error?"暂时无法读取客户":"正在读取客户…":
+            limited?scope==="requests"&&!filters.length&&!term?"暂无认领申请":"没有匹配的客户":"暂无客户档案"}</h2>
+          {loaded&&(limited?<Button size="sm" variant="secondary" onClick={reset}>清空条件，查看全部</Button>:
+            <p>点击新建客户，也可以在询价时建档。</p>)}
+        </div>}
+      {canView&&<footer className="crm-list-footer">
+        <span role="status" className="tabular">{limited?"符合条件 "+filtered.length+" 家，共 "+directory.length+" 家":"共 "+directory.length+" 家客户"}</span>
+        {multi && <span>勾选本页至少两家进行核对</span>}
+        {pages>1&&<div className="crm-page"><Button size="sm" variant="secondary" aria-label="上一页" disabled={!shownPage}
+          onClick={()=>{setPage(shownPage-1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronLeft size={15}/></Button>
+          <span>{shownPage+1} / {pages}</span>
+          <Button size="sm" variant="secondary" aria-label="下一页" disabled={shownPage+1===pages}
+            onClick={()=>{setPage(shownPage+1);setMarked([]);if(table.current)table.current.scrollTop=0;}}><ChevronRight size={15}/></Button></div>}
+      </footer>}
+    </section>
+    {orders?.length ? <dl className="customer-metrics crm-overall">
+      <ReadField label="累计成交" value={orderAmount(orders)}/><ReadField label="本年成交" value={orderAmount(thisYear(orders))}/></dl>:null}
+    {notice&&!open&&<div className="crm-toast" role="status"><CheckCheck size={16}/>{notice}</div>}
+    <div ref={setHost} className="crm-layer"/>
+    <Drawer open={open} onOpenChange={next=>{if(!next)dismiss("close");}}>
+      <DrawerContent title={drawerTitle} closeLabel="关闭客户面板" className="crm-drawer arc-workbench-theme" container={host}
+        onCloseAutoFocus={event=>{if(lastRow.current){event.preventDefault();returnFocus();}}}
+        onInteractOutside={event=>{if(discard||busy)event.preventDefault();}}
+        onEscapeKeyDown={event=>{if(discard||busy)event.preventDefault();}}>
+        {notice&&<p role="status" className="crm-success"><CheckCheck size={15}/>{notice}</p>}
+        {checking&&desk?.admin?<PreflightPanel/>:comparing?<section className="crm-compare">
+          <p>已选 {picked.length} 家。仅核对现有资料，不合并档案。</p>
+          {picked.map(c=><div key={c.id}><strong>{c.name}</strong>{chip(c)}
+            <dl className="customer-facts"><ReadField label="客户编号" value={c.code}/><ReadField label="原客户编码" value={c.sourceCode}/>
+              <ReadField label="客户类别" value={c.category}/><ReadField label="负责人" value={c.ownerLabel}/>
+              <ReadField label="主联系人" value={c.poolTeam?"已隐藏":c.primary}/><ReadField label="地区" value={c.region}/></dl></div>)}
+        </section>:editing?<CustomerEditor key={editing.id} initial={editing} customers={items} desk={desk}
+          onDirty={setDirty} onBusy={setBusy} onSaved={c=>{setDirty(false);setEditing(null);lastRow.current=c.id;select(c.id);
+            setNotice(c.id===editing.id?"客户资料已保存":"已打开现有档案");}}
+          onCancel={()=>dismiss("cancel")} onConflict={reload}/>:
+          selected&&canView?<CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
+            documents={recordsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders}
+            desk={desk} complete={complete} refresh={reload}
+            select={value=>{lastRow.current=value;select(value);}}
+            openInquiry={selected.unfiled?undefined:()=>openInquiry(selected)}
+            openQuote={()=>selected.unfiled?openQuote(undefined,selected.name):openQuote(selected)}
+            edit={()=>{setNotice("");setEditing(selected.unfiled?newCustomer(selected.name):selected);}}/>:
+          <div className="customer-detail-empty"><p role="status">{documentsPending||(!loaded&&!error)?"正在读取客户档案…":error||"未找到可访问的客户档案"}</p>
+            <Button size="sm" variant="secondary" onClick={()=>dismiss("close")}>返回客户目录</Button></div>}
+      </DrawerContent>
+    </Drawer>
+    <DiscardDialog open={Boolean(discard)} cancel={()=>setDiscard(null)} confirm={()=>discard&&dismiss(discard,true)}/>
   </div>;
 }
 

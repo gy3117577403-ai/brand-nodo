@@ -8,7 +8,7 @@ import FileDropzone from "./arc/file-dropzone/file-dropzone";
 import { Input } from "./arc/input/input";
 import { Combobox } from "./arc/combobox/combobox";
 import { CustomerEditor } from "./customer-editor";
-import { customerLabel, defaultContact, newCustomer, searchTerms, useCustomers, type Customer } from "./customers-api";
+import { available, customerLabel, defaultContact, newCustomer, normalizedName, searchTerms, useCustomers, type Contact, type Customer } from "./customers-api";
 import { Textarea } from "./arc/textarea/textarea";
 import { draftQuoteDrawings, openSelection, type Original, type SelectionDoc } from "./selection-api";
 import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
@@ -40,10 +40,22 @@ const makeLine = (number: number): IntakeLine => ({
 });
 const lineLabel = (number: number) => "明细 " + String(number).padStart(2, "0");
 
+// Keep internal notes, source identifiers and other contacts out of the business snapshot.
+function partyContact(person?: Contact | null) {
+  if (!person) return null;
+  const { id, name, role, department, phone, mobile, email, isDefault } = person;
+  return { id, name, role, department, phone, mobile, email, isDefault };
+}
+
 function QuickQuoteIntake({ open, session, options, close }: {
   open: boolean; session: Session; options: IntakeOptions; close: () => void;
 }) {
   const [name, setName] = useState(session.customer?.name ?? session.customerName ?? "");
+  const directory = useCustomers(open);
+  const linked = session.customer?.name === name.trim() ? session.customer : undefined;
+  const match = linked && (directory.loaded ? directory.items.find(c => c.id === linked.id) : linked);
+  const blocked = linked ? !match || !available(match) || match.name !== linked.name :
+    directory.items.some(c => !available(c) && normalizedName(c.name) === normalizedName(name));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -59,17 +71,22 @@ function QuickQuoteIntake({ open, session, options, close }: {
       input.current?.focus();
       return;
     }
+    if (blocked || (linked && !directory.loaded)) {
+      setError(blocked ? "客户已停用、待分配或资料有变，请返回档案核对。" :
+        directory.error || "正在核对客户档案，请稍后再试。");
+      input.current?.focus();
+      return;
+    }
     locked.current = true;
     setSaving(true);
     setError("");
     try {
-      const match = session.customer?.name === customerName ? session.customer : undefined;
       const contact = match ? defaultContact(match) : undefined;
       const draft = await saveIntake({
         requestId: session.id, kind: "quote", ownerId: options.ownerId, companyId: options.companyId,
         owner: options.owner, company: options.company, customer: customerName,
         customerId: match?.id, contactId: contact?.id,
-        customerSnapshot: match ? { name: match.name, code: match.code, contact: contact ?? null,
+        customerSnapshot: match ? { name: match.name, code: match.code, contact: partyContact(contact),
           addresses: match.addresses.filter(address => address.isDefault) } : undefined,
         project: null, source: "", due: "", lines: []
       });
@@ -94,6 +111,8 @@ function QuickQuoteIntake({ open, session, options, close }: {
       <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate>
         <Input ref={input} label="客户名称" placeholder="输入客户名称" value={name} maxLength={200} required disabled={saving} aria-invalid={Boolean(error)}
           onChange={event => { setName(event.currentTarget.value); setError(""); }} />
+        {match && !blocked && <p className="crm-quote-link">{["已关联 " + match.code, defaultContact(match)?.name].filter(Boolean).join(" · ")}</p>}
+        {linked && directory.error && <button type="button" className="customer-text-button" onClick={()=>void directory.reload()}>重新核对档案</button>}
         {error && <p className="intake-error" role="alert">{error}</p>}
         <div className="quick-quote-actions">
           <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={close}>取消</Button>
@@ -128,7 +147,9 @@ function QuoteIntake({ open, session, options, close }: {
   const [legacyName, setLegacyName] = useState(session.draft?.customer ?? "");
   const [creating, setCreating] = useState<Customer | null>(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
-  const customers = known && !directory.items.some(c => c.id === known.id) ? [known, ...directory.items] : directory.items;
+  const visible = known && !directory.loaded && !directory.items.some(c => c.id === known.id) ? [known, ...directory.items] : directory.items;
+  const customers = visible.filter(c => !c.paused && !c.poolTeam).map(c =>
+    c.contacts.some(p => p.paused) ? { ...c, contacts:c.contacts.filter(p=>!p.paused) } : c);
   const customer = customers.find(c => c.id === customerId);
   const contact = customer?.contacts.find(p => p.id === contactId);
   const [source, setSource] = useState("");
@@ -229,6 +250,10 @@ function QuoteIntake({ open, session, options, close }: {
     event.preventDefault();
     if (locked.current || pendingImport || creating) return;
     const originalParty = session.draft?.intake;
+    if (customerId && visible.some(c=>c.id === customerId && (c.paused || c.poolTeam ||
+      c.contacts.some(p=>p.id===contactId && p.paused)))) {
+      setErrors({customer:"客户或联系人已停用或待分配，请重新选择。"}); focusField("intake-customer"); return;
+    }
     const retainedParty = !customer && customerId && originalParty?.customerId === customerId
       && (originalParty.contactId ?? "") === contactId ? originalParty : undefined;
     const mayUseName = !customerId && !query.trim() && (isInquiry || Boolean(legacyName.trim()));
@@ -262,7 +287,7 @@ function QuoteIntake({ open, session, options, close }: {
         customer: customer?.name ?? retainedParty?.customer ?? (session.draft ? legacyName : ""),
         customerId: customer?.id ?? retainedParty?.customerId ?? (session.draft ? undefined : null),
         contactId: contact?.id ?? retainedParty?.contactId ?? null,
-        customerSnapshot: customer ? { name: customer.name, code: customer.code, contact: contact ?? null,
+        customerSnapshot: customer ? { name: customer.name, code: customer.code, contact: partyContact(contact),
           addresses: customer.addresses.filter(a => a.isDefault) } : retainedParty?.customerSnapshot, project, source, due,
         lines: lines.map(item => ({ ...item, name: item.name.trim(), material: item.material.trim(),
           requirements: item.requirements.trim(), revision: item.revision.trim() })),
@@ -351,7 +376,7 @@ function QuoteIntake({ open, session, options, close }: {
                 <label>本单联系人<select id="intake-contact" value={contactId} disabled={!customer?.contacts.length}
                   onChange={e => {setContactId(e.target.value); clearError("customer");}}>
                   <option value="">{customer?.contacts.length ? "选择本单联系人" : "暂无联系人"}</option>
-                  {customer?.contacts.map(p => <option key={p.id} value={p.id}>{[p.name,p.role,p.phone].filter(Boolean).join(" · ")}</option>)}
+                  {customer?.contacts.map(p => <option key={p.id} value={p.id}>{[p.name,p.role,p.mobile || p.phone].filter(Boolean).join(" · ")}</option>)}
                 </select></label>
                 <Input label="期望交期" type="date" value={due} onChange={event => setDue(event.target.value)}/>
               </div>

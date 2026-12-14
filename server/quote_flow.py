@@ -546,6 +546,8 @@ def import_sales_orders(db, company, manifest):
         previous = db.execute("SELECT version_id,snapshot FROM quote_sales_orders WHERE company=? AND id=?",
                               (company, order_id)).fetchone()
         need(not previous or previous["version_id"] == version_id, "已存在相同订单号，来源报价版本不同。", 409)
+        if not previous:
+            customers.check_business(db, company, json.loads(sent["header"]))
         old_snapshot = json.loads(previous["snapshot"]) if previous else {}
         saved_details = {key: old_snapshot[key] for key in ORDER_RECORD_FIELDS if key in old_snapshot}
         snapshot.update(order_detail_fields(saved_details, item, ORDER_RECORD_FIELDS))
@@ -682,6 +684,7 @@ def convert_to_sales_order(db, company, owner, version_id, data):
             return {"id": order_id}
         need(snapshot["cancelled"], "本版报价已关联销售订单，请更新后查看原订单。", 409)
 
+    customers.check_business(db, company, json.loads(row["header"]))
     approved = {line["lineId"]: line for line in json.loads(row["snapshot"])["lines"]}
     quantities = data.get("quantities")
     need(isinstance(quantities, dict) and 0 < len(quantities) <= len(approved), "请填写实际订货数量。")

@@ -77,6 +77,16 @@ def build(source_repo, staging, reuse):
     for path in SIDEBAR:
         relative = Path("arc-segmented-control", "src", path)
         shutil.copyfile(SERVER_ROOT / relative, source / relative)
+    # Keep the office directory and inquiry picker on the same customer contract as the local workspace.
+    for name in ("customer-directory.tsx", "customer-editor.tsx", "customer-profile.tsx", "customer-tools.tsx",
+                 "customers-api.ts", "customers.css", "quote-intake.tsx", "quote-intake.css",
+                 "arc/drawer/drawer.tsx", "arc/drawer/drawer.module.css",
+                 "arc/sortable-data-table/sortable-data-table.tsx", "arc/filter-toolbar/filter-toolbar.module.css"):
+        relative = Path("arc-segmented-control", "src", name)
+        shutil.copyfile(SERVER_ROOT / relative, source / relative)
+    for name in ("arc-selection-zh.ts", "arc-dropzone-zh.ts"):
+        localization = Path("arc-segmented-control", name)
+        shutil.copyfile(SERVER_ROOT / localization, source / localization)
     for name in ("quote-grid-workbook.ts", "sales-home-presentation.ts", "sales-home-polish.css", "nodo-interface.css",
                  "workspace-motion.ts", "workspace-motion.css", "staff-editor.tsx",
                  "arc/search-field/search-field.tsx", "arc/search-field/search-field.module.css"):

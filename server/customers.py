@@ -25,7 +25,36 @@ CREATE TABLE IF NOT EXISTS customer_changes(
 CHANGE_LABELS = {
     "name": "客户名称", "alias": "客户简称", "region": "地区", "taxId": "税号", "notes": "商务备注",
     "contacts": "联系人", "addresses": "地址", "status": "客户状态", "priority": "重点客户标记",
+    "sourceCode": "原客户编码", "category": "客户类别", "sourceDepartment": "原所属部门",
+    "assistants": "协办人", "coordinator": "销售内勤", "business": "商务与开票",
 }
+
+BUSINESS_FIELDS = ("invoiceTitle", "invoicePhone", "bank", "bankAccount", "bankAddress",
+                   "taxMethod", "taxRate", "paymentMethod", "creditTerm", "creditLimit", "statementDay")
+
+
+def normalized(text):
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def require_available(data):
+    need(not data.get("paused"), "该客户已停用，仅可查阅历史业务。", 409)
+    need(not data.get("poolTeam"), "请先完成公海认领审批，再办理新业务。", 409)
+
+
+def check_business(db, company, header):
+    """Only for new transactions. Reopening a past order must not revalidate its snapshot."""
+    if header.get("customerId"):
+        row = db.execute("SELECT data FROM customers WHERE company=? AND id=?",
+                         (company, uid(header["customerId"]))).fetchone()
+        need(row, "找不到关联的客户档案。", 409)
+        require_available(json.loads(row[0]))
+    elif header.get("customer"):
+        rows = db.execute("SELECT data FROM customers WHERE company=? AND name_key=?",
+                          (company, normalized(header["customer"])))
+        candidates = (json.loads(row[0]) for row in rows)
+        need(not any(c.get("paused") or c.get("poolTeam") for c in candidates),
+             "该名称有停用或未分配的客户，请先核对客户档案。", 409)
 
 
 def public(row):
@@ -70,13 +99,20 @@ def child_rows(data, field):
         key = uid(raw.get("id"))
         need(key not in keys, "同一联系人或地址重复。")
         keys.add(key)
-        fields = ("name", "role", "phone", "email") if field == "contacts" else ("kind", "label", "address")
-        item = {k: string(raw.get(k), 500) for k in fields}
+        fields = (("name", "role", "phone", "email", "sourceId", "department", "mobile", "fax", "notes")
+                  if field == "contacts" else ("kind", "label", "address", "postalCode"))
+        item = {k: string(raw.get(k), 4000 if k == "notes" else 500) for k in fields}
         if field == "contacts":
-            need(item["name"], "请填写联系人姓名或部门。")
+            need(any(x.isalnum() for x in item["name"]), "请填写有效的联系人姓名或部门。")
+            item["paused"] = raw.get("paused", False)
+            need(isinstance(item["paused"], bool) and not (item["paused"] and raw.get("isDefault")),
+                 "停用的联系人不能设为主联系人。")
             need(not item["email"] or re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", item["email"]), "请核对联系人邮箱。")
         else:
             need(item["kind"] in ("main", "delivery", "invoice") and item["address"], "请选择地址类型并填写地址。")
+            refs = raw.get("contactIds", [])
+            need(isinstance(refs, list) and len(refs) <= 150, "关联联系人无效。")
+            item["contactIds"] = list(dict.fromkeys(uid(v) for v in refs))
         is_default = raw.get("isDefault", False)
         need(isinstance(is_default, bool), "默认标记无效。")
         kind = item.get("kind", "contact")
@@ -87,7 +123,7 @@ def child_rows(data, field):
     return result
 
 
-def save(db, company, owner, raw, *, updating=False, own_only=False, private=False):
+def save(db, company, owner, raw, *, updating=False, own_only=False, private=False, members=None):
     key = uid(raw.get("id"))
     old = db.execute("SELECT * FROM customers WHERE id=? AND company=?", (key, company)).fetchone()
     if old and private:
@@ -99,31 +135,63 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
     elif old:
         need(not own_only or old["owner"] == owner, "只能保存本人负责的客户档案。", 403)
         return public(old)  # Same create request retried after an interrupted response.
-    data = {k: string(raw.get(k), 500 if k != "notes" else 4000) for k in ("name", "alias", "region", "taxId", "notes")}
+    previous = json.loads(old["data"]) if old else {}
+    need(not previous.get("paused"), "客户已停用，请恢复使用后再编辑。", 409)
+    need(not previous.get("poolTeam"), "未分配的客户不能直接编辑。", 409)
+    data = dict(previous)
+    for k in ("name", "alias", "region", "taxId", "notes", "sourceCode", "category", "sourceDepartment"):
+        data[k] = string(raw.get(k, previous.get(k)), 4000 if k == "notes" else 500)
+    if data["sourceCode"] and data["sourceCode"] != previous.get("sourceCode"):
+        duplicates = db.execute("SELECT json_extract(data,'$.sourceCode') FROM customers WHERE company=? AND id<>?",
+                                (company, key))
+        need(not any(code and normalized(code) == normalized(data["sourceCode"]) for code, in duplicates),
+             "原客户编码已存在，请核对后再保存。", 409)
     need(data["name"] and data["name"] != "客户待补录", "请填写客户全称。")
-    normalized = " ".join(unicodedata.normalize("NFKC", data["name"]).casefold().split())
-    if not old or old["name_key"] != normalized:
+    name_key = normalized(data["name"])
+    if not old or old["name_key"] != name_key:
+        check_business(db, company, {"customer": data["name"]})
         same = db.execute(
             "SELECT 1 FROM customers WHERE company=? AND name_key=? AND (? IS NULL OR owner=?) LIMIT 1",
-            (company, normalized, owner if private else None, owner),
+            (company, name_key, owner if private else None, owner),
         ).fetchone()
         need(not same or raw.get("allowSameName") is True, "已有同名客户，请先核对档案，或确认另建。", 409)
-    data["contacts"] = child_rows(raw, "contacts")
-    data["addresses"] = child_rows(raw, "addresses")
-    data["status"] = raw.get("status", "跟进中")
-    data["priority"] = raw.get("priority", False)
+    data["contacts"] = child_rows(raw, "contacts") if "contacts" in raw else previous.get("contacts", [])
+    data["addresses"] = child_rows(raw, "addresses") if "addresses" in raw else previous.get("addresses", [])
+    refs = {c["id"] for c in data["contacts"]}
+    ids = [normalized(c["sourceId"]) for c in data["contacts"] if c.get("sourceId")]
+    need(len(ids) == len(set(ids)), "原联系人 ID 不能重复。")
+    need(all(set(a.get("contactIds", [])) <= refs for a in data["addresses"]), "收货地址只能关联本客户的联系人。")
+    biz = raw.get("business", {})
+    need(isinstance(biz, dict), "商务资料无效。")
+    data["business"] = {k: string(biz.get(k, previous.get("business", {}).get(k)), 500) for k in BUSINESS_FIELDS}
+    for k, upper, pattern in (("taxRate", 100, r"\d{1,3}(?:\.\d{1,4})?"), ("statementDay", 31, r"\d{1,2}"),
+                              ("creditLimit", 10**15, r"\d{1,15}(?:\.\d{1,2})?")):
+        v = data["business"][k]
+        need(not v or (re.fullmatch(pattern, v) and float(v) <= upper), "请核对税率、对账日或信用额度。")
+    others = raw.get("assistants", previous.get("assistants", []))
+    need(isinstance(others, list) and len(others) <= 30 and all(isinstance(v, str) and v for v in others),
+         "协办人无效。")
+    data["assistants"] = list(dict.fromkeys(others))
+    data["coordinator"] = string(raw.get("coordinator", previous.get("coordinator")), 100)
+    allowed = set(members or ())
+    need(set(others) <= allowed.union(previous.get("assistants", []))
+         and (not data["coordinator"] or data["coordinator"] in allowed or data["coordinator"] == previous.get("coordinator")),
+         "请选择可用的同组人员。", 403)
+    need((old["owner"] if old else owner) not in others, "负责人不能同时列为协办人。")
+    data["status"] = raw.get("status", previous.get("status", "跟进中"))
+    data["priority"] = raw.get("priority", previous.get("priority", False))
     need(data["status"] in ("跟进中", "合作中") and isinstance(data["priority"], bool), "客户标记无效。")
     if updating:
-        previous = json.loads(old["data"])
-        fields = [label for key, label in CHANGE_LABELS.items() if previous.get(key) != data[key]]
+        fields = [label for key, label in CHANGE_LABELS.items() if previous.get(key) != data[key]
+                  and (key in previous or data[key] and (key != "business" or any(data[key].values())))]
         revision = old["revision"] + 1
         db.execute("UPDATE customers SET data=?, name_key=?, revision=revision+1 WHERE company=? AND id=?",
-                   (encoded(data), normalized, company, key))
+                   (encoded(data), name_key, company, key))
     else:
         fields, revision = ["建立档案"], 1
         number = db.execute("SELECT COALESCE(MAX(serial),0)+1 FROM customers WHERE company=?", (company,)).fetchone()[0]
         db.execute("INSERT INTO customers(id,company,serial,owner,name_key,revision,data) VALUES(?,?,?,?,?,1,?)",
-                   (key, company, number, owner, normalized, encoded(data)))
+                   (key, company, number, owner, name_key, encoded(data)))
     if fields:
         db.execute("INSERT INTO customer_changes VALUES(?,?,?,?,?)",
                    (company, key, revision, datetime.now(timezone.utc).isoformat(), encoded(fields)))
@@ -132,10 +200,13 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
 
 def quotation_party(db, company, customer_id, contact_id, *, owner=None, private=False):
     customer = get(db, company, customer_id, owner=owner, private=private)
+    require_available(customer)
     contact = None
     if contact_id:
         contact = next((c for c in customer["contacts"] if c["id"] == uid(contact_id)), None)
         need(contact, "本单联系人不属于所选客户，请重新选择。")
+        need(not contact.get("paused"), "本单联系人已停用，请重新选择。")
+        contact = {k: contact[k] for k in ("id", "name", "role", "phone", "mobile", "email", "department", "isDefault") if k in contact}
     return {"customerId": customer["id"], "customer": customer["name"], "contactId": contact_id or None,
             "customerSnapshot": {"code": customer["code"], "name": customer["name"], "contact": contact,
                                  "addresses": [a for a in customer["addresses"] if a["isDefault"]]}}

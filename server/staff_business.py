@@ -40,8 +40,8 @@ def verified_links(db, state):
     return links, units
 
 
-def read_policy(database, office, actor, pid, company):
-    """Revalidate the approved snapshot at use time. Do not cache across requests."""
+def verified_state(database):
+    """Revalidate the signed personnel snapshot at use time. Never cache across requests."""
     import organization
     path = organization.store_path(database)
     need(path.is_file() and directory.store_path(database).is_file(), "员工身份尚未确认。", 403)
@@ -51,7 +51,12 @@ def read_policy(database, office, actor, pid, company):
         db.execute("PRAGMA trusted_schema=OFF")
         row = db.execute("SELECT base,revision,current,previous,stamp FROM workspace WHERE id=1").fetchone()
     need(row and row[0] == mark and row[4] == directory.digest(list(row[:4])), "员工权限版本无效。", 403)
-    state = json.loads(row[2])
+    return json.loads(row[2])
+
+
+def read_policy(database, office, actor, pid, company):
+    import organization
+    state = verified_state(database)
     p = state["people"].get(pid)
     need(p and p["number"] and p["number"].casefold() == actor.username.casefold()
          and actor.team == organization.team_of(state, p), "账号与任职资料不一致。", 403)

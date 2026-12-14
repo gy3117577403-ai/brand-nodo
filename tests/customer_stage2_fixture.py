@@ -1,0 +1,91 @@
+"""Ephemeral office workspace for the customer directory browser checks."""
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+from contextlib import closing
+from pathlib import Path
+
+from selection_fixture import wb
+
+
+def seed(db, password):
+    def ident():
+        return str(uuid.uuid4())
+
+    actors = {}
+    for handle, name, team in (("crm-admin", "管理岗", "north"), ("crm-lead", "许澄", "north"),
+                               ("crm-agent", "林知遥", "north"), ("crm-other", "舒屿", "south")):
+        db.execute("""INSERT INTO office_accounts(id,username,name,role,team,temporary,salt,password_hash)
+                      VALUES(?,?,?,'sales',?,0,?,?)""", (ident(), handle, name, team, *wb.accounts.password_fields(password)))
+        who = wb.accounts.find(db, handle)["id"]
+        if handle == "crm-admin":
+            wb.accounts.grant_administrator(db, who, "fixture")
+        if handle == "crm-lead":
+            db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (who,))
+        actors[handle] = wb.accounts.account(wb.accounts.find(db, handle))
+    desk = wb.customer_desk.Desk(db, wb.COMPANY, actors["crm-admin"], actors["crm-admin"].id, "admin")
+    names = ["云砚成套协作组", "北岫装配一组", "松涧机柜工坊", "云栖技术协作站",
+             "卓禾储能工装组", "巡屿设备协作组", "杉屿钣金工坊", "长棠电控技术组",
+             "青峦光伏配电协作组", "辰岚装配组", "砚湾节能设备协作组",
+             "云砚多项目联合钣金箱体与光伏高低压成套配电设备制造协作长名称组"]
+    first = None
+    for i, name in enumerate(names):
+        contact = ident()
+        owner = actors[("crm-agent", "crm-lead")[i % 2]].id
+        rec = wb.customers.save(db, wb.COMPANY, owner, {
+            "id": ident(), "name": name, "region": ("云岭", "月河", "岚港")[i % 3],
+            "alias": "北岫" if i == 1 else "", "priority": i in (0, 1), "sourceCode": "C-"+str(i+1).zfill(5),
+            "status": "合作中" if i % 3 else "跟进中", "category": ("设备集成", "钣金加工", "电气成套")[i % 3],
+            "contacts": [{"id": contact, "name": ("乔墨", "陆晓棠", "陈宛", "夏晴")[i % 4],
+                          "department": "项目部", "role": "采购", "mobile": "10000000"+str(i).zfill(3),
+                          "phone": "000-6880-"+str(i).zfill(3), "isDefault": True}] if i != 6 else [],
+            "addresses": [{"id":ident(),"kind":"delivery","address":"云岭园区东侧收货点","isDefault":True,
+                           "contactIds":[contact]}] if i == 1 else [],
+            "business": {"taxRate":"13","paymentMethod":"按合同约定","bankAccount":"000000001123"},
+        })
+        if i == 1:
+            first = rec
+        if i in (3, 5):
+            desk.change(rec["id"], {"action":"release","team":"north","revision":1})
+            if i == 3:
+                person = actors["crm-agent"]
+                wb.customer_desk.Desk(db, wb.COMPANY, person, person.id, person.role).change(
+                    rec["id"], {"action":"request","revision":2})
+        if i == 7:
+            desk.change(rec["id"], {"action":"pause","revision":1})
+    return first, actors
+
+
+def run():
+    with tempfile.TemporaryDirectory(prefix="nodo-customer-ui-") as temp:
+        database = Path(temp) / "workspace.sqlite3"
+        wb.init(database)
+        password = secrets.token_urlsafe(24)
+        with closing(wb.connect(database)) as db, db:
+            seed(db, password)
+        service = wb.ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
+        service.db_path, service.role = database, "sales"
+        service.office_origin = "http://127.0.0.1:" + str(service.server_port)
+        service.origins = {service.office_origin}
+        service.login_attempts = wb.accounts.LoginAttempts()
+        service.auth_slots = wb.BoundedSemaphore(4)
+        service.price_assets = service.price_covers = service.price_viewer = None
+        service.cad_exchange = service.cad_drawing_root = None
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        try:
+            subprocess.run(["node", str(Path(__file__).with_name("customer_stage2.browser.cjs")), *sys.argv[1:]],
+                           check=True, env=dict(os.environ, NODO_FIXTURE_URL=service.office_origin,
+                                               NODO_FIXTURE_PASSWORD=password))
+        finally:
+            service.shutdown()
+            service.server_close()
+            thread.join()
+
+
+if __name__ == "__main__":
+    run()

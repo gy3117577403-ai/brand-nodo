@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, MapPin, Pencil, Plus } from "lucide-react";
 import Button from "./arc/button/button";
+import { Combobox } from "./arc/combobox/combobox";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { addressTypes, defaultContact, readCustomer, type Customer } from "./customers-api";
+import { CustomerActions } from "./customer-tools";
+import { addressTypes, assignedStatus, available, businessFields, defaultContact, memberLabel, ownership, readCustomer, searchTerms, type BusinessKey, type Customer, type DirectoryOptions } from "./customers-api";
 
 export type WorkDocument = {
   key: string; customerId?: string; customerName: string; ownerId?: string; code: string; kind: string; subject: string; href: string;
@@ -59,28 +61,30 @@ const historyColumns: DataColumn<HistoryRow>[] = [
   { key: "amount", label: "金额", numeric: true, sortable: false }, { key: "status", label: "状态" },
 ];
 
+const masked=(v:string|undefined,revealed:boolean)=>!v||revealed?v:"•••• "+(v.length>4?v.slice(-4):"");
+
 export function CustomerProfile({ entry, customers, documents, allDocuments, orders, allOrders,
-  owner, openInquiry, openQuote, select, edit }: {
+  owner, openInquiry, openQuote, select, edit, desk, complete, refresh }: {
+  desk?:DirectoryOptions; complete:(message:string)=>void; refresh:()=>void;
   entry: CustomerEntry; customers: CustomerEntry[]; documents: WorkDocument[]; allDocuments: WorkDocument[];
   orders: WorkOrder[] | null; allOrders: WorkOrder[] | null;
   owner: string; openInquiry?: () => void; openQuote: () => void; select: (id: string) => void; edit: () => void;
 }) {
+  const [revealed,setRevealed]=useState(false);
   const [detail, setDetail] = useState<Customer>();
   const [historyError, setHistoryError] = useState("");
   const [historyAttempt, setHistoryAttempt] = useState(0);
   useEffect(() => {
-    if (entry.unfiled) return;
+    if (entry.unfiled || entry.poolTeam) return;
     let active = true;
     void readCustomer(entry.id).then(value => {
       if (active) { setDetail(value); setHistoryError(""); }
     }).catch(() => { if (active) setHistoryError("暂时无法读取档案变更。"); });
     return () => { active = false; };
-  }, [entry.id, entry.revision, entry.unfiled, historyAttempt]);
-  const c = detail && detail.revision >= entry.revision ? detail : entry;
+  }, [entry.id, entry.revision, entry.unfiled, entry.poolTeam, historyAttempt]);
+  const c = detail && detail.revision === entry.revision ? detail : entry;
   const main = defaultContact(c);
-  const address = c.addresses.find(item => item.kind === "delivery" && item.isDefault)
-    ?? c.addresses.find(item => item.kind === "delivery")
-    ?? c.addresses.find(item => item.kind === "main");
+  const address = c.addresses.find(item => item.kind === "delivery" && item.isDefault);
   const result = metrics(documents, orders);
   const relevant = documents.filter(item => item.drawingChanges);
   const followups = documents.filter(item => item.followup)
@@ -96,7 +100,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
       rowKey="key" caption="业务往来" defaultSort={{ key: "date", direction: "desc" }}/></div> :
       <p className="customer-muted">暂无关联的询价、报价或订单</p>}
   </section>;
-  const peers = customers.filter(item => !item.unfiled && item.id !== c.id).map(item => ({ item, summary:
+  const peers = customers.filter(item => !item.unfiled && !item.poolTeam && item.id !== c.id).map(item => ({ item, summary:
     metrics(allDocuments.filter(document => document.customerId === item.id), allOrders?.filter(order => order.customerId === item.id) ?? null) }));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [c.id]);
@@ -129,63 +133,104 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
     if (key && byMonth.has(key) && Number.isFinite(order.amount)) byMonth.set(key, byMonth.get(key)! + order.amount!);
   }
   const credit = c.credit;
+  const actions=desk && !entry.unfiled && <CustomerActions customer={c} desk={desk} complete={complete} refresh={refresh}/>;
   return <section className="customer-card customer-profile" aria-label="客户档案">
     <header className="customer-profile-header">
       <div className="customer-profile-title">
         <div><h1 ref={heading} tabIndex={-1}>{c.name}</h1>
-          <div className="customer-profile-meta"><span>{c.status}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
+          <div className="customer-profile-meta"><span>{assignedStatus(c)}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
-            {c.region && <span><MapPin size={13}/>{c.region}</span>}<span>负责人 {owner || "—"}</span></div></div>
-        <label className="customer-switch">当前客户<select value={c.id} onChange={event => select(event.target.value)}>
-          {customers.map(item => <option key={item.id} value={item.id}>{[item.name, item.code || (item.unfiled ? "待建档" : "")].filter(Boolean).join(" · ")}</option>)}
-        </select></label>
+            {c.region && <span><MapPin size={13}/>{c.region}</span>}{!c.poolTeam && <span>负责人 {owner || "—"}</span>}</div></div>
+        {customers.length>1 && <div className="customer-switch"><Combobox label="切换客户"
+          value="" onValueChange={value=>{if(value)select(value);}} placeholder="名称、编号或联系人" emptyMessage="没有匹配的客户"
+          options={customers.filter(item=>item.id!==c.id).map(item=>({value:item.id,keywords:searchTerms(item),
+            label:[item.name,item.code || (item.unfiled?"待建档":"")].filter(Boolean).join(" · ")}))}/></div>}
       </div>
-      <div className="customer-profile-actions">
+      {!c.poolTeam&&<div className="customer-profile-actions">
+        {available(c) && <>
         <Button type="button" className="customer-primary" size="sm" onClick={openQuote}><Plus size={15}/>新建报价</Button>
-        {openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}
-        <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>{entry.unfiled ? "建立档案" : "编辑资料"}</Button>
-      </div>
+        {openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}</>}
+        {(entry.unfiled || c.canEdit !== false) && <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>{entry.unfiled ? "建立档案" : "编辑资料"}</Button>}
+        {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
+      </div>}
     </header>
-    <Tabs defaultValue="overview" className="customer-tabs">
+    {c.poolTeam ? actions : <Tabs defaultValue="overview" className="customer-tabs">
       <TabsList aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
-        <TabsTrigger value="credit">信用与结算</TabsTrigger><TabsTrigger value="business">经营</TabsTrigger>
+        <TabsTrigger value="contacts">联系人与地址</TabsTrigger><TabsTrigger value="credit">商务与开票</TabsTrigger><TabsTrigger value="business">业务往来</TabsTrigger>
         <TabsTrigger value="compare">对比</TabsTrigger><TabsTrigger value="changes">变更历史</TabsTrigger></TabsList>
       <TabsContent value="overview">
         {entry.unfiled && <p className="customer-muted">客户名称来自报价记录，档案资料待补充。</p>}
-        <dl className="customer-profile-metrics customer-metrics">
+        {(orders?.length||result.sent||result.changes)?<dl className="customer-profile-metrics customer-metrics">
           <ReadField label="累计成交额" value={amountText(result.total)}/>
           <ReadField label="订单 / 已发报价" value={(result.orders ?? "—") + " / " + result.sent}/>
           <ReadField label="报价转订单率" value={rateText(result.conversion)}/>
           <ReadField label="平均交付周期" value={daysText(result.average)}/>
-        </dl>
+        </dl>:null}
         <div className="customer-profile-grid">
           <section className="customer-info-panel"><h3>客户基本资料</h3><dl className="customer-facts">
             <ReadField label="客户名称" value={c.name}/><ReadField label="客户简称" value={c.alias}/>
+            <ReadField label="原客户编码" value={c.sourceCode}/><ReadField label="客户类别" value={c.category}/>
             <ReadField label="合作起始" value={c.profile?.since ?? orders?.map(item => item.confirmedOn ?? "").filter(Boolean).sort()[0]}/>
-            <ReadField label="负责人" value={owner}/><ReadField label="客户状态" value={c.status}/>
-            <ReadField label="联系人" value={main?.name}/><ReadField label="联系电话" value={main?.phone}/>
+            <ReadField label="跟进状态" value={c.status}/>
+            <ReadField label="联系人" value={main?.name}/><ReadField label="手机" value={main?.mobile}/><ReadField label="联系电话" value={main?.phone}/>
             <ReadField label="联系邮箱" value={main?.email}/><ReadField label="收货地址" value={address?.address}/>
-            <ReadField label="税号" value={c.taxId}/></dl>
+            <ReadField label="最近成交" value={displayDate(orders?.map(o=>o.confirmedOn||"").sort().at(-1))}/></dl>
             {c.notes && <p className="customer-notes">{c.notes}</p>}
           </section>
+          <div className="crm-side">
+        {!entry.unfiled&&<section className="customer-info-panel customer-profile-block">
+          <h3>客户归属</h3><dl className="customer-facts">
+            <ReadField label="负责人" value={owner}/><ReadField label="归属状态" value={ownership(c)}/>
+            <ReadField label="原所属部门" value={c.sourceDepartment}/><ReadField label="使用状态" value={c.paused?"已停用":"正常"}/>
+            <ReadField label="协办人" value={c.assistants?.map(id=>memberLabel(desk,id)).join("、")}/>
+            <ReadField label="销售内勤" value={memberLabel(desk,c.coordinator)}/>
+          </dl>{actions}
+        </section>}
           <section className="customer-info-panel"><h3>下一次联系与跟进</h3>
-            <dl className="customer-facts"><ReadField label="下次联系" value={displayDate(next)}/><ReadField label="负责人" value={owner}/></dl>
+            {next&&<dl className="customer-facts"><ReadField label="下次联系" value={displayDate(next)}/></dl>}
             {followups.length ? <ul className="customer-history">{followups.slice(0, 3).map(item => <li key={item.key}>
               <a href={item.href}><div><strong>{item.code}</strong><p>{item.followup?.note}</p></div>
                 <span>{displayDate(item.followup?.recordedAt)}</span><ChevronRight size={15}/></a>
             </li>)}</ul> : <p className="customer-muted">暂无跟进记录</p>}
           </section>
+          </div>
         </div>
-        {(c.contacts.length > 0 || c.addresses.length > 0) && <section className="customer-info-panel customer-profile-block"><h3>联系人与地址</h3>
-          <ul className="customer-entries">
-            {c.contacts.map(item => <li key={item.id}><div><strong>{item.name}</strong>{item.role && <span>{item.role}</span>}
-              {item.isDefault && <small>主联系人</small>}</div><p>{[item.phone, item.email].filter(Boolean).join(" · ")}</p></li>)}
-            {c.addresses.map(item => <li key={item.id}><div><strong>{item.label || addressTypes[item.kind]}</strong>
-              {item.isDefault && <small>默认</small>}</div><p>{item.address}</p></li>)}
-          </ul></section>}
         {businessHistory}
       </TabsContent>
+      <TabsContent value="contacts">
+        <section className="customer-info-panel"><h3>联系人 · {c.contacts.length}</h3>
+          {!c.contacts.length&&<p className="customer-muted">还没有联系人</p>}
+          <ul className="customer-entries">{c.contacts.map(item=><li key={item.id}>
+            <div><strong>{item.name}</strong>{item.department&&<span>{item.department}</span>}{item.role&&<span>{item.role}</span>}
+              {item.isDefault&&<small>主联系人</small>}{item.paused&&<small>已停用</small>}</div>
+            <dl className="customer-facts">
+              <ReadField label="手机" value={item.mobile}/><ReadField label="电话" value={item.phone}/>
+              <ReadField label="邮箱" value={item.email}/><ReadField label="传真" value={item.fax}/>
+              {item.sourceId&&<ReadField label="原联系人 ID" value={item.sourceId}/>}
+            </dl>{item.notes&&<p>{item.notes}</p>}
+          </li>)}</ul>
+        </section>
+        <section className="customer-info-panel customer-profile-block"><h3>地址 · {c.addresses.length}</h3>
+          {!c.addresses.length&&<p className="customer-muted">还没有地址</p>}
+          <ul className="customer-entries">{c.addresses.map(item=><li key={item.id}>
+            <div><strong>{addressTypes[item.kind]}</strong><span>{item.label}</span>{item.isDefault&&<small>默认</small>}</div>
+            <p>{item.address}</p>{item.postalCode&&<p>邮编 {item.postalCode}</p>}
+            {Boolean(item.contactIds?.length)&&<p>关联联系人　{c.contacts.filter(p=>item.contactIds?.includes(p.id)).map(p=>p.name).join("、")}</p>}
+          </li>)}</ul>
+        </section>
+      </TabsContent>
       <TabsContent value="credit">
+        <section className="customer-info-panel">
+          <div className="crm-check-heading"><h3>商务与开票</h3>
+            {(c.business?.bankAccount||c.taxId)&&<button type="button" className="customer-text-button"
+              onClick={()=>setRevealed(!revealed)}>{revealed?"隐藏完整号码":"查看完整号码"}</button>}</div>
+          <dl className="customer-facts">
+            <ReadField label="税号" value={masked(c.taxId,revealed)}/>
+            {(Object.keys(businessFields) as BusinessKey[]).map(k=><ReadField key={k} label={businessFields[k]}
+              value={k==="bankAccount"?masked(c.business?.[k],revealed):c.business?.[k]}/>)}
+          </dl>
+        </section>
+        {credit&&<>
         <dl className="customer-profile-metrics customer-metrics"><ReadField label="信用等级" value={credit?.grade}/>
           <ReadField label="授信额度" value={amountText(credit?.limit)}/><ReadField label="应收余额" value={amountText(credit?.receivable)}/>
           <ReadField label="逾期金额" value={amountText(credit?.overdue)}/></dl>
@@ -199,6 +244,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
               <p className="customer-muted">{credit ? "暂无回款记录" : "信用、应收及回款数据待接入。"}</p>}
           </section>
         </div>
+        </>}
       </TabsContent>
       <TabsContent value="business">
         <dl className="customer-profile-metrics customer-facts"><ReadField label="主营业务" value={c.profile?.industry}/>
@@ -244,6 +290,6 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
               <ChevronRight size={15}/></a></li>)}</ul> : <p className="customer-muted">暂无关联改图记录</p>}</section>
         </div>
       </TabsContent>
-    </Tabs>
+    </Tabs>}
   </section>;
 }

@@ -274,6 +274,28 @@ class QuoteFlowTest(unittest.TestCase):
         self.assertIsNone(second["cabinetQuantity"])
         self.assertIsNone(second["submittedAt"])
 
+
+    def test_customer_pause_keeps_old_orders_but_prevents_new_conversion(self):
+        customer = wb.customers.save(self.db, wb.COMPANY, wb.OWNER,
+                                     {"id": str(uuid.uuid4()), "name": self.doc["customer"]})
+        actor = wb.customers.get(self.db, wb.COMPANY, customer["id"])
+        self.assertEqual(actor["ownerId"], wb.OWNER)
+        with self.db:
+            for version in (self.v1, self.v2):
+                flow.add_followup(self.db, *self.scope, version["id"], self.note(
+                    outcome="won", lineId=None, actualDispatch=self.dispatch,
+                ))
+            before = dict(id="SO-PRESERVE", confirmedOn=flow.current_time(),
+                          quantities={self.v1["firstLine"]["lineId"]: 1})
+            after = dict(id="SO-NEW", confirmedOn=flow.current_time(),
+                         quantities={self.v2["firstLine"]["lineId"]: 1})
+            flow.convert_to_sales_order(self.db, *self.scope, self.v1["id"], before)
+            old = flow.sales_orders(self.db, *self.scope)
+            self.db.execute("UPDATE customers SET data=json_set(data,'$.paused',1) WHERE id=?", (customer["id"],))
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, self.v2["id"], after)
+            self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, self.v1["id"], before), {"id":before["id"]})
+            self.assertEqual(flow.sales_orders(self.db, *self.scope), old)
+
     def test_contract_and_conversion_can_run_in_either_order(self):
         for version, contract_first in ((self.v1, True), (self.v2, False)):
             version_id = version["id"]

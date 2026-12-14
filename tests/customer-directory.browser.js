@@ -1,6 +1,7 @@
 // Playwright CLI, against a disposable sales workbench database.
 async page => {
-  const context = await page.context().browser().newContext({ viewport:{width:1440,height:900}, locale:"zh-CN", reducedMotion:"reduce" });
+  const storageState=await page.context().storageState(); // Use the same synthetic office account without sharing drafts.
+  const context = await page.context().browser().newContext({storageState, viewport:{width:1440,height:900}, locale:"zh-CN", reducedMotion:"reduce" });
   const tab = await context.newPage();
   tab.setDefaultTimeout(6000);
   const root = new URL("/project-workbench.html", page.url());
@@ -9,20 +10,21 @@ async page => {
   const errors = [], checks = [];
   tab.on("pageerror", error => errors.push(error.message));
   const directory = tab.getByRole("main", { name:"客户管理" });
-  const profile = directory.getByRole("complementary", { name:"客户档案" });
+  const profile = tab.locator(".crm-drawer[data-state=open]");
   const dialog = tab.getByRole("dialog", { name:"新建询价" });
   const firm = "岫芷配套工坊";
   let secondContext;
   try {
-    await tab.goto(root.href);
+    await tab.goto(link("?role=sales&view=dashboard"));
     assert(await tab.locator("#project-dialog,#create-project").count() === 0, "项目列表仍有旧入口");
-    await tab.getByRole("button",{name:"销售报价",exact:true}).press("Enter");
+    if (!await tab.getByRole("link",{name:"客户管理",exact:true}).isVisible()) await tab.getByRole("button",{name:"销售报价",exact:true}).press("Enter");
     await tab.getByRole("link",{name:"客户管理",exact:true}).click();
     await directory.getByRole("heading",{name:"客户管理"}).waitFor();
     checks.push("项目旧入口移除，销售报价菜单可进入客户管理");
 
-    await tab.goto(link("?view=dashboard"));
-    await tab.getByRole("button",{name:"新建询价",exact:true}).click();
+    // Requires an active synthetic customer in the isolated office workspace.
+    await directory.getByRole("button",{name:"查看档案",exact:true}).first().click();
+    await profile.getByRole("button",{name:"新建询价",exact:true}).click();
     await dialog.getByLabel("产品或零件名称").fill("折弯安装板");
     await dialog.getByLabel("期望交期").fill("2027-01-16");
     const picker = dialog.getByRole("combobox",{name:"客户名称",exact:true});
@@ -38,33 +40,38 @@ async page => {
     assert(await dialog.getByLabel("期望交期").inputValue() === "2027-01-16","建档丢失交期");
     assert(await dialog.getByLabel("产品或零件名称").inputValue() === "折弯安装板","建档丢失明细");
     await dialog.getByRole("button",{name:"创建草稿"}).click();
-    await tab.locator("#sales-quote-detail").getByRole("link",{name:"查看客户档案"}).click();
+    await tab.waitForURL(/quote=XJ-/);
+    await tab.goto(link("?role=sales&view=customers"));
+    await directory.locator(".customer-row-name").filter({hasText:firm}).click();
     await profile.getByRole("heading",{name:firm}).waitFor();
     const firstId = new URL(tab.url()).searchParams.get("customer");
-    const firstCode = await profile.locator(".customer-id span").innerText();
+    const firstCode = await profile.locator(".customer-profile-meta span").filter({hasText:/KH-\d+/}).innerText();
     await profile.getByRole("tab",{name:"业务往来"}).click();
-    const original = profile.getByRole("link",{name:/XJ-.*折弯安装板/});
+    const original = profile.getByRole("link",{name:/XJ-/}).first();
     await original.click();
     await tab.locator("#sales-record").getByText("本单联系人 沈岚", {exact:false}).first().waitFor();
-    await tab.getByRole("button",{name:"返回客户档案"}).click();
+    await tab.locator("#sales-record-back").click();
     await profile.getByRole("heading",{name:firm}).waitFor();
     assert(await profile.getByRole("tab",{name:"业务往来"}).getAttribute("aria-selected") === "true","返回档案丢失业务往来页签");
     checks.push("询价内建档并选用、保留已填明细与交期、档案往来能回到同一询价");
 
     await profile.getByRole("button",{name:"编辑资料"}).click();
-    const edit = directory.getByRole("region",{name:"编辑客户资料"});
+    const edit = profile.getByRole("region",{name:"编辑客户资料"});
     await edit.getByLabel("客户简称").fill("岫配");
+    await edit.getByRole("button",{name:"联系人",exact:true}).click();
     await edit.getByRole("button",{name:"添加联系人"}).click();
     await edit.getByLabel("联系人姓名或部门").nth(1).fill("闻砚");
-    await edit.getByLabel("职责").nth(1).fill("技术");
+    await edit.getByLabel("职务").nth(1).fill("技术");
+    await edit.getByRole("button",{name:"地址",exact:true}).click();
     await edit.getByRole("button",{name:"添加地址"}).click();
     await edit.getByLabel("详细地址").fill("云岫装配区三号库");
     await edit.getByRole("button",{name:"保存修改"}).click();
     await profile.getByText("岫配",{exact:true}).waitFor();
     await profile.getByRole("tab",{name:"联系人与地址"}).click();
-    await profile.getByText("云岫装配区三号库").waitFor();
+    await profile.getByRole("tabpanel",{name:"联系人与地址"}).getByText("云岫装配区三号库").waitFor();
+    await profile.getByRole("button",{name:"关闭客户面板"}).click();
     await directory.getByRole("button",{name:"新建客户",exact:true}).click();
-    const create = directory.getByRole("region",{name:"建立客户档案"});
+    const create = profile.getByRole("region",{name:"建立客户档案"});
     await create.getByLabel("客户全称").fill(firm);
     await create.getByLabel("地区").fill("澄川");
     await create.getByText("已有同名档案").waitFor();
@@ -74,19 +81,21 @@ async page => {
     await create.getByRole("button",{name:"建立档案"}).click();
     await profile.getByText("澄川",{exact:true}).first().waitFor();
     assert(new URL(tab.url()).searchParams.get("customer") !== firstId,"同名客户共用标识");
+    await profile.getByRole("button",{name:"关闭客户面板"}).click();
     await directory.getByRole("searchbox",{name:"搜索客户"}).fill("岫配");
     await directory.getByRole("button",{name:new RegExp(firstCode)}).click();
     await profile.getByRole("tab",{name:"联系人与地址"}).click();
     await profile.getByText("闻砚",{exact:true}).waitFor();
+    await profile.getByRole("button",{name:"关闭客户面板"}).click();
     await directory.getByRole("searchbox").fill("");
-    await tab.screenshot({path:"output/playwright/customer-directory.png", animations:"disabled"});
+    await tab.screenshot({path:"output/playwright/customer-directory-inline.png", animations:"disabled"});
     checks.push("编辑联系人与默认地址、同名提示和区分、搜索简称并切换档案");
 
-    secondContext = await page.context().browser().newContext({viewport:{width:1360,height:880},locale:"zh-CN",reducedMotion:"reduce"});
+    secondContext = await page.context().browser().newContext({storageState,viewport:{width:1360,height:880},locale:"zh-CN",reducedMotion:"reduce"});
     const fresh = await secondContext.newPage();
     fresh.setDefaultTimeout(6000);
-    await fresh.goto(link("?view=dashboard"));
-    await fresh.getByRole("button",{name:"新建询价",exact:true}).click();
+    await fresh.goto(link("?role=sales&view=customers&customer="+firstId));
+    await fresh.locator(".crm-drawer").getByRole("button",{name:"新建询价",exact:true}).click();
     const freshForm = fresh.getByRole("dialog",{name:"新建询价"});
     const freshPicker = freshForm.getByRole("combobox",{name:"客户名称"});
     await freshPicker.fill(firm);
@@ -96,15 +105,19 @@ async page => {
     await freshPicker.press("ArrowDown"); await freshPicker.press("Enter");
     await freshForm.getByLabel("本单联系人").selectOption({label:"闻砚 · 技术"});
     await freshForm.getByLabel("产品或零件名称").fill("柜体接线板");
-    await fresh.screenshot({path:"output/playwright/customer-inquiry.png", animations:"disabled"});
+    await fresh.screenshot({path:"output/playwright/customer-inquiry-inline.png", animations:"disabled"});
     await freshForm.getByRole("button",{name:"创建草稿"}).click();
-    const detail = fresh.locator("#sales-quote-detail");
+    await fresh.waitForURL(/quote=XJ-/);
+    await fresh.goto(link("?role=sales&view=customers&customer="+firstId));
+    await fresh.locator(".crm-drawer").getByRole("tab",{name:"业务往来"}).click();
+    await fresh.locator(".crm-drawer").getByRole("link",{name:/XJ-/}).first().click();
+    const detail = fresh.locator("#sales-record");
     await detail.getByText(/本单联系人 闻砚/).waitFor();
     await fresh.reload();
     await detail.getByText(/本单联系人 闻砚/).waitFor();
     await detail.getByRole("link",{name:"查看客户档案"}).click();
-    await fresh.getByRole("complementary",{name:"客户档案"}).getByText("沈岚",{exact:true}).waitFor();
-    await fresh.getByRole("complementary",{name:"客户档案"}).getByRole("button",{name:"新建询价"}).click();
+    await fresh.locator(".crm-drawer[data-state=open]").getByText("沈岚",{exact:true}).waitFor();
+    await fresh.locator(".crm-drawer[data-state=open]").getByRole("button",{name:"新建询价"}).click();
     assert((await freshForm.getByLabel("本单联系人").locator("option:checked").innerText()).includes("沈岚"),"本单选择改写了默认联系人");
     await freshForm.getByRole("button",{name:"新建客户",exact:true}).click();
     const failedName = "云篆部件组";
@@ -120,7 +133,7 @@ async page => {
     checks.push("独立浏览器读取同一份档案、键盘搜联系人、改本单联系人和刷新均正确");
     checks.push("服务断开时报错并保留输入，取消建档恢复原有选客");
     await fresh.setViewportSize({width:390,height:740});
-    await fresh.getByRole("button",{name:"收起客户档案"}).click();
+    await fresh.getByRole("button",{name:"关闭客户面板"}).click();
     await fresh.getByRole("main",{name:"客户管理"}).getByRole("searchbox").waitFor();
     assert(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),"窄屏溢出");
     assert(errors.length === 0,errors.join("\n"));

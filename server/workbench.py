@@ -22,6 +22,8 @@ import accounts
 import preview_accounts
 import contracts
 import customers
+import customer_desk
+import customer_preflight
 import engineering_cabinet
 import engineering_changes
 import engineering_handoff as engineering
@@ -309,8 +311,11 @@ def register(db, header, parts):
         need(header["customerId"], "请从客户档案选择报价客户。")
         info.update(customers.quotation_party(
             db, COMPANY, header["customerId"], header.get("contactId"),
-            owner=None if db.owner == SUPERVISOR_OWNER else db.owner, private=bool(principal),
+            owner=None if db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
+            private=bool(principal),
         ))
+    else:
+        customers.check_business(db, COMPANY, info)
     if principal:
         info.update({"owner": principal.name, "company": "NODO"})
     need(re.fullmatch(r"S[0-9]{1,15}", info["code"]) and info["customer"] not in ("", "客户待补录"), "需要有效的报价单号与客户。")
@@ -2334,23 +2339,33 @@ class Handler(BaseHTTPRequestHandler):
         db = self.connect_workspace()
         try:
             if customer_api:
-                need(self.role in {"sales", "admin"}, "当前岗位无权访问客户档案。", 403)
+                desk = customer_desk.Desk(db, COMPANY, self.principal, self.owner, self.role, self.server.db_path)
                 key = path[len(CUSTOMERS):].lstrip("/")
                 if self.command == "GET":
-                    owner = self.owner if self.principal and self.role != "admin" else None
-                    result = (customers.get(db, COMPANY, key, owner=owner, private=bool(self.principal)) if key
-                              else customers.directory(db, COMPANY, owner=owner, private=bool(self.principal)))
+                    result = (desk.options() if key == "options" else desk.view(desk.row(key), True)
+                              if key else desk.directory())
+                    if key == "options":
+                        result["planning"] = staff_directory.available(self) and accounts.is_password_session(
+                            accounts.read_token(self.headers.get("Cookie")))
                 else:
-                    updating = self.command == "PUT" and bool(key)
-                    need(updating or (self.command == "POST" and not key), "客户接口不存在。", 404)
                     need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "customers", "请求来源无效。", 403)
                     length = int(self.headers.get("Content-Length", 0))
+                    if key == "preflight" and self.command == "POST":
+                        need(desk.admin, "仅管理员可以预检客户文件。", 403)
+                        need(0 < length <= customer_preflight.MAX_BYTES, "请选择不超过 5 MB 的客户文件。", 413)
+                        db.execute("PRAGMA query_only=ON")
+                        db.execute("BEGIN")
+                        result = customer_preflight.inspect(db, COMPANY, self.rfile.read(length),
+                                                            customer_preflight.staff_names(self, COMPANY))
+                        return self.reply(200, encoded(result).encode())
+                    action = self.command == "POST" and key.endswith("/action")
+                    updating = self.command == "PUT" and bool(key)
+                    need(updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
                     need(0 < length <= 512 * 1024, "客户资料过大。", 413)
                     data = json.loads(self.rfile.read(length))
-                    need(isinstance(data, dict) and (not key or key == data.get("id")), "客户标识无效。", 400)
+                    need(isinstance(data, dict) and (not updating or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
-                    result = customers.save(db, COMPANY, self.owner, data, updating=updating, private=bool(self.principal),
-                                            own_only=self.principal is not None and self.role != "admin")
+                    result = desk.change(uid(key[:-7]), data) if action else desk.save(key, data)
                     db.commit()
             elif path == BASE + "/materials" and self.command == "GET":
                 need(self.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)

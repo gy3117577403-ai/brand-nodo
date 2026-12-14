@@ -59,7 +59,7 @@
 .intake-local { padding-left: 9px; border-left: 1px solid var(--edge); }
 .intake-dialog label:has(> select) { display: grid; min-width: 0; gap: 5px; }
 .intake-dialog input:not([type=file]), .intake-dialog select, .intake-dialog textarea { margin: 0; font-family: inherit; font-size: 14px; }
-.intake-dialog select { display: block; width: 100%; min-width: 0; height: 38px; padding: 0 10px; background: var(--raised); border: 1px solid var(--control-outline); border-radius: 8px; color: var(--text); }
+.intake-dialog select { align-items: center; width: 100%; min-width: 0; height: 38px; padding: 0 10px; background: var(--raised); border: 1px solid var(--control-outline); border-radius: 8px; color: var(--text); }
 .intake-dialog select:focus-visible { outline: 1px solid var(--green-ink); outline-offset: -1px; }
 .intake-dialog .intake-add { height: 28px; min-height: 28px; padding: 0 5px; color: var(--green-ink); font-size: 13px; }
 .intake-quantity { grid-template-columns: minmax(0, 1.3fr) minmax(74px, .8fr) auto; align-items: end; }

@@ -1,0 +1,171 @@
+"""Customer workflow invariants. All records and workbooks are synthetic."""
+import io
+import json
+from pathlib import Path
+import secrets
+import tempfile
+import unittest
+import uuid
+
+from customer_stage2_fixture import seed, wb
+
+
+def new_key():
+    return str(uuid.uuid4())
+
+
+class CustomerDeskTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.path = Path(tmp.name) / "customers.sqlite3"
+        wb.init(cls.path)
+        cls.db = wb.connect(cls.path)
+        cls.addClassCleanup(cls.db.close)
+        with cls.db:
+            cls.first, cls.actors = seed(cls.db, secrets.token_urlsafe(24))
+
+    def setUp(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        self.addCleanup(self.db.rollback)
+        self.admin, self.lead, self.agent, self.other = (self.desk(role) for role in ("admin", "lead", "agent", "other"))
+        self.key = self.first["id"]
+
+    def desk(self, user):
+        actor = self.actors["crm-"+user]
+        return wb.customer_desk.Desk(self.db, wb.COMPANY, actor, actor.id, actor.role, self.path)
+
+    def denied(self, status, func, *args):
+        with self.assertRaises(wb.Problem) as failure:
+            func(*args)
+        self.assertEqual(failure.exception.status, status)
+
+    def release(self):
+        self.admin.change(self.key, dict(action="release", team="north", revision=1))
+
+    def test_masked_pool_until_other_supervisor_approves(self):
+        self.release()
+        for actor in (self.admin, self.agent, self.lead):
+            item = actor.view(actor.row(self.key), True)
+            self.assertEqual(item, next(r for r in actor.directory() if r["id"] == self.key))
+            self.assertEqual(item["contacts"], [])
+            self.assertEqual(item["addresses"], [])
+            for field in ("business", "changes", "sourceCode", "assistants", "claim"):
+                self.assertNotIn(field, item)
+            self.assertNotIn("000-6880", json.dumps(item))
+        self.denied(404, self.other.row, self.key)
+        self.denied(409, self.agent.save, self.key, self.first)
+        self.agent.change(self.key, dict(action="request", revision=2))
+        self.denied(403, self.agent.change, self.key, dict(action="approve", revision=3))
+        self.denied(403, self.admin.change, self.key, dict(action="approve", revision=3))
+        self.denied(409, self.admin.change, self.key, dict(action="pause", revision=3))
+        self.denied(409, self.lead.change, self.key, dict(action="approve", revision=2))
+        receipt = self.lead.change(self.key, dict(action="approve", revision=3))
+        self.assertNotIn("contacts", receipt)
+        self.denied(404, self.lead.row, self.key)
+        after = self.agent.view(self.agent.row(self.key), True)
+        self.assertEqual((after["ownerId"], after["contacts"]), (self.agent.me, self.first["contacts"]))
+        self.assertEqual([r["revision"] for r in after["changes"]], [4, 3, 2, 1])
+
+    def test_withdraw_return_and_expired_applicant(self):
+        self.release()
+        self.agent.change(self.key, dict(action="request", revision=2))
+        self.denied(403, self.lead.change, self.key, dict(action="withdraw", revision=3))
+        self.agent.change(self.key, dict(action="withdraw", revision=3))
+        self.agent.change(self.key, dict(action="request", revision=4))
+        self.db.execute("UPDATE office_accounts SET active=0 WHERE id=?", (self.agent.me,))
+        supervisor = self.desk("lead")
+        self.denied(409, supervisor.change, self.key, dict(action="approve", revision=5))
+        supervisor.change(self.key, dict(action="reject", revision=5))
+        self.assertFalse(supervisor.view(supervisor.row(self.key))["requested"])
+
+    def test_no_implicit_rights_or_cross_team_assignment(self):
+        self.denied(403, wb.customer_desk.Desk, self.db, wb.COMPANY, None, "", "engineering")
+        self.denied(404, self.agent.row, self.key)
+        self.denied(422, self.lead.change, self.key, dict(action="assign", target=self.other.me, revision=1))
+        self.denied(403, self.admin.save, self.key, dict(self.first, assistants=[self.other.me]))
+        record = self.lead.save(self.key, dict(self.first, assistants=[self.agent.me, self.agent.me],
+                                               coordinator=self.agent.me, ownerId=self.other.me, paused=True))
+        self.assertEqual(record["assistants"], [self.agent.me])
+        self.assertEqual(record["ownerId"], self.lead.me)
+        self.assertFalse(record.get("paused"))
+        self.denied(404, self.agent.row, self.key)
+        self.denied(409, self.lead.save, self.key, self.first)
+        self.admin.change(self.key, dict(action="assign", revision=2, target=self.other.me))
+        moved = self.other.view(self.other.row(self.key))
+        self.assertEqual((moved["assistants"], moved["coordinator"]), ([], ""))
+        self.denied(404, self.lead.row, self.key)
+        self.assertTrue(all(not p["number"] and not p["department"] for p in self.admin.options()["people"]))
+
+    def test_pause_blocks_writes_and_new_business_not_existing_snapshot(self):
+        contact = dict(self.first["contacts"][0], notes="仅内部", sourceId="091")
+        self.lead.save(self.key, dict(self.first, contacts=[contact]))
+        values = (self.db, wb.COMPANY, self.key, contact["id"])
+        existing = wb.customers.quotation_party(*values)
+        self.assertNotIn("notes", existing["customerSnapshot"]["contact"])
+        self.assertNotIn("sourceId", existing["customerSnapshot"]["contact"])
+        self.lead.change(self.key, dict(action="pause", revision=2))
+        self.denied(409, wb.customers.quotation_party, *values)
+        for header in ({"customerId": self.key}, {"customer": "  "+self.first["name"]+" "}):
+            self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, header)
+        self.denied(409, self.lead.save, self.key, dict(self.first, revision=3))
+        self.denied(409, self.admin.change, self.key, dict(action="release", team="north", revision=3))
+        self.assertFalse(self.lead.view(self.lead.row(self.key))["canEdit"])
+        self.lead.change(self.key, dict(action="resume", revision=3))
+        self.assertEqual(wb.customers.quotation_party(*values), existing)
+
+    def test_source_ids_contacts_and_partial_update(self):
+        self.denied(409, self.admin.save, "", dict(id=new_key(), name="归岚组", sourceCode="c-00002"))
+        contact = self.first["contacts"][0]
+        invalid = (dict(contacts=[dict(contact, paused=True)]),
+                   dict(addresses=[dict(self.first["addresses"][0], contactIds=[new_key()])]),
+                   dict(contacts=[dict(contact, email="broken")]), dict(business={"taxRate": "130"}),
+                   dict(contacts=[dict(contact, sourceId="003"), dict(contact, id=new_key(), isDefault=False, sourceId="003")]))
+        for change in invalid:
+            self.denied(422, self.lead.save, self.key, dict(self.first, **change))
+        updated = self.admin.save(self.key, dict(id=self.key, revision=1, sourceCode="000002"))
+        self.assertEqual(updated["sourceCode"], "000002")
+        for key in ("contacts", "addresses", "status", "priority", "business"):
+            self.assertEqual(updated[key], self.first[key])
+
+    def test_preflight_rules_and_private_issues(self):
+        def row(i, **updates):
+            entry = dict.fromkeys(["业务员"+str(k) for k in range(2,7)], "")
+            entry.update(编码="000"+str(i), 名称="归岚核对"+str(i), 业务员="", 暂停使用="0")
+            entry.update(updates)
+            return (i+1, entry)
+        clients = [row(1, 暂停使用="1"), row(2, 业务员2="协办"), row(3), row(4, 业务员="甲"),
+                   row(5, 业务员="乙"), row(6, 业务员="丙")]
+        contacts = [(2, dict(客户="归岚核对1", 姓名="*", ID="A", CSID="S", 手机="000001111"))]
+        previous = self.db.total_changes
+        result = wb.customer_preflight.analyze(self.db, wb.COMPANY, clients, contacts, {"甲": 1, "乙": 2})
+        self.assertEqual(self.db.total_changes, previous)
+        self.assertEqual(result["totals"], dict(paused=1, pool=1, pending=3, matched=1, addresses=0))
+        self.assertEqual(result["locations"]["业务员同名"]["rows"], [6])
+        for value in ("归岚核对", "000001111", "丙"):
+            self.assertNotIn(value, json.dumps(result, ensure_ascii=False))
+
+    def test_preflight_limit_does_not_hide_row_numbers(self):
+        contacts = [(n, dict(客户="云岭", 姓名="*", ID=str(n), CSID="Q")) for n in range(2, 250)]
+        clients = [(2, dict(名称="云岭", 编码="01", 暂停使用="0", 业务员=""))]
+        report = wb.customer_preflight.analyze(self.db, wb.COMPANY, clients, contacts)
+        self.assertEqual(report["totals"]["pending"], 1)
+        self.assertEqual(len(report["issues"]), 200)
+        self.assertEqual(report["locations"]["姓名缺失或仅含符号"]["rows"][-1], 249)
+
+    def test_reject_invalid_and_masked_workbooks(self):
+        check = wb.customer_preflight.inspect
+        for blob in (b"PK\x03\x04broken", b"CSV", b""):
+            self.denied(422, check, self.db, wb.COMPANY, blob)
+        self.denied(422, wb.customer_preflight.table, "Customer", iter([["编码", "编码"]]))
+        self.denied(422, wb.customer_preflight.table, "联系人", iter([["姓名"]]))
+        try:
+            from openpyxl import Workbook
+        except ImportError:
+            self.skipTest("Optional XLSX reader not installed")
+        data = io.BytesIO()
+        book = Workbook()
+        book.active.title = "客户预检"
+        book.save(data)
+        self.denied(422, check, self.db, wb.COMPANY, data.getvalue())

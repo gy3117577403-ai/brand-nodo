@@ -290,6 +290,7 @@ def import_rows(db, company, data, register):
             matched = directory.get(customer_name.casefold(), [])
             need(len(matched) == 1, "请填写可唯一匹配到现有客户档案的全称。")
             customer = matched[0]
+            customers.require_available(customer)
             duplicate = bool(code and (code in entered_codes or db.execute(
                 "SELECT 1 FROM quotes WHERE company=? AND code=?", (company, code),
             ).fetchone()))
