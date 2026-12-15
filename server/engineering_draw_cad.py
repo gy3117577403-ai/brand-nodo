@@ -225,7 +225,7 @@ def right_hand(width):
 class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
-    names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_assembly_layers", "workspace_common"})
+    names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_assembly_layers", "workspace_common"})
     folder = Path(__file__).resolve().parent
 
     def find_spec(self, fullname, path=None, target=None):

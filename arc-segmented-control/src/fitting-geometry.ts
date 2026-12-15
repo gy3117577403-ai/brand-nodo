@@ -3,6 +3,8 @@ import type { CabinetHole } from "./engineering-api";
 import { piercedPanel } from "./fitting-panel";
 import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { splitReturns } from "./hinge-geometry";
+import { axisOf } from "./hinge-layout";
 import { axialPosition, foamPath, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
@@ -44,7 +46,7 @@ function geometry(part: MeshData["parts"][number], rod?:Mount) {
 const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", rail = "#aab9c7";
 
 // Lightweight folded profiles for interactive dimensions when there is no matching archived CAD mesh.
-function previewBody(root: T.Group, spec: Spec) {
+function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
   plate(root, [w/2,d-1,h/2], [w,2,h], shell);
   for (const s of [0,1]) {
@@ -52,7 +54,7 @@ function previewBody(root: T.Group, spec: Spec) {
     plate(root, [x, d/2+10, h/2], [2,d-20,h], shell);
     plate(root, [w/2,d/2+10,z],[w-4,d-20,2], cover);
     const gauge=spec.frameGauge??1.5;
-    plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
+    if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     plate(root, [s ? w-22 : 22,16,h/2],[2,11,h-39], cover);
     plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
@@ -108,12 +110,12 @@ export function matchesCabinet(spec: Spec, source?: MeshData): source is MeshDat
       !source.parts.some(p => p.id === "door_right") && source.doorHinge === spec.hinge);
 }
 
-export function enclosure(spec: Spec, source?: MeshData, automatic = false, customSeal=false) {
+export function enclosure(spec: Spec, source?: MeshData, automatic = false, customSeal=false, linked=false, editHinges=false) {
   const base = new T.Group();
   const doors: Doors = {};
   const {width: w} = panelSize(spec);
   const useCad = matchesCabinet(spec,source);
-  const hinge = useCad && source.hinge ? source.hinge : [9.1,8.5];
+  const hinge = linked ? [axisOf(spec),8.5] : useCad && source.hinge ? source.hinge : [9.1,8.5];
   const hands: Hand[] = spec.model === "AE-202" ? ["left","right"] : [spec.hinge];
   for (const hand of hands) {
     const pivot = new T.Group();
@@ -126,13 +128,16 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     pivot.add(door);
     if (!useCad) previewDoor(door, spec, hand, automatic, customSeal);
   }
-  if (!useCad) previewBody(base, spec);
+  if (!useCad) previewBody(base, spec, linked);
   else for (const part of source.parts) {
+    if(linked && part.id?.startsWith("hinge_"))continue;
     if (!part.vertices || !part.triangles || part.accessoryId || part.trialFit) continue;
     const hand = part.group === "door_right" ? "right" : part.group === "door" ? (spec.model === "AE-101" ? spec.hinge : "left") : undefined;
     const door = hand && doors[hand];
     const panel = part.id === "door" || part.id === "door_right";
-    const object = body(door || base, geometry(part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    const updated=linked&&editHinges&&part.id==="wrap"?splitReturns(part,spec):undefined;
+    if(updated)base.userData.returnProfile=updated.profile;
+    const object = body(door || base, geometry(updated?.wrap??part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
     if (door) {
       object.position.sub(door.position).sub(door.parent!.position);
       if(panel) {door.userData.sheet=object; door.userData.archived=true;}
@@ -252,8 +257,10 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     local.position.set(center.x,-center.y,bounds.max.z);
   }
   if (m.hardware === "hinge") {
-    // The hinge bore is inset from the outside of the bracket. Keep the source mesh at 1:1.
-    local.position.set(4.7-bounds.max.x,-center.y,4.5-bounds.max.z);
+    // Pivot at the paired knuckle bores, independent of the fastener head envelopes.
+    local.position.set(4.55-bounds.max.x,-center.y,4.525-bounds.max.z);
+  } else if (m.hardware==="tube") {
+    local.position.set(0,0,12.5);
   } else if (m.hardware === "ring") {
     local.position.set(-center.x,-center.y,-31); // underside of washer
   } else if (m.direction) {
@@ -272,6 +279,9 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   } else if (m.hardware === "hinge") {
     object.position.set(m.x,8.5,m.y);
     object.rotation.set(Math.PI/2,0,m.hand === "left" ? Math.PI : 0);
+  } else if(m.hardware==="tube") {
+    object.position.set(m.x,8.5,m.y);
+    object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
     object.position.set(m.x,18,m.y);
     object.rotation.set(Math.PI,m.direction*Math.PI/2,0);
@@ -283,9 +293,10 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   }
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
-      const tint = m.issue ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
+      const warning=m.issue||m.collision;
+      const tint = warning ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
       o.material.color.set(o.userData.color);
-      if (m.issue || m.rod?.extension || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), m.issue ? .86 : .83);
+      if (warning || m.rod?.extension || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), warning ? .86 : .83);
     }
   });
 }

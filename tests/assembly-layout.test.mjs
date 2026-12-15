@@ -5,13 +5,15 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel"].includes(name) ? name+".ts" : name,context);
+  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
 const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
 const {lockPattern}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
+const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
+const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -29,6 +31,87 @@ function sheet(items,params={}) {
     ...m,measure:"piece",perUnit:n,quantity:7*n,depth,modelVersion:m.version
   }))};
 }
+
+const tube=make("30209000002");
+const double={...spec,model:"AE-202",width:1000,height:1100,hinge:"both"};
+const offsets={hingeBottom:65,hingeTop:80};
+function rig(s,count,purchased=0,gauge=2){
+  const rows=sheet(purchased?[[hinge,count],[tube,purchased]]:[[hinge,count]],s);
+  rows.hingePlan={count,tubeCount:purchased,version:1,top:80,bottom:65,issue:"",levels:stations(s,count,offsets).levels};
+  return planAssembly(rows,[hinge,tube],[],false,gauge);
+}
+test("Editing returns removes the old pair of bores without altering the archived wrap",()=>{
+  const vertices=[[2,20,3.6],[2,20,796.4],[20,20,21.6],[598,21.5,3.6],[598,21.5,796.4],[580,21.5,21.6],[2,210,20]];
+  const wrap={id:"wrap",thickness:1.5,vertices,triangles:[[0,1,2],[3,4,5],[1,2,6]]};
+  const current=splitReturns(wrap,spec);
+  assert.deepEqual(current.wrap.triangles,[[1,2,6]]);
+  assert.deepEqual(current.profile,{near:2,far:20,low:3.6,high:21.6,t:1.5});
+  assert.equal(wrap.triangles.length,3);
+});
+test("End datums and equal pitch stay symmetric across leaves",()=>{
+  assert.deepEqual(stations(double,8,offsets).levels,[65,383.333333,701.666667,1020]);
+  const moved=moveStation(double,{...offsets,confirmed:"old"},4,"hingeTop",1065);
+  assert.equal(moved.confirmed,undefined);
+  assert.deepEqual(stations(double,8,moved).levels,[65,398.333333,731.666667,1065]);
+  assert.equal(moveStation(double,offsets,4,"hingeBottom",1200).hingeBottom,840);
+  assert.match(stations(double,5,offsets).issue,/对称/);
+  assert.match(stations({...spec,height:250},4,offsets).issue,/60 mm/);
+});
+test("Optional sleeves replace welds and stay concentric through rotation",()=>{
+  for(const [s,n,q] of [[spec,3,1],[{...spec,hinge:"left"},2,0],[double,8,3]]) {
+    const {spec:box,mounts,checks}=rig(s,n,q,1.5);
+    assert.deepEqual(checks,[]);
+    const {base,doors}=enclosure(box,undefined,true,true,true);
+    const hinges=mounts.filter(m=>m.hardware==="hinge");
+    const joints=jointGeometry(base,doors,box,hinges,false);
+    const sleeves=mounts.filter(m=>m.hardware==="tube");
+    assert.equal(sleeves.length,q);
+    assert.equal(hinges.length,n);
+    assert.equal(axisOf(box),8.6);
+    assert.equal(joints.filter(o=>o.userData.joint&&o.children.length).length,n-q);
+    for(const t of sleeves) {
+      const h=hinges[t.index];
+      assert.equal(h.tubeLength,25);
+      assert.equal(h.y,t.y+3);
+      assert.equal(h.hand,t.hand);
+    }
+    if(s.model==="AE-202")assert.deepEqual(sleeves.map(m=>m.hand),["left","right","left"]);
+    for(const m of hinges){
+      const roller=joints.find(o=>o.userData.joint&&o.userData.item===m.id);
+      const pin=joints.find(o=>o.name==="hinge-axis"&&o.userData.item===m.id);
+      for(const a of [0,37,90,110]){
+        doors[m.hand].parent.rotation.z=(m.hand==="right"?1:-1)*a*Math.PI/180;
+        base.updateMatrixWorld(true);
+        assert.ok(roller.getWorldPosition(pin.position.clone()).distanceTo(pin.position)<1e-8);
+      }
+    }
+    isolateJoint(base,doors,joints,hinges[0],"holes",mounts,false);
+    const returns=joints.find(o=>o.name==="returns");
+    assert.equal(returns.children.length,2);
+    assert.ok(returns.visible&&joints.filter(o=>o.name==="hinge-axis").every(o=>!o.visible));
+    const pos=returns.children[0].geometry.getAttribute("position");
+    for(const z of [...new Set(hinges.map(h=>h.y))]) for (const d of [-8.75,8.75]){
+      let count=0;
+      for (let i=0;i<pos.count;i++) if(Math.abs(Math.hypot(pos.getX(i)-10.5,pos.getZ(i)-z-d)-2.5)<.001)count++;
+      assert.ok(count>12);
+    }
+    disposeTree(base);
+  }
+});
+test("Moving envelopes distinguish the stepped seam, a fitting and a clear open leaf",()=>{
+  const {mounts,spec:box}=rig(double,8);
+  const at=(left,right)=>motionIssues(box,mounts,{left,right});
+  assert.equal(at(0,0).size,0);
+  assert.match(at(1,0).get("seam"),/重叠/);
+  assert.match(at(82,0).get("seam"),/先开右门/);
+  assert.equal(at(82,82).size,0);
+  const fixture={...mounts[0],hardware:undefined,profile:"box",id:"box",material:a4,x:18,y:62,w:30,h:60,
+    size:[30,60,30],rule:{side:"inside"}};
+  mounts.push(fixture);
+  assert.match(at(0,90).get("box"),/重叠/);
+  fixture.x=210;
+  assert.equal(at(90,90).size,0);
+});
 
 const seal=make("30215000004","JN-AE-DOUBLE-SEAL");
 function linked(inputs={},dimensions={}) {

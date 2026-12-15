@@ -12,6 +12,7 @@ import engineering_stock as stock
 import price_library
 import quote_bom
 import ae_lockcuts
+import ae_hinges
 from workspace_common import encoded, need, string
 
 
@@ -84,6 +85,7 @@ def initialize(db, task, exchange):
         payload["materialBom"] = packet["materialBom"]
         sheet = packet["materialBom"]
         ae_lockcuts.apply(payload, sheet, managed="lockPlan" in sheet, initial=True)
+        ae_hinges.apply(payload, sheet, initial=True)
     else:
         ae_lockcuts.apply(payload, ae_lockcuts.explicit(db, task["company"], payload), initial=True)
     cabinet.queue_preview(db, task, payload, exchange, items)
@@ -116,7 +118,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
-            **({"lockRules": stored["lockRules"]} if "lockRules" in stored else {}),
+            **{k: stored[k] for k in ("lockRules", "hingeSettings") if k in stored},
             "reason": change["reason"],
         }
     return result
@@ -225,6 +227,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         return (f"{item['kind']} · 距锁边 {item['edge']:g} · 距底 {item['y']:g} mm"
                 f" · {rule['turn']*90}° · {mode}{status}")
 
+    append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
     next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}
     for key in dict.fromkeys([*prior_locks, *next_locks]):
@@ -310,12 +313,14 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
     diff = []
     if previous_fields.get("materialBom"):
+        offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
         sheet = quote_bom.engineering_revision(
             db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
-            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides)
+            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets)
         quote_bom.project(fields, sheet)
         candidate["materialBom"] = quote_bom.for_technical(sheet)
         ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
+        ae_hinges.apply(candidate, sheet, offsets)
         if sheet["revision"] != previous_fields["materialBom"]["revision"]:
             for change in sheet["comparison"]:
                 if change["before"] != change["after"]:

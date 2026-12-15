@@ -18,14 +18,15 @@ export type Definition = { digest?: string; revision: number; template: Profile;
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
-  hardware?: "hinge" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
+  end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
+  hardware?: "hinge" | "tube" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
   rod?:import("./ae-linkage").RodResult; sealDepth?:number; lift?:number;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
-  hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string;
+  hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string; collision?:boolean;
 };
 export type MeshData = {
   dimensions?: Record<Dim, number>; hinge?: number[]; doorHinge?: string;
-  parts: {id?: string; name?: string; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
+  parts: {id?: string; name?: string; thickness?:number; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
 };
 export const presets: Record<Model, Spec> = {
   "AE-101": { model: "AE-101", width: 600, height: 800, depth: 250, hinge: "right" },

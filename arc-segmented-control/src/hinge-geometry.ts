@@ -1,0 +1,121 @@
+import * as T from "three";
+import { axisOf, type HingeView } from "./hinge-layout";
+import { panelSize, type Mount, type Spec, type MeshData } from "./fitting-layout";
+import type { Doors } from "./fitting-geometry";
+
+function solid(root:T.Group,geometry:T.BufferGeometry,color:string) {
+  const object=new T.Mesh(geometry,new T.MeshStandardMaterial({color,metalness:.26,roughness:.57,side:T.DoubleSide}));
+  object.castShadow=object.receiveShadow=true;
+  object.add(new T.LineSegments(new T.EdgesGeometry(geometry,35),new T.LineBasicMaterial({color:"#314558",opacity:.34,transparent:true})));
+  root.add(object);
+  return object;
+}
+
+// Rebuild only the two planar returns of an editable CAD preview. Retain
+// the folded webs, other panels and manual holes on their original meshes.
+export function splitReturns(wrap:MeshData["parts"][number],spec:Spec) {
+  if(!wrap.vertices||!wrap.triangles)return;
+  const t=wrap.thickness??spec.frameGauge??1.5;
+  const side=wrap.vertices.map(([x,y])=>Math.min(Math.abs(y-20),Math.abs(y-20-t))<.001 ?
+    x<24?1:x>spec.width-24?-1:0:0);
+  const borders=new Set<number>();
+  const triangles=wrap.triangles.filter(([i,j,k])=>{
+    if(!side[i]||side[i]!==side[j]||side[i]!==side[k])return true;
+    if(side[i]===1){borders.add(i);borders.add(j);borders.add(k);}
+    return false;
+  });
+  const points=Array.from(borders,i=>wrap.vertices![i]);
+  if(!points.length)return;
+  const near=Math.min(...points.map(v=>v[0])),far=Math.max(...points.map(v=>v[0]));
+  if(near>5||far<16)return;
+  const bottom=(x:number)=>Math.min(...points.filter(v=>Math.abs(v[0]-x)<.001).map(v=>v[2]));
+  const profile={near,far,low:bottom(near),high:bottom(far),t};
+  return {profile,wrap:{...wrap,triangles}};
+}
+
+type ReturnProfile={near:number;far:number;low:number;high:number;t:number};
+function face(spec:Spec,levels:number[],profile?:ReturnProfile) {
+  const {near,far,low,high,t:gauge}=profile??{near:0,far:22,low:2,high:24,t:spec.frameGauge??1.5};
+  const path=new T.Shape();
+  path.moveTo(near,low);path.lineTo(far,high);path.lineTo(far,spec.height-high);
+  path.lineTo(near,spec.height-low);path.closePath();
+  for (const h of levels) for (const offset of [-8.75,8.75]) {
+    const cut=new T.Path();
+    cut.absarc(10.5,h+offset,2.5,0,2*Math.PI,true);
+    path.holes.push(cut);
+  }
+  const g=new T.ExtrudeGeometry(path,{depth:gauge,bevelEnabled:false,curveSegments:26});
+  g.rotateX(Math.PI/2);g.translate(0,20+gauge,0);
+  return g;
+}
+
+// Door weld drawing: a 1.5 mm wall and 21.2 mm axial length. The purchased
+// 25 mm profile, when selected, comes from its own unmodified mesh instead.
+function roller() {
+  const s=new T.Shape();
+  s.moveTo(-4.6,-4.8);s.lineTo(0,-4.8);s.absarc(0,0,4.8,-Math.PI/2,Math.PI/2,false);
+  s.lineTo(-4.6,4.8);s.lineTo(-4.6,3.3);s.lineTo(0,3.3);
+  s.absarc(0,0,3.3,Math.PI/2,-Math.PI/2,true);s.lineTo(-4.6,-3.3);s.closePath();
+  return new T.ExtrudeGeometry(s,{depth:21.2,bevelEnabled:false,curveSegments:30}).translate(0,0,-10.6);
+}
+
+export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],cad:boolean) {
+  const items:T.Group[]=[];
+  const side=axisOf(spec);
+  const root=new T.Group();root.name="returns";base.add(root);items.push(root);
+  const levels=[...new Set(hinges.map(m=>m.y))].sort((a,b)=>a-b);
+  const safe=hinges.some(m=>m.issue)?[]:levels;
+  for(const right of [false,true]) {
+    const rail=solid(root,face(spec,safe,base.userData.returnProfile),"#c5d2df");
+    if(right){rail.scale.x=-1;rail.position.x=spec.width;}
+  }
+  root.userData.cad=cad&&!base.userData.returnProfile;
+  for(const m of hinges){
+    const hand=m.hand,door=doors[hand];
+    if(!door)continue;
+    const support=new T.Group();
+    support.userData.item=m.id;support.userData.joint=true;
+    door.add(support);items.push(support);
+    const axis=new T.Group();
+    axis.name="hinge-axis";axis.userData.item=m.id;
+    base.add(axis);items.push(axis);
+    axis.position.set(m.x,8.5,m.y);
+    const pin=solid(axis,new T.CylinderGeometry(2.45,2.45,60,28),"#c9893d");
+    pin.rotation.x=Math.PI/2;
+    const center=solid(axis,new T.CylinderGeometry(.45,.45,94,14),"#c97326");
+    center.name="center-line";center.rotation.x=Math.PI/2;
+    support.position.set(hand==="left"?side-2.5:panelSize(spec).width-side+2.5,8.5,m.y-3);
+    if(hand==="right")support.rotation.z=Math.PI;
+    if(m.tubeLength!==25)solid(support,roller(),"#bf915c");
+  }
+  return items;
+}
+
+export function isolateJoint(base:T.Group,doors:Doors,items:T.Group[],selected:Mount|undefined,
+  view:HingeView|undefined,linked:Mount[],hidden:boolean) {
+  const pick=view && view!=="cabinet" && selected;
+  const joint=pick&&linked.find(m=>m.hardware==="hinge"&&m.index===pick.index);
+  const ids=new Set(joint?linked.filter(m=>m.index===joint.index).map(m=>m.id):[]);
+  const pivots=Object.values(doors).map(d=>d.parent);
+  for(const obj of base.children){
+    if(obj.name==="hinge-axis") {
+      obj.visible=!hidden&&(!pick||view!=="holes"&&ids.has(obj.userData.item));
+      obj.children[1].visible=view==="axis";
+    }else if(obj.name==="returns"){
+      obj.visible=!hidden&&(!obj.userData.cad||!!pick);
+    }else if(pick&&!pivots.includes(obj)){
+      obj.visible=view!=="holes"&&ids.has(obj.userData.item);
+    }
+    if (obj.userData.item && !items.includes(obj as T.Group)) obj.traverse(o=>{
+      if(o instanceof T.Mesh) {
+        const transparent=!!(pick&&view==="axis"&&ids.has(obj.userData.item));
+        if(transparent!==o.material.transparent) {
+          o.material.transparent=transparent;o.material.opacity=transparent ? .24 : 1;
+          o.material.depthWrite=!transparent;o.material.needsUpdate=true;
+        }
+      }
+    });
+  }
+  if(pick)for(const door of Object.values(doors)) for(const obj of door.children)
+    obj.visible=view!=="holes"&&ids.has(obj.userData.item);
+}

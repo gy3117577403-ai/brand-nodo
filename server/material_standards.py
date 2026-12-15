@@ -41,11 +41,26 @@ def keep_variant(meta, specification):
              "此规格属于另一材质价档，请在对应档案中维护。")
 
 
+def policy_rows():
+    for part in AE["parts"]:
+        for tier in part.get("tiers", [{}]):
+            yield {**part, **tier}
+
+
+def height_tests(part):
+    return [dict(field="height", op=op, value=part[key]) for key, op in (
+        ("below", "<"), ("minHeight", ">="), ("above", ">"), ("maxHeight", "<=")) if key in part]
+
+
+def applies_at(part, height):
+    return all(matches(test, {"height": height}, {}) for test in height_tests(part))
+
+
 def presets(item):
     # Reuse the existing policy only for matching selectable price records. A reference
     # mesh, a similar name or a shared article code alone never binds a different SKU.
     found = []
-    for part in AE["parts"]:
+    for part in policy_rows():
         if part["code"] != item["code"]:
             continue
         variant = item.get("standardVariant", VARIANTS.get(item.get("specification"), ""))
@@ -54,8 +69,7 @@ def presets(item):
         for target, door in AE["doors"].items():
             if not part.get(door) or not set(item["targets"]) & {"*", "AE", target}:
                 continue
-            tests = [dict(field="height", op=op, value=part[k])
-                     for k, op in (("above", ">"), ("maxHeight", "<=")) if k in part]
+            tests = height_tests(part)
             found.append(dict(target=target, mode="conditional" if tests else "standard",
                               groups=[tests] if tests else [], variant=variant,
                               group=GROUPS.get(part["code"], ""), exclusive=True,
@@ -350,8 +364,8 @@ def resolve(info, items, data, show_price, *, changes=None):
     # Never silently omit a legacy AE component when its price record is absent or
     # its material has no variant. Saved optional rules may intentionally disable it.
     if model in AE["doors"]:
-        for part in AE["parts"]:
-            expected = part.get("above", 0) < spec["height"] <= part.get("maxHeight", math.inf)
+        for part in policy_rows():
+            expected = applies_at(part, spec["height"])
             if bom and part["code"] in AE_RODS:
                 expected = bool(locks.intersection(rows))
             if door not in part or not expected or GROUPS.get(part["code"]) in disabled:

@@ -5,8 +5,8 @@ import { panelSize, type Mount } from "./fitting-layout";
 import { Switch } from "./fitting-controls";
 import type { Plan } from "./assembly-layout";
 
-export type Tuner = {value?:LinkSettings; edit:(settings?:LinkSettings)=>void; apply:()=>void; busy?:boolean; global?:boolean};
-export type LinkPage = "rods"|"seal"|"foam";
+export type Tuner = {value?:LinkSettings; edit:(settings?:LinkSettings)=>void; apply:()=>void; busy?:boolean; global?:boolean; start?:LinkPage};
+export type LinkPage = "hinges"|"rods"|"seal"|"foam";
 
 function NumberField({value,field,label,update}:{
   value:number;field:DimensionKey;label:string;update:(v:number)=>void;
@@ -21,8 +21,8 @@ function NumberField({value,field,label,update}:{
     }} onBlur={()=>setText(undefined)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/></label>;
 }
 
-export function LinkControls({plan,lock,open,tune,pick,go,page,selected}:{
-  plan:Plan;lock?:Mount;open:boolean;tune:Tuner;pick:(id:string)=>void;go:(page:LinkPage)=>void;page:LinkPage;selected?:Mount;
+export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:{
+  plan:Plan;lock?:Mount;open:boolean;tune:Tuner;pick:(id:string)=>void;go:(page:LinkPage)=>void;page:LinkPage;selected?:Mount;hinges?:React.ReactNode;
 }) {
   const {spec,mounts,checks}=plan, c=tune.value!, double=spec.model==="AE-202";
   const panel=panelSize(spec), foam=foamPath(panel.width,panel.height,c);
@@ -31,24 +31,26 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected}:{
   const failures=checks.filter(k=>["30199000155","30199000156"].includes(k.row.code));
   const sealError=checks.find(k=>k.row.code==="30215000004");
   const tabs:[LinkPage,string][]=[["rods","锁杆"]];
+  if(hinges)tabs.unshift(["hinges","铰链"]);
   if(double)tabs.push(["seal","密封胶"]);
   tabs.push(["foam","发泡条"]);
   const patch=(fields:Partial<LinkSettings>)=>tune.edit({...c,...fields});
   function resetPage(){
     const entries=Object.entries(defaultLink).filter(([key])=>{
-      const group=key.startsWith("seal")?"seal":["inset","radius","corner","foam"].includes(key)?"foam":"rods";
+      const group=key.startsWith("hinge")?"hinges":key.startsWith("seal")?"seal":["inset","radius","corner","foam"].includes(key)?"foam":"rods";
       return group===page;
     });
     patch(Object.fromEntries(entries));
   }
   const field=(key:DimensionKey,label:string)=><NumberField key={key} field={key} value={c[key]} label={label} update={v=>patch({[key]:v})}/>;
+  const geometryIssue=plan.mounts.find(m=>m.hardware==="hinge"&&m.issue)?.issue;
   const invalid=c.corner<=c.radius||c.inset<c.radius;
   const note=(message?:string)=>message&&<small className="link-alert" role="status">{message}</small>;
   const nextLength=(dir:1|-1,fallback:number)=>rods.find(m=>m.direction===dir)?.rod?.length??fallback;
   return <aside className="link-panel" aria-label="联动尺寸" inert={tune.busy}>
     <Switch items={tabs} label="联动件" active={page} pick={go}/>
     <div key={page} className="link-body">
-      {page==="rods"?<>
+      {page==="hinges"?hinges:page==="rods"?<>
         <div className="link-title"><b>MS821 · mm</b>
           {!lock?null:open||selected!==lock?<button type="button" onClick={()=>go("rods")}>回到大锁</button>:
             <span><ArrowUpDown/>上下拖动大锁</span>}</div>
@@ -88,12 +90,13 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected}:{
           {foam.issue ? note(foam.issue) : <div className="link-title"><b>每扇 {mm(foam.length)} mm</b><span>仅计长度</span></div>}
         </>}
       </>}
+      {page!=="hinges"&&geometryIssue&&note(geometryIssue)}
       {page!=="foam"&&invalid&&note("请检查发泡条边距与转角")}
     </div>
     <div className="link-foot">
       <button type="button" title="恢复本页示例尺寸" aria-label="恢复本页示例尺寸" onClick={resetPage}><RotateCcw/></button>
       <button type="button" onClick={()=>tune.edit()}>{tune.global?"返回":"取消"}</button>
-      <button type="button" disabled={invalid||tune.busy} onClick={tune.apply}><Check/>{tune.global?"保存柜型默认":"应用到清单"}</button>
+      <button type="button" disabled={invalid||!!geometryIssue||tune.busy} onClick={tune.apply}><Check/>{tune.global?"保存柜型默认":"应用到清单"}</button>
     </div>
   </aside>;
 }

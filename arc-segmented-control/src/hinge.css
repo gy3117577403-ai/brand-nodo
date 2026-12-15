@@ -1,0 +1,32 @@
+.fit-links {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fit-links .fit-create {width:100%;margin:0;justify-content:center;white-space:nowrap}
+.auto-shell .hinge-control {container-type:inline-size;display:flex;flex-direction:column;gap:10px;font-variant-numeric:tabular-nums;
+  --fit-teal:var(--assembly-ink);--fit-soft:var(--assembly-muted);color:var(--text);font-size:13px}
+.auto-lines>.hinge-control {padding:10px 10px 14px;border-bottom:1px solid var(--border,#dbe2e8)}
+.auto-shell .hinge-control .fit-switch {display:flex;align-self:stretch}
+.auto-shell .hinge-control .fit-switch button {flex:1;justify-content:center}
+.hinge-head,.hinge-head span,.hinge-head button,.hinge-current {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.hinge-head span,.hinge-weld small {font-size:12px;color:var(--assembly-muted)}
+.auto-shell .hinge-control .hinge-head button {padding:5px 9px;border-radius:8px;background:var(--selected,#e5f2f2);color:var(--assembly-ink);font-size:12px}
+.hinge-head svg,.hinge-current svg,.hinge-weld svg {width:15px;height:15px;flex:none}
+.hinge-current {font-size:12px;color:var(--assembly-ink);justify-content:flex-start}
+.hinge-angle {display:grid;grid-template-columns:auto minmax(50px,1fr) 36px;align-items:center;gap:8px;min-height:32px}
+.auto-shell .hinge-angle input[type=range] {width:100%;min-width:0;min-height:28px;padding:0;cursor:pointer;accent-color:var(--assembly-ink);background:transparent;box-shadow:none;border:0}
+.hinge-angle output {text-align:right;font-weight:600}
+.hinge-levels {display:grid;grid-template-columns:repeat(auto-fit,minmax(50px,1fr));gap:5px}
+.auto-shell .hinge-control .hinge-levels button {display:grid;grid-template-rows:auto auto;gap:2px;justify-items:center;padding:6px 1px;min-width:0;min-height:46px;white-space:nowrap;border-radius:9px;border:1px solid var(--border,#dbe2e8);font-size:12px}
+.auto-shell .hinge-control .hinge-levels button[aria-pressed=true] {border-color:var(--assembly-ink);color:var(--assembly-ink);background:var(--selected,#e5f2f2)}
+.hinge-weld {display:grid;gap:7px}
+@container (max-width:245px) {
+  .hinge-levels:has(:nth-child(4)) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .auto-shell .hinge-control .hinge-levels:has(:nth-child(4)) button {min-height:32px;display:flex;gap:5px;justify-content:center}
+  .auto-shell .hinge-control .hinge-head {gap:2px;font-size:12px}
+  .hinge-head span {font-size:11px;gap:2px}
+}
+.auto-shell .auto-caption.hinge-warning {color:#953915;background:#fff1de}
+.auto-lines:has(>.hinge-control) {display:block;max-height:none;min-width:0}
+.auto-shell .hinge-control .hinge-weld button {font-size:12px;line-height:1.5;white-space:normal;padding:8px 4px;justify-content:center}
+.auto-shell .hinge-control :is(input,button):focus-visible {outline:2px solid var(--focus,var(--assembly-ink));outline-offset:1px}
+.fit-stage .hinge-views {max-width:calc(100% - 22px)}
+.auto-shell .fit-stage .hinge-views button {min-width:42px;white-space:nowrap}
+@media(max-width:720px){.hinge-control{gap:6px}.auto-shell .fit-stage .hinge-views button{min-width:36px;padding:4px}}

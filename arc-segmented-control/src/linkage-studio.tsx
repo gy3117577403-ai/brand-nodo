@@ -7,8 +7,8 @@ import type { LinkSettings, Linkage } from "./ae-linkage";
 import type { Sheet } from "./bom-data";
 import type { Spec } from "./fitting-layout";
 
-export function LinkageStudio({initial,records,close}:{initial:Spec;records:PriceRecord[];close:()=>void}) {
-  const [spec,setSpec]=useState<Spec>({...initial,height:Math.max(initial.height,1100)});
+export function LinkageStudio({initial,records,close,hinges}:{initial:Spec;hinges?:boolean;records:PriceRecord[];close:()=>void}) {
+  const [spec,setSpec]=useState<Spec>({...initial,height:hinges?initial.height:Math.max(initial.height,1100)});
   const [sheet,setSheet]=useState<Sheet>();
   const [draft,setDraft]=useState<Pick<Linkage,"settings"|"revision">>();
   const [loading,setLoading]=useState(true);
@@ -63,11 +63,11 @@ export function LinkageStudio({initial,records,close}:{initial:Spec;records:Pric
     finally {setSaving(false);}
   }
   return <Dialog open onOpenChange={v=>{if(!v)back();}}>
-    <DialogContent className="arc-workbench-theme fit-dialog" title="锁杆与密封 · 柜型默认值" closeLabel="返回安装规则">
+    <DialogContent className="arc-workbench-theme fit-dialog" title="装配联动 · 柜型默认值" closeLabel="返回安装规则">
       <div className="fit-layout link-studio">
         <CabinetBar spec={spec} update={update}/>
         {sheet&&current?<AssemblyScene key={spec.model} sheet={sheet} records={records} refreshing={loading||saving}
-          tune={{value:current.settings,edit,apply:save,busy:saving,global:true}}/>:<div/>}
+          tune={{value:current.settings,edit,apply:save,busy:saving,global:true,start:hinges?"hinges":undefined}}/>:<div/>}
         <div className="link-status" role="status">
           {error?<span className="link-alert">{error}</span>:message||(loading?"正在试装…":saving?"正在保存…":
             spec.model+" · "+(draft?"未保存":current?.revision?"默认 V"+current.revision:"示例尺寸")+" · 仅试装，不生成加工图")}

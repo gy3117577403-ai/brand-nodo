@@ -6,6 +6,7 @@ import json
 import re
 
 import ae_linkage
+import ae_hinges
 import ae_lockcuts
 import material_catalog
 import material_standards as standards
@@ -140,7 +141,7 @@ def apply(edits, cmd, current, spec, info, items, prices):
         return ""
     if action == "linkage":
         model = spec["model"]
-        label = model + " 锁杆与密封"
+        label = model + " 装配联动尺寸"
         edits[ae_linkage.slot(model)] = dict(id=model, type=action, label=label,
                                              settings=ae_linkage.settings(cmd.get("settings")))
         return label
@@ -371,7 +372,7 @@ def freeze(result, now):
         event.update(created=now, actor=result["actor"])
 
 
-def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None):
+def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -420,6 +421,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
+        if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
+            result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         if any((item.get("code"), item.get("modelCode")) in ae_lockcuts.MODELS for item in items.values()):
             result["lockPlan"] = ae_lockcuts.plan(result, project_parts, lock_rules)
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()

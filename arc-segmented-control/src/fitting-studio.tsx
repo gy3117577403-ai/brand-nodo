@@ -46,7 +46,7 @@ function same(a:unknown,b:unknown) { return JSON.stringify(a)===JSON.stringify(b
 const lockLimit = policy.parts.find(p=>p.code==="30102000002")!.maxHeight!;
 const lockHint = (spec:Spec) => spec.height>lockLimit ? "高于 "+lockLimit+" mm，标配为 MS821 和两根锁杆" : "标配 MS813 × 1";
 export function FitStudio({ start, preferLock, close, cabinet, context, source, items, apply }:Props) {
-  const [manageLink,setManageLink]=useState(false);
+  const [manageLink,setManageLink]=useState<"hinges"|"links">();
   const editing = !items;
   const viewOnly = !editing && !apply;
   const [spec,setSpec] = useState(()=>getSpec(source));
@@ -155,7 +155,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     (selected && r && (!r.enabled ? "当前规则已停用" : !eligible(r,spec) ? "超出适用范围" : "")) ||
     (incomplete ? "缺少柜体尺寸，当前为示例预览" : hingeUnknown ? "未选铰链，按右铰链预览" : "") ||
     (items && absent.length && !status ? absent.slice(0,2).join("、") : "");
-  if(manageLink)return <LinkageStudio initial={spec} records={records} close={()=>setManageLink(false)}/>;
+  if(manageLink)return <LinkageStudio initial={spec} records={records} hinges={manageLink==="hinges"} close={()=>setManageLink(undefined)}/>;
   const title = editing ? "安装规则与试装" : viewOnly ? "装配预览" : "工程试装";
   return <Dialog open onOpenChange={next=>{ if (!next) attemptClose(); }}>
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel="关闭试装"
@@ -175,8 +175,12 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
         </section>
         <aside className="fit-side">
           <div className="fit-controls" tabIndex={-1} ref={pane}>
-            {editing&&<button type="button" className="fit-create" onClick={()=>setManageLink(true)}
-              disabled={saving||!records.length} title="设置柜型默认的联动尺寸"><Move/>锁杆与密封</button>}
+            {editing&&<div className="fit-links">
+              <button type="button" className="fit-create" onClick={()=>setManageLink("hinges")}
+                disabled={saving||!records.length}><Move/>铰链试装</button>
+              <button type="button" className="fit-create" onClick={()=>setManageLink("links")}
+                disabled={saving||!records.length} title="设置柜型默认的联动尺寸"><Move/>锁杆与密封</button>
+            </div>}
             {current && <>
               <div className="fit-product"><Thumb m={current}/><div><strong>{current.name}</strong>
                 <small>{lock ? label(current) : current.code}</small></div></div>

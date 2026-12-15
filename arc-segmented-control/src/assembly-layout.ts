@@ -1,3 +1,4 @@
+import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
 import type { CabinetHole } from "./engineering-api";
 import { mm, pin, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
@@ -16,6 +17,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.modelCode !== "AE-PUR-"+m.code) return;
   switch (m.code) {
     case "30209000001": return "hinge";
+    case "30209000002": return "tube";
     case "30315000020": return "ring";
     case "30199000155": return "short";
     case "30199000156": return "long";
@@ -51,11 +53,16 @@ function onBody(spec:Spec, material:PriceRecord, count:number, kind:"ring"|"hing
 }
 
 export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem[]=[], reverse=false, gauge?:number, config:LinkSettings|undefined=sheet.linkage?.settings,
-  lockRules?:LockRules,manual:CabinetHole[]=[],archivedPanel=false):Plan {
+  lockRules?:LockRules,manual:CabinetHole[]=[],archivedPanel=false,hingeSettings?:HingeSettings):Plan {
   const s=sheet.spec;
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
   const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||2,frameGauge:s.thickness};
   const mounts:Mount[]=[], checks:Check[]=[];
+  const hp=sheet.hingePlan;
+  const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
+  const layout=hp && offsets && stations(spec,hp.count,offsets);
+  const saved=hp && offsets && hp.top===offsets.hingeTop && hp.bottom===offsets.hingeBottom;
+  if(layout && hp && saved && hp.levels.length===layout.n)layout.levels=hp.levels;
   const rods:{row:BomRow;material:PriceRecord;kind:"short"|"long"}[]=[];
   const seen=new Set<string>();
   const catalog=new Map(records.map(r=>[r.id,r]));
@@ -91,6 +98,26 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       }
       continue;
     }
+    if (layout && hp && (kind==="hinge" || kind==="tube")) {
+      const dual=spec.model==="AE-202",width=panelSize(spec).width;
+      const ax=axisOf(spec);
+      if (kind==="tube" && hp.tubeCount>hp.count) { fail("采购管超过铰链数量");continue; }
+      const problem=layout.issue||(saved?hp.issue:"")||(hp.tubeCount>hp.count?"采购管超过铰链数量":"");
+      for(let i=0;i<count;i++){
+        const rank=dual?Math.floor(i/2):i;
+        const hand=dual ? i%2?"right":"left" : spec.hinge;
+        const y=layout.levels[rank];
+        if(y===undefined){fail("请核对铰链规格");break;}
+        const tube=kind==="tube",x=tube?ax-2.5:ax;
+        const m=fixture(material,i,kind,hand,hand==="left"?x:(tube?width:spec.width)-x,
+          y-(tube?3:0),tube?[10.8,25,9.5]:[15,60,40.125],problem);
+        m.rank=rank;m.tubeLength=i<hp.tubeCount?25:21.2;
+        m.end=rank===0?"hingeBottom":rank===layout.n-1?"hingeTop":undefined;
+        mounts.push(m);
+      }
+      continue;
+    }
+    if(kind==="tube"){ fail("该版未关联铰链管");continue; }
     if (kind==="hinge" || kind==="ring") {
       mounts.push(...onBody(spec,material,count,kind)); continue;
     }
@@ -152,7 +179,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     m.rod=rod;
     mounts.push(m);
   }
-  const moving=mounts.filter(m=>!fixedToBody(m));
+  const moving=mounts.filter(m=>!fixedToBody(m)&&m.hardware!=="tube");
   for (const m of moving) {
     const other=moving.find(p=>!(p.direction && m.direction) && overlaps(m,p));
     if (!m.issue && other) m.issue="与"+other.material.name+"重叠";

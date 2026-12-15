@@ -8,7 +8,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
-  project:string; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; draft?:CabinetDraft; items:TrialItem[];
+  project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; draft?:CabinetDraft; items:TrialItem[];
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
 
@@ -26,12 +26,12 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({project,onLock,revision,frozen,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({project,onLock,onHinge,revision,frozen,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
   const inputs=draft && {model:draft.model,doorHinge:draft.doorHinge,dimensions:draft.dimensions,
-    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules};
+    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings};
   const key=JSON.stringify([project,revision,inputs]);
   useEffect(()=>{
     if(!draft && (frozen || !revision))return;
@@ -55,6 +55,7 @@ export function EngineeringAssembly({project,onLock,revision,frozen,draft,items,
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   return <AutomaticAssembly sheet={preview} refreshing={!sheet} items={items}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
+    hingeSettings={draft?.hingeSettings} onHinge={draft?onHinge:undefined}
     manualHoles={draft?.holes} lockRules={draft?.lockRules} onLock={draft?onLock:undefined}
     selectedId={selectedId} onPick={onPick} onAdjust={draft?onAdjust:undefined}/>;
 }

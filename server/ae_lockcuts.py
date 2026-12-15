@@ -67,6 +67,9 @@ def explicit(db, company, payload):
 
 
 def ensure_resolved(payload):
+    hinge = payload.get("hingePlan", {})
+    need(not hinge.get("tubeCount") or hinge.get("confirmed"), "待技术岗确认铰链管焊接贴合。", 409)
+    need(not hinge.get("issue"), "请先核对铰链数量和安装间距，再生成修订。", 409)
     for lock in payload.get("lockPlan", ()):
         need(not lock.get("issue") and (not lock.get("check") or lock["confirmed"]),
              "请先核对门锁位置及双门锁扣，生成确认后的工程修订。", 409)

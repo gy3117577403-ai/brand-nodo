@@ -1,0 +1,61 @@
+import { ArrowUpDown, Check, FoldHorizontal, ScanLine } from "lucide-react";
+import { Switch, Value } from "./fitting-controls";
+import { leftRight, type Hand, type Mount } from "./fitting-layout";
+import { mm } from "./ae-linkage";
+import { positionName, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
+import type { Plan } from "./assembly-layout";
+import "./hinge.css";
+
+type Props={
+  plan:Plan;selected?:Mount;pick:(id:string)=>void;gaps:HingeSettings;layout:HingePlan;
+  edit?:(next:HingeSettings)=>void;inspect:HingeView;view:(v:HingeView)=>void;
+  angles:Angles;turn:(next:Angles)=>void;warning?:string;review?:boolean;busy?:boolean;
+};
+
+export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,angles,turn,warning,review,busy}:Props) {
+  const {spec,mounts}=plan,dual=spec.model==="AE-202";
+  const groups=mounts.filter(m=>m.hardware==="hinge");
+  const side=selected?.hand??(dual?"left":spec.hinge);
+  const series=groups.filter(m=>m.hand===side);
+  const active=series.find(m=>m.index===selected?.index)??series[0];
+  const n=series.length;
+  if(!active)return <small className="link-alert">本清单无可试装的铰链</small>;
+  const field=(key:HingeEnd,label:string)=><label>{label}{edit?
+    <Value value={gaps[key]} label={"铰链"+label} min={30} max={Math.min(5000,spec.height)}
+      change={value=>edit({...gaps,[key]:value,confirmed:undefined})}/>:<strong>{gaps[key]}</strong>}</label>;
+  const invalid=groups.find(m=>m.issue)?.issue||layout.issue;
+  const issue=invalid||warning;
+  const clip=layout.tubeCount>0;
+  const hands:Hand[]=dual?["left","right"]:[spec.hinge];
+  return <section className="hinge-control" aria-label="铰链定位">
+    <div className="hinge-head"><b>{dual?"每扇 "+n+" 个":leftRight(side)+"铰链 · "+n+" 个"}</b>
+      <span>{edit?<><ArrowUpDown/>拖动上下铰链</>:"本版定位"}</span></div>
+    {dual&&<Switch label="铰链侧" active={side} items={[["left","左门"],["right","右门"]]}
+      pick={next=>{const other=groups.find(m=>m.rank===active.rank&&m.hand===next);if(other)pick(other.id);}}/>}
+    <div className="link-grid">{field("hingeTop","距柜顶")}{field("hingeBottom","距柜底")}</div>
+    <div className="hinge-head"><span>中心距柜底 · mm</span>
+      {n>1&&<span>间距 {mm(series[1].y-series[0].y)}</span>}</div>
+    <div className="hinge-levels">{series.slice().reverse().map(m=>
+      <button type="button" key={m.id} aria-pressed={active.id===m.id} onClick={()=>pick(m.id)}>
+        <span>{positionName(m.rank!,n)}</span><b>{mm(m.y)}</b>
+      </button>)}</div>
+    <div className="hinge-current"><ScanLine/>
+      <span>{inspect==="holes"?"2 × Ø5 · 孔距 17.5 mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
+    </div>
+    {issue&&<small className="link-alert" role="status">{issue}</small>}
+    {clip&&<div className="hinge-weld">
+      <small>25 mm 管 × {layout.tubeCount} · 自下向上{dual?"，同高先左后右":""}</small>
+      {review&&edit&&layout.check?<button type="button" className="lock-verify" aria-pressed={!!layout.confirmed}
+        disabled={busy||!!invalid} onClick={()=>edit({...gaps,confirmed:layout.confirmed?undefined:layout.check})}>
+        <Check/>{busy?"核对中…":layout.confirmed?"已确认贴合 · 撤销":"确认凸焊贴合，门板不开槽"}</button>:
+        <small>{layout.confirmed?"焊接贴合已确认":"凸点与折边重叠 · 工程出图前确认贴合"}</small>}</div>}
+    <div className="hinge-head"><b>开门角度</b>
+      <button type="button" onClick={()=>{view("cabinet");turn({left:0,right:0});}}><FoldHorizontal/>关门</button></div>
+    {hands.map(hand=><label className="hinge-angle" key={hand}><span>{leftRight(hand)}门</span>
+      <input type="range" min={0} max={110} step={1} value={angles[hand]} aria-label={leftRight(hand)+"门角度"}
+        aria-valuetext={angles[hand]+" 度"} onChange={e=>{
+          if(inspect==="holes")view("cabinet");
+          turn({...angles,[hand]:e.target.valueAsNumber});
+        }}/><output>{angles[hand]}°</output></label>)}
+  </section>;
+}

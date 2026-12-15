@@ -47,6 +47,7 @@ import material_catalog
 import material_bom
 import ae_linkage
 import quote_bom
+import material_standards
 import quick_quote
 import quote_calculation
 import quote_flow
@@ -498,10 +499,8 @@ def standard_parts(fields):
     height = float(fields["height"])
     return [
         {"code": part["code"], "name": part["name"], "perUnit": part[door]}
-        for part in AE_POLICY["parts"]
-        if door in part
-        and height > part.get("above", 0)
-        and height <= part.get("maxHeight", float("inf"))
+        for part in material_standards.policy_rows()
+        if door in part and material_standards.applies_at(part, height)
     ]
 
 

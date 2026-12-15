@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
 import type { LinkSettings } from "./ae-linkage";
+import { isJoint, type HingeView, type Angles } from "./hinge-layout";
+import { isolateJoint, jointGeometry } from "./hinge-geometry";
 import { fixedToBody } from "./assembly-layout";
 import type { CabinetHole } from "./engineering-api";
 import { kindOf } from "./lock-pattern";
@@ -12,6 +14,7 @@ export type SceneProps = {
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
   manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;
+  hingeView?:HingeView; viewHinge?:(view:HingeView)=>void; linked?:boolean; angles?:Angles; onShiftHinge?:(m:Mount,z:number)=>void;
   linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
 };
@@ -43,6 +46,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   let props = first;
   let base: T.Group | undefined, doors: Doors = {};
   const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
+  let joints:T.Group[]=[], jointsKey="";
+  const canShift=(m?:Mount)=>!!props.onShiftHinge && !!m?.end && m.hardware==="hinge";
   let paths:T.Mesh[]=[], pathKey="";
   const shape=(m:Mount)=>m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
@@ -62,6 +67,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     magnification = 1;
     focus = undefined;
     pan.set(0,0,0);
+    const {hingeView,selected}=props;
+    if(hingeView && hingeView!=="cabinet" && selected){
+      focus={x:selected.x,y:selected.y};
+      az=hingeView==="holes"?0:(selected.hand==="left"?-.78:.78);
+      pitch=hingeView==="holes"?0:.18;
+    }
   }
   function guideLines() {
     const m = props.selected;
@@ -121,9 +132,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       if (door !== goal) draw();
     }
     last = time;
-    const angle = (door*door*(3-2*door))*Math.PI*.82;
-    if (doors.left) doors.left.parent!.rotation.z = -angle;
-    if (doors.right) doors.right.parent!.rotation.z = angle;
+    const angle=(hand:Hand)=>props.angles?T.MathUtils.degToRad(props.angles[hand]):
+      (door*door*(3-2*door))*Math.PI*.82;
+    if (doors.left) doors.left.parent!.rotation.z = -angle("left");
+    if (doors.right) doors.right.parent!.rotation.z = angle("right");
     base.updateMatrixWorld(true);
     const dir = new T.Vector3(Math.sin(az)*Math.cos(pitch), -Math.cos(az)*Math.cos(pitch), Math.sin(pitch));
     const right = new T.Vector3().crossVectors(camera.up,dir).normalize();
@@ -134,9 +146,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     }
     if (focus && selected && doors[selected.hand]) {
       const m = selected, group = fixedToBody(m) ? base : doors[m.hand]!;
-      const y = m.hardware==="ring" ? (depth+20)/2 : m.hardware==="hinge" ? 8.5 : m.sealDepth??0;
+      const y = m.hardware==="ring" ? (depth+20)/2 : isJoint(m) ? 8.5 : m.sealDepth??0;
       for (const u of [-1,1]) for (const v of [-1,1]) {
-        include(group.localToWorld(new T.Vector3(focus.x+u*Math.max(75,m.w*.64),y,focus.y+v*Math.max(75,m.h*.64))));
+        const min=isJoint(m)?props.hingeView==="holes"?29:52:75;
+        const off=props.hingeView==="holes"?(m.hand==="right"?-1:1)*(10.5-Math.min(m.x,width-m.x)):0;
+        include(group.localToWorld(new T.Vector3(focus.x+off+u*Math.max(min,m.w*.64),y,focus.y+v*Math.max(min,m.h*.64))));
       }
     } else {
       for (const x of [0,width]) for (const y of [0,depth]) for (const z of [0,height]) include(new T.Vector3(x,y,z));
@@ -179,10 +193,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const old = props;
     props = next;
     const { spec, cabinet, mounts, selected } = props;
-    if (!base || old.cabinet !== cabinet || !!old.linkage!==!!props.linkage || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
+    const reframe=!!props.hingeView && (!base || old.cabinet!==cabinet || old.spec.height!==spec.height ||
+      old.spec.width!==spec.width || old.spec.depth!==spec.depth);
+    if (!base || old.linked!==props.linked || !!old.manualHoles!==!!props.manualHoles || old.cabinet !== cabinet || !!old.linkage!==!!props.linkage || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
       if (base) { disposeTree(base); pieces.clear(); }
-      paths=[]; pathKey="";
-      const fresh = enclosure(spec,cabinet,props.automatic,!!props.linkage);
+      paths=[]; pathKey="";joints=[];jointsKey="";
+      const fresh = enclosure(spec,cabinet,props.automatic,!!props.linkage,props.linked,!!props.manualHoles);
       base = fresh.base; doors = fresh.doors;
       scene.add(base);
       const len = Math.max(spec.width, spec.height, spec.depth, 100);
@@ -194,6 +210,14 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       light.shadow.camera.updateProjectionMatrix();
       if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || (focus && !props.automatic)) home();
     }
+    const linked=mounts.filter(m=>isJoint(m));
+    const hinges=linked.filter(m=>m.hardware==="hinge");
+    const k=props.linked?JSON.stringify(hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])):"";
+    if (jointsKey!==k) {
+      joints.forEach(disposeTree);
+      jointsKey=k;
+      joints=k?jointGeometry(base,doors,spec,hinges,!!cabinet):[];
+    }
     const c=props.linkage;
     const nextKey=c?[c.foam,c.inset,c.radius,c.corner,props.highlightFoam].join("/"):"";
     if (nextKey!==pathKey) {
@@ -201,7 +225,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];
       pathKey=nextKey;
     }
-    if (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id)) home();
+    if(reframe || old.hingeView!==props.hingeView || props.hingeView && old.selected?.id!==selected?.id) {
+      home();
+    } else if(!props.hingeView && (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id))) home();
     if (focus && selected && !drag && (props.automatic || kindOf(selected)) &&
         (old.selected?.x!==selected.x||old.selected?.y!==selected.y)) focus={x:selected.x,y:selected.y};
     for (const [id, entry] of pieces) {
@@ -223,6 +249,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
     }
     lockDoors(base,doors,spec,mounts,props.manualHoles,props.bare?selected?.hand:undefined);
+    if(props.linked)isolateJoint(base,doors,joints,selected,props.hingeView,linked,!!props.bare);
     draw(true);
   }
   const resize=()=>{
@@ -245,6 +272,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     return intersection && group.worldToLocal(intersection);
   }
   function pickAt(e:PointerEvent) {
+    if (props.hingeView==="holes" && props.selected) {
+      const m=props.selected, pt=ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-20),new T.Vector3());
+      if(pt && Math.abs(pt.x-m.x)<12 && Math.abs(pt.z-m.y)<22)return pieces.get(m.id)?.object;
+      return;
+    }
     if (props.bare && props.selected) {
       if(props.selected.rule.cut===false) return;
       const m=props.selected, group=doors[m.hand];
@@ -252,7 +284,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       if (p && Math.abs(p.x-m.x)<=m.w/2+4 && Math.abs(p.z-m.y)<=m.h/2+4) return pieces.get(m.id)?.object;
       return;
     }
-    return ray.intersectObject(base!,true).find(hit=>hit.object instanceof T.Mesh && hit.object.visible)?.object;
+    return ray.intersectObject(base!,true).find(hit=>{
+      if(!(hit.object instanceof T.Mesh))return false;
+      for(let obj:T.Object3D|null=hit.object;obj;obj=obj.parent)if(!obj.visible)return false;
+      return true;
+    })?.object;
   }
   function down(e: PointerEvent) {
     if (!base || drag || !e.isPrimary) return;
@@ -271,9 +307,14 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       const rect = overlay.children[2].children[1].getBoundingClientRect();
       if (Math.hypot(e.clientX - rect.x - rect.width/2,e.clientY - rect.y - rect.height/2)<17) hit = props.selected.id;
     }
-    const item = props.mounts.find(m => m.id === hit);
-    const local = item && doors[item.hand] && onDoor(doors[item.hand]!);
-    const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item)) && item && local ? "move" : "rotate";
+    let item = props.mounts.find(m => m.id === hit);
+    if (props.onShiftHinge && item?.hardware==="tube") {
+      const index=item.index;
+      item=props.mounts.find(m=>m.hardware==="hinge" && m.index===index)??item;
+      hit=item.id;
+    }
+    const local = canShift(item)?new T.Vector3() : item && doors[item.hand] && onDoor(doors[item.hand]!);
+    const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item)) && item && local ? "move" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, local:local ?? undefined, moved:false };
     if (item && (!kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
@@ -285,7 +326,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       let node:T.Object3D|null=pickAt(e)??null;
       let cursor="grab";
       while(node) {
-        if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) ? "move":"pointer"; break; }
+        if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) || canShift(m) ? "move":"pointer"; break; }
         if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
         node=node.parent;
       }
@@ -297,7 +338,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     if (Math.hypot(dx,dy) < 3 && !drag.moved) return;
     drag.moved = true;
     const { item, local } = drag;
-    if (drag.mode === "move" && item && local && (canMove(item) || canLift(item))) {
+    if (drag.mode === "move" && item && local && (canMove(item) || canLift(item) || canShift(item))) {
+      if (canShift(item)) {
+        props.onShiftHinge?.(item,item.y-dy*2*camera.top/h/Math.max(.3,Math.cos(pitch)));
+        draw();return;
+      }
       cast(e);
       const group = doors[item.hand];
       const delta = group && onDoor(group)?.sub(local);
@@ -322,8 +367,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const d = drag; drag = undefined;
     delete canvas.dataset.tool;
     const m=props.selected;
-    if (d.moved && d.mode==="move" && focus && m && kindOf(m) &&
-        Math.max(Math.abs(focus.x-m.x),Math.abs(focus.y-m.y))>14/magnification) {
+    if (d.moved && d.mode==="move" && focus && m && (kindOf(m)||canShift(m)) &&
+        (canShift(m)||Math.max(Math.abs(focus.x-m.x),Math.abs(focus.y-m.y))>14/magnification)) {
       focus={x:m.x,y:m.y}; draw();
     }
     if (e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected && !kindOf(props.selected)) {
@@ -337,6 +382,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   function wheel(e: WheelEvent) { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); }
   function key(e: KeyboardEvent) {
     const m = props.selected;
+    if(m && canShift(m) && ["ArrowUp","ArrowDown"].includes(e.key)){
+      e.preventDefault();props.onShiftHinge?.(m,m.y+(e.key==="ArrowUp"?1:-1)*(e.shiftKey?10:1));return;
+    }
     if (m && canLift(m) && ["ArrowUp","ArrowDown"].includes(e.key)) {
       e.preventDefault();
       props.onLift?.(m.y+(e.key==="ArrowUp"?1:-1)*(e.shiftKey?10:1)); return;
@@ -372,6 +420,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     focus() {
       const m = props.selected;
       if (!m) return;
+      if (props.hingeView && props.hingeView!=="cabinet") { home();draw();return; }
       const inside=m.rule.side==="inside" && m.hardware!=="ring";
       if (props.open !== inside) {
         props.setOpen(inside);
@@ -420,7 +469,8 @@ export function FittingStage(props: SceneProps) {
   useLayoutEffect(()=>{ if (view) live.current?.inspect(view==="inside"); },
     [view,request,props.spec.model,props.spec.hinge,props.spec.width,props.spec.height,props.spec.depth]);
   useLayoutEffect(()=>{ if (!view && inspect) setInspect(undefined); },[view,inspect]);
-  const instructions = props.onLift ? "三维试装，拖动大锁或按上下键调节高度，拖动空白处旋转" :
+  const instructions = props.onShiftHinge?"铰链试装，拖动上下铰链或按上下键微调":
+    props.onLift ? "三维试装，拖动大锁或按上下键调节高度，拖动空白处旋转" :
     props.change ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放";
   return <div className="fit-stage">
     <canvas ref={canvas} tabIndex={0} aria-label={instructions}
@@ -445,8 +495,12 @@ export function FittingStage(props: SceneProps) {
       <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
         setShow(!show); live.current?.guides(!show);
       }}><Ruler/></button>
-      <button type="button" aria-label="复位视角" title="复位视角" onClick={() => {setInspect(undefined);live.current?.reset();}}><RotateCcw/></button>
+      <button type="button" aria-label="复位视角" title="复位视角" onClick={() => {setInspect(undefined);props.viewHinge?.("cabinet");live.current?.reset();}}><RotateCcw/></button>
     </div>
+    {props.hingeView&&<div className="lock-views hinge-views" role="group" aria-label="铰链视图">
+      {([["cabinet","整柜"],["joint","配合"],["holes","看孔"],["axis","轴线"]] as const).map(([mode,title])=>
+        <button type="button" key={mode} aria-pressed={props.hingeView===mode} onClick={()=>props.hingeView===mode?live.current?.reset():props.viewHinge?.(mode)}>{title}</button>)}
+    </div>}
     {lock&&props.selected&&<div className="lock-views" role="group" aria-label="门锁视图">
       {([["front","门外"],["inside","门内"],["holes","看孔"]] as const).map(([side,name])=>
         <button type="button" key={side} aria-pressed={view===side} onClick={()=>{
@@ -455,7 +509,7 @@ export function FittingStage(props: SceneProps) {
     </div>}
     {bare&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
-    <button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
-      {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>
+    {!props.hingeView&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
+      {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>}
   </div>;
 }

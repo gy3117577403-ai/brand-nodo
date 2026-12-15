@@ -8,6 +8,7 @@ import engineering_assembly as assembly
 import material_catalog
 import quote_bom
 import ae_lockcuts
+import ae_hinges
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -278,6 +279,7 @@ def clean_draft(value):
     holes = openings.normalize(value.get("holes", []), keep_source=True)
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
+            **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
             **clean_hole_group(value.get("lastHoleGroup", []), holes),
             **clean_hole_undo(value.get("lastHoleRemoval"), holes), "reason": string(value.get("reason"), 1600)}
@@ -538,9 +540,13 @@ def preview_assembly(db, company, member, reference, data):
         original = json.loads(changes.line_record(db, task)["fields"])
     fields = quote_bom.engineering_fields(proposal, original)
     sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
-                                           lock_rules=overrides)
+                                           lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")))
     if task is not None and not original:
         sheet = ae_lockcuts.selected_only(sheet, parts)
+        sheet.pop("hingePlan", None)
+    if sheet.get("hingePlan"):
+        sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
+                                                      ae_hinges.options(data.get("hingeSettings"))))
     return quote_bom.for_technical(dict(sheet, lockPlan=ae_lockcuts.plan(sheet, parts, overrides, manual)))
 
 
@@ -577,16 +583,20 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         original = json.loads(changes.line_record(db, task)["fields"])
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
-                                               original, parts, row["member"], engineering.timestamp(), lock_rules=overrides)
+                                               original, parts, row["member"], engineering.timestamp(), lock_rules=overrides,
+                                               hinge_settings=draft.get("hingeSettings"))
         payload["materialBom"] = quote_bom.for_technical(sheet)
         draft_fields["materialBom"] = sheet
     elif task is None:
         fields = quote_bom.engineering_fields(proposal)
         sheet = quote_bom.engineering_revision(db, row["company"], row["id"], fields, {}, parts, row["member"],
-                                               None, lock_rules=overrides)
+                                               None, lock_rules=overrides, hinge_settings=draft.get("hingeSettings"))
     else:
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
     ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
+    ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
+    if task is None and "hingePlan" in sheet:
+        draft_fields["materialBom"] = sheet
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
@@ -627,6 +637,10 @@ def local_bom(db, company, member, reference, revision):
                                            lock_rules=payload.get("lockRules"))
     # Never present a recalculated template hole as a manufactured opening on an older revision.
     sheet["lockPlan"] = payload.get("lockPlan", [])
+    if "hingePlan" in payload:
+        sheet["hingePlan"] = payload["hingePlan"]
+    else:
+        sheet.pop("hingePlan", None)
     return quote_bom.for_technical(sheet)
 
 

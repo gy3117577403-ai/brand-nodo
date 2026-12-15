@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { HingeControls } from "./hinge-controls";
+import { isJoint, motionIssues, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
 import { LinkControls, type LinkPage, type Tuner } from "./linkage-controls";
 import { panelSize, type Rule } from "./fitting-layout";
 import { LockSettings, Value } from "./fitting-controls";
@@ -18,6 +20,7 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
+  hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
   tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
@@ -27,18 +30,24 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
   const [door,setDoor]=useState<boolean>();
   const [collapsed,collapse]=useState(false);
   const config=tune?.value??sheet.linkage?.settings;
-  const plan=planAssembly(sheet,records,items,reverse,gauge,config,lockRules,manualHoles,!!cabinet&&!onLock);
+  const hp=sheet.hingePlan;
+  const [inspect,view]=useState<HingeView>("joint");
+  const [angles,turn]=useState<Angles>({left:82,right:82});
+  const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
+    hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
+  const thickness=gauge??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
+  const plan=planAssembly(sheet,records,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
   const lock=locks.length===1?locks[0]:undefined;
-  const [activePage,setPage]=useState<LinkPage>();
+  const [activePage,setPage]=useState<LinkPage|undefined>(tune?.start);
   const page=activePage ?? (lock||hasRods?"rods":spec.model==="AE-202"?"seal":"foam");
   const editing=!!tune?.value;
   const panel=panelSize(spec);
@@ -47,31 +56,46 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   useEffect(()=>{if(selectedId)choose(selectedId);},[selectedId]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const selected=showFoam?undefined:mounts.find(m=>m.id===(selectedId||id)) ??
-    (editing ? page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
+    (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
+  const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected));
+  const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
+    ?? mounts.find(m=>m.hardware==="hinge") : undefined;
+  const motion=showHinge?motionIssues(spec,mounts,angles):new Map<string,string>();
+  const hingeProblem=motion.values().next().value;
+  const renderMounts=motion.size?mounts.map(m=>motion.has(m.id)?{...m,collision:true}:m):mounts;
   useEffect(()=>setDoor(undefined),[selected?.id,selected?.rule.side,spec.model,showFoam]);
   const inside=showFoam || selected?.rule.side==="inside" && selected.hardware!=="ring";
   const pick=(key:string)=>{
     choose(key); onPick?.(key);
     const m=mounts.find(m=>m.id===key);
+    if (editing && hp && isJoint(m)) setPage("hinges");
     if (editing && (m?.hardware==="seal"||m?.direction||m===lock)) setPage(m?.hardware==="seal"?"seal":"rods");
     if(key===selected?.id && (!editing||m!==lock)) setDoor(undefined);
   };
   function go(next:LinkPage) {
     setPage(next);setDoor(undefined);
-    choose(next==="rods"?lock?.id??"":next==="foam"?"foam":mounts.find(m=>m.hardware==="seal")?.id??"");
+    choose(next==="hinges"?mounts.find(m=>m.hardware==="hinge")?.id??"":next==="rods"?lock?.id??"":next==="foam"?"foam":mounts.find(m=>m.hardware==="seal")?.id??"");
     if(!editing && config)tune?.edit({...config});
   }
   const onLift=editing && tune && config && lock && !(lock.rotation%2) && page==="rods" ? (y:number)=>{
     const clamped=Math.max(lock.h/2,Math.min(y,panel.height-lock.h/2));
     tune.edit({...config,lift:mm(Math.max(-5000,Math.min(5000,clamped-lock.y+config.lift)))});
   } : undefined;
+  const updateHinge=tune?.value && config?(values:HingeSettings)=>tune.edit({...config,
+    hingeTop:values.hingeTop,hingeBottom:values.hingeBottom}):onHinge;
+  const shift=updateHinge && hp && offsets && showHinge ? (m:Mount,z:number)=>{
+    if(m.end)updateHinge(moveStation(spec,offsets,hp.count/(spec.model==="AE-202"?2:1),m.end,z));
+  }:undefined;
+  const hingeUI=hp&&offsets?<HingeControls plan={plan} selected={currentHinge} pick={pick} gaps={offsets}
+    layout={hp} edit={updateHinge} inspect={inspect} view={view} angles={angles} turn={turn}
+    warning={hingeProblem} review={!!onHinge} busy={refreshing}/>:undefined;
   const roots=sheet.rows.filter(r=>!r.depth);
-  const trouble=(m:Mount)=>errors[m.material.id]||m.issue||rodNote(m.rod);
+  const trouble=(m:Mount)=>errors[m.material.id]||m.issue||motion.get(m.id)||rodNote(m.rod);
   const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length;
   const review=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
-  const lockSelected=kindOf(selected)?selected:undefined;
+  const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;
   const savedLock=sheet.lockPlan?.find(g=>g.id===lockSelected?.id);
   const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>onLock({...lockRules,[lockSelected.id]:{rule,confirmed}}) : undefined;
   const canMove=selected && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
@@ -79,14 +103,17 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
   return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust}>
-    <div className="auto-split" inert={!!refreshing&&!adjust} data-folded={collapsed||undefined} data-tuning={editing||undefined}>
+    <div className="auto-split" inert={!!refreshing&&!adjust&&!shift} data-folded={collapsed||undefined} data-tuning={editing||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage spec={spec} cabinet={cabinet} assets={assets} mounts={mounts} selected={selected}
+        <FittingStage spec={spec} cabinet={cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
+          linked={!!hp} angles={showHinge?angles:undefined} onShiftHinge={shift}
+          hingeView={showHinge?inspect:undefined} viewHinge={showHinge?view:undefined}
           change={adjust} manualHoles={manualHoles} lockOnly
           linkage={config} highlightFoam={showFoam} onLift={onLift} select={pick} open={door??inside} setOpen={setDoor} compact automatic/>
-        {!lockSelected&&<div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet&&!onLock?"CAD 试装":"单台试装"}</div>}
+        {!lockSelected&&!showHinge&&<div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet&&!onLock?"CAD 试装":"单台试装"}</div>}
         {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foam.issue||mm(foam.length)+" mm / 扇"}</div>}
-        {selected&&<div className="auto-caption">
+        {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?"围板双侧预留 · 2 × Ø5":inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
+        {selected&&!showHinge&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
             selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
           {canMove&&<button type="button" onClick={()=>onAdjust(selected.id)}><Move/>调整位置</button>}
@@ -94,7 +121,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
           onClick={()=>collapse(!collapsed)}>{collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
       </div>
-      {!collapsed&&editing&&<LinkControls plan={plan} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
+      {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&<div className="auto-list">
         <div className="auto-total" role="status">
           <strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>
@@ -102,6 +129,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {change&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines">
+          {showHinge&&hingeUI}
           {lockSelected && (adjust||!cabinet||savedLock) && <div className="auto-lock">
             {adjust&&<div className="lock-offsets">
               <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
@@ -143,12 +171,12 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {!!Object.keys(errors).length&&<button type="button" className="auto-swap" onClick={reload}><RotateCcw/>重新加载模型</button>}
         </div>}
         {config&&tune&&<button type="button" className="auto-swap"
-          onClick={()=>go(showFoam?"foam":selected?.hardware==="seal"?"seal":hasRods||lock?"rods":spec.model==="AE-202"?"seal":"foam")}>
+          onClick={()=>go(showHinge?"hinges":showFoam?"foam":selected?.hardware==="seal"?"seal":hasRods||lock?"rods":spec.model==="AE-202"?"seal":"foam")}>
           <SlidersHorizontal/>联动尺寸</button>}
         {!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
           swap(!reverse); const rod=mounts.find(m=>m.direction); if (rod)pick(rod.id);
         }}><ArrowDownUp/>{reverse?"上长下短":"上短下长"} · 互换</button>}
-        <small className="auto-info">{onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
+        <small className="auto-info">{showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
   </section>;

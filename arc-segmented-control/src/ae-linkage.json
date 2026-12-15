@@ -7,6 +7,7 @@
     "30199000156": { "stock": 854.6, "start": 149.58, "end": 780 }
   },
   "defaults": {
+    "hingeBottom": 57.5, "hingeTop": 57.5,
     "reverse": false, "automatic": true, "lift": 0,
     "topGap": 50, "bottomGap": 50, "topExtra": 0, "bottomExtra": 0,
     "topLength": 520.6, "bottomLength": 854.6,
@@ -15,6 +16,7 @@
     "foam": true, "inset": 17, "radius": 6, "corner": 16
   },
   "ranges": {
+    "hingeTop": [30, 5000], "hingeBottom": [30, 5000],
     "lift": [-5000, 5000],
     "topGap": [0, 2000], "bottomGap": [0, 2000],
     "topExtra": [-500, 500], "bottomExtra": [-500, 500],

@@ -286,7 +286,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
-      parts: initial.parts, holes: initial.holes, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
+      parts: initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
     }, currentBase);
     setError("");
     setSaveNotice("");
@@ -669,7 +669,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             {specTab === "spec" ? <div className="eng-config-basics">
               {editing && draft ? <>
                 <Select label="柜型" value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
-                  model: value as CabinetModel, lockRules:undefined, doorHinge: value === "AE-101" ? draft.doorHinge : "",
+                  model: value as CabinetModel, lockRules:undefined, hingeSettings:undefined, doorHinge: value === "AE-101" ? draft.doorHinge : "",
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
                   placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
@@ -754,7 +754,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId} onLock={lockRules=>{
+        : available && automatic ? <EngineeringAssembly project={taskId} onHinge={hingeSettings=>{
+              setError(""); setSaveNotice(""); edit({hingeSettings});
+            }} onLock={lockRules=>{
               setError(""); setSaveNotice(""); edit({lockRules});
             }} revision={revision?.revision}
             draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom}

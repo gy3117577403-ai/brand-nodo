@@ -9,6 +9,7 @@ import time
 import uuid
 
 import ae_lockcuts
+import ae_hinges
 import engineering_assembly as assembly
 import material_catalog
 import engineering_handedness as handedness
@@ -142,6 +143,7 @@ def read_mesh(folder, status, payload):
             or not all(isinstance(part, dict) and part.get("vertices") and part.get("triangles")
                        for part in model["parts"])):
         raise ValueError("模型与工程规格不符")
+    ae_hinges.verify_mesh(model, params)
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     openings.verify_cut_mesh(model, params.get("holes", ()),
                              material_intersection=openings.uses_material_intersection(params))
@@ -214,6 +216,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
+        **{k: payload[k] for k in ("hingePlan", "hingeSettings") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,

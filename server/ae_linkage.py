@@ -41,7 +41,8 @@ def slot(model):
 
 
 def defaults(saved, model):
-    return saved.get((slot(model), VERSION), dict(revision=0, settings=DEFAULTS))
+    item = saved.get((slot(model), VERSION), dict(revision=0, settings=DEFAULTS))
+    return dict(item, settings=settings(item["settings"]))
 
 
 def save(db, company, data, actor, now):
@@ -138,7 +139,7 @@ def attach(sheet, current, parts=(), options=None):
     spec = sheet["spec"]
     model = spec["model"]
     edit = sheet["edits"].get(slot(model))
-    config = edit["settings"] if edit else current["settings"]
+    config = settings(edit["settings"] if edit else current["settings"])
     double = model == "AE-202"
     width = (spec["width"]-10)/2 if double else spec["width"]-5
     height = spec["height"]-6
