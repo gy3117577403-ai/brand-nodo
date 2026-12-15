@@ -130,6 +130,9 @@ export interface CabinetPreview extends CabinetSpec {
   materialBom?: import("./bom-data").Sheet;
   standardParts: EngineeringTask["parts"]["standard"];
   holes: CabinetHole[];
+  lockRules?:import("./lock-pattern").LockRules;
+  lockPlan?:import("./lock-pattern").LockPlan[];
+  templateHoles?:CabinetHole[];
   meshUrl: string | null;
 }
 
@@ -197,6 +200,7 @@ export interface CabinetConfiguration {
 }
 
 export interface CabinetChangeInput {
+  lockRules?:import("./lock-pattern").LockRules;
   version: number;
   baseRevision: number | null;
   model: CabinetModel;
@@ -223,6 +227,7 @@ export interface CabinetDraft {
   sheetStock: CabinetStock;
   parts: CabinetPart[];
   holes: CabinetHole[];
+  lockRules?:import("./lock-pattern").LockRules;
   lastHoleGroup?: string[];
   lastHoleRemoval?: { holes: CabinetHole[]; lastHoleGroup?: string[] };
   reason: string;
@@ -403,7 +408,7 @@ export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
 export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision }, signal);
-export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts">, signal?:AbortSignal) =>
+export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"lockRules">, signal?:AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/assembly", draft, signal);
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);

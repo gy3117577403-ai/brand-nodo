@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 
+import ae_lockcuts
 import engineering_assembly as assembly
 import material_catalog
 import engineering_handedness as handedness
@@ -144,6 +145,9 @@ def read_mesh(folder, status, payload):
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     openings.verify_cut_mesh(model, params.get("holes", ()),
                              material_intersection=openings.uses_material_intersection(params))
+    actual = {h["id"]: h.get("cutStatus") for p in model["parts"] for h in p.get("holes", ())}
+    if any(actual.get(key) != "through" for key in params.get("lockHoleIds", ())):
+        raise ValueError("锁孔未完整贯穿，无法归档。")
     if request.get("verifyStock"):
         stock.verify_mesh(model, params)
     side = request.get("doorHinge", "")
@@ -210,6 +214,8 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
+        **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
+           else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
     }
     if row["state"] == "queued" and status and status.get("state") == "running":
@@ -264,7 +270,7 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
 def check_linked_removals(db, archived, holes, *, workspace=False):
     if not archived or archived["state"] != "ready":
         return
-    previous = json.loads(archived["payload"])["parameters"].get("holes", [])
+    previous = openings.normalize(openings.with_sources(json.loads(archived["payload"])))
     incoming = {hole["id"]: hole for hole in openings.normalize(holes)}
     manual = json.loads(archived["payload"]).get("manualHolePlacements", {})
     changed = {hole["id"] for hole in previous if hole["id"] not in incoming
@@ -312,7 +318,7 @@ def queue_model(db, project_id, payload, exchange, items, *, workspace=False, pl
     need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
     need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
     params = payload["parameters"]
-    holes = params["holes"]
+    holes = openings.with_sources(payload)
     if holes:
         if base_mesh is None:
             base = next((item for item in items if item["state"] == "ready"
@@ -356,11 +362,12 @@ def display_mesh(db, task_id, revision, root, *, workspace=False):
     raw = mesh_bytes(db, task_id, revision, workspace=workspace)
     table = preview_table(workspace, False)
     row = db.execute(f"SELECT payload FROM {table} WHERE task_id=? AND revision=?", (task_id, revision)).fetchone()
-    parts = json.loads(row["payload"]).get("assembly", [])
+    payload = json.loads(row["payload"])
+    parts = payload.get("assembly", [])
     if not any(p.get("trialFit") for p in parts):
         return raw
     try:
-        model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root)
+        model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root, payload.get("lockPlan", []))
         return encoded(model).encode()
     except (OSError, ValueError, TypeError, IndexError, KeyError) as exc:
         raise Problem(409, "未能匹配本版试装网格，请核对原物料模型。") from exc

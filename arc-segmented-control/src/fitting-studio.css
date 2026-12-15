@@ -1,3 +1,4 @@
+@import "./lock-settings.css";
 body > [data-state]:has(+ .fit-dialog) { z-index:108; }
 .arc-workbench-theme.fit-dialog {
   width:min(1290px,96vw); height:min(838px,94dvh); max-height:96dvh; z-index:109;

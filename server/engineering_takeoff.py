@@ -9,6 +9,7 @@ import re
 import uuid
 from xml.etree import ElementTree
 
+import ae_lockcuts
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -83,6 +84,8 @@ def start(db, task, revision, exchange, *, workspace=False):
         return
     need(is_current(db, task, revision, workspace=workspace), "请在当前工程修订生成取量。", 409)
     need(cabinet.worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
+    preview = next(row for row in cabinet.previews(db, task["id"], workspace=workspace) if row["revision"] == revision)
+    ae_lockcuts.ensure_resolved(json.loads(preview["payload"]))
     origin = cabinet.mesh_bytes(db, task["id"], revision, workspace=workspace)
     table = WORKSPACE_TAKEOFFS if workspace else TAKEOFFS
     db.execute(

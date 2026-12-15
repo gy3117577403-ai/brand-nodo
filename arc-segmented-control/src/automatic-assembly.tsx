@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { LinkControls, type LinkPage, type Tuner } from "./linkage-controls";
-import { panelSize } from "./fitting-layout";
+import { panelSize, type Rule } from "./fitting-layout";
+import { LockSettings, Value } from "./fitting-controls";
+import { kindOf, recommended, type LockRules } from "./lock-pattern";
+import type { CabinetHole } from "./engineering-api";
 import { foamPath, mm, rodNote } from "./ae-linkage";
 import { assemblySide, planAssembly } from "./assembly-layout";
 import { useAssemblyMeshes, useFittingData } from "./fitting-data";
@@ -15,6 +18,7 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
+  lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
   tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
 
@@ -23,14 +27,14 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,selectedId,onPick,onAdjust}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
   const [door,setDoor]=useState<boolean>();
   const [collapsed,collapse]=useState(false);
   const config=tune?.value??sheet.linkage?.settings;
-  const plan=planAssembly(sheet,records,items,reverse,gauge,config);
+  const plan=planAssembly(sheet,records,items,reverse,gauge,config,lockRules,manualHoles,!!cabinet&&!onLock);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
   const lock=locks.length===1?locks[0]:undefined;
@@ -67,16 +71,20 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length;
   const review=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
-  const canMove=selected && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
+  const lockSelected=kindOf(selected)?selected:undefined;
+  const savedLock=sheet.lockPlan?.find(g=>g.id===lockSelected?.id);
+  const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>onLock({...lockRules,[lockSelected.id]:{rule,confirmed}}) : undefined;
+  const canMove=selected && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
   if ([spec.width,spec.height,spec.depth].some(v=>!Number.isFinite(v)||v<1||v>10000)) {
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
-  return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing}>
-    <div className="auto-split" inert={!!refreshing} data-folded={collapsed||undefined} data-tuning={editing||undefined}>
+  return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust}>
+    <div className="auto-split" inert={!!refreshing&&!adjust} data-folded={collapsed||undefined} data-tuning={editing||undefined}>
       <div className="fit-live auto-canvas">
         <FittingStage spec={spec} cabinet={cabinet} assets={assets} mounts={mounts} selected={selected}
+          change={adjust} manualHoles={manualHoles} lockOnly
           linkage={config} highlightFoam={showFoam} onLift={onLift} select={pick} open={door??inside} setOpen={setDoor} compact automatic/>
-        <div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet?"CAD 试装":"单台试装"}</div>
+        {!lockSelected&&<div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet&&!onLock?"CAD 试装":"单台试装"}</div>}
         {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foam.issue||mm(foam.length)+" mm / 扇"}</div>}
         {selected&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
@@ -94,6 +102,18 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {change&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines">
+          {lockSelected && (adjust||!cabinet||savedLock) && <div className="auto-lock">
+            {adjust&&<div className="lock-offsets">
+              <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
+              <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
+                value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
+                change={x=>adjust({...lockSelected.rule,across:"latch",x})}/>mm</label>
+              <label>距门底<Value label="锁中心距门底" min={0} max={panel.height}
+                value={mm(lockSelected.y)} change={y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))})}/>mm</label>
+            </div>}
+            <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config}
+              confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
+          </div>}
           {roots.map(row=>{
             const parts=mounts.filter(m=>m.material.id===row.id);
             const active=parts.find(p=>p.id===selected?.id);
@@ -128,7 +148,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         {!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
           swap(!reverse); const rod=mounts.find(m=>m.direction); if (rod)pick(rod.id);
         }}><ArrowDownUp/>{reverse?"上长下短":"上短下长"} · 互换</button>}
-        <small className="auto-info">{roots.some(r=>r.modelVersion && !r.fitting)?"旧版按现行规则试装":"含示例定位 · 不生成孔位"}</small>
+        <small className="auto-info">{onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
   </section>;

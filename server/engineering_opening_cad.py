@@ -105,6 +105,8 @@ def plan_cuts(stock, holes, faces, parameters):
             status = "edge"
         else:
             status = "through"
+        if hole["id"] in parameters.get("lockHoleIds", ()) and status != "through":
+            raise ValueError(f"锁孔 {hole['id']} 未完整贯穿，请核对板边及重叠孔位。")
         previous[key].extend((piece, piece.bounding_box()) for piece in pieces)
         yield Cut(hole, face, center, plane, pieces, area, status)
 
@@ -282,7 +284,56 @@ def sheet_usage(mesh_path, destination):
     (destination / "usage.json").write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 
+def reference_models(module):
+    # The factory single has a built-in square, the dual a fixed three-cut pattern.
+    # Only new, managed requests start from unpierced blanks. Archive replay stays native.
+    native = module.lock_profiles
+    module.lock_profiles = lambda p: [] if p.get("lockMachining") == 1 else native(p)
+
+
+def reference_drawing(module):
+    dimensions = module.add_dimensions
+
+    def add(doc, part, p, *args, **kwargs):
+        # Both leaves use the same sheet dimensions. The right template additionally
+        # labels a fixed 35 mm lock that no longer exists. Use actual hole annotations.
+        if part == "door_right" and p.get("lockMachining") == 1:
+            part = "door"
+        return dimensions(doc, part, p, *args, **kwargs)
+
+    module.add_dimensions = add
+
+
+def formed_drawing(module):
+    from copy import deepcopy
+    compose, document = module.compose, module.document
+
+    def clean(stem):
+        original = document(stem)
+        if stem != module.TEMPLATES["door"]:
+            return original
+        doc = deepcopy(original)
+        space = doc.modelspace()
+        # Remove the old 52.5 offset and centrelines from a private copy only.
+        for item in list(space):
+            if item.dxf.handle in module.LOCK_CROSSES or item.dxf.handle == "661":
+                space.delete_entity(item)
+        return doc
+
+    def draw(part, p, *args, **kwargs):
+        if part != "door" or p.get("lockMachining") != 1:
+            return compose(part, p, *args, **kwargs)
+        module.document = clean
+        try:
+            return compose(part, p, *args, **kwargs)
+        finally:
+            module.document = document
+
+    module.compose = draw
+
+
 ADAPTERS = {
+    "reference_models": reference_models, "reference_drawing": reference_drawing, "formed_drawing": formed_drawing,
     "cut_shapes": cut_shapes, "features": features, "flats": flats, "structural_keepouts": keepouts,
     "hole_schedule": hole_schedule, "hole_delta": hole_delta,
 }

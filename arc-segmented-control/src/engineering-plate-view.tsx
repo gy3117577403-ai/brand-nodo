@@ -135,7 +135,7 @@ function PlateCoordinateComparison({ project, hole, boardHoles, point }: {
   </div>;
 }
 
-export function CabinetPlateView({ project, mesh, face, name, revision, board, holes, archivedHoles, linked, editable, onRemove, undo, onUndo,
+export function CabinetPlateView({ project, mesh, face, name, revision, board, holes, archivedHoles, archivedLocks, linked, editable, onRemove, undo, onUndo,
   manual, onManual, onSaveManual, canUndoManual, onUndoManual }: {
   project: string;
   mesh: CabinetMesh;
@@ -145,6 +145,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   board: ManualHoleBoard;
   holes: CabinetHole[];
   archivedHoles: CabinetHole[];
+  archivedLocks: CabinetHole[];
   linked: ReadonlySet<string>;
   editable: boolean;
   onRemove: (ids: string[]) => boolean;
@@ -189,7 +190,8 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   function matchedCut(hole: CabinetHole) {
     return archived.some(item => item.id === hole.id && sameOpening(item, hole, 0)) ? cuts.get(hole.id) : undefined;
   }
-  const removed = archived.filter(hole => !linked.has(hole.id)
+  // A moved lock keeps its ID. Fill its previous cut before drawing the current read-only group.
+  const removed = archived.filter(hole => (!linked.has(hole.id) || archivedLocks.includes(hole))
     && !holes.some(kept => hole.id === kept.id && sameOpening(hole, kept, 0)));
   const available = holes.filter(hole => !linked.has(hole.id));
   const activeBatch = editable && !activeManual && batch;

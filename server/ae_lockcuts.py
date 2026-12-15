@@ -1,0 +1,228 @@
+"""AE lock cuts. Only server-resolved fitting instances can own machining geometry."""
+from hashlib import sha256
+
+import ae_linkage
+import engineering_openings as openings
+import material_fittings as fit
+from workspace_common import encoded, need
+
+MODELS = {("30102000002", "JN-MS813-"+kind): "MS813" for kind in ("ZINC", "STAINLESS")}
+MODELS.update({("30104000002", "JN-MS821-"+kind): "MS821" for kind in ("PLASTIC", "STAINLESS")})
+
+
+def pattern(model, face, u, v, c=0):
+    """锁开孔.dwg, mm. Local V zero is the face centre, NOT the MS821 linkage pin."""
+    def item(kind, offset=0, **values):
+        return dict(type=kind, face=face, u=round(u, 6), v=round(v+offset, 6), **values)
+    need(0 <= c <= .5, "锁孔单边余量应为 0 至 0.5 mm。")
+    if model == "MS813":
+        return [item("rectangle", width=21.2+2*c, height=21.2+2*c)]
+    need(model == "MS821", "没有匹配的锁孔图纸。")
+    w, r = 9.25+c, 3+c
+    path = [(-w, 4-c, 0), (w, 4-c, 0), (w, 46+c, 0), (r, 46+c, 0),
+            (r, 50, 1), (-r, 50, 0), (-r, 46+c, 0), (-w, 46+c, 0)]
+    return [item("profile", d*28.5, width=2*w, height=49+2*c,
+                 contour=[[d*x, round(d*(y-28.5), 6), b] for x, y, b in path])
+            for d in (1, -1)] + [item("circle", diameter=5.2+2*c)]
+
+
+def template_holes(params):
+    """Display-only locations for undoing a native template cut on the edited 2D surface."""
+    cfg = params["configuration"]
+    if cfg.get("version") != 2 or "lockMachining" in params:
+        return []
+    double = cfg["kind"] == "double"
+    width = params["width"]/(2 if double else 1)-5
+    holes = pattern("MS821" if double else "MS813", "door_right" if double else "door",
+                    width-(35 if double else 52.5), (params["height"]-6)/2)
+    return [dict(hole, id="template-"+str(index), anchor="left", anchorV="bottom")
+            for index, hole in enumerate(holes)]
+
+
+def selected_only(sheet, parts):
+    """Pre-BOM sales handoffs own only their explicit catalog locks, never inferred defaults."""
+    selected = {r["id"] for r in parts}
+    return dict(sheet, rows=[r for r in sheet["rows"] if r["id"] in selected or
+                             (r.get("code"), r.get("modelCode")) not in MODELS])
+
+
+def explicit(db, company, payload):
+    """Rebuild the technical inputs for old sales packets without touching their prices."""
+    params = payload["parameters"]
+    dual = params["configuration"]["kind"] == "double"
+    spec = dict(model="AE-202" if dual else "AE-101", hinge=payload["doorHinge"] or "both",
+                **{k: params[k] for k in ("width", "height", "depth")})
+    rows = []
+    for p in payload["assembly"]:
+        model = (p.get("trialFit") or {}).get("lockModel")
+        if (p["code"], model) in MODELS:
+            definition = p["trialFit"]
+            settings = definition["instances"]
+            rows.append(dict(id=p["id"], depth=0, code=p["code"], modelCode=model, modelVersion=p["version"],
+                             perUnit=p["perUnit"], fitting=dict(definition, rules={spec["model"]:settings[0]})))
+    if not rows:
+        return {}
+    defaults = ae_linkage.defaults(fit.latest(db, company), spec["model"])
+    return dict(spec=spec, rows=rows, linkage=defaults)
+
+
+def ensure_resolved(payload):
+    for lock in payload.get("lockPlan", ()):
+        need(not lock.get("issue") and (not lock.get("check") or lock["confirmed"]),
+             "请先核对门锁位置及双门锁扣，生成确认后的工程修订。", 409)
+
+
+def options(value):
+    """Project overrides, never price rows or library settings."""
+    if value is None:
+        return {}
+    need(isinstance(value, dict) and len(value) <= 60, "工程锁具设置无效。")
+    out = {}
+    for key, row in value.items():
+        need(isinstance(key, str) and 0 < len(key) <= 160 and isinstance(row, dict) and
+             isinstance(row.get("confirmed", ""), str) and len(row.get("confirmed", "")) <= 64,
+             "请核对工程锁具安装设置。")
+        out[key] = dict(rule=fit.rule(row.get("rule"), "lock"), confirmed=row.get("confirmed", ""))
+    return out
+
+
+def resolve(sheet, parts, overrides):
+    spec = sheet["spec"]
+    model = spec["model"]
+    rows = []
+    for row in sheet["rows"]:
+        kind = MODELS.get((row["code"], row.get("modelCode")))
+        if not kind or row["depth"] or row.get("modelVersion") != 1:
+            continue
+        definition = row.get("fitting") or {}
+        if definition.get("template") != "lock" or not definition.get("size"):
+            continue
+        rules = definition["rules"]
+        base = rules.get(fit.rule_key(model, spec["hinge"], rules))
+        if not fit.applicable(base, spec):
+            continue
+        local = next((p.get("fitOverrides") or {} for p in parts if p["id"] == row["id"]
+                      and p.get("version") == row["modelVersion"]), {})
+        specific = local.get(fit.rule_key(model, spec["hinge"], local), [])
+        count = row["perUnit"]
+        if not (1 <= count <= fit.MAX_COPIES and int(count) == count):
+            rows.append(dict(id=row["id"]+"/0", kind=kind, issue="请核对每柜锁具数量", holes=[]))
+            continue
+        for i in range(int(count)):
+            key = row["id"]+"/"+str(i)
+            custom = overrides.get(key, {}).get("rule") or (specific[i] if i < len(specific) else None)
+            rule = dict(custom or base)
+            if not custom and i % 2 and model == "AE-202":
+                rule["face"] = "left" if rule["face"] == "right" else "right"
+            rows.append(locate(sheet, key, kind, definition["size"], rule))
+    return rows
+
+
+def locate(sheet, key, kind, size, rule):
+    spec = sheet["spec"]
+    dual = spec["model"] == "AE-202"
+    right = (rule["face"] if dual else spec["hinge"]) == "right"
+    width = (spec["width"]-10)/2 if dual else spec["width"]-5
+    height = spec["height"]-6
+    cfg = sheet["linkage"]["settings"]
+    big = kind == "MS821"
+    x, y, w, h, turn = fit.pose("lock", size, rule, right, width, height, upright=big)
+    if big:
+        y += cfg["lift"]
+    edge = width-x if not right else x
+    # The right-hand CAD face's local U is mirrored, as is a single RH door on display.
+    face = "door_right" if dual and right else "door"
+    u = width-x if right else x
+    allowance = rule.get("allowance", 0)
+    checks = []
+    if not fit.applicable(rule, spec) or rule["side"] != "outside":
+        checks.append("锁面须在门外，请核对安装规则")
+    if turn % 2 or (not big and turn != (0 if right else 2)):
+        checks.append("请竖装大锁" if big else "锁舌应朝锁边")
+    if min(x, width-x) < w/2 or min(y, height-y) < h/2 or spec["depth"] < size[2]:
+        checks.append("锁体超出门板或柜内空间")
+    radius = 16.7 if big else 13
+    if abs(edge-(66 if dual else 31)) <= 8+radius or abs(width-edge-31) <= 8+radius:
+        checks.append("与门内加强件重叠")
+    if cfg.get("foam") and min(edge-(9.25 if big else 10.6)-allowance,
+                               width-edge-radius, y-h/2, height-y-h/2) < cfg["inset"]+cfg["radius"]:
+        checks.append("与发泡密封带重叠")
+    out = dict(id=key, kind=kind, face=face, hand="right" if right else "left", rule=rule,
+               x=round(x, 6), y=round(y, 6), u=round(u, 6), edge=round(edge, 6), holes=[])
+    if not big:
+        # The passive leaf returns 15 mm beyond its edge across the 5 mm seam.
+        overlap = min(15 if dual else 22, (44+15-5 if dual else 44+22-2.5)-edge)
+        out["overlap"] = round(overlap, 3)
+        if not dual and edge < 44-2.5:
+            checks.append("锁舌伸出柜框")
+        elif overlap <= 0:
+            checks.append("锁舌未搭接" + ("中缝折边" if dual else "柜框"))
+    if dual and not right:
+        checks.append("双门锁具须装在右侧主动门")
+    if rule.get("cut", True):
+        out["holes"] = pattern(kind, face, u, y, allowance)
+    out["issue"] = " · ".join(checks)
+    return out
+
+
+def touches(a, b):
+    def size(h, dim):
+        return h.get("diameter", h.get(dim))
+    return a["face"] == b["face"] and all(
+        abs(a[axis]-b[axis])*2 <= size(a, dim)+size(b, dim)+1e-6
+        for axis, dim in (("u", "width"), ("v", "height")))
+
+def plan(sheet, parts=(), overrides=None, manual=()):
+    if not sheet.get("linkage"):
+        return []
+    overrides = overrides or {}
+    groups = resolve(sheet, parts, overrides)
+    used = {h["id"] for h in manual}
+    available = (f"H{n}" for n in range(9001, 10000) if f"H{n}" not in used)
+    prior = []
+    for group in groups:
+        if "rule" not in group:
+            continue
+        holes = group["holes"]
+        for hole in holes:
+            hole["id"] = next(available)
+        group["holes"] = openings.normalize(holes)
+        clash = next((other for hole in holes for other in [*manual, *prior] if touches(hole, other)), None)
+        if clash:
+            group["issue"] = "与孔位 " + clash["id"] + " 重叠，请移位或关闭自动开孔"
+        if any(g.get("face") == group["face"] and abs(g["x"]-group["x"]) < 31
+               and abs(g["y"]-group["y"]) < sum(117 if v["kind"] == "MS821" else 35
+                                                 for v in (g, group))/2 for g in groups if g is not group):
+            group["issue"] = "锁具安装位置重叠"
+        prior.extend(holes)
+        if group["face"] == "door_right" and group["kind"] == "MS813" and holes:
+            spec = sheet["spec"]
+            key = [spec[k] for k in ("model", "width", "height", "depth")]
+            token = sha256(encoded([key, group["id"], group["rule"], holes]).encode()).hexdigest()
+            group["check"] = token
+            group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token
+    return groups
+
+
+def apply(payload, sheet, overrides=None, *, managed=False, initial=False):
+    """Derive anew before review and queue. Original drawing inputs are immutable."""
+    params = payload["parameters"]
+    groups = plan(sheet, payload["assembly"], overrides, params["holes"])
+    if not groups and not managed:
+        return
+    cuts = []
+    for g in groups:
+        pending = g.get("check") and not g["confirmed"]
+        error = g["issue"] or ("请由技术岗核对双门小方锁的中缝锁扣并确认。" if pending else "")
+        if error:
+            # A sales handoff needs a base model before a technician can edit/confirm it.
+            need(initial, g["kind"]+" · "+error)
+            g["holes"] = []
+            continue
+        cuts.extend(g["holes"])
+    params.update(lockMachining=1, _blankDoor=True, openingGeometry=openings.MATERIAL_INTERSECTION,
+                  lockHoleIds=[h["id"] for h in cuts], holes=openings.normalize([*params["holes"], *cuts]))
+    payload["lockPlan"] = groups
+    payload["lockRules"] = {g["id"]: overrides[g["id"]] for g in groups if overrides and g["id"] in overrides}
+    if payload.get("materialBom"):
+        payload["materialBom"] = dict(payload["materialBom"], lockPlan=groups)

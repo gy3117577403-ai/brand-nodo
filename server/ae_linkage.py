@@ -68,7 +68,7 @@ def perimeter(width, height, count, units, config):
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 
 
-def drive(rows, spec, config, width, height, parts):
+def drive(rows, spec, config, width, height, parts, options=None):
     locks = [r for r in rows if r.get("modelCode") in ("JN-MS821-PLASTIC", "JN-MS821-STAINLESS")
              and r.get("code") == "30104000002"]
     if len(locks) != 1 or locks[0]["perUnit"] != 1:
@@ -85,7 +85,8 @@ def drive(rows, spec, config, width, height, parts):
     overrides = next((p.get("fitOverrides") or {} for p in parts if p["id"] == row["id"]
                       and p.get("version") == row.get("modelVersion")), {})
     positions = overrides.get(fitting.rule_key(model, hinge, overrides))
-    rule = positions[0] if positions and positions[0] else base
+    rule = (options or {}).get(row["id"]+"/0", {}).get("rule") or (
+        positions[0] if positions and positions[0] else base)
     if not fitting.applicable(rule, spec):
         return None
     right = (rule["face"] if model == "AE-202" else hinge) == "right"
@@ -133,7 +134,7 @@ def seal_issue(config, half_width, height, depth, count):
     return ""
 
 
-def attach(sheet, current, parts=()):
+def attach(sheet, current, parts=(), options=None):
     spec = sheet["spec"]
     model = spec["model"]
     edit = sheet["edits"].get(slot(model))
@@ -142,7 +143,7 @@ def attach(sheet, current, parts=()):
     width = (spec["width"]-10)/2 if double else spec["width"]-5
     height = spec["height"]-6
     rows = [r for r in sheet["rows"] if not r["depth"]]
-    lock = drive(rows, spec, config, width, height, parts)
+    lock = drive(rows, spec, config, width, height, parts, options)
     sheet["linkage"] = dict(version=VERSION, revision=current["revision"], settings=config, drive=lock,
                             foam=perimeter(width, height, 2 if double else 1, sheet["units"], config))
     for row in rows:

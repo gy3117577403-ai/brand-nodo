@@ -205,6 +205,7 @@ def with_sources(payload):
          **({"sourceDatum": datums[hole["id"]]} if hole["id"] in datums else {}),
          **({"manualPlacement": manual[hole["id"]]} if hole["id"] in manual else {})}
         for hole in payload.get("parameters", {}).get("holes", [])
+        if hole["id"] not in payload["parameters"].get("lockHoleIds", ())
     ]
 
 
@@ -241,6 +242,8 @@ def verify_cut_mesh(mesh, holes, *, material_intersection=False):
         volume = actual.get("removedVolume")
         if material_intersection:
             area, mode = actual.get("cutArea"), actual.get("cutStatus")
+            if hole["id"] in mesh.get("parameters", {}).get("lockHoleIds", ()) and mode != "through":
+                raise ValueError("锁孔未完整贯穿")
             if (mode not in RESULT_LABELS or not finite(volume) or volume < 0 or not finite(area) or area < 0
                     or (mode in ("through", "edge") and area <= 0) or (mode == "outside" and area != 0)
                     or not finite(face.get("thickness"))

@@ -86,7 +86,7 @@ class FittingTests(unittest.TestCase):
             box, lock = mesh["parts"]
             self.assertGreater(box["vertices"][0][1], box["vertices"][2][1])
             self.assertGreater(lock["vertices"][2][2], lock["vertices"][0][2])
-            self.assertAlmostEqual(lock["vertices"][0][0], 557.5 if hand == "left" else 42.5)
+            self.assertAlmostEqual(lock["vertices"][0][0], 541.5 if hand == "left" else 58.5)
 
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
@@ -106,7 +106,7 @@ class FittingTests(unittest.TestCase):
                             lo, hi = box["bounds"]
                             self.assertEqual(lo[1:], [2, 63])
                             self.assertAlmostEqual((lo[0]+hi[0])/2, width*(.75 if double else .5))
-                            x = width/2+42.5 if double else width-42.5 if hand == "left" else 42.5
+                            x = width/2+37.5 if double else width-55 if hand == "left" else 55
                             self.assertEqual(latch["vertices"][0], [x, 0, height/2])
                             self.assertEqual(latch["vertices"][1][0]-x, -1 if hand == "left" else 1)
         self.assertFalse(fitting.latest(self.db, self.company))

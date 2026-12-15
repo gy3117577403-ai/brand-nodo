@@ -3,15 +3,15 @@ import type { PriceRecord } from "./price-library-api";
 export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
-export type Spec = Record<Dim, number> & { model: Model; hinge: Hand; gauge?: number };
-export type Source = { model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
+export type Spec = Record<Dim, number> & { model: Model; hinge: Hand; gauge?: number; frameGauge?:number };
+export type Source = { holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
 export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;
 export type Size = [number, number, number];
 export type Rule = {
   enabled: boolean; face: Hand; side: "inside" | "outside";
   across: Hand | "hinge" | "latch" | "center" | "ratio"; vertical: "bottom" | "top" | "center" | "ratio";
-  x: number; y: number; turn: number;
+  x: number; y: number; turn: number; cut?: boolean; allowance?: number;
   minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
 };
 export type Definition = { digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
@@ -19,13 +19,13 @@ export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
   hardware?: "hinge" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
-  rod?:import("./ae-linkage").RodResult; sealDepth?:number;
+  rod?:import("./ae-linkage").RodResult; sealDepth?:number; lift?:number;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
   hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string;
 };
 export type MeshData = {
   dimensions?: Record<Dim, number>; hinge?: number[]; doorHinge?: string;
-  parts: {id?: string; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
+  parts: {id?: string; name?: string; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
 };
 export const presets: Record<Model, Spec> = {
   "AE-101": { model: "AE-101", width: 600, height: 800, depth: 250, hinge: "right" },
@@ -52,7 +52,7 @@ export function getSpec(source?: Source): Spec {
 export function initialRule(profile: Profile): Rule {
   const lock = profile === "lock";
   return { enabled: true, face: "right", side: lock ? "outside" : "inside", across: lock ? "latch" : "center",
-    vertical: lock ? "center" : "bottom", x: lock ? 40 : 0, y: lock ? 0 : 60, turn: 0 };
+    vertical: lock ? "center" : "bottom", x: lock ? 52.5 : 0, y: lock ? 0 : 60, turn: 0 };
 }
 export const panelSize = (spec: Spec) => ({
   width: spec.model === "AE-202" ? (spec.width - 10) / 2 : spec.width - 5, height: spec.height - 6,
@@ -90,7 +90,7 @@ export function positionRule(spec: Spec, m: Mount, x: number, y: number, rule = 
   const { width, height } = panelSize(spec);
   const lock = m.profile === "lock";
   return { ...rule, x: offset(anchor(rule.across, m.hand), x, width, lock ? 0 : m.w/2),
-    y: offset(rule.vertical, y, height, lock ? 0 : m.h/2) };
+    y: offset(rule.vertical, y-(m.lift??0), height, lock ? 0 : m.h/2) };
 }
 
 export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, index: number): Mount {
@@ -123,5 +123,5 @@ export function guide(m: Mount, spec: Spec, horizontal: boolean) {
   const origin = mode === "center" ? span/2 : start || mode === "ratio" ? 0 : span;
   const end = coord + (center ? 0 : start ? -inset : inset);
   return { origin, end, mode, label: mode === "center" && Math.abs(end - origin) < .05 ? "居中" :
-    round(horizontal ? m.rule.x : m.rule.y) + (mode === "ratio" ? "%" : " mm") };
+    round(horizontal ? m.rule.x : m.lift && mode==="center" ? end-origin : m.rule.y) + (mode === "ratio" ? "%" : " mm") };
 }

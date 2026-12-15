@@ -5,7 +5,7 @@ import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "
 import { LinkageStudio } from "./linkage-studio";
 import { hardware } from "./assembly-layout";
 import { FittingStage } from "./fitting-stage";
-import { CabinetBar, MoreRules, Position, RestoreRules } from "./fitting-controls";
+import { CabinetBar, MoreRules, Position, RestoreRules, LockSettings } from "./fitting-controls";
 import { asTrial, label, useFittingData, useTrial, type Pending } from "./fitting-data";
 import { eligible, flip, getSpec, initialRule, leftRight, ruleKey, trialId, type Adjustments,
   type Definition, type MeshData, type Rule, type Rules, type Source, type Spec, type TrialItem } from "./fitting-layout";
@@ -164,10 +164,10 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
         <section className="fit-main" aria-label="三维试装区">
           <CabinetBar spec={spec} update={editing ? preview : undefined}/>
           <div className="fit-work">
-            <FittingStage {...{spec,cabinet,assets,mounts,selected,select,change,open:isOpen,setOpen}} focusField={axis=>
+            <FittingStage {...{spec,cabinet,assets,mounts,selected,select,change,open:isOpen,setOpen}} manualHoles={source?.holes} focusField={axis=>
               pane.current?.querySelector<HTMLInputElement>('[data-axis="'+axis+'"]')?.focus()}/>
             <span className="fit-hint"><Move/>{viewOnly ? "拖动旋转 · 滚轮缩放" :
-              spec.model==="AE-202" ? "点门板换门 · 拖零件定位" : "拖零件定位 · 拖空白处旋转"}</span>
+              lock ? "拖锁定位 · 方向键微调" : spec.model==="AE-202" ? "点门板换门 · 拖零件定位" : "拖零件定位 · 拖空白处旋转"}</span>
             {loading && <div className="fit-wait" role="status">加载模型…</div>}
           </div>
           <Tray choices={tray} active={target?.id??""} add={pick} remove={editing ? remove : undefined}
@@ -185,6 +185,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
                 {selected && <span>{selected.w} × {selected.h} mm</span>}</div>
               {selected && <>
                 <Position spec={spec} m={selected} change={change}/>
+                <LockSettings spec={spec} m={selected} change={change}/>
                 {(lock || manualLock) && <span className={manualLock?"fit-warning":""}>{lockHint(spec)}</span>}
                 {editing && <MoreRules key={current.id+spec.model} rules={rules} spec={spec} apply={editRules}/>}
               </>}
@@ -202,9 +203,9 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
               <div><button type="button" className="fit-danger" onClick={close}>放弃修改</button>
                 <button type="button" className="fit-primary" onClick={()=>setDiscard(false)}>继续编辑</button></div>
             </> : <>
-              {message ? <span className="fit-warning" role="alert"><AlertTriangle/>{message}
+              {message && !(lock&&message===selected?.issue) ? <span className="fit-warning" role="alert"><AlertTriangle/>{message}
                 {conflict && conflict!==selected && <button type="button" onClick={()=>select(conflict.id)}>定位</button>}
-                {selected?.issue.includes("重叠") && spec.model==="AE-202" && change && <button type="button" onClick={()=>
+                {!lock && selected?.issue.includes("重叠") && spec.model==="AE-202" && change && <button type="button" onClick={()=>
                   change({...selected.rule,face:flip(selected.hand)})}>移至{leftRight(flip(selected.hand))}门</button>}</span>
               : notice ? <span className="fit-ok" role="status"><Check/>{notice}</span> : null}
               {viewOnly ? <div><button type="button" className="fit-primary" onClick={close}>完成预览</button></div> :

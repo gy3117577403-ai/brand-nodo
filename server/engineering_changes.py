@@ -11,6 +11,7 @@ import engineering_openings as openings
 import engineering_stock as stock
 import price_library
 import quote_bom
+import ae_lockcuts
 from workspace_common import encoded, need, string
 
 
@@ -44,7 +45,7 @@ def baseline(db, task, rows, source=None):
         if (all(params[key] == value for key, value in source["dimensions"].items())
                 and params["configuration"]["kind"] == cabinet.MODELS[source["model"]]
                 and params.get("materials") == expected_materials and params.get("thickness") == expected_gauges
-                and payload.get("doorHinge", "") == source["doorHinge"] and not params.get("holes")
+                and payload.get("doorHinge", "") == source["doorHinge"] and not openings.with_sources(payload)
                 and parts_key(payload.get("assembly", [])) == expected_parts):
             matching.append(row)
     return next((row for row in matching if row["state"] == "ready"), matching[0] if matching else None)
@@ -81,6 +82,10 @@ def initialize(db, task, exchange):
     payload["standardParts"] = packet["parts"]["standard"]
     if packet.get("materialBom"):
         payload["materialBom"] = packet["materialBom"]
+        sheet = packet["materialBom"]
+        ae_lockcuts.apply(payload, sheet, managed="lockPlan" in sheet, initial=True)
+    else:
+        ae_lockcuts.apply(payload, ae_lockcuts.explicit(db, task["company"], payload), initial=True)
     cabinet.queue_preview(db, task, payload, exchange, items)
 
 
@@ -111,6 +116,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
+            **({"lockRules": stored["lockRules"]} if "lockRules" in stored else {}),
             "reason": change["reason"],
         }
     return result
@@ -210,6 +216,19 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         old, new = old_parts.get(key), new_parts.get(key)
         append(price_library.MODEL_LABELS[key[0]] + " · " + (new or old)["name"],
                describe_part(old), describe_part(new))
+    def lock_text(item):
+        if not item or not item.get("rule"):
+            return "—"
+        rule = item["rule"]
+        mode = "按图开孔" if rule.get("cut", True) else "不开孔"
+        status = (" · 已确认锁扣" if item.get("confirmed") else " · 锁扣待核对") if item.get("check") else ""
+        return (f"{item['kind']} · 距锁边 {item['edge']:g} · 距底 {item['y']:g} mm"
+                f" · {rule['turn']*90}° · {mode}{status}")
+
+    prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
+    next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}
+    for key in dict.fromkeys([*prior_locks, *next_locks]):
+        append("门锁定位", lock_text(prior_locks.get(key)), lock_text(next_locks.get(key)))
     old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
     new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}
     for key in dict.fromkeys([*old_holes, *new_holes]):
@@ -224,7 +243,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             new_text = describe_hole(new, after, measurement=two_decimal_measurement)
         if old_text == new_text:
             new_text += " · 轮廓已调整" if same_measurements else " · 原始值有变动"
-        append("孔位 " + key, old_text, new_text)
+        linked = any(key in v["parameters"].get("lockHoleIds", []) for v in (previous, proposal))
+        append(("联动锁孔 " if linked else "孔位 ") + key, old_text, new_text)
     return entries
 
 
@@ -287,21 +307,26 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         holes = candidate["parameters"]["holes"]
         reviewed = candidate.get("manualHolePlacements", {}) if plate_review else {}
         need(all(hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
-    diff = differences(before, after, prior, candidate)
-    need(diff, "当前没有可送审的配置变更。")
+    overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
+    diff = []
     if previous_fields.get("materialBom"):
         sheet = quote_bom.engineering_revision(
             db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
-            engineering.member_name(db, member), engineering.timestamp())
+            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides)
         quote_bom.project(fields, sheet)
         candidate["materialBom"] = quote_bom.for_technical(sheet)
+        ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
         if sheet["revision"] != previous_fields["materialBom"]["revision"]:
             for change in sheet["comparison"]:
                 if change["before"] != change["after"]:
                     diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
                                  "after": number_text(change["after"]) + change["unit"]})
     else:
+        ae_lockcuts.apply(candidate, ae_lockcuts.explicit(db, task["company"], candidate),
+                          overrides, managed="lockPlan" in prior)
         fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+    diff = differences(before, after, prior, candidate) + diff
+    need(diff, "当前没有可送审的配置变更。")
     candidate["standardParts"] = engineering.parts(fields, standard_parts(fields))["standard"]
     change_id = str(uuid.uuid4())
     db.execute(

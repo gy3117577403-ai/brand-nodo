@@ -3,6 +3,7 @@ import hashlib
 import math
 
 import ae_linkage
+import ae_lockcuts
 import material_bom as bom
 import material_catalog
 import material_standards as rules
@@ -69,7 +70,7 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     return bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage") if k in sheet}, False)
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan") if k in sheet}, False)
 
 
 def capture(db, company, qid, fields, prior):
@@ -222,7 +223,7 @@ def require_business(picked):
              "「" + part["name"] + "」缺少业务价，请先在物料库核对。")
 
 
-def engineering_revision(db, company, key, fields, original, parts, actor, now):
+def engineering_revision(db, company, key, fields, original, parts, actor, now, *, lock_rules=None):
     """Build a candidate, never write the linked line until approval and CAD success."""
     prior = original.get("materialBom")
     spec, units = dimensions(fields)
@@ -237,10 +238,11 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now):
         # A position-only change uses the original prices, model versions, fitting rules and gaps.
         # Keep the archived rows untouched until a new revision is reviewed.
         sheet = dict(prior, rows=[dict(r) for r in prior["rows"]], actor=actor, comparison=[])
-        ae_linkage.attach(sheet, linkage, parts)
-        if sheet["linkage"]["drive"] == linkage["drive"]:
+        ae_linkage.attach(sheet, linkage, parts, lock_rules)
+        sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
+        if sheet["linkage"]["drive"] == linkage["drive"] and sheet["lockPlan"] == prior.get("lockPlan", []):
             return prior
-        sheet["events"] = [dict(type="linkage", label="MS821 安装位置", reason="按工程定位更新锁杆长度",
+        sheet["events"] = [dict(type="linkage", label="锁具安装位置", reason="按工程定位更新锁孔与锁杆",
                                 changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)
@@ -251,7 +253,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now):
     revision = prior["revision"] if prior else 0
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
     def evaluate(steps):
-        return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False, project_parts=parts)
+        return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
+                           project_parts=parts, lock_rules=lock_rules)
     sheet = evaluate([])
     moves = reconcile(roots(sheet), old, parts, "技术调整选配")
     if moves:

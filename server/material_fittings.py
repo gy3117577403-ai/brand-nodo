@@ -31,7 +31,7 @@ def initial(template):
     lock = template == "lock"
     return dict(enabled=True, face="right", side="outside" if lock else "inside",
                 across="latch" if lock else "center", vertical="center" if lock else "bottom",
-                x=40 if lock else 0, y=0 if lock else 60, turn=0)
+                x=52.5 if lock else 0, y=0 if lock else 60, turn=0)
 
 
 def number(value, low=-10000, high=10000):
@@ -49,6 +49,9 @@ def rule(value, template=None):
     out = {k: value[k] for k in ("enabled", "face", "side", "across", "vertical", "turn")}
     for field, anchor in (("x", "across"), ("y", "vertical")):
         out[field] = number(value.get(field), 0, 100) if out[anchor] == "ratio" else number(value.get(field))
+    if "cut" in value or "allowance" in value:
+        need(template in (None, "lock") and type(value.get("cut", True)) is bool, "请核对锁具开孔设置。")
+        out.update(cut=value.get("cut", True), allowance=number(value.get("allowance", 0), 0, .5))
     for dim in ("Width", "Height", "Depth"):
         low, high = "min" + dim, "max" + dim
         for key in (low, high):
@@ -80,7 +83,11 @@ def defaults(meta):
         return None
     sample = SAMPLES.get((meta.get("code"), meta.get("modelCode"), meta["version"]))
     template, size = sample if sample else ("panel", None)
-    return dict(template=template, size=size, revision=0, rules={key: initial(template) for key in MODELS} if sample else {})
+    rules = {key: initial(template) for key in MODELS} if sample else {}
+    if template == "lock":
+        rules["AE-101"]["x"] = 56 if meta["code"] == "30104000002" else 52.5
+        rules["AE-202"]["x"] = 35
+    return dict(template=template, size=size, revision=0, rules=rules)
 
 
 def attach_assembly(db, company, sheet, items):
@@ -116,7 +123,7 @@ def describe(item, saved):
 
 
 @lru_cache(maxsize=12)
-def geometry(path, modified, length):
+def geometry(path, modified, length, seat=None):
     if not 0 < length <= 24 * 1024 * 1024:
         raise ValueError("模型文件大小异常")
     data = path.read_bytes()
@@ -124,7 +131,18 @@ def geometry(path, modified, length):
     vertices, triangles = [], []
     for part in parts:
         start = len(vertices)
-        vertices.extend(part["vertices"])
+        dz = 0
+        if seat:
+            kind, gauge, rear = seat
+            name = part.get("name", "")
+            if kind == "MS821" and name.startswith(("H_后安装", "H_后部传动")):
+                dz = -gauge
+            if kind == "MS813":
+                if name.startswith("H_安装压板"):
+                    dz = 2-gauge
+                if name.startswith(("H_连接轴", "H_锁舌", "R_锁舌")):
+                    dz = 21-(rear+.5)
+        vertices.extend([[x, y, z+dz] for x, y, z in part["vertices"]] if dz else part["vertices"])
         triangles.extend([[i + start for i in tri] for tri in part["triangles"]])
     if not vertices or not triangles:
         raise ValueError("模型缺少三维网格")
@@ -132,13 +150,13 @@ def geometry(path, modified, length):
     return vertices, triangles, bounds, hashlib.sha256(data).hexdigest()
 
 
-def read_asset(root, asset):
+def read_asset(root, asset, seat=None):
     from price_library import asset_path
     path = asset_path(root, asset, "mesh")
     if not path:
         raise ValueError("没有这个版次的模型")
     stat = path.stat()
-    return geometry(path, stat.st_mtime_ns, stat.st_size)
+    return geometry(path, stat.st_mtime_ns, stat.st_size, seat)
 
 
 def save(db, company, data, actor, now, root):
@@ -270,6 +288,7 @@ def bind(db, company, spec, dims, rows, *, strict=True):
             part.update(state="placeable", note=("外侧" if instances[0]["side"] == "outside" else "内侧") + "试装",
                         partId=key, trialFit=dict(template=template, size=definition["size"], revision=definition["revision"],
                                                  digest=definition.get("digest"), instances=instances,
+                                                 **({"lockModel": meta["modelCode"]} if template == "lock" else {}),
                                                  **({"upright": True} if upright else {}),
                                                  **({"back": True} if back else {})))
         else:
@@ -278,7 +297,7 @@ def bind(db, company, spec, dims, rows, *, strict=True):
             need(not strict, part["name"] + " · " + part["note"], 409)
 
 
-def preview_mesh(model, assembly, root):
+def preview_mesh(model, assembly, root, locks=()):
     """Layer real catalog meshes on CAD door datums for viewing only. Never modify the machining mesh."""
     faces = {face["id"]: face for face in model.get("faces", [])}
     double = "door_right" in faces
@@ -286,14 +305,26 @@ def preview_mesh(model, assembly, root):
         fit = part.get("trialFit")
         if not fit:
             continue
-        verts, triangles, (lo, hi), digest = read_asset(root, part["asset"])
+        groups = {g["id"]: g for g in locks if g["id"].startswith(part["id"]+"/") and "rule" in g}
+        seat = None
+        if groups:
+            sample = next(iter(groups.values()))
+            gauge = faces[sample["face"]]["thickness"]
+            wrap = model.get("parameters", {}).get("thickness", {}).get("body", 1.5)
+            seat = (sample["kind"], gauge, 19.5+gauge if double else 20+wrap)
+        verts, triangles, (lo, hi), digest = read_asset(root, part["asset"], seat)
         if fit.get("digest") and digest != fit["digest"]:
             raise ValueError("试装模型内容与修订不符")
         lock = fit["template"] == "lock"
         for index, rule in enumerate(fit["instances"]):
+            group = groups.get(part["id"]+"/"+str(index))
+            if group:
+                rule = group["rule"]
             right = (rule["face"] if double else model.get("doorHinge")) == "right"
             face = faces["door_right" if double and right else "door"]
             x, y, _, _, turn = pose(fit["template"], fit["size"], rule, right, face["width"], face["height"], fit.get("upright"))
+            if group:
+                x, y = group["x"], group["y"]
             # Cabinet frame is X right, Y inward, Z up. The right door's CAD U runs to the left.
             x += min(face["origin"][0], face["origin"][0] + face["uAxis"][0]*face["width"])
             y += face["origin"][2]

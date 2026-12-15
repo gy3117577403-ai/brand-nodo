@@ -5,11 +5,13 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fitting-layout","./ae-linkage"].includes(name) ? name+".ts" : name,context);
+  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
-const {accessory,locate,enclosure,disposeTree,sealPaths}=await import("../arc-segmented-control/src/fitting-geometry.ts");
+const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
+const {lockPattern}=await import("../arc-segmented-control/src/lock-pattern.ts");
+const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -115,11 +117,11 @@ test("one cabinet, root rows only, hinge hand and double-door copies",()=>{
   const first=planAssembly(s,records);
   assert.equal(first.mounts.length,5);
   assert.deepEqual(first.mounts.slice(0,3).map(m=>m.y),[57.5,400,742.5]);
-  assert.equal(first.mounts[3].x,40);
+  assert.equal(first.mounts[3].x,52.5);
   assert.equal(first.mounts[4].x,297.5);
   s.spec.hinge="left";
   s.spec.width=700;
-  assert.equal(planAssembly(s,records).mounts[3].x,655);
+  assert.equal(planAssembly(s,records).mounts[3].x,642.5);
   const double=planAssembly(sheet([[hinge,6],[a3,2]],{model:"AE-202",width:1000}),records);
   assert.deepEqual(double.mounts.map(m=>m.hand),["left","right","left","right","left","right","right","left"]);
   assert.equal(double.mounts.filter(m=>m.issue).length,0);
@@ -200,4 +202,67 @@ test("document box back flange is flush and CAD single right door rotates with i
   doors.right.parent.rotation.z=1.2;
   assert.ok(point(0,230,30).y<0);
   disposeTree(base);
+});
+
+test("Lock openings keep real through area in both face directions and restore the door after removal",()=>{
+  for(const hand of ["left","right"]) for(const model of [small,big]) {
+    const s=sheet([[model]],{hinge:hand});
+    const {spec:box,mounts:[m]}=planAssembly(s,[model]);
+    const holes=lockPattern(m,box);
+    assert.equal(holes.length,model===small?1:3);
+    const {base,doors}=enclosure(box);
+    const door=doors[hand];
+    lockDoors(base,doors,box,[m],[],hand);
+    assert.equal(door.userData.sheet.visible,false);
+    const sketch=door.userData.sketch;
+    assert.equal(sketch.visible,true);
+    const p=sketch.geometry.getAttribute("position");
+    let area=0;
+    for(let i=0;i<p.count;i+=3) {
+      if (![0,1,2].every(k=>Math.abs(p.getY(i+k))<.001)) continue;
+      area+=Math.abs((p.getX(i+1)-p.getX(i))*(p.getZ(i+2)-p.getZ(i))-
+        (p.getZ(i+1)-p.getZ(i))*(p.getX(i+2)-p.getX(i)))/2;
+    }
+    const theoretical=model===small?21.2**2:2*(18.5*42+6*4+Math.PI*3**2/2)+Math.PI*2.6**2;
+    assert.ok(Math.abs(595*794-area-theoretical)<.1);
+    lockDoors(base,doors,box,[{...m,y:m.y+27}],[],hand);
+    assert.notEqual(door.userData.sketch,sketch);
+    assert.equal(sketch.parent,null);
+    lockDoors(base,doors,box,[],[]);
+    assert.equal(door.userData.sheet.visible,true);
+    assert.equal(door.userData.sketch,undefined);
+    disposeTree(base);
+  }
+});
+
+test("Project drag applies linkage lift only once and retains the MS821 opening centre",()=>{
+  const data=sheet([[big],[short],[long]],{model:"AE-202",width:1000,height:1100});
+  data.linkage={settings:{...defaultLink,lift:29}};
+  data.lockPlan=[];
+  const rule={...initialRule("lock"),x:35,y:12};
+  const calc=(rule)=>planAssembly(data,[big,short,long],[],false,2,data.linkage.settings,{[big.id+"/0"]:{rule}});
+  const [lock,...rods]=calc(rule).mounts;
+  assert.equal(lock.y,588);
+  assert.deepEqual(lockPattern(lock,calc(rule).spec).map(h=>[h.face,h.u,h.v]),[
+    ["door_right",460,616.5],["door_right",460,559.5],["door_right",460,588]]);
+  const move=positionRule(calc(rule).spec,lock,lock.x,lock.y+41);
+  const [m,up,down]=calc(move).mounts;
+  assert.equal(m.y,629);
+  assert.equal(up.h,rods[0].h-41);
+  assert.equal(down.h,rods[1].h+41);
+  assert.equal(lockPattern({...m,rule:{...m.rule,cut:false}},calc(rule).spec).length,0);
+});
+
+test("External core and internal tongue follow named features, independent of cap order",()=>{
+  const part=name=>({name,vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]});
+  const names=["H_锁芯_工具孔","H_后安装板_尺寸待核验","H_后部传动壳_无内部齿轮","R_锁舌_轴心至端44"];
+  for(const model of [small,big]) for(const sequence of [names,[...names].reverse()]){
+    const {spec:box,mounts:[m]}=planAssembly(sheet([[model]],{thickness:1.5}),[model]);
+    const mesh=accessory({parts:sequence.map(part)},m,box);
+    const pieces=mesh.children[0].children;
+    assert.equal(pieces[sequence.indexOf(names[0])].position.z,0);
+    const i=model===small?3:2;
+    assert.equal(pieces[sequence.indexOf(names[i])].position.z,model===small?-1:-2);
+    disposeTree(mesh);
+  }
 });

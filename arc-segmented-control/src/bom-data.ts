@@ -36,6 +36,7 @@ export type Audit = {type: Action; reason: string; label: string; performed?: st
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
 export type Sheet = Omit<Draft, "steps"> & {
+  lockPlan?:import("./lock-pattern").LockPlan[];
   linkage?:Linkage; cabinet: string; actor: string; created?: string; check?: string; rows: BomRow[]; warnings: string[]; dormant: string[];
   changes: LineChange[]; comparison: LineChange[]; events: Audit[]; edits: Record<string,Edit>;
   total?: Price; known?: Price; missing?: number; standardCost?: Price; cost?: Price; difference?: Price; reference?: boolean;

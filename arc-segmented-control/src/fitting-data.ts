@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
+import { kindOf, lockFit } from "./lock-pattern";
 import { baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
 import { sizeOf } from "./fitting-geometry";
 
@@ -104,7 +105,9 @@ export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pe
     const local = item.fitOverrides?.[ruleKey(spec,item.fitOverrides)];
     for (let i=0;i<item.perUnit;i++) {
       const rule = local?.[i] ?? baseRule(spec,rules,i)!;
-      mounts.push(pose(spec,m,size,rule,i));
+      const instance=pose(spec,m,size,rule,i);
+      if (kindOf(instance)) instance.issue ||=lockFit(instance,spec).issue;
+      mounts.push(instance);
     }
   });
   for (const m of mounts) {

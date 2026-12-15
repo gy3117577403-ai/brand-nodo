@@ -16,6 +16,7 @@ import uuid
 import xml.etree.ElementTree as xml
 import zipfile
 
+import ae_lockcuts
 import engineering_cabinet as cabinet
 import engineering_handoff as engineering
 import engineering_openings as openings
@@ -148,7 +149,7 @@ def matches_standard(payload, spec, root):
     if (params["configuration"] != {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"}
             or payload.get("doorHinge") != ("left" if kind == "single" else "")
             or any(params.get(key) != value for key, value in spec["dimensions"].items())
-            or any(params.get(key) for key in ("holes", "holeArrays", "accessories", "process", "doorPreset"))
+            or any(params.get(key) for key in ("holes", "holeArrays", "accessories", "process", "doorPreset", "lockMachining"))
             or payload.get("assembly")):
         return False
     rules = root / ".nodo-draw/engineering/ae-cabinet"
@@ -209,6 +210,7 @@ def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
     if previous and previous["state"] in {"queued", "ready"}:
         return
     need(allowed, "请选择当前生效的工程修订出图。", 409)
+    ae_lockcuts.ensure_resolved(payload)
     reference = base_index(root, exchange, payload)
     if reference and matches_standard(payload, reference[0], root):
         return

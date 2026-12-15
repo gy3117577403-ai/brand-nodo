@@ -1,4 +1,7 @@
 import * as T from "three";
+import type { CabinetHole } from "./engineering-api";
+import { piercedPanel } from "./fitting-panel";
+import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { axialPosition, foamPath, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
@@ -48,7 +51,8 @@ function previewBody(root: T.Group, spec: Spec) {
     const x = s ? w-1 : 1, z = s ? h-1 : 1;
     plate(root, [x, d/2+10, h/2], [2,d-20,h], shell);
     plate(root, [w/2,d/2+10,z],[w-4,d-20,2], cover);
-    plate(root, [s ? w-12 : 12,21,h/2],[24,2,h-4], fold);
+    const gauge=spec.frameGauge??1.5;
+    plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     plate(root, [s ? w-22 : 22,16,h/2],[2,11,h-39], cover);
     plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
@@ -68,7 +72,11 @@ function previewBody(root: T.Group, spec: Spec) {
 function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean, customSeal:boolean) {
   const { width: w, height: h } = panelSize(spec);
   const t = spec.gauge ?? 2;
-  plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
+  group.userData.sheet=plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
+  if (spec.model==="AE-202" && hand==="left" && h>53) {
+    plate(group,[w+7.5,19.5+t/2,h/2],[15,t,h-52.55],fold);
+    plate(group,[w-t/2,17,h/2],[t,5,h-52.55],fold);
+  }
   for (const s of [0,1]) {
     const x = s ? w-1 : 1, z = s ? h-1 : 1;
     plate(group, [x,8,h/2], [2,14,h-2], shell);
@@ -77,7 +85,8 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
       plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
       plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
     }
-    const rx = s ? w-31 : 31;
+    const inset=spec.model==="AE-202" && Boolean(s)===(hand==="left") ? 66 : 31;
+    const rx = s ? w-inset : inset;
     plate(group, [rx,t+7.5,h/2],[12,15,h-54],fold);
     plate(group, [rx,t+15.5,h/2],[8,.9,h-54],rail,.12);
     for (let y=44; y<=h-35; y+=25) pin(group,rx,t+16,y,2.3,1,dark);
@@ -124,9 +133,35 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     const door = hand && doors[hand];
     const panel = part.id === "door" || part.id === "door_right";
     const object = body(door || base, geometry(part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
-    if (door) object.position.sub(door.position).sub(door.parent!.position);
+    if (door) {
+      object.position.sub(door.position).sub(door.parent!.position);
+      if(panel) {door.userData.sheet=object; door.userData.archived=true;}
+    }
   }
   return { base, doors };
+}
+/** Rebuild just the affected door skin. Keep both pivots, camera, hardware and the archived mesh intact. */
+export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], manual:CabinetHole[]|undefined,
+                          bare?:Hand) {
+  const {width,height}=panelSize(spec);
+  const pivots=Object.values(doors).map(d=>d.parent);
+  for(const obj of base.children) obj.visible=!bare||pivots.includes(obj);
+  for (const door of Object.values(doors)) {
+    const {hand,sheet,archived}=door.userData;
+    if (!sheet) continue;
+    const face=spec.model==="AE-202"&&hand==="right"?"door_right":"door";
+    const cuts=mounts.filter(m=>kindOf(m)&&m.hand===hand).flatMap(m=>lockPattern(m,spec));
+    const holes=[...(manual??[]).filter(h=>h.face===face),...cuts];
+    const dynamic=archived ? manual!==undefined : !!holes.length;
+    const key=dynamic?JSON.stringify(holes):"";
+    if (door.userData.sketchKey!==key) {
+      if (door.userData.sketch) disposeTree(door.userData.sketch);
+      door.userData.sketch=dynamic ? body(door,piercedPanel(width,height,spec.gauge??2,hand==="right",holes),cover,.5) : undefined;
+      door.userData.sketchKey=key;
+    }
+    const current=door.userData.sketch??sheet;
+    for(const obj of door.children) obj.visible=bare ? hand===bare && obj===current : obj!==sheet || obj===current;
+  }
 }
 // A half-round, flat-backed section swept around a closed, rounded door path.
 export function foamGeometry(width:number,height:number,gauge:number,c:LinkSettings) {
@@ -173,7 +208,7 @@ export function sizeOf(mesh: MeshData): Size {
   for (const p of mesh.parts) for (const [x,y,z] of p.vertices ?? []) bounds.expandByPoint(new T.Vector3(x,y,z));
   return bounds.getSize(new T.Vector3()).toArray();
 }
-export function accessory(mesh: MeshData, m: Mount) {
+export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   const root = new T.Group(), local = new T.Group();
   root.add(local);
   const bounds = new T.Box3();
@@ -186,10 +221,26 @@ export function accessory(mesh: MeshData, m: Mount) {
     return root;
   }
   const lock = m.profile === "lock";
-  for (const [i, part] of mesh.parts.entries()) {
+  for (const part of mesh.parts) {
     if (!part.vertices || !part.triangles) continue;
-    const color = lock ? (i >= 5 && i < 8 ? "#334250" : i === 9 ? "#768694" : "#94a2ae") : "#849aaa";
+    const big=kindOf(m)==="MS821", small=kindOf(m)==="MS813";
+    // The stainless version has fewer caps. Match named features, never array positions.
+    const name=part.name??"";
+    const core=name.includes("锁芯_工具孔"), tongue=small && name.startsWith("R_锁舌");
+    const color=lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    if (lock) {
+      // Front face Z=0 seats on the outer surface. Move only the schematic
+      // rear plate / fastener stack. Never flip the escutcheon or scale a purchased mesh.
+      const gauge=spec?.gauge??2;
+      if (big && /^H_后(安装|部传动)/.test(name)) object.position.z=-gauge;
+      if (small && name.startsWith("H_安装压板")) object.position.z=2-gauge;
+      if (small && /^(H_连接轴|[HR]_锁舌)/.test(name)) {
+        const rear=spec?.model==="AE-202"?19.5+gauge:20+(spec?.frameGauge??1.5);
+        object.position.z=21-(rear+.5);
+      }
+      object.userData.detail=core||tongue||name.includes("锁芯环");
+    }
     object.userData.color = color;
     bounds.expandByObject(object);
   }
@@ -234,7 +285,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     if (o instanceof T.Mesh && o.userData.color) {
       const tint = m.issue ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
       o.material.color.set(o.userData.color);
-      if (selected || m.issue || m.rod?.extension) o.material.color.lerp(new T.Color(tint), m.issue ? .86 : .83);
+      if (m.issue || m.rod?.extension || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), m.issue ? .86 : .83);
     }
   });
 }

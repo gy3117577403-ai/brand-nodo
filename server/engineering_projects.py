@@ -7,6 +7,7 @@ from hashlib import sha256
 import engineering_assembly as assembly
 import material_catalog
 import quote_bom
+import ae_lockcuts
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -277,6 +278,7 @@ def clean_draft(value):
     holes = openings.normalize(value.get("holes", []), keep_source=True)
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
+            **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
             **clean_hole_group(value.get("lastHoleGroup", []), holes),
             **clean_hole_undo(value.get("lastHoleRemoval"), holes), "reason": string(value.get("reason"), 1600)}
 
@@ -526,6 +528,8 @@ def preview_assembly(db, company, member, reference, data):
     row, task = find(db, company, member, reference)
     need(isinstance(data, dict), "请先选择工程规格。")
     draft = clean_draft({k: data.get(k) for k in ("model", "dimensions", "doorHinge", "sheetStock", "parts")})
+    overrides = ae_lockcuts.options(data.get("lockRules"))
+    manual = openings.normalize(data.get("holes", []))
     active = active_model(db, row, task)
     _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
     material_catalog.validate_parts(db, company, proposal, parts)
@@ -533,8 +537,11 @@ def preview_assembly(db, company, member, reference, data):
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
     fields = quote_bom.engineering_fields(proposal, original)
-    sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None)
-    return quote_bom.for_technical(sheet)
+    sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
+                                           lock_rules=overrides)
+    if task is not None and not original:
+        sheet = ae_lockcuts.selected_only(sheet, parts)
+    return quote_bom.for_technical(dict(sheet, lockPlan=ae_lockcuts.plan(sheet, parts, overrides, manual)))
 
 
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):
@@ -565,13 +572,21 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
+    overrides = draft.get("lockRules")
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
-                                               original, parts, row["member"], engineering.timestamp())
+                                               original, parts, row["member"], engineering.timestamp(), lock_rules=overrides)
         payload["materialBom"] = quote_bom.for_technical(sheet)
         draft_fields["materialBom"] = sheet
+    elif task is None:
+        fields = quote_bom.engineering_fields(proposal)
+        sheet = quote_bom.engineering_revision(db, row["company"], row["id"], fields, {}, parts, row["member"],
+                                               None, lock_rules=overrides)
+    else:
+        sheet = ae_lockcuts.explicit(db, row["company"], payload)
+    ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
@@ -606,8 +621,12 @@ def local_bom(db, company, member, reference, revision):
     spec = cabinet.preview_summary(source)
     need("body" in spec["sheetStock"], "该工程版本没有箱体用料记录，无法预览。")
     fields = quote_bom.engineering_fields(spec)
-    parts = json.loads(source["payload"]).get("assembly", [])
-    sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None)
+    payload = json.loads(source["payload"])
+    parts = payload.get("assembly", [])
+    sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None,
+                                           lock_rules=payload.get("lockRules"))
+    # Never present a recalculated template hole as a manufactured opening on an older revision.
+    sheet["lockPlan"] = payload.get("lockPlan", [])
     return quote_bom.for_technical(sheet)
 
 

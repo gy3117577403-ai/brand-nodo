@@ -1,3 +1,5 @@
+import { kindOf, lockFit, recommended, type LockPlan } from "./lock-pattern";
+import type { LinkSettings } from "./ae-linkage";
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, ArrowUpDown, Copy, RotateCw, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 import { materialRequest, type PriceRecord } from "./price-library-api";
@@ -45,7 +47,7 @@ const horizontal = { center:"水平居中",left:"距左边",right:"距右边",hi
 const vertical = { bottom:"距下边", center:"垂直居中",top:"距上边",ratio:"从下占比" };
 export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:Rule)=>void }) {
   const r = m.rule;
-  const lock = m.profile === "lock";
+  const lock = m.profile === "lock", kind=kindOf(m);
   const options = (["x","y"] as const).map(axis => {
     const h = axis === "x", key = h ? "across" : "vertical", ratio = r[key]==="ratio";
     const title = h ? "水平" : "垂直";
@@ -63,14 +65,64 @@ export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:R
     </div>;
   });
   return <>
-    {spec.model==="AE-202" && (change ? <Switch items={[["left","左门"],["right","右门"]]} label="安装门板"
+    {spec.model==="AE-202" && (change && !kind ? <Switch items={[["left","左门"],["right","右门"]]} label="安装门板"
       active={m.hand} pick={face=>change({...r,face})}/> : <strong>{leftRight(m.hand)}门</strong>)}
     {change && !lock ? <Switch items={[["inside","门板内侧"],["outside","门板外侧"]]} active={r.side} label="安装面"
-      pick={side=>change({...r,side})}/> : <span>{r.side==="inside" ? "门板内侧" : "门板外侧"}{lock ? " · 锁芯中心" : ""}</span>}
-    <div className="fit-line"><b>定位</b>{change && <button type="button" title="旋转 90°" onClick={()=>change({...r,turn:(r.turn+1)%4})}>
+      pick={side=>change({...r,side})}/> : <span>{r.side==="inside" ? "门板内侧" : "门板外侧"}{kind==="MS821"?" · 锁面中心":lock ? " · 锁芯中心" : ""}</span>}
+    <div className="fit-line"><b>定位</b>{change && kind && <button type="button" onClick={()=>change(recommended(m,spec))}>靠锁边对齐</button>}
+      {change && kind!=="MS813" && <button type="button" title={kind?"上下换向":"旋转 90°"} onClick={()=>change({...r,turn:(r.turn+(kind?2:1))%4})}>
       <RotateCw/>{r.turn*90}°</button>}</div>
     {options}
   </>;
+}
+
+function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overlap:number}) {
+  const dual=spec.model==="AE-202";
+  const t=spec.gauge??2, frame=spec.frameGauge??1.5;
+  const contact=dual?10:19.5, rear=dual?19.5+t:20+frame;
+  const a=contact-overlap;
+  return <details className="latch-detail">
+    <summary>{dual?"中缝":"柜框"}搭接 {Number(overlap.toFixed(3))} mm · 试装</summary>
+    <svg viewBox="-9 -9 91 43" aria-label="关门时锁舌与承接边的水平剖面示意" role="img">
+      <g transform={m.hand==="left"?"translate(73,0) scale(-1,1)":undefined}>
+        <path d={`M${edge-10.6} 0H0V15 M${edge+10.6} 0H82`} fill="none" stroke="#849cad" strokeWidth={t}/>
+        {dual&&<path d="M-9 0H-5V19.5" stroke="#849cad" fill="none" strokeWidth={t}/>}
+        <path d={dual?"M-5 19.5H10":"M-2.5 32V20H19.5V10"} fill="none" stroke="#197876"
+          strokeWidth={dual?t:frame} strokeLinecap="square"/>
+        <rect x={edge-15.5} y="-7" width="31" height="7" rx="1" fill="#436070"/>
+        <rect x={edge-10.4} y="0" width="20.8" height="17" fill="#b0c3cb"/>
+        <rect x={edge-7} y="17" width="14" height={rear-16.5} fill="#617f8c"/>
+        <rect x={edge-44} y={rear+.5} width="53" height="4.5" rx=".65" fill="#b9782d"/>
+        <path d={`M${a} 28v4m0-2h${overlap}m0-2v4`} stroke="#197876" strokeWidth=".75"/>
+      </g>
+    </svg>
+    <span>锁舌与{dual?"折边":"柜框"}预留 0.5 mm · 示意</span>
+  </details>;
+}
+
+export function LockSettings({m,spec,change,plan,confirm,foam,busy}:{
+  m:Mount;spec:Spec;change?:(rule:Rule)=>void;plan?:LockPlan;confirm?:(token:string)=>void;foam?:LinkSettings;busy?:boolean;
+}) {
+  const kind=kindOf(m);
+  if (!kind) return null;
+  const {edge,overlap,issue}=lockFit(m,spec,foam), small=kind==="MS813", dual=spec.model==="AE-202";
+  const rule=m.rule, cut=rule.cut!==false, c=rule.allowance??0;
+  const fmt=(n:number)=>Number(n.toFixed(3));
+  const warning=m.issue||issue||(!busy&&plan?.issue);
+  return <section className="lock-settings" aria-label="门锁开孔">
+    <div><strong>自动开孔</strong>{change?<button type="button" role="switch" aria-label="自动开孔" aria-checked={cut}
+      onClick={()=>change({...rule,cut:!cut})}>{cut?<ToggleRight/>:<ToggleLeft/>}{cut?"已开":"已关"}</button>:<b>{cut?"开启":"关闭"}</b>}</div>
+    {cut&&<><span>{small?"方孔 "+fmt(21.2+2*c)+" × "+fmt(21.2+2*c):"双异形 "+fmt(18.5+2*c)+" × "+fmt(49+2*c)+" · Ø"+fmt(5.2+2*c)} mm</span>
+      {change&&<label>单边余量<Value label="锁孔单边余量" value={c} min={0} max={.5}
+        change={allowance=>change({...rule,allowance})}/>mm</label>}</>}
+    {warning?<span className="lock-alert">{warning}</span>:small?
+      <LatchSection m={m} spec={spec} edge={edge} overlap={overlap}/>:
+      <span>传动轴{m.rotation===2?"上":"下"}偏 15 mm</span>}
+    {dual&&small&&cut&&!warning&&(confirm&&plan?.check?
+      <button type="button" className="lock-verify" disabled={busy} aria-pressed={!!plan.confirmed}
+        onClick={()=>confirm(plan.confirmed?"":plan.check!)}>{busy?"核对位置中…":plan.confirmed?"已确认锁扣 · 撤销":"已核对中缝锁扣，确认开孔"}</button>:
+      <span className={plan?.confirmed?"":"lock-alert"}>{plan?.confirmed?"锁扣已确认":"工程开孔前核对中缝锁扣"}</span>)}
+  </section>;
 }
 
 type Revision = { revision:number; date:string; rules:Rules };

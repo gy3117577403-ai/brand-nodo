@@ -1,0 +1,58 @@
+import type { CabinetHole, CutContour } from "./engineering-api";
+import type { LinkSettings } from "./ae-linkage";
+import { panelSize, type Hand, type Mount, type Rule, type Spec } from "./fitting-layout";
+
+export type LockPlan = {
+  id:string; kind:"MS813"|"MS821"; hand:Hand; rule:Rule; x:number; y:number; u:number; edge:number;
+  issue:string; overlap?:number; holes:CabinetHole[]; check?:string; confirmed?:boolean;
+};
+export type LockRules=Record<string,{rule:Rule;confirmed?:string}>;
+export const kindOf=(m?:Mount)=>m?.profile!=="lock" ? undefined :
+  m.material.modelCode?.startsWith("JN-MS821-") ? "MS821" :
+  m.material.modelCode?.startsWith("JN-MS813-") ? "MS813" : undefined;
+
+export function recommended(m:Mount,spec:Spec):Rule {
+  const dual=spec.model==="AE-202";
+  return {...m.rule,side:"outside",face:"right",across:"latch",x:dual?35:kindOf(m)==="MS821"?56:52.5,turn:0};
+}
+
+// Drawing coordinates. Keep signed semicircular bulges all the way to the door sketch.
+export function lockPattern(m:Mount,spec:Spec):CabinetHole[] {
+  const kind=kindOf(m), c=m.rule.allowance??0;
+  if (!kind || m.rule.cut===false) return [];
+  const right=m.hand==="right", width=panelSize(spec).width;
+  const p = { face:spec.model==="AE-202"&&right?"door_right":"door", anchor:"left" as const, anchorV:"bottom" as const,
+    u:right?width-m.x:m.x,v:m.y,id:m.id+"/0" };
+  if (kind==="MS813") return [{...p,type:"rectangle",width:21.2+2*c,height:21.2+2*c}];
+  const w=9.25+c, r=3+c;
+  const path:CutContour=[[-w,4-c,0],[w,4-c,0],[w,46+c,0],[r,46+c,0],[r,50,1],[-r,50,0],[-r,46+c,0],[-w,46+c,0]];
+  const halves=[1,-1].map((d,i):CabinetHole=>({...p,id:m.id+"/"+(i+1),v:m.y+28.5*d,type:"profile",
+    width:2*w,height:49+2*c,contour:path.map(([x,y,b])=>[d*x,d*(y-28.5),b])}));
+  return [...halves,{...p,type:"circle",diameter:5.2+2*c}];
+}
+
+export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
+  const dual=spec.model==="AE-202", big=kindOf(m)==="MS821";
+  const {width,height}=panelSize(spec), edge=m.hand==="right"?m.x:width-m.x, c=m.rule.allowance??0;
+  const overlap=Math.min(dual?15:22,(dual?54:63.5)-edge);
+  const fit=(issue="")=>({edge,overlap,issue});
+  if (m.rule.side!=="outside") return fit("锁面须在门外");
+  if (dual && m.hand!=="right") return fit("请移至右侧主动门");
+  if (m.rotation%2 || (!big && m.rule.turn)) return fit(big?"请竖装大锁":"锁舌应朝锁边");
+  const radius=big?16.7:13;
+  if (Math.abs(edge-(dual?66:31))<=8+radius || Math.abs(width-edge-31)<=8+radius) return fit("与门内加强件重叠");
+  if ((!foam || foam.foam) && Math.min(edge-(big?9.25:10.6)-c,width-edge-radius,m.y-m.h/2,height-m.y-m.h/2) <
+      (foam?.inset??17)+(foam?.radius??6)) return fit("与发泡密封带重叠");
+  if (!big && !dual && edge<41.5) return fit("锁舌伸出柜框");
+  if (!big && overlap<=0) return fit(dual?"锁舌未搭接中缝折边":"锁舌未搭接柜框");
+  return fit();
+}
+
+export function bounds(h:CabinetHole) {
+  const [a,b]=h.type==="circle" ? [h.diameter/2,h.diameter/2] : [h.width/2,h.height/2];
+  return {a,b};
+}
+export function touches(h:CabinetHole,other:CabinetHole) {
+  const s=bounds(h),t=bounds(other);
+  return h.face===other.face && Math.abs(h.u-other.u)<=s.a+t.a+1e-6 && Math.abs(h.v-other.v)<=s.b+t.b+1e-6;
+}

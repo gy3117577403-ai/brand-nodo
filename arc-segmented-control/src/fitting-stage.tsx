@@ -3,12 +3,15 @@ import * as T from "three";
 import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
 import type { LinkSettings } from "./ae-linkage";
 import { fixedToBody } from "./assembly-layout";
-import { accessory, disposeTree, enclosure, locate, sealPaths, type Doors } from "./fitting-geometry";
+import type { CabinetHole } from "./engineering-api";
+import { kindOf } from "./lock-pattern";
+import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type SceneProps = {
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
+  manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;
   linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
 };
@@ -16,7 +19,7 @@ type Pointer = { x: number; y: number; yaw: number; pitch: number; center: T.Vec
   item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
 
 function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: SceneProps) {
-  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer:true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -42,6 +45,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
   let paths:T.Mesh[]=[], pathKey="";
   const shape=(m:Mount)=>m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
   let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
@@ -62,7 +66,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   function guideLines() {
     const m = props.selected;
     const group = m && doors[m.hand];
-    const visible = !!m && !m.hardware && group && guides && (m.rule.side === "inside" ? door > .84 : door < .3);
+    const visible = !!m && !m.hardware && group && guides && !props.bare && (m.rule.side === "inside" ? door > .84 : door < .3);
     overlay.style.visibility = visible ? "visible" : "hidden";
     if (!visible || !group || !m) return;
     const screen = (x: number, y: number) => point(group.localToWorld(new T.Vector3(x,0,y)));
@@ -198,7 +202,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       pathKey=nextKey;
     }
     if (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id)) home();
-    if (focus && selected && props.automatic && !drag) focus={x:selected.x,y:selected.y};
+    if (focus && selected && !drag && (props.automatic || kindOf(selected)) &&
+        (old.selected?.x!==selected.x||old.selected?.y!==selected.y)) focus={x:selected.x,y:selected.y};
     for (const [id, entry] of pieces) {
       const m = mounts.find(p => p.id === id);
       if (!m || props.assets[m.material.id] !== entry.mesh || entry.shape!==shape(m)) {
@@ -210,19 +215,26 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       if (!mesh || !door) continue;
       let piece = pieces.get(m.id);
       if (!piece) {
-        piece = { object: accessory(mesh, m), mesh, shape:shape(m) };
+        piece = { object: accessory(mesh, m, spec), mesh, shape:shape(m) };
         pieces.set(m.id,piece);
       }
       if (piece.object.parent !== door) door.add(piece.object);
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
       locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
     }
+    lockDoors(base,doors,spec,mounts,props.manualHoles,props.bare?selected?.hand:undefined);
     draw(true);
   }
-  const observer = new ResizeObserver(() => {
-    w = Math.max(1,canvas.clientWidth); h = Math.max(1,canvas.clientHeight);
-    renderer.setSize(w,h,false); draw();
-  });
+  const resize=()=>{
+    if (disposed || !canvas.clientWidth || !canvas.clientHeight) return;
+    if (canvas.clientWidth===w && canvas.clientHeight===h) return;
+    w=canvas.clientWidth; h=canvas.clientHeight;
+    // Resizing clears the WebGL drawing buffer. Repopulate it before the browser paints.
+    renderer.setSize(w,h,false);
+    cancelAnimationFrame(frame);
+    render(performance.now());
+  };
+  const observer = new ResizeObserver(resize);
   function cast(e: PointerEvent) {
     const b = canvas.getBoundingClientRect();
     ray.setFromCamera(new T.Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height),camera);
@@ -232,13 +244,22 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const intersection = ray.ray.intersectPlane(plane,new T.Vector3());
     return intersection && group.worldToLocal(intersection);
   }
+  function pickAt(e:PointerEvent) {
+    if (props.bare && props.selected) {
+      if(props.selected.rule.cut===false) return;
+      const m=props.selected, group=doors[m.hand];
+      const p=group && onDoor(group);
+      if (p && Math.abs(p.x-m.x)<=m.w/2+4 && Math.abs(p.z-m.y)<=m.h/2+4) return pieces.get(m.id)?.object;
+      return;
+    }
+    return ray.intersectObject(base!,true).find(hit=>hit.object instanceof T.Mesh && hit.object.visible)?.object;
+  }
   function down(e: PointerEvent) {
     if (!base || drag || !e.isPrimary) return;
     e.preventDefault(); canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     cast(e);
-    const pick = ray.intersectObject(base,true).find(hit => hit.object instanceof T.Mesh);
-    let node: T.Object3D | null = pick?.object ?? null;
+    let node: T.Object3D | null = pickAt(e) ?? null;
     let hit: string | undefined, hand: Hand | undefined;
     while (node) {
       if (node.userData.item) hit = node.userData.item;
@@ -252,20 +273,19 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     }
     const item = props.mounts.find(m => m.id === hit);
     const local = item && doors[item.hand] && onDoor(doors[item.hand]!);
-    const mode = e.button !== 0 || e.shiftKey ? "pan" : (props.change || canLift(item)) && item && local ? "move" : "rotate";
+    const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item)) && item && local ? "move" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, local:local ?? undefined, moved:false };
-    if (item) props.select(item.id);
+    if (item && (!kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
   }
   function move(e: PointerEvent) {
     if (!drag) {
       if (!base || e.pointerType==="touch") return;
       cast(e);
-      const hit = ray.intersectObject(base,true).find(v=>v.object instanceof T.Mesh);
-      let node:T.Object3D|null=hit?.object??null;
+      let node:T.Object3D|null=pickAt(e)??null;
       let cursor="grab";
       while(node) {
-        if (node.userData.item) { cursor=props.change || canLift(props.mounts.find(m=>m.id===node!.userData.item)) ? "move":"pointer"; break; }
+        if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) ? "move":"pointer"; break; }
         if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
         node=node.parent;
       }
@@ -277,7 +297,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     if (Math.hypot(dx,dy) < 3 && !drag.moved) return;
     drag.moved = true;
     const { item, local } = drag;
-    if (drag.mode === "move" && item && local && (props.change || canLift(item))) {
+    if (drag.mode === "move" && item && local && (canMove(item) || canLift(item))) {
       cast(e);
       const group = doors[item.hand];
       const delta = group && onDoor(group)?.sub(local);
@@ -301,7 +321,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     if (!drag) return;
     const d = drag; drag = undefined;
     delete canvas.dataset.tool;
-    if (e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected) {
+    const m=props.selected;
+    if (d.moved && d.mode==="move" && focus && m && kindOf(m) &&
+        Math.max(Math.abs(focus.x-m.x),Math.abs(focus.y-m.y))>14/magnification) {
+      focus={x:m.x,y:m.y}; draw();
+    }
+    if (e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected && !kindOf(props.selected)) {
       props.change?.({ ...props.selected.rule, face:d.hand });
     }
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -325,7 +350,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       m.y+delta*Number(e.key==="ArrowUp")-delta*Number(e.key==="ArrowDown")));
   }
   home(); setProps(first);
-  observer.observe(canvas);
+  resize(); observer.observe(canvas);
   canvas.addEventListener("pointerdown",down);
   canvas.addEventListener("pointermove",move);
   canvas.addEventListener("pointerup",finish);
@@ -335,6 +360,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   return {
     update:setProps, zoom,
     reset() { home(); draw(); },
+    inspect(inside:boolean) {
+      const m=props.selected;
+      if (!m) return;
+      focus={x:m.x,y:m.y}; magnification=1; pan.set(0,0,0);
+      door=inside?1:0;
+      az=inside ? (m.hand==="right"?-1:1)*Math.PI*.18 : 0;
+      pitch=0;
+      draw(true);
+    },
     focus() {
       const m = props.selected;
       if (!m) return;
@@ -371,13 +405,21 @@ export function FittingStage(props: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null), overlay = useRef<SVGSVGElement>(null);
   const live = useRef<ReturnType<typeof renderStage> | null>(null);
   const [show,setShow] = useState(!props.automatic);
+  const [inspect,setInspect]=useState<{id:string;side:"front"|"inside"|"holes"}>();
+  const lock=kindOf(props.selected);
+  const view=lock && inspect && inspect.id===props.selected?.id && (inspect.side==="inside")===props.open ? inspect.side : undefined;
+  const [request,aim]=useState(0);
+  const bare=view==="holes";
   const [error,setError] = useState(false);
   useLayoutEffect(() => {
     try { live.current = renderStage(canvas.current!,overlay.current!,props); }
     catch { setError(true); }
     return () => { live.current?.dispose(); live.current=null; };
   }, []);
-  useLayoutEffect(() => { live.current?.update(props); });
+  useLayoutEffect(() => { live.current?.update({...props,bare}); });
+  useLayoutEffect(()=>{ if (view) live.current?.inspect(view==="inside"); },
+    [view,request,props.spec.model,props.spec.hinge,props.spec.width,props.spec.height,props.spec.depth]);
+  useLayoutEffect(()=>{ if (!view && inspect) setInspect(undefined); },[view,inspect]);
   const instructions = props.onLift ? "三维试装，拖动大锁或按上下键调节高度，拖动空白处旋转" :
     props.change ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放";
   return <div className="fit-stage">
@@ -403,9 +445,17 @@ export function FittingStage(props: SceneProps) {
       <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
         setShow(!show); live.current?.guides(!show);
       }}><Ruler/></button>
-      <button type="button" aria-label="复位视角" title="复位视角" onClick={() => live.current?.reset()}><RotateCcw/></button>
+      <button type="button" aria-label="复位视角" title="复位视角" onClick={() => {setInspect(undefined);live.current?.reset();}}><RotateCcw/></button>
     </div>
-    <button type="button" className="fit-door-btn" onClick={() => props.setOpen(!props.open)}>
+    {lock&&props.selected&&<div className="lock-views" role="group" aria-label="门锁视图">
+      {([["front","门外"],["inside","门内"],["holes","看孔"]] as const).map(([side,name])=>
+        <button type="button" key={side} aria-pressed={view===side} onClick={()=>{
+          props.setOpen(side==="inside");setInspect({id:props.selected!.id,side});aim(n=>n+1);
+        }}>{name}</button>)}
+    </div>}
+    {bare&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
+      lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
+    <button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
       {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>
   </div>;
 }

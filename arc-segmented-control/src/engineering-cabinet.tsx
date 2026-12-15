@@ -15,7 +15,7 @@ import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineerin
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { FitStudio, LiveTrial } from "./fitting-studio";
-import { EngineeringAssembly } from "./engineering-assembly";
+import { EngineeringAssembly, usePlateLocks } from "./engineering-assembly";
 import { isAE } from "./fitting-layout";
 import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
@@ -201,11 +201,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
-  const linkedHoles = useMemo(() => linkedCabinetHoles(archiveMesh.mesh), [archiveMesh.mesh]);
+  const locks=usePlateLocks(taskId,holeMode&&visibleDraft?visibleDraft:undefined);
+  const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
+  const owned = useMemo(()=>lockPlan?.flatMap(g=>g.holes)??[],[lockPlan]);
+  const oldLockHoles=useMemo(()=>selected?.lockPlan?.flatMap(g=>g.holes)??
+    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[]),[selected,!!visibleDraft,lockPlan?.length]);
+  const archivedHoles=useMemo(()=>[...(selected?.holes??[]),...oldLockHoles],[selected,oldLockHoles]);
+  const linkedHoles = useMemo(() => new Set([...linkedCabinetHoles(archiveMesh.mesh),...owned.map(h=>h.id)]), [archiveMesh.mesh,owned]);
   const holes = visibleDraft?.holes ?? selected?.holes ?? [];
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
-  const plate = useCabinetPlate(visibleFaces, holes);
+  const plate = useCabinetPlate(visibleFaces, [...holes,...owned]);
   const rightHand = selected?.doorHinge === "right";
   const plateName = plate.face ? cabinetFaceName(plate.face, selected?.model, rightHand) : "";
   const matchingGeometry = !visibleDraft || matchingPlateSpecs(selected, visibleDraft);
@@ -280,7 +286,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
-      parts: initial.parts, holes: initial.holes, reason: initial.reason,
+      parts: initial.parts, holes: initial.holes, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
     }, currentBase);
     setError("");
     setSaveNotice("");
@@ -648,7 +654,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           rightHand={rightHand} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
           pendingFaces={pendingFaces}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
-          message={selected?.message || workerHint || viewerHint || (!matchingGeometry ? "规格已改变，请先预览新规格板面。" : "")}
+          message={selected?.message || workerHint || viewerHint || locks?.error ||
+            lockPlan?.find(g=>g.issue)?.issue || (lockPlan?.some(g=>g.check&&!g.confirmed)?"双门小方锁待确认锁扣，请在三维装配中核对。":"") || (!matchingGeometry ? "规格已改变，请先预览新规格板面。" : "")}
           onImport={opener => {
             if (!selected?.meshUrl || !plate.face) return;
             if (!draft) { setShowDraftModel(false); startChange(); }
@@ -662,7 +669,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             {specTab === "spec" ? <div className="eng-config-basics">
               {editing && draft ? <>
                 <Select label="柜型" value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
-                  model: value as CabinetModel, doorHinge: value === "AE-101" ? draft.doorHinge : "",
+                  model: value as CabinetModel, lockRules:undefined, doorHinge: value === "AE-101" ? draft.doorHinge : "",
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
                   placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
@@ -742,12 +749,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face && currentBoard && selected ? <CabinetPlateView key={formKey}
           project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}
           revision={usingPlateReview ? "新规格预览" : showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
-          holes={plate.faceHoles} archivedHoles={selected.holes} linked={linkedHoles} editable={canManagePlate}
+          holes={plate.faceHoles} archivedHoles={archivedHoles} archivedLocks={oldLockHoles} linked={linkedHoles} editable={canManagePlate}
           onRemove={removePlateHoles} undo={deletionUndo} onUndo={undoPlateRemoval}
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId} revision={revision?.revision}
+        : available && automatic ? <EngineeringAssembly project={taskId} onLock={lockRules=>{
+              setError(""); setSaveNotice(""); edit({lockRules});
+            }} revision={revision?.revision}
             draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom}
             selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
             cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
@@ -761,7 +770,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       source={{...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
       close={()=>setTrial(undefined)} apply={(updates,id)=>{
         selectTrial(id);
-        if (Object.keys(updates).length) edit({parts:items.map(p=>updates[p.id] ? {...p,fitOverrides:updates[p.id]} : p)});
+        if (Object.keys(updates).length) edit({
+          lockRules:Object.fromEntries(Object.entries(visibleDraft.lockRules??{}).filter(([key])=>!updates[key.split("/")[0]])),
+          parts:items.map(p=>updates[p.id] ? {...p,fitOverrides:updates[p.id]} : p)
+        });
       }}/>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
       name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}

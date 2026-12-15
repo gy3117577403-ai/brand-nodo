@@ -1,3 +1,5 @@
+import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
+import type { CabinetHole } from "./engineering-api";
 import { mm, pin, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
 import type { BomRow, Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
@@ -48,10 +50,11 @@ function onBody(spec:Spec, material:PriceRecord, count:number, kind:"ring"|"hing
   });
 }
 
-export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem[]=[], reverse=false, gauge?:number, config:LinkSettings|undefined=sheet.linkage?.settings):Plan {
+export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem[]=[], reverse=false, gauge?:number, config:LinkSettings|undefined=sheet.linkage?.settings,
+  lockRules?:LockRules,manual:CabinetHole[]=[],archivedPanel=false):Plan {
   const s=sheet.spec;
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
-  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||s.thickness};
+  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||2,frameGauge:s.thickness};
   const mounts:Mount[]=[], checks:Check[]=[];
   const rods:{row:BomRow;material:PriceRecord;kind:"short"|"long"}[]=[];
   const seen=new Set<string>();
@@ -103,7 +106,10 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const use=adjusted?.[ruleKey(spec,adjusted)];
     for (let i=0;i<count;i++) {
       const frozen=sheet.linkage?.drive;
-      const chosen=use?.[i] ?? (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
+      const id=trialId(row.id,i);
+      const archived=sheet.lockPlan?.find(g=>g.id===id);
+      const chosen=(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
+        (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
       if (big && config) {
@@ -112,9 +118,17 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
         m.x=mm(m.x);
         m.issue=chosen.side==="inside"&&m.size[2]>spec.depth?"柜体空间不足":
           m.x<m.w/2 || m.x>g.width-m.w/2 || m.y<m.h/2 || m.y>g.height-m.h/2?"超出门板边界":"";
-        m.rule={...chosen,vertical:"center",y:mm(m.y-g.height/2)};
+        m.lift=config.lift;
+      }
+      if (kindOf(m)&&archived?.rule&&archivedPanel) {
+        m.x=archived.x;m.y=archived.y;
       }
       if (!eligible(chosen,spec)) m.issue="工程定位不适用";
+      if (kindOf(m) && sheet.lockPlan) {
+        m.issue ||= lockFit(m,spec,config).issue;
+        const other=manual.find(other=>lockPattern(m,spec).some(h=>touches(h,other)));
+        if(other) m.issue="与孔位 "+other.id+" 重叠";
+      }
       mounts.push(m);
     }
   }
