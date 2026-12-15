@@ -46,3 +46,14 @@ test("无价权不从完善状态推算是否已定价，封面预览限制不�
   }
   assert.deepEqual(progress({ ...item, meshUrl: null, modelStatus: "restricted" }, info, "AE"), []);
 });
+
+test("未匹配的价档优先提示核对，参考模型独立浏览，不从相同名称推定关联", () => {
+  const rate = { ...item, name: "测试件", meshUrl: null, modelStatus: "unmatched" };
+  const ref = { ...item, name: "测试件", selectable: false, targets: [], price: null };
+  assert.deepEqual(progress(rate, info, "AE"), ["待核对", "待建模"]);
+  assert.deepEqual(progress({ ...rate, targets: [] }, info, ""), ["待核对", "待建模"]);
+  assert.equal(inZone(rate, info, "readonly"), false);
+  assert.equal(inZone(ref, info, "readonly"), true);
+  assert.equal(inZone(ref, info, "AE"), false);
+  assert.deepEqual(progress(ref, info, "readonly"), ["待核对"]);
+});

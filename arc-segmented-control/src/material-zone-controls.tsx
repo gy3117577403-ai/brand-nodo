@@ -55,7 +55,7 @@ export function CabinetStrip({ info, items, scope, select, statuses }: {
     return { value, label, accessory: <span className="zone-total">{count}</span> };
   };
   const primary = [option("", "全部物料"), ...(ae ? [option(ae.code, cabinetName(ae))] : []),
-    option("*", "通用"), option("pending", "待分类")];
+    option("*", "通用"), option("pending", "待分类"), option("readonly", "参考模型")];
   const key = family?.code ?? scope;
   return <div className="zone-nav">
     <SegmentedControl label="物料专区" options={primary} value={key} onValueChange={select} />
@@ -70,7 +70,6 @@ export function CabinetStrip({ info, items, scope, select, statuses }: {
         <option value="noPurpose">用途未分类</option>
         <option value="single">仅单一柜型</option>
         <option value="multiple">多柜型</option>
-        <option value="readonly">仅供查看</option>
       </optgroup>
     </select>
     {!!family?.models.length && <SegmentedControl className="zone-models" label={family.name + "型号"}

@@ -71,6 +71,8 @@ def overrides(raw, template=None):
 
 
 def defaults(meta):
+    if meta.get("selectable") is False:
+        return None
     if not meta.get("mesh") or not meta.get("asset") or not meta.get("version") or meta.get("measure") != "piece":
         return None
     sample = SAMPLES.get((meta.get("code"), meta.get("modelCode"), meta["version"]))

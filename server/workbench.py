@@ -1294,6 +1294,10 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
     @property
+    def catalog_assets(self):
+        return (getattr(self.server, "price_assets", None), price_library.workspace_models(self.server.db_path))
+
+    @property
     def office_origin(self):
         return getattr(self.server, "office_origin", None)
 
@@ -1849,7 +1853,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
                 need(any(item["revision"] == int(steps[2]) for item in engineering_changes.versions(db, task)),
                      "此修订尚未发布。", 404)
-                return self.reply(200, engineering_cabinet.display_mesh(db, task_id, int(steps[2]), getattr(self.server, "price_assets", None)))
+                return self.reply(200, engineering_cabinet.display_mesh(db, task_id, int(steps[2]), self.catalog_assets))
             need(len(steps) == 2, "柜体工程地址无效。", 404)
         result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts,
                                                        cad_root=getattr(self.server, "cad_drawing_root", None))
@@ -2019,7 +2023,7 @@ class Handler(BaseHTTPRequestHandler):
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         need(row, "该工程还没有归档三维。", 404)
         if read and path[2:] == ["mesh"]:
-            return self.reply(200, engineering_cabinet.display_mesh(db, row["id"], revision, getattr(self.server, "price_assets", None), workspace=True))
+            return self.reply(200, engineering_cabinet.display_mesh(db, row["id"], revision, self.catalog_assets, workspace=True))
         need(path[2] == "takeoff" and (read or len(path) == 3), "工程取量地址无效。", 404)
         editable = task is None or engineering_projects.editable_sales(db, task)
         if not read:
@@ -2070,7 +2074,7 @@ class Handler(BaseHTTPRequestHandler):
                         need(len(versions) == 1, "请指定要查看的模型版次。")
                         result = engineering_models.detail(
                             db, COMPANY, member, steps[1], versions[0],
-                            root=self.server.price_assets, covers=self.server.price_covers, team=team,
+                            root=self.catalog_assets, covers=self.server.price_covers, team=team,
                         )
                 else:
                     need(len(steps) == 3 and steps[1] == "files", "技术交接地址无效。", 404)
@@ -2172,7 +2176,7 @@ class Handler(BaseHTTPRequestHandler):
                              "物料标识无效。")
                         result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
                     elif action == "fitting":
-                        result = material_catalog.fittings.save(db, COMPANY, data, actor, now(), self.server.price_assets)
+                        result = material_catalog.fittings.save(db, COMPANY, data, actor, now(), self.catalog_assets)
                     elif action == "configure":
                         result = material_catalog.configure(db, COMPANY, data, actor)
                     elif action == "preview":
@@ -2215,7 +2219,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not any(picking.values()):
                     fields = json.loads(line["fields"])
                     picking = {key: fields.get(key, "") for key in ("series", "model")}
-            root, covers = self.server.price_assets, self.server.price_covers
+            root, covers = self.catalog_assets, self.server.price_covers
             history = re.fullmatch(re.escape(base) + r"/([^/]+)/history", path)
             if read and path == base:
                 result = price_library.directory(

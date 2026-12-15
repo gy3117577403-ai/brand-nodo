@@ -42,6 +42,7 @@ export type PriceRecord = {
   version: number | null;
   effectiveFrom: string;
   modelCode: string;
+  modelNote?: string;
   modelStatus: string;
   meshUrl: string | null;
   imageUrl: string | null;

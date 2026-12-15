@@ -5,6 +5,7 @@ import re
 import uuid
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlencode
 
 import material_catalog
@@ -68,11 +69,10 @@ def normalized_price(value, may_be_empty):
     return format(Decimal(value), ".4f")
 
 
-def import_snapshot(db, company, path, *, assets=None):
+def snapshot_records(company, snapshot, *, assets=None):
     if assets is not None:
         need(assets.is_dir(), "价格库模型目录不存在。")
-    snapshot = json.loads(path.read_text(encoding="utf-8"))
-    need(snapshot.get("company") == company, "价格资料不属于当前工作区。", 403)
+    need(isinstance(snapshot, dict) and snapshot.get("company") == company, "价格资料不属于当前工作区。", 403)
     rows = snapshot.get("items")
     need(isinstance(rows, list) and len(rows) <= 20000, "价格目录格式无效。")
     records = []
@@ -92,6 +92,8 @@ def import_snapshot(db, company, path, *, assets=None):
         }
         metadata.update(asset=asset, version=item.get("version"), thumbnail=item.get("thumbnail") is True,
                         mesh=item.get("mesh") is True, selectable=item.get("selectable") is True)
+        if kind in MODEL_KINDS and item.get("modelNote"):
+            metadata["modelNote"] = string(item["modelNote"], 240)
         need(metadata["name"] and metadata["unit"], "价格档案缺少名称或单位。")
         if assets is not None:
             for preview, label in (("mesh", "三维网格"), ("thumbnail", "封面")):
@@ -101,6 +103,11 @@ def import_snapshot(db, company, path, *, assets=None):
         basis = item.get("basis")
         need(basis in BASIS, "价格性质无效。")
         records.append((company, key, kind, encoded(metadata), price, basis, string(item.get("note"), 240), 1))
+    return records
+
+
+def import_snapshot(db, company, path, *, assets=None):
+    records = snapshot_records(company, json.loads(path.read_text(encoding="utf-8")), assets=assets)
     with db:
         inserted = db.executemany(
             "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
@@ -156,9 +163,18 @@ def metadata_for(row):
     return meta
 
 
+def workspace_models(database):
+    path = Path(database)
+    return path.with_name(path.name + ".models")
+
+
 def asset_path(root, asset, kind):
     if not root or not asset or not ASSET_KEY.fullmatch(asset):
         return None
+    # A workbench can extend a read-only catalog. Existing keys always resolve there first.
+    if isinstance(root, tuple):
+        original, workspace = root
+        return asset_path(original, asset, kind) or asset_path(workspace, asset, kind)
     directory = (root / ("meshes" if kind == "mesh" else "thumbnails")).resolve()
     path = (directory / (asset + (".json" if kind == "mesh" else ".png"))).resolve()
     return path if path.parent == directory and path.is_file() else None
@@ -175,6 +191,8 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     if row["kind"] in MODEL_KINDS:
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
     asset = meta.pop("asset")
+    if not view:
+        meta.pop("modelNote", None)
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
     has_thumb = meta.pop("thumbnail") and asset_path(root, asset, "thumbnail")
     return dict(

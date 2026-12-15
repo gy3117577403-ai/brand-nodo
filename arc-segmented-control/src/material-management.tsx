@@ -142,7 +142,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           <Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>清空</Button>
           {hasUniversal && <span className="mat-count">包含通用件，请在「适用柜型」中覆盖范围。</span>}
           <div className="zone-tray"><FloatingButtonGroup label="已选物料操作" size="sm" variant="floating" items={[
-            ...(quick && filter !== "*" ? [{ id: "quick", label: (remove ? "移出" : "加入") + targetLabel,
+            ...(quick && filter !== "*" && filter !== "readonly" ? [{ id: "quick", label: (remove ? "移出" : "加入") + targetLabel,
               icon: remove ? <Minus size={15}/> : <Plus size={15}/>,
               disabled: hasUniversal,
               onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
@@ -181,6 +181,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
     <MaterialProgress item={item} info={data.materialCatalog} full />
+    {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
     {data.canManage && data.materialCatalog && <>
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpened(true)}>管理物料</Button>
       {opened && <ManageDialog job={{ rows: [item], action: "scope" }} items={data.items} info={data.materialCatalog}
