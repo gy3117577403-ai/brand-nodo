@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry"].includes(name) ? name+".ts" : name,context);
+  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -14,6 +14,10 @@ const {lockPattern}=await import("../arc-segmented-control/src/lock-pattern.ts")
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
+const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-control/src/lock-motion.ts");
+const {createClearance}=await import("../arc-segmented-control/src/lock-clearance.ts");
+const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
+const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -348,4 +352,165 @@ test("External core and internal tongue follow named features, independent of ca
     assert.equal(pieces[sequence.indexOf(names[i])].position.z,model===small?-1:-2);
     disposeTree(mesh);
   }
+});
+
+function lockScene(s=spec,lock=small,x=s.model==="AE-202"?35:lock===big?56:52.5,reverse=false) {
+  const items=lock===big?[lock,short,long]:[lock];
+  const data=sheet(items.map(m=>[m]),{...s,thickness:1.5});
+  const rule={...initialRule("lock"),x};
+  return planAssembly(data,items,[],false,2,{...defaultLink,reverse},{[lock.id+"/0"]:{rule}});
+}
+
+test("The lock finishes turning before either leaf moves, including reversals and skipped frames",()=>{
+  for(const box of [spec,{...spec,hinge:"left"},double]) {
+    const open=goalPose(box,true,false);
+    const path=advance(closed,open,Infinity);
+    assert.deepEqual(path[0],{...closed,release:1});
+    assert.deepEqual(path.at(-1),open);
+    if(box===double)assert.ok(!path[1].left&&path[1].right>0);
+    const reverse=advance(open,closed,Infinity);
+    assert.deepEqual(reverse.at(-2),{...closed,release:1});
+    assert.deepEqual(reverse.at(-1),closed);
+    let p=closed;
+    for(const [goal,frames] of [[open,6],[closed,3],[open,33],[closed,5],[open,50],[closed,70]]) {
+      for(let i=0;i<frames;i++)for(const f of advance(p,goal,23)){
+        if(f.left||f.right)assert.equal(f.release,1);
+        if(box===double && f.left)assert.ok(f.right>=f.left);
+        p=f;
+      }
+    }
+    assert.deepEqual(p,closed);
+  }
+  assert.deepEqual(goalPose(spec,false,false,{left:91,right:0}),closed);
+  assert.deepEqual(goalPose(double,false,false,{left:10,right:82}),{left:10,right:82,release:1});
+});
+
+test("MS813 turns about the spindle on either hand without moving the escutcheon, hole or sheet",()=>{
+  const part=name=>({name,vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]});
+  for(const box of [spec,{...spec,hinge:"left"},double]){
+    const {spec:s,mounts:[m]}=lockScene(box);
+    const before=lockPattern(m,s);
+    const root=accessory({parts:["R_锁舌_轴心至端44","R_面板","H_锁芯_工具孔","H_后锁体"].map(part)},m,s);
+    locate(root,{...m,rule:{...m.rule,side:"inside"}},s,false);
+    const [tongue,face,core,back]=root.children[0].children;
+    const point=(o,x,z)=>o.localToWorld(o.position.clone().set(x,0,z));
+    for(const down of [true,false]) {
+      drive(root,m,s,0,defaultMotion);
+      assert.ok(point(face,0,7).y<0);
+      assert.ok(point(tongue,-44,-21).y>21.5);
+      assert.equal(Math.round(point(tongue,-44,-21).x-m.x),m.hand==="right"?-44:44);
+      drive(root,m,s,1,{...defaultMotion,down});
+      const end=point(tongue,-44,-21);
+      assert.ok(Math.abs(end.x-m.x)<1e-6);
+      assert.equal(Math.round(end.z-m.y),down?-44:44);
+      assert.equal(tongue.rotation.z,core.rotation.z);
+      assert.equal(back.rotation.z,0);assert.equal(face.rotation.z,0);
+    }
+    assert.deepEqual(lockPattern(m,s),before);
+    disposeTree(root);
+  }
+});
+
+test("MS821 retracts each rigid rod in its assigned guide and returns to the same station",()=>{
+  for(const box of [spec,{...spec,hinge:"left"},double])for(const reverse of [false,true]){
+    const {spec:s,mounts:[lock,...rods]}=lockScene(box,big,box===double?38:56,reverse);
+    assert.equal(rods.length,2);
+    const snapshot=JSON.stringify([lock,...rods]),depths=[];
+    const before=lockPattern(lock,s);
+    for(const rod of rods) {
+      const root=accessory({parts:[]},rod,s);
+      locate(root,rod,s,false);
+      const axis=rod.y-rod.direction*(rod.h/2-8.5);
+      assert.ok(Math.abs(axis-(lock.y-15))<.001);
+      assert.equal(rod.direction,(rod.material.code===short.code)!==reverse?1:-1);
+      for(const r of [0,.25,1,.5,0]) {
+        drive(root,rod,s,r,{...defaultMotion,stroke:17});
+        assert.equal(root.position.x,lock.x);
+        assert.equal(root.position.z,rod.y-r*rod.direction*17);
+        assert.deepEqual(root.scale.toArray(),[1,1,1]);
+      }
+      depths.push(root.position.y);
+      disposeTree(root);
+    }
+    assert.ok(Math.abs(depths[0]-depths[1])>3);
+    assert.deepEqual(lockPattern(lock,s),before);
+    assert.equal(JSON.stringify([lock,...rods]),snapshot);
+  }
+});
+
+test("Swept contacts detect a locked tongue within a fraction of a degree and clear on release",()=>{
+  for(const box of [spec,{...spec,hinge:"left"},double]){
+    const {spec:s,mounts}=lockScene(box);
+    const scan=createClearance(s,mounts,defaultMotion);
+    const goal=goalPose(s,true,false);
+    const blocked={...goal,release:0,left:box===double?0:goal.left};
+    assert.equal(scan.at(closed),undefined);
+    assert.equal(scan.at(blocked),undefined);
+    const hit=scan.sweep(closed,blocked);
+    assert.match(hit.label,/锁舌与(左框|右框|中缝搭边)/);
+    assert.ok(Math.max(hit.pose.left,hit.pose.right)<.3);
+    let p=closed;
+    for(const target of [goal,closed])for(const stop of advance(p,target,Infinity)){
+      assert.equal(scan.sweep(p,stop),undefined);
+      p=stop;
+    }
+  }
+});
+
+test("Swept rod heads check the double-door return for either stock assignment",()=>{
+  for(const reverse of [true,false])for(const x of [35,38]){
+    const {spec:s,mounts}=lockScene(double,big,x,reverse);
+    const scan=createClearance(s,mounts,defaultMotion);
+    const open=goalPose(s,true,false),unlocked={...closed,release:1};
+    assert.equal(scan.at(closed),undefined);
+    assert.equal(scan.at(open),undefined);
+    for(const [from,to] of [[unlocked,open],[open,unlocked]]) {
+      // Keep the latch-side leaf ahead of the return, as in actual playback.
+      let hit,prev=from;
+      for(const stop of advance(from,to,Infinity)) {
+        hit??=scan.sweep(prev,stop);
+        prev=stop;
+      }
+      if (x===35)assert.equal(hit.label,"上锁杆端头与中缝搭边");
+      else assert.equal(hit,undefined);
+    }
+  }
+});
+
+test("Playback tracks brief contacts through slider changes, a dragged lock and a reduced motion jump",()=>{
+  const {spec:s,mounts}=lockScene(double,big);
+  let ui;
+  const player=playback(reading=>ui=reading);
+  const axis={x:9.1,y:8.5};
+  const input={spec:s,mounts,trial:defaultMotion,open:false,released:false};
+  player.update(input,axis);
+  assert.equal(player.tick(0).hit,undefined);
+  for(const right of [8,32,82]){
+    player.update({...input,angles:{left:0,right}},axis);
+    const frame=player.tick(Infinity);
+    assert.equal(frame.hit.label,"上锁杆端头与中缝搭边");
+    assert.match(ui.tip,/38 mm/);
+    assert.deepEqual(frame.pose,{left:0,right,release:1});
+  }
+  player.update({...input,open:true,mounts:mounts.map(m=>({...m,x:m.x+3}))},axis);
+  assert.equal(player.tick(Infinity).hit,undefined);
+  assert.equal(ui.warning,undefined);
+  assert.equal(ui.phase,"已开门");
+  player.update({...input,mounts:[]},axis);
+  assert.deepEqual(player.tick(Infinity).pose,closed);
+  assert.equal(ui.phase,"已锁闭");
+});
+
+test("Inward parts that only intersect the turning tongue midway are reported by identity",()=>{
+  const {spec:s,mounts:[m]}=lockScene();
+  const blocker={...m,id:"tray",profile:"box",material:a4,rule:initialRule("box"),
+    x:m.x-24,y:m.y+26,w:6,h:6,size:[6,6,30]};
+  const scan=createClearance(s,[m,blocker],defaultMotion);
+  const released={...closed,release:1};
+  assert.equal(scan.at(closed),undefined);
+  assert.equal(scan.at(released),undefined);
+  const hit=scan.sweep(closed,released);
+  assert.equal(hit.other,blocker.id);
+  assert.ok(hit.pose.release>0 && hit.pose.release<1);
+  assert.match(hit.label,/锁舌/);
 });

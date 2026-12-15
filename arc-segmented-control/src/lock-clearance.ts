@@ -1,0 +1,147 @@
+import { Matrix3, Vector3 } from "three";
+import { OBB } from "three/addons/math/OBB.js";
+import { axisOf } from "./hinge-layout";
+import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
+import { kindOf } from "./lock-pattern";
+import { rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
+
+type Part={box:OBB;name:string;item?:Mount;panel?:Hand};
+export type Contact={id:string;other?:string;label:string;pose:Pose};
+const rad=Math.PI/180;
+const half=(n:number)=>Math.max(.001,n/2-.005); // touching faces are not penetrations
+function part(name:string,x:number,y:number,z:number,w:number,d:number,h:number,item?:Mount):Part {
+  return {name,item,box:new OBB(new Vector3(x,y,z),new Vector3(half(w),half(d),half(h)))};
+}
+
+type Axes={x:number;y:number};
+function leaf(spec:Spec,hand:Hand,angle:number,axis:Axes) {
+  const right=hand==="right", r=(right?1:-1)*angle*rad;
+  const c=Math.cos(r),s=Math.sin(r),px=right?spec.width-axis.x:axis.x;
+  const x=(right?spec.width-2.5-panelSize(spec).width:2.5)-px;
+  const rot=new Matrix3().set(c,-s,0,s,c,0,0,0,1);
+  const origin=new Vector3(px+c*x+s*axis.y,axis.y+s*x-c*axis.y,3);
+  return (p:Part)=>{
+    p.box.center.applyMatrix3(rot).add(origin);
+    p.box.rotation.premultiply(rot);
+    return p;
+  };
+}
+
+// Jig dimensions come from the named features in the two catalog variants.
+// Split the strap from the wide end fitting so it cannot hit a remote obstacle.
+function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
+  const {x,y,direction:dir}=m;
+  if(dir) {
+    const key=dir===1?"上锁杆":"下锁杆", {y:depth,z}=rodPosition(spec,m,r,cfg);
+    const bar=(lo:number,hi:number,offset:number,breadth:number)=>
+      part(key,x,depth+offset,z+dir*((lo+hi-m.h)/2),13,breadth,hi-lo,m);
+    // Bounds of both 155/156 end fittings in five depth bands, measured on
+    // triangle/plane intersections. The end does not occupy the full 33 x 20 box.
+    const end=(a:number,b:number,reach:number)=>part(key+"端头",x+dir*(7.25-reach)/2,
+      depth+(a+b)/2,z+dir*(m.h/2-32.175),reach+7.25,b-a,64.35,m);
+    return [
+      bar(0,100,0,3),bar(100,149.58,6.25,15.5),bar(149.58,m.h-64.35,10.5,7),
+      end(.65,4,7.4),end(4,8,24.1),end(8,13,26.3),end(13,17,24.1),end(17,20.35,7.4),
+    ];
+  }
+  const big=kindOf(m)==="MS821",a=m.rotation*Math.PI/2;
+  function oriented(name:string,u:number,v:number,depth:number,w:number,d:number,h:number,angle=a,cy=0) {
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const p=part(name,x+c*u-s*v,depth,y+cy+s*u+c*v,w,d,h,m);
+    p.box.rotation.set(c,0,-s,0,1,0,s,0,c);
+    return p;
+  }
+  const angle=a+turnRadians(m,r,cfg), t=spec.gauge??2;
+  return big ? [
+    oriented("锁面",0,0,-4,28,8,117),
+    oriented("传动壳",0,0,t+9,22,18,115),
+    oriented("把手",0,34,-11,12,6,52,angle,-15*Math.cos(a)),
+  ] : [
+    oriented("锁面",0,0,-4,31,8,35),
+    oriented("锁体",0,0,8.5,20.8,17,20.8),
+    oriented("压板",0,0,t+1,26,2,25),
+    oriented("锁舌",-17.5,0,tongueDepth(spec)+2.25,53,4.5,20,angle),
+  ];
+}
+
+export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
+                                axis:Axes={x:axisOf(spec),y:8.5}) {
+  const {width:W,height:H}=spec, {width:w,height:h}=panelSize(spec);
+  const dual=spec.model==="AE-202",t=spec.gauge??2,g=spec.frameGauge??1.5;
+  const locks=mounts.filter(m=>kindOf(m)||m.direction);
+  const fixed:Part[]=[
+    part("安装板",W/2,spec.depth-24,H/2,W-55,2.5,H-35),
+  ];
+  for(const s of [0,1]) {
+    const side=s?"右框":"左框", end=s?"上框":"下框";
+    fixed.push(part(side,s?W-11:11,20+g/2,H/2,22,g,H),
+      part(side,s?W-21:21,15,H/2,2,10,H-39),
+      part(side,s?W-26:26,11,H/2,9,2,H-43),
+      part(end,W/2,20+g/2,s?H-11:11,W,g,22),
+      part(end,W/2,16,s?H-22:22,W-42,11,2),
+      part(end,W/2,11,s?H-26:26,W-42,2,9));
+  }
+  for(const m of mounts) {
+    if(m.hardware==="seal")fixed.push(part("中缝密封件",m.x,m.sealDepth!,m.y,m.w,m.size[2],m.h,m));
+    if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
+  }
+  const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
+  const hands:Hand[]=dual?["left","right"]:[spec.hinge];
+  function at(pose:Pose):Contact|undefined {
+    if(!locks.length)return;
+    const obstacles=fixed.slice(), parts:Part[]=[];
+    for(const hand of hands) {
+      const move=leaf(spec,hand,pose[hand],axis);
+      const panel=part(hand==="left"?"左门":"右门",w/2,t/2,h/2,w,t,h);
+      panel.panel=hand; // the mounting hole is checked separately
+      obstacles.push(move(panel));
+      for(const s of [0,1]) {
+        const d=dual && Boolean(s)===(hand==="left")?66:31;
+        obstacles.push(move(part("门折边",s?w-1:1,8,h/2,2,14,h)),
+          move(part("门折边",w/2,8,s?h-1:1,w,14,2)),
+          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h-54)));
+      }
+      if(dual && hand==="left")obstacles.push(move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,h-52.55)));
+      for(const m of neighbours)if(m.hand===hand) {
+        const d=m.size[2], depth=m.rule.side==="inside"?t+d/2:-d/2;
+        obstacles.push(move(part(m.material.name,m.x,depth,m.y,m.w,d,m.h,m)));
+      }
+      for(const m of locks)if(m.hand===hand) {
+        for(const p of hardware(spec,m,pose.release,cfg))parts.push(move(p));
+      }
+    }
+    for(const p of parts) {
+      for(const q of obstacles) {
+        if (q.panel===p.item!.hand || p.item===q.item) continue;
+        if (p.box.intersectsOBB(q.box)) return {id:p.item!.id,other:q.item?.id,label:p.name+"与"+q.name,pose};
+      }
+      obstacles.push(p);
+    }
+  }
+
+  // The flange is only 1–2 mm thick. Bound the travel at the free edge near
+  // closure, and include the end point even on a dropped animation frame.
+  function sweep(from:Pose,to:Pose):Contact|undefined {
+    if(!locks.length)return;
+    const d=Math.max(Math.abs(to.left-from.left),Math.abs(to.right-from.right));
+    const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d));
+    for(let i=0;i<n;i++) {
+      const near=hands.some(hand=>from[hand]!==to[hand] && from[hand]+(to[hand]-from[hand])*i/n<10);
+      const steps=near?Math.max(1,Math.ceil(d*w*rad/n/.6)):1;
+      for(let j=1;j<=steps;j++) {
+        const t=(i+j/steps)/n;
+        const hit=at({left:from.left+(to.left-from.left)*t,right:from.right+(to.right-from.right)*t,
+          release:from.release+(to.release-from.release)*t});
+        if(hit)return hit;
+      }
+    }
+  }
+  return {at,sweep};
+}
+
+export function contactText(hit:Contact) {
+  const {left,right,release}=hit.pose;
+  const mark=Math.max(left,right);
+  return hit.label+"干涉风险 · "+(mark?"门开约 "+Number(mark.toFixed(2))+"°":
+    release===0?"锁闭位":release===1?"解锁位":"解锁行程 "+Math.round(100*release)+"%");
+}

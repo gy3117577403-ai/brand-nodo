@@ -1,6 +1,8 @@
 import * as T from "three";
 import type { CabinetHole } from "./engineering-api";
 import { piercedPanel } from "./fitting-panel";
+import { prepareDrive } from "./lock-rig";
+import { defaultMotion, rodPosition, tongueDepth } from "./lock-motion";
 import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { splitReturns } from "./hinge-geometry";
@@ -234,6 +236,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const core=name.includes("锁芯_工具孔"), tongue=small && name.startsWith("R_锁舌");
     const color=lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    object.name=name;
     if (lock) {
       // Front face Z=0 seats on the outer surface. Move only the schematic
       // rear plate / fastener stack. Never flip the escutcheon or scale a purchased mesh.
@@ -241,16 +244,20 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
       if (big && /^H_后(安装|部传动)/.test(name)) object.position.z=-gauge;
       if (small && name.startsWith("H_安装压板")) object.position.z=2-gauge;
       if (small && /^(H_连接轴|[HR]_锁舌)/.test(name)) {
-        const rear=spec?.model==="AE-202"?19.5+gauge:20+(spec?.frameGauge??1.5);
-        object.position.z=21-(rear+.5);
+        object.position.z=21-(spec?tongueDepth(spec):22);
       }
       object.userData.detail=core||tongue||name.includes("锁芯环");
     }
     object.userData.color = color;
+    if(m.direction) {
+      object.userData.detail=true;
+      object.userData.color=m.direction===1?"#b48442":"#5c83a3";
+    }
     bounds.expandByObject(object);
   }
   const center = bounds.getCenter(new T.Vector3());
   if (lock && m.material.modelCode?.startsWith("JN-MS821-")) local.position.y = -center.y;
+  if (lock) prepareDrive(root,local,m,spec);
   if (!lock) local.position.set(-center.x,-center.y,-bounds.min.z);
   if (m.profile === "box" && m.material.modelCode === "FJ.A4") {
     local.rotation.y = Math.PI;
@@ -270,7 +277,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   return root;
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
-  const inside = m.rule.side === "inside";
+  const inside = !kindOf(m) && m.rule.side === "inside";
   if (m.hardware==="seal") {
     object.position.set(m.x,m.sealDepth!,m.y);
   } else if (m.hardware === "ring") {
@@ -283,7 +290,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.position.set(m.x,8.5,m.y);
     object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
-    object.position.set(m.x,18,m.y);
+    object.position.set(m.x,rodPosition(spec,m,0,defaultMotion).y,m.y);
     object.rotation.set(Math.PI,m.direction*Math.PI/2,0);
   } else {
     object.position.set(m.x, inside ? (spec.gauge ?? 2) : 0, m.y);
