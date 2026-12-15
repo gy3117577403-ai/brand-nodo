@@ -1984,10 +1984,13 @@ class Handler(BaseHTTPRequestHandler):
             row, _ = engineering_projects.find(db, COMPANY, member, reference)
             need(row, "此工程尚无板面预览。", 404)
             return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], int(path[1]), plate_review=True))
-        if path == ["bom"] and not read:
+        if path in (["bom"], ["assembly"]) and not read:
             with db:
                 db.execute("BEGIN")
-                sheet = engineering_projects.local_bom(db, COMPANY, member, reference, data.get("revision"))
+                if path == ["assembly"]:
+                    sheet = engineering_projects.preview_assembly(db, COMPANY, member, reference, data)
+                else:
+                    sheet = engineering_projects.local_bom(db, COMPANY, member, reference, data.get("revision"))
             return self.reply(200, encoded(sheet).encode())
         if path == ["delete"]:
             with db:

@@ -13,6 +13,7 @@ export type BomRow = {
   source: string; group: string; exclusive: boolean; ruleVersion: number; rule: StandardRule | null;
   priceVersion?: number; price?: Price; basis?: string; standard: boolean; charged: boolean;
   mode: "self" | "children" | "leaf"; unitCost?: Price; subtotal?: Price; total?: Price;
+  fitting?: PriceRecord["fitting"];
   dependencies?: Pick<PriceRecord, "id" | "name">[];
   lockFollower: boolean; edit?: string; fee?: string;
 };
@@ -38,7 +39,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   total?: Price; known?: Price; missing?: number; standardCost?: Price; cost?: Price; difference?: Price; reference?: boolean;
 };
 export type Panel = {type: Action; row?: BomRow; slot?: string};
-export type Page = "actual" | "bom" | "log";
+export type Page = "actual" | "assembly" | "bom" | "log";
 export type PreviewStart = {model:string;material:string;door:string;hinge:string;width:string;height:string;
   depth:string;thickness:string;baseHeight:string;selected:string[]};
 

@@ -26,6 +26,48 @@ export function useFittingData(context?:ModelContext) {
   return { records,setRecords,status };
 }
 
+type Loaded = { key:string; mesh?: MeshData; error?:string };
+
+export function useAssemblyMeshes(mounts:Mount[]) {
+  const [files,setFiles]=useState<Record<string,Loaded>>({});
+  const [attempt,retry]=useState(0);
+  const inputs=Array.from(new Map(mounts.map(({material:m})=>
+    [m.id,[m.id,m.meshUrl,m.version,m.fitting?.digest] as const])).values());
+  const key=JSON.stringify(inputs);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const save=(id:string,file:Loaded)=>{
+      if (!controller.signal.aborted) setFiles(prev=>({...prev,[id]:file}));
+    };
+    for(const input of inputs) {
+      const [id,url,,digest]=input, name=JSON.stringify(input);
+      if (!url || files[id]?.key===name && files[id].mesh) continue;
+      fetch(assetUrl(url),{signal:controller.signal,cache:"no-cache"}).then(async r=>{
+        if(!r.ok) throw new Error();
+        const bytes=await r.arrayBuffer();
+        if(digest && globalThis.crypto?.subtle) {
+          const hash=await crypto.subtle.digest("SHA-256",bytes);
+          if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")!==digest) {
+            save(id,{key:name,error:"模型与定位版本不符"}); return;
+          }
+        }
+        const mesh:MeshData=JSON.parse(new TextDecoder().decode(bytes));
+        if(!mesh.parts?.some(p=>p.vertices?.length && p.triangles?.length)) throw new Error();
+        save(id,{key:name,mesh});
+      }).catch(()=>save(id,{key:name,error:"模型读取失败"}));
+    }
+    return ()=>controller.abort();
+  },[key,attempt]);
+  const assets:Record<string,MeshData>={}, errors:Record<string,string>={};
+  for(const input of inputs) {
+    const file=files[input[0]];
+    if (file?.key!==JSON.stringify(input)) continue;
+    if (file.mesh) assets[input[0]]=file.mesh;
+    if (file.error) errors[input[0]]=file.error;
+  }
+  return {assets,errors,reload:()=>retry(n=>n+1)};
+}
+
 export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pending?:Pending) {
   const [assets,setAssets] = useState<Record<string,MeshData>>({});
   const [failure,setFailure] = useState("");

@@ -60,6 +60,34 @@ class FittingTests(unittest.TestCase):
                       uAxis=[-1 if right else 1, 0, 0]) for right in ([False, True] if double else [hand == "right"])]
         return dict(parts=[], faces=faces, dimensions=dict(width=width, height=height, depth=250), doorHinge=hand)
 
+    def test_assembly_freezes_root_rules_without_children_or_prices(self):
+        record = json.loads(prices.find(self.db, self.company, A)["metadata"])
+        self.save({"AE-101": dict(fitting.initial("box"), y=93)})
+        sheet = dict(spec={"model": "AE-101"}, rows=[dict(id=A, depth=0), dict(id=A, depth=1)])
+        fitting.attach_assembly(self.db, self.company, sheet, {A: dict(record, price="120")})
+        self.save({}, revision=1)
+        root, child = sheet["rows"]
+        self.assertEqual(root["fitting"]["rules"]["AE-101"]["y"], 93)
+        self.assertEqual(root["fitting"]["revision"], 1)
+        self.assertNotIn("price", root["fitting"])
+        self.assertNotIn("fitting", child)
+        self.assertEqual(fitting.latest(self.db, self.company)[(A, 1)]["revision"], 2)
+
+    def test_drawing_box_uses_back_face_and_large_lock_stays_upright(self):
+        for key, code, model, size in [(A, "FJ.A4", "FJ.A4", [270, 230, 30]),
+                                       (C, "30104000002", "JN-MS821-PLASTIC", [28, 117, 28])]:
+            meta = json.loads(prices.find(self.db, self.company, key)["metadata"])
+            meta.update(code=code, modelCode=model)
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), key))
+            self.assertEqual(fitting.defaults(meta)["size"], size)
+        for hand in ["left", "right"]:
+            parts = self.bind([self.part(A), self.part(C)], side=hand)
+            mesh = fitting.preview_mesh(self.cabinet(False, hand), parts, self.root)
+            box, lock = mesh["parts"]
+            self.assertGreater(box["vertices"][0][1], box["vertices"][2][1])
+            self.assertGreater(lock["vertices"][2][2], lock["vertices"][0][2])
+            self.assertAlmostEqual(lock["vertices"][0][0], 557.5 if hand == "left" else 42.5)
+
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
             double = model == "AE-202"

@@ -92,7 +92,7 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
             {r.line.fields.materialBom?<section className="bound-bom-summary">
               <span><strong>物料 BOM · V{r.line.fields.materialBom.revision}</strong>
               {r.line.fields.materialBom.rows.filter(row=>!row.depth).length} 项 · {r.line.fields.materialBom.units} 台</span>
-              <BomSnapshot sheet={r.line.fields.materialBom} label="查看物料清单"/>
+              <BomSnapshot hideModels sheet={r.line.fields.materialBom} label="查看物料清单"/>
             </section>:<>
             {[...(r.standardParts ?? []), ...r.line.fields.extras].length > 0 && (
               <>

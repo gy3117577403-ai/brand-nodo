@@ -18,6 +18,9 @@ MAX_COPIES = 12
 # Samples are virtual. Opening the editor never creates assignments or makes an engineering release.
 SAMPLES = {
     ("JN-ATT-010", "JN-ATT-010", 1): ("box", [342.1, 430.8, 90]),
+    ("FJ.A4", "FJ.A4", 1): ("box", [270, 230, 30]),
+    ("30104000002", "JN-MS821-PLASTIC", 1): ("lock", [28, 117, 28]),
+    ("30104000002", "JN-MS821-STAINLESS", 1): ("lock", [28, 117, 28]),
     ("JN-ATT-011", "JN-ATT-011", 1): ("box", [255.1, 307.8, 90]),
     ("30102000002", "JN-MS813-ZINC", 1): ("lock", [31, 35, 35]),
     ("30102000002", "JN-MS813-STAINLESS", 1): ("lock", [31, 35, 35]),
@@ -78,6 +81,20 @@ def defaults(meta):
     sample = SAMPLES.get((meta.get("code"), meta.get("modelCode"), meta["version"]))
     template, size = sample if sample else ("panel", None)
     return dict(template=template, size=size, revision=0, rules={key: initial(template) for key in MODELS} if sample else {})
+
+
+def attach_assembly(db, company, sheet, items):
+    """Freeze the rule alongside its model version. Never copy prices or mesh data into a rule."""
+    if sheet["spec"]["model"] not in MODELS:
+        return
+    saved = latest(db, company)
+    for row in sheet["rows"]:
+        if row["depth"]:
+            continue
+        meta = items[row["id"]]
+        definition = defaults(meta)
+        if definition:
+            row["fitting"] = saved.get((row["id"], meta["version"]), definition)
 
 
 def latest(db, company):
@@ -183,9 +200,9 @@ def axis(anchor, offset, span, inset):
     return span - offset - inset
 
 
-def pose(template, size, rule, right, width, height):
+def pose(template, size, rule, right, width, height, upright=False):
     lock = template == "lock"
-    turn = (rule["turn"] + (2 if lock and not right else 0)) % 4
+    turn = (rule["turn"] + (2 if lock and not right and not upright else 0)) % 4
     w, h = (size[1], size[0]) if turn % 2 else size[:2]
     across = rule["across"]
     if across in ("hinge", "latch"):
@@ -212,6 +229,8 @@ def bind(db, company, spec, dims, rows, *, strict=True):
             continue
         definition = saved.get((part["id"], part["version"]), default)
         template, rules = definition["template"], definition["rules"]
+        upright = template == "lock" and meta.get("modelCode", "").startswith("JN-MS821-")
+        back = template == "box" and meta.get("modelCode") == "FJ.A4"
         local = overrides(part.get("fitOverrides"), template)
         specific = local.get(rule_key(model, hinge, local), [])
         base = rules.get(rule_key(model, hinge, rules))
@@ -233,7 +252,7 @@ def bind(db, company, spec, dims, rows, *, strict=True):
                 setting["face"] = "right" if setting["face"] == "left" else "left"
             right = (setting["face"] if double else hinge) == "right"
             setting["face"] = "right" if right else "left"
-            x, y, w, h, _ = pose(template, definition["size"], setting, right, width, height)
+            x, y, w, h, _ = pose(template, definition["size"], setting, right, width, height, upright)
             rect = (right, setting["side"], x-w/2, y-h/2, x+w/2, y+h/2)
             if (rect[2] < -0.001 or rect[3] < -0.001 or rect[4] > width+.001 or rect[5] > height+.001
                     or setting["side"] == "inside" and definition["size"][2] > dims["depth"]):
@@ -249,7 +268,9 @@ def bind(db, company, spec, dims, rows, *, strict=True):
             key = "fit_" + hashlib.sha256(part["id"].encode()).hexdigest()[:16]
             part.update(state="placeable", note=("外侧" if instances[0]["side"] == "outside" else "内侧") + "试装",
                         partId=key, trialFit=dict(template=template, size=definition["size"], revision=definition["revision"],
-                                                 digest=definition.get("digest"), instances=instances))
+                                                 digest=definition.get("digest"), instances=instances,
+                                                 **({"upright": True} if upright else {}),
+                                                 **({"back": True} if back else {})))
         else:
             if instances:
                 del occupied[-len(instances):]
@@ -271,18 +292,21 @@ def preview_mesh(model, assembly, root):
         for index, rule in enumerate(fit["instances"]):
             right = (rule["face"] if double else model.get("doorHinge")) == "right"
             face = faces["door_right" if double and right else "door"]
-            x, y, _, _, turn = pose(fit["template"], fit["size"], rule, right, face["width"], face["height"])
+            x, y, _, _, turn = pose(fit["template"], fit["size"], rule, right, face["width"], face["height"], fit.get("upright"))
             # Cabinet frame is X right, Y inward, Z up. The right door's CAD U runs to the left.
             x += min(face["origin"][0], face["origin"][0] + face["uAxis"][0]*face["width"])
             y += face["origin"][2]
             inside = rule["side"] == "inside"
             depth = face["origin"][1] + (face["thickness"] if inside else 0)
-            center = (0, 0, 0) if lock else ((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, lo[2])
+            reverse = bool(fit.get("back"))
+            center = (0, (hi[1]+lo[1])/2 if fit.get("upright") else 0, 0) if lock else (
+                (lo[0]+hi[0])/2, (lo[1]+hi[1])/2, hi[2] if reverse else lo[2])
+            sign = 1 if inside != reverse else -1
             c, s = (1, 0, -1, 0)[turn], (0, 1, 0, -1)[turn]
             def transform(point):
-                a = (point[0]-center[0]) * (-1 if inside else 1)
+                a = (point[0]-center[0]) * -sign
                 b = point[1]-center[1]
-                z = (point[2]-center[2]) * (1 if inside else -1)
+                z = (point[2]-center[2]) * sign
                 return [round(x+c*a-s*b, 5), round(depth+z, 5), round(y+s*a+c*b, 5)]
             points = [transform(p) for p in verts]
             bounds = [[fn(v[i] for v in points) for i in range(3)] for fn in (min,max)]

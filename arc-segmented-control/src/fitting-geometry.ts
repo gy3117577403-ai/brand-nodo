@@ -59,7 +59,7 @@ function previewBody(root: T.Group, spec: Spec) {
     pin(root,x,18,z,5,15,fold);
   }
 }
-function previewDoor(group: T.Group, spec: Spec, hand: Hand) {
+function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean) {
   const { width: w, height: h } = panelSize(spec);
   const t = spec.gauge ?? 2;
   plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
@@ -74,7 +74,8 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand) {
     plate(group, [rx,t+15.5,h/2],[8,.9,h-54],rail,.12);
     for (let y=44; y<=h-35; y+=25) pin(group,rx,t+16,y,2.3,1,dark);
   }
-  for (const y of [44, h-44]) {
+  // In assembly mode the purchased hinges belong to the frame, not the moving leaf.
+  if (!automatic) for (const y of [44, h-44]) {
     const x = hand === "left" ? 6.6 : w-6.6;
     plate(group, [x,11,y], [12,6,50], rail);
     pin(group,x,8.5,y,4.8,39,dark,true);
@@ -84,14 +85,17 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand) {
   pin(group,stud,10,51,5,17,"#bda16a");
 }
 export type Doors = Partial<Record<Hand, T.Group>>;
-export function enclosure(spec: Spec, source?: MeshData) {
+export function matchesCabinet(spec: Spec, source?: MeshData): source is MeshData {
+  return !!source?.dimensions && (["width","depth","height"] as const).every(k => spec[k] === source.dimensions![k])
+    && (spec.model === "AE-202" ? source.parts.some(p => p.id === "door_right") :
+      !source.parts.some(p => p.id === "door_right") && source.doorHinge === spec.hinge);
+}
+
+export function enclosure(spec: Spec, source?: MeshData, automatic = false) {
   const base = new T.Group();
   const doors: Doors = {};
   const {width: w} = panelSize(spec);
-  const useCad = source?.dimensions && Object.keys(source.dimensions).every(k =>
-    spec[k as "width" | "depth" | "height"] === source.dimensions![k as "width" | "depth" | "height"])
-    && (spec.model === "AE-202" ? source.parts.some(p => p.id === "door_right") :
-      !source.parts.some(p => p.id === "door_right") && source.doorHinge === spec.hinge);
+  const useCad = matchesCabinet(spec,source);
   const hinge = useCad && source.hinge ? source.hinge : [9.1,8.5];
   const hands: Hand[] = spec.model === "AE-202" ? ["left","right"] : [spec.hinge];
   for (const hand of hands) {
@@ -103,12 +107,12 @@ export function enclosure(spec: Spec, source?: MeshData) {
     door.userData.hand = hand;
     doors[hand] = door;
     pivot.add(door);
-    if (!useCad) previewDoor(door, spec, hand);
+    if (!useCad) previewDoor(door, spec, hand, automatic);
   }
   if (!useCad) previewBody(base, spec);
   else for (const part of source.parts) {
     if (!part.vertices || !part.triangles || part.accessoryId || part.trialFit) continue;
-    const hand = part.group === "door_right" ? "right" : part.group === "door" ? "left" : undefined;
+    const hand = part.group === "door_right" ? "right" : part.group === "door" ? (spec.model === "AE-101" ? spec.hinge : "left") : undefined;
     const door = hand && doors[hand];
     const panel = part.id === "door" || part.id === "door_right";
     const object = body(door || base, geometry(part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
@@ -133,16 +137,41 @@ export function accessory(mesh: MeshData, m: Mount) {
     object.userData.color = color;
     bounds.expandByObject(object);
   }
-  if (!lock) local.position.set(-(bounds.min.x+bounds.max.x)/2, -(bounds.min.y+bounds.max.y)/2, -bounds.min.z);
+  const center = bounds.getCenter(new T.Vector3());
+  if (lock && m.material.modelCode?.startsWith("JN-MS821-")) local.position.y = -center.y;
+  if (!lock) local.position.set(-center.x,-center.y,-bounds.min.z);
+  if (m.profile === "box" && m.material.modelCode === "FJ.A4") {
+    local.rotation.y = Math.PI;
+    local.position.set(center.x,-center.y,bounds.max.z);
+  }
+  if (m.hardware === "hinge") {
+    // The hinge bore is inset from the outside of the bracket. Keep the source mesh at 1:1.
+    local.position.set(4.7-bounds.max.x,-center.y,4.5-bounds.max.z);
+  } else if (m.hardware === "ring") {
+    local.position.set(-center.x,-center.y,-31); // underside of washer
+  } else if (m.direction) {
+    local.position.set(-center.x,0,0);
+  }
   root.userData.item = m.id;
   return root;
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = m.rule.side === "inside";
-  object.position.set(m.x, inside ? (spec.gauge ?? 2) : 0, m.y);
-  // STEP X/Y form the mounting plane. Reverse X when viewing the inside of the door.
-  object.rotation.set(Math.PI/2, inside ? Math.PI : 0, 0);
-  object.rotateOnWorldAxis(new T.Vector3(0,1,0), -m.rotation * Math.PI / 2);
+  if (m.hardware === "ring") {
+    object.position.set(m.x,(spec.depth+20)/2,m.y);
+    object.rotation.set(Math.PI,0,0);
+  } else if (m.hardware === "hinge") {
+    object.position.set(m.x,8.5,m.y);
+    object.rotation.set(Math.PI/2,0,m.hand === "left" ? Math.PI : 0);
+  } else if (m.direction) {
+    object.position.set(m.x,18,m.y);
+    object.rotation.set(Math.PI,m.direction*Math.PI/2,0);
+  } else {
+    object.position.set(m.x, inside ? (spec.gauge ?? 2) : 0, m.y);
+    // STEP X/Y form the mounting plane. Reverse X when viewing the inside of the door.
+    object.rotation.set(Math.PI/2, inside ? Math.PI : 0, 0);
+    object.rotateOnWorldAxis(new T.Vector3(0,1,0), -m.rotation * Math.PI / 2);
+  }
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
       const tint = m.issue ? "#d46049" : m.profile === "lock" ? "#208d8f" : "#429b9b";

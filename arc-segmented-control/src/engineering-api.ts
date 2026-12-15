@@ -401,8 +401,10 @@ export const getModelProjects = (signal: AbortSignal) =>
   request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, signal);
 export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
-export const previewLocalBom = (id: string, revision: number) =>
-  request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision });
+export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
+  request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision }, signal);
+export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts">, signal?:AbortSignal) =>
+  request<import("./bom-data").Sheet>(projectPath(id) + "/assembly", draft, signal);
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);
 export const deleteLocalModelProject = (id: string) =>

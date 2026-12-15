@@ -103,7 +103,8 @@ export function QuoteBom({quote,line,fields:f,edit,disabled,locked,unsaved,confi
     {needsApply&&<small role="status">参数或价档有变化，请核对后应用清单。</small>}
     {sheet&&!!sheet.warnings.length&&<small role="alert">{sheet.warnings[0]}</small>}
     <div className="bound-bom-actions">
-      {saved&&<BomSnapshot sheet={saved} label={"查看 V"+saved.revision} history={async v=>
+      {sheet&&!pending&&!fail&&<BomSnapshot sheet={sheet} label="三维装配" assembly context={{quote,line:line.key}}/>}
+      {saved&&<BomSnapshot sheet={saved} context={{quote,line:line.key}} label={"查看 V"+saved.revision} history={async v=>
         (await previewLineBom<Result>(quote,line.key,{revision:line.revision,history:v})).sheet}/>}
       {!locked&&<Button type="button" size="sm" variant={!active||needsApply?"primary":"secondary"} disabled={disabled||pending}
         onClick={()=>void open()}><Settings2 size={15}/>{!active?"采用新 BOM":!update&&saved?"按现价调整":"核对与调整"}</Button>}
@@ -122,7 +123,7 @@ export function QuoteBom({quote,line,fields:f,edit,disabled,locked,unsaved,confi
         <Button size="sm" type="button" disabled={!allowSend||disabled} onClick={()=>setPrompt(true)}>
           交核算岗<ArrowRight size={14}/></Button></>}
     </div>}
-    {editor&&<BomStudio info={editor.info} scope={f.model} close={()=>setEditor(undefined)} link={{...editor,plan:base,
+    {editor&&<BomStudio info={editor.info} scope={f.model} close={()=>setEditor(undefined)} link={{...editor,context:{quote,line:line.key},plan:base,
       compute:async plan=>(await request(plan)).sheet,apply:plan=>{
         setEditor(undefined);
         edit({...f,bomEnabled:true,bomPlan:plan,frontDoor:f.model==="AE-101"?"SINGLE":"DOUBLE"});

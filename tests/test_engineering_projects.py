@@ -489,6 +489,27 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def test_live_assembly_uses_unsaved_dimensions_without_writing_or_submitting(self):
+        from test_quote_bom import library
+        library(self.server.db_path)
+        key, view, draft = self.local_archive()
+        previous = view["workingDraft"]
+        draft["dimensions"]["height"] = "1100"
+        draft.update(price=300, materialBom={"rows": []})
+        result = self.project(key, "/assembly", draft)
+        self.assertEqual(result["spec"]["height"], 1100)
+        self.assertEqual(result["units"], 1)
+        codes = [r["code"] for r in result["rows"]]
+        self.assertIn("30104000002", codes)
+        self.assertNotIn("30102000002", codes)
+        self.assertNotIn("price", result["rows"][0])
+        self.assertEqual(self.project(key)["workingDraft"], previous)
+        self.assertEqual(self.project(key)["activeRevision"], 1)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM material_bom_versions").fetchone()[0], 0)
+        self.denied(422, lambda: self.project(key, "/assembly", dict(draft, parts=[{}])))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, "/assembly", draft))
+
     def test_local_bom_reads_a_ready_revision_only_and_keeps_draft(self):
         from test_quote_bom import library
         library(self.server.db_path)

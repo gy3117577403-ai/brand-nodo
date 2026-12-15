@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Box, Check, ChevronDown, Move, Plus, RotateCcw, X } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
+import { hardware } from "./assembly-layout";
 import { FittingStage } from "./fitting-stage";
 import { CabinetBar, MoreRules, Position, RestoreRules } from "./fitting-controls";
 import { asTrial, label, useFittingData, useTrial, type Pending } from "./fitting-data";
@@ -175,13 +176,14 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
               <div className="fit-product"><Thumb m={current}/><div><strong>{current.name}</strong>
                 <small>{lock ? label(current) : current.code}</small></div></div>
               <div className="fit-tags"><span>{editing ? dirty(current) ? "未保存" : current.fitting!.revision ?
-                "规则 V"+current.fitting!.revision : r ? "示例尺寸" : "待设置" : viewOnly ? "仅预览" : "仅本工程"}</span>
+                "规则 V"+current.fitting!.revision : r ? "示例尺寸" : hardware(current) ? "整柜自动定位" : "待设置" : viewOnly ? "仅预览" : "仅本工程"}</span>
                 {selected && <span>{selected.w} × {selected.h} mm</span>}</div>
               {selected && <>
                 <Position spec={spec} m={selected} change={change}/>
                 {(lock || manualLock) && <span className={manualLock?"fit-warning":""}>{lockHint(spec)}</span>}
                 {editing && <MoreRules key={current.id+spec.model} rules={rules} spec={spec} apply={editRules}/>}
               </>}
+              {editing && hardware(current) && <small>在 BOM 的「三维装配」中查看。保存门板规则将替代自动定位。</small>}
               {editing && !r && <button type="button" className="fit-create"
                 onClick={()=>{editRules({...rules,[spec.model]:initialRule(current.fitting!.template)}); setOpen(undefined);}}>
                 <Plus/>添加 {spec.model} 安装规则</button>}

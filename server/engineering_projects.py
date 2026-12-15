@@ -504,6 +504,39 @@ def apply_hole_batch(db, row, task, data):
     return save_draft(db, row, task, {"version": data["draftVersion"], "base": json.loads(row["draft_base"]), "value": value})
 
 
+def draft_inputs(db, row, task, active, draft):
+    baseline = json.loads(active["payload"]) if active else {}
+    orig = cabinet.cabinet_specs(task) if task is not None else cabinet.cabinet_specs(None, json.loads(row["initial"]))
+    if task is None and active:
+        orig = cabinet.preview_summary(active)
+    sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
+    sheet.setdefault("body", orig["sheetStock"]["body"])
+    dims = cabinet.dimensions(draft["dimensions"])
+    specs = {"kind": "cabinet", "model": draft["model"],
+             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), "sheetStock": sheet, **dims}
+    proposal = cabinet.cabinet_specs(None, specs)
+    source_parts = assembly.source_parts(db, task) if task is not None else []
+    previous = baseline.get("assembly")
+    selected = assembly.selections(db, row, source_parts, previous, draft["parts"], saved_draft=True)
+    return baseline, orig, dims, proposal, selected
+
+
+def preview_assembly(db, company, member, reference, data):
+    """Resolve unsaved edits against the same project and stock as generation, without a CAD job."""
+    row, task = find(db, company, member, reference)
+    need(isinstance(data, dict), "请先选择工程规格。")
+    draft = clean_draft({k: data.get(k) for k in ("model", "dimensions", "doorHinge", "sheetStock", "parts")})
+    active = active_model(db, row, task)
+    _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
+    material_catalog.validate_parts(db, company, proposal, parts)
+    original = {}
+    if task is not None and engineering.configuration_packet(task).get("materialBom"):
+        original = json.loads(changes.line_record(db, task)["fields"])
+    fields = quote_bom.engineering_fields(proposal, original)
+    sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None)
+    return quote_bom.for_technical(sheet)
+
+
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):
     need(type(version) is int and version > 0, "请选择已保存的工程草稿。")
     if task is not None:
@@ -518,21 +551,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     need(json.loads(row["draft_base"]) == base, "当前工程基线已更新，请核对后再生成。", 409)
 
     draft = json.loads(row["draft"])
-    baseline = json.loads(active["payload"]) if active else {}
-    orig = cabinet.cabinet_specs(task) if task is not None else cabinet.cabinet_specs(None, json.loads(row["initial"]))
-    if task is None and active:
-        orig = cabinet.preview_summary(active)
-    sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
-    sheet.setdefault("body", orig["sheetStock"]["body"])
-    dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"],
-             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), "sheetStock": sheet, **dims}
-    proposal = cabinet.cabinet_specs(None, specs)
-    source_parts = assembly.source_parts(db, task) if task is not None else []
-    previous = baseline.get("assembly")
-    parts = assembly.placement(task if task is not None else row, proposal, dims, assembly.selections(
-        db, row, source_parts, previous, draft["parts"], saved_draft=True,
-    ), local=task is None, db=db)
+    baseline, orig, dims, proposal, selected = draft_inputs(db, row, task, active, draft)
+    parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db)
     material_catalog.validate_parts(db, row["company"], proposal, parts)
     holes = draft["holes"]
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)

@@ -406,5 +406,6 @@ def compose(db, company, actor, key, revision, data, prior, prices):
                   changes=changes(base, latest), comparison=comparison, document=key, title=title,
                   revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
                   cabinet=cabinet)
+    material_catalog.fittings.attach_assembly(db, company, result, items)
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

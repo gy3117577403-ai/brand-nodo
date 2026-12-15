@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
+import { fixedToBody } from "./assembly-layout";
 import { accessory, disposeTree, enclosure, locate, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type SceneProps = {
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
-  focusField?: (key: "x" | "y") => void; compact?: boolean;
+  automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
 };
 type Pointer = { x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
   item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
@@ -37,7 +38,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   let props = first;
   let base: T.Group | undefined, doors: Doors = {};
   const pieces = new Map<string, { object: T.Group; mesh: MeshData }>();
-  let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = true;
+  let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
   let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
   // Pin the close-up camera to the point picked at zoom time. Dragging a part must not move its own coordinate frame.
   let focus: Pick<Mount,"x"|"y"> | undefined;
@@ -56,7 +57,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   function guideLines() {
     const m = props.selected;
     const group = m && doors[m.hand];
-    const visible = !!m && group && guides && (m.rule.side === "inside" ? door > .84 : door < .3);
+    const visible = !!m && !m.hardware && group && guides && (m.rule.side === "inside" ? door > .84 : door < .3);
     overlay.style.visibility = visible ? "visible" : "hidden";
     if (!visible || !group || !m) return;
     const screen = (x: number, y: number) => point(group.localToWorld(new T.Vector3(x,0,y)));
@@ -123,12 +124,20 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
     if (focus && selected && doors[selected.hand]) {
-      const m = selected, group = doors[m.hand]!;
+      const m = selected, group = fixedToBody(m) ? base : doors[m.hand]!;
+      const y = m.hardware==="ring" ? (depth+20)/2 : m.hardware==="hinge" ? 8.5 : 0;
       for (const u of [-1,1]) for (const v of [-1,1]) {
-        include(group.localToWorld(new T.Vector3(focus.x+u*Math.max(75,m.w*.64),0,focus.y+v*Math.max(75,m.h*.64))));
+        include(group.localToWorld(new T.Vector3(focus.x+u*Math.max(75,m.w*.64),y,focus.y+v*Math.max(75,m.h*.64))));
       }
     } else {
       for (const x of [0,width]) for (const y of [0,depth]) for (const z of [0,height]) include(new T.Vector3(x,y,z));
+      for (const m of props.mounts) {
+        if (m.hardware === "ring") include(new T.Vector3(m.x,(depth+20)/2,height+57));
+        if (m.issue && !fixedToBody(m)) {
+          const group=doors[m.hand];
+          if (group) for (const s of [-1,1]) include(group.localToWorld(new T.Vector3(m.x,0,m.y+s*m.h/2)));
+        }
+      }
       for (const group of Object.values(doors)) {
         for (const x of [0,panelSize(spec).width]) for (const z of [0,height]) {
           include(group.localToWorld(new T.Vector3(x,0,z)));
@@ -163,7 +172,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const { spec, cabinet, mounts, selected } = props;
     if (!base || old.cabinet !== cabinet || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
       if (base) { disposeTree(base); pieces.clear(); }
-      const fresh = enclosure(spec,cabinet);
+      const fresh = enclosure(spec,cabinet,props.automatic);
       base = fresh.base; doors = fresh.doors;
       scene.add(base);
       const len = Math.max(spec.width, spec.height, spec.depth, 100);
@@ -173,9 +182,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       fill.target.position.copy(light.target.position);
       Object.assign(light.shadow.camera, { left: -len*1.7, right: len*1.7, bottom: -len*1.7, top: len*1.7, near: .1, far: len*9 });
       light.shadow.camera.updateProjectionMatrix();
-      if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || focus) home();
+      if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || (focus && !props.automatic)) home();
     }
     if (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id)) home();
+    if (focus && selected && props.automatic) focus={x:selected.x,y:selected.y};
     for (const [id, entry] of pieces) {
       const m = mounts.find(p => p.id === id);
       if (!m || props.assets[m.material.id] !== entry.mesh) {
@@ -183,7 +193,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       }
     }
     for (const m of mounts) {
-      const mesh = props.assets[m.material.id], door = doors[m.hand];
+      const mesh = props.assets[m.material.id], door = fixedToBody(m) ? base : doors[m.hand];
       if (!mesh || !door) continue;
       let piece = pieces.get(m.id);
       if (!piece) {
@@ -309,13 +319,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     focus() {
       const m = props.selected;
       if (!m) return;
-      if (props.open !== (m.rule.side==="inside")) {
-        props.setOpen(m.rule.side==="inside");
+      const inside=m.rule.side==="inside" && m.hardware!=="ring";
+      if (props.open !== inside) {
+        props.setOpen(inside);
         requestAnimationFrame(()=>{ if (!disposed) { focus={x:m.x,y:m.y}; draw(); } });
       }
       focus = focus ? undefined : {x:m.x,y:m.y}; magnification = 1; pan.set(0,0,0);
-      az = m.rule.side === "inside" ? (m.hand === "right" ? -1 : 1)*Math.PI*.18 : 0;
-      pitch = .02;
+      az = m.hardware==="hinge" ? (m.hand==="right"? .46 : -.46) :
+        inside ? (m.hand === "right" ? -1 : 1)*Math.PI*.18 : 0;
+      pitch = m.hardware==="ring" ? .35 : .02;
       draw();
     },
     front() { home(); az = 0; pitch = 0; draw(); },
@@ -339,7 +351,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
 export function FittingStage(props: SceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null), overlay = useRef<SVGSVGElement>(null);
   const live = useRef<ReturnType<typeof renderStage> | null>(null);
-  const [show,setShow] = useState(true);
+  const [show,setShow] = useState(!props.automatic);
   const [error,setError] = useState(false);
   useLayoutEffect(() => {
     try { live.current = renderStage(canvas.current!,overlay.current!,props); }
@@ -368,7 +380,7 @@ export function FittingStage(props: SceneProps) {
       <button type="button" aria-label="正视" title="正视" onClick={() => live.current?.front()}><Maximize/></button>
       <button type="button" aria-label="定位零件" title="定位零件" disabled={!props.selected}
         onClick={() => live.current?.focus()}><Focus/></button>
-      <button type="button" aria-label="显示尺寸" title="显示尺寸" aria-pressed={show} onClick={() => {
+      <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
         setShow(!show); live.current?.guides(!show);
       }}><Ruler/></button>
       <button type="button" aria-label="复位视角" title="复位视角" onClick={() => live.current?.reset()}><RotateCcw/></button>

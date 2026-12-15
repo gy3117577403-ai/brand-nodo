@@ -14,10 +14,11 @@ export type Rule = {
   x: number; y: number; turn: number;
   minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
 };
-export type Definition = { revision: number; template: Profile; size: Size | null; rules: Rules };
+export type Definition = { digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
+  hardware?: "hinge" | "ring" | "long" | "short"; direction?: 1 | -1;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
   hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string;
 };
@@ -95,7 +96,8 @@ export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, 
   const profile = material.fitting!.template;
   const hand = spec.model === "AE-101" ? spec.hinge : rule.face;
   const lock = profile === "lock";
-  const rotation = (rule.turn + (lock && hand === "left" ? 2 : 0)) % 4;
+  const flipLock = lock && hand === "left" && !material.modelCode?.startsWith("JN-MS821-");
+  const rotation = (rule.turn + (flipLock ? 2 : 0)) % 4;
   const [w, h] = rotation % 2 ? [size[1], size[0]] : size;
   const { width, height } = panelSize(spec);
   const x = axis(anchor(rule.across, hand), rule.x, width, lock ? 0 : w / 2);

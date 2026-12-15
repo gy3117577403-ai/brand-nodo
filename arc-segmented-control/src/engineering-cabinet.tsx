@@ -15,6 +15,8 @@ import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineerin
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { FitStudio, LiveTrial } from "./fitting-studio";
+import { EngineeringAssembly } from "./engineering-assembly";
+import { isAE } from "./fitting-layout";
 import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
@@ -148,6 +150,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [trial,setTrial] = useState<string>();
+  const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
@@ -526,12 +529,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202") : spec?.boards ?? [];
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
-  const trialSource = visibleDraft && editing && !incomplete && items.length && (local || !working || showDraftModel)
+  const trialSource = visibleDraft && editing && !incomplete && (local || !working || showDraftModel)
     ? {...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness} : undefined;
-  const trialDimensions = !drawingMode && !holeMode && trialSource ? trialSource.dimensions : undefined;
+  const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
+  const available=!drawingMode && !holeMode && isAE((trialSource ?? selected ?? spec)?.model) &&
+    !!(trialSource || (local && revision?.state==="ready") || frozenBom);
+  const trialDimensions = available && automatic && trialSource ? trialSource.dimensions : undefined;
   function openTrial(id?:string) {
     setShowDraftModel(true);
     setModelMode("cabinet");
+    setAutomatic(true);
     setTrial(id ?? trialSelection);
   }
   const revisionOptions = configuration?.previews.map(preview => ({
@@ -693,6 +700,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             standardLabel={local ? "柜型标配" : undefined}
             canRequest={canRequest && !draft} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}
             onSelect={part => {
+              setAutomatic(false);
               setSelectedPart(part);
               const inside = !selected?.parts?.find(p=>p.partId===part)?.note.startsWith("外侧");
               setDoorsOpen(inside);
@@ -712,6 +720,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 + dimensionFields.map(([key]) => (trialDimensions ?? (selected ?? spec).dimensions)[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
+            {available && <Button size="sm" variant="secondary" onClick={()=>setAutomatic(value=>!value)}>
+              {automatic?"查看原模型":"三维装配"}</Button>}
             {!local && visibleDraft && working && <Button size="sm" variant="secondary" onClick={() => {
               setShowDraftModel(value => !value);
               setModelMode("cabinet");
@@ -737,9 +747,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : trialSource
-          ? <LiveTrial items={items} source={trialSource} id={trialSelection} select={selectTrial} edit={openTrial}
-              cabinet={matchingGeometry?modelMesh.mesh:undefined} fallback={model}/> : model}
+        : available && automatic ? <EngineeringAssembly project={taskId} revision={revision?.revision}
+            draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom}
+            selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
+            cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
+            fallback={trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}
+              select={selectTrial} edit={openTrial} cabinet={matchingGeometry?modelMesh.mesh:undefined} fallback={model}/>:model}/>
+          : model}
         {drawingMode && workflow}
       </section>
     </div>}
