@@ -1,3 +1,4 @@
+import linkage from "./ae-linkage.json" with {type:"json"};
 import type { PriceRecord } from "./price-library-api";
 
 export type Hand = "left" | "right";
@@ -50,10 +51,13 @@ export function getSpec(source?: Source): Spec {
   if (source?.gauge) spec.gauge = source.gauge;
   return spec;
 }
-export function initialRule(profile: Profile): Rule {
+export const lockEdge = (model:Model, modelCode?:string) =>
+  linkage.lockEdges[modelCode?.startsWith("JN-MS821-")?"MS821":"MS813"][model];
+
+export function initialRule(profile: Profile, model:Model="AE-101", modelCode?:string): Rule {
   const lock = profile === "lock";
   return { enabled: true, face: "right", side: lock ? "outside" : "inside", across: lock ? "latch" : "center",
-    vertical: lock ? "center" : "bottom", x: lock ? 52.5 : 0, y: lock ? 0 : 60, turn: 0 };
+    vertical: lock ? "center" : "bottom", x: lock ? lockEdge(model,modelCode) : 0, y: lock ? 0 : 60, turn: 0 };
 }
 export const panelSize = (spec: Spec) => ({
   width: spec.model === "AE-202" ? (spec.width - 10) / 2 : spec.width - 5, height: spec.height - 6,

@@ -195,7 +195,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
               </>}
               {editing && hardware(current) && <small>在 BOM 的「三维装配」中查看。保存门板规则将替代自动定位。</small>}
               {editing && !r && <button type="button" className="fit-create"
-                onClick={()=>{editRules({...rules,[spec.model]:initialRule(current.fitting!.template)}); setOpen(undefined);}}>
+                onClick={()=>{editRules({...rules,[spec.model]:initialRule(current.fitting!.template,spec.model,current.modelCode)}); setOpen(undefined);}}>
                 <Plus/>添加 {spec.model} 安装规则</button>}
               {editing && current.fitting!.revision>0 && <RestoreRules key={current.id+":"+current.fitting!.revision}
                 material={current} apply={editRules}/>}
@@ -218,8 +218,9 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
                     onClick={()=>{
                       if (editing && current) {
                         const saved = current.fitting!.rules;
-                        const {x,y,turn,side,face,across,vertical} = saved[key] ?? saved[spec.model] ?? initialRule(current.fitting!.template);
-                        editRules({...rules,[key]:{...(r??initialRule(current.fitting!.template)),x,y,turn,side,face,across,vertical}});
+                        const base = initialRule(current.fitting!.template,spec.model,current.modelCode);
+                        const {x,y,turn,side,face,across,vertical} = saved[key] ?? saved[spec.model] ?? base;
+                        editRules({...rules,[key]:{...(r??base),x,y,turn,side,face,across,vertical}});
                       } else adjust(null);
                       setOpen(undefined);
                     }}><RotateCcw/>重置位置</button>

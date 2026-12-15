@@ -1,14 +1,11 @@
 """AE assembly specifications. Lengths describe a trial fit and never select a rate or change a quantity."""
 from decimal import Decimal, ROUND_HALF_UP
-import json
 import math
-from pathlib import Path
 
 import material_fittings as fitting
 from workspace_common import encoded, need
 
-PROFILE = json.loads((Path(__file__).resolve().parents[1] /
-                      "arc-segmented-control/src/ae-linkage.json").read_text(encoding="utf-8"))
+PROFILE = fitting.AE_PROFILE
 VERSION = PROFILE["version"]
 DEFAULTS = PROFILE["defaults"]
 SEAL = "30215000004"

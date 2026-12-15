@@ -1,6 +1,6 @@
 import type { Mount, Spec } from "./fitting-layout";
 import type { Angles } from "./hinge-layout";
-import { kindOf } from "./lock-pattern";
+import { kindOf, recommended } from "./lock-pattern";
 import { advance, closed, goalPose, motionLabel, samePose, type Pose, type TrialMotion } from "./lock-motion";
 import { createClearance, contactText, type Contact } from "./lock-clearance";
 
@@ -41,8 +41,9 @@ export function playback(report:(r:Reading)=>void) {
       const end={...previous,release:pose.release};
       pose=closed;
       check(advance(closed,end,Infinity,independent));
-      if (spec.model==="AE-202" && mounts.some(m=>kindOf(m)==="MS821"&&m.x===35&&m.hand==="right"))
-        tip="可将锁边距调至 38 mm 再试装";
+      const previousLock=mounts.find(m=>kindOf(m)==="MS821"&&m.x===35&&m.hand==="right");
+      if(spec.model==="AE-202" && previousLock)
+        tip="可将锁边距调至 "+recommended(previousLock,spec).x+" mm 再试装";
     }
     goal=next;
     if(!hasLocks)pose={...pose,release:next.release};

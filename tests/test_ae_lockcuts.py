@@ -59,13 +59,14 @@ class LockTests(unittest.TestCase):
         sheet = self.fixture.sheet(fixtures.step(lift=30))
         group, = sheet["lockPlan"]
         top, bottom, middle = group["holes"]
-        self.assertEqual((group["face"], group["edge"], group["y"]), ("door_right", 35, 577))
+        self.assertEqual((group["face"], group["edge"], group["y"]), ("door_right", 38, 577))
         self.assertEqual((top["v"], bottom["v"], middle["v"]), (605.5, 548.5, 577))
         self.assertEqual((middle["diameter"], top["width"], top["height"]), (5.2, 18.5, 49))
         self.assertEqual(top["contour"][4:6], [[3, 21.5, 1], [-3, 21.5, 0]])
         self.assertEqual(bottom["contour"], [[-x, -y, b] for x, y, b in top["contour"]])
         self.assertEqual(sheet["linkage"]["drive"]["shaft"], group["y"]-15)
-        self.assertEqual(middle["u"], 460)
+        self.assertEqual(sheet["linkage"]["drive"]["x"], 38)
+        self.assertEqual([h["u"] for h in group["holes"]], [457, 457, 457])
         changed = request()
         custom = {group["id"]: dict(rule=dict(group["rule"], y=-48, x=36, allowance=.1))}
         locks.apply(changed, sheet, locks.options(custom))
@@ -73,10 +74,37 @@ class LockTests(unittest.TestCase):
         self.assertEqual((a["width"], b["height"], c["diameter"], c["v"], c["u"]), (18.7, 49.2, 5.4, 529, 459))
         self.assertRaises(Problem, locks.options, {group["id"]: dict(rule=dict(group["rule"], allowance=.501))})
 
+    def test_ms821_shift_changes_only_active_door_bores_and_drive_axis(self):
+        # A saved rule (including the old default) keeps its own station.
+        for reverse in (True, False):
+            fresh = self.fixture.sheet(fixtures.step(reverse=reverse))
+            old = copy.deepcopy(fresh)
+            row = fixtures.by_code(old, "30104000002")
+            row["fitting"]["rules"]["AE-202"]["x"] = 35
+            fixtures.link.attach(old, old["linkage"])
+            old["lockPlan"] = locks.plan(old)
+            snapshot = copy.deepcopy(old)
+            for data, edge in [(old, 35), (fresh, 38)]:
+                drive = data["linkage"]["drive"]
+                self.assertEqual((drive["x"], drive["shaft"]), (edge, 532))
+                payload = request()
+                locks.apply(payload, data)
+                cuts = payload["parameters"]["holes"]
+                self.assertEqual([(c["face"], c["u"]) for c in cuts], [("door_right", 495-edge)]*3)
+                self.assertEqual([c["v"] for c in cuts], [575.5, 518.5, 547])
+                self.assertEqual(len(payload["parameters"]["lockHoleIds"]), 3)
+            self.assertEqual(old, snapshot)
+            self.assertEqual(fixtures.rod_lengths(fresh), fixtures.rod_lengths(old))
+            self.assertEqual(fresh["total"], old["total"])
+        # The old native blank still needs its original cut locations for restoration.
+        blank = dict(configuration=dict(version=2, kind="double"), width=1000, height=1100)
+        self.assertEqual([h["u"] for h in locks.template_holes(blank)], [460]*3)
+        self.assertEqual(locks.template_holes(dict(blank, lockMachining=1)), [])
+
     def test_keeper_confirm_is_per_position_no_old_hole_on_removal(self):
         sheet = self.fixture.sheet(spec=dict(fixtures.DOUBLE, height=750))
         group, = sheet["lockPlan"]
-        self.assertEqual(group["kind"], "MS813")
+        self.assertEqual((group["kind"], group["edge"]), ("MS813", 35))
         self.assertFalse(group["confirmed"])
         self.assertRaisesRegex(Problem, "锁扣", locks.apply, request(), sheet)
         initial = request()

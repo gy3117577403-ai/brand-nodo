@@ -1,6 +1,6 @@
 import type { CabinetHole, CutContour } from "./engineering-api";
 import type { LinkSettings } from "./ae-linkage";
-import { panelSize, type Hand, type Mount, type Rule, type Spec } from "./fitting-layout";
+import { lockEdge, panelSize, type Hand, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type LockPlan = {
   id:string; kind:"MS813"|"MS821"; hand:Hand; rule:Rule; x:number; y:number; u:number; edge:number;
@@ -12,8 +12,7 @@ export const kindOf=(m?:Mount)=>m?.profile!=="lock" ? undefined :
   m.material.modelCode?.startsWith("JN-MS813-") ? "MS813" : undefined;
 
 export function recommended(m:Mount,spec:Spec):Rule {
-  const dual=spec.model==="AE-202";
-  return {...m.rule,side:"outside",face:"right",across:"latch",x:dual?35:kindOf(m)==="MS821"?56:52.5,turn:0};
+  return {...m.rule,side:"outside",face:"right",across:"latch",x:lockEdge(spec.model,m.material.modelCode),turn:0};
 }
 
 // Drawing coordinates. Keep signed semicircular bulges all the way to the door sketch.

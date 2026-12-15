@@ -88,6 +88,22 @@ class FittingTests(unittest.TestCase):
             self.assertGreater(lock["vertices"][2][2], lock["vertices"][0][2])
             self.assertAlmostEqual(lock["vertices"][0][0], 541.5 if hand == "left" else 58.5)
 
+    def test_large_lock_width_reference_and_saved_rule_priority(self):
+        for key, suffix in [(C, "PLASTIC"), (D, "STAINLESS")]:
+            meta = json.loads(prices.find(self.db, self.company, key)["metadata"])
+            meta.update(code="30104000002", modelCode="JN-MS821-"+suffix)
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), key))
+            definition = fitting.defaults(meta)
+            self.assertEqual({k:r["x"] for k,r in definition["rules"].items()}, {"AE-101":56,"AE-202":38})
+            parts = self.bind([self.part(key)], "AE-202", "", 1000, 1100)
+            mesh = fitting.preview_mesh(self.cabinet(True, "", 1000, 1100), parts, self.root)
+            self.assertAlmostEqual(mesh["parts"][0]["vertices"][0][0], 500+2.5+38)
+            saved = copy.deepcopy(definition)
+            saved["rules"]["AE-202"]["x"] = 35
+            saved["revision"] = 1
+            item = dict(meta, id=key, meshUrl="sample")
+            self.assertEqual(fitting.describe(item, {(key, 1):saved})["fitting"]["rules"]["AE-202"]["x"], 35)
+
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
             double = model == "AE-202"

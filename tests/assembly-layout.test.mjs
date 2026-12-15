@@ -10,7 +10,7 @@ const hook=registerHooks({resolve(name, context, next) {
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
 const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
-const {lockPattern}=await import("../arc-segmented-control/src/lock-pattern.ts");
+const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
@@ -21,9 +21,9 @@ const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
-  const rule=initialRule(template);
+  const rule=model=>initialRule(template,model,modelCode);
   return {id:code,version:1,code,modelCode,meshUrl:"test",name:code,
-    fitting:{template,revision:0,size,rules:size?{"AE-101":rule,"AE-202":rule}:{}}};
+    fitting:{template,revision:0,size,rules:size?{"AE-101":rule("AE-101"),"AE-202":rule("AE-202")}:{}}};
 };
 const hinge=make("30209000001"), ring=make("30315000020"), short=make("30199000155"), long=make("30199000156");
 const small=make("30102000002","JN-MS813-ZINC","lock",[31,35,35]);
@@ -354,11 +354,11 @@ test("External core and internal tongue follow named features, independent of ca
   }
 });
 
-function lockScene(s=spec,lock=small,x=s.model==="AE-202"?35:lock===big?56:52.5,reverse=false) {
+function lockScene(s=spec,lock=small,x,reverse=false) {
   const items=lock===big?[lock,short,long]:[lock];
   const data=sheet(items.map(m=>[m]),{...s,thickness:1.5});
-  const rule={...initialRule("lock"),x};
-  return planAssembly(data,items,[],false,2,{...defaultLink,reverse},{[lock.id+"/0"]:{rule}});
+  const custom=x===undefined?undefined:{[lock.id+"/0"]:{rule:{...initialRule("lock"),x}}};
+  return planAssembly(data,items,[],false,2,{...defaultLink,reverse},custom);
 }
 
 test("The lock finishes turning before either leaf moves, including reversals and skipped frames",()=>{
@@ -413,7 +413,7 @@ test("MS813 turns about the spindle on either hand without moving the escutcheon
 
 test("MS821 retracts each rigid rod in its assigned guide and returns to the same station",()=>{
   for(const box of [spec,{...spec,hinge:"left"},double])for(const reverse of [false,true]){
-    const {spec:s,mounts:[lock,...rods]}=lockScene(box,big,box===double?38:56,reverse);
+    const {spec:s,mounts:[lock,...rods]}=lockScene(box,big,undefined,reverse);
     assert.equal(rods.length,2);
     const snapshot=JSON.stringify([lock,...rods]),depths=[];
     const before=lockPattern(lock,s);
@@ -457,9 +457,37 @@ test("Swept contacts detect a locked tongue within a fraction of a degree and cl
   }
 });
 
+test("Only the dual MS821 defaults to 38 mm, including alignment, all three cuts and both rods",()=>{
+  for(const code of ["JN-MS821-PLASTIC","JN-MS821-STAINLESS"]){
+    const lock=make(big.code,code,"lock",big.fitting.size);
+    const items=[lock,short,long];
+    for(const width of [1000,1200]){
+      const data=sheet(items.map(m=>[m]),{...double,width});
+      data.linkage={settings:defaultLink};
+      const {spec:s,mounts}=planAssembly(data,items);
+      assert.deepEqual(mounts.map(m=>m.x),[38,38,38]);
+      assert.equal(recommended(mounts[0],s).x,38);
+      assert.equal(recommended(mounts[0],spec).x,56);
+      assert.deepEqual(lockPattern(mounts[0],s).map(h=>h.u),Array(3).fill(width/2-5-38));
+      const frozen=structuredClone(data);
+      frozen.rows[0].fitting.rules["AE-202"].x=35;
+      const old=planAssembly(frozen,items).mounts;
+      assert.deepEqual(old.map(m=>m.x),[35,35,35]);
+      assert.deepEqual(old.map(m=>[m.y,m.h]),mounts.map(m=>[m.y,m.h]));
+      assert.equal(recommended(old[0],s).x,38);
+      assert.equal(frozen.rows[0].fitting.rules["AE-202"].x,35);
+    }
+  }
+  const smallLock=lockScene(double).mounts[0];
+  assert.equal(smallLock.x,35);
+  assert.equal(recommended(smallLock,double).x,35);
+  assert.equal(recommended(smallLock,spec).x,52.5);
+});
+
 test("Swept rod heads check the double-door return for either stock assignment",()=>{
-  for(const reverse of [true,false])for(const x of [35,38]){
+  for(const reverse of [true,false])for(const x of [35,undefined]){
     const {spec:s,mounts}=lockScene(double,big,x,reverse);
+    assert.deepEqual(mounts.map(m=>m.x),Array(3).fill(x??38));
     const scan=createClearance(s,mounts,defaultMotion);
     const open=goalPose(s,true,false),unlocked={...closed,release:1};
     assert.equal(scan.at(closed),undefined);
@@ -478,7 +506,7 @@ test("Swept rod heads check the double-door return for either stock assignment",
 });
 
 test("Playback tracks brief contacts through slider changes, a dragged lock and a reduced motion jump",()=>{
-  const {spec:s,mounts}=lockScene(double,big);
+  const {spec:s,mounts}=lockScene(double,big,35);
   let ui;
   const player=playback(reading=>ui=reading);
   const axis={x:9.1,y:8.5};

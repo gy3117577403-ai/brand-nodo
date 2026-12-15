@@ -1,5 +1,6 @@
 """AE trial fitting. Keep rule revisions and per-project adjustments separate from prices and manufacturing."""
 from functools import lru_cache
+from pathlib import Path
 import hashlib
 import json
 
@@ -12,6 +13,8 @@ CREATE TABLE IF NOT EXISTS material_fitting_rules(
  PRIMARY KEY(company,item,version,revision)
 );
 """
+AE_PROFILE = json.loads((Path(__file__).resolve().parents[1] /
+                         "arc-segmented-control/src/ae-linkage.json").read_text(encoding="utf-8"))
 MODELS = ("AE-101", "AE-202")
 KEYS = (*MODELS, "AE-101:left", "AE-101:right")
 MAX_COPIES = 12
@@ -31,7 +34,7 @@ def initial(template):
     lock = template == "lock"
     return dict(enabled=True, face="right", side="outside" if lock else "inside",
                 across="latch" if lock else "center", vertical="center" if lock else "bottom",
-                x=52.5 if lock else 0, y=0 if lock else 60, turn=0)
+                x=AE_PROFILE["lockEdges"]["MS813"]["AE-101"] if lock else 0, y=0 if lock else 60, turn=0)
 
 
 def number(value, low=-10000, high=10000):
@@ -85,8 +88,9 @@ def defaults(meta):
     template, size = sample if sample else ("panel", None)
     rules = {key: initial(template) for key in MODELS} if sample else {}
     if template == "lock":
-        rules["AE-101"]["x"] = 56 if meta["code"] == "30104000002" else 52.5
-        rules["AE-202"]["x"] = 35
+        kind = "MS821" if meta["code"] == "30104000002" else "MS813"
+        for model, position in rules.items():
+            position["x"] = AE_PROFILE["lockEdges"][kind][model]
     return dict(template=template, size=size, revision=0, rules=rules)
 
 
