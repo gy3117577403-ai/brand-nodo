@@ -12,7 +12,9 @@ import {
   archivePrice, isModelKind, PriceRequestError, savePrice, type PriceChange, type PriceKind, type PriceRecord,
 } from "./price-library-api";
 
-type Draft = Omit<PriceChange, "details"> & Required<PriceChange["details"]>;
+import { pricing, rateModes, type Pricing } from "./standard-config";
+
+type Draft = Omit<PriceChange, "details"> & Required<PriceChange["details"]> & { pricing: Pricing; confirmUnit: boolean };
 type Outcome = { saved: PriceRecord } | { archived: string };
 type EditIssue = { message: string; field?: "price" | "note" };
 type ModelPriceView = { editing: boolean; onEdit: () => void; recent: ReactNode };
@@ -29,6 +31,7 @@ const dateText = (date: Date) => [
 
 function initialDraft(kind: PriceKind, item?: PriceRecord): Draft {
   return {
+    pricing: item ? pricing(item) : "fixed", confirmUnit: false,
     name: item?.name ?? "",
     code: item?.code ?? "",
     category: item?.category ?? "",
@@ -99,6 +102,9 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
 
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     const next = { ...draft, [key]: value };
+    if (key === "pricing" && (value === "metre") !== (draft.pricing === "metre")) {
+      next.price = ""; next.confirmUnit = false;
+    }
     const dirty = (Object.keys(initial) as (keyof Draft)[]).some((field) => initial[field] !== next[field]);
     setDraft(dirty ? next : initial);
     onDirty(dirty);
@@ -136,12 +142,13 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   function save() {
     return run("save", async () => {
       const { price, basis, note, ...details } = draft;
+      if (model && switching && (!draft.confirmUnit || !price.trim())) throw new Error("切换单位请重新录价并确认。");
       if ((price.trim() || !model) && !note.trim()) throw new Error("请填写取价依据。");
       return { saved: await savePrice(kind, { price: price.trim(), basis, note, details }, item) };
     });
   }
 
-  const field = (key: keyof Omit<Draft, "basis">, label: string, limit: number, decimal = false) =>
+  const field = (key: keyof Omit<Draft, "basis" | "confirmUnit" | "pricing">, label: string, limit: number, decimal = false) =>
     <Input label={label} value={draft[key]} maxLength={limit} autoComplete="off"
       disabled={Boolean(pending)} inputMode={decimal ? "decimal" : undefined}
       ref={key === "price" ? priceInput : key === "note" ? sourceInput : undefined}
@@ -153,11 +160,20 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
     <Select label={label} value={draft[key]} options={options(choices)} placeholder={"请选择" + label}
       disabled={Boolean(pending)} onValueChange={(value) => change(key, value as Draft[typeof key])} />;
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
-  const unit = model ? item?.unit : rateUnit;
+  const switching = model && (draft.pricing === "metre") !== (item?.measure === "metre");
+  const unit = model ? (draft.pricing === "metre" ? "米" : item?.pieceUnit || (item?.measure === "metre" ? "件" : item?.unit)) : rateUnit;
   const priceLabel = (kind === "coating" ? "原料单价" : "单价") + (unit ? "（元/" + unit + "）" : "（元）");
   const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
   const terms = <>
+    {model && <div className="rate-method">
+      <label>计价方式<select value={draft.pricing} disabled={!!pending}
+        onChange={e=>change("pricing", e.target.value as Pricing)}>
+        {Object.entries(rateModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {switching && <label><input type="checkbox" checked={draft.confirmUnit} disabled={!!pending}
+        onChange={e=>change("confirmUnit",e.target.checked)}/>已核对新单位与用量</label>}
+    </div>}
     <div className="price-editor-basis-fields">
       {choice("basis", "价格性质", kind === "coating" ? bases.slice(0, 2) : bases)}
       {field("note", "取价依据", 240)}

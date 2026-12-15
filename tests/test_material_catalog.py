@@ -231,9 +231,17 @@ class ManagementApiTests(unittest.TestCase):
                 catalog = call(BASE + "?kind=accessory")
                 self.assertEqual(catalog["canManage"], role in mat.MANAGERS)
                 self.assertEqual(catalog["canMaintain"], role != "engineering")
+                standard = call(API + "simulate", dict(model="AE-101", width=600, height=800, depth=250,
+                                                        baseHeight=0, material="steel", hinge="right", thickness=1.5))
+                self.assertEqual("total" in standard, role != "engineering")
+                if role == "engineering":
+                    call(API + "rates", dict(rows=[]), 403)
+                    call(API + "rates?id=" + A, expected=403)
+                else:
+                    call(API + "rates?id=" + A)
                 payload = dict(action="move", ids=[A], kind="auxiliary" if role != "admin" else "accessory")
                 if role not in mat.MANAGERS:
-                    for action in ["preview", "apply", "configure", "fitting"]:
+                    for action in ["preview", "apply", "configure", "fitting", "standards"]:
                         call(API + action, payload, 403)
                     call(API + "fitting?id=" + A, expected=403)
                     call(API + "history", expected=403)

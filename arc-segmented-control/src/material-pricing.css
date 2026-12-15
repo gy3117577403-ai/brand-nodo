@@ -1,0 +1,64 @@
+.price-card .rate-link, .price-table .rate-link, .rate-quick {
+  position: relative; z-index: 1; pointer-events: auto;
+}
+.rate-link, .rate-quick button {
+  border: 0; background: none; color: var(--green-ink,var(--accent)); font: inherit; font-weight: 600;
+  border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; padding: 0;
+  min-height: 32px; max-width: 100%;
+}
+.rate-link:hover, .rate-quick button:hover { background: var(--hover); }
+.rate-link svg { flex-shrink: 0; }
+.rate-link:focus-visible, .rate-quick :focus-visible, .rate-trail summary:focus-visible, .std-tag:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+.price-card .rate-link .price-value { margin-top: 0; }
+.zone-card-row:has(.rate-link) { align-items: center; margin-top: 4px; }
+.rate-quick { padding-block: 6px; display: grid; gap: 5px; flex: 1 1 100%; min-width: 0; font-size: 13px; }
+.rate-quick > div { display: flex; align-items: center; gap: 3px; }
+.rate-quick button { justify-content: center; width: 32px; flex: none; }
+.rate-quick input, .rate-bulk :is(input:not([type=checkbox]),select), .std-ui :is(input:not([type=checkbox]),select), .rate-method select {
+  min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--surface); color: var(--foreground);
+  border: 1px solid var(--border-strong,var(--border)); border-radius: 8px; padding: 7px 10px;
+  min-height: 36px; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.rate-quick input { width: 100%; }
+.price-table .rate-quick { min-width: 170px; }
+.rate-quick button:first-of-type { color: var(--green-ink,var(--accent)); background: var(--selected,var(--surface-muted)); }
+.rate-trail { flex: 1 1 100%; margin-top: 5px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.rate-trail summary { cursor: pointer; padding: 6px 0; color: var(--foreground); font-weight: 550; }
+.rate-trail summary svg { vertical-align: middle; color: var(--text-secondary); }
+.rate-trail section { padding-block: 9px; border-top: 1px solid var(--border); }
+.rate-trail strong { display: block; color: var(--foreground); }
+.rate-method { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rate-method label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.arc-workbench-theme.rate-bulk { width: min(904px, calc(100vw - 28px)); }
+.rate-tool, .rate-tool > div, .rate-tool label, .rate-note, .rate-scroll label {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+}
+.rate-tool { flex-wrap: wrap; margin-bottom: 14px; }
+.rate-tool > input { flex: 1 1 180px; }
+.rate-tool > div { flex-wrap: wrap; margin-left: auto; }
+.rate-tool > div input { width: 87px; }
+.rate-scroll { max-height: clamp(162px,calc(100dvh - 380px),515px); overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border); border-radius: 12px; }
+.rate-scroll table { width: 100%; text-align: left; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rate-scroll th { position: sticky; top: 0; color: var(--text-secondary); background: var(--surface-muted); z-index: 1; font-weight: 550; }
+.rate-scroll :is(th,td) { padding: 9px 12px; white-space: nowrap; vertical-align: middle; }
+.rate-scroll td { border-top: 1px solid var(--border); }
+.rate-scroll td:first-child { min-width: 178px; max-width: 322px; white-space: normal; overflow-wrap: anywhere; }
+.rate-scroll td small { display: block; color: var(--text-secondary); margin-top: 3px; font-size: 12px; }
+.rate-scroll td:not(:first-child) { width: 1%; }
+.rate-scroll :is(tr[data-dirty],tr:focus-within) { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.rate-scroll input { width: 110px; text-align: right; }
+.rate-scroll input[aria-invalid=true] { border-color: var(--danger,#b83242); }
+.rate-empty { text-align: center; color: var(--text-secondary); padding: 16px; }
+.rate-note { margin-top: 16px; }
+.rate-note input:not([type=checkbox]) { flex: 1; }
+.rate-bulk input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+@media(max-width:640px){
+  .rate-tool > div { margin-left: 0; }
+  .rate-tool input, .rate-tool > div input { min-height: 38px; }
+  .rate-scroll :is(th,td) { padding: 8px; }
+  .rate-scroll td:first-child { min-width: 126px; }
+  .rate-scroll td:nth-child(2) select { width: 95px; }
+}

@@ -1,0 +1,328 @@
+"""Library-only standard configuration and cost preview. No quote or CAD writes."""
+from collections import defaultdict
+from decimal import Decimal, ROUND_HALF_UP
+import json
+import math
+from pathlib import Path
+
+import material_catalog as catalog
+from workspace_common import encoded, need, string
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS material_standard_versions(
+ company TEXT NOT NULL, item TEXT NOT NULL, revision INTEGER NOT NULL, actor TEXT NOT NULL,
+ created TEXT NOT NULL, definition TEXT NOT NULL,
+ PRIMARY KEY(company,item,revision),
+ FOREIGN KEY(company,item) REFERENCES price_catalog(company,id)
+);
+"""
+AE = json.loads((Path(__file__).resolve().parents[1] /
+                 "arc-segmented-control/src/ae-standard.json").read_text(encoding="utf8"))
+NUMBERS = ("width", "height", "depth", "thickness", "baseHeight", "doors")
+OPTIONS = {"door": ("single", "double"), "hinge": ("left", "right", "both"),
+           "material": ("steel", "stainless", "galvanized"), "base": ("yes", "no")}
+VARIANTS = {"普钢配置": "steel", "不锈钢配置": "stainless"}
+GROUPS = {"30102000002": "门锁", "30104000002": "门锁", "30209000001": "铰链", "30315000020": "吊环"}
+
+
+def available(item, code, info):
+    entry = info["cabinetIndex"].get(code)
+    if not entry or not entry["active"]:
+        return False
+    targets = item.get("targets") or []
+    return any(t in targets for t in ("*", code, entry["parent"] or code))
+
+
+def keep_variant(meta, specification):
+    if meta["code"] in GROUPS and specification != meta.get("specification"):
+        # A user-editable description must not change the identity of an existing AE price tier.
+        variant = meta.setdefault("standardVariant", VARIANTS.get(meta.get("specification"), ""))
+        need(specification not in VARIANTS or VARIANTS[specification] == variant,
+             "此规格属于另一材质价档，请在对应档案中维护。")
+
+
+def presets(item):
+    # Reuse the existing policy only for matching selectable price records. A reference
+    # mesh, a similar name or a shared article code alone never binds a different SKU.
+    found = []
+    for part in AE["parts"]:
+        if part["code"] != item["code"]:
+            continue
+        variant = item.get("standardVariant", VARIANTS.get(item.get("specification"), ""))
+        if part["code"] in GROUPS and not variant:
+            continue
+        for target, door in AE["doors"].items():
+            if not part.get(door) or not set(item["targets"]) & {"*", "AE", target}:
+                continue
+            tests = [dict(field="height", op=op, value=part[k])
+                     for k, op in (("above", ">"), ("maxHeight", "<=")) if k in part]
+            found.append(dict(target=target, mode="conditional" if tests else "standard",
+                              groups=[tests] if tests else [], variant=variant,
+                              group=GROUPS.get(part["code"], ""), exclusive=True,
+                              qty=dict(type="fixed", value=part[door])))
+    return found
+
+
+def latest(db, company):
+    return {r["item"]: (r["revision"], json.loads(r["definition"])) for r in db.execute(
+        """SELECT v.* FROM material_standard_versions v JOIN
+        (SELECT company,item,MAX(revision) AS revision FROM material_standard_versions
+        WHERE company=? GROUP BY company,item) x USING(company,item,revision)""", (company,))}
+
+
+def attach(item, saved):
+    if item.get("selectable"):
+        revision, rules = saved.get(item["id"], (0, None))
+        item["standard"] = dict(revision=revision, rules=presets(item) if rules is None else rules)
+    return item
+
+
+def history(db, company, key):
+    return [dict(revision=r["revision"], created=r["created"], actor=r["actor"], rules=json.loads(r["definition"]))
+            for r in db.execute("SELECT * FROM material_standard_versions WHERE company=? AND item=? "
+                                "ORDER BY revision DESC", (company, key))]
+
+
+def inventory(db, company):
+    states, rules = catalog.assignments(db, company), latest(db, company)
+    result = {}
+    for row in db.execute("SELECT id,kind,metadata,price,revision FROM price_catalog "
+                          "WHERE company=? AND archived=0 AND kind IN ('accessory','auxiliary')", (company,)):
+        item = json.loads(row["metadata"])
+        if not item.get("selectable"):
+            continue
+        item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"])
+        result[row["id"]] = attach(catalog.describe(item, states), rules)
+    return result
+
+
+def number(v, low=0, high=100000):
+    need(type(v) in (int, float) and low <= v <= high and math.isfinite(v), "请检查尺寸、范围和每台用量。")
+    return round(v, 4)
+
+
+def normalize(raw, item, available_ids, info):
+    need(isinstance(raw, dict), "配置格式无效。")
+    target = string(raw.get("target"), 120)
+    need(available(item, target, info), "请先标注适用柜型，或移除已失效的规则。")
+    mode = raw.get("mode")
+    need(mode in ("standard", "conditional", "optional"), "请选择配置属性。")
+    variant = string(raw.get("variant"), 40)
+    need(not variant or variant in OPTIONS["material"], "请选择适用材质。")
+
+    def source(v):
+        key = string(v, 120)
+        need(key != item["id"] and key in available_ids, "请指定其他可选物料，不能关联自身或参考模型。")
+        linked = available_ids[key]
+        scopes = (target, *(m for m, row in info["cabinetIndex"].items() if row["parent"] == target))
+        need(any(available(linked, m, info) for m in scopes), "关联物料不适用当前柜型。")
+        return key
+
+    def condition(c):
+        need(isinstance(c, dict), "条件格式无效。")
+        field = string(c.get("field"), 30)
+        value = c.get("value")
+        if field in NUMBERS:
+            op = c.get("op")
+            need(op in ("<", "<=", "=", ">=", ">", "range"), "请选择尺寸比较方式。")
+            test = dict(field=field, op=op, value=number(value))
+            if op == "range":
+                test["max"] = number(c.get("max"), test["value"])
+            return test
+        if field == "has":
+            return dict(field=field, op="=", value=source(value))
+        need(field in OPTIONS and value in OPTIONS[field], "请选择有效的条件值。")
+        return dict(field=field, op="=", value=value)
+
+    groups = []
+    if mode == "conditional":
+        clauses = raw.get("groups")
+        need(isinstance(clauses, list) and 1 <= len(clauses) <= 10, "至少添加一组条件。")
+        for clause in clauses:
+            need(isinstance(clause, list) and 1 <= len(clause) <= 12, "每组需要 1–12 个条件。")
+            groups.append([condition(c) for c in clause])
+    qty = raw.get("qty")
+    need(isinstance(qty, dict) and qty.get("type") in ("fixed", "door", "follow", "length"), "请选择数量方式。")
+    value = number(qty.get("value"), .001, 10000)
+    if item["measure"] != "metre":
+        need(value == int(value), "计件物料的数量必须为整数。")
+    out = dict(type=qty["type"], value=value)
+    if out["type"] == "follow":
+        out["source"] = source(qty.get("source"))
+    if out["type"] == "length":
+        need(item["measure"] == "metre", "请先按米维护单价，再使用长度公式。")
+        need(qty.get("axis") in ("width", "height", "depth", "perimeter"), "请选择长度依据。")
+        out.update(axis=qty["axis"], offset=number(qty.get("offset", 0), -100000))
+    return dict(target=target, mode=mode, groups=groups, variant=variant, qty=out,
+                group=string(raw.get("group"), 40), exclusive=raw.get("exclusive") is not False)
+
+
+def dependencies(rules, include_optional=True):
+    for r in rules:
+        if r["mode"] == "optional" and not include_optional:
+            continue
+        if r["qty"]["type"] == "follow":
+            yield r["qty"]["source"]
+        for clause in r["groups"]:
+            for test in clause:
+                if test["field"] == "has":
+                    yield test["value"]
+
+
+def save(db, company, data, actor, now):
+    info, items = catalog.catalog(db, company), inventory(db, company)
+    key = string(data.get("id"), 120)
+    item = items.get(key)
+    need(item and db.in_transaction, "该物料不可配置。")
+    need(type(data.get("revision")) is int and data["revision"] == item["standard"]["revision"]
+         and data.get("managementVersion") == item["managementVersion"] and data.get("priceVersion") == item["revision"],
+         "物料或规则已更新，请重新打开。", 409)
+    rows = data.get("rules")
+    need(isinstance(rows, list) and len(rows) <= 100, "单件最多配置 100 条规则。")
+    rules = [normalize(r, item, items, info) for r in rows]
+    for i, r in enumerate(rules):
+        for other in rules[:i]:
+            if r["target"] != other["target"] or (r["variant"] and other["variant"] and r["variant"] != other["variant"]):
+                continue
+            need(r["mode"] == other["mode"] == "conditional" and r["groups"] != other["groups"],
+                 "同一柜型和材质存在重复规则，请分开适用条件。", 409)
+    item["standard"]["rules"] = rules
+    # Check each cabinet separately: two independent models may have opposite dependencies.
+    for code, entry in info["cabinetIndex"].items():
+        if entry["active"] and available(item, code, info):
+            pending, seen = [key], set()
+            while pending:
+                node = pending.pop()
+                if node in seen or node not in items:
+                    continue
+                seen.add(node)
+                refs = set(dependencies(rules_for(items[node], code, info)))
+                need(key not in refs, "关联物料会形成循环，请检查跟随关系。", 409)
+                pending.extend(refs)
+    rev = data["revision"] + 1
+    db.execute("INSERT INTO material_standard_versions VALUES (?,?,?,?,?,?)",
+               (company, key, rev, actor, now, encoded(rules)))
+    return dict(id=key, revision=rev, rules=rules)
+
+
+def rules_for(item, model, info):
+    if not available(item, model, info):
+        return []
+    for target in (model, info["cabinetIndex"][model]["parent"]):
+        rows = [r for r in item["standard"]["rules"] if r["target"] == target]
+        if rows:
+            return rows
+    return []
+
+
+def matches(test, spec, present):
+    f, v, op = test["field"], test["value"], test["op"]
+    if f == "has":
+        return v in present
+    if op == "range":
+        return v <= spec[f] <= test["max"]
+    a = spec[f]
+    return {"=": a == v, ">": a > v, "<": a < v, ">=": a >= v, "<=": a <= v}[op]
+
+
+def quantity(qty, spec, amounts):
+    mode = qty["type"]
+    if mode == "door":
+        factor = spec["doors"]
+    elif mode == "follow":
+        factor = amounts.get(qty["source"], 0)
+    elif mode == "length":
+        length = 2 * (spec["width"] + spec["height"]) if qty["axis"] == "perimeter" else spec[qty["axis"]]
+        factor = (length + qty["offset"]) / 1000
+    else:
+        factor = 1
+    return round(qty["value"] * factor, 3)
+
+
+def preview(db, company, data, show_price):
+    info, items = catalog.catalog(db, company), inventory(db, company)
+    model = string(data.get("model"), 120)
+    entry = info["cabinetIndex"].get(model)
+    need(entry and entry["active"], "请选择有效的柜型。")
+    spec = {k: number(data.get(k), 0 if k == "baseHeight" else .01)
+            for k in ("width", "height", "depth", "baseHeight", "thickness")}
+    door = AE["doors"].get(model, data.get("door"))
+    spec.update(door=door, doors=2 if door == "double" else 1, material=data.get("material"),
+                base="yes" if spec["baseHeight"] else "no", hinge="both" if door == "double" else data.get("hinge"))
+    need(all(spec[k] in options for k, options in OPTIONS.items()) and
+         (door == "double" or spec["hinge"] != "both"), "请检查门型、门向和柜体材质。")
+    selected = data.get("selected", [])
+    need(isinstance(selected, list) and len(selected) <= 200 and all(
+        isinstance(i, str) and i in items and available(items[i], model, info) for i in selected),
+        "试选物料已不适用，请重新选择。")
+    active = {i: rules_for(item, model, info) for i, item in items.items()}
+    amounts, rows, warnings = {}, {}, []
+    pending = {i: set(dependencies(rules, i in selected))
+               for i, rules in active.items() if rules or i in selected}
+    groups = defaultdict(list)
+    variants = defaultdict(list)
+    while pending:
+        ready = [i for i in pending if not pending[i].intersection(pending)]
+        if not ready:
+            warnings.append("存在循环关联，请核对配置。")
+            break
+        for key in ready:
+            del pending[key]
+            item = items[key]
+            name = item["name"]
+            candidates = [r for r in active[key] if not r["variant"] or r["variant"] == spec["material"]]
+            hits = [r for r in candidates if r["mode"] != "optional"
+                    and (not r["groups"] or any(all(matches(c, spec, amounts) for c in clause)
+                                                  for clause in r["groups"]))
+                    and (r["qty"]["type"] != "follow" or r["qty"]["source"] in amounts)]
+            if len(hits) > 1:
+                warnings.append(name + " 同时命中多条用量规则。")
+                continue
+            if not hits and key not in selected:
+                continue
+            if not candidates and active[key]:
+                warnings.append(name + " 与柜体材质不匹配。")
+                continue
+            rule = hits[0] if hits else next((r for r in candidates if r["mode"] == "optional"), None)
+            qty = rule["qty"] if rule else dict(type="fixed", value=1)
+            count = quantity(qty, spec, amounts)
+            metre = item["measure"] == "metre"
+            if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):
+                warnings.append(name + " 的用量或计量单位不匹配。")
+                continue
+            amounts[key] = count
+            assigned = rule or (candidates[0] if candidates else None)
+            if assigned and assigned["group"]:
+                groups[assigned["group"]].append(assigned["exclusive"])
+            if item.get("code") and item["code"] in GROUPS:
+                variants[item["code"]].append(name)
+            result = dict(id=key, name=name, kind=item["kind"], code=item["code"], specification=item["specification"],
+                          unit=item["unit"], perUnit=count, rule=rule, manual=not hits,
+                          version=item["standard"]["revision"])
+            if show_price:
+                price = item["price"]
+                result.update(price=price, subtotal=None if price is None else
+                              str((Decimal(price) * Decimal(str(count))).quantize(Decimal(".0001"), ROUND_HALF_UP)))
+            rows[key] = result
+    for label, flags in groups.items():
+        if len(flags) > 1 and any(flags):
+            warnings.append("「" + label + "」只能带入一款，请检查替换组。")
+    for names in variants.values():
+        if len(names) > 1:
+            warnings.append(names[0] + " 有多条同编码价档，需确认材质。")
+    # Never silently omit a legacy AE component when its price record is absent or
+    # its material has no variant. Saved optional rules may intentionally disable it.
+    if model in AE["doors"]:
+        for part in AE["parts"]:
+            if (door not in part or not part.get("above", 0) < spec["height"] <= part.get("maxHeight", math.inf)):
+                continue
+            same = [i for i, item in items.items() if item["code"] == part["code"] and available(item, model, info)]
+            if (not any(i in rows for i in same) and not any(items[i]["standard"]["revision"] for i in same)):
+                warnings.append(part["name"] + " 缺少匹配的柜型或材质档案。")
+    result = dict(items=list(rows.values()), warnings=warnings)
+    if show_price:
+        missing = sum(row["price"] is None for row in rows.values())
+        total = sum((Decimal(row["subtotal"]) for row in rows.values() if row["subtotal"] is not None), Decimal(0))
+        result.update(missing=missing, known=None if warnings else str(total),
+                      total=None if missing or warnings else str(total))
+    return result

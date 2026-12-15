@@ -9,12 +9,16 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { amount, materialRequest, priceLabels, type CabinetTarget, type MaterialCatalog,
   type ModelKind, type PriceKind, type PriceList, type PriceRecord } from "./price-library-api";
 import "./material-management.css";
+import { BulkRates, PriceTrail } from "./material-pricing";
+import { configuration } from "./standard-config";
+import { RuleEditor, StandardBadge } from "./standard-rules";
+import { StandardPreview } from "./standard-preview";
 import { FitStudio } from "./fitting-studio";
 import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
 
-type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking">;
-type Action = "scope" | "category" | "move" | "history" | "configure";
-type Job = { action: Action; rows: PriceRecord[]; preset?: { mode: "append" | "remove"; target: string } };
+type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
+type Action = "scope" | "category" | "move" | "history" | "configure" | "standards";
+type Job = { scope?: string; action: Action; rows: PriceRecord[]; preset?: { mode: "append" | "remove"; target: string } };
 type Assignment = { kind: ModelKind; targets: string[]; category: string | null };
 type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
@@ -23,7 +27,7 @@ type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
 type Preview = { directory: DirectoryChange[]; changes: Change[]; check: string; skipped: number; action: string };
 type Batch = { directory: DirectoryChange[]; id: number; changes: Change[]; action: string; actor: string; created: string; restoredFrom?: number };
 const other = (kind: PriceKind) => kind === "accessory" ? "auxiliary" : "accessory";
-const titles = { scope: "适用柜型", move: "迁移物料", category: "修改分类", history: "变更记录", configure: "目录管理" };
+const titles = { standards: "配置规则", scope: "适用柜型", move: "迁移物料", category: "修改分类", history: "变更记录", configure: "目录管理" };
 const message = (error: unknown) => error instanceof Error ? error.message : "未能完成操作，请稍后重试。";
 
 function labels(targets: string[], info?: MaterialCatalog) {
@@ -60,6 +64,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
+  const [rates,setRates] = useState(false);
+  const [simulation, setSimulation] = useState(false);
   const [trial,setTrial] = useState(false);
   const [batch, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -68,6 +74,11 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const info = data.materialCatalog;
   const picking = data.picking;
   const manage = !!data.canManage;
+  useEffect(() => {
+    const clear = () => setNotice("");
+    window.addEventListener(materialsChanged, clear);
+    return () => window.removeEventListener(materialsChanged, clear);
+  }, []);
   const pending = filtered.filter(row => !row.targets?.length && row.applicable !== false).length;
   useEffect(() => { setSelected([]); }, [filterKey, filter]);
   useEffect(() => {
@@ -81,6 +92,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   }, [filter, info, picking]);
   const active = !picking && info?.cabinetIndex[filter]?.active ? info.cabinetIndex[filter] : undefined;
   const browsing = info && !picking;
+  const selectedConfig = filters.find(f=>f.id === "config")?.value;
+  if (selectedConfig && browsing) filtered = filtered.filter(row => configuration(row, info, filter).includes(selectedConfig));
   const current = new Map(browsing ? filtered.map(row => [row.id, progress(row, info, filter)] as const) : []);
   const selectedStates = filters.filter(statusFilter);
   const visible = filtered.filter(row => selectedStates.every(chip =>
@@ -119,8 +132,16 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           {picking && !filter && (picking.strict ? " · 严格筛选" : pending ? " · 含待分类" : "")}
           {picking && filter === "invalid" && " · 仅可预览"}
         </span>
+        {browsing && !batch && <>
+          {data.canMaintain && filter !== "readonly" && <Button size="sm" variant="secondary" type="button"
+            disabled={!rows.some(r=>r.editable && r.selectable !== false)} onClick={()=>setRates(true)}>批量录价</Button>}
+          <Button size="sm" variant="primary" type="button" onClick={()=>setSimulation(true)}>标配预览</Button>
+        </>}
+        {browsing && rates && <BulkRates items={rows} close={()=>setRates(false)}
+          done={msg=>{setRates(false);setNotice(msg);}}/>}
+        {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
         {manage && <>
-          {active && !batch && <Button type="button" size="sm" variant="primary" onClick={() => batchMode(true, true)}>
+          {active && !batch && <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(true, true)}>
             <Plus size={15} />从库中添加</Button>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
@@ -155,7 +176,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       </div>}
       {notice && <div className="mat-notice" role="status">{notice}
         <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
-      {job && manage && <ManageDialog info={info} job={job} items={data.items}
+      {job && manage && <ManageDialog info={info} job={{ ...job, scope: filter }} items={data.items}
         close={() => setJob(undefined)} done={text => {
           setJob(undefined); batchMode(false); setNotice(text);
         }} />}
@@ -169,7 +190,12 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       title="管理物料" onClick={e => { e.stopPropagation(); setJob({ action: "scope", rows: [item] }); }}>
       <Ellipsis size={19} aria-hidden="true" /></button>;
   }
-  return { tools, action, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
+  function badge(item: PriceRecord) {
+    if (!browsing || item.selectable === false) return null;
+    return <StandardBadge item={item} info={info} scope={filter}
+      open={manage && !batch ? ()=>setJob({action:"standards",rows:[item]}) : undefined}/>;
+  }
+  return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
 }
 
@@ -181,6 +207,8 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
     <MaterialProgress item={item} info={data.materialCatalog} full />
+    {data.materialCatalog && item.selectable !== false && <StandardBadge item={item} info={data.materialCatalog} scope="" />}
+    <PriceTrail item={item} done={done}/>
     {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
     {data.canManage && data.materialCatalog && <>
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpened(true)}>管理物料</Button>
@@ -391,6 +419,8 @@ function ManageDialog({ info, job, items, close, done }: {
       panel.current?.scrollTo(0, 0);
     });
   }
+  if (action === "standards" && one) return <RuleEditor item={one} info={info} scope={job.scope || ""}
+    close={()=>job.action === "standards" ? close() : setAction(job.action)} done={done}/>;
   return <Dialog open onOpenChange={open => { if (!open) back(); }}>
     <DialogContent className={"arc-workbench-theme mat-dialog" + (launch ? " dir-dialog" : "")} title={preview ? "确认" + preview.plan.action
       : launch ? titles.configure
@@ -413,7 +443,7 @@ function ManageDialog({ info, job, items, close, done }: {
           <ChangeList changes={preview.plan.changes} info={info} />
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
-            {(["scope", "category", "move", ...(one ? ["history" as const] : [])] as const).map(key =>
+            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).map(key =>
               <Button type="button" key={key} size="sm" variant={key === action ? "primary" : "ghost"} aria-pressed={key === action}
                 disabled={busy} onClick={() => { setError(""); setNotice(""); setAction(key); }}>
                 {key === "move" ? "移至" + priceLabels[destination] : titles[key]}</Button>)}

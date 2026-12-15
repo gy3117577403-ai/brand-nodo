@@ -9,6 +9,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import material_catalog
+import material_standards as standards
+import price_changes
 from workspace_common import encoded, need, string
 
 
@@ -52,7 +54,7 @@ CREATE TABLE IF NOT EXISTS price_recent_views(
  FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
-""" + material_catalog.SCHEMA
+""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA
 
 
 def ensure_schema(db):
@@ -190,6 +192,7 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     # Only translate the public model category. Pricing and edits use the stored metadata.
     if row["kind"] in MODEL_KINDS:
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
+        editable = editable and meta.get("selectable") is True
     asset = meta.pop("asset")
     if not view:
         meta.pop("modelNote", None)
@@ -256,6 +259,10 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         fit_rules = material_catalog.fittings.latest(db, company)
         rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules) for row in rows
                 if not ctx or row.get("selectable")]
+        if not ctx:
+            saved = standards.latest(db, company)
+            for item in rows:
+                standards.attach(item, saved)
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
@@ -384,18 +391,29 @@ def create_price(db, company, data, *, allowed_kinds=KINDS):
     return find(db, company, key)
 
 
-def update_price(db, company, key, data, *, allowed_kinds=KINDS):
+def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", restoring=False):
     row = find(db, company, key)
     kind = row["kind"]
     need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     check_revision(row, data)
     amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
+    need(kind not in MODEL_KINDS or meta.get("selectable"), "参考模型不能录价。")
     if "details" in data:
         details = data["details"]
         need(isinstance(details, dict), "价格档案详情无效。")
         if kind in MODEL_KINDS:
-            meta["specification"] = string(details.get("specification"), 240)
+            specification = string(details.get("specification"), 240)
+            standards.keep_variant(meta, specification)
+            meta["specification"] = specification
+            previous = meta.get("measure")
+            price_changes.set_method(meta, details)
+            if previous != meta.get("measure"):
+                need(amount is not None or restoring, "切换单位请重新录价。")
+                if previous == "metre":
+                    rules = standards.latest(db, company).get(key, (0, []))[1]
+                    need(all(r["qty"]["type"] != "length" and r["qty"]["value"] % 1 == 0 for r in rules),
+                         "该物料仍使用长度公式或小数用量，请先调整配置规则。")
         else:
             meta.update(rate_details(kind, details))
             check_rate_duplicate(db, company, kind, key, meta)
@@ -403,7 +421,10 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS):
         "UPDATE price_catalog SET metadata=?,price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
         (encoded(meta), amount, basis, note, company, key),
     )
-    return find(db, company, key)
+    current = find(db, company, key)
+    if kind in MODEL_KINDS:
+        price_changes.log(db, row, current, actor)
+    return current
 
 
 def archive_price(db, company, key, data, *, allowed_kinds=KINDS):

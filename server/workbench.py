@@ -2144,9 +2144,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_materials(self, action, query, origin):
         manager = self.role in material_catalog.MANAGERS
-        need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
+        office = bool(self.principal)
+        allowed = price_library.maintenance_kinds(self.role, office=office,
+                                                  maintain=office and self.principal.maintain_prices)
+        if action == "rates":
+            need(bool(allowed), "当前岗位无权维护单价。", 403)
+        elif action == "simulate":
+            need(price_library.can_open_library(self.role, office=office), "当前岗位无权预览标配。", 403)
+        else:
+            need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
         with closing(self.connect_workspace()) as db:
-            if self.command == "GET" and action == "directory":
+            if self.command == "GET" and action == "rates":
+                result = price_library.price_changes.history(db, COMPANY, query.get("id", [""])[0], allowed)
+            elif self.command == "GET" and action == "standards":
+                result = price_library.standards.history(db, COMPANY, query.get("id", [""])[0])
+            elif self.command == "GET" and action == "directory":
                 db.execute("BEGIN")
                 result = material_catalog.directory_view(db, COMPANY)
             elif self.command == "GET" and action == "fitting":
@@ -2158,23 +2170,30 @@ class Handler(BaseHTTPRequestHandler):
                 need(0 <= before < 2**63, "记录页码无效。")
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
-                need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting"),
+                need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
+                                                            "standards", "simulate", "rates"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
-                need(0 < length <= 128 * 1024, "物料管理请求过大。", 413)
+                need(0 < length <= (512 if action == "rates" else 128) * 1024, "物料管理请求过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
                 with db:
-                    writing = action in ("apply", "configure", "fitting")
+                    writing = action in ("apply", "configure", "fitting", "rates", "standards")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
                     if action == "check":
                         ids = data.get("ids")
                         need(isinstance(ids, list) and len(ids) <= 600 and all(isinstance(k, str) for k in ids),
                              "物料标识无效。")
                         result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
+                    elif action == "standards":
+                        result = price_library.standards.save(db, COMPANY, data, actor, now())
+                    elif action == "simulate":
+                        result = price_library.standards.preview(db, COMPANY, data, self.role != "engineering")
+                    elif action == "rates":
+                        result = price_library.price_changes.apply(db, COMPANY, data, actor, allowed)
                     elif action == "fitting":
                         result = material_catalog.fittings.save(db, COMPANY, data, actor, now(), self.catalog_assets)
                     elif action == "configure":
@@ -2183,7 +2202,10 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal:
+                    if writing and self.principal and action in ("standards", "rates"):
+                        accounts.audit(db, self.owner, "维护配置规则" if action == "standards" else "维护物料单价",
+                                       result["id"] if action == "standards" else str(result["count"]))
+                    elif writing and self.principal:
                         subject = str(result["id"]) if action == "apply" else data["id"] if action == "fitting" else encoded(data)
                         accounts.audit(db, self.owner, "物料管理 · " + data["action"], subject)
         return self.reply(200, encoded(result).encode())
@@ -2276,11 +2298,13 @@ class Handler(BaseHTTPRequestHandler):
                         result = price_library.archive_price(db, COMPANY, archive[1], data, allowed_kinds=allowed_kinds)
                     else:
                         row = (price_library.create_price(db, COMPANY, data, allowed_kinds=allowed_kinds) if creating else
-                               price_library.update_price(db, COMPANY, match[1], data, allowed_kinds=allowed_kinds))
+                               price_library.update_price(db, COMPANY, match[1], data, allowed_kinds=allowed_kinds,
+                                                          actor=self.principal.name if office else role))
                         result = price_library.public_record(row, root=root, covers=covers, view=view_models, editable=True)
                         if row["kind"] in price_library.MODEL_KINDS:
                             material_catalog.describe(result, material_catalog.assignments(db, COMPANY))
                             material_catalog.fittings.describe(result, material_catalog.fittings.latest(db, COMPANY))
+                            price_library.standards.attach(result, price_library.standards.latest(db, COMPANY))
                     if office and not recording:
                         accounts.audit(db, self.owner, "维护价格库", archive[1] if archiving else result["id"])
             return self.reply(201 if self.command == "POST" and path == base else 200, encoded(result).encode())

@@ -43,6 +43,9 @@ export type PriceRecord = {
   effectiveFrom: string;
   modelCode: string;
   modelNote?: string;
+  pricing?: import("./standard-config").Pricing;
+  pieceUnit?: string;
+  standard?: import("./standard-config").Standard;
   modelStatus: string;
   meshUrl: string | null;
   imageUrl: string | null;
@@ -51,6 +54,7 @@ export type PriceRecord = {
   selectable?: boolean;
   priceHidden?: boolean;
   targets?: string[];
+  managementVersion?: number;
   applicable?: boolean;
   thicknessMm?: string;
   supplyCondition?: string;

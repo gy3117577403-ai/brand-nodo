@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
+import { QuickPrice } from "./material-pricing";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
@@ -110,16 +111,18 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
-    return words.every((word) => haystack.includes(word)) && filters.every((chip) => statusFilter(chip) || matches(item, chip));
+    return words.every((word) => haystack.includes(word)) && filters.every((chip) => chip.id === "config" || statusFilter(chip) || matches(item, chip));
   });
   const manager = useMaterials(data, kind, query, filters, filtered);
   const rows = manager.rows.sort((a, b) =>
     (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
     byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
   const categories = Array.from(new Set(data.items.map(categoryLabel).filter(Boolean))).sort(byCode.compare);
+  const price = (item: PriceRecord) => models && !data.picking && item.editable && !manager.batch && !item.priceHidden && item.selectable !== false
+    ? <QuickPrice item={item} done={manager.notice}><UnitPrice item={item}/></QuickPrice> : <UnitPrice item={item}/>;
   const hidden = data.items.some(item => item.priceHidden);
   const fields = [
-    ...(manager.status ? [manager.status] : []),
+    ...(manager.status ? [{ id: "config", label: "配置属性", options: ["标配", "条件标配", "选配", "待设置", "仅参考"] }, manager.status] : []),
     { id: "category", label: "分类", options: categories },
     { id: "price", label: "价格状态", options: hidden ? [] : ["已定价", "待补价"] },
     ...(models && data.items.some((item) => item.meshUrl) ? [
@@ -180,9 +183,10 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
               </div>}>
               {data.picking ? <UnitPrice item={item} /> :
-                <div className="zone-card-row"><UnitPrice item={item} />
+                <div className="zone-card-row">{price(item)}
                   <MaterialProgress item={item} info={data.materialCatalog} /></div>}
               <MaterialTags item={item} info={data.materialCatalog} />
+              {manager.badge(item)}
               <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [item.name, item.code, item.specification].filter(Boolean).join(" ")}
                 aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}
                 onClick={(event) => open(item, event.currentTarget)} />
@@ -201,10 +205,10 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
                   aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
                 <td>{item.specification || "—"}</td>
-                <td><UnitPrice item={item} /></td>
+                <td>{price(item)}</td>
                 <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
-                {models && <td><MaterialTags item={item} info={data.materialCatalog} />
+                {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
                 {data.canManage && <td>{manager.action(item)}</td>}
               </tr>)}</tbody>
