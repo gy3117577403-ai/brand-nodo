@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 import material_directory as directory
+import material_fittings as fittings
 
 from workspace_common import encoded, need, string
 
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS material_batches(
  action TEXT NOT NULL, changes TEXT NOT NULL, restored_from INTEGER
 );
 CREATE INDEX IF NOT EXISTS material_batches_recent ON material_batches(company,id DESC);
-""" + directory.SCHEMA
+""" + directory.SCHEMA + fittings.SCHEMA
 
 
 def display_category(kind, category):

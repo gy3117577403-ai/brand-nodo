@@ -21,6 +21,9 @@ import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./sales-drawing";
 import { SpecForm, labels, findIssue, surfaceFinishLabel, cabinetDoorFields, doorOptionLabel, withCabinetUnit } from "./selection-specs";
+import { FitStudio } from "./fitting-studio";
+import { isAE } from "./fitting-layout";
+import { modelKinds } from "./price-library-api";
 import { QuoteMaterials } from "./quote-materials";
 import { hingeName, resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
 import { QuoteConfigurationReview } from "./quote-configuration-review";
@@ -181,6 +184,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const [addProductOpen, setAddProductOpen] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const preferredStagedDrawing = useRef(initialStagedDrawing);
+  const [previewLine,setPreviewLine] = useState("");
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const [workspaceTab, setWorkspaceTab] = useState("configuration");
   const [, refreshPricingInputs] = useState(0);
@@ -917,7 +921,9 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             />
           </fieldset>
         )}
-        <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
+        <QuoteMaterials key={"materials-"+line.key}
+          onPreview={isAE(f.model) ? ()=>setPreviewLine(line.key) : undefined}
+          parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
           onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
           </TabsContent>
@@ -995,6 +1001,11 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     </section>
   );
   return <>
+    {previewLine===line.key && <FitStudio close={()=>setPreviewLine("")}
+      context={{quote:id,line:line.key,model:f.model,series:f.series}}
+      source={{model:f.model,doorHinge:"doorHinge" in f ? String(f.doorHinge) : undefined,
+        dimensions:{width:f.width,height:f.height,depth:f.depth}}}
+      items={modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
     <section className="sel-page arc-workbench-theme" aria-label="报价选型">
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>

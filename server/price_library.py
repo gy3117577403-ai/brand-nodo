@@ -235,7 +235,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         manager = role in material_catalog.MANAGERS
         picking = picking if picking is not None else ({} if scoped else None)
         ctx = material_catalog.context(info, **picking) if picking is not None else None
-        rows = [material_catalog.describe(row, states, ctx) for row in rows
+        fit_rules = material_catalog.fittings.latest(db, company)
+        rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules) for row in rows
                 if not ctx or row.get("selectable")]
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]

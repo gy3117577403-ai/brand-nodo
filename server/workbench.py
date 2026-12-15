@@ -1849,7 +1849,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
                 need(any(item["revision"] == int(steps[2]) for item in engineering_changes.versions(db, task)),
                      "此修订尚未发布。", 404)
-                return self.reply(200, engineering_cabinet.mesh_bytes(db, task_id, int(steps[2])))
+                return self.reply(200, engineering_cabinet.display_mesh(db, task_id, int(steps[2]), getattr(self.server, "price_assets", None)))
             need(len(steps) == 2, "柜体工程地址无效。", 404)
         result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts,
                                                        cad_root=getattr(self.server, "cad_drawing_root", None))
@@ -2019,7 +2019,7 @@ class Handler(BaseHTTPRequestHandler):
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         need(row, "该工程还没有归档三维。", 404)
         if read and path[2:] == ["mesh"]:
-            return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], revision, workspace=True))
+            return self.reply(200, engineering_cabinet.display_mesh(db, row["id"], revision, getattr(self.server, "price_assets", None), workspace=True))
         need(path[2] == "takeoff" and (read or len(path) == 3), "工程取量地址无效。", 404)
         editable = task is None or engineering_projects.editable_sales(db, task)
         if not read:
@@ -2145,6 +2145,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and action == "directory":
                 db.execute("BEGIN")
                 result = material_catalog.directory_view(db, COMPANY)
+            elif self.command == "GET" and action == "fitting":
+                result = material_catalog.fittings.history(db, COMPANY, query.get("id", [""])[0])
             elif self.command == "GET" and action == "history":
                 cursor = query.get("before", ["0"])[0]
                 need(cursor.isdecimal() and len(cursor) <= 19, "记录页码无效。")
@@ -2152,7 +2154,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(0 <= before < 2**63, "记录页码无效。")
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
-                need(self.command == "POST" and action in ("preview", "apply", "configure", "check"),
+                need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
@@ -2162,13 +2164,15 @@ class Handler(BaseHTTPRequestHandler):
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
                 with db:
-                    writing = action in ("apply", "configure")
+                    writing = action in ("apply", "configure", "fitting")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
                     if action == "check":
                         ids = data.get("ids")
                         need(isinstance(ids, list) and len(ids) <= 600 and all(isinstance(k, str) for k in ids),
                              "物料标识无效。")
                         result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
+                    elif action == "fitting":
+                        result = material_catalog.fittings.save(db, COMPANY, data, actor, now(), self.server.price_assets)
                     elif action == "configure":
                         result = material_catalog.configure(db, COMPANY, data, actor)
                     elif action == "preview":
@@ -2176,7 +2180,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
                     if writing and self.principal:
-                        subject = str(result["id"]) if action == "apply" else encoded(data)
+                        subject = str(result["id"]) if action == "apply" else data["id"] if action == "fitting" else encoded(data)
                         accounts.audit(db, self.owner, "物料管理 · " + data["action"], subject)
         return self.reply(200, encoded(result).encode())
 
@@ -2272,6 +2276,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = price_library.public_record(row, root=root, covers=covers, view=view_models, editable=True)
                         if row["kind"] in price_library.MODEL_KINDS:
                             material_catalog.describe(result, material_catalog.assignments(db, COMPANY))
+                            material_catalog.fittings.describe(result, material_catalog.fittings.latest(db, COMPANY))
                     if office and not recording:
                         accounts.audit(db, self.owner, "维护价格库", archive[1] if archiving else result["id"])
             return self.reply(201 if self.command == "POST" and path == base else 200, encoded(result).encode())

@@ -233,7 +233,7 @@ def view(db, task, member, exchange, viewer_available, *, cad_root=None):
         "task": engineering.view(db, task, member),
         "source": original,
         "sourceParts": assembly.public_parts(assembly.placement(
-            task, original, original["dimensions"], assembly.source_parts(db, task),
+            task, original, original["dimensions"], assembly.source_parts(db, task), db=db, strict=False,
         )),
         "worker": worker,
         "viewerAvailable": viewer_available,
@@ -252,7 +252,7 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
     requested = dimensions(data.get("dimensions"))
     parts = assembly.placement(task, original, requested, assembly.selections(
         db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
-    ))
+    ), db=db)
     material_catalog.validate_parts(db, task["company"], original, parts)
     previous_holes = openings.with_sources(previous_payload)
     holes = previous_holes if "holes" not in data else openings.normalize(data["holes"], keep_source=keep_sources)
@@ -348,6 +348,21 @@ def submit(db, task, data, exchange):
     need(type(data.get("revision")) is int and data["revision"] == prior,
          "工程配置已经更新，请重新载入后再生成。", 409)
     queue_preview(db, task, proposed, exchange, items)
+
+
+def display_mesh(db, task_id, revision, root, *, workspace=False):
+    # Viewer-only geometry does not enter hole extraction, material takeoff or drawing downloads.
+    raw = mesh_bytes(db, task_id, revision, workspace=workspace)
+    table = preview_table(workspace, False)
+    row = db.execute(f"SELECT payload FROM {table} WHERE task_id=? AND revision=?", (task_id, revision)).fetchone()
+    parts = json.loads(row["payload"]).get("assembly", [])
+    if not any(p.get("trialFit") for p in parts):
+        return raw
+    try:
+        model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root)
+        return encoded(model).encode()
+    except (OSError, ValueError, TypeError, IndexError, KeyError) as exc:
+        raise Problem(409, "未能匹配本版试装网格，请核对原物料模型。") from exc
 
 
 def mesh_bytes(db, task_id, revision, *, workspace=False, plate_review=False):

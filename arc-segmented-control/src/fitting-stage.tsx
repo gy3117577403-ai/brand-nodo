@@ -1,0 +1,379 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import * as T from "three";
+import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
+import { accessory, disposeTree, enclosure, locate, type Doors } from "./fitting-geometry";
+import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
+
+export type SceneProps = {
+  spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
+  select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
+  focusField?: (key: "x" | "y") => void; compact?: boolean;
+};
+type Pointer = { x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
+  item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
+
+function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: SceneProps) {
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  const scene = new T.Scene();
+  const camera = new T.OrthographicCamera(-1,1,1,-1,.1,80000);
+  camera.up.set(0,0,1);
+  const light = new T.DirectionalLight(0xfffaf3, 2.15);
+  const fill = new T.DirectionalLight(0xd6eeff, 1.05);
+  light.castShadow = true;
+  light.shadow.mapSize.set(1536,1536);
+  light.shadow.bias = -.00035;
+  light.shadow.normalBias = .85;
+  scene.add(new T.HemisphereLight(0xf3f8ff,0xc0cddd,1.62), light, light.target, fill, fill.target);
+  const floor = new T.Mesh(new T.PlaneGeometry(40000,40000), new T.ShadowMaterial({ color: 0x4f677c, opacity: .15 }));
+  floor.receiveShadow = true;
+  floor.position.z = -4;
+  scene.add(floor);
+  const ray = new T.Raycaster();
+  const center = new T.Vector3(), pan = new T.Vector3();
+  let props = first;
+  let base: T.Group | undefined, doors: Doors = {};
+  const pieces = new Map<string, { object: T.Group; mesh: MeshData }>();
+  let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = true;
+  let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
+  // Pin the close-up camera to the point picked at zoom time. Dragging a part must not move its own coordinate frame.
+  let focus: Pick<Mount,"x"|"y"> | undefined;
+  const point = (v: T.Vector3) => {
+    const q = v.project(camera);
+    return [(1+q.x)*w/2, (1-q.y)*h/2];
+  };
+  const hand = () => props.selected?.hand ?? props.spec.hinge;
+  function home() {
+    az = props.spec.model === "AE-202" ? -.115 : (hand() === "right" ? -.32 : .32);
+    pitch = .175;
+    magnification = 1;
+    focus = undefined;
+    pan.set(0,0,0);
+  }
+  function guideLines() {
+    const m = props.selected;
+    const group = m && doors[m.hand];
+    const visible = !!m && group && guides && (m.rule.side === "inside" ? door > .84 : door < .3);
+    overlay.style.visibility = visible ? "visible" : "hidden";
+    if (!visible || !group || !m) return;
+    const screen = (x: number, y: number) => point(group.localToWorld(new T.Vector3(x,0,y)));
+    const [cx, cy] = screen(m.x,m.y);
+    const [xx, xy] = screen(m.x + 1, m.y);
+    if (Math.abs(xx - cx) < .05 && Math.abs(xy - cy) < .05) { overlay.style.visibility="hidden"; return; }
+    const lock = m.profile === "lock";
+    const lockEdge = lock ? Math.abs(screen(m.x+m.w/2,m.y)[0]-cx) : 0;
+    const gripY = lock ? Math.min(h-15,Math.max(16,Math.max(cy+34,screen(m.x,m.y-m.h/2)[1]+23))) : cy;
+    const color = m.issue ? "#b63b32" : "#106c73";
+    overlay.style.color = color;
+    for (const horizontal of [true,false]) {
+      const g = overlay.children[horizontal ? 0 : 1];
+      const { origin, end, label } = guide(m, props.spec, horizontal);
+      const height = m.y + m.h/2 + 20;
+      const a = horizontal ? screen(origin,height) : screen(m.x,origin);
+      const b = horizontal ? screen(end,height) : screen(m.x,end);
+      const c = horizontal ? screen(end,m.y + m.h/2) : screen(m.x,m.y);
+      if (label === "居中") {
+        const extent = panelSize(props.spec);
+        const p = horizontal ? screen(m.x,0) : screen(0,m.y);
+        const q = horizontal ? screen(m.x,extent.height) : screen(extent.width,m.y);
+        g.children[0].setAttribute("d","M"+p.join(",")+" L"+q.join(","));
+      } else {
+        g.children[0].setAttribute("d","M"+a.join(",")+" L"+b.join(",")+(horizontal ? " L"+c.join(",") : ""));
+      }
+      const lx = horizontal ? (a[0]+b[0])/2 : b[0] + (lock ? (m.hand === "right" ? 1 : -1)*(lockEdge+50) : m.hand === "right" && door>.7 ? 42 : -42);
+      const ly = horizontal ? (a[1]+b[1])/2-11 : (a[1]+b[1])/2;
+      const x = Math.max(38, Math.min(w-38,lx)), y = Math.max(16, Math.min(h-16,ly));
+      g.children[1].setAttribute("d","M"+b.join(",")+" L"+x+","+y);
+      g.children[2].setAttribute("cx",String(b[0]));
+      g.children[2].setAttribute("cy",String(b[1]));
+      g.children[3].setAttribute("transform","translate("+x+" "+y+")");
+      g.children[3].children[1].textContent = label;
+    }
+    const dot = overlay.children[2];
+    dot.setAttribute("transform","translate("+cx+" "+gripY+")");
+    dot.children[0].setAttribute("d",lock ? "M0 -12V"+(cy-gripY+Math.max(4,lockEdge)) : "");
+    dot.setAttribute("visibility",props.change ? "inherit" : "hidden");
+  }
+
+  function render(time: number) {
+    frame = 0;
+    if (disposed || !base) return;
+    const { spec, selected } = props;
+    const { width, height, depth } = spec;
+    const goal = props.open ? 1 : 0;
+    if (door !== goal) {
+      const step = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(42,time-last)/460;
+      door = Math.abs(goal-door) <= step ? goal : door + Math.sign(goal-door)*step;
+      renderer.shadowMap.needsUpdate = true;
+      if (door !== goal) draw();
+    }
+    last = time;
+    const angle = (door*door*(3-2*door))*Math.PI*.82;
+    if (doors.left) doors.left.parent!.rotation.z = -angle;
+    if (doors.right) doors.right.parent!.rotation.z = angle;
+    base.updateMatrixWorld(true);
+    const dir = new T.Vector3(Math.sin(az)*Math.cos(pitch), -Math.cos(az)*Math.cos(pitch), Math.sin(pitch));
+    const right = new T.Vector3().crossVectors(camera.up,dir).normalize();
+    const up = new T.Vector3().crossVectors(dir,right);
+    const extents = new T.Box3();
+    function include(p: T.Vector3) {
+      extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
+    }
+    if (focus && selected && doors[selected.hand]) {
+      const m = selected, group = doors[m.hand]!;
+      for (const u of [-1,1]) for (const v of [-1,1]) {
+        include(group.localToWorld(new T.Vector3(focus.x+u*Math.max(75,m.w*.64),0,focus.y+v*Math.max(75,m.h*.64))));
+      }
+    } else {
+      for (const x of [0,width]) for (const y of [0,depth]) for (const z of [0,height]) include(new T.Vector3(x,y,z));
+      for (const group of Object.values(doors)) {
+        for (const x of [0,panelSize(spec).width]) for (const z of [0,height]) {
+          include(group.localToWorld(new T.Vector3(x,0,z)));
+        }
+      }
+    }
+    const size = extents.getSize(new T.Vector3()), mid = extents.getCenter(new T.Vector3());
+    // In tall panes the tool rail docks below the cabinet, leaving both door edges clear.
+    const bottomDock = !props.compact && w<=h*1.2;
+    const freeWidth = bottomDock ? w*.93 : Math.min(w*.87,Math.max(w*.72,w-122));
+    const freeHeight = bottomDock ? Math.max(80,h-140) : h*.83;
+    const unit = Math.max(size.x / freeWidth, size.y / freeHeight, .02) / magnification;
+    center.copy(pan).addScaledVector(right, mid.x).addScaledVector(up,mid.y).addScaledVector(dir,mid.z);
+    camera.position.copy(center).addScaledVector(dir,35000);
+    camera.left = -w*unit/2;
+    camera.right = -camera.left;
+    camera.top = h*unit/2;
+    camera.bottom = -camera.top;
+    camera.lookAt(center);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    renderer.render(scene, camera);
+    guideLines();
+  }
+  function draw(lightDirty = false) {
+    if (lightDirty) renderer.shadowMap.needsUpdate = true;
+    if (!frame && !disposed) frame = requestAnimationFrame(render);
+  }
+  function setProps(next: SceneProps) {
+    const old = props;
+    props = next;
+    const { spec, cabinet, mounts, selected } = props;
+    if (!base || old.cabinet !== cabinet || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
+      if (base) { disposeTree(base); pieces.clear(); }
+      const fresh = enclosure(spec,cabinet);
+      base = fresh.base; doors = fresh.doors;
+      scene.add(base);
+      const len = Math.max(spec.width, spec.height, spec.depth, 100);
+      light.target.position.set(spec.width/2, 0, spec.height/2);
+      light.position.set(-len*1.4, -len*2.7, len*3.2);
+      fill.position.set(2*len, -len, len*.55);
+      fill.target.position.copy(light.target.position);
+      Object.assign(light.shadow.camera, { left: -len*1.7, right: len*1.7, bottom: -len*1.7, top: len*1.7, near: .1, far: len*9 });
+      light.shadow.camera.updateProjectionMatrix();
+      if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || focus) home();
+    }
+    if (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id)) home();
+    for (const [id, entry] of pieces) {
+      const m = mounts.find(p => p.id === id);
+      if (!m || props.assets[m.material.id] !== entry.mesh) {
+        disposeTree(entry.object); pieces.delete(id);
+      }
+    }
+    for (const m of mounts) {
+      const mesh = props.assets[m.material.id], door = doors[m.hand];
+      if (!mesh || !door) continue;
+      let piece = pieces.get(m.id);
+      if (!piece) {
+        piece = { object: accessory(mesh, m), mesh };
+        pieces.set(m.id,piece);
+      }
+      if (piece.object.parent !== door) door.add(piece.object);
+      locate(piece.object, m, spec, selected?.id === m.id);
+    }
+    draw(true);
+  }
+  const observer = new ResizeObserver(() => {
+    w = Math.max(1,canvas.clientWidth); h = Math.max(1,canvas.clientHeight);
+    renderer.setSize(w,h,false); draw();
+  });
+  function cast(e: PointerEvent) {
+    const b = canvas.getBoundingClientRect();
+    ray.setFromCamera(new T.Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height),camera);
+  }
+  function onDoor(group: T.Group) {
+    const plane = new T.Plane(new T.Vector3(0,1,0),0).applyMatrix4(group.matrixWorld);
+    const intersection = ray.ray.intersectPlane(plane,new T.Vector3());
+    return intersection && group.worldToLocal(intersection);
+  }
+  function down(e: PointerEvent) {
+    if (!base || drag || !e.isPrimary) return;
+    e.preventDefault(); canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(e.pointerId);
+    cast(e);
+    const pick = ray.intersectObject(base,true).find(hit => hit.object instanceof T.Mesh);
+    let node: T.Object3D | null = pick?.object ?? null;
+    let hit: string | undefined, hand: Hand | undefined;
+    while (node) {
+      if (node.userData.item) hit = node.userData.item;
+      if (node.userData.hand) hand = node.userData.hand;
+      node = node.parent;
+    }
+    // The on-screen cross is also a handle, including over an open section of a folded part.
+    if (props.selected && props.change && guides && overlay.style.visibility === "visible") {
+      const rect = overlay.children[2].children[1].getBoundingClientRect();
+      if (Math.hypot(e.clientX - rect.x - rect.width/2,e.clientY - rect.y - rect.height/2)<17) hit = props.selected.id;
+    }
+    const item = props.mounts.find(m => m.id === hit);
+    const local = item && doors[item.hand] && onDoor(doors[item.hand]!);
+    const mode = e.button !== 0 || e.shiftKey ? "pan" : props.change && item && local ? "move" : "rotate";
+    drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, local:local ?? undefined, moved:false };
+    if (item) props.select(item.id);
+    canvas.style.cursor=""; canvas.dataset.tool = mode;
+  }
+  function move(e: PointerEvent) {
+    if (!drag) {
+      if (!base || e.pointerType==="touch") return;
+      cast(e);
+      const hit = ray.intersectObject(base,true).find(v=>v.object instanceof T.Mesh);
+      let node:T.Object3D|null=hit?.object??null;
+      let cursor="grab";
+      while(node) {
+        if (node.userData.item) { cursor=props.change ? "move":"pointer"; break; }
+        if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
+        node=node.parent;
+      }
+      if (canvas.style.cursor!==cursor) canvas.style.cursor=cursor;
+      return;
+    }
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx,dy) < 3 && !drag.moved) return;
+    drag.moved = true;
+    const { item, local } = drag;
+    if (drag.mode === "move" && item && local && props.change) {
+      cast(e);
+      const group = doors[item.hand];
+      const delta = group && onDoor(group)?.sub(local);
+      if (!delta) return;
+      const { width, height } = panelSize(props.spec);
+      const clamp = (value: number, total: number, extent: number) =>
+        Math.abs(value-total/2) <= 5 && !e.altKey ? total/2 : T.MathUtils.clamp(value,extent/2,total-extent/2);
+      props.change(positionRule(props.spec,item,clamp(item.x+delta.x,width,item.w),clamp(item.y+delta.z,height,item.h)));
+    } else if (drag.mode === "pan") {
+      const unit = 2*camera.right/w;
+      pan.copy(drag.center).addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),-dx*unit)
+        .addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1),dy*unit);
+    } else {
+      az = drag.yaw - dx*.008;
+      pitch = T.MathUtils.clamp(drag.pitch+dy*.008,-1.46,1.46);
+    }
+    draw();
+  }
+  function finish(e: PointerEvent) {
+    if (!drag) return;
+    const d = drag; drag = undefined;
+    delete canvas.dataset.tool;
+    if (e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected) {
+      props.change?.({ ...props.selected.rule, face:d.hand });
+    }
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  }
+  function zoom(factor: number) {
+    magnification = T.MathUtils.clamp(magnification * factor,.55,6); draw();
+  }
+  function wheel(e: WheelEvent) { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); }
+  function key(e: KeyboardEvent) {
+    const m = props.selected;
+    if (!m || !props.change || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const delta = e.shiftKey ? 10 : 1;
+    const sign = doors[m.hand]!.parent!.rotation.z;
+    const dir = Math.cos(az - sign) >= 0 ? 1 : -1;
+    props.change(positionRule(props.spec,m, m.x+dir*delta*Number(e.key==="ArrowRight")-dir*delta*Number(e.key==="ArrowLeft"),
+      m.y+delta*Number(e.key==="ArrowUp")-delta*Number(e.key==="ArrowDown")));
+  }
+  home(); setProps(first);
+  observer.observe(canvas);
+  canvas.addEventListener("pointerdown",down);
+  canvas.addEventListener("pointermove",move);
+  canvas.addEventListener("pointerup",finish);
+  canvas.addEventListener("lostpointercapture",finish);
+  canvas.addEventListener("wheel",wheel,{passive:false});
+  canvas.addEventListener("keydown",key);
+  return {
+    update:setProps, zoom,
+    reset() { home(); draw(); },
+    focus() {
+      const m = props.selected;
+      if (!m) return;
+      if (props.open !== (m.rule.side==="inside")) {
+        props.setOpen(m.rule.side==="inside");
+        requestAnimationFrame(()=>{ if (!disposed) { focus={x:m.x,y:m.y}; draw(); } });
+      }
+      focus = focus ? undefined : {x:m.x,y:m.y}; magnification = 1; pan.set(0,0,0);
+      az = m.rule.side === "inside" ? (m.hand === "right" ? -1 : 1)*Math.PI*.18 : 0;
+      pitch = .02;
+      draw();
+    },
+    front() { home(); az = 0; pitch = 0; draw(); },
+    guides(active: boolean) { guides = active; draw(); },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(frame); observer.disconnect();
+      canvas.removeEventListener("pointerdown",down);
+      canvas.removeEventListener("pointermove",move);
+      canvas.removeEventListener("pointerup",finish);
+      canvas.removeEventListener("lostpointercapture",finish);
+      canvas.removeEventListener("wheel",wheel);
+      canvas.removeEventListener("keydown",key);
+      disposeTree(scene);
+      light.shadow.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+export function FittingStage(props: SceneProps) {
+  const canvas = useRef<HTMLCanvasElement>(null), overlay = useRef<SVGSVGElement>(null);
+  const live = useRef<ReturnType<typeof renderStage> | null>(null);
+  const [show,setShow] = useState(true);
+  const [error,setError] = useState(false);
+  useLayoutEffect(() => {
+    try { live.current = renderStage(canvas.current!,overlay.current!,props); }
+    catch { setError(true); }
+    return () => { live.current?.dispose(); live.current=null; };
+  }, []);
+  useLayoutEffect(() => { live.current?.update(props); });
+  const changeable = !!props.change;
+  return <div className="fit-stage">
+    <canvas ref={canvas} tabIndex={0} aria-label={changeable ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放"}
+      onContextMenu={e => e.preventDefault()} />
+    <svg className="fit-guide" aria-hidden="true" ref={overlay}>
+      {(["x","y"] as const).map(key => <g key={key}>
+        <path strokeDasharray="4 4" /><path /><circle r="3" />
+        <g className="fit-measure" onClick={() => props.focusField?.(key)}>
+          <rect x="-33" y="-12" width="66" height="24" rx="7" />
+          <text textAnchor="middle" y="4" />
+        </g>
+      </g>)}
+      <g className="fit-handle"><path className="fit-lead"/><circle r="12" /><path d="M-6 0H6M0 -6V6M-4 -2L-6 0L-4 2M4 2L6 0L4 -2M-2 -4L0 -6L2 -4M-2 4L0 6L2 4" /></g>
+    </svg>
+    {error && <span className="fit-fail" role="alert">三维渲染不可用，请检查浏览器图形加速。</span>}
+    <div className="fit-view-tools" aria-label="视图工具">
+      <button type="button" aria-label="放大" title="放大" onClick={() => live.current?.zoom(1.24)}><Plus/></button>
+      <button type="button" aria-label="缩小" title="缩小" onClick={() => live.current?.zoom(1/1.24)}><Minus/></button>
+      <button type="button" aria-label="正视" title="正视" onClick={() => live.current?.front()}><Maximize/></button>
+      <button type="button" aria-label="定位零件" title="定位零件" disabled={!props.selected}
+        onClick={() => live.current?.focus()}><Focus/></button>
+      <button type="button" aria-label="显示尺寸" title="显示尺寸" aria-pressed={show} onClick={() => {
+        setShow(!show); live.current?.guides(!show);
+      }}><Ruler/></button>
+      <button type="button" aria-label="复位视角" title="复位视角" onClick={() => live.current?.reset()}><RotateCcw/></button>
+    </div>
+    <button type="button" className="fit-door-btn" onClick={() => props.setOpen(!props.open)}>
+      {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>
+  </div>;
+}

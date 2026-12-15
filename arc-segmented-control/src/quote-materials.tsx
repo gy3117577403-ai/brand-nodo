@@ -8,6 +8,7 @@ import { ModelViewer } from "./price-model-viewer";
 import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
 import { useCompatibility } from "./material-compatibility";
 import { MaterialTags } from "./material-management";
+import { Box } from "lucide-react";
 import { partLabels } from "./part-labels";
 
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
@@ -15,7 +16,7 @@ export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: 
 
 export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose, addLabel }: {
   picking?: MaterialPicking; context?: ModelContext; productUnit: string; addLabel?: string;
-  onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
+  onAdd: (kind: ModelKind, part: PricePart, fitting?:PriceRecord["fitting"]) => void; afterClose: () => void;
 }) {
   const retained = useDrawerItem(picking);
   return retained && <MaterialChooser key={retained.sequence} {...retained} visible={Boolean(picking)}
@@ -24,7 +25,7 @@ export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClos
 
 function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, afterClose, addLabel = "加入清单" }: {
   kind: ModelKind; initial?: PricePart; visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
-  onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
+  onAdd: (kind: ModelKind, part: PricePart, fitting?:PriceRecord["fitting"]) => void; afterClose: () => void;
 }) {
   const catalog = usePriceCatalog(kind, context ?? {});
   const [previewId, setPreview] = useState("");
@@ -76,7 +77,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
       id: choice.id, code: choice.code, name: choice.name, unit: choice.unit, measure: choice.measure,
       specification: choice.specification, version: choice.version, price: choice.price,
       basis: choice.basis, note: choice.note, revision: choice.revision, perUnit: count,
-    });
+    }, selected?.fitting);
   }
 
   return <DrawerContent className="arc-workbench-theme price-drawer price-drawer-picker"
@@ -143,8 +144,8 @@ export function QuotePartsList({ items, base, change, remove, invalid }: {
   </>;
 }
 
-export function QuoteMaterials({ parts, context, base, disabled, onChange, openAccessoryInitially }: {
-  parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
+export function QuoteMaterials({ onPreview, parts, context, base, disabled, onChange, openAccessoryInitially }: {
+  onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
   openAccessoryInitially?: boolean;
 }) {
@@ -159,6 +160,8 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
+    {onPreview && modelKinds.some(k=>data[k]?.length) &&
+      <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map((kind) => <section key={kind} aria-label={partLabels[kind]}>
       <div className="price-material-heading">

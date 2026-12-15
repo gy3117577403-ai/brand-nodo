@@ -14,6 +14,7 @@ import { actOnEngineering, configurationChangeLabel, generateProjectModel, getMo
 import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineering-cabinet-holes";
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
+import { FitStudio, LiveTrial } from "./fitting-studio";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetDrawings } from "./engineering-cabinet-drawings";
@@ -145,6 +146,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     new URLSearchParams(location.search).get("cabinetView") === "drawings" ? "drawings" : "cabinet");
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
+  const [trial,setTrial] = useState<string>();
+  const [trialSelection,selectTrial] = useState("");
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
@@ -522,6 +525,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202") : spec?.boards ?? [];
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
+  const trialSource = visibleDraft && editing && !incomplete && items.length && (local || !working || showDraftModel)
+    ? {...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness} : undefined;
+  const trialDimensions = !drawingMode && !holeMode && trialSource ? trialSource.dimensions : undefined;
+  function openTrial(id?:string) {
+    setShowDraftModel(true);
+    setModelMode("cabinet");
+    setTrial(id ?? trialSelection);
+  }
   const revisionOptions = configuration?.previews.map(preview => ({
     value: String(preview.revision), label: revisionLabel(preview.revision),
   })) ?? [];
@@ -668,10 +679,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
           </section>
-          <CabinetParts model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
+          <CabinetParts onTrial={openTrial} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
             canRequest={canRequest && !draft} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}
-            onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}
+            onSelect={part => {
+              setSelectedPart(part);
+              const inside = !selected?.parts?.find(p=>p.partId===part)?.note.startsWith("外侧");
+              setDoorsOpen(inside);
+              if (inside) setInspectDoor(value => value+1);
+            }}
             onRequest={startChange} onChange={parts => edit({ parts })} />
         </>}
         {workflow}
@@ -683,7 +699,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               : showingDraft ? "草稿三维" : "整柜三维"}</h2>
             <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
               : (drawingMode ? spec.model + " · " + (spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)) + " · " : "")
-                + dimensionFields.map(([key]) => (selected ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
+                + dimensionFields.map(([key]) => (trialDimensions ?? (selected ?? spec).dimensions)[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
             {!local && visibleDraft && working && <Button size="sm" variant="secondary" onClick={() => {
@@ -711,10 +727,18 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : model}
+        : trialSource
+          ? <LiveTrial items={items} source={trialSource} id={trialSelection} select={selectTrial} edit={openTrial}
+              cabinet={matchingGeometry?modelMesh.mesh:undefined} fallback={model}/> : model}
         {drawingMode && workflow}
       </section>
     </div>}
+    {trial!==undefined && visibleDraft && editing && <FitStudio start={trial} items={items}
+      source={{...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
+      close={()=>setTrial(undefined)} apply={(updates,id)=>{
+        selectTrial(id);
+        if (Object.keys(updates).length) edit({parts:items.map(p=>updates[p.id] ? {...p,fitOverrides:updates[p.id]} : p)});
+      }}/>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
       name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}
       draftVersion={draftSync.version}

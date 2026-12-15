@@ -233,8 +233,9 @@ class ManagementApiTests(unittest.TestCase):
                 self.assertEqual(catalog["canMaintain"], role != "engineering")
                 payload = dict(action="move", ids=[A], kind="auxiliary" if role != "admin" else "accessory")
                 if role not in mat.MANAGERS:
-                    for action in ["preview", "apply", "configure"]:
+                    for action in ["preview", "apply", "configure", "fitting"]:
                         call(API + action, payload, 403)
+                    call(API + "fitting?id=" + A, expected=403)
                     call(API + "history", expected=403)
                     call(API + "directory", expected=403)
                     continue

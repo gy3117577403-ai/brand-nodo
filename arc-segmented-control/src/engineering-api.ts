@@ -106,6 +106,7 @@ export interface CabinetPartInput {
   version: number | null;
   perUnit: number;
   placement?: { u: number; v: number };
+  fitOverrides?: import("./fitting-layout").Adjustments;
 }
 
 export interface CabinetPart extends CabinetPartInput {

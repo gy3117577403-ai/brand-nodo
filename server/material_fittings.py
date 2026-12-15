@@ -1,0 +1,292 @@
+"""AE trial fitting. Keep rule revisions and per-project adjustments separate from prices and manufacturing."""
+from functools import lru_cache
+import hashlib
+import json
+
+from workspace_common import encoded, need
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS material_fitting_rules(
+ company TEXT NOT NULL, item TEXT NOT NULL, version INTEGER NOT NULL, revision INTEGER NOT NULL,
+ actor TEXT NOT NULL, created TEXT NOT NULL, definition TEXT NOT NULL,
+ PRIMARY KEY(company,item,version,revision)
+);
+"""
+MODELS = ("AE-101", "AE-202")
+KEYS = (*MODELS, "AE-101:left", "AE-101:right")
+MAX_COPIES = 12
+# Samples are virtual. Opening the editor never creates assignments or makes an engineering release.
+SAMPLES = {
+    ("JN-ATT-010", "JN-ATT-010", 1): ("box", [342.1, 430.8, 90]),
+    ("JN-ATT-011", "JN-ATT-011", 1): ("box", [255.1, 307.8, 90]),
+    ("30102000002", "JN-MS813-ZINC", 1): ("lock", [31, 35, 35]),
+    ("30102000002", "JN-MS813-STAINLESS", 1): ("lock", [31, 35, 35]),
+}
+
+
+def initial(template):
+    lock = template == "lock"
+    return dict(enabled=True, face="right", side="outside" if lock else "inside",
+                across="latch" if lock else "center", vertical="center" if lock else "bottom",
+                x=40 if lock else 0, y=0 if lock else 60, turn=0)
+
+
+def number(value, low=-10000, high=10000):
+    need(type(value) in (int, float) and low <= value <= high, "请核对安装尺寸。")
+    return round(value, 3)
+
+
+def rule(value, template=None):
+    need(isinstance(value, dict) and type(value.get("enabled")) is bool and
+         value.get("face") in ("left", "right") and value.get("side") in ("inside", "outside") and
+         value.get("across") in ("left", "right", "hinge", "latch", "center", "ratio") and
+         value.get("vertical") in ("top", "bottom", "center", "ratio") and
+         type(value.get("turn")) is int and value["turn"] in range(4), "请核对安装面、方向及定位方式。")
+    need(template != "lock" or value["side"] == "outside", "锁具按门板外侧的锁芯中心安装。")
+    out = {k: value[k] for k in ("enabled", "face", "side", "across", "vertical", "turn")}
+    for field, anchor in (("x", "across"), ("y", "vertical")):
+        out[field] = number(value.get(field), 0, 100) if out[anchor] == "ratio" else number(value.get(field))
+    for dim in ("Width", "Height", "Depth"):
+        low, high = "min" + dim, "max" + dim
+        for key in (low, high):
+            if key in value:
+                out[key] = number(value[key], 0, 10000)
+        need(out.get(low, 0) <= out.get(high, 10000), "最小尺寸不能超过最大尺寸。")
+    return out
+
+
+def overrides(raw, template=None):
+    if raw is None:
+        return {}
+    need(isinstance(raw, dict) and all(k in KEYS for k in raw), "请核对工程安装位置。")
+    out = {}
+    for key, rows in raw.items():
+        need(isinstance(rows, list) and len(rows) <= MAX_COPIES, "请核对试装数量。")
+        values = [None if item is None else rule(item, template) for item in rows]
+        while values and values[-1] is None:
+            values.pop()
+        if values:
+            out[key] = values
+    return out
+
+
+def defaults(meta):
+    if not meta.get("mesh") or not meta.get("asset") or not meta.get("version") or meta.get("measure") != "piece":
+        return None
+    sample = SAMPLES.get((meta.get("code"), meta.get("modelCode"), meta["version"]))
+    template, size = sample if sample else ("panel", None)
+    return dict(template=template, size=size, revision=0, rules={key: initial(template) for key in MODELS} if sample else {})
+
+
+def latest(db, company):
+    return {(row["item"], row["version"]): json.loads(row["definition"]) for row in db.execute(
+        """SELECT r.* FROM material_fitting_rules r JOIN (
+             SELECT company,item,version,MAX(revision) AS revision FROM material_fitting_rules WHERE company=?
+             GROUP BY company,item,version
+           ) s USING(company,item,version,revision)""", (company,))}
+
+
+def describe(item, saved):
+    current = saved.get((item["id"], item.get("version")))
+    if current:
+        item["fitting"] = current
+    elif item.get("meshUrl"):
+        item["fitting"] = defaults(dict(item, mesh=True, asset=True))
+    return item
+
+
+@lru_cache(maxsize=12)
+def geometry(path, modified, length):
+    if not 0 < length <= 24 * 1024 * 1024:
+        raise ValueError("模型文件大小异常")
+    data = path.read_bytes()
+    parts = json.loads(data)["parts"]
+    vertices, triangles = [], []
+    for part in parts:
+        start = len(vertices)
+        vertices.extend(part["vertices"])
+        triangles.extend([[i + start for i in tri] for tri in part["triangles"]])
+    if not vertices or not triangles:
+        raise ValueError("模型缺少三维网格")
+    bounds = [[fn(p[i] for p in vertices) for i in range(3)] for fn in (min, max)]
+    return vertices, triangles, bounds, hashlib.sha256(data).hexdigest()
+
+
+def read_asset(root, asset):
+    from price_library import asset_path
+    path = asset_path(root, asset, "mesh")
+    if not path:
+        raise ValueError("没有这个版次的模型")
+    stat = path.stat()
+    return geometry(path, stat.st_mtime_ns, stat.st_size)
+
+
+def save(db, company, data, actor, now, root):
+    import price_library
+    need(db.in_transaction and data.get("action") == "rules" and isinstance(data.get("id"), str), "安装规则请求无效。")
+    row = price_library.find(db, company, data["id"])
+    meta = json.loads(row["metadata"])
+    base = defaults(meta)
+    need(row["kind"] in price_library.MODEL_KINDS and not row["archived"] and base, "该物料没有可用的计件模型。")
+    need(type(data.get("version")) is int and data["version"] == meta["version"], "物料模型已换版，请重新选择。", 409)
+    current = latest(db, company).get((row["id"], meta["version"]), base)
+    need(type(data.get("revision")) is int and data["revision"] == current["revision"],
+         "安装规则已更新，请关闭后重新打开。", 409)
+    rules = data.get("rules")
+    need(isinstance(rules, dict) and all(k in KEYS for k in rules), "仅支持 AE-101 和 AE-202。")
+    try:
+        _, _, (lo, hi), digest = read_asset(root, meta["asset"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        need(False, "当前版次模型不可用，请核对物料。", 409)
+    size = base["size"] or [round(b-a, 3) for a, b in zip(lo, hi)]
+    need(all(0 < v < 10000 for v in size), "该模型无法按板面定位。")
+    result = dict(template=base["template"], size=size, revision=current["revision"]+1,
+                  rules={k: rule(v, base["template"]) for k, v in rules.items()}, digest=digest)
+    db.execute("INSERT INTO material_fitting_rules VALUES(?,?,?,?,?,?,?)",
+               (company, row["id"], meta["version"], result["revision"], actor, now, encoded(result)))
+    return result
+
+
+def history(db, company, key):
+    from price_library import find
+    row = find(db, company, key)
+    meta = json.loads(row["metadata"])
+    fallback = defaults(meta)
+    need(fallback, "没有可用的计件模型。")
+    entries = [dict(revision=r["revision"], date=r["created"][:10], rules=json.loads(r["definition"])["rules"])
+               for r in db.execute("""SELECT revision, created, definition FROM material_fitting_rules
+                                      WHERE company=? AND item=? AND version=? ORDER BY revision DESC LIMIT 30""",
+                                   (company, key, meta["version"]))]
+    entries.append(dict(revision=0, date="", rules=fallback["rules"]))
+    return dict(version=meta["version"], items=entries)
+
+
+def rule_key(model, hinge, rules):
+    key = model + ":" + hinge
+    return key if model == "AE-101" and key in rules else model
+
+
+def applicable(rule, dims):
+    return rule and rule["enabled"] and all(rule.get("min"+k.title(), 0) <= dims[k] <= rule.get("max"+k.title(), 10000)
+                                            for k in ("width", "height", "depth"))
+
+
+def axis(anchor, offset, span, inset):
+    if anchor == "ratio":
+        return span*offset/100
+    if anchor == "center":
+        return span/2 + offset
+    if anchor in ("left", "bottom"):
+        return offset + inset
+    return span - offset - inset
+
+
+def pose(template, size, rule, right, width, height):
+    lock = template == "lock"
+    turn = (rule["turn"] + (2 if lock and not right else 0)) % 4
+    w, h = (size[1], size[0]) if turn % 2 else size[:2]
+    across = rule["across"]
+    if across in ("hinge", "latch"):
+        across = "right" if (across == "hinge") == right else "left"
+    x = axis(across, rule["x"], width, 0 if lock else w/2)
+    y = axis(rule["vertical"], rule["y"], height, 0 if lock else h/2)
+    return x, y, w, h, turn
+
+
+def bind(db, company, spec, dims, rows, *, strict=True):
+    """Resolve rules on the server. Persist an immutable copy in each new engineering preview."""
+    saved = latest(db, company)
+    model, hinge = spec["model"], spec.get("doorHinge") or ""
+    double = model == "AE-202"
+    width = (dims["width"]-10)/2 if double else dims["width"]-5
+    height = dims["height"]-6
+    occupied = []
+    for part in rows:
+        raw = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
+        meta = json.loads(raw[0]) if raw else {}
+        default = defaults(meta)
+        if not default or meta.get("version") != part["version"] or part.get("asset") != meta["asset"] or part.get("placement"):
+            need(not part.get("fitOverrides"), "请重新选择与安装位置匹配的模型。", 409)
+            continue
+        definition = saved.get((part["id"], part["version"]), default)
+        template, rules = definition["template"], definition["rules"]
+        local = overrides(part.get("fitOverrides"), template)
+        specific = local.get(rule_key(model, hinge, local), [])
+        base = rules.get(rule_key(model, hinge, rules))
+        if not base and not specific and not definition["revision"]:
+            continue
+        part.pop("trialFit", None)
+        part.update(state="review", note="没有适用的安装规则", partId=None)
+        if not applicable(base, dims):
+            continue
+        count = part["perUnit"]
+        if not 1 <= count <= MAX_COPIES or int(count) != count:
+            part["note"] = "超出可视化试装数量"
+            continue
+        instances = []
+        for i in range(int(count)):
+            custom = specific[i] if i < len(specific) else None
+            setting = dict(custom or base)
+            if i % 2 and double and not custom:
+                setting["face"] = "right" if setting["face"] == "left" else "left"
+            right = (setting["face"] if double else hinge) == "right"
+            setting["face"] = "right" if right else "left"
+            x, y, w, h, _ = pose(template, definition["size"], setting, right, width, height)
+            rect = (right, setting["side"], x-w/2, y-h/2, x+w/2, y+h/2)
+            if (rect[2] < -0.001 or rect[3] < -0.001 or rect[4] > width+.001 or rect[5] > height+.001
+                    or setting["side"] == "inside" and definition["size"][2] > dims["depth"]):
+                part["note"] = "超出安装范围，请调整尺寸或位置"
+                break
+            if any(r[:2] == rect[:2] and min(r[4],rect[4]) > max(r[2],rect[2])+.001 and
+                   min(r[5],rect[5]) > max(r[3],rect[3])+.001 for r in occupied):
+                part["note"] = "安装位置重叠，请分别调整"
+                break
+            occupied.append(rect)
+            instances.append(setting)
+        if len(instances) == count:
+            key = "fit_" + hashlib.sha256(part["id"].encode()).hexdigest()[:16]
+            part.update(state="placeable", note=("外侧" if instances[0]["side"] == "outside" else "内侧") + "试装",
+                        partId=key, trialFit=dict(template=template, size=definition["size"], revision=definition["revision"],
+                                                 digest=definition.get("digest"), instances=instances))
+        else:
+            if instances:
+                del occupied[-len(instances):]
+            need(not strict, part["name"] + " · " + part["note"], 409)
+
+
+def preview_mesh(model, assembly, root):
+    """Layer real catalog meshes on CAD door datums for viewing only. Never modify the machining mesh."""
+    faces = {face["id"]: face for face in model.get("faces", [])}
+    double = "door_right" in faces
+    for part in assembly:
+        fit = part.get("trialFit")
+        if not fit:
+            continue
+        verts, triangles, (lo, hi), digest = read_asset(root, part["asset"])
+        if fit.get("digest") and digest != fit["digest"]:
+            raise ValueError("试装模型内容与修订不符")
+        lock = fit["template"] == "lock"
+        for index, rule in enumerate(fit["instances"]):
+            right = (rule["face"] if double else model.get("doorHinge")) == "right"
+            face = faces["door_right" if double and right else "door"]
+            x, y, _, _, turn = pose(fit["template"], fit["size"], rule, right, face["width"], face["height"])
+            # Cabinet frame is X right, Y inward, Z up. The right door's CAD U runs to the left.
+            x += min(face["origin"][0], face["origin"][0] + face["uAxis"][0]*face["width"])
+            y += face["origin"][2]
+            inside = rule["side"] == "inside"
+            depth = face["origin"][1] + (face["thickness"] if inside else 0)
+            center = (0, 0, 0) if lock else ((lo[0]+hi[0])/2, (lo[1]+hi[1])/2, lo[2])
+            c, s = (1, 0, -1, 0)[turn], (0, 1, 0, -1)[turn]
+            def transform(point):
+                a = (point[0]-center[0]) * (-1 if inside else 1)
+                b = point[1]-center[1]
+                z = (point[2]-center[2]) * (1 if inside else -1)
+                return [round(x+c*a-s*b, 5), round(depth+z, 5), round(y+s*a+c*b, 5)]
+            points = [transform(p) for p in verts]
+            bounds = [[fn(v[i] for v in points) for i in range(3)] for fn in (min,max)]
+            model["parts"].append(dict(
+                id=part["partId"] + ("_"+str(index+1) if index else ""), name=part["name"], code=part["code"],
+                group="door_right" if right else "door", thickness=None, explode=[0, 0, 0],
+                bounds=bounds, size=[b-a for a,b in zip(*bounds)], vertices=points, triangles=triangles,
+                color=[.26, .32, .39] if lock else [.29, .51, .58], valid=True, solids=0, trialFit=True))
+    return model

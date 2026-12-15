@@ -1,4 +1,5 @@
-import { ChevronRight, Plus } from "lucide-react";
+import { isAE, type Definition } from "./fitting-layout";
+import { Box, ChevronRight, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -14,8 +15,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ onTrial, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange }: {
+  onTrial:(id?:string)=>void;
   model: string;
   items: CabinetPart[];
   standard: StandardPart[];
@@ -40,7 +42,7 @@ export function CabinetParts({ model, items, standard, standardLabel = "原单�
     setPicking({ kind, replaceId: replace?.id, sequence: ++sequence.current });
   }
 
-  function applyChoice(kind: ModelKind, choice: PricePart) {
+  function applyChoice(kind: ModelKind, choice: PricePart, fitting?:Definition) {
     const existing = items.find(item => item.id === choice.id && item.version === choice.version);
     const replacement: CabinetPart = existing ? { ...existing, kind, perUnit: choice.perUnit } : {
       id: choice.id, kind, code: choice.code, name: choice.name, specification: choice.specification,
@@ -52,6 +54,7 @@ export function CabinetParts({ model, items, standard, standardLabel = "原单�
     const next = items.flatMap((item, index) => index === target ? [replacement]
       : item.id === choice.id ? [] : [item]);
     onChange(target >= 0 ? next : [...next, replacement]);
+    if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }
 
@@ -72,7 +75,9 @@ export function CabinetParts({ model, items, standard, standardLabel = "原单�
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
-    <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2></header>
+    <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2>
+      {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
+        disabled={disabled} onClick={()=>onTrial()}><Box size={15}/>试装</Button>}</header>
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
@@ -120,7 +125,7 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
   const [quantity, setQuantity] = useState(String(detail.perUnit));
   const [u, setU] = useState(String(part?.placement?.u ?? 0));
   const [v, setV] = useState(String(part?.placement?.v ?? 0));
-  const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable";
+  const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable" && !part.partId?.startsWith("fit_");
   const amount = Number(quantity);
   const valid = amount > 0 && amount <= 10000 && (detail.unit === "米" || Number.isInteger(amount))
     && (!hasDatum || [u, v].every(value => value.trim() && Math.abs(Number(value)) <= 1000));

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Ellipsis, History, ListChecks, Settings2 } from "lucide-react";
+import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Settings2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { amount, materialRequest, priceLabels, type CabinetTarget, type MaterialCatalog,
   type ModelKind, type PriceKind, type PriceList, type PriceRecord } from "./price-library-api";
 import "./material-management.css";
+import { FitStudio } from "./fitting-studio";
 import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
 
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking">;
@@ -68,6 +69,7 @@ function matches(item: PriceRecord, data: Data, filter: string) {
 export function useMaterials(data: Data, kind: PriceKind, filterKey: string, filtered: PriceRecord[]) {
   const [filter, setFilter] = useState("");
   const [job, setJob] = useState<Job>();
+  const [trial,setTrial] = useState(false);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
@@ -118,6 +120,9 @@ export function useMaterials(data: Data, kind: PriceKind, filterKey: string, fil
           {picking && filter === "invalid" && " · 仅可预览"}
         </span>
         {manage && <>
+          {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
+            <Box size={16}/>装配试装</Button>}
+          {trial && <FitStudio preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "configure", rows: [] })}>
@@ -297,6 +302,7 @@ function ManageDialog({ info, job, items, close, done }: {
   info: MaterialCatalog; job: Job; items: PriceRecord[]; close: () => void; done: (text: string) => void;
 }) {
   const { rows } = job;
+  const [studio,setStudio] = useState(false);
   const one = rows.length === 1 ? items.find(i => i.id === rows[0].id) ?? rows[0] : undefined;
   const [action, setAction] = useState(job.action);
   const [mode, setMode] = useState(one ? one.targets?.includes("*") ? "all" : "replace" : "append");
@@ -397,6 +403,9 @@ function ManageDialog({ info, job, items, close, done }: {
               <Button type="button" key={key} size="sm" variant={key === action ? "primary" : "ghost"} aria-pressed={key === action}
                 disabled={busy} onClick={() => { setError(""); setNotice(""); setAction(key); }}>
                 {key === "move" ? "移至" + priceLabels[destination] : titles[key]}</Button>)}
+            {one?.fitting && <Button type="button" size="sm" variant="secondary" disabled={busy}
+              onClick={()=>setStudio(true)}><Box size={15}/>安装规则</Button>}
+            {one && studio && <FitStudio start={one.id} close={()=>setStudio(false)}/>}
           </div>}
           {action === "scope" && <>
             <label className="mat-field">设置方式<select value={mode} disabled={busy} onChange={e => {

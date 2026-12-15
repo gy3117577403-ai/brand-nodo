@@ -135,6 +135,15 @@ def describe_part(part):
     version = f' · V{part["version"]:02}' if part["version"] else ""
     offset = part.get("placement")
     position = f' · 安装偏移 {number_text(offset["u"])}, {number_text(offset["v"])} mm' if offset else ""
+    if part.get("trialFit"):
+        fit = part["trialFit"]
+        labels = {"right": "右", "left": "左", "inside": "内侧", "outside": "外侧", "center": "居中",
+                  "hinge": "铰链边", "latch": "锁边", "ratio": "比例", "top": "上", "bottom": "下"}
+        def axis(anchor, value):
+            return labels[anchor] + number_text(value) + ("%" if anchor == "ratio" else "mm")
+        position = " · 试装 " + "、".join(
+            labels[r["face"]] + "门" + labels[r["side"]] + " " + axis(r["across"], r["x"]) + " / "
+            + axis(r["vertical"], r["y"]) + f' · {r["turn"] * 90}°' for r in fit["instances"])
     return f'{part["code"] or part["name"]} · {number_text(part["perUnit"])} {part["unit"]}/台' + version + position
 
 

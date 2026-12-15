@@ -272,6 +272,7 @@ def clean_draft(value):
              and all(isinstance(part.get(key), str) for key in ("name", "code", "specification", "unit"))
              and type(part.get("perUnit")) in (int, float) and 0 < part["perUnit"] <= 10000,
              "草稿选配明细无效。")
+        material_catalog.fittings.overrides(part.get("fitOverrides"))
     holes = openings.normalize(value.get("holes", []), keep_source=True)
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
@@ -530,7 +531,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     previous = baseline.get("assembly")
     parts = assembly.placement(task if task is not None else row, proposal, dims, assembly.selections(
         db, row, source_parts, previous, draft["parts"], saved_draft=True,
-    ), local=task is None)
+    ), local=task is None, db=db)
     material_catalog.validate_parts(db, row["company"], proposal, parts)
     holes = draft["holes"]
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)

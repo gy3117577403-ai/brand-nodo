@@ -1,0 +1,74 @@
+import { useEffect, useState } from "react";
+import { loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
+import { baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
+import { sizeOf } from "./fitting-geometry";
+
+export const label = (p:PriceRecord) => p.modelCode?.startsWith("JN-MS813")
+  ? "MS813 " + (p.modelCode.endsWith("ZINC") ? "锌合金" : "不锈钢") : p.name;
+export const asTrial = (m:PriceRecord):TrialItem => ({ id:m.id, name:m.name, version:m.version, perUnit:1 });
+export type Pending = Record<string, Rules>;
+export function useFittingData(context?:ModelContext) {
+  const [records,setRecords] = useState<PriceRecord[]>([]);
+  const [status,setStatus] = useState("正在加载物料…");
+  const key = JSON.stringify(context);
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus("正在加载物料…");
+    Promise.all(modelKinds.map(kind => loadPrices(kind, key && JSON.parse(key),controller.signal)))
+      .then(lists => {
+        if (controller.signal.aborted) return;
+        const next = lists.flatMap(list => list.items).filter(m => m.fitting && m.meshUrl && m.applicable !== false);
+        setRecords(next);
+        setStatus(next.length ? "" : "暂无可试装的计件模型");
+      }).catch(e => { if (!controller.signal.aborted) setStatus(e.message); });
+    return () => controller.abort();
+  },[key]);
+  return { records,setRecords,status };
+}
+
+export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pending?:Pending) {
+  const [assets,setAssets] = useState<Record<string,MeshData>>({});
+  const [failure,setFailure] = useState("");
+  const matches = items.map(p => records.find(r => r.id === p.id && r.version === p.version && !p.placement));
+  const sources = JSON.stringify(matches.flatMap(m => m ? [[m.id,m.meshUrl]] : []));
+  useEffect(() => {
+    const controller = new AbortController();
+    setFailure("");
+    for (const [id,url] of JSON.parse(sources)) {
+      if (assets[id]) continue;
+      fetch(assetUrl(url),{ signal: controller.signal }).then(async response => {
+        if (!response.ok) throw new Error();
+        const mesh: MeshData = await response.json();
+        if (!mesh.parts?.some(p => p.vertices?.length && p.triangles?.length)) throw new Error();
+        if (!controller.signal.aborted) setAssets(prev => ({...prev,[id]:mesh}));
+      }).catch(() => { if (!controller.signal.aborted) setFailure("模型读取失败，请重新打开试装"); });
+    }
+    return () => controller.abort();
+  },[sources]);
+  const mounts:Mount[] = [];
+  const absent:string[] = [];
+  matches.forEach((m,j) => {
+    const item = items[j];
+    const rules = m && (pending?.[m.id] ?? m.fitting!.rules);
+    const base = rules && baseRule(spec,rules,0);
+    if (!m || !rules || !base || (!pending && !eligible(base,spec)) || !(item.perUnit >= 1 && item.perUnit <= 12 && Number.isInteger(item.perUnit))) {
+      const reason = !m ? (item.placement ? "沿用原定位" : "未匹配模型") :
+        !base ? "没有安装规则" : !base.enabled ? "规则已停用" : !eligible(base,spec) ? "超出适用范围" : "一次可试装 1–12 件";
+      absent.push(item.name+" · "+reason);
+      return;
+    }
+    const size = m.fitting!.size ?? (assets[m.id] && sizeOf(assets[m.id]));
+    if (!size) return;
+    const local = item.fitOverrides?.[ruleKey(spec,item.fitOverrides)];
+    for (let i=0;i<item.perUnit;i++) {
+      const rule = local?.[i] ?? baseRule(spec,rules,i)!;
+      mounts.push(pose(spec,m,size,rule,i));
+    }
+  });
+  for (const m of mounts) {
+    const other = mounts.find(p => overlaps(p,m));
+    if (!m.issue && other) m.issue = "与" + label(other.material) + "重叠";
+  }
+  const loading = matches.some(m => m && !assets[m.id]);
+  return { mounts,assets,absent,failure,loading };
+}

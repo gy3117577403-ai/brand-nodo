@@ -1,0 +1,124 @@
+import type { PriceRecord } from "./price-library-api";
+
+export type Hand = "left" | "right";
+export type Model = "AE-101" | "AE-202";
+export type Dim = "width" | "height" | "depth";
+export type Spec = Record<Dim, number> & { model: Model; hinge: Hand; gauge?: number };
+export type Source = { model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
+export type Profile = "box" | "lock" | "panel";
+export type Rules = Partial<Record<string, Rule>>;
+export type Size = [number, number, number];
+export type Rule = {
+  enabled: boolean; face: Hand; side: "inside" | "outside";
+  across: Hand | "hinge" | "latch" | "center" | "ratio"; vertical: "bottom" | "top" | "center" | "ratio";
+  x: number; y: number; turn: number;
+  minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
+};
+export type Definition = { revision: number; template: Profile; size: Size | null; rules: Rules };
+export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
+export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
+export type Mount = {
+  id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
+  hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string;
+};
+export type MeshData = {
+  dimensions?: Record<Dim, number>; hinge?: number[]; doorHinge?: string;
+  parts: {id?: string; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
+};
+export const presets: Record<Model, Spec> = {
+  "AE-101": { model: "AE-101", width: 600, height: 800, depth: 250, hinge: "right" },
+  "AE-202": { model: "AE-202", width: 1000, height: 800, depth: 300, hinge: "right" },
+};
+export const dimLabels = { width: "宽", height: "高", depth: "深" };
+export const dimensions = Object.keys(dimLabels) as Dim[];
+export const round = (n: number) => Math.round(n * 10) / 10;
+export const isAE = (v?: string): v is Model => v === "AE-101" || v === "AE-202";
+export const flip = (side: Hand): Hand => side === "left" ? "right" : "left";
+export const trialId = (id: string, index: number) => id + "/" + index;
+export const leftRight = (side: Hand) => side === "left" ? "左" : "右";
+
+export function getSpec(source?: Source): Spec {
+  const spec = { ...presets[isAE(source?.model) ? source.model : "AE-101"] };
+  for (const d of dimensions) {
+    const value = Number(source?.dimensions?.[d]);
+    if (value > 0 && value <= 10000) spec[d] = value;
+  }
+  if (source?.doorHinge === "left") spec.hinge = "left";
+  if (source?.gauge) spec.gauge = source.gauge;
+  return spec;
+}
+export function initialRule(profile: Profile): Rule {
+  const lock = profile === "lock";
+  return { enabled: true, face: "right", side: lock ? "outside" : "inside", across: lock ? "latch" : "center",
+    vertical: lock ? "center" : "bottom", x: lock ? 40 : 0, y: lock ? 0 : 60, turn: 0 };
+}
+export const panelSize = (spec: Spec) => ({
+  width: spec.model === "AE-202" ? (spec.width - 10) / 2 : spec.width - 5, height: spec.height - 6,
+});
+export function ruleKey(spec: Spec, map?: Rules | Adjustments) {
+  const single = spec.model + ":" + spec.hinge;
+  return spec.model === "AE-101" && map?.[single] ? single : spec.model;
+}
+export const eligible = (rule: Rule, spec: Spec) => !!rule.enabled &&
+  spec.width >= (rule.minWidth ?? 0) && spec.width <= (rule.maxWidth ?? 10000) &&
+  spec.height >= (rule.minHeight ?? 0) && spec.height <= (rule.maxHeight ?? 10000) &&
+  spec.depth >= (rule.minDepth ?? 0) && spec.depth <= (rule.maxDepth ?? 10000);
+
+export function baseRule(spec: Spec, rules: Rules, i: number) {
+  const rule = rules[ruleKey(spec, rules)];
+  return rule && i % 2 && spec.model === "AE-202" ? { ...rule, face: flip(rule.face) } : rule;
+}
+
+function anchor(mode: string, hand: Hand) {
+  if (mode === "hinge") return hand;
+  return mode === "latch" ? flip(hand) : mode;
+}
+function axis(mode: string, offset: number, span: number, inset: number) {
+  if (mode === "ratio") return span * offset / 100;
+  if (mode === "center") return span / 2 + offset;
+  return mode === "left" || mode === "bottom" ? inset + offset : span - inset - offset;
+}
+function offset(mode: string, center: number, span: number, inset: number) {
+  if (mode === "ratio") return Math.min(100, Math.max(0, round(100 * center / span)));
+  if (mode === "center") return round(center - span/2);
+  return round((mode === "left" || mode === "bottom" ? center : span - center) - inset);
+}
+
+export function positionRule(spec: Spec, m: Mount, x: number, y: number, rule = m.rule): Rule {
+  const { width, height } = panelSize(spec);
+  const lock = m.profile === "lock";
+  return { ...rule, x: offset(anchor(rule.across, m.hand), x, width, lock ? 0 : m.w/2),
+    y: offset(rule.vertical, y, height, lock ? 0 : m.h/2) };
+}
+
+export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, index: number): Mount {
+  const profile = material.fitting!.template;
+  const hand = spec.model === "AE-101" ? spec.hinge : rule.face;
+  const lock = profile === "lock";
+  const rotation = (rule.turn + (lock && hand === "left" ? 2 : 0)) % 4;
+  const [w, h] = rotation % 2 ? [size[1], size[0]] : size;
+  const { width, height } = panelSize(spec);
+  const x = axis(anchor(rule.across, hand), rule.x, width, lock ? 0 : w / 2);
+  const y = axis(rule.vertical, rule.y, height, lock ? 0 : h / 2);
+  const issue = width < w || height < h || (rule.side === "inside" && size[2] > spec.depth) ? "柜体空间不足"
+    : x < w/2 - .001 || x > width - w/2 + .001 || y < h/2 - .001 || y > height - h/2 + .001 ? "超出门板边界" : "";
+  return { id: trialId(material.id, index), material, index, rule, profile, size, hand, w, h, x, y, rotation, issue };
+}
+
+export function overlaps(a: Mount, b: Mount) {
+  return a !== b && a.hand === b.hand && a.rule.side === b.rule.side &&
+    Math.abs(a.x - b.x) < (a.w + b.w) / 2 - .001 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - .001;
+}
+export function guide(m: Mount, spec: Spec, horizontal: boolean) {
+  const { width, height } = panelSize(spec);
+  const mode = horizontal ? anchor(m.rule.across, m.hand) : m.rule.vertical;
+  const span = horizontal ? width : height;
+  const coord = horizontal ? m.x : m.y;
+  const inset = m.profile === "lock" ? 0 : (horizontal ? m.w : m.h)/2;
+  const start = mode === "left" || mode === "bottom";
+  const center = mode === "center" || mode === "ratio";
+  const origin = mode === "center" ? span/2 : start || mode === "ratio" ? 0 : span;
+  const end = coord + (center ? 0 : start ? -inset : inset);
+  return { origin, end, mode, label: mode === "center" && Math.abs(end - origin) < .05 ? "居中" :
+    round(horizontal ? m.rule.x : m.rule.y) + (mode === "ratio" ? "%" : " mm") };
+}

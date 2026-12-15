@@ -8,6 +8,7 @@ import { ModelViewer } from "./price-model-viewer";
 import { amount, modelKinds, priceLabels, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
 import { useCompatibility } from "./material-compatibility";
 import { MaterialTags } from "./material-management";
+import { Box } from "lucide-react";
 import { partLabels } from "./part-labels";
 
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
@@ -143,8 +144,8 @@ export function QuotePartsList({ items, base, change, remove, invalid }: {
   </>;
 }
 
-export function QuoteMaterials({ parts, context, base, disabled, onChange, openAccessoryInitially }: {
-  parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
+export function QuoteMaterials({ onPreview, parts, context, base, disabled, onChange, openAccessoryInitially }: {
+  onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
   openAccessoryInitially?: boolean;
 }) {
@@ -160,6 +161,8 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
+    {onPreview && modelKinds.some(k=>data[k]?.length) &&
+      <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map((kind) => <section key={kind} aria-label={partLabels[kind]}>
       <div className="price-material-heading">

@@ -1,16 +1,16 @@
 /* A static scrim avoids resampling the moving grid in each composited tile. */
-body > [data-state]:has(+ :is(.mat-dialog, .price-modal-model)) {
+body > [data-state]:has(+ :is(.mat-dialog, .price-modal-model, .fit-dialog)) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: rgb(17 23 34 / 48%);
 }
 body > [data-state]:has(+ .mat-dialog) { z-index: 64; }
-body:has(:is(.mat-dialog, .price-modal-model)[data-state="open"]) :is(.price-card, .price-card div:has(> .price-cover)) {
+body:has(:is(.mat-dialog, .price-modal-model, .fit-dialog)[data-state="open"]) :is(.price-card, .price-card div:has(> .price-cover)) {
   transition: none;
   transform: none !important;
   animation-play-state: paused;
 }
-body:has(:is(.mat-dialog, .price-modal-model)[data-state="open"]) #price-library {
+body:has(:is(.mat-dialog, .price-modal-model, .fit-dialog)[data-state="open"]) #price-library {
   overflow: hidden;
   pointer-events: none;
 }

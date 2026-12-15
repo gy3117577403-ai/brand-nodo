@@ -4,7 +4,15 @@ import { defineConfig } from "vite";
 import { translateSelection } from "./arc-selection-zh.ts";
 
 export default defineConfig({
-  plugins: [translateDropzone(), translateSelection(), react()],
+  plugins: [translateDropzone(), translateSelection(), react(), {
+    name: "three-glsl-whitespace",
+    transform(code, id) {
+      // Vite emits embedded GLSL as multiline templates in the checked-in workbench bundles.
+      if (id.endsWith("/three/build/three.module.js")) {
+        return code.replace(/(?:[ \t]|\\t)+(?=\\n)/g, "").replace(/\\n +(?=\\t)/g, "\\n");
+      }
+    }
+  }],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production")
   },

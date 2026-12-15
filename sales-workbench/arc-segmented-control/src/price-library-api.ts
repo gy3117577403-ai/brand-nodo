@@ -32,6 +32,7 @@ export type PriceRecord = {
   specification: string;
   category: string;
   purpose?: string;
+  fitting?: import("./fitting-layout").Definition;
   unit: string;
   measure: string;
   price: string | null;

@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 
 import price_library
+import material_fittings
 from engineering_handoff import configuration_packet
 from workspace_common import need
 
@@ -87,16 +88,20 @@ def selections(db, task, initial, saved, raw, *, saved_draft=False):
             need(record["code"] == A3_CODE and isinstance(offset, dict) and set(offset) == {"u", "v"}
                  and all(type(value) in (int, float) and -1000 <= value <= 1000
                          for value in offset.values()), "此自制件的安装偏移无效。")
-        clean = {field: value for field, value in record.items() if field != "placement"}
+        custom = material_fittings.overrides(choice.get("fitOverrides"))
+        need(not (custom and offset), "请只使用一种安装定位方式。")
+        clean = {field: value for field, value in record.items()
+                 if field not in ("placement", "fitOverrides", "trialFit", "partId", "state", "note")}
         result.append({
             **clean, "perUnit": float(quantity) if by_length else int(quantity),
-            "origin": "sales" if inherited and not offset else "engineering",
+            "origin": "sales" if inherited and not offset and not custom else "engineering",
+            **({"fitOverrides": custom} if custom else {}),
             **({"placement": offset} if offset and any(offset.values()) else {}),
         })
     return result
 
 
-def placement(task, source, dimensions, parts, *, local=False):
+def placement(task, source, dimensions, parts, *, local=False, db=None, strict=True):
     base_height = None if local else configuration_packet(task)["specs"].get("baseHeight")
     supported = (source.get("model", "AE-202") == "AE-202"
                  and dimensions["width"] == 1000 and dimensions["depth"] == 300
@@ -125,11 +130,13 @@ def placement(task, source, dimensions, parts, *, local=False):
         need(not part.get("placement") or state == "placeable", "当前规格缺少该自制件的安装定位依据。")
         rows.append({**part, "state": state, "note": note,
                      "partId": A3_INSTANCE + "_model" if state == "placeable" else None})
+    if db is not None and rows:
+        material_fittings.bind(db, task["company"], source, dimensions, rows, strict=strict)
     return rows
 
 
 def cad_accessories(parts):
-    piece = next((part for part in parts if part["state"] == "placeable"), None)
+    piece = next((part for part in parts if part["state"] == "placeable" and not part.get("trialFit")), None)
     if not piece:
         return []
     # AE-202 right-door trial placement from the legacy A3 V01 source rule.
