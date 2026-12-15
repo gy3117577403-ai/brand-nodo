@@ -1,3 +1,4 @@
+import { mm, pin, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
 import type { BomRow, Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
 import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, pose, ruleKey, trialId,
@@ -5,10 +6,12 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
-  if (m.version !== 1 || m.fitting?.revision || m.modelCode !== "AE-PUR-"+m.code) return;
+  if (m.version !== 1 || m.fitting?.revision) return;
+  if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
+  if (m.modelCode !== "AE-PUR-"+m.code) return;
   switch (m.code) {
     case "30209000001": return "hinge";
     case "30315000020": return "ring";
@@ -16,7 +19,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => m.hardware === "ring" || m.hardware === "hinge";
+export const fixedToBody = (m:Mount) => m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -45,7 +48,7 @@ function onBody(spec:Spec, material:PriceRecord, count:number, kind:"ring"|"hing
   });
 }
 
-export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem[]=[], reverse=false, gauge?:number):Plan {
+export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem[]=[], reverse=false, gauge?:number, config:LinkSettings|undefined=sheet.linkage?.settings):Plan {
   const s=sheet.spec;
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
   const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||s.thickness};
@@ -73,6 +76,18 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if (config && spec.model==="AE-202" && kind==="seal") {
+      if (count!==2) { fail("请核对上下密封件用量"); continue; }
+      const issue=sealIssue(spec.width,spec.height,spec.depth,config);
+      for (const i of [0,1]) {
+        const z=i ? config.sealBottom+config.sealHeight/2 : spec.height-config.sealTop-config.sealHeight/2;
+        const m=fixture(material,i,"seal","right",spec.width/2+config.sealX,z,
+          [config.sealWidth,config.sealHeight,config.sealThickness],issue);
+        m.sealDepth=config.sealDepth+config.sealThickness/2;
+        mounts.push(m);
+      }
+      continue;
+    }
     if (kind==="hinge" || kind==="ring") {
       mounts.push(...onBody(spec,material,count,kind)); continue;
     }
@@ -87,8 +102,18 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const adjusted=custom?.version===row.modelVersion ? custom.fitOverrides : undefined;
     const use=adjusted?.[ruleKey(spec,adjusted)];
     for (let i=0;i<count;i++) {
-      const chosen=use?.[i] ?? baseRule(spec,fitting.rules,i)!;
+      const frozen=sheet.linkage?.drive;
+      const chosen=use?.[i] ?? (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
+      const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
+      if (big && config) {
+        const g=panelSize(spec);
+        m.y=mm(m.y+config.lift);
+        m.x=mm(m.x);
+        m.issue=chosen.side==="inside"&&m.size[2]>spec.depth?"柜体空间不足":
+          m.x<m.w/2 || m.x>g.width-m.w/2 || m.y<m.h/2 || m.y>g.height-m.h/2?"超出门板边界":"";
+        m.rule={...chosen,vertical:"center",y:mm(m.y-g.height/2)};
+      }
       if (!eligible(chosen,spec)) m.issue="工程定位不适用";
       mounts.push(m);
     }
@@ -98,16 +123,20 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (locks.length!==1 || locks[0].issue || locks[0].rotation%2) {
       checks.push({row,reason:"需一把竖装 MS821"}); continue;
     }
-    const lock=locks[0], dir=(kind==="short")!==reverse ? 1 : -1;
-    // Keep the original length. The drive shaft sits 15 mm below the upright handle centre.
-    const length=kind==="short"?520.6:854.6;
-    const shaft=lock.y+(lock.rotation===2 ? 15 : -15);
-    const y=shaft+dir*(length/2-8.5);
+    const lock=locks[0], dir=(kind==="short")!==(config?.reverse??reverse) ? 1 : -1;
     const {width,height}=panelSize(spec);
+    const shaft=mm(lock.y+(lock.rotation===2 ? station : -station));
+    // History without a linkage snapshot keeps its original full-size geometry.
+    const rod=config && rodSize(row.code,shaft,height,config);
+    if (rod?.issue && rod.issue!=="超出门板") { checks.push({row,reason:rod.issue}); continue; }
+    const length=rod?.length??rodProfile(row.code).stock;
+    const y=shaft+dir*(length/2-pin);
     const excess=Math.max(0,length/2-y,y+length/2-height);
     const issue=excess>.001 ? "超出门板 "+Number(excess.toFixed(1))+" mm" :
       lock.x<27 || lock.x>width-27 || spec.depth<40 ? "门内空间不足" : "";
-    mounts.push(fixture(material,0,kind,lock.hand,lock.x,y,[33.4,length,21.85],issue,dir));
+    const m=fixture(material,0,kind,lock.hand,lock.x,y,[33.4,length,21.85],issue,dir);
+    m.rod=rod;
+    mounts.push(m);
   }
   const moving=mounts.filter(m=>!fixedToBody(m));
   for (const m of moving) {

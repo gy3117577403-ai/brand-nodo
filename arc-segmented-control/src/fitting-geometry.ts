@@ -1,4 +1,6 @@
 import * as T from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { axialPosition, foamPath, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
 const metal = (color: string) => new T.MeshStandardMaterial({
@@ -24,9 +26,13 @@ function pin(group: T.Object3D, x: number, y: number, z: number, r: number, h: n
   if (upright) mesh.rotation.x = Math.PI/2;
   return mesh;
 }
-function geometry(part: MeshData["parts"][number]) {
+function geometry(part: MeshData["parts"][number], rod?:Mount) {
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(part.vertices!.flat(), 3));
+  if (rod?.rod) {
+    const pos=g.getAttribute("position");
+    for (let i=0;i<pos.count;i++) pos.setX(i,axialPosition(pos.getX(i),rod.material.code,rod.h));
+  }
   g.setIndex(part.triangles!.flat());
   g.computeVertexNormals();
   return g;
@@ -59,7 +65,7 @@ function previewBody(root: T.Group, spec: Spec) {
     pin(root,x,18,z,5,15,fold);
   }
 }
-function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean) {
+function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean, customSeal:boolean) {
   const { width: w, height: h } = panelSize(spec);
   const t = spec.gauge ?? 2;
   plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
@@ -67,8 +73,10 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean)
     const x = s ? w-1 : 1, z = s ? h-1 : 1;
     plate(group, [x,8,h/2], [2,14,h-2], shell);
     plate(group, [w/2,8,z], [w,14,2], shell);
-    plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
-    plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
+    if (!customSeal) {
+      plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
+      plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
+    }
     const rx = s ? w-31 : 31;
     plate(group, [rx,t+7.5,h/2],[12,15,h-54],fold);
     plate(group, [rx,t+15.5,h/2],[8,.9,h-54],rail,.12);
@@ -91,7 +99,7 @@ export function matchesCabinet(spec: Spec, source?: MeshData): source is MeshDat
       !source.parts.some(p => p.id === "door_right") && source.doorHinge === spec.hinge);
 }
 
-export function enclosure(spec: Spec, source?: MeshData, automatic = false) {
+export function enclosure(spec: Spec, source?: MeshData, automatic = false, customSeal=false) {
   const base = new T.Group();
   const doors: Doors = {};
   const {width: w} = panelSize(spec);
@@ -107,7 +115,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false) {
     door.userData.hand = hand;
     doors[hand] = door;
     pivot.add(door);
-    if (!useCad) previewDoor(door, spec, hand, automatic);
+    if (!useCad) previewDoor(door, spec, hand, automatic, customSeal);
   }
   if (!useCad) previewBody(base, spec);
   else for (const part of source.parts) {
@@ -120,6 +128,46 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false) {
   }
   return { base, doors };
 }
+// A half-round, flat-backed section swept around a closed, rounded door path.
+export function foamGeometry(width:number,height:number,gauge:number,c:LinkSettings) {
+  const vertices:number[]=[], triangles:number[]=[];
+  const r=c.corner, p=c.inset+r, slices=12, stride=slices+1;
+  const corners=[[width-p,height-p],[p,height-p],[p,p],[width-p,p]];
+  for (let i=0;i<4;i++) {
+    const [cx,cz]=corners[i];
+    for (let j=0;j<=12;j++) {
+      if (j===0 && ((i%2===0 && height===2*p) || (i%2===1 && width===2*p))) continue;
+      const angle=(i+j/12)*Math.PI/2;
+      for (let k=0;k<=slices;k++) {
+        const a=k*Math.PI/slices, rad=r+c.radius*Math.cos(a);
+        vertices.push(cx+rad*Math.cos(angle),gauge+c.radius*Math.sin(a),cz+rad*Math.sin(angle));
+      }
+    }
+  }
+  const points=vertices.length/3;
+  for(let i=0;i<points;i++) {
+    const next=i%stride===slices ? i-slices : i+1;
+    const a=(i+stride)%points,b=(next+stride)%points;
+    triangles.push(i,next,a,next,b,a);
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
+  shape.setIndex(triangles);
+  shape.computeVertexNormals();
+  return shape;
+}
+
+export function sealPaths(spec:Spec,doors:Doors,config:LinkSettings,highlight:boolean) {
+  const {width,height}=panelSize(spec);
+  if (!config.foam || foamPath(width,height,config).issue) return [];
+  return Object.values(doors).map(door=>{
+    const shape=foamGeometry(width,height,spec.gauge??2,config);
+    const object=body(door,shape,highlight?"#108486":"#425366");
+    object.name="foam";
+    return object;
+  });
+}
+
 export function sizeOf(mesh: MeshData): Size {
   const bounds = new T.Box3();
   for (const p of mesh.parts) for (const [x,y,z] of p.vertices ?? []) bounds.expandByPoint(new T.Vector3(x,y,z));
@@ -129,11 +177,19 @@ export function accessory(mesh: MeshData, m: Mount) {
   const root = new T.Group(), local = new T.Group();
   root.add(local);
   const bounds = new T.Box3();
+  if (m.hardware==="seal") {
+    // The catalog cylinder is a material sample. Use a separate schematic pad on the cabinet.
+    const [w,h,d]=m.size;
+    const pad=body(local,new RoundedBoxGeometry(w,d,h,3,Math.min(3,h/3,d/3,w/3)),"#334453",.2);
+    pad.userData.color="#334453";
+    root.userData.item=m.id;
+    return root;
+  }
   const lock = m.profile === "lock";
   for (const [i, part] of mesh.parts.entries()) {
     if (!part.vertices || !part.triangles) continue;
     const color = lock ? (i >= 5 && i < 8 ? "#334250" : i === 9 ? "#768694" : "#94a2ae") : "#849aaa";
-    const object = body(local, geometry(part), color, lock ? .24 : .45);
+    const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
     object.userData.color = color;
     bounds.expandByObject(object);
   }
@@ -157,7 +213,9 @@ export function accessory(mesh: MeshData, m: Mount) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = m.rule.side === "inside";
-  if (m.hardware === "ring") {
+  if (m.hardware==="seal") {
+    object.position.set(m.x,m.sealDepth!,m.y);
+  } else if (m.hardware === "ring") {
     object.position.set(m.x,(spec.depth+20)/2,m.y);
     object.rotation.set(Math.PI,0,0);
   } else if (m.hardware === "hinge") {
@@ -174,9 +232,9 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   }
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
-      const tint = m.issue ? "#d46049" : m.profile === "lock" ? "#208d8f" : "#429b9b";
+      const tint = m.issue ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
       o.material.color.set(o.userData.color);
-      if (selected || m.issue) o.material.color.lerp(new T.Color(tint), m.issue ? .86 : .83);
+      if (selected || m.issue || m.rod?.extension) o.material.color.lerp(new T.Color(tint), m.issue ? .86 : .83);
     }
   });
 }

@@ -1,0 +1,51 @@
+import profile from "./ae-linkage.json" with {type:"json"};
+import type { Rule } from "./fitting-layout";
+
+export type LinkSettings = typeof profile.defaults;
+export type DimensionKey = keyof typeof profile.ranges;
+export type Linkage = {
+  version:number; revision:number; settings:LinkSettings;
+  foam?:{loops?:number;perDoor?:number;perUnit?:number;totalLength?:number;issue?:string}|null;
+  drive?:{id:string;rule:Rule;x:number;y:number;shaft:number}|null;
+};
+export type RodResult = {
+  side?:"top"|"bottom"; stock?:number; length?:number; target?:number;
+  issue?:string; extension?:number; deviation?:number;
+};
+export const defaultLink=profile.defaults;
+export const ranges=profile.ranges;
+export const station=profile.shaft, pin=profile.pin;
+export const mm=(x:number)=>Math.sign(x)*Math.round((Math.abs(x)+1e-9)*100)/100;
+export const rodProfile=(code:string)=>profile.rods[code as keyof typeof profile.rods];
+
+// Change the axial interval between two straight sections only. Both ends translate as rigid bodies.
+export function axialPosition(x:number,code:string,length:number) {
+  const {start,end,stock}=rodProfile(code);
+  return x+(length-stock)*Math.min(1,Math.max(0,(x-start)/(end-start)));
+}
+
+export function rodSize(code:string,shaft:number,height:number,c:LinkSettings):RodResult {
+  const top=(code==="30199000155")!==c.reverse;
+  const source=rodProfile(code), stock=source.stock;
+  const span=top ? height-shaft : shaft;
+  const target=mm(span+pin+(top ? c.topExtra-c.topGap : c.bottomExtra-c.bottomGap));
+  const length=c.automatic?target:top?c.topLength:c.bottomLength;
+  const result:RodResult={side:top?"top":"bottom",stock,length,target};
+  if(length<=mm(stock-source.end+source.start)) result.issue="直杆段不足，无法保留两端";
+  else if(length>span+pin+.001) result.issue="超出门板";
+  if(length>stock)result.extension=mm(length-stock);
+  if(length!==target)result.deviation=mm(length-target);
+  return result;
+}
+export const rodNote=(r?:RodResult)=>!r?"":r.issue||
+  (r.extension?"超原长 "+r.extension+" mm，核对采购":r.deviation?"偏离目标 "+r.deviation+" mm":"");
+
+export function foamPath(width:number,height:number,c:LinkSettings) {
+  const w=width-2*c.inset,h=height-2*c.inset,r=c.corner;
+  const issue=c.inset<c.radius || r<=c.radius?"请增大边距或转角半径":Math.min(w,h)<2*r?"门板不足以容纳发泡路径":"";
+  return {issue,length:issue?0:2*(w+h-4*r)+2*Math.PI*r};
+}
+export function sealIssue(width:number,height:number,depth:number,c:LinkSettings) {
+  return Math.abs(c.sealX)+c.sealWidth/2>width/2 || c.sealDepth+c.sealThickness>depth ||
+    c.sealBottom+c.sealTop+2*c.sealHeight>height ? "密封件超界或重叠":"";
+}

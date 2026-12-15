@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "pin": 8.5,
+  "shaft": 15,
+  "rods": {
+    "30199000155": { "stock": 520.6, "start": 149.58, "end": 446 },
+    "30199000156": { "stock": 854.6, "start": 149.58, "end": 780 }
+  },
+  "defaults": {
+    "reverse": false, "automatic": true, "lift": 0,
+    "topGap": 50, "bottomGap": 50, "topExtra": 0, "bottomExtra": 0,
+    "topLength": 520.6, "bottomLength": 854.6,
+    "sealTop": 6, "sealBottom": 6, "sealX": 0, "sealDepth": 7,
+    "sealWidth": 32, "sealHeight": 14, "sealThickness": 10,
+    "foam": true, "inset": 17, "radius": 6, "corner": 16
+  },
+  "ranges": {
+    "lift": [-5000, 5000],
+    "topGap": [0, 2000], "bottomGap": [0, 2000],
+    "topExtra": [-500, 500], "bottomExtra": [-500, 500],
+    "topLength": [1, 10000], "bottomLength": [1, 10000],
+    "sealTop": [0, 2000], "sealBottom": [0, 2000],
+    "sealX": [-2000, 2000], "sealDepth": [0, 1000],
+    "sealWidth": [1, 500], "sealHeight": [1, 500], "sealThickness": [1, 500],
+    "inset": [1, 500], "radius": [0.5, 30], "corner": [1, 500]
+  }
+}

@@ -95,6 +95,7 @@ def attach_assembly(db, company, sheet, items):
         definition = defaults(meta)
         if definition:
             row["fitting"] = saved.get((row["id"], meta["version"]), definition)
+    return saved
 
 
 def latest(db, company):

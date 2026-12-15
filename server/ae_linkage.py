@@ -1,0 +1,157 @@
+"""AE assembly specifications. Lengths describe a trial fit and never select a rate or change a quantity."""
+from decimal import Decimal, ROUND_HALF_UP
+import json
+import math
+from pathlib import Path
+
+import material_fittings as fitting
+from workspace_common import encoded, need
+
+PROFILE = json.loads((Path(__file__).resolve().parents[1] /
+                      "arc-segmented-control/src/ae-linkage.json").read_text(encoding="utf-8"))
+VERSION = PROFILE["version"]
+DEFAULTS = PROFILE["defaults"]
+SEAL = "30215000004"
+
+
+def mm(value):
+    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def settings(raw):
+    need(isinstance(raw, dict) and set(raw) <= DEFAULTS.keys(), "请核对联动参数。")
+    result = dict(DEFAULTS)
+    for name, value in raw.items():
+        if type(DEFAULTS[name]) is bool:
+            need(type(value) is bool, "请核对联动方式。")
+            result[name] = value
+        else:
+            low, high = PROFILE["ranges"][name]
+            need(type(value) in (int, float) and low <= value <= high, "安装尺寸超出范围。")
+            result[name] = mm(value)
+    need(result["corner"] > result["radius"] and result["inset"] >= result["radius"],
+         "转角半径应大于胶条半径，边距不能小于胶条半径。")
+    return result
+
+
+def slot(model):
+    # Cabinet-level fitting versions have a separate namespace from catalog material IDs.
+    need(isinstance(model, str) and model in fitting.MODELS, "仅支持 AE-101、AE-202。")
+    return "cabinet-linkage:" + model
+
+
+def defaults(saved, model):
+    return saved.get((slot(model), VERSION), dict(revision=0, settings=DEFAULTS))
+
+
+def save(db, company, data, actor, now):
+    model = data.get("model")
+    key = slot(model)
+    need(db.in_transaction and data.get("action") == "linkage", "请核对联动设置。")
+    revision = defaults(fitting.latest(db, company), model)["revision"]
+    need(type(data.get("revision")) is int and data["revision"] == revision, "联动规则已更新，请重新打开。", 409)
+    result = dict(revision=revision+1, settings=settings(data.get("settings")))
+    db.execute("INSERT INTO material_fitting_rules VALUES(?,?,?,?,?,?,?)",
+               (company, key, VERSION, revision+1, actor, now, encoded(result)))
+    return result
+
+
+def perimeter(width, height, count, units, config):
+    w, h = width - 2*config["inset"], height - 2*config["inset"]
+    r = config["corner"]
+    if not config["foam"]:
+        return None
+    if min(w, h) < 2*r:
+        return dict(issue="门板不足以容纳发泡路径")
+    # Centreline of four straights plus four quarter circles. Round only after summation.
+    loop = 2*(w+h-4*r) + 2*math.pi*r
+    return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
+
+
+def drive(rows, spec, config, width, height, parts):
+    locks = [r for r in rows if r.get("modelCode") in ("JN-MS821-PLASTIC", "JN-MS821-STAINLESS")
+             and r.get("code") == "30104000002"]
+    if len(locks) != 1 or locks[0]["perUnit"] != 1:
+        return None
+    row = locks[0]
+    definition = row.get("fitting") or {}
+    if definition.get("template") != "lock" or not definition.get("size"):
+        return None
+    model, hinge = spec["model"], spec["hinge"]
+    rules = definition["rules"]
+    base = rules.get(fitting.rule_key(model, hinge, rules))
+    if not fitting.applicable(base, spec):
+        return None
+    overrides = next((p.get("fitOverrides") or {} for p in parts if p["id"] == row["id"]
+                      and p.get("version") == row.get("modelVersion")), {})
+    positions = overrides.get(fitting.rule_key(model, hinge, overrides))
+    rule = positions[0] if positions and positions[0] else base
+    if not fitting.applicable(rule, spec):
+        return None
+    right = (rule["face"] if model == "AE-202" else hinge) == "right"
+    x, y, w, h, turn = fitting.pose("lock", definition["size"], rule, right, width, height, upright=True)
+    y += config["lift"]
+    if rule["side"] == "inside" and definition["size"][2] > spec["depth"]:
+        return None
+    if turn % 2 or x < w/2 or x > width-w/2 or y < h/2 or y > height-h/2:
+        return None
+    return dict(id=row["id"], rule=rule, x=mm(x), y=mm(y), shaft=mm(y+(1 if turn == 2 else -1)*PROFILE["shaft"]))
+
+
+def rod(code, lock, config, width, height, depth):
+    upper = (code == "30199000155") != config["reverse"]
+    side = "top" if upper else "bottom"
+    source = PROFILE["rods"][code]
+    stock = source["stock"]
+    result = dict(side=side, stock=stock)
+    if not lock:
+        return dict(result, issue="需一把有效的竖装 MS821")
+    span = height-lock["shaft"] if upper else lock["shaft"]
+    target = mm(span-config[side+"Gap"]+PROFILE["pin"]+config[side+"Extra"])
+    length = target if config["automatic"] else config[side+"Length"]
+    result.update(length=length, target=target)
+    if length <= mm(stock-(source["end"]-source["start"])):
+        result["issue"] = "直杆段不足，无法保留两端"
+    elif length > span + PROFILE["pin"] + .001:
+        result["issue"] = "超出门板"
+    elif min(lock["x"], width-lock["x"]) < 27 or depth < 40:
+        result["issue"] = "门内空间不足"
+    if length > stock:
+        result["extension"] = mm(length-stock)
+    if length != target:
+        result["deviation"] = mm(length-target)
+    return result
+
+
+def seal_issue(config, half_width, height, depth, count):
+    if count != 2:
+        return "请核对上下密封件用量"
+    if (abs(config["sealX"]) + config["sealWidth"]/2 > half_width or
+            config["sealDepth"]+config["sealThickness"] > depth or
+            config["sealBottom"]+config["sealTop"]+2*config["sealHeight"] > height):
+        return "密封件超界或重叠"
+    return ""
+
+
+def attach(sheet, current, parts=()):
+    spec = sheet["spec"]
+    model = spec["model"]
+    edit = sheet["edits"].get(slot(model))
+    config = edit["settings"] if edit else current["settings"]
+    double = model == "AE-202"
+    width = (spec["width"]-10)/2 if double else spec["width"]-5
+    height = spec["height"]-6
+    rows = [r for r in sheet["rows"] if not r["depth"]]
+    lock = drive(rows, spec, config, width, height, parts)
+    sheet["linkage"] = dict(version=VERSION, revision=current["revision"], settings=config, drive=lock,
+                            foam=perimeter(width, height, 2 if double else 1, sheet["units"], config))
+    for row in rows:
+        code = row["code"]
+        if row.get("modelVersion") != 1 or (row.get("fitting") or {}).get("revision"):
+            continue
+        if code in PROFILE["rods"] and row.get("modelCode") == "AE-PUR-" + code:
+            row["rod"] = (rod(code, lock, config, width, height, spec["depth"]) if row["perUnit"] == 1
+                          else dict(issue="请核对锁杆数量"))
+        if double and code == SEAL and row.get("modelCode") == "JN-AE-DOUBLE-SEAL":
+            row["seal"] = dict(issue=seal_issue(config, spec["width"]/2, spec["height"], spec["depth"], row["perUnit"]),
+                               size=[config[k] for k in ("sealWidth", "sealHeight", "sealThickness")])

@@ -18,7 +18,8 @@ export type Definition = { digest?: string; revision: number; template: Profile;
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
-  hardware?: "hinge" | "ring" | "long" | "short"; direction?: 1 | -1;
+  hardware?: "hinge" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
+  rod?:import("./ae-linkage").RodResult; sealDepth?:number;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
   hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string;
 };

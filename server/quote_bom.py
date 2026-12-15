@@ -2,6 +2,7 @@
 import hashlib
 import math
 
+import ae_linkage
 import material_bom as bom
 import material_catalog
 import material_standards as rules
@@ -68,7 +69,7 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     return bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison")}, False)
+                                              "dormant", "changes", "comparison", "linkage") if k in sheet}, False)
 
 
 def capture(db, company, qid, fields, prior):
@@ -229,11 +230,28 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now):
     previous = {p["id"]: p["perUnit"] for p in old}
     actual = {p["id"]: p["perUnit"] for p in parts}
     if prior and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
-        return prior
+        # A moved MS821 can change rod lengths without changing the sales selection or its prices.
+        linkage = prior.get("linkage")
+        if not linkage:
+            return prior
+        # A position-only change uses the original prices, model versions, fitting rules and gaps.
+        # Keep the archived rows untouched until a new revision is reviewed.
+        sheet = dict(prior, rows=[dict(r) for r in prior["rows"]], actor=actor, comparison=[])
+        ae_linkage.attach(sheet, linkage, parts)
+        if sheet["linkage"]["drive"] == linkage["drive"]:
+            return prior
+        sheet["events"] = [dict(type="linkage", label="MS821 安装位置", reason="按工程定位更新锁杆长度",
+                                changes=[], spec=prior["spec"], units=units)]
+        sheet.pop("created", None)
+        sheet.pop("check", None)
+        sheet["check"] = hashlib.sha256(encoded(sheet).encode()).hexdigest()
+        if now is not None:
+            bom.freeze(sheet, now)
+        return sheet
     revision = prior["revision"] if prior else 0
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
     def evaluate(steps):
-        return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False)
+        return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False, project_parts=parts)
     sheet = evaluate([])
     moves = reconcile(roots(sheet), old, parts, "技术调整选配")
     if moves:

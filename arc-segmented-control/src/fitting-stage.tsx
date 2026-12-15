@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
+import type { LinkSettings } from "./ae-linkage";
 import { fixedToBody } from "./assembly-layout";
-import { accessory, disposeTree, enclosure, locate, type Doors } from "./fitting-geometry";
+import { accessory, disposeTree, enclosure, locate, sealPaths, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type SceneProps = {
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
+  linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
 };
 type Pointer = { x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
@@ -37,7 +39,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   const center = new T.Vector3(), pan = new T.Vector3();
   let props = first;
   let base: T.Group | undefined, doors: Doors = {};
-  const pieces = new Map<string, { object: T.Group; mesh: MeshData }>();
+  const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
+  let paths:T.Mesh[]=[], pathKey="";
+  const shape=(m:Mount)=>m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
   let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
   // Pin the close-up camera to the point picked at zoom time. Dragging a part must not move its own coordinate frame.
@@ -96,7 +101,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const dot = overlay.children[2];
     dot.setAttribute("transform","translate("+cx+" "+gripY+")");
     dot.children[0].setAttribute("d",lock ? "M0 -12V"+(cy-gripY+Math.max(4,lockEdge)) : "");
-    dot.setAttribute("visibility",props.change ? "inherit" : "hidden");
+    dot.setAttribute("visibility",props.change || canLift(m) ? "inherit" : "hidden");
   }
 
   function render(time: number) {
@@ -125,7 +130,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     }
     if (focus && selected && doors[selected.hand]) {
       const m = selected, group = fixedToBody(m) ? base : doors[m.hand]!;
-      const y = m.hardware==="ring" ? (depth+20)/2 : m.hardware==="hinge" ? 8.5 : 0;
+      const y = m.hardware==="ring" ? (depth+20)/2 : m.hardware==="hinge" ? 8.5 : m.sealDepth??0;
       for (const u of [-1,1]) for (const v of [-1,1]) {
         include(group.localToWorld(new T.Vector3(focus.x+u*Math.max(75,m.w*.64),y,focus.y+v*Math.max(75,m.h*.64))));
       }
@@ -170,9 +175,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     const old = props;
     props = next;
     const { spec, cabinet, mounts, selected } = props;
-    if (!base || old.cabinet !== cabinet || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
+    if (!base || old.cabinet !== cabinet || !!old.linkage!==!!props.linkage || JSON.stringify(old.spec) !== JSON.stringify(spec)) {
       if (base) { disposeTree(base); pieces.clear(); }
-      const fresh = enclosure(spec,cabinet,props.automatic);
+      paths=[]; pathKey="";
+      const fresh = enclosure(spec,cabinet,props.automatic,!!props.linkage);
       base = fresh.base; doors = fresh.doors;
       scene.add(base);
       const len = Math.max(spec.width, spec.height, spec.depth, 100);
@@ -184,11 +190,18 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       light.shadow.camera.updateProjectionMatrix();
       if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || (focus && !props.automatic)) home();
     }
+    const c=props.linkage;
+    const nextKey=c?[c.foam,c.inset,c.radius,c.corner,props.highlightFoam].join("/"):"";
+    if (nextKey!==pathKey) {
+      paths.forEach(disposeTree);
+      paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];
+      pathKey=nextKey;
+    }
     if (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id)) home();
-    if (focus && selected && props.automatic) focus={x:selected.x,y:selected.y};
+    if (focus && selected && props.automatic && !drag) focus={x:selected.x,y:selected.y};
     for (const [id, entry] of pieces) {
       const m = mounts.find(p => p.id === id);
-      if (!m || props.assets[m.material.id] !== entry.mesh) {
+      if (!m || props.assets[m.material.id] !== entry.mesh || entry.shape!==shape(m)) {
         disposeTree(entry.object); pieces.delete(id);
       }
     }
@@ -197,11 +210,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       if (!mesh || !door) continue;
       let piece = pieces.get(m.id);
       if (!piece) {
-        piece = { object: accessory(mesh, m), mesh };
+        piece = { object: accessory(mesh, m), mesh, shape:shape(m) };
         pieces.set(m.id,piece);
       }
       if (piece.object.parent !== door) door.add(piece.object);
-      locate(piece.object, m, spec, selected?.id === m.id);
+      const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
+      locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
     }
     draw(true);
   }
@@ -232,13 +246,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       node = node.parent;
     }
     // The on-screen cross is also a handle, including over an open section of a folded part.
-    if (props.selected && props.change && guides && overlay.style.visibility === "visible") {
+    if (props.selected && (props.change||canLift(props.selected)) && guides && overlay.style.visibility === "visible") {
       const rect = overlay.children[2].children[1].getBoundingClientRect();
       if (Math.hypot(e.clientX - rect.x - rect.width/2,e.clientY - rect.y - rect.height/2)<17) hit = props.selected.id;
     }
     const item = props.mounts.find(m => m.id === hit);
     const local = item && doors[item.hand] && onDoor(doors[item.hand]!);
-    const mode = e.button !== 0 || e.shiftKey ? "pan" : props.change && item && local ? "move" : "rotate";
+    const mode = e.button !== 0 || e.shiftKey ? "pan" : (props.change || canLift(item)) && item && local ? "move" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, local:local ?? undefined, moved:false };
     if (item) props.select(item.id);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
@@ -251,7 +265,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       let node:T.Object3D|null=hit?.object??null;
       let cursor="grab";
       while(node) {
-        if (node.userData.item) { cursor=props.change ? "move":"pointer"; break; }
+        if (node.userData.item) { cursor=props.change || canLift(props.mounts.find(m=>m.id===node!.userData.item)) ? "move":"pointer"; break; }
         if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
         node=node.parent;
       }
@@ -263,7 +277,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
     if (Math.hypot(dx,dy) < 3 && !drag.moved) return;
     drag.moved = true;
     const { item, local } = drag;
-    if (drag.mode === "move" && item && local && props.change) {
+    if (drag.mode === "move" && item && local && (props.change || canLift(item))) {
       cast(e);
       const group = doors[item.hand];
       const delta = group && onDoor(group)?.sub(local);
@@ -271,7 +285,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
       const { width, height } = panelSize(props.spec);
       const clamp = (value: number, total: number, extent: number) =>
         Math.abs(value-total/2) <= 5 && !e.altKey ? total/2 : T.MathUtils.clamp(value,extent/2,total-extent/2);
-      props.change(positionRule(props.spec,item,clamp(item.x+delta.x,width,item.w),clamp(item.y+delta.z,height,item.h)));
+      if (canLift(item)) props.onLift?.(clamp(item.y+delta.z,height,item.h));
+      else props.change?.(positionRule(props.spec,item,clamp(item.x+delta.x,width,item.w),clamp(item.y+delta.z,height,item.h)));
     } else if (drag.mode === "pan") {
       const unit = 2*camera.right/w;
       pan.copy(drag.center).addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),-dx*unit)
@@ -297,6 +312,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, first: S
   function wheel(e: WheelEvent) { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); }
   function key(e: KeyboardEvent) {
     const m = props.selected;
+    if (m && canLift(m) && ["ArrowUp","ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      props.onLift?.(m.y+(e.key==="ArrowUp"?1:-1)*(e.shiftKey?10:1)); return;
+    }
     if (!m || !props.change || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) return;
     e.preventDefault();
     const delta = e.shiftKey ? 10 : 1;
@@ -359,9 +378,10 @@ export function FittingStage(props: SceneProps) {
     return () => { live.current?.dispose(); live.current=null; };
   }, []);
   useLayoutEffect(() => { live.current?.update(props); });
-  const changeable = !!props.change;
+  const instructions = props.onLift ? "三维试装，拖动大锁或按上下键调节高度，拖动空白处旋转" :
+    props.change ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放";
   return <div className="fit-stage">
-    <canvas ref={canvas} tabIndex={0} aria-label={changeable ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放"}
+    <canvas ref={canvas} tabIndex={0} aria-label={instructions}
       onContextMenu={e => e.preventDefault()} />
     <svg className="fit-guide" aria-hidden="true" ref={overlay}>
       {(["x","y"] as const).map(key => <g key={key}>

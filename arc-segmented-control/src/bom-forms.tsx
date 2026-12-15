@@ -26,8 +26,8 @@ export function Counter({label,value,update,unit="",metre=false,max=10000}:{
   </div>;
 }
 
-export function Params({draft,info,snapshot,disabled,patch}:{
-  draft:Draft; info:MaterialCatalog; snapshot?:string; disabled:boolean; patch:(partial:Partial<Draft>)=>void;
+export function Params({draft,info,snapshot,disabled,patch,freezeModel}:{
+  freezeModel?:boolean; draft:Draft; info:MaterialCatalog; snapshot?:string; disabled:boolean; patch:(partial:Partial<Draft>)=>void;
 }) {
   const spec=draft.spec;
   const set=(v:Partial<Cabinet>)=>patch({spec:{...spec,...v}});
@@ -39,7 +39,7 @@ export function Params({draft,info,snapshot,disabled,patch}:{
   return <fieldset disabled={disabled} className="bom-params">
     <label>清单名称<input type="text" placeholder={spec.model+" 物料清单"} maxLength={80}
       value={draft.title} onChange={e=>patch({title:e.target.value})}/></label>
-    <label>柜型<select value={spec.model} onChange={e=>set({model:e.target.value})}>
+    <label>柜型<select disabled={freezeModel} value={spec.model} onChange={e=>set({model:e.target.value})}>
       {snapshot?<option value={spec.model}>{snapshot}</option>:models(info).map(m=><option key={m.code} value={m.code}>{cabinetName(m)}</option>)}</select></label>
     <div><span>柜体尺寸 <small>mm</small></span>
       <div className="bom-dims">{input("width","宽 W")}{input("height","高 H")}{input("depth","深 D")}</div>

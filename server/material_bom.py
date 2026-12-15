@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 
+import ae_linkage
 import material_catalog
 import material_standards as standards
 from workspace_common import encoded, need, string, uid
@@ -18,7 +19,7 @@ CREATE TABLE IF NOT EXISTS material_bom_versions (
 """
 
 LABELS = {"add": "增配", "replace": "更换", "quantity": "改量", "remove": "移除",
-          "group": "整组取消", "assembly": "总成组成", "restore": "恢复此项", "reset": "恢复标配"}
+          "group": "整组取消", "assembly": "总成组成", "restore": "恢复此项", "reset": "恢复标配", "linkage": "联动尺寸"}
 PRIVATE = {"price", "priceVersion", "basis", "subtotal", "total", "known", "fee", "missing", "difference",
            "oldCost", "newCost", "cost", "unitCost", "standardCost", "reference"}
 
@@ -136,6 +137,12 @@ def apply(edits, cmd, current, spec, info, items, prices):
     if action == "reset":
         edits.clear()
         return ""
+    if action == "linkage":
+        model = spec["model"]
+        label = model + " 锁杆与密封"
+        edits[ae_linkage.slot(model)] = dict(id=model, type=action, label=label,
+                                             settings=ae_linkage.settings(cmd.get("settings")))
+        return label
     key = string(cmd.get("id"), 170)
     if action == "restore":
         need(key in edits, "该调整已恢复。", 409)
@@ -212,6 +219,8 @@ def exceptions(edits, spec, items, info, warnings):
     selected, quantities, disabled, removed, linked, definitions = [], {}, {}, set(), {}, {}
     for slot, e in edits.items():
         key, action = e["id"], e["type"]
+        if action == "linkage":
+            continue
         if action == "assembly":
             definitions[key] = e
             continue
@@ -311,6 +320,7 @@ def calculate(info, items, spec, units, edits, base=None):
             warnings.append(items[key]["name"] + " 未能带入，请检查组限制或关联条件。")
     dormant = [links[k] for k in links.keys() - roots.keys() if k not in selected]
     dormant.extend("sub:" + key for key in assemblies.keys() - used)
+    dormant.extend(k for k, e in edits.items() if e["type"] == "linkage" and e["id"] != spec["model"])
     reference = any(r["charged"] and r["mode"] != "children" and r["price"] and "参考" in r["basis"] for r in rows)
     total = None if missing or warnings else amount(known)
     return dict(rows=rows, warnings=list(dict.fromkeys(warnings)), dormant=sorted(dormant), reference=reference,
@@ -360,7 +370,7 @@ def freeze(result, now):
         event.update(created=now, actor=result["actor"])
 
 
-def compose(db, company, actor, key, revision, data, prior, prices):
+def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=()):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -406,6 +416,8 @@ def compose(db, company, actor, key, revision, data, prior, prices):
                   changes=changes(base, latest), comparison=comparison, document=key, title=title,
                   revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
                   cabinet=cabinet)
-    material_catalog.fittings.attach_assembly(db, company, result, items)
+    rules = material_catalog.fittings.attach_assembly(db, company, result, items)
+    if rules is not None:
+        ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts)
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

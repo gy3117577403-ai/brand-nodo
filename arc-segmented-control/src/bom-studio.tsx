@@ -9,6 +9,7 @@ import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewS
 import { Adjust, Params } from "./bom-forms";
 import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
 import { AssemblyScene, AutomaticAssembly } from "./automatic-assembly";
+import type { LinkSettings } from "./ae-linkage";
 import { isAE } from "./fitting-layout";
 import "./bom.css";
 
@@ -27,6 +28,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
+  const [tuning,setTuning]=useState<LinkSettings>();
   const [page,setPage]=useState<Page>("actual");
   const [panel,setPanel]=useState<Panel>();
   const [busy,setBusy]=useState(false);
@@ -78,7 +80,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     void run(async()=>{
       const next={...draft,steps:[...draft.steps,{...step,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}]};
       const output=await compute(next);
-      setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
+      setTuning(undefined);setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
       setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
     });
   }
@@ -115,6 +117,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   }
   function back(){
     if(busy)return;
+    if(tuning){setTuning(undefined);return;}
     if(discard){setDiscard(undefined);return;}
     if(panel){begin();return;}
     if(versions){setVersions(undefined);setError("");return;}
@@ -129,7 +132,9 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const change=readonly||locked?undefined:begin;
   function assemblyView(){
     if (!preview) return <div className="bom-pending" role="status">{pending?"正在装配…":""}</div>;
-    const props={sheet:preview,change,refreshing:!sheet};
+    const tune=!readonly&&preview.linkage?{value:tuning,edit:setTuning,busy:locked,
+      apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
+    const props={sheet:preview,change,refreshing:!sheet,tune};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;
@@ -139,20 +144,20 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
       description={link?"沿用报价明细的柜型、尺寸和台数":versions?"按账号保存 · 已存版本保持原价与用量":readonly?"已保存快照 · "+sheet?.actor:"仅调整本清单 · 不写入报价或工程"}
       onCloseAutoFocus={e=>{if(focus.current?.isConnected){e.preventDefault();focus.current.focus({preventScroll:true});}}}>
       <div className="bom-layout" data-focused={!!panel||!!versions||undefined}>
-        <Params draft={draft} info={info} snapshot={readonly?sheet?.cabinet:undefined} disabled={!!link||locked||readonly||!!panel||!!versions} patch={patch}/>
+        <Params freezeModel={!!tuning} draft={draft} info={info} snapshot={readonly?sheet?.cabinet:undefined} disabled={!!link||locked||readonly||!!panel||!!versions} patch={patch}/>
         <div className="bom-work">
           {versions?<div className="bom-scroll"><HistoryList versions={versions} load={v=>exit(v)} busy={locked}/></div>
           :panel&&sheet?<Adjust panel={panel} sheet={sheet} items={items} info={info} busy={busy}
             cancel={()=>begin()} submit={adjust} error={error}/>
           :<>
             <div className="bom-line bom-nav">
-              {(Object.keys(tabs) as Page[]).filter(k=>k!=="assembly"||canAssemble).map(k=><button type="button" key={k} aria-pressed={active===k}
+              {(Object.keys(tabs) as Page[]).filter(k=>k!=="assembly"||canAssemble).map(k=><button type="button" key={k} disabled={!!tuning} aria-pressed={active===k}
                 onClick={()=>show(k)}>{tabs[k]}{k==="log"&&edits>0?" · "+edits:""}</button>)}
             </div>
             {active==="assembly"?null:sheet?<Summary sheet={sheet}/>:<div className="bom-pending" role="status">{pending?"正在核对用量…":"—"}</div>}
             {sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
               {sheet.warnings.map((v,n)=><p key={n}>{v}</p>)}</div>}
-            {!!sheet?.dormant.length&&page!=="log"&&<button className="bom-text" type="button" onClick={()=>show("log")}>
+            {!tuning&&!!sheet?.dormant.length&&page!=="log"&&<button className="bom-text" type="button" onClick={()=>show("log")}>
               当前尺寸下有 {sheet.dormant.length} 项调整未启用 · 查看记录</button>}
             <div className="bom-scroll" ref={area} aria-busy={pending}>
               {active==="assembly" ? assemblyView() : sheet&&<View sheet={sheet} items={items} edit={change}/>}
@@ -165,7 +170,9 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
           {!readonly&&!invalid&&!versions&&!loadError&&<Button type="button" size="sm" variant="secondary"
             disabled={locked} onClick={()=>patch({})}>重新预览</Button>}</div>}
         <div className="bom-line bom-footer">
-          {discard?<><span role="alert" className="bom-fill">放弃未保存的调整？</span>
+          {tuning?<><small className="bom-fill" role="status">正在试调 · 仅本清单</small>
+            {(!preview||!sheet)&&<Button size="sm" type="button" variant="ghost" onClick={back}>取消试调</Button>}</>
+          :discard?<><span role="alert" className="bom-fill">放弃未保存的调整？</span>
             <Button type="button" size="sm" variant="ghost" onClick={()=>exit(discard,true)}>放弃修改</Button>
             <Button type="button" size="sm" onClick={()=>setDiscard(undefined)}>保留修改</Button></>
           :versions?<Button type="button" size="sm" variant="secondary" disabled={busy} onClick={back}><ChevronLeft size={15}/>返回清单</Button>

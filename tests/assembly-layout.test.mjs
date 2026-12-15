@@ -5,10 +5,11 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(name==="./fitting-layout" ? name+".ts" : name,context);
+  return next(["./fitting-layout","./ae-linkage"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
-const {accessory,locate,enclosure,disposeTree}=await import("../arc-segmented-control/src/fitting-geometry.ts");
+const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
+const {accessory,locate,enclosure,disposeTree,sealPaths}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -26,6 +27,88 @@ function sheet(items,params={}) {
     ...m,measure:"piece",perUnit:n,quantity:7*n,depth,modelVersion:m.version
   }))};
 }
+
+const seal=make("30215000004","JN-AE-DOUBLE-SEAL");
+function linked(inputs={},dimensions={}) {
+  const s=sheet([[seal,2],[big],[short],[long]],{model:"AE-202",width:1000,height:1100,...dimensions});
+  s.linkage={settings:{...defaultLink,...inputs}};
+  return planAssembly(s,[seal,big,short,long]);
+}
+test("link rods to the real shaft point and holding gaps, not half the outer height",()=>{
+  for (const height of [801,1100,1200,1700]) for (const reverse of [true,false]) {
+    const {mounts,checks}=linked({lift:21,topGap:26,bottomGap:38,reverse},{height});
+    const rods=mounts.filter(m=>m.rod);
+    assert.deepEqual(checks,[]);
+    assert.equal(rods.length,2);
+    const shaft=(height-6)/2+21-15;
+    for (const m of rods) {
+      assert.equal(m.issue,"");
+      assert.equal(m.direction===1,(m.material.id===short.id)!==reverse);
+      assert.equal(m.y-m.direction*(m.h/2-8.5),shaft);
+      assert.equal(m.y+m.direction*m.h/2,m.direction===1?height-6-26:38);
+    }
+  }
+  const dims=linked().mounts.filter(m=>m.rod).map(m=>m.h);
+  assert.deepEqual(dims,[520.5,490.5]);
+  assert.equal(linked({}, {height:1200}).mounts.find(m=>m.direction===1).rod.extension,49.9);
+  const bad=linked({automatic:false,topLength:223,bottomLength:580});
+  assert.match(bad.checks[0].reason,/直杆段/);
+  assert.match(bad.mounts.find(m=>m.direction<0).issue,/超出门板/);
+  assert.equal(linked({lift:800}).checks.length,2);
+});
+test("resize only the straight shaft, leave both ends rigid and the source mesh untouched",()=>{
+  for (const m of linked({lift:31}).mounts.filter(m=>m.direction)) {
+    const {stock,start,end}=rodProfile(m.material.code);
+    const xs=[0,8.5,start,(start+end)/2,end,stock-15,stock];
+    const mesh={parts:[{vertices:xs.map(x=>[x,1,2]),triangles:[[0,1,2]]}]};
+    const obj=accessory(mesh,m);
+    const pos=obj.children[0].children[0].geometry.getAttribute("position");
+    const diff=m.h-stock;
+    for (let i=0;i<xs.length;i++) {
+      const expected=xs[i]+(i<3?0:i===3?diff/2:diff);
+      assert.ok(Math.abs(pos.getX(i)-expected)<.0001);
+      assert.equal(pos.getY(i),1);
+      assert.equal(pos.getZ(i),2);
+      assert.equal(mesh.parts[0].vertices[i][0],xs[i]);
+    }
+    disposeTree(obj);
+  }
+});
+test("upper and lower pads stay on the cabinet while both watertight foam loops follow the doors",()=>{
+  const {spec,mounts}=linked({sealTop:11,sealBottom:9,sealX:-7,sealHeight:16});
+  const {base,doors}=enclosure(spec,undefined,true,true);
+  const pads=mounts.filter(m=>m.hardware==="seal");
+  assert.deepEqual(pads.map(m=>[m.x,m.y]),[[493,1081],[493,17]]);
+  const fixed=pads.map(m=>{
+    const obj=accessory({parts:[]},m);base.add(obj);locate(obj,m,spec,false);return obj;
+  });
+  const paths=sealPaths(spec,doors,defaultLink,false);
+  assert.equal(paths.length,2);
+  for (const path of paths) {
+    const edges=new Map(),index=path.geometry.index.array;
+    for(let i=0;i<index.length;i+=3) for(let j=0;j<3;j++){
+      const a=index[i+j],b=index[i+(j+1)%3];
+      const key=Math.min(a,b)+"/"+Math.max(a,b);
+      edges.set(key,(edges.get(key)||0)+1);
+    }
+    assert.ok([...edges.values()].every(n=>n===2));
+    path.geometry.computeBoundingBox();
+    const {min,max}=path.geometry.boundingBox;
+    assert.equal(min.x,11);assert.equal(max.x,495-11);
+    assert.equal(max.y-min.y,6);
+    const world=()=>path.localToWorld(path.position.clone().set(100,2,20));
+    const p=world();
+    path.parent.parent.rotation.z+=.7;
+    assert.ok(world().distanceTo(p)>1);
+    assert.deepEqual(fixed.map(o=>o.getWorldPosition(o.position.clone()).x),[493,493]);
+  }
+  assert.ok(Math.abs(foamPath(495,1094,defaultLink).length-(2*(495+1094-68-64)+32*Math.PI))<.0001);
+  assert.equal(sealPaths(spec,doors,{...defaultLink,foam:false},false).length,0);
+  assert.equal(sealPaths(spec,doors,{...defaultLink,inset:300},false).length,0);
+  assert.match(linked({sealTop:1090}).mounts.find(m=>m.hardware==="seal").issue,/超界/);
+  disposeTree(base);
+});
+
 test("one cabinet, root rows only, hinge hand and double-door copies",()=>{
   const records=[hinge,small,a3];
   const s=sheet([[hinge,3],[small],[a3],[small,2,1]]);

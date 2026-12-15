@@ -1,4 +1,5 @@
 import type { ModelKind, MaterialCatalog, PriceRecord } from "./price-library-api";
+import type { Linkage, LinkSettings, RodResult } from "./ae-linkage";
 import type { StandardRule } from "./standard-config";
 
 export type Cabinet = {
@@ -14,16 +15,17 @@ export type BomRow = {
   priceVersion?: number; price?: Price; basis?: string; standard: boolean; charged: boolean;
   mode: "self" | "children" | "leaf"; unitCost?: Price; subtotal?: Price; total?: Price;
   fitting?: PriceRecord["fitting"];
+  rod?: RodResult; seal?:{size:[number,number,number];issue:string};
   dependencies?: Pick<PriceRecord, "id" | "name">[];
   lockFollower: boolean; edit?: string; fee?: string;
 };
 export type Mode = "self" | "children";
 export type Component = { id: string; qty: number };
 export const actions = { add:"添加物料", replace:"更换物料", quantity:"修改用量", remove:"移除物料",
-  group:"取消整组", assembly:"总成组成", restore:"恢复此项", reset:"恢复标配" };
+  group:"取消整组", assembly:"总成组成", linkage:"联动尺寸", restore:"恢复此项", reset:"恢复标配" };
 export type Action = keyof typeof actions;
 export type Step = {type: Action; id: string; spec?: Cabinet; performed?: string; units?: number; target?: string; qty?: number; reason?: string;
-  parts?: Component[]; fee?: string; mode?: Mode};
+  parts?: Component[]; fee?: string; mode?: Mode; settings?: LinkSettings};
 export type Edit = Step & { label: string; group?: string; targetName?: string };
 export type Template = {document:string;revision:number};
 export type Plan = {steps:Step[]; template?:Template; check?:string};
@@ -34,7 +36,7 @@ export type Audit = {type: Action; reason: string; label: string; performed?: st
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
 export type Sheet = Omit<Draft, "steps"> & {
-  cabinet: string; actor: string; created?: string; check?: string; rows: BomRow[]; warnings: string[]; dormant: string[];
+  linkage?:Linkage; cabinet: string; actor: string; created?: string; check?: string; rows: BomRow[]; warnings: string[]; dormant: string[];
   changes: LineChange[]; comparison: LineChange[]; events: Audit[]; edits: Record<string,Edit>;
   total?: Price; known?: Price; missing?: number; standardCost?: Price; cost?: Price; difference?: Price; reference?: boolean;
 };

@@ -45,6 +45,7 @@ import engineering_drawings
 import price_library
 import material_catalog
 import material_bom
+import ae_linkage
 import quote_bom
 import quick_quote
 import quote_calculation
@@ -2228,7 +2229,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
                 need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
-                                                            "standards", "simulate", "rates", "bom", "bom-save"),
+                                                            "standards", "simulate", "rates", "bom", "bom-save", "linkage"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
@@ -2238,7 +2239,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
                 with db:
-                    writing = action in ("apply", "configure", "fitting", "rates", "standards", "bom-save")
+                    writing = action in ("apply", "configure", "fitting", "rates", "standards", "bom-save", "linkage")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
                     if action == "check":
                         ids = data.get("ids")
@@ -2254,6 +2255,8 @@ class Handler(BaseHTTPRequestHandler):
                         result = price_library.standards.preview(db, COMPANY, data, self.role != "engineering")
                     elif action == "rates":
                         result = price_library.price_changes.apply(db, COMPANY, data, actor, allowed)
+                    elif action == "linkage":
+                        result = ae_linkage.save(db, COMPANY, data, actor, now())
                     elif action == "fitting":
                         result = material_catalog.fittings.save(db, COMPANY, data, actor, now(), self.catalog_assets)
                     elif action == "configure":
@@ -2264,6 +2267,8 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
                     if writing and self.principal and action == "bom-save":
                         accounts.audit(db, self.owner, "保存物料清单", result["document"] + " V" + str(result["revision"]))
+                    elif writing and self.principal and action == "linkage":
+                        accounts.audit(db, self.owner, "维护装配联动", data["model"]+" V"+str(result["revision"]))
                     elif writing and self.principal and action in ("standards", "rates"):
                         accounts.audit(db, self.owner, "维护配置规则" if action == "standards" else "维护物料单价",
                                        result["id"] if action == "standards" else str(result["count"]))

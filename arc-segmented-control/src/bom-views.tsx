@@ -1,3 +1,4 @@
+import { rodNote } from "./ae-linkage";
 import { Fragment } from "react";
 import { ArrowLeftRight, ChevronRight, Layers3, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
@@ -78,6 +79,10 @@ export function Tree({sheet,items,edit}:ViewProps){
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
+    {sheet.linkage?.foam&&<div className="bom-line link-length">
+      发泡条 R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
+        "每扇 "+sheet.linkage.foam.perDoor+" mm · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · 仅计长度"}
+    </div>}
     <table>
       <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>
         {price&&<><th>物料单价</th><th>金额</th></>}{edit&&<th>总成</th>}</tr></thead>
@@ -94,7 +99,11 @@ export function Tree({sheet,items,edit}:ViewProps){
               return <tr key={r.path} className={r.depth?"bom-child":""}>
                 <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
                   <small>{index+1}.{path.join(".")}</small>
-                  <div><Details row={r} items={items}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small></div>
+                  <div><Details row={r} items={items}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
+                    {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 试装 {r.rod.length} mm · 原长 {r.rod.stock} mm</small>}
+                    {rodNote(r.rod)&&<small className="link-alert">{rodNote(r.rod)}</small>}
+                    {r.seal&&<small className={r.seal.issue?"link-alert":""}>{r.seal.issue||"上下各一件 · 示意 "+r.seal.size.join(" × ")+" mm"}</small>}
+                  </div>
                 </div></td>
                 <td>{r.source}{r.mode!=="leaf"&&<small>{r.mode==="children"?"子件汇总":"总成核价"}</small>}</td>
                 <td>{r.perUnit} {r.unit}</td><td>{r.quantity} {r.unit}</td>
