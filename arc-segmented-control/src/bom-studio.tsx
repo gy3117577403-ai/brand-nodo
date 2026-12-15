@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, History, ListTree, Plus, RotateCcw, Undo2 } from "lucide-react";
+import Button from "./arc/button/button";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { materialRequest, type MaterialCatalog } from "./price-library-api";
+import { errorText } from "./standard-config";
+import { useParts } from "./standard-rules";
+import { freshDraft, type Draft, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import { Adjust, Params } from "./bom-forms";
+import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
+import "./bom.css";
+
+type Props={info:MaterialCatalog; scope:string;initial?:PreviewStart;close:()=>void};
+const tabs = {actual:"实际配置",bom:"BOM 清单",log:"调整记录"};
+type Exit = "new"|"close"|Version;
+
+export function BomStudio({info,scope,initial,close}:Props) {
+  const {items,error:loadError}=useParts();
+  const [draft,setDraft]=useState(()=>freshDraft(info,scope,initial));
+  const [sheet,setSheet]=useState<Sheet>();
+  const [page,setPage]=useState<Page>("actual");
+  const [panel,setPanel]=useState<Panel>();
+  const [busy,setBusy]=useState(false);
+  const [readonly,setReadonly]=useState(false);
+  const [historical,setHistorical]=useState(false);
+  const [versions,setVersions]=useState<Version[]>();
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const [dirty,setDirty]=useState(!!initial?.selected.length);
+  const [discard,setDiscard]=useState<Exit>();
+  const focus=useRef(document.activeElement as HTMLElement);
+  const area=useRef<HTMLDivElement>(null);
+  const working=useRef(false);
+  const invalid=!draft.spec.model||!Number.isInteger(draft.units)||draft.units<1||draft.units>10000||
+    (["width","height","depth","baseHeight","thickness"] as const).some(k=>!Number.isFinite(draft.spec[k])||
+      draft.spec[k]<(k==="baseHeight"?0:.01)||draft.spec[k]>100000);
+  useEffect(()=>{
+    if(sheet||readonly||invalid)return;
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>{
+      materialRequest<Sheet>("bom",draft,controller.signal)
+        .then(output=>{if(!controller.signal.aborted)setSheet(output);})
+        .catch(e=>{if(!controller.signal.aborted)setError(errorText(e));});
+    },140);
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  },[draft,readonly,sheet,invalid]);
+  const pending=!sheet&&!invalid&&!error&&!readonly;
+  const alert=loadError||error||(invalid?"请检查柜型、尺寸、板厚和台数。":"");
+  const locked=busy||!!discard;
+  function patch(partial:Partial<Draft>){
+    setDraft(value=>({...value,...partial}));setSheet(undefined);setError("");setMessage("");setDirty(true);
+  }
+  function show(next:Page){
+    setPage(next);area.current?.scrollTo(0,0);
+  }
+  function begin(value?:Panel){
+    setPanel(value);setError("");setMessage("");
+  }
+  async function run(work:()=>Promise<void>){
+    if(working.current)return;
+    working.current=true;setBusy(true);setError("");setMessage("");
+    try{await work();}catch(e){setError(errorText(e));}
+    finally{working.current=false;setBusy(false);}
+  }
+  function adjust(step:Step){
+    void run(async()=>{
+      const next={...draft,steps:[...draft.steps,{...step,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}]};
+      const output=await materialRequest<Sheet>("bom",next);
+      setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
+      setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
+    });
+  }
+  function openSnapshot(data:Sheet,older=false){
+    const spec={...data.spec,hinge:data.spec.hinge==="both"?"left":data.spec.hinge};
+    setDraft({title:data.title,document:data.document,revision:data.revision,spec,units:data.units,steps:[]});
+    setDirty(false);setReadonly(true);setHistorical(older);setSheet(data);setVersions(undefined);
+    setPanel(undefined);setDiscard(undefined);show("bom");
+  }
+  function save(){
+    if(!sheet?.check||sheet.warnings.length||readonly)return;
+    void run(async()=>{
+      const data=await materialRequest<Sheet>("bom-save",{...draft,check:sheet.check});
+      openSnapshot(data);setMessage("已保存 V"+data.revision);
+    });
+  }
+  function exit(target:Exit,confirmed=false){
+    if(busy)return;
+    if(!confirmed&&dirty){setDiscard(target);return;}
+    setDiscard(undefined);
+    if(target==="close"){close();return;}
+    if(target==="new"){
+      setVersions(undefined);setPanel(undefined);setReadonly(false);setHistorical(false);show("actual");
+      setError("");setMessage("");setSheet(undefined);setDraft(freshDraft(info,scope));setDirty(false);return;
+    }
+    void run(async()=>{
+      const data=await materialRequest<Sheet>("bom?id="+encodeURIComponent(target.document)+"&revision="+target.revision);
+      openSnapshot(data,versions?.some(v=>v.document===target.document&&v.revision>target.revision));
+    });
+  }
+  function back(){
+    if(busy)return;
+    if(discard){setDiscard(undefined);return;}
+    if(panel){begin();return;}
+    if(versions){setVersions(undefined);setError("");return;}
+    exit("close");
+  }
+  function reprice(){
+    setReadonly(false);patch({});show("log");setMessage("按当前价格和规则重算，原版保留");
+  }
+  const View=page==="actual"?Actual:page==="bom"?Tree:Log;
+  const edits=Object.keys(sheet?.edits||{}).length;
+  const title=versions?"历史清单":"非标与 BOM"+(draft.revision?" · V"+draft.revision:"");
+  return <Dialog open onOpenChange={open=>{if(!open)back();}}>
+    <DialogContent className="arc-workbench-theme mat-dialog bom-dialog" title={title} closeLabel="关闭"
+      description={versions?"按账号保存 · 已存版本保持原价与用量":readonly?"已保存快照 · "+sheet?.actor:"仅调整本清单 · 不写入报价或工程"}
+      onCloseAutoFocus={e=>{if(focus.current?.isConnected){e.preventDefault();focus.current.focus({preventScroll:true});}}}>
+      <div className="bom-layout" data-focused={!!panel||!!versions||undefined}>
+        <Params draft={draft} info={info} snapshot={readonly?sheet?.cabinet:undefined} disabled={locked||readonly||!!panel||!!versions} patch={patch}/>
+        <div className="bom-work">
+          {versions?<div className="bom-scroll"><HistoryList versions={versions} load={v=>exit(v)} busy={locked}/></div>
+          :panel&&sheet?<Adjust panel={panel} sheet={sheet} items={items} info={info} busy={busy}
+            cancel={()=>begin()} submit={adjust} error={error}/>
+          :<>
+            <div className="bom-line bom-nav">
+              {(Object.keys(tabs) as Page[]).map(k=><button type="button" key={k} aria-pressed={page===k}
+                onClick={()=>show(k)}>{tabs[k]}{k==="log"&&edits>0?" · "+edits:""}</button>)}
+            </div>
+            {sheet?<Summary sheet={sheet}/>:<div className="bom-pending" role="status">{pending?"正在核对用量…":"—"}</div>}
+            {sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
+              {sheet.warnings.map((v,n)=><p key={n}>{v}</p>)}</div>}
+            {!!sheet?.dormant.length&&page!=="log"&&<button className="bom-text" type="button" onClick={()=>show("log")}>
+              当前尺寸下有 {sheet.dormant.length} 项调整未启用 · 查看记录</button>}
+            <div className="bom-scroll" ref={area} aria-busy={pending}>
+              {sheet&&<View sheet={sheet} items={items} edit={readonly||locked?undefined:begin}/>}
+            </div>
+          </>}
+        </div>
+      </div>
+      {!panel&&<>
+        {alert&&<div className="bom-line mat-warning" role="alert"><span className="bom-fill">{alert}</span>
+          {!readonly&&!invalid&&!versions&&!loadError&&<Button type="button" size="sm" variant="secondary"
+            disabled={locked} onClick={()=>patch({})}>重新预览</Button>}</div>}
+        <div className="bom-line bom-footer">
+          {discard?<><span role="alert" className="bom-fill">放弃未保存的调整？</span>
+            <Button type="button" size="sm" variant="ghost" onClick={()=>exit(discard,true)}>放弃修改</Button>
+            <Button type="button" size="sm" onClick={()=>setDiscard(undefined)}>保留修改</Button></>
+          :versions?<Button type="button" size="sm" variant="secondary" disabled={busy} onClick={back}><ChevronLeft size={15}/>返回清单</Button>
+          :<>
+            <Button type="button" size="sm" variant="ghost" disabled={busy}
+              onClick={()=>void run(async()=>setVersions(await materialRequest<Version[]>("bom")))}><History size={15}/>历史清单</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>exit("new")}><Plus size={15}/>新建</Button>
+            {!readonly&&draft.steps.length>0&&<Button type="button" size="sm" variant="ghost" disabled={busy}
+              onClick={()=>patch({steps:draft.steps.slice(0,-1)})}><Undo2 size={14}/>撤销上步</Button>}
+            <small className="bom-fill" role="status">{message||(!readonly&&dirty?"未保存":"")}</small>
+            {readonly?historical?<small>历史版本 · 只读</small>:
+              <Button type="button" size="sm" disabled={busy} onClick={reprice}><RotateCcw size={14}/>按现价继续调整</Button>
+            :<Button type="button" size="sm" onClick={save} disabled={locked||!sheet||!!alert||!!sheet.warnings.length}>
+              <ListTree size={16}/>{busy?"处理中…":"保存版本"}</Button>}
+          </>}
+        </div>
+      </>}
+    </DialogContent>
+  </Dialog>;
+}

@@ -7,6 +7,7 @@ import { cabinetName, inZone } from "./material-zone";
 import { describeRule, errorText, modes, options, titleOf, type StandardRule } from "./standard-config";
 import { Choices, useParts } from "./standard-rules";
 import aePolicy from "./ae-standard.json";
+import { BomStudio } from "./bom-studio";
 
 type PreviewLine = { id: string; code: string; kind: ModelKind; name: string; unit: string; perUnit: number;
   price?: string|null; subtotal?: string|null; version: number; rule: StandardRule|null; specification: string; manual: boolean };
@@ -24,6 +25,7 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
   const [values,setValues] = useState(initial);
   const [error,setError] = useState("");
   const [result,setResult] = useState<Preview>();
+  const [compose,setCompose]=useState(false);
   const [more,setMore]=useState(false);
   const focus = useRef(document.activeElement as HTMLElement);
   const door=aeDoors[values.model]||values.door;
@@ -55,6 +57,7 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
     return <label>{inputs[k]}<input type="number" inputMode="decimal" step="any" min={k==="baseHeight"?0:.01}
       value={values[k]} onChange={e=>update({[k]: e.target.value})}/></label>;
   }
+  if(compose)return <BomStudio info={info} scope={scope} initial={{...values,selected:result?.items.filter(r=>r.manual).map(r=>r.id)||[]}} close={()=>setCompose(false)}/>;
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
     <DialogContent className="arc-workbench-theme mat-dialog std-preview std-ui" title="标配预览"
       description="按单台试算 · 不写入报价或工程" closeLabel="关闭"
@@ -89,6 +92,8 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
             {catalog.get(id)?.name}<X size={14}/></button>)}
           <Button type="button" variant="secondary" size="sm" onClick={()=>{update(initial);setMore(false);}}>
             <RotateCcw size={14}/>恢复默认</Button>
+          <Button type="button" size="sm" disabled={!result||!!fail||!!result.warnings.length}
+            onClick={()=>setCompose(true)}>调整并生成 BOM</Button>
         </div>
         <div className="std-results" aria-busy={!result&&!fail}>
           <div className="std-result-head" role="status">

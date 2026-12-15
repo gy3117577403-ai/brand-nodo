@@ -1,0 +1,401 @@
+"""Personal, append-only material configurations. No writes to catalog, CAD or quotes."""
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+import hashlib
+import json
+import re
+
+import material_catalog
+import material_standards as standards
+from workspace_common import encoded, need, string, uid
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS material_bom_versions (
+ company TEXT NOT NULL, owner TEXT NOT NULL, document TEXT NOT NULL, revision INTEGER NOT NULL,
+ title TEXT NOT NULL, actor TEXT NOT NULL, created TEXT NOT NULL, snapshot TEXT NOT NULL,
+ PRIMARY KEY(company,owner,document,revision)
+);
+"""
+
+LABELS = {"add": "增配", "replace": "更换", "quantity": "改量", "remove": "移除",
+          "group": "整组取消", "assembly": "总成组成", "restore": "恢复此项", "reset": "恢复标配"}
+PRIVATE = {"price", "priceVersion", "basis", "subtotal", "total", "known", "fee", "missing", "difference",
+           "oldCost", "newCost", "cost", "unitCost", "standardCost", "reference"}
+
+
+def visible(value, prices):
+    if prices:
+        return value
+    if isinstance(value, dict):
+        return {k: visible(v, False) for k, v in value.items() if k not in PRIVATE}
+    if isinstance(value, list):
+        return [visible(v, False) for v in value]
+    return value
+
+
+def amount(n):
+    return str(n.quantize(Decimal(".0001"), ROUND_HALF_UP))
+
+
+def decimal(value):
+    return Decimal(str(value))
+
+
+def count(value, item):
+    need(type(value) in (int, float) and 0 < value <= 10000 and round(value, 3) == value,
+         "用量应大于零且不超过一万，最多三位小数。")
+    need(item["measure"] == "metre" or value == int(value), "计件物料的用量必须为整数。")
+    return value
+
+
+def identity(item):
+    # The drawing import uses the drawing number as both SKU and model code.
+    # A bare matching SKU on a legacy record does not establish a drawing link.
+    drawing = item.get("drawingNumber") or item.get("drawingNo") or ""
+    note = item.get("modelNote", "")
+    if not drawing and note.startswith("图纸预览 · ") and item.get("modelCode") == item["code"] and item.get("asset"):
+        drawing = item["code"]
+    material = item.get("material", "")
+    if not material:
+        labels = re.split(r" · |。", item["specification"] + " · " + note)
+        material = next((v for v in labels if v in {"不锈钢", "普钢", "碳钢", "冷轧板", "镀锌板", "钢制", "铝合金"}), "")
+    return dict(id=item["id"], name=item["name"], kind=item["kind"], unit=item["unit"],
+                code=item["code"], specification=item["specification"], measure=item["measure"],
+                drawing=drawing, material=material, modelAsset=item.get("asset"),
+                modelCode=item.get("modelCode", ""), modelStatus=item.get("modelStatus"),
+                modelVersion=item.get("version"), priceVersion=item["revision"], basis=item["basis"],
+                ruleVersion=item["standard"]["revision"], price=item["price"])
+
+
+def changes(before, after):
+    def index(rows):
+        return {r["path"]: r for r in rows}
+    old, new = index(before["rows"]), index(after["rows"])
+    result = []
+    for path in dict.fromkeys([*old, *new]):
+        a, b = old.get(path, {}), new.get(path, {})
+        keys = ("perUnit", "quantity", "price", "total", "mode", "charged", "kind", "specification", "unit")
+        if all(a.get(k) == b.get(k) for k in keys):
+            continue
+        target = b or a
+        result.append(dict(path=path, name=target["name"], code=target["code"], unit=target["unit"],
+                           specification=target["specification"], before=a.get("perUnit", 0),
+                           after=b.get("perUnit", 0), oldCount=a.get("quantity", 0), newCount=b.get("quantity", 0),
+                           oldCost=a.get("total") if a else "0", newCost=b.get("total") if b else "0"))
+    return result
+
+
+def delta(before, after):
+    if before is not None and after is not None:
+        return amount(decimal(after) - decimal(before))
+
+
+def compatible(item, spec, info):
+    if not item or not standards.available(item, spec["model"], info):
+        return False
+    rules = standards.rules_for(item, spec["model"], info)
+    return not rules or any(not r["variant"] or r["variant"] == spec["material"] for r in rules)
+
+
+def assembly(data, parent, items, spec, info, prices):
+    parts = data.get("parts")
+    need(isinstance(parts, list) and 1 <= len(parts) <= 80, "请添加 1–80 种子件。")
+    mode = data.get("mode")
+    need(mode in ("self", "children"), "请选择总成或子件核价。")
+    fee = string(data.get("fee"), 15) or "0"
+    need(re.fullmatch(r"(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?", fee), "加工费应为非负数，最多四位小数。")
+    need(decimal(fee) == 0 or (prices and mode == "children"), "当前核价方式或岗位不能填写加工费。")
+    children, seen = [], {parent}
+    for p in parts:
+        need(isinstance(p, dict), "子件资料无效。")
+        key = string(p.get("id"), 120)
+        need(key not in seen, "同一总成不能包含自身或重复子件。")
+        need(compatible(items.get(key), spec, info), "该子件不适用当前柜型或材质。")
+        seen.add(key)
+        children.append(dict(id=key, qty=count(p.get("qty"), items[key]), unit=items[key]["unit"]))
+    return dict(parts=children, fee=fee, mode=mode)
+
+
+def check_tree(definitions):
+    depths = {}
+
+    def depth(key, path):
+        need(key not in path and len(path) < 8, "总成不能循环引用，层级最多八层。")
+        if key not in depths:
+            kids = definitions.get(key, {}).get("parts", [])
+            depths[key] = 1 + max((depth(c["id"], path | {key}) for c in kids), default=0)
+        return depths[key]
+
+    for parent in definitions:
+        need(depth(parent, set()) <= 8, "总成层级最多八层。")
+
+
+def apply(edits, cmd, current, spec, info, items, prices):
+    action = string(cmd.get("type"), 24)
+    need(action in LABELS and action == cmd.get("type"), "请选择有效的调整操作。")
+    if action == "reset":
+        edits.clear()
+        return ""
+    key = string(cmd.get("id"), 170)
+    if action == "restore":
+        need(key in edits, "该调整已恢复。", 409)
+        return edits.pop(key)["label"]
+    need(key in items, "该物料已停用或仅供参考。")
+    row = next((r for r in current["rows"] if r["id"] == key and
+                (action == "assembly" or r["depth"] == 0)), None)
+    need(row is not None or action == "add", "物料已不在当前清单，请重新核对。", 409)
+    item = items[key]
+    label = item["name"]
+    if action == "assembly":
+        need(item["measure"] != "metre", "按长度计量的物料不能作总成。")
+        edits["sub:" + key] = dict(type=action, id=key, label=label,
+                                   **assembly(cmd, key, items, spec, info, prices))
+        check_tree({e["id"]: e for e in edits.values() if e["type"] == "assembly"})
+        return label
+    slot = row.get("edit") if row else None
+    old = edits.pop(slot) if slot else {}
+    origin = old.get("id", key)
+    change = dict(type=action, id=origin, label=items.get(origin, item)["name"])
+    if action == "group":
+        group = old.get("group") or row.get("group")
+        need(group, "此物料没有可取消的配置组。")
+        for k, edit in list(edits.items()):
+            if edit.get("group") == group or any(r.get("edit") == k and r.get("group") == group
+                                                for r in current["rows"]):
+                del edits[k]
+        change.update(group=group, label=group)
+        slot = "group:" + group
+    elif action == "remove":
+        if old.get("type") == "add" and not row["standard"]:
+            return label
+        slot = None
+        if old.get("type") == "add":
+            change.update(id=key, label=label)
+        if old.get("type") == "replace":
+            # After resizing, the replacement may itself now be the standard item.
+            if row["defaultItem"]:
+                change.update(id=key, label=label)
+            else:
+                change.update(alsoRemove=key, label=label)
+    elif action in ("add", "replace", "quantity"):
+        target = string(cmd.get("target"), 120) if action == "replace" else key
+        need(compatible(items.get(target), spec, info), "所选物料不适用当前柜型或材质。")
+        if action != "quantity":
+            need(not any(r["id"] == target and r["depth"] == 0 for r in current["rows"]),
+                 "该物料已在清单中，请直接修改用量。")
+            need(not any(e.get("target") == target for e in edits.values()), "该物料已有调整，请先恢复。")
+        to = items[target]
+        if action == "replace":
+            need(target != origin, "改回原件请使用恢复操作。")
+            label += " → " + to["name"]
+            if old.get("type") == "add":
+                change.update(type="add", id=target, label=to["name"])
+                slot = None
+            elif old.get("group") or (row["group"] and row["exclusive"]):
+                change["group"] = old.get("group") or row["group"]
+                slot = "group:" + change["group"]
+        elif action == "quantity" and old:
+            change = dict(old)
+        if change["type"] in ("add", "replace"):
+            change.update(target=target, targetName=to["name"])
+            if change["type"] == "replace":
+                change["label"] = items.get(origin, item)["name"] + " → " + to["name"]
+        if action != "add" or cmd.get("qty") is not None:
+            change.update(qty=count(cmd.get("qty"), to), unit=to["unit"])
+    slot = slot or "part:" + change["id"]
+    need(slot not in edits, "该物料或配置组已有调整，请先恢复。", 409)
+    edits[slot] = change
+    return label
+
+
+def exceptions(edits, spec, items, info, warnings):
+    selected, quantities, disabled, removed, linked, definitions = [], {}, {}, set(), {}, {}
+    for slot, e in edits.items():
+        key, action = e["id"], e["type"]
+        if action == "assembly":
+            definitions[key] = e
+            continue
+        if action in ("remove", "replace"):
+            removed.add(key)
+            if e.get("alsoRemove"):
+                removed.add(e["alsoRemove"])
+        if e.get("group"):
+            disabled[e["group"]] = e.get("target")
+        target = e.get("target", key)
+        if action in ("add", "replace", "quantity"):
+            if not compatible(items.get(target), spec, info) or e.get("unit", items[target]["unit"]) != items[target]["unit"]:
+                warnings.append(e["label"] + " 不适用当前柜型、材质或单位，请恢复该调整或改回原参数。")
+                continue
+            if action != "quantity":
+                selected.append(target)
+            if "qty" in e:
+                quantities[target] = e["qty"]
+            linked[target] = slot
+    return selected, dict(quantities=quantities, disabled=disabled, removed=removed), linked, definitions
+
+
+def calculate(info, items, spec, units, edits, base=None):
+    warnings = []
+    selected, exceptions_, links, assemblies = exceptions(edits, spec, items, info, warnings)
+    view = standards.resolve(info, items, dict(spec, selected=selected), True, changes=exceptions_)
+    warnings.extend(view["warnings"])
+    roots = {r["id"]: r for r in view["items"]}
+    baseline = set(roots) if base is None else {r["id"] for r in base["rows"] if not r["depth"]}
+    rows, used, missing = [], set(), set()
+    no_lock = exceptions_["disabled"].get("门锁", False) is None and spec["model"] in standards.AE["doors"]
+
+    def visit(key, path, per, factor, source, standard, charged):
+        need(len(rows) < 1500 and per <= 10000000, "用量或子件数量超出清单范围，请检查总成展开。")
+        item = items[key]
+        need((item["measure"] == "metre" or per == int(per)) and per == per.quantize(Decimal(".001")),
+             "子件实际数量超出计量精度。")
+        top = roots.get(key, {}) if not path else {}
+        definition = assemblies.get(key, {})
+        mode = definition.get("mode", "leaf")
+        if definition:
+            used.add(key)
+        row = dict(identity(item), path="/".join([*path, key]), depth=len(path), standard=standard,
+                   source=source, defaultItem=not path and key in baseline, mode=mode, perUnit=float(per), quantity=float(per * units), factor=factor,
+                   group=top.get("group", ""), exclusive=top.get("exclusive", False),
+                   edit=links.get(key) if not path else None, charged=charged,
+                   rule=top.get("rule"), lockFollower=top.get("lockFollower", False))
+        if row["rule"]:
+            sources = dict.fromkeys(standards.dependencies([row["rule"]]))
+            row["dependencies"] = [dict(id=i, name=items[i]["name"]) for i in sources if i in items]
+        rows.append(row)
+        summed = mode == "children"
+        fee = decimal(definition.get("fee", "0"))
+        cost = fee * per if summed else decimal(item["price"] or 0) * per
+        complete = summed or item["price"] is not None
+        if not complete and charged:
+            missing.add(key)
+        for child in definition.get("parts", []):
+            k = child["id"]
+            if not compatible(items.get(k), spec, info) or child["unit"] != items[k]["unit"]:
+                warnings.append(item["name"] + " 有失效子件，请核对总成组成。")
+                continue
+            disabled = exceptions_["disabled"]
+            rod = items[k]["code"] in standards.AE_RODS and not items[k]["standard"]["revision"]
+            if (no_lock and rod) or any(r["group"] in disabled and disabled[r["group"]] != k
+                                        for r in standards.rules_for(items[k], spec["model"], info)):
+                warnings.append(items[k]["name"] + " 属于已取消或已替换的配置组，请核对总成组成。")
+                continue
+            if k in roots:
+                warnings.append(items[k]["name"] + " 同时列在柜体和总成下，请移除重复项。")
+            child_cost, child_ok = visit(k, path + [key], per * decimal(child["qty"]), child["qty"],
+                                         "子件", standard, charged and summed)
+            if summed:
+                cost += child_cost
+                complete = complete and child_ok
+        unit_cost = amount(cost / per) if summed else item["price"]
+        cost = decimal(amount(cost))
+        row.update(fee=amount(fee), unitCost=unit_cost if complete else None,
+                   subtotal=amount(cost) if charged and complete else None,
+                   total=amount(cost * units) if charged and complete else None)
+        return cost, complete
+
+    known = Decimal(0)
+    for key, root in roots.items():
+        if no_lock and items[key]["code"] in standards.AE_RODS and not items[key]["standard"]["revision"]:
+            warnings.append(items[key]["name"] + " 与本柜不配门锁冲突，请恢复该调整。")
+        edit = edits.get(links.get(key), {})
+        standard = key in baseline or edit.get("type") == "replace"
+        source = {"replace": "替换", "add": "选配", "quantity": "改量"}.get(edit.get("type"))
+        if not source:
+            source = "关联" if root["lockFollower"] or not standard else (
+                "条件标配" if (root["rule"] or {}).get("mode") == "conditional" else "标配")
+        cost, _ = visit(key, [], decimal(root["perUnit"]), 1, source, standard, True)
+        known += decimal(amount(cost * units))
+    for key in sorted(links.keys() - roots.keys()):
+        if key in selected:
+            warnings.append(items[key]["name"] + " 未能带入，请检查组限制或关联条件。")
+    dormant = [links[k] for k in links.keys() - roots.keys() if k not in selected]
+    dormant.extend("sub:" + key for key in assemblies.keys() - used)
+    reference = any(r["charged"] and r["mode"] != "children" and r["price"] and "参考" in r["basis"] for r in rows)
+    total = None if missing or warnings else amount(known)
+    return dict(rows=rows, warnings=list(dict.fromkeys(warnings)), dormant=sorted(dormant), reference=reference,
+                missing=len(missing), known=None if warnings else amount(known), total=total,
+                cost=None if total is None else amount(known / units))
+
+
+def read(db, company, owner, query, prices):
+    key = query.get("id", [""])[0]
+    if not key:
+        return [dict(r) for r in db.execute(
+            "SELECT document,revision,title,actor,created FROM material_bom_versions "
+            "WHERE company=? AND owner=? ORDER BY created DESC, revision DESC", (company, owner))]
+    revision = query.get("revision", [""])[0]
+    need(revision.isdecimal() and len(revision) <= 9, "请指定清单版本。")
+    row = db.execute("SELECT snapshot FROM material_bom_versions WHERE company=? AND owner=? AND document=? "
+                     "AND revision=?", (company, owner, uid(key), int(revision))).fetchone()
+    need(row, "找不到该版本。", 404)
+    return visible(json.loads(row[0]), prices)
+
+
+def configure(db, company, owner, actor, data, prices, now, save=False):
+    """Rebuild and price every action from server records. Only a reviewed snapshot may be appended."""
+    key = uid(data.get("document"))
+    revision = data.get("revision")
+    previous = db.execute("SELECT revision,snapshot FROM material_bom_versions "
+                          "WHERE company=? AND owner=? AND document=? ORDER BY revision DESC LIMIT 1",
+                          (company, owner, key)).fetchone()
+    need(type(revision) is int and revision == (previous["revision"] if previous else 0),
+         "该清单已有更新，请在历史清单中打开最新版。", 409)
+    prior = json.loads(previous["snapshot"]) if previous else None
+    units = data.get("units")
+    need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
+    info = material_catalog.catalog(db, company)
+    items = standards.inventory(db, company)
+    spec = standards.parameters(info, data.get("spec"))
+    title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
+    commands = data.get("steps", [])
+    need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
+    edits = dict(prior["edits"]) if prior else {}
+    events = []
+    latest = last_spec = last_units = None
+    for cmd in commands:
+        need(isinstance(cmd, dict), "请核对物料调整。")
+        at = standards.parameters(info, cmd["spec"]) if "spec" in cmd else spec
+        at_units = cmd.get("units", units)
+        need(type(at_units) is int and 1 <= at_units <= 10000, "请核对操作时的台数。")
+        if not latest or at != last_spec or at_units != last_units:
+            base = calculate(info, items, at, at_units, {})
+            latest = calculate(info, items, at, at_units, edits, base) if edits else base
+        before = latest
+        last_spec, last_units = at, at_units
+        label = apply(edits, cmd, before, at, info, items, prices)
+        latest = calculate(info, items, at, at_units, edits, base)
+        reason = string(cmd.get("reason"), 180) or LABELS[cmd["type"]]
+        performed = string(cmd.get("performed"), 40)
+        if performed:
+            try:
+                need(datetime.fromisoformat(performed).tzinfo is not None, "请核对操作时间。")
+            except ValueError:
+                need(False, "请核对操作时间。")
+        events.append(dict(type=cmd["type"], label=label, reason=reason, spec=at, units=at_units, performed=performed,
+                           difference=delta(before["cost"], latest["cost"]), changes=changes(before, latest)))
+    if not latest or last_spec != spec or last_units != units:
+        base = calculate(info, items, spec, units, {})
+        latest = calculate(info, items, spec, units, edits, base) if edits else base
+    comparison = changes(prior, latest) if prior else []
+    entry = info["cabinetIndex"][spec["model"]]
+    cabinet = entry["name"]
+    if entry.get("displayCode") and entry["displayCode"] not in cabinet:
+        cabinet = entry["displayCode"] + " " + cabinet
+    result = dict(latest, edits=edits, events=events, standardCost=base["cost"], difference=delta(base["cost"], latest["cost"]),
+                  changes=changes(base, latest), comparison=comparison, document=key, title=title,
+                  revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
+                  cabinet=cabinet)
+    check = hashlib.sha256(encoded(result).encode()).hexdigest()
+    if save:
+        need(db.in_transaction and data.get("check") == check,
+             "清单、规则或价格有更新，请重新预览后保存。", 409)
+        need(not latest["warnings"], "请先处理清单中的冲突。")
+        result.update(created=now, revision=revision + 1)
+        for event in events:
+            event.update(created=now, actor=actor)
+        db.execute("INSERT INTO material_bom_versions VALUES (?,?,?,?,?,?,?,?)",
+                   (company, owner, key, revision + 1, title, actor, now, encoded(result)))
+    else:
+        result["check"] = check
+    return visible(result, prices)

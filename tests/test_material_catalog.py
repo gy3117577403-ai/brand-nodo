@@ -234,6 +234,16 @@ class ManagementApiTests(unittest.TestCase):
                 standard = call(API + "simulate", dict(model="AE-101", width=600, height=800, depth=250,
                                                         baseHeight=0, material="steel", hinge="right", thickness=1.5))
                 self.assertEqual("total" in standard, role != "engineering")
+                bom = dict(document=str(wb.uuid.uuid4()), revision=0, units=10,
+                           spec=dict(model="JA", door="single", width=600, height=800, depth=250,
+                                     baseHeight=0, material="steel", hinge="left", thickness=1.5))
+                self.assertFalse(call(API + "bom"))
+                estimate = call(API + "bom", bom)
+                self.assertEqual("total" in estimate, role != "engineering")
+                stored = call(API + "bom-save", dict(bom, check=estimate["check"]))
+                self.assertEqual(stored["revision"], 1)
+                self.assertEqual(call(API + "bom?id=" + bom["document"] + "&revision=1"), stored)
+                call(API + "bom-save", dict(bom, check=estimate["check"]), 409)
                 if role == "engineering":
                     call(API + "rates", dict(rows=[]), 403)
                     call(API + "rates?id=" + A, expected=403)

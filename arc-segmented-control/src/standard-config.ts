@@ -44,7 +44,7 @@ export function configuration(item: PriceRecord, info: MaterialCatalog, scope: s
   if (!rules.length) return ["选配", "待设置"];
   return [...new Set(rules.map(r => modes[r.mode]))];
 }
-export function describeRule(rule: StandardRule, items: PriceRecord[]) {
+export function describeRule(rule: StandardRule, items: Pick<PriceRecord, "id" | "name">[]) {
   const part = (id?: string | number) => items.find(i => i.id === id)?.name || "关联物料";
   const q = rule.qty;
   const when = rule.groups.map(group => group.map(c => {

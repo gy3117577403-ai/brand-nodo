@@ -13,6 +13,7 @@ import { BulkRates, PriceTrail } from "./material-pricing";
 import { configuration } from "./standard-config";
 import { RuleEditor, StandardBadge } from "./standard-rules";
 import { StandardPreview } from "./standard-preview";
+import { BomStudio } from "./bom-studio";
 import { FitStudio } from "./fitting-studio";
 import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
 
@@ -65,6 +66,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
   const [rates,setRates] = useState(false);
+  const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
   const [trial,setTrial] = useState(false);
   const [batch, setBatch] = useState(false);
@@ -135,10 +137,12 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
         {browsing && !batch && <>
           {data.canMaintain && filter !== "readonly" && <Button size="sm" variant="secondary" type="button"
             disabled={!rows.some(r=>r.editable && r.selectable !== false)} onClick={()=>setRates(true)}>批量录价</Button>}
-          <Button size="sm" variant="primary" type="button" onClick={()=>setSimulation(true)}>标配预览</Button>
+          <Button size="sm" variant="secondary" type="button" onClick={()=>setSimulation(true)}>标配预览</Button>
+          <Button size="sm" variant="primary" type="button" onClick={()=>setBom(true)}>非标与 BOM</Button>
         </>}
         {browsing && rates && <BulkRates items={rows} close={()=>setRates(false)}
           done={msg=>{setRates(false);setNotice(msg);}}/>}
+        {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
         {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
         {manage && <>
           {active && !batch && <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(true, true)}>

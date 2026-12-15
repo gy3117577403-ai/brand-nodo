@@ -86,12 +86,12 @@ def history(db, company, key):
 def inventory(db, company):
     states, rules = catalog.assignments(db, company), latest(db, company)
     result = {}
-    for row in db.execute("SELECT id,kind,metadata,price,revision FROM price_catalog "
+    for row in db.execute("SELECT id,kind,metadata,price,revision,basis FROM price_catalog "
                           "WHERE company=? AND archived=0 AND kind IN ('accessory','auxiliary')", (company,)):
         item = json.loads(row["metadata"])
         if not item.get("selectable"):
             continue
-        item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"])
+        item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"], basis=row["basis"])
         result[row["id"]] = attach(catalog.describe(item, states), rules)
     return result
 
@@ -240,7 +240,11 @@ def quantity(qty, spec, amounts):
 
 
 def preview(db, company, data, show_price):
-    info, items = catalog.catalog(db, company), inventory(db, company)
+    return resolve(catalog.catalog(db, company), inventory(db, company), data, show_price)
+
+
+def parameters(info, data):
+    need(isinstance(data, dict), "请检查柜体参数。")
     model = string(data.get("model"), 120)
     entry = info["cabinetIndex"].get(model)
     need(entry and entry["active"], "请选择有效的柜型。")
@@ -251,6 +255,22 @@ def preview(db, company, data, show_price):
                 base="yes" if spec["baseHeight"] else "no", hinge="both" if door == "double" else data.get("hinge"))
     need(all(spec[k] in options for k, options in OPTIONS.items()) and
          (door == "double" or spec["hinge"] != "both"), "请检查门型、门向和柜体材质。")
+    return dict(spec, model=model)
+
+
+AE_LARGE_LOCK = "30104000002"
+AE_RODS = {"30199000155", "30199000156"}
+
+
+def resolve(info, items, data, show_price, *, changes=None):
+    """Evaluate the library rules with any per-cabinet exceptions applied before dependencies."""
+    spec = parameters(info, data)
+    model, door = spec["model"], spec["door"]
+    bom = changes is not None
+    changes = changes or {}
+    removed = changes.get("removed", set())
+    disabled = changes.get("disabled", {})
+    overrides = changes.get("quantities", {})
     selected = data.get("selected", [])
     need(isinstance(selected, list) and len(selected) <= 200 and all(
         isinstance(i, str) and i in items and available(items[i], model, info) for i in selected),
@@ -259,6 +279,12 @@ def preview(db, company, data, show_price):
     amounts, rows, warnings = {}, {}, []
     pending = {i: set(dependencies(rules, i in selected))
                for i, rules in active.items() if rules or i in selected}
+    # The built-in 155/156 pair belongs to the actual MS821. Explicit library rules take precedence.
+    locks = {i for i in pending if items[i]["code"] == AE_LARGE_LOCK}
+    followers = {i for i in pending if bom and model in AE["doors"] and items[i]["code"] in AE_RODS
+                 and not items[i]["standard"]["revision"] and active[i]}
+    for i in followers:
+        pending[i].update(locks)
     groups = defaultdict(list)
     variants = defaultdict(list)
     while pending:
@@ -270,11 +296,16 @@ def preview(db, company, data, show_price):
             del pending[key]
             item = items[key]
             name = item["name"]
+            if key in removed:
+                continue
             candidates = [r for r in active[key] if not r["variant"] or r["variant"] == spec["material"]]
             hits = [r for r in candidates if r["mode"] != "optional"
                     and (not r["groups"] or any(all(matches(c, spec, amounts) for c in clause)
                                                   for clause in r["groups"]))
                     and (r["qty"]["type"] != "follow" or r["qty"]["source"] in amounts)]
+            lock_count = sum(amounts.get(i, 0) for i in locks) if key in followers else 0
+            if key in followers:
+                hits = candidates[:1] if lock_count else []
             if len(hits) > 1:
                 warnings.append(name + " 同时命中多条用量规则。")
                 continue
@@ -284,14 +315,17 @@ def preview(db, company, data, show_price):
                 warnings.append(name + " 与柜体材质不匹配。")
                 continue
             rule = hits[0] if hits else next((r for r in candidates if r["mode"] == "optional"), None)
+            assigned = rule or (candidates[0] if candidates else None)
+            label = assigned["group"] if assigned else ""
+            if label and label in disabled and key != disabled[label]:
+                continue
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
-            count = quantity(qty, spec, amounts)
+            count = overrides.get(key, quantity(qty, spec, amounts) * (lock_count or 1))
             metre = item["measure"] == "metre"
             if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):
                 warnings.append(name + " 的用量或计量单位不匹配。")
                 continue
             amounts[key] = count
-            assigned = rule or (candidates[0] if candidates else None)
             if assigned and assigned["group"]:
                 groups[assigned["group"]].append(assigned["exclusive"])
             if item.get("code") and item["code"] in GROUPS:
@@ -299,6 +333,9 @@ def preview(db, company, data, show_price):
             result = dict(id=key, name=name, kind=item["kind"], code=item["code"], specification=item["specification"],
                           unit=item["unit"], perUnit=count, rule=rule, manual=not hits,
                           version=item["standard"]["revision"])
+            if bom:
+                result.update(group=label, exclusive=bool(assigned and assigned["exclusive"]),
+                              lockFollower=bool(lock_count))
             if show_price:
                 price = item["price"]
                 result.update(price=price, subtotal=None if price is None else
@@ -314,9 +351,14 @@ def preview(db, company, data, show_price):
     # its material has no variant. Saved optional rules may intentionally disable it.
     if model in AE["doors"]:
         for part in AE["parts"]:
-            if (door not in part or not part.get("above", 0) < spec["height"] <= part.get("maxHeight", math.inf)):
+            expected = part.get("above", 0) < spec["height"] <= part.get("maxHeight", math.inf)
+            if bom and part["code"] in AE_RODS:
+                expected = bool(locks.intersection(rows))
+            if door not in part or not expected or GROUPS.get(part["code"]) in disabled:
                 continue
             same = [i for i, item in items.items() if item["code"] == part["code"] and available(item, model, info)]
+            if any(i in removed for i in same):
+                continue
             if (not any(i in rows for i in same) and not any(items[i]["standard"]["revision"] for i in same)):
                 warnings.append(part["name"] + " 缺少匹配的柜型或材质档案。")
     result = dict(items=list(rows.values()), warnings=warnings)

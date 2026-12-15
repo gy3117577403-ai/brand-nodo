@@ -1,0 +1,156 @@
+import { Fragment } from "react";
+import { ArrowLeftRight, ChevronRight, Layers3, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import Button from "./arc/button/button";
+import { amount, priceLabels, type PriceRecord } from "./price-library-api";
+import { describeRule } from "./standard-config";
+import { actions, dateLabel, sections, type BomRow, type LineChange, type Panel, type Price, type Sheet, type Version } from "./bom-data";
+
+type ViewProps={sheet:Sheet;items:PriceRecord[];edit?:(panel:Panel)=>void};
+const money = (v?: Price)=>amount(v??null);
+const difference = (s:Price)=>s===null?"待核齐":(Number(s)>0?"+":"")+amount(s);
+export function Summary({sheet:s}:{sheet:Sheet}){
+  const roots=s.rows.filter(r=>!r.depth);
+  const invalid=s.warnings.length>0;
+  return <div className="bom-summary" role="status">
+    <div><small>实际物料 · {s.units} 台</small><strong>{roots.length} 项</strong></div>
+    {s.total!==undefined&&<>
+      <div><small>单台物料</small><strong>{invalid?"待核对":money(s.cost)}</strong></div>
+      <div><small>单台较标配</small><strong>{invalid||s.difference==null?"—":difference(s.difference)}</strong></div>
+      <div><small>物料合计{s.reference?" · 含参考价":""}</small>
+        <strong>{invalid?"待核对":s.total==null?"待补价":money(s.total)}</strong></div>
+    </>}
+    {!!s.missing&&<div className="bom-missing">缺价 {s.missing} 项{s.known!=null?" · 已知金额 "+money(s.known):""}</div>}
+  </div>;
+}
+
+function Details({row:r,items}:{row:BomRow;items:PriceRecord[]}){
+  const explanation=r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
+  const data = [
+    ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
+    ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
+    ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
+    ...(r.priceVersion?[["价格",money(r.price)+" / "+r.unit+" · "+r.basis+" · V"+r.priceVersion]]:[]),
+    ...(r.depth?[["每套用量",r.factor+" "+r.unit]]:[]),
+    ...(r.mode==="children"&&r.fee?[["每套加工费",money(r.fee)]]:[]),
+    ...(explanation?[["带入依据",explanation]]:[]),
+  ];
+  return <details className="bom-row-detail">
+    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{r.specification||r.code}
+      {r.modelStatus==="unmatched"?" · 模型待核对":""}</small></span></summary>
+    <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
+  </details>;
+}
+
+export function Actual({sheet,items,edit}:ViewProps){
+  const rows=sheet.rows.filter(r=>!r.depth);
+  return <>
+    <div className="bom-line bom-tools">
+      <strong>每台配置</strong>
+      {edit&&<>
+        <Button type="button" size="sm" variant="ghost" disabled={!Object.keys(sheet.edits).length}
+          onClick={()=>edit({type:"reset"})}><RotateCcw size={14}/>恢复标配</Button>
+        <Button type="button" size="sm" variant="secondary" onClick={()=>edit({type:"add"})}><Plus size={15}/>添加物料</Button>
+      </>}
+    </div>
+    {!rows.length&&<p className="rate-empty">当前条件下没有物料</p>}
+    {rows.map(r=><div key={r.id} className="bom-actual">
+      <div className="bom-name"><Details row={r} items={items}/>
+        <small>{r.kind==="accessory"?"自制":"采购"} · {r.source}{r.mode!=="leaf"?" · 总成":""}</small>
+      </div>
+      {edit?<button className="bom-qty" type="button" aria-label={"修改用量 "+r.name} onClick={()=>edit({type:"quantity",row:r})}>
+        × {r.perUnit} {r.unit} <Pencil size={12}/></button>:<span>× {r.perUnit} {r.unit}</span>}
+      {sheet.total!==undefined&&<b>{money(r.subtotal)}</b>}
+      {edit&&<div className="bom-line bom-row-tools">
+        <button type="button" aria-label={"更换 "+r.name} onClick={()=>edit({type:"replace",row:r})}><ArrowLeftRight size={14}/>更换</button>
+        <button type="button" aria-label={"移除 "+r.name} onClick={()=>edit({type:"remove",row:r})}><Trash2 size={14}/>移除</button>
+      </div>}
+    </div>)}
+    {Object.entries(sheet.edits).filter(([,e])=>e.type==="remove"||e.type==="group").map(([key,e])=>
+      <div className="bom-line bom-removed" key={key}>
+        <span className="bom-fill">{e.type==="group"?"本柜不配":"已移除 · "}{e.label}</span>
+        {edit&&<Button size="sm" variant="ghost" type="button" onClick={()=>edit({type:"restore",slot:key})}>恢复</Button>}
+      </div>)}
+  </>;
+}
+
+export function Tree({sheet,items,edit}:ViewProps){
+  const price=sheet.total!==undefined;
+  return <div className="bom-tree">
+    <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
+      <small>柜体本体 × {sheet.units} 台 · 本体费用另计</small></div>
+    <table>
+      <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>
+        {price&&<><th>核算单价</th><th>金额</th></>}{edit&&<th>总成</th>}</tr></thead>
+      <tbody>
+        {Array.from(sections(sheet.rows)).map(([name,rows],index)=>{
+          let i=0;
+          const path:number[]=[];
+          return <Fragment key={name}>
+            <tr className="bom-category"><th scope="rowgroup" colSpan={4+Number(!!edit)+Number(price)*2}>{name}</th></tr>
+            {rows.map(r=>{
+              if(!r.depth)i++;
+              path.length=r.depth+1;
+              path[r.depth]=r.depth?(path[r.depth]||0)+1:i;
+              return <tr key={r.path} className={r.depth?"bom-child":""}>
+                <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
+                  <small>{index+1}.{path.join(".")}</small>
+                  <div><Details row={r} items={items}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small></div>
+                </div></td>
+                <td>{r.source}{r.mode!=="leaf"&&<small>{r.mode==="children"?"子件汇总":"总成核价"}</small>}</td>
+                <td>{r.perUnit} {r.unit}</td><td>{r.quantity} {r.unit}</td>
+                {price&&<><td>{r.charged?money(r.unitCost):"—"}</td>
+                  <td>{!r.charged?"仅展开":money(r.total)}{r.charged&&r.mode==="children"&&<small>汇总值</small>}</td></>}
+                {edit&&<td>{r.measure!=="metre"&&<button type="button" className="bom-text"
+                  onClick={()=>edit({type:"assembly",row:r})} aria-label={"设置组成 "+r.name}>
+                  {r.mode==="leaf"?"＋ 组成":"编辑"}</button>}</td>}
+              </tr>;
+            })}
+          </Fragment>;
+        })}
+      </tbody>
+    </table>
+    {!sheet.rows.length&&<p className="rate-empty">清单为空，可在实际配置添加物料</p>}
+  </div>;
+}
+
+function Diff({rows}:{rows:LineChange[]}){
+  return <div className="bom-diff">
+    {rows.map(c=><div key={c.path}>
+      <span>{c.name}<small>{c.specification||c.code}</small></span>
+      <span>{c.oldCount} → {c.newCount} {c.unit}</span>
+      {c.oldCost!==undefined&&<span>{c.oldCost===null?"—":money(c.oldCost)} → {c.newCost===null?"—":money(c.newCost)}</span>}
+    </div>)}
+  </div>;
+}
+
+export function Log({sheet,edit}:ViewProps){
+  const entries=Object.entries(sheet.edits);
+  return <div className="bom-log">
+    <strong>当前调整 · {entries.length}</strong>
+    {entries.map(([key,e])=><div className="bom-line" key={key}>
+      <span className="bom-fill">{actions[e.type]} · {e.label}{e.qty?" × "+e.qty:""}
+        {sheet.dormant.includes(key)&&<small>当前条件未启用</small>}</span>
+      {edit&&<Button size="sm" type="button" variant="ghost" onClick={()=>edit({type:"restore",slot:key})}>恢复</Button>}
+    </div>)}
+    {!!sheet.comparison.length&&<details open><summary>与上一版对比 · {sheet.comparison.length} 项</summary>
+      <Diff rows={sheet.comparison}/></details>}
+    {!!sheet.changes.length&&<details open><summary>与当前标配对比 · {sheet.changes.length} 项</summary>
+      <Diff rows={sheet.changes}/></details>}
+    <strong>本版操作 · {sheet.events.length}</strong>
+    {sheet.events.map((e,i)=><details key={i} className="bom-event">
+      <summary>{i+1}. {actions[e.type]}　{e.label}{e.difference!=null?"　单台 "+difference(e.difference):""}</summary>
+      <small>{e.actor||sheet.actor} · {e.performed?dateLabel(e.performed):e.created?dateLabel(e.created):"未保存"} · {e.spec.model} · {e.spec.width} × {e.spec.height} × {e.spec.depth} mm · {e.units} 台</small>
+      <p>{e.reason}</p><Diff rows={e.changes}/></details>)}
+    {!entries.length&&!sheet.events.length&&!sheet.comparison.length&&<p className="rate-empty">当前沿用标配</p>}
+  </div>;
+}
+
+export function HistoryList({versions,load,busy}:{versions:Version[];load:(v:Version)=>void;busy:boolean}){
+  return <div className="bom-history">
+    <strong>我的清单 · {versions.length} 个版本</strong>
+    {!versions.length&&<p className="rate-empty">保存后的版本会出现在这里</p>}
+    {versions.map(v=><button key={v.document+":"+v.revision} type="button" disabled={busy} onClick={()=>load(v)}>
+      <span><strong>{v.title} · V{v.revision}</strong><small>{v.actor} · {dateLabel(v.created)}</small></span>
+      <span>查看 <ChevronRight size={15}/></span></button>)}
+  </div>;
+}

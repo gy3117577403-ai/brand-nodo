@@ -44,6 +44,7 @@ import engineering_takeoff
 import engineering_drawings
 import price_library
 import material_catalog
+import material_bom
 import quick_quote
 import quote_calculation
 import quote_flow
@@ -171,7 +172,7 @@ def init(path):
     db = connect(path)
     try:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + quote_flow.SCHEMA
+        db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
                          + order_work.SCHEMA + messages.SCHEMA)
@@ -2149,12 +2150,14 @@ class Handler(BaseHTTPRequestHandler):
                                                   maintain=office and self.principal.maintain_prices)
         if action == "rates":
             need(bool(allowed), "当前岗位无权维护单价。", 403)
-        elif action == "simulate":
+        elif action in ("simulate", "bom", "bom-save"):
             need(price_library.can_open_library(self.role, office=office), "当前岗位无权预览标配。", 403)
         else:
             need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
         with closing(self.connect_workspace()) as db:
-            if self.command == "GET" and action == "rates":
+            if self.command == "GET" and action == "bom":
+                result = material_bom.read(db, COMPANY, self.owner, query, self.role != "engineering")
+            elif self.command == "GET" and action == "rates":
                 result = price_library.price_changes.history(db, COMPANY, query.get("id", [""])[0], allowed)
             elif self.command == "GET" and action == "standards":
                 result = price_library.standards.history(db, COMPANY, query.get("id", [""])[0])
@@ -2171,23 +2174,26 @@ class Handler(BaseHTTPRequestHandler):
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
                 need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
-                                                            "standards", "simulate", "rates"),
+                                                            "standards", "simulate", "rates", "bom", "bom-save"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
-                need(0 < length <= (512 if action == "rates" else 128) * 1024, "物料管理请求过大。", 413)
+                need(0 < length <= (512 if action in ("rates", "bom", "bom-save") else 128) * 1024, "物料管理请求过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
                 with db:
-                    writing = action in ("apply", "configure", "fitting", "rates", "standards")
+                    writing = action in ("apply", "configure", "fitting", "rates", "standards", "bom-save")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
                     if action == "check":
                         ids = data.get("ids")
                         need(isinstance(ids, list) and len(ids) <= 600 and all(isinstance(k, str) for k in ids),
                              "物料标识无效。")
                         result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
+                    elif action in ("bom", "bom-save"):
+                        result = material_bom.configure(db, COMPANY, self.owner, actor, data,
+                                                        self.role != "engineering", now(), writing)
                     elif action == "standards":
                         result = price_library.standards.save(db, COMPANY, data, actor, now())
                     elif action == "simulate":
@@ -2202,7 +2208,9 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal and action in ("standards", "rates"):
+                    if writing and self.principal and action == "bom-save":
+                        accounts.audit(db, self.owner, "保存物料清单", result["document"] + " V" + str(result["revision"]))
+                    elif writing and self.principal and action in ("standards", "rates"):
                         accounts.audit(db, self.owner, "维护配置规则" if action == "standards" else "维护物料单价",
                                        result["id"] if action == "standards" else str(result["count"]))
                     elif writing and self.principal:
