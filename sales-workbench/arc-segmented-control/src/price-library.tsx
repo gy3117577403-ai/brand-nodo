@@ -9,6 +9,7 @@ import type { QuoteHistoryProps } from "./home-quote-followup";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { MaterialDetail } from "./material-management";
+import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
 import { QuotePriceLibrary } from "./price-experience";
 import { ModelViewer } from "./price-model-viewer";
@@ -232,7 +233,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
   getQuoteHistory?: () => QuoteHistoryProps;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
-  return <div className="arc-workbench-theme price-library">
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library">
     <h1 className="workspace-title">价格库</h1>
     <Tabs value={kind} onValueChange={(value) => select(value as LibrarySection)} className="price-library-tabs">
       <div className="price-library-bar">
@@ -251,7 +252,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
         <QuotePriceLibrary history={getQuoteHistory()} />
       </TabsContent>}
     </Tabs>
-  </div>;
+  </div></MaterialZoneProvider>;
 }
 
 export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection) => void, getQuoteHistory?: () => QuoteHistoryProps) {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
+import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
@@ -114,13 +115,14 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
-    return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
+    return words.every((word) => haystack.includes(word)) && filters.every((chip) => statusFilter(chip) || matches(item, chip));
   });
-  const manager = useMaterials(data, kind, JSON.stringify([query, filters]), filtered);
-  const rows = filtered.filter(manager.matches).sort((a, b) => comparePriceRecords(a, b, sort));
+  const manager = useMaterials(data, kind, query, filters, filtered);
+  const rows = manager.rows.sort((a, b) => comparePriceRecords(a, b, sort));
   const categories = Array.from(new Set(data.items.map(categoryLabel).filter(Boolean))).sort(byCode.compare);
   const hidden = data.items.some(item => item.priceHidden);
   const fields = [
+    ...(manager.status ? [manager.status] : []),
     { id: "category", label: "分类", options: categories },
     { id: "price", label: "价格状态", options: hidden ? [] : ["已定价", "待补价"] },
     ...(models && data.items.some((item) => item.meshUrl) ? [
@@ -141,7 +143,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
         onRemove={(id) => setFilters(filters.filter((filter) => filter.id !== id))}
         onClearAll={() => setFilters([])}
         addFilter={data.items.length ? { fields, label: "筛选", align: "start",
-          onAdd: (chip) => setFilters((old) => [...old.filter((filter) => filter.id !== chip.id), chip]),
+          onAdd: (chip) => setFilters((old) => addFilter(old, chip)),
         } : undefined}
       />
       {!hidden && <label className="price-sort">
@@ -180,7 +182,9 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
                   srcSet={item.image2x ? assetUrl(item.image2x) + " 2x" : undefined} /> : <Box size={30} aria-hidden="true" />}
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
               </div>}>
-              <UnitPrice item={item} />
+              {data.picking ? <UnitPrice item={item} /> :
+                <div className="zone-card-row"><UnitPrice item={item} />
+                  <MaterialProgress item={item} info={data.materialCatalog} /></div>}
               <MaterialTags item={item} info={data.materialCatalog} />
               <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [item.name, item.code, item.specification].filter(Boolean).join(" ")}
                 aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}
@@ -203,7 +207,8 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
                 <td><UnitPrice item={item} /></td>
                 <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
-                {models && <td><MaterialTags item={item} info={data.materialCatalog} /></td>}
+                {models && <td><MaterialTags item={item} info={data.materialCatalog} />
+                  {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
                 {data.canManage && <td>{manager.action(item)}</td>}
               </tr>)}</tbody>
             </table></div>}

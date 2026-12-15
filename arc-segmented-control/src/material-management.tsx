@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Settings2 } from "lucide-react";
+import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Minus, Plus, Settings2 } from "lucide-react";
+import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
+import type { FilterChip } from "./arc/filter-toolbar/filter-toolbar";
+import { cabinetName as modelName, inZone, progress } from "./material-zone";
+import { CabinetStrip, MaterialProgress, progressField, statusFilter, useCabinetScope } from "./material-zone-controls";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { amount, materialRequest, priceLabels, type CabinetTarget, type MaterialCatalog,
@@ -10,7 +14,7 @@ import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } f
 
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking">;
 type Action = "scope" | "category" | "move" | "history" | "configure";
-type Job = { action: Action; rows: PriceRecord[] };
+type Job = { action: Action; rows: PriceRecord[]; preset?: { mode: "append" | "remove"; target: string } };
 type Assignment = { kind: ModelKind; targets: string[]; category: string | null };
 type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
@@ -21,8 +25,6 @@ type Batch = { directory: DirectoryChange[]; id: number; changes: Change[]; acti
 const other = (kind: PriceKind) => kind === "accessory" ? "auxiliary" : "accessory";
 const titles = { scope: "适用柜型", move: "迁移物料", category: "修改分类", history: "变更记录", configure: "目录管理" };
 const message = (error: unknown) => error instanceof Error ? error.message : "未能完成操作，请稍后重试。";
-const modelName = (m: CabinetTarget) => (!m.parent && m.code === m.displayCode) || m.name.includes(m.displayCode)
-  ? m.name : m.displayCode + " " + m.name;
 
 function labels(targets: string[], info?: MaterialCatalog) {
   if (!targets.length) return ["柜型待分类"];
@@ -45,32 +47,22 @@ export function MaterialTags({ item, info, full }: { item: PriceRecord; info?: M
   </span>;
 }
 
-function matches(item: PriceRecord, data: Data, filter: string) {
+function pickerMatches(item: PriceRecord, filter: string) {
   const tags = item.targets ?? [];
-  if (data.picking) {
-    if (filter === "invalid") return item.applicable === false;
-    if (item.applicable === false) return false;
-    if (filter === "named") return tags.length > 0 && tags[0] !== "*";
-  }
-  if (!filter) return true;
-  if (filter === "readonly") return item.selectable === false;
+  if (filter === "invalid") return item.applicable === false;
+  if (item.applicable === false) return false;
+  if (filter === "named") return tags.length > 0 && tags[0] !== "*";
   if (filter === "pending") return !tags.length;
-  if (filter === "noPurpose") return !item.purpose;
-  if (filter === "single" || filter === "multiple") {
-    if (!tags.length || tags.includes("*")) return false;
-    const count = tags.reduce((n, t) => n + (data.materialCatalog?.families.find(f => f.code === t)?.models.length || 1), 0);
-    return filter === "single" ? count === 1 : count > 1;
-  }
-  if (tags.includes("*") || tags.includes(filter)) return true;
-  return !!data.materialCatalog?.families.some(f =>
-    f.models.some(m => (m.code === filter && tags.includes(f.code)) || (f.code === filter && tags.includes(m.code))));
+  return !filter || tags.includes(filter);
 }
 
-export function useMaterials(data: Data, kind: PriceKind, filterKey: string, filtered: PriceRecord[]) {
-  const [filter, setFilter] = useState("");
+export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[]) {
+  const [filter, setFilter] = useCabinetScope(!!data.picking);
+  const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
   const [trial,setTrial] = useState(false);
   const [batch, setBatch] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const info = data.materialCatalog;
@@ -78,12 +70,26 @@ export function useMaterials(data: Data, kind: PriceKind, filterKey: string, fil
   const manage = !!data.canManage;
   const pending = filtered.filter(row => !row.targets?.length && row.applicable !== false).length;
   useEffect(() => { setSelected([]); }, [filterKey, filter]);
-  useEffect(() => { setBatch(false); setFilter(""); setJob(undefined); setNotice(""); },
-    [kind, picking?.series, picking?.model]);
   useEffect(() => {
-    if (filter && info && !["*", "readonly", "pending", "noPurpose", "single", "multiple", "named", "invalid"].includes(filter)
+    setBatch(false); setAdding(false); setJob(undefined); setNotice("");
+    if (picking) setFilter("");
+  }, [kind, picking?.series, picking?.model]);
+  useEffect(() => { setAdding(false); setBatch(false); }, [filter]);
+  useEffect(() => {
+    if (!picking && filter && info && !["*", "readonly", "pending", "noPurpose", "single", "multiple"].includes(filter)
         && !info.cabinetIndex[filter]?.active) setFilter("");
-  }, [filter, info]);
+  }, [filter, info, picking]);
+  const active = !picking && info?.cabinetIndex[filter]?.active ? info.cabinetIndex[filter] : undefined;
+  const browsing = info && !picking;
+  const current = new Map(browsing ? filtered.map(row => [row.id, progress(row, info, filter)] as const) : []);
+  const selectedStates = filters.filter(statusFilter);
+  const visible = filtered.filter(row => selectedStates.every(chip =>
+    current.get(row.id)?.some(state => state === chip.value)));
+  const covers = (item: PriceRecord) => !info || (picking ? pickerMatches(item, filter) :
+    (adding && active ? !inZone(item, info, filter) : inZone(item, info, filter)));
+  function batchMode(value: boolean, add = false) {
+    setBatch(value); setAdding(add); setSelected([]); setNotice("");
+  }
   function toggle(key: string) {
     setSelected(old => old.includes(key) ? old.filter(k => k !== key) : [...old, key]);
   }
@@ -93,33 +99,29 @@ export function useMaterials(data: Data, kind: PriceKind, filterKey: string, fil
     const all = !!rows.length && chosen.length === rows.length;
     const preview = (action: Action) => setJob({ action, rows: chosen });
     const series = picking && info.families.find(f => f.code === picking.series);
+    const quick = active ?? (info.cabinetIndex.AE?.active ? info.cabinetIndex.AE : undefined);
+    const remove = !!active && !adding;
+    const hasUniversal = remove && chosen.some(row => row.targets?.includes("*"));
+    const targetLabel = quick && (quick.parent ? quick.displayCode : modelName(quick));
     return <>
-      <div className="mat-tools">
-        <label>{picking ? (info.cabinetIndex[picking.model]?.displayCode || picking.model) || series?.name || "选料" : "适用柜型"}
-          <select value={filter} aria-label={picking ? "选料范围" : "适用柜型"}
+      <div className="mat-tools" data-library={!picking || undefined}>
+        {picking ? <label>{(info.cabinetIndex[picking.model]?.displayCode || picking.model) || series?.name || "选料"}
+          <select value={filter} aria-label="选料范围"
             onChange={e => setFilter(e.target.value)}>
-            <option value="">{picking ? "可选物料" : "全部物料"}</option>
+            <option value="">可选物料</option>
             <option value="*">通用</option>
-            {(!picking || !picking.strict) && <option value="pending">柜型待分类（{pending}）</option>}
-            {!picking && <>
-              <option value="noPurpose">用途未分类（{filtered.filter(item => !item.purpose).length}）</option>
-              <option value="single">仅单一柜型</option><option value="multiple">多柜型</option>
-              <option value="readonly">仅供查看</option>
-            </>}
-            {picking ? <>
-              <option value="named">指定柜型</option>
-              {data.canInspect && <option value="invalid">查看不适用</option>}
-            </> : info.families.map(f => <optgroup key={f.code} label={modelName(f)}>
-              <option value={f.code}>{modelName(f)} · 全系列</option>
-              {f.models.map(m => <option key={m.code} value={m.code}>{modelName(m)}</option>)}
-            </optgroup>)}
+            {!picking.strict && <option value="pending">柜型待分类（{pending}）</option>}
+            <option value="named">指定柜型</option>
+            {data.canInspect && <option value="invalid">查看不适用</option>}
           </select>
-        </label>
-        <span className="mat-count" role="status">{rows.length} 项{!picking && !filter && pending > 0 && " · 柜型待分类 " + pending + " 项"}
+        </label> : <CabinetStrip info={info} items={filtered} scope={filter} select={setFilter} statuses={selectedStates} />}
+        <span className="mat-count" role="status">{adding ? "可添加 " : ""}{rows.length} 项
           {picking && !filter && (picking.strict ? " · 严格筛选" : pending ? " · 含待分类" : "")}
           {picking && filter === "invalid" && " · 仅可预览"}
         </span>
         {manage && <>
+          {active && !batch && <Button type="button" size="sm" variant="primary" onClick={() => batchMode(true, true)}>
+            <Plus size={15} />从库中添加</Button>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
           {trial && <FitStudio preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
@@ -127,26 +129,35 @@ export function useMaterials(data: Data, kind: PriceKind, filterKey: string, fil
             <History size={15} aria-hidden="true" />变更记录</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "configure", rows: [] })}>
             <Settings2 size={15} aria-hidden="true" />目录管理</Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => { setBatch(!batch); setSelected([]); setNotice(""); }}>
-            <ListChecks size={16} aria-hidden="true" />{batch ? "退出批量" : "批量管理"}</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(!batch)}>
+            <ListChecks size={16} aria-hidden="true" />{adding ? "取消添加" : batch ? "退出批量" : "批量管理"}</Button>
         </>}
       </div>
       {batch && manage && <div className="mat-batch" role="group" aria-label="批量管理">
+        {adding && <strong>加入{targetLabel}</strong>}
         <label><input type="checkbox" checked={all} disabled={!rows.length}
           onChange={() => setSelected(all ? [] : rows.map(row => row.id))} />全选筛选结果</label>
         <span role="status">已选 {chosen.length} 项</span>
-        <Button type="button" size="sm" variant="ghost" disabled={!chosen.length} onClick={() => setSelected([])}>清空</Button>
-        {(["scope", "category", "move"] as const).map(action =>
-          <Button type="button" size="sm" key={action} variant={action === "scope" ? "primary" : "secondary"}
-            disabled={!chosen.length} onClick={() => preview(action)}>
-            {action === "move" ? "移至" + priceLabels[other(kind)] : action === "scope" ? "设置适用柜型" : titles[action]}
-          </Button>)}
+        {!!chosen.length && <>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>清空</Button>
+          {hasUniversal && <span className="mat-count">包含通用件，请在「适用柜型」中覆盖范围。</span>}
+          <div className="zone-tray"><FloatingButtonGroup label="已选物料操作" size="sm" variant="floating" items={[
+            ...(quick && filter !== "*" ? [{ id: "quick", label: (remove ? "移出" : "加入") + targetLabel,
+              icon: remove ? <Minus size={15}/> : <Plus size={15}/>,
+              disabled: hasUniversal,
+              onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
+                mode: remove ? "remove" : "append", target: quick.code } }) }] : []),
+            ...(!adding ? (["scope", "category", "move"] as const).map(action => ({
+              id: action, label: action === "move" ? "移至" + priceLabels[other(kind)] : titles[action],
+              onSelect: () => preview(action) })) : []),
+          ]} /></div>
+        </>}
       </div>}
       {notice && <div className="mat-notice" role="status">{notice}
         <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
       {job && manage && <ManageDialog info={info} job={job} items={data.items}
         close={() => setJob(undefined)} done={text => {
-          setJob(undefined); setNotice(text); setBatch(false); setSelected([]);
+          setJob(undefined); batchMode(false); setNotice(text);
         }} />}
     </>;
   }
@@ -158,7 +169,8 @@ export function useMaterials(data: Data, kind: PriceKind, filterKey: string, fil
       title="管理物料" onClick={e => { e.stopPropagation(); setJob({ action: "scope", rows: [item] }); }}>
       <Ellipsis size={19} aria-hidden="true" /></button>;
   }
-  return { tools, action, batch: batch && manage, selected, toggle, matches: (item: PriceRecord) => matches(item, data, filter) };
+  return { tools, action, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
+    status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
 }
 
 export function MaterialDetail({ data, item: original, done }: { data: Data; item: PriceRecord; done: (text: string) => void }) {
@@ -168,6 +180,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     <span className="mat-category">用途分类　{item.purpose || "未分类"}</span>
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
+    <MaterialProgress item={item} info={data.materialCatalog} full />
     {data.canManage && data.materialCatalog && <>
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpened(true)}>管理物料</Button>
       {opened && <ManageDialog job={{ rows: [item], action: "scope" }} items={data.items} info={data.materialCatalog}
@@ -305,8 +318,8 @@ function ManageDialog({ info, job, items, close, done }: {
   const [studio,setStudio] = useState(false);
   const one = rows.length === 1 ? items.find(i => i.id === rows[0].id) ?? rows[0] : undefined;
   const [action, setAction] = useState(job.action);
-  const [mode, setMode] = useState(one ? one.targets?.includes("*") ? "all" : "replace" : "append");
-  const [targets, setTargets] = useState(one?.targets?.filter(k => k !== "*") ?? []);
+  const [mode, setMode] = useState(job.preset?.mode ?? (one ? one.targets?.includes("*") ? "all" : "replace" : "append"));
+  const [targets, setTargets] = useState(job.preset ? [job.preset.target] : one?.targets?.filter(k => k !== "*") ?? []);
   const [category, setCategory] = useState<string | undefined>(one?.purpose || undefined);
   const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? { tab: "family" } : undefined);
   const [refresh, setRefresh] = useState(0);

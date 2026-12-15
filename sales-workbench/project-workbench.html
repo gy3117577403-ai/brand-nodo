@@ -5442,6 +5442,10 @@
     }
 
     function openWorkspaceDestination(next, link = null) {
+      if (activeView === priceView && next.searchParams.get("view") === "prices" && !next.searchParams.has("cabinet")) {
+        const cabinet = new URLSearchParams(location.search).get("cabinet");
+        if (cabinet) next.searchParams.set("cabinet", cabinet);
+      }
       if (next.href !== location.href) {
         if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
           returnFromTodoStage();

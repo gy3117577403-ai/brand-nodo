@@ -8,6 +8,7 @@ import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } f
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { MaterialDetail } from "./material-management";
+import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
 import {
   amount, isModelKind, loadPriceHistory, priceKinds, priceLabels, recordPriceView,
@@ -247,7 +248,7 @@ function PriceLibrary({ kind, select, target }: {
   kind: PriceKind; select: (kind: PriceKind) => void; target?: PriceTarget;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
-  return <div className="arc-workbench-theme price-library">
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library">
     <Tabs value={kind} onValueChange={(value) => select(value as PriceKind)} className="price-library-tabs">
       <div className="price-library-bar">
         <div className="price-tabs-slot">
@@ -261,7 +262,7 @@ function PriceLibrary({ kind, select, target }: {
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
     </Tabs>
-  </div>;
+  </div></MaterialZoneProvider>;
 }
 
 export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void) {
