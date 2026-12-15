@@ -372,6 +372,8 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
       depth: item.fields.depth,
       material: item.fields.material,
       extras: item.fields.extras,
+      model: item.fields.model,
+      purchased: (item.fields.catalogParts?.auxiliary ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
       accessories: (item.fields.catalogParts?.accessory ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
     },
   }));
@@ -418,7 +420,10 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     const fields = item.key === line.key ? f : item.fields;
     const configured = [
       ...fields.extras.flatMap((part, index) => part.name.trim() ? [{ id: item.key + ":" + index, name: part.name }] : []),
-      ...(fields.catalogParts?.accessory ?? []).map(part => ({ id: item.key + ":" + part.id, name: part.name, specification: part.specification })),
+      ...(["accessory", "auxiliary"] as const).flatMap(kind => (fields.catalogParts?.[kind] ?? []).map(part => ({
+        id: item.key + ":" + part.id, name: part.name, specification: part.specification,
+        type: kind === "accessory" ? "自制件" as const : "采购件" as const,
+      }))),
     ];
     return configured.map(part => ({ ...(pricedAccessories.get(part.id) ?? part), lineId: item.key }));
   });
@@ -912,7 +917,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             />
           </fieldset>
         )}
-        <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key }}
+        <QuoteMaterials key={line.key} parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
           onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
           </TabsContent>
@@ -937,7 +942,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             </fieldset>
             <section className="quote-pricing-breakdowns" aria-label={selectedProduct + "的报价明细"}>
               <div className="quote-product-pricing-summary">
-                <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项自制件" : "无自制件"}</small></div>
+                <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项选配零件" : "无选配零件"}</small></div>
                 <div><small>本产品小计</small><strong className="tabular">{calculationAmount(review ? productReviewAmount : productPrice?.amount)}</strong></div>
               </div>
               <PriceBreakdown label="固定报价" rows={productPriceRows(quoteResult?.fixed)} formatAmount={formatAmount}/>

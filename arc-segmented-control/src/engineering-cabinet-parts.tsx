@@ -7,14 +7,16 @@ import { Input } from "./arc/input/input";
 import type { CabinetPart, EngineeringTask } from "./engineering-api";
 import { modelKinds, type ModelKind, type PricePart } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
+import { useCompatibility } from "./material-compatibility";
 import { partLabels } from "./part-labels";
 
 type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange }: {
+  model: string;
   items: CabinetPart[];
   standard: StandardPart[];
   standardLabel?: string;
@@ -27,6 +29,7 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
   onRequest: () => void;
   onChange: (parts: CabinetPart[]) => void;
 }) {
+  const compatibility = useCompatibility({ model }, items, editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const sequence = useRef(0);
@@ -39,7 +42,7 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
 
   function applyChoice(kind: ModelKind, choice: PricePart) {
     const existing = items.find(item => item.id === choice.id && item.version === choice.version);
-    const replacement: CabinetPart = existing ? { ...existing, perUnit: choice.perUnit } : {
+    const replacement: CabinetPart = existing ? { ...existing, kind, perUnit: choice.perUnit } : {
       id: choice.id, kind, code: choice.code, name: choice.name, specification: choice.specification,
       version: choice.version, unit: choice.unit, perUnit: choice.perUnit,
       origin: "engineering", state: "draft", partId: null, note: "",
@@ -56,7 +59,9 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
     const selected = "partId" in item && item.partId && selectedPart === item.partId;
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
-      <span><strong>{item.name}</strong><small>{item.code || "—"}</small></span>
+      <span><strong>{item.name}</strong>
+        {"part" in value && compatibility.invalid.includes(value.part.id) &&
+          <strong className="mat-warning">不适用，请更换或移除</strong>}<small>{item.code || "—"}</small></span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
     </button>;
   }
@@ -68,6 +73,7 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2></header>
+    {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
       const label = partLabels[kind];
@@ -100,7 +106,7 @@ export function CabinetParts({ items, standard, standardLabel = "原单标配", 
       </DialogContent>
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
-      <MaterialDrawer picking={picking} productUnit="台" addLabel="应用到变更"
+      <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
         onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />
     </Drawer>
   </section>;

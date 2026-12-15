@@ -22,8 +22,8 @@ def source_parts(db, task):
         for original in packet["parts"].get(kind, ()):
             part = {key: original.get(key) for key in PART_FIELDS}
             row = db.execute(
-                "SELECT metadata FROM price_catalog WHERE company=? AND id=? AND kind=? AND archived=0",
-                (task["company"], part["id"], kind),
+                "SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
+                (task["company"], part["id"]),
             ).fetchone()
             meta = json.loads(row["metadata"]) if row else {}
             matching = all(part[key] == meta.get(key) for key in ("code", "specification", "version"))
@@ -35,16 +35,26 @@ def source_parts(db, task):
     return parts
 
 
-def catalog_part(db, company, kind, key, version):
+def catalog_part(db, company, kind, key, version, *, saved_draft=False):
     row = price_library.find(db, company, key)
     meta = json.loads(row["metadata"])
+    # A persisted draft can outlive a catalog move. Rebind only an actual move,
+    # leaving the saved draft and earlier releases unchanged.
+    if saved_draft and row["kind"] != kind and row["kind"] in price_library.MODEL_KINDS:
+        moved = db.execute(
+            """SELECT 1 FROM material_batches b, json_each(b.changes) c WHERE b.company=?
+               AND json_extract(c.value, '$.id')=? AND json_extract(c.value, '$.before.kind')=?
+               AND json_extract(c.value, '$.after.kind')=? LIMIT 1""", (company, key, kind, row["kind"]),
+        ).fetchone()
+        if moved:
+            kind = row["kind"]
     need(row["kind"] == kind and meta["selectable"], "该档案不可用于这一组工程选配。", 403)
     need(meta["version"] == version, "型号已换版，请从当前价格库重新选用。", 409)
     return {"id": key, "kind": kind, **{field: meta[field] for field in
             ("name", "code", "specification", "version", "unit", "asset", "measure")}}
 
 
-def selections(db, task, initial, saved, raw):
+def selections(db, task, initial, saved, raw, *, saved_draft=False):
     if raw is None:
         return saved if saved is not None else initial
     need(isinstance(raw, list) and len(raw) <= 300, "工程选配格式无效或超出 300 行。")
@@ -63,7 +73,8 @@ def selections(db, task, initial, saved, raw):
         source = sources.get(key)
         retained = next((part for part in (previous.get(key), source)
                          if part and part["kind"] == kind and part["version"] == version), None)
-        record = retained if retained is not None else catalog_part(db, task["company"], kind, key, version)
+        record = retained if retained is not None else catalog_part(
+            db, task["company"], kind, key, version, saved_draft=saved_draft)
         raw_quantity = str(choice.get("perUnit", ""))
         need(price_library.QUANTITY.fullmatch(raw_quantity), "每台用量最多保留三位小数。")
         quantity = Decimal(raw_quantity)
@@ -92,14 +103,14 @@ def placement(task, source, dimensions, parts, *, local=False):
                  and dimensions["height"] in (700, 801) and source["material"] == "SECC"
                  and source["thickness"] == 1.5 and base_height in (None, "", "0", 0))
     a3_count = sum(part["perUnit"] for part in parts
-                   if part["kind"] == "accessory" and part["code"] == A3_CODE)
+                   if part["code"] == A3_CODE)
     rows = []
     for part in sorted(parts, key=lambda part: (part["kind"], str(part["id"]))):
         state = "review"
         note = "请核对安装面、定位和装配依据。"
         if part["version"] is None:
             state, note = "unlinked", "请关联对应版次的模型。"
-        elif part["code"] == A3_CODE and part["kind"] == "accessory":
+        elif part["code"] == A3_CODE:
             if (part["asset"] != A3_MODEL or part["version"] != 1
                     or part["specification"] != A3_SPEC or part["measure"] != "piece"):
                 note = "请匹配 A3 碳钢按件档案及 V01 模型。"
@@ -109,7 +120,7 @@ def placement(task, source, dimensions, parts, *, local=False):
                 note = "请按 AE-202 右门装配规则核对柜体规格。"
             else:
                 state, note = "placeable", "右门内侧"
-        elif part["code"] == "JN-ATT-011" and part["kind"] == "accessory":
+        elif part["code"] == "JN-ATT-011":
             note = "请核对 A4 安装孔距和右门定位基准。"
         need(not part.get("placement") or state == "placeable", "当前规格缺少该自制件的安装定位依据。")
         rows.append({**part, "state": state, "note": note,

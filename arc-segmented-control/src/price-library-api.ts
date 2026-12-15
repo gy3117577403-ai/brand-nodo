@@ -14,7 +14,9 @@ export const priceLabels: Record<PriceKind, string> = {
 };
 export const modelKinds: ModelKind[] = ["accessory", "auxiliary"];
 export const isModelKind = (kind: PriceKind): kind is ModelKind => kind === "accessory" || kind === "auxiliary";
-export type ModelContext = { quote: string; line: string };
+export type ModelContext = { quote?: string; line?: string; model?: string; series?: string };
+export type CabinetTarget = { code: string; name: string };
+export type MaterialCatalog = { families: (CabinetTarget & { models: CabinetTarget[] })[]; strict: string[] };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
 export type PriceRecord = {
@@ -39,6 +41,9 @@ export type PriceRecord = {
   image2x: string | null;
   editable: boolean;
   selectable?: boolean;
+  priceHidden?: boolean;
+  targets?: string[];
+  applicable?: boolean;
   thicknessMm?: string;
   supplyCondition?: string;
 };
@@ -47,6 +52,10 @@ export type PriceList = {
   items: PriceRecord[];
   configured: boolean;
   canMaintain: boolean;
+  canManage?: boolean;
+  canInspect?: boolean;
+  picking?: { model: string; series: string; strict: boolean };
+  materialCatalog?: MaterialCatalog;
   canReadHistory: boolean;
 };
 
@@ -92,7 +101,11 @@ async function read<T>(url: string, init: RequestInit): Promise<T> {
 }
 
 export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: AbortSignal) {
-  const query = new URLSearchParams({ kind, ...context });
+  const query = new URLSearchParams({ kind });
+  if (context) {
+    query.set("picking", "1");
+    for (const [key, value] of Object.entries(context)) if (value) query.set(key, value);
+  }
   return read<PriceList>(base + "?" + query, { signal });
 }
 
@@ -100,6 +113,14 @@ function write<T>(url: string, method: "PUT" | "POST", body: object, keepalive =
   return read<T>(url, {
     method, keepalive,
     headers: { "Content-Type": "application/json", "X-NODO-Request": "prices" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function materialRequest<T>(action: string, body?: object, signal?: AbortSignal) {
+  const url = base + "/materials/" + action;
+  return body === undefined ? read<T>(url, { signal }) : read<T>(url, {
+    method: "POST", signal, headers: { "Content-Type": "application/json", "X-NODO-Request": "prices" },
     body: JSON.stringify(body),
   });
 }

@@ -5,6 +5,7 @@ import uuid
 from hashlib import sha256
 
 import engineering_assembly as assembly
+import material_catalog
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -528,8 +529,9 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
     parts = assembly.placement(task if task is not None else row, proposal, dims, assembly.selections(
-        db, row, source_parts, previous, draft["parts"],
+        db, row, source_parts, previous, draft["parts"], saved_draft=True,
     ), local=task is None)
+    material_catalog.validate_parts(db, row["company"], proposal, parts)
     holes = draft["holes"]
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)
     if any("manualPlacement" not in hole for hole in holes):

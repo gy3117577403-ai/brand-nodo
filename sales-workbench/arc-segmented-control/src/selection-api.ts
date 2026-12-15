@@ -327,7 +327,9 @@ export type SalesPriceLine = {
   revision: number;
   factor: number;
   fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
+    model?: string;
     accessories?: Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[];
+    purchased?: Pick<NonNullable<QuoteParts["auxiliary"]>[number], "id" | "revision" | "perUnit">[];
   };
 };
 export type PriceBreakdownLine = { lineId?: string; name: string; specification?: string; amount?: number };

@@ -148,6 +148,8 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
+  const mixed = accessories.some(item => partTypeLabel(item.type) === partLabels.auxiliary);
+  const listTitle = mixed ? "零件清单" : "自制件清单";
   const priceGroups = lines.map((line, index) => {
     const { specification, material } = quoteSpecification(line);
     const row = {
@@ -199,7 +201,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
         <TabsTrigger value="cost">成本明细</TabsTrigger>
-        <TabsTrigger value="files">自制件清单</TabsTrigger>
+        <TabsTrigger value="files">{listTitle}</TabsTrigger>
       </TabsList>
       <TabsContent value="quote">
         <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
@@ -209,7 +211,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], formatAmo
         <DetailTable label="成本明细" columns={costColumns} groups={sectionsByProduct(costs, costSections)} empty="暂无成本数据" />
       </TabsContent>
       <TabsContent value="files">
-        <DetailTable label="自制件清单" columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无自制件明细" />
+        <DetailTable label={listTitle} columns={mixed ? accessoryColumns.map(col => col === "自制件名称" ? "零件名称" : col) : accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无自制件明细" />
       </TabsContent>
     </Tabs>
   </section>;

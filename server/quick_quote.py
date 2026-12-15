@@ -47,13 +47,16 @@ def attachment_groups(db, company, line, fields, factor):
     extras = fields.get("extras", [])
     need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "自制件清单无效。")
     need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有业务价的自制件。")
-    saved = line["fields"].get("catalogParts", {}).get("accessory", [])
-    raw = fields.get("accessories")
-    picks = price_library.quote_picks(db, company, None if raw is None else {"accessory": raw},
-                                     {"accessory": saved}).get("accessory", [])
-    for part in picks:
+    saved = line["fields"].get("catalogParts", {})
+    # Only explicitly selected lines enter the sales price. Cabinet defaults are separate.
+    raw = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
+           if fields.get(key) is not None}
+    picks = price_library.quote_picks(db, company, raw or None, saved, cabinet=fields, confirm=True)
+    for kind, original in ((k, p) for k in price_library.MODEL_KINDS for p in picks.get(k, [])):
+        part = {**original, "type": price_library.MODEL_LABELS[kind]}
         name = part["name"]
-        need(part.get("price") is not None and part.get("basis") == "业务价", f"自制件「{name}」暂无可用于报价的业务价。")
+        need(part.get("price") is not None and part.get("basis") == "业务价",
+             f"{part['type']}「{name}」暂无可用于报价的业务价。")
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
         category = json.loads(record["metadata"]).get("category", "") if record else ""
         description = " ".join((category, name, part["code"]))
@@ -101,7 +104,7 @@ def calculate_sales(db, company, checked_rows):
                     amount=float(attachment_total),
                 ))
                 accessories.append(dict(id=line["key"] + ":" + part["id"], lineId=line["key"], name=part["name"],
-                                        specification=part["specification"], price=float(price)))
+                                        specification=part["specification"], price=float(price), type=part["type"]))
                 original = money(price * per_unit)
                 unit += original
                 components.append(dict(id=part["id"], name=part["name"], specification=part["specification"],

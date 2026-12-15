@@ -1,3 +1,4 @@
+import families from "./material-families.json";
 import snapshot from "./quote-product-catalog.json";
 import { productCatalog, type CatalogProduct, type Specs } from "./selection-api";
 
@@ -8,9 +9,7 @@ type SeriesOption = {
   variant: string;
 };
 
-const seriesOrder = [
-  "JA", "JC:STANDARD", "JC:LUXURY", "JE", "JK", "JM", "JP", "JP_WIDE", "JQ", "JS", "JS_WIDE", "OP_TABLE",
-];
+const seriesOrder = families.map(family => family.code);
 const legacyAe = "AE（历史产品）";
 
 export function seriesOptions(products: CatalogProduct[]) {

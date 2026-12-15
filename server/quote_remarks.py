@@ -31,7 +31,8 @@ def configuration_remark(fields):
     }
     thickness = fields.get("thickness", "").strip()
     config["body_thickness_mm"] = re.sub(r"\s*mm$", "", thickness, flags=re.I)
-    parts = [*fields.get("extras", []), *fields.get("catalogParts", {}).get("accessory", [])]
+    chosen = fields.get("catalogParts", {})
+    parts = [*fields.get("extras", []), *chosen.get("accessory", []), *chosen.get("auxiliary", [])]
     # Only pass saved technical clauses to the formatter, never pricing, internal
     # catalogue notes, or unreviewed text extracted from an uploaded drawing.
     reviewed = "。".join(

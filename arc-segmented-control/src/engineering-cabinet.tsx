@@ -668,7 +668,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
           </section>
-          <CabinetParts items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
+          <CabinetParts model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
             canRequest={canRequest && !draft} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}
             onSelect={part => { setSelectedPart(part); setDoorsOpen(true); setInspectDoor(value => value + 1); }}

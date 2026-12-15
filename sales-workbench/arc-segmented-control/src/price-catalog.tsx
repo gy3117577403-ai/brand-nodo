@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
+import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
 import Button from "./arc/button/button";
@@ -12,13 +13,27 @@ import {
 export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
   const quote = context?.quote;
   const line = context?.line;
-  const key = [kind, quote, line].join("/");
+  const model = context?.model;
+  const series = context?.series;
+  const picking = !!context;
+  const key = JSON.stringify([kind, quote, line, picking, model, series]);
   const [version, refresh] = useState(0);
   const [data, setData] = useState<PriceList & { key: string; error?: string }>();
 
   useEffect(() => {
+    if (!isModelKind(kind)) return;
+    const update = () => refresh(n => n + 1);
+    window.addEventListener(materialsChanged, update);
+    if (picking) window.addEventListener("focus", update);
+    return () => {
+      window.removeEventListener(materialsChanged, update);
+      window.removeEventListener("focus", update);
+    };
+  }, [kind, picking]);
+
+  useEffect(() => {
     const request = new AbortController();
-    const scope = quote && line ? { quote, line } : undefined;
+    const scope = picking ? { quote, line, model, series } : undefined;
     loadPrices(kind, scope, request.signal).then(
       (value) => { if (!request.signal.aborted) setData({ key, ...value }); },
       (error) => {
@@ -27,7 +42,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
       },
     );
     return () => request.abort();
-  }, [kind, quote, line, key, version]);
+  }, [kind, quote, line, picking, model, series, key, version]);
 
   const current = data?.key === key ? data : undefined;
   return {
@@ -35,6 +50,10 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
     busy: !current,
     configured: current?.configured,
     canMaintain: current?.canMaintain,
+    canManage: current?.canManage,
+    canInspect: current?.canInspect,
+    materialCatalog: current?.materialCatalog,
+    picking: current?.picking,
     canReadHistory: current?.canReadHistory,
     error: current?.error,
     reload: () => { setData(undefined); refresh((value) => value + 1); },
@@ -66,7 +85,8 @@ const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 const byCode = new Intl.Collator("zh-CN", { numeric: true });
 
-export function UnitPrice({ item }: { item: { price: string | null; unit: string } }) {
+export function UnitPrice({ item }: { item: { price: string | null; unit: string; priceHidden?: boolean } }) {
+  if (item.priceHidden) return <span className="price-value" data-missing><strong>单价不可见</strong></span>;
   return <span className="price-value" data-missing={item.price === null || undefined}>
     <strong>{amount(item.price)}</strong>{item.price !== null && <small> / {item.unit}</small>}
   </span>;
@@ -80,23 +100,26 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const models = isModelKind(kind);
   const canCreate = !models && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
-  const rows = data.items.filter((item) => {
+  const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
       ...(models ? [priceLabels[kind], item.category] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
-  }).sort((a, b) =>
+  });
+  const manager = useMaterials(data, kind, JSON.stringify([query, filters]), filtered);
+  const rows = filtered.filter(manager.matches).sort((a, b) =>
     (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
     byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
   const categories = Array.from(new Set(data.items.map((item) => item.category).filter(Boolean))).sort(byCode.compare);
+  const hidden = data.items.some(item => item.priceHidden);
   const fields = [
     { id: "category", label: "分类", options: categories },
-    { id: "price", label: "价格状态", options: ["已定价", "待补价"] },
+    { id: "price", label: "价格状态", options: hidden ? [] : ["已定价", "待补价"] },
     ...(models && data.items.some((item) => item.meshUrl) ? [
       { id: "mesh", label: "模型状态", options: ["有三维", "暂无三维"] },
     ] : []),
   ].filter((field) => field.options.length > 0);
   const open = (item: PriceRecord, trigger: HTMLElement) =>
-    onOpen(item, rows.map((row) => row.id), trigger);
+    manager.batch ? manager.toggle(item.id) : onOpen(item, rows.map((row) => row.id), trigger);
   const create = (event: MouseEvent<HTMLButtonElement>) => canCreate && canCreate(event.currentTarget);
 
   const toolbar = <div className="price-toolbar">
@@ -112,12 +135,12 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
           onAdd: (chip) => setFilters((old) => [...old.filter((filter) => filter.id !== chip.id), chip]),
         } : undefined}
       />
-      <label className="price-sort">
+      {!hidden && <label className="price-sort">
         <span className="price-sr">目录排序</span>
         <select aria-label="目录排序" value={sort} onChange={(event) => setSort(event.target.value)}>
           <option value="priced">已定价优先</option><option value="code">按型号排序</option>
         </select>
-      </label>
+      </label>}
       {models && <div className="price-mode" role="group" aria-label="目录显示方式">
         <button type="button" title="宫格" aria-label="宫格" aria-pressed={mode === "grid"} onClick={() => setMode("grid")}>
           <LayoutGrid size={16} aria-hidden="true" />
@@ -131,6 +154,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
 
   return <div className="price-catalog">
     {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar}
+    {models && manager.tools(rows)}
     {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
       : data.error ? <div className="price-empty" role="alert"><p>{data.error}</p>
         <Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button></div>
@@ -148,22 +172,30 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
               </div>}>
               <UnitPrice item={item} />
-              <button type="button" className="price-card-target" aria-label={"查看 " + item.name + " " + item.code}
+              <MaterialTags item={item} info={data.materialCatalog} />
+              <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [item.name, item.code, item.specification].filter(Boolean).join(" ")}
+                aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}
                 onClick={(event) => open(item, event.currentTarget)} />
+              {manager.action(item)}
             </Card>)}
           </div>
             : <div className="price-table-wrap"><table className="price-table">
-              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th></tr></thead>
+              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>
+                {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
                 const trigger = event.currentTarget.querySelector("button");
                 if (trigger) open(item, trigger);
               }}>
-                <td><button className="price-table-link" type="button">{item.name}</button>
+                <td><button className="price-table-link" type="button"
+                  aria-label={manager.batch ? "选择 " + [item.name, item.code, item.specification].filter(Boolean).join(" ") : undefined}
+                  aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
                 <td>{item.specification || "—"}</td>
                 <td><UnitPrice item={item} /></td>
                 <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
+                {models && <td><MaterialTags item={item} info={data.materialCatalog} /></td>}
+                {data.canManage && <td>{manager.action(item)}</td>}
               </tr>)}</tbody>
             </table></div>}
   </div>;

@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import type { QuoteHistoryProps } from "./home-quote-followup";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
+import { MaterialDetail } from "./material-management";
 import { PriceEditor } from "./price-editor";
 import { QuotePriceLibrary } from "./price-experience";
 import { ModelViewer } from "./price-model-viewer";
@@ -201,7 +202,10 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
           <section className="price-detail-info" aria-label="型号与报价">
             <PriceEditor key={session + ":" + item.id} {...editorProps}
               modelView={{ editing, onEdit: () => setEditing(true),
-                recent: <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} /> }}
+                recent: <>
+                {!editing && <MaterialDetail key={item.id} item={item} data={catalog} done={text => { setNotice(text); end("close"); }} />}
+                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} />
+              </> }}
               onCancel={() => requestEnd("edit")} />
           </section>
         </div>

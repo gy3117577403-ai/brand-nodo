@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
+import { MaterialDetail } from "./material-management";
 import { PriceEditor } from "./price-editor";
 import {
   amount, isModelKind, loadPriceHistory, priceKinds, priceLabels, recordPriceView,
@@ -221,7 +222,10 @@ function LibraryTab({ kind, toolbarHost, target }: {
         <PriceModelDetail item={item} cover={cover} viewportRef={setStage} traveling={traveling}>
           <PriceEditor key={session + ":" + item.id} {...editorProps}
             modelView={{ editing, onEdit: () => setEditing(true),
-              recent: <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} /> }}
+              recent: <>
+                {!editing && <MaterialDetail key={item.id} item={item} data={catalog} done={text => { setNotice(text); end("close"); }} />}
+                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} />
+              </> }}
             onCancel={() => requestEnd("edit")} />
         </PriceModelDetail>
       </> : item && !item.editable ?

@@ -6,6 +6,8 @@ import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./pri
 import { PriceFacts } from "./price-detail";
 import { ModelViewer } from "./price-model-viewer";
 import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
+import { useCompatibility } from "./material-compatibility";
+import { MaterialTags } from "./material-management";
 import { partLabels } from "./part-labels";
 
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
@@ -24,8 +26,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
   kind: ModelKind; initial?: PricePart; visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
 }) {
-  const data = usePriceCatalog(kind, context);
-  const catalog = context ? data : { ...data, items: data.items.filter(record => record.selectable === true) };
+  const catalog = usePriceCatalog(kind, context ?? {});
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
   const [choice, setChoice] = useState<PriceRecord | PricePart | undefined>(initial);
@@ -37,6 +38,8 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
   const restore = useRef(false);
   const item = catalog.items.find((record) => record.id === previewId);
   const index = order.indexOf(previewId);
+  const selected = catalog.items.find(record => record.id === choice?.id);
+  const valid = selected && selected.applicable !== false && selected.revision === choice?.revision;
 
   useLayoutEffect(() => {
     if (!previewId && restore.current) {
@@ -62,7 +65,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     setError("");
   }
   function add() {
-    if (!choice) return;
+    if (!choice || !valid) return;
     const count = Number(quantity);
     const format = choice.measure === "metre" ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
     if (!format.test(quantity) || !(count > 0 && count <= 10000)) {
@@ -95,9 +98,10 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
         {visible && <ModelViewer key={item.meshUrl ?? item.id} item={item} />}
         <section className="price-detail-info" aria-label="当前预览型号">
           <PriceFacts item={item} />
+          <MaterialTags item={item} info={catalog.materialCatalog} full />
           <Button size="sm" variant="secondary"
-            disabled={choice?.id === item.id && choice.revision === item.revision} onClick={() => select(item)}>
-            {choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
+            disabled={item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
+            {item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
           </Button>
         </section>
       </div>
@@ -109,13 +113,15 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
           disabled={!choice} onChange={(event) => { setQuantity(event.target.value); setError(""); }} />
         <span>{choice?.unit}</span>
       </label>
-      <Button size="sm" disabled={!choice} onClick={add}>{addLabel}</Button>
+      <Button size="sm" disabled={!valid} onClick={add}>{addLabel}</Button>
+      {choice && !catalog.busy && !valid && <p className="price-error" role="alert">已选型号已更新、已迁移或不适用，请重新选择。</p>}
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
   </DrawerContent>;
 }
 
-export function QuotePartsList({ items, base, change, remove }: {
+export function QuotePartsList({ items, base, change, remove, invalid }: {
+  invalid?: string[];
   items: PricePart[]; base: string; change?: (item: PricePart) => void; remove?: (item: PricePart) => void;
 }) {
   if (!items.length) return <p className="price-material-empty">暂无已选项</p>;
@@ -123,9 +129,10 @@ export function QuotePartsList({ items, base, change, remove }: {
   const subtotal = items.reduce((sum, part) => sum + (part.price === null ? 0 : Number(part.price) * part.perUnit), 0);
   return <>
     <ul className="price-material-list">{items.map((part) => <li key={part.id}>
-      <div><strong>{part.name}</strong><small>{[part.code, part.specification].filter(Boolean).join(" · ")}</small></div>
+      <div><strong>{part.name}</strong>
+        {invalid?.includes(part.id) && <strong className="mat-warning">不适用当前柜型，请更换或移除</strong>}<small>{[part.code, part.specification].filter(Boolean).join(" · ")}</small></div>
       {change
-        ? <button type="button" className="price-quantity-link" aria-label={"调整" + part.name + "用量"} onClick={() => change(part)}>{quantityText(part)}</button>
+        ? <button type="button" className="price-quantity-link" title="更换型号或调整用量" aria-label={"更换" + part.name + "或调整用量"} onClick={() => change(part)}>{quantityText(part)}</button>
         : <span>{quantityText(part)}</span>}
       <UnitPrice item={part} />
       {remove && <button type="button" className="price-remove" aria-label={"移除" + part.name} onClick={() => remove(part)}>
@@ -146,11 +153,13 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
   const sequence = useRef(1);
   const trigger = useRef<HTMLElement>(null);
   const data = parts ?? {};
+  const compatibility = useCompatibility(context, modelKinds.flatMap(k => data[k] ?? []), !!onChange);
   function open(kind: ModelKind, initial?: PricePart) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
+    {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map((kind) => <section key={kind} aria-label={partLabels[kind]}>
       <div className="price-material-heading">
         <h3>{partLabels[kind]}</h3>
@@ -158,7 +167,7 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
           <Plus size={14} aria-hidden="true" />添加{partLabels[kind]}
         </Button>}
       </div>
-      <QuotePartsList items={data[kind] ?? []} base={base}
+      <QuotePartsList invalid={compatibility.invalid} items={data[kind] ?? []} base={base}
         change={onChange && !disabled ? (part) => open(kind, part) : undefined}
         remove={onChange && !disabled ? (part) => onChange({
           ...data, [kind]: data[kind]?.filter((entry) => entry.id !== part.id),
@@ -168,8 +177,11 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
       <MaterialDrawer picking={picking} context={context} productUnit={base}
         afterClose={() => trigger.current?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
-          const items = data[kind] ?? [];
-          onChange({ ...data, [kind]: items.some((entry) => entry.id === part.id)
+          const opposite = kind === "accessory" ? "auxiliary" : "accessory";
+          const replaced = picking?.initial?.id;
+          const items = (data[kind] ?? []).filter(entry => entry.id !== replaced || entry.id === part.id);
+          onChange({ ...data, [opposite]: data[opposite]?.filter(entry => entry.id !== part.id) ?? [],
+            [kind]: items.some((entry) => entry.id === part.id)
             ? items.map((entry) => entry.id === part.id ? part : entry) : [...items, part] });
           setPicking(undefined);
         }} />

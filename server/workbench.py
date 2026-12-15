@@ -43,6 +43,7 @@ import engineering_stock
 import engineering_takeoff
 import engineering_drawings
 import price_library
+import material_catalog
 import quick_quote
 import quote_calculation
 import quote_flow
@@ -826,12 +827,13 @@ def submit_sales_review(db, qid, data):
         fields["unit"] = "台"
         check_sales_review_fields(fields)
         # Verify the exact saved catalogue selections, using the sales price path only.
-        priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", [])}
+        priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", []),
+                         "purchased": fields["catalogParts"].get("auxiliary", [])}
         checked.append((line, {"fields": priced_fields, "factor": item["factor"]}))
     result = quick_quote.calculate_sales(db, COMPANY, checked)
     at = now()
     for (line, item), row in zip(checked, result["lines"]):
-        fields = {key: value for key, value in item["fields"].items() if key != "accessories"}
+        fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
         edits = settings.get("edits", {}).get(line["key"], {})
         unit = int((Decimal(str(row["amount"])) * 100 / row["quantity"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         fields["reviewUnitPriceCents"] = edits.get("unitPriceCents", unit)
@@ -975,7 +977,7 @@ def line_seed(row, number):
 def insert_draft_line(db, qid, key, seed, configuration=None):
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
     if configuration and "catalogParts" in configuration:
-        fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {})
+        fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {}, cabinet=fields)
     quote_remarks.set_remark(fields, configuration or {}, {})
     db.execute(
         "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1012,7 +1014,7 @@ def append_product(db, qid, data):
 def selection_fields(db, line, data, confirm=False):
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
     fields["catalogParts"] = price_library.quote_picks(
-        db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {})
+        db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=confirm
     )
     if fields["kind"] == "cabinet":
         fields["sheetStock"] = engineering_stock.requested(
@@ -1126,7 +1128,7 @@ def calculate_quote(db, qid, data):
     for line, item in calculation_rows(doc, data.get("lines")):
         fields = checked_fields(item.get("fields"), {file["id"] for file in line["files"]}, True)
         fields["catalogParts"] = price_library.quote_picks(
-            db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {})
+            db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=True
         )
         entry = {"id": line["key"], "name": line["name"], "fields": fields, "factor": item["factor"]}
         if fields.get("series"):
@@ -2136,6 +2138,45 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
 
+    def serve_materials(self, action, query, origin):
+        manager = self.role in material_catalog.MANAGERS
+        need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
+        with closing(self.connect_workspace()) as db:
+            if self.command == "GET" and action == "history":
+                cursor = query.get("before", ["0"])[0]
+                need(cursor.isdecimal() and len(cursor) <= 19, "记录页码无效。")
+                before = int(cursor)
+                need(0 <= before < 2**63, "记录页码无效。")
+                result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
+            else:
+                need(self.command == "POST" and action in ("preview", "apply", "configure", "check"),
+                     "物料管理地址无效。", 405)
+                need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
+                     "请求来源无效。", 403)
+                length = int(self.headers.get("Content-Length", 0))
+                need(0 < length <= 128 * 1024, "物料管理请求过大。", 413)
+                data = json.loads(self.rfile.read(length))
+                need(isinstance(data, dict), "请核对物料管理表单。")
+                actor = self.principal.name if self.principal else self.role
+                with db:
+                    writing = action in ("apply", "configure")
+                    db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
+                    if action == "check":
+                        ids = data.get("ids")
+                        need(isinstance(ids, list) and len(ids) <= 600 and all(isinstance(k, str) for k in ids),
+                             "物料标识无效。")
+                        result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
+                    elif action == "configure":
+                        result = material_catalog.configure(db, COMPANY, data)
+                    elif action == "preview":
+                        result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
+                    else:
+                        result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
+                    if writing and self.principal:
+                        subject = str(result["id"]) if action == "apply" else encoded(data)
+                        accounts.audit(db, self.owner, "物料管理 · " + data["action"], subject)
+        return self.reply(200, encoded(result).encode())
+
     def serve_price_library(self, route, origin):
         base, path = price_library.BASE, route.path
         role = self.role
@@ -2149,22 +2190,30 @@ class Handler(BaseHTTPRequestHandler):
             need(bundle and bundle.is_file(), "三维查看器暂未连接。", 404)
             return self.reply(200, bundle.read_bytes(), "text/javascript; charset=utf-8")
         query = parse_qs(route.query)
+        if path.startswith(base + "/materials/"):
+            return self.serve_materials(path.removeprefix(base + "/materials/"), query, origin)
         qid, lid = query.get("quote", [None])[0], query.get("line", [None])[0]
         scoped = bool(qid or lid)
         db = self.connect_workspace()
         try:
+            picking = None
+            if scoped or query.get("picking") == ["1"]:
+                picking = {key: query.get(key, [""])[0] for key in ("series", "model")}
             if scoped:
                 need(read and qid and lid and role in {"sales", "admin"}, "报价选料访问无效。", 403)
                 qid, lid = uid(qid), uid(lid)
                 record(db, qid)
-                need(db.execute("SELECT 1 FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone(),
-                     "找不到此报价明细。", 404)
+                line = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()
+                need(line, "找不到此报价明细。", 404)
+                if not any(picking.values()):
+                    fields = json.loads(line["fields"])
+                    picking = {key: fields.get(key, "") for key in ("series", "model")}
             root, covers = self.server.price_assets, self.server.price_covers
             history = re.fullmatch(re.escape(base) + r"/([^/]+)/history", path)
             if read and path == base:
                 result = price_library.directory(
                     db, COMPANY, query.get("kind", ["accessory"])[0], role, root, covers, qid, lid,
-                    office=office, maintain=maintain,
+                    office=office, maintain=maintain, picking=picking,
                 )
             elif read and history:
                 need(not scoped, "报价选料不能读取其他报价明细。", 403)
@@ -2218,6 +2267,8 @@ class Handler(BaseHTTPRequestHandler):
                         row = (price_library.create_price(db, COMPANY, data, allowed_kinds=allowed_kinds) if creating else
                                price_library.update_price(db, COMPANY, match[1], data, allowed_kinds=allowed_kinds))
                         result = price_library.public_record(row, root=root, covers=covers, view=view_models, editable=True)
+                        if row["kind"] in price_library.MODEL_KINDS:
+                            material_catalog.describe(result, material_catalog.assignments(db, COMPANY))
                     if office and not recording:
                         accounts.audit(db, self.owner, "维护价格库", archive[1] if archiving else result["id"])
             return self.reply(201 if self.command == "POST" and path == base else 200, encoded(result).encode())

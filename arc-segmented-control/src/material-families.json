@@ -1,0 +1,15 @@
+[
+  {"code":"AE","name":"AE 箱","models":[{"code":"AE-101","name":"单开门"},{"code":"AE-202","name":"双开门"}]},
+  {"code":"JA","name":"JA","models":[]},
+  {"code":"JC:STANDARD","name":"JC 标配型","models":[]},
+  {"code":"JC:LUXURY","name":"JC 豪华型","models":[]},
+  {"code":"JE","name":"JE","models":[]},
+  {"code":"JK","name":"JK","models":[]},
+  {"code":"JM","name":"JM","models":[]},
+  {"code":"JP","name":"JP","models":[]},
+  {"code":"JP_WIDE","name":"JP WIDE","models":[]},
+  {"code":"JQ","name":"JQ","models":[]},
+  {"code":"JS","name":"JS","models":[]},
+  {"code":"JS_WIDE","name":"JS WIDE","models":[]},
+  {"code":"OP_TABLE","name":"操作台","models":[]}
+]

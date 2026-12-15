@@ -9,6 +9,7 @@ import time
 import uuid
 
 import engineering_assembly as assembly
+import material_catalog
 import engineering_handedness as handedness
 import engineering_handoff as engineering
 import engineering_opening_jobs as opening_jobs
@@ -252,6 +253,7 @@ def prepare_preview(db, task, data, original, prior, previous_payload, *, verify
     parts = assembly.placement(task, original, requested, assembly.selections(
         db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
     ))
+    material_catalog.validate_parts(db, task["company"], original, parts)
     previous_holes = openings.with_sources(previous_payload)
     holes = previous_holes if "holes" not in data else openings.normalize(data["holes"], keep_source=keep_sources)
     return prepared_model(task["id"], str(task["input_revision"]), original, requested, parts, holes, prior,

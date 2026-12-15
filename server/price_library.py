@@ -7,12 +7,13 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
+import material_catalog
 from workspace_common import encoded, need, string
 
 
 BASE = "/api/price-library"
-MODEL_LABELS = {"accessory": "自制件", "auxiliary": "采购件"}
-MODEL_KINDS = tuple(MODEL_LABELS)
+MODEL_LABELS = material_catalog.LABELS
+MODEL_KINDS = material_catalog.KINDS
 LEGACY_PART_LABELS = {
     "附件": MODEL_LABELS["accessory"],
     "辅料": MODEL_LABELS["auxiliary"],
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS price_recent_views(
  FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
-"""
+""" + material_catalog.SCHEMA
 
 
 def ensure_schema(db):
@@ -172,10 +173,7 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
     # Only translate the public model category. Pricing and edits use the stored metadata.
     if row["kind"] in MODEL_KINDS:
-        category = meta.get("category", "")
-        base = category.removeprefix("其他")
-        if base in LEGACY_PART_LABELS:
-            meta["category"] = category.removesuffix(base) + LEGACY_PART_LABELS[base]
+        meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
     asset = meta.pop("asset")
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
     has_thumb = meta.pop("thumbnail") and asset_path(root, asset, "thumbnail")
@@ -212,7 +210,7 @@ def maintenance_kinds(role, *, office, maintain):
     return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
 
 
-def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False):
+def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False, picking=None):
     need(kind in KINDS, "价格库分类无效。")
     scoped = bool(quote and line)
     if scoped:
@@ -230,11 +228,25 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         public_record(row, root=root, covers=covers, view=view, editable=editable, scope=scope)
         for row in records if not scoped or json.loads(row["metadata"])["selectable"]
     ]
+    management = {}
+    if kind in MODEL_KINDS:
+        info = material_catalog.catalog(db, company)
+        states = material_catalog.assignments(db, company)
+        manager = role in material_catalog.MANAGERS
+        picking = picking if picking is not None else ({} if scoped else None)
+        ctx = material_catalog.context(info, **picking) if picking is not None else None
+        rows = [material_catalog.describe(row, states, ctx) for row in rows
+                if not ctx or row.get("selectable")]
+        if ctx and not manager:
+            rows = [row for row in rows if row["applicable"]]
+        management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
+                          canManage=manager and not ctx)
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
         for item in rows:
             hide_prices(item)
+            item["priceHidden"] = True
     return {
-        "items": rows,
+        **management, "items": rows,
         "configured": bool(db.execute("SELECT 1 FROM price_catalog WHERE company=? LIMIT 1", (company,)).fetchone()),
         "canMaintain": editable,
         "canReadHistory": not scoped and role in HISTORY_ROLES,
@@ -387,12 +399,13 @@ def quote_history(db, company, owner, key, role, *, team=None):
     need(role in HISTORY_ROLES, "当前岗位无权读取报价明细。", 403)
     row = find(db, company, key)
     need(row["kind"] in MODEL_KINDS, "当前档案暂无关联报价。", 404)
-    group_path = "$.catalogParts." + row["kind"]
+    group_path = "$.catalogParts"
     if role == "admin":
         records = db.execute(
             """SELECT q.code, q.id AS quote_id, l.id AS line_id, l.updated, l.status, part.value
                FROM quotes q JOIN lines l ON l.quote_id=q.id
-               JOIN json_each(l.fields, ?) AS part ON json_extract(part.value, '$.id')=?
+               JOIN json_each(l.fields, ?) AS groups ON groups.key IN ('accessory','auxiliary')
+               JOIN json_each(groups.value) AS part ON json_extract(part.value, '$.id')=?
                WHERE q.company=? AND q.owner=?
                ORDER BY l.updated DESC,l.rowid DESC LIMIT 3""",
             (group_path, key, company, owner),
@@ -403,7 +416,8 @@ def quote_history(db, company, owner, key, role, *, team=None):
         records = db.execute(
             f"""SELECT q.code, NULL AS quote_id, c.line_id, c.received AS updated, 'submitted' AS status, part.value
                FROM costing c JOIN quotes q ON q.id=c.quote_id
-               JOIN json_each(c.snapshot, :group_path) AS part ON json_extract(part.value, '$.id')=:key
+               JOIN json_each(c.snapshot, :group_path) AS groups ON groups.key IN ('accessory','auxiliary')
+               JOIN json_each(groups.value) AS part ON json_extract(part.value, '$.id')=:key
                WHERE q.company=:company {team_filter}
                ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
             {"group_path": "$.line.fields" + group_path[1:], "key": key, "company": company, "team": team},
@@ -417,16 +431,19 @@ def quote_history(db, company, owner, key, role, *, team=None):
     return {"items": result}
 
 
-def quote_picks(db, company, raw, saved):
+def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
     if raw is None:
+        if confirm and cabinet:
+            material_catalog.validate_parts(db, company, cabinet, [p for group in saved.values() for p in group])
         return saved
     need(isinstance(raw, dict) and set(raw) <= set(MODEL_KINDS), "选料分组无效。")
     result = {}
+    seen = set()
+    checking = []
     for kind in MODEL_KINDS:
         candidates = raw.get(kind, saved.get(kind, []))
         need(isinstance(candidates, list) and len(candidates) <= 300, "选料明细过多或格式无效。")
         previous = {entry["id"]: entry for entry in saved.get(kind, [])}
-        seen = set()
         group = []
         for candidate in candidates:
             need(isinstance(candidate, dict), "选料格式无效。")
@@ -452,6 +469,10 @@ def quote_picks(db, company, raw, saved):
                  (selected["measure"] == "metre" or Decimal(quantity) % 1 == 0),
                  "每台用量须大于零且不超过 10000，按米最多三位小数，其余单位为整数。")
             selected["perUnit"] = float(quantity) if selected["measure"] == "metre" else int(Decimal(quantity))
+            if confirm or not existing or existing["revision"] != revision:
+                checking.append(selected)
             group.append(selected)
         result[kind] = group
+    if cabinet:
+        material_catalog.validate_parts(db, company, cabinet, checking)
     return result
