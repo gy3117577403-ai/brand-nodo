@@ -15,8 +15,13 @@ export const priceLabels: Record<PriceKind, string> = {
 export const modelKinds: ModelKind[] = ["accessory", "auxiliary"];
 export const isModelKind = (kind: PriceKind): kind is ModelKind => kind === "accessory" || kind === "auxiliary";
 export type ModelContext = { quote?: string; line?: string; model?: string; series?: string };
-export type CabinetTarget = { code: string; name: string };
-export type MaterialCatalog = { families: (CabinetTarget & { models: CabinetTarget[] })[]; strict: string[] };
+export type CabinetTarget = { code: string; name: string; displayCode: string; parent: string; active: boolean; aliases: string[] };
+export type MaterialCatalog = {
+  families: (CabinetTarget & { models: CabinetTarget[] })[];
+  strict: string[];
+  cabinetIndex: Record<string, CabinetTarget>;
+  categories: { name: string; scope: ModelKind | "both" }[];
+};
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
 export type PriceRecord = {
@@ -26,6 +31,7 @@ export type PriceRecord = {
   name: string;
   specification: string;
   category: string;
+  purpose?: string;
   unit: string;
   measure: string;
   price: string | null;

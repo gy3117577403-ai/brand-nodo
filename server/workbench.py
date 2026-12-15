@@ -2142,7 +2142,10 @@ class Handler(BaseHTTPRequestHandler):
         manager = self.role in material_catalog.MANAGERS
         need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
         with closing(self.connect_workspace()) as db:
-            if self.command == "GET" and action == "history":
+            if self.command == "GET" and action == "directory":
+                db.execute("BEGIN")
+                result = material_catalog.directory_view(db, COMPANY)
+            elif self.command == "GET" and action == "history":
                 cursor = query.get("before", ["0"])[0]
                 need(cursor.isdecimal() and len(cursor) <= 19, "记录页码无效。")
                 before = int(cursor)
@@ -2167,7 +2170,7 @@ class Handler(BaseHTTPRequestHandler):
                              "物料标识无效。")
                         result = dict(invalid=material_catalog.incompatible(db, COMPANY, data, ids))
                     elif action == "configure":
-                        result = material_catalog.configure(db, COMPANY, data)
+                        result = material_catalog.configure(db, COMPANY, data, actor)
                     elif action == "preview":
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:

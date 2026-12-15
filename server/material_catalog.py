@@ -1,8 +1,9 @@
 """Company-scoped part classification. Price metadata and document snapshots are immutable here."""
-import hashlib
 import json
 from pathlib import Path
-import re
+from datetime import datetime, timezone
+
+import material_directory as directory
 
 from workspace_common import encoded, need, string
 
@@ -28,7 +29,7 @@ CREATE TABLE IF NOT EXISTS material_batches(
  action TEXT NOT NULL, changes TEXT NOT NULL, restored_from INTEGER
 );
 CREATE INDEX IF NOT EXISTS material_batches_recent ON material_batches(company,id DESC);
-"""
+""" + directory.SCHEMA
 
 
 def display_category(kind, category):
@@ -39,38 +40,28 @@ def display_category(kind, category):
 
 
 def catalog(db, company):
-    groups = {g["code"]: {**g, "models": list(g["models"])} for g in FAMILIES}
-    for code, name, parent in db.execute(
-            "SELECT code,name,parent FROM material_cabinets WHERE company=? ORDER BY rowid", (company,)):
-        if not parent:
-            groups[code] = dict(code=code, name=name, models=[])
-        else:
-            groups[parent]["models"].append(dict(code=code, name=name))
-    strict = [r[0] for r in db.execute("SELECT series FROM material_filters WHERE company=? ORDER BY series", (company,))]
-    return dict(families=list(groups.values()), strict=strict)
+    return directory.public(directory.load(db, company, FAMILIES))
 
 
-def configure(db, company, data):
-    info = catalog(db, company)
-    parents = {family["code"] for family in info["families"]}
-    if data.get("action") == "strict":
-        series, enable = data.get("series"), data.get("enable")
-        need(isinstance(series, str) and series in parents and type(enable) is bool, "请选择有效的柜体系列。")
-        need((series in info["strict"]) != enable, "筛选状态已改变，请刷新后重试。", 409)
-        if enable:
-            db.execute("INSERT INTO material_filters VALUES(?,?)", (company, series))
-        else:
-            db.execute("DELETE FROM material_filters WHERE company=? AND series=?", (company, series))
-    else:
-        need(data.get("action") == "add", "未知的目录操作。")
-        code, name = string(data.get("code"), 48).upper(), string(data.get("name"), 64)
-        parent = string(data.get("parent"), 48)
-        need(not parent or parent in parents, "请先选择一个已有系列。")
-        need(re.fullmatch(r"[A-Z0-9\u4e00-\u9fff][A-Z0-9_:.\-\u4e00-\u9fff]*", code) and name,
-             "请填写名称和唯一编码，编码可使用中文、字母、数字及 - _ : .。")
-        need(code not in parents and not any(m["code"] == code for g in info["families"] for m in g["models"]),
-             "该编码已存在，请直接选择已有系列或柜型。", 409)
-        db.execute("INSERT INTO material_cabinets VALUES(?,?,?,?)", (company, code, name, parent))
+def directory_view(db, company):
+    items = directory.read_items(db, company)
+    return directory.snapshot(directory.load(db, company, FAMILIES, items), items)
+
+
+def configure(db, company, data, actor="admin"):
+    # Older clients only have add and strict. Keep them on the same validation and undo path.
+    if not db.in_transaction:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            return configure(db, company, data, actor)
+    task = data.get("action")
+    need(task in ("strict", "add"), "未知的目录操作。")
+    payload = dict(data, action="directory", task=task, kind="model" if data.get("parent") else "family",
+                   revision=directory_view(db, company)["revision"])
+    if task == "strict":
+        payload.update(kind="family", keys=[data.get("series")])
+    result = plan(db, company, payload, False)
+    apply(db, company, dict(payload, check=result["check"]), False, actor, datetime.now(timezone.utc).isoformat())
     return catalog(db, company)
 
 
@@ -81,15 +72,7 @@ def assignments(db, company):
 
 def context(info, model="", series=""):
     model, series = string(model, 120).upper(), string(series, 120).upper()
-    model = {"AE_SINGLE": "AE-101", "AE_DOUBLE": "AE-202"}.get(model, model)
-    # An exact model wins over a supplied family, including unsaved cabinet edits.
-    owner = next((g["code"] for g in info["families"] if model == g["code"]
-                  or any(m["code"] == model for m in g["models"])), None)
-    base = re.sub(r"_(SINGLE|DOUBLE|EXP)$", "", model)
-    known = {g["code"] for g in info["families"]}
-    prefix = next((g for g in sorted(known, key=len, reverse=True) if model.startswith(g + "-")), None)
-    family = owner or (base if base in known else prefix) or re.sub(r"_(SINGLE|DOUBLE)$", "", series) or model
-    return dict(model=model, series=family, strict=family in info["strict"])
+    return directory.canonical(info, model, series)
 
 
 def matches(targets, ctx):
@@ -97,14 +80,15 @@ def matches(targets, ctx):
         return True
     if not targets:
         return not ctx["strict"]
-    return "*" in targets or ctx["series"] in targets or ctx["model"] in targets
+    return "*" in targets or (not ctx.get("inactive") and (ctx["series"] in targets or ctx["model"] in targets))
 
 
 def describe(record, states, ctx=None):
     state = states.get(record["id"], {})
     record.update(targets=state.get("targets", []), managementVersion=state.get("version", 0))
-    if state.get("category"):
+    if state.get("category") is not None:
         record["category"] = state["category"]
+    record["purpose"] = directory.purpose(record["category"])
     if ctx:
         record["applicable"] = matches(record["targets"], ctx)
     return record
@@ -128,6 +112,8 @@ def validate_parts(db, company, fields, parts):
 def change_targets(info, old, mode, selected):
     families = {g["code"]: [m["code"] for m in g["models"]] for g in info["families"]}
     known = set(families).union(*families.values())
+    # Inactive links may be retained or removed, never added to new selections.
+    known.update(k for k in old if k != "*")
     need(mode in ("replace", "append", "remove") and isinstance(selected, list)
          and all(isinstance(k, str) and k in known for k in selected), "适用柜型无效。")
     need(selected or mode == "replace", "请选择需要调整的柜型。")
@@ -183,31 +169,41 @@ def history(db, company, key="", before=0):
            AND (?='' OR EXISTS(SELECT 1 FROM json_each(b.changes) j WHERE json_extract(j.value,'$.id')=?))
            ORDER BY id DESC LIMIT 21""", (company, before, before, key, key)).fetchall()
     items = [dict(id=r["id"], actor=r["actor"], created=r["created"], action=r["action"],
-                  changes=json.loads(r["changes"]), restoredFrom=r["restored_from"]) for r in rows[:20]]
+                  changes=json.loads(r["changes"]), directory=directory.load_log(db, company, r["id"]),
+                  restoredFrom=r["restored_from"]) for r in rows[:20]]
     return dict(items=items, more=len(rows) > 20)
 
 
-ACTIONS = {"move": "迁移物料", "category": "修改分类", "scope": "设置适用柜型", "restore": "恢复变更"}
+ACTIONS = {"directory": "管理目录", "move": "迁移物料", "category": "修改分类", "scope": "设置适用柜型", "restore": "恢复变更"}
 
 
 def plan(db, company, data, show_prices):
     action = data.get("action")
     need(isinstance(action, str) and action in ACTIONS, "请选择管理操作。")
-    undo = {}
-    if action == "restore":
+    items = directory.read_items(db, company)
+    entries = directory.load(db, company, FAMILIES, items)
+    info = directory.public(entries)
+    title, updated, patches, undo = ACTIONS[action], entries, {}, {}
+    if action == "directory":
+        title, updated, patches = directory.modify(db, company, entries, items, data, references)
+        ids = list(patches)
+    elif action == "restore":
         batch = data.get("batch")
         need(type(batch) is int, "请选择要恢复的批次。")
         row = db.execute("SELECT changes FROM material_batches WHERE company=? AND id=?", (company, batch)).fetchone()
         need(row, "找不到这一批变更。", 404)
         undo = {c["id"]: c for c in json.loads(row["changes"])}
         ids = list(undo)
+        log = directory.load_log(db, company, batch)
+        if log:
+            updated = directory.reverse(db, company, entries, items, log)
     else:
         ids = data.get("ids")
-    need(isinstance(ids, list) and 0 < len(ids) <= 500 and all(isinstance(k, str) for k in ids)
+    need(isinstance(ids, list) and (action in ("directory", "restore") or 0 < len(ids) <= 500)
+         and all(isinstance(k, str) for k in ids)
          and len(set(ids)) == len(ids), "每次请选择 1–500 条不同档案。")
-    info = catalog(db, company)
     states = assignments(db, company)
-    impacts = references(db, company, ids)
+    impacts = references(db, company, ids) if ids else {}
     changes = []
     for key in ids:
         row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=? AND archived=0", (company, key)).fetchone()
@@ -215,34 +211,60 @@ def plan(db, company, data, show_prices):
         meta = json.loads(row["metadata"])
         old = dict(kind=row["kind"], **states.get(key, dict(category=None, targets=[], version=0)))
         new = old.copy()
-        if action == "move":
+        if action == "directory":
+            new.update(patches[key])
+        elif action == "move":
             target = data.get("kind")
             need(target in KINDS and target != old["kind"], "物料所在库已改变，请重新选择。", 409)
             new["kind"] = target
         elif action == "category":
             category = string(data.get("category"), 60)
-            need(category and category not in ("附件", "辅料", "外购件", "自制件", "采购件"), "请填写具体用途分类。")
-            new["category"] = category
+            if not category:
+                need(data.get("clear") is True, "请指定用途分类。")
+                new["category"] = ""
+            else:
+                entry = directory.category_entry(updated, category)
+                if not entry and not data.get("existingOnly"):
+                    updated = updated.copy()
+                    entry = directory.put(updated, items, dict(name=category, scope=old["kind"]), "category")
+                need(entry and directory.enabled(updated, entry) and directory.supports(entry, old["kind"]),
+                     "分类已停用或不适用于当前物料库，请重新选择。", 409)
+                new["category"] = entry["name"]
         elif action == "scope":
             mode = data.get("mode")
             new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
         else:
             need(old == undo[key]["after"], f"「{meta['name']}」有后续变更，不能直接覆盖。请先核对最新记录。", 409)
             new = undo[key]["before"].copy()
+            if new["targets"] != old["targets"]:
+                need(all(t == "*" or (t in updated and updated[t]["status"] != "deleted") for t in new["targets"]),
+                     "原柜型已删除，请先恢复目录。", 409)
+            if new["category"] != old["category"]:
+                name = items[key]["original"] if new["category"] is None else new["category"]
+                category = directory.category_entry(updated, name)
+                need(not name or (category and category["status"] != "deleted"), "原分类已变更，请先恢复目录。", 409)
+            patches[key] = dict(category=items[key]["original"] if new["category"] is None else new["category"],
+                                targets=new["targets"], kind=new["kind"])
+        if action == "category" and new["category"] == items[key]["category"]:
+            continue
         if new == old:
             continue
         new["version"] = old["version"] + 1
         item = dict(id=key, name=meta["name"], specification=meta["specification"], code=meta["code"],
-                    originalCategory=display_category(old["kind"], meta.get("category", "")),
-                    targetCategory=display_category(new["kind"], meta.get("category", "")),
+                    originalCategory=items[key]["original"], targetCategory=items[key]["original"],
                     before=old, after=new, refs=impacts[key],
+                    beforeNames=directory.target_names(entries, old["targets"]),
+                    afterNames=directory.target_names(updated, new["targets"]),
                     priceVersion=row["revision"])
         if show_prices:
             item.update(price=row["price"], unit=meta["unit"])
         changes.append(item)
-    need(changes, "所选档案已经符合本次设置，无需更改。")
-    result = dict(action=ACTIONS[action], changes=changes, skipped=len(ids)-len(changes))
-    result["check"] = hashlib.sha256(encoded([company, data.get("batch"), result]).encode()).hexdigest()
+    if action == "category":
+        patches = {c["id"]: dict(category=c["after"]["category"]) for c in changes}
+    delta = directory.difference(entries, updated, items, patches) if updated is not entries else []
+    need(changes or delta, "所选档案已经符合本次设置，无需更改。")
+    result = dict(action=title, changes=changes, skipped=len(ids)-len(changes), directory=delta)
+    result["check"] = directory.digest([company, data.get("batch"), entries, result])
     return result
 
 
@@ -250,6 +272,7 @@ def apply(db, company, data, show_prices, actor, now):
     need(db.in_transaction, "请在一次事务内完成物料管理。", 409)
     result = plan(db, company, data, show_prices)
     need(data.get("check") == result["check"], "预览后资料有更新，请重新预览再确认。", 409)
+    directory.retain_categories(db, company, FAMILIES, result["changes"])
     for item in result["changes"]:
         item.pop("price", None)
         state = item["after"]
@@ -263,4 +286,5 @@ def apply(db, company, data, show_prices, actor, now):
                           VALUES(?,?,?,?,?,?)""",
                        (company, actor, now, result["action"], encoded(result["changes"]),
                         data["batch"] if data["action"] == "restore" else None)).lastrowid
-    return dict(id=batch, count=len(result["changes"]))
+    directory.write(db, company, batch, result["directory"])
+    return dict(id=batch, count=len(result["changes"]), directoryCount=len(result["directory"]))

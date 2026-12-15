@@ -236,7 +236,15 @@ class ManagementApiTests(unittest.TestCase):
                     for action in ["preview", "apply", "configure"]:
                         call(API + action, payload, 403)
                     call(API + "history", expected=403)
+                    call(API + "directory", expected=403)
                     continue
+                directory = call(API + "directory")
+                self.assertNotIn("price", directory["items"][0])
+                addition = dict(action="directory", task="add", kind="category", name="范围测试" + role,
+                                scope="both", revision=directory["revision"])
+                plan = call(API + "preview", addition)
+                self.assertEqual(call(API + "apply", dict(addition, check=plan["check"]))["directoryCount"], 1)
+                self.assertTrue(any(e["name"] == addition["name"] for e in call(API + "directory")["entries"]))
                 preview = call(API + "preview", payload)
                 self.assertEqual("price" in preview["changes"][0], role == "admin")
                 self.assertEqual(call(API + "apply", dict(payload, check=preview["check"]))["count"], 1)

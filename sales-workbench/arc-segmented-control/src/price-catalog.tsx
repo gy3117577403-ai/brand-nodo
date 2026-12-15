@@ -79,8 +79,9 @@ type CatalogProps = {
 
 const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "已定价";
 const assetFilter = (item: PriceRecord) => item.meshUrl ? "有三维" : "暂无三维";
+const categoryLabel = (item: PriceRecord) => item.purpose === undefined ? item.category : item.purpose || "用途未分类";
 const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
-  category: item.category, price: priceFilter(item), mesh: assetFilter(item),
+  category: categoryLabel(item), price: priceFilter(item), mesh: assetFilter(item),
 } as Record<string, string>)[chip.id];
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 const byCode = new Intl.Collator("zh-CN", { numeric: true });
@@ -98,18 +99,23 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
   const [mode, setMode] = useState<"grid" | "list">("grid");
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
+  useEffect(() => {
+    if (!models || data.busy || data.error) return;
+    setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
+      ? previous.filter(f => f.id !== "category") : previous);
+  }, [data.items, data.busy, data.error, models]);
   const canCreate = !models && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
-      ...(models ? [priceLabels[kind], item.category] : [])].join(" "));
+      ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => matches(item, chip));
   });
   const manager = useMaterials(data, kind, JSON.stringify([query, filters]), filtered);
   const rows = filtered.filter(manager.matches).sort((a, b) =>
     (sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
     byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
-  const categories = Array.from(new Set(data.items.map((item) => item.category).filter(Boolean))).sort(byCode.compare);
+  const categories = Array.from(new Set(data.items.map(categoryLabel).filter(Boolean))).sort(byCode.compare);
   const hidden = data.items.some(item => item.priceHidden);
   const fields = [
     { id: "category", label: "分类", options: categories },

@@ -1,3 +1,19 @@
+/* A static scrim avoids resampling the moving grid in each composited tile. */
+body > [data-state]:has(+ :is(.mat-dialog, .price-modal-model)) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgb(17 23 34 / 48%);
+}
+body > [data-state]:has(+ .mat-dialog) { z-index: 64; }
+body:has(:is(.mat-dialog, .price-modal-model)[data-state="open"]) :is(.price-card, .price-card div:has(> .price-cover)) {
+  transition: none;
+  transform: none !important;
+  animation-play-state: paused;
+}
+body:has(:is(.mat-dialog, .price-modal-model)[data-state="open"]) #price-library {
+  overflow: hidden;
+  pointer-events: none;
+}
 .mat-tools, .mat-batch, .mat-actions, .mat-detail, .mat-footer, .mat-notice {
   display: flex;
   align-items: center;
@@ -72,7 +88,7 @@
 .mat-category { flex-basis: 100%; overflow-wrap: anywhere; }
 .mat-detail > button { margin-left: auto; }
 .arc-workbench-theme.mat-dialog { width: min(650px, calc(100vw - 28px)); z-index: 65; }
-.mat-body { display: grid; gap: 14px; overflow-y: auto; max-height: 55dvh; overscroll-behavior: contain; }
+.mat-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-y: auto; max-height: min(62dvh, calc(100dvh - 245px)); min-height: 120px; overscroll-behavior: contain; }
 .mat-body > * { min-width: 0; }
 .mat-body p { margin: 0; color: var(--text-secondary); }
 .mat-body strong { color: var(--foreground); }
@@ -106,7 +122,6 @@
 }
 @media (max-width: 620px) {
   .mat-targets, .mat-targets > div[data-parent="true"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .mat-targets > div[data-parent="true"] > label:first-child { grid-column: 1/-1; }
   .mat-tools, .mat-batch, .mat-actions { gap: 6px; }
   .mat-count { flex-basis: 100%; }
   .mat-tools select { max-width: 165px; }

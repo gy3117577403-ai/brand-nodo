@@ -1,0 +1,66 @@
+.arc-workbench-theme.mat-dialog.dir-dialog { width: min(820px, calc(100vw - 28px)); }
+.dir-stack { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.dir-panel { margin: 0; border: 0; padding: 0; }
+.dir-tools, .dir-row, .dir-family, .dir-name, .dir-extra { display: flex; align-items: center; gap: 8px; }
+.dir-tools, .dir-name, .dir-extra { flex-wrap: wrap; }
+.dir-tools > .mat-field:has(input) { flex: 1 1 160px; min-width: 0; }
+.dir-tools > .mat-field { font-weight: 400; }
+.dir-tools > span, .dir-sub, .dir-hint { color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.dir-tools > .dir-sub { flex: 1 1 200px; }
+.dir-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.dir-tools :is(input, select), .dir-columns :is(input, select) { box-sizing: border-box; }
+.dir-batch { background: var(--surface-muted); border-radius: 8px; padding: 6px 10px; }
+.dir-batch > button:first-of-type { margin-right: auto; }
+.dir-list { border: 1px solid var(--border); border-radius: 12px; }
+.dir-item { position: relative; }
+.dir-row { padding: 6px 10px; gap: 6px; min-height: 36px; }
+.dir-group + .dir-group, .dir-item + .dir-item { border-top: 1px solid var(--border); }
+.dir-item[data-child="true"] { padding-left: 30px; background: var(--surface-muted); }
+.dir-item[data-child="true"] strong { font-weight: 500; }
+.dir-list .dir-item[data-checked="true"] { background: var(--selected, var(--surface-muted)); }
+.dir-item[data-drop]::before { position: absolute; content: ""; height: 2px; inset-inline: 4px; background: var(--accent); }
+.dir-item[data-drop="before"]::before { top: -1px; }
+.dir-item[data-drop="after"]::before { bottom: -1px; }
+.dir-grip { display: grid; place-items: center; color: var(--text-secondary); width: 18px; height: 30px; flex-shrink: 0; }
+.dir-grip[data-sortable="true"] { cursor: grab; user-select: none; touch-action: none; }
+.dir-grip[data-sortable="true"]:active { cursor: grabbing; color: var(--accent); }
+.dir-grip[data-sortable="true"] svg { pointer-events: none; }
+.dir-row input { width: 16px; height: 16px; margin: 0 2px; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.dir-row input:disabled { cursor: default; }
+.dir-name { flex: 1 1 0; min-width: 0; gap: 3px 8px; overflow-wrap: anywhere; }
+.dir-name svg { color: var(--accent); }
+.dir-name small, .dir-name span { font-size: 12px; color: var(--text-secondary); }
+.dir-name > span { border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+.dir-icon, .dir-indent { width: 30px; height: 30px; flex: none; }
+.dir-icon, .dir-count {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--foreground);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.dir-icon[aria-expanded="false"] svg:not(.lucide-ellipsis) { transform: rotate(-90deg); }
+.dir-icon:hover, .dir-icon[aria-expanded="true"]:has(.lucide-ellipsis), .dir-count:hover { background: var(--hover); }
+.dir-count { min-height: 32px; color: var(--accent); font-size: 13px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+.dir-count:focus-visible, .dir-icon:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dir-extra { justify-content: flex-end; margin: 0 10px 10px; gap: 4px; }
+.dir-extra button.dir-remove { color: var(--overdue, #b63b32); }
+.dir-family { grid-column: 1/-1; gap: 2px; }
+.mat-targets .dir-family label { width: auto; font-weight: 550; }
+.mat-targets div[data-parent="true"] > label { padding-left: 32px; box-sizing: border-box; }
+.mat-body .mat-notice { margin-bottom: 0; }
+@media (max-width: 660px) {
+  .dir-grip { width: 16px; }
+  .dir-row { display: grid; grid-template-columns: auto auto auto 1fr auto auto; gap: 2px; padding: 6px; }
+  .dir-row .dir-count { grid-row: 2; grid-column: 4/-1; justify-self: start; padding-left: 0; }
+  .dir-item[data-child="true"] { padding-left: 16px; }
+  .dir-icon, .dir-indent { width: 26px; }
+  .dir-name { font-size: 13px; }
+  .dir-columns { grid-template-columns: minmax(0,1fr); }
+  .dir-tools .mat-field { max-width: 100%; }
+  .mat-targets div[data-parent="true"] > label { padding-left: 12px; }
+}
