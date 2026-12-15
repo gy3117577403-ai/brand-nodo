@@ -6,7 +6,7 @@ import { Select } from "./arc/select/select";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Textarea } from "./arc/textarea/textarea";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { actOnEngineering, configurationChangeLabel, generateProjectModel, getModelProject, getModelProjects, previewProjectPlates,
+import { actOnEngineering, configurationChangeLabel, generateProjectModel, getModelProject, getModelProjects, previewLocalBom, previewProjectPlates,
   hingeName, hinges, initializeCabinet, submitCabinetChange,
   type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetHole, type CabinetModel, type CabinetPreview, type DoorHinge,
   type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision,
@@ -15,6 +15,7 @@ import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineerin
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { FitStudio, LiveTrial } from "./fitting-studio";
+import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetDrawings } from "./engineering-cabinet-drawings";
@@ -679,6 +680,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
           </section>
+          {local && revision && <div className="bound-bom-summary">
+            <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" modelRevision={revision.revision}
+              preview={()=>previewLocalBom(taskId,revision.revision)}/>
+            <small>已生成 V{revision.revision} · 按现行规则</small>
+          </div>}
+          {!local && (selected?.materialBom || !historicalRevision&&task?.materialBom) && <div className="bound-bom-summary">
+            <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
+              label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
+          </div>}
           <CabinetParts onTrial={openTrial} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
             canRequest={canRequest && !draft} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}

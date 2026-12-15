@@ -275,7 +275,7 @@ export function SpecForm({
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
             <Select label={labels[key]} value={f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
-              placeholder={"选择" + labels[key]} disabled={readOnly} onValueChange={value => set(key, value)} />
+              placeholder={"选择" + labels[key]} disabled={readOnly||!!f.bomEnabled&&key==="frontDoor"} onValueChange={value => set(key, value)} />
           </div>)}
         </div>
       </section>}

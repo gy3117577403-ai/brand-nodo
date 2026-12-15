@@ -6,6 +6,7 @@ import uuid
 from datetime import date, datetime, timezone
 from pathlib import PurePath
 
+import quote_bom
 from price_library import LEGACY_PART_LABELS
 from workspace_common import drawing_point, encoded, need, string, uid
 
@@ -241,6 +242,7 @@ def send(db, company, doc, line, data, standard):
          "报价明细已经更新，请重新载入。", 409)
     need(line["status"] == "confirmed", "请先确认本明细的选型。", 409)
     fields = line["fields"]
+    quote_bom.require_handoff(fields)
     if fields.get("model", "").strip().upper() == "AE-101":
         need(fields.get("doorHinge") in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
     previous = latest(db, doc["id"], line["key"])
@@ -268,6 +270,8 @@ def send(db, company, doc, line, data, standard):
         "specs": specs(line["fields"]), "parts": parts(line["fields"], standard),
         "original": original, "drawings": originals,
     }
+    if fields.get("materialBom"):
+        packet["materialBom"] = quote_bom.for_technical(fields["materialBom"])
     task_id = str(uuid.uuid4())
     at = timestamp()
     db.execute(

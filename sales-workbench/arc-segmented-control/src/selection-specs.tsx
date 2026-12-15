@@ -10,6 +10,7 @@ import { catalogModel, loadSeries, selectedSeries, seriesLabel, snapshotSeries }
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
+  doorHinge: "铰链方向",
   model: "产品型号",
   quantity: "需求数量",
   unit: "单位",
@@ -62,6 +63,7 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     : "请选择前门，以确定产品编码。"];
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
   if (f.kind === "cabinet") {
+    if (f.model==="AE-101" && !["left","right"].includes(f.doorHinge)) return ["doorHinge", "请选择单开门的铰链方向。"];
     for (const k of [...dimensions, "thickness"] as SpecKey[])
       if (!(Number(f[k]) > 0)) return [k, "请填写有效的" + labels[k] + "（mm）。"];
     if (!f.material.trim()) return ["material", "请填写柜体材质。"];
@@ -179,8 +181,15 @@ export function SpecForm({
         onValueChange={value => set("material", value)} />
     </div>
   );
+  const ae=f.kind==="cabinet"&&(f.model==="AE-101"||f.model==="AE-202");
+  const cabinets=[{value:"AE-101",label:"AE-101 单开门"},{value:"AE-202",label:"AE-202 双开门"}];
   function chooseSeries(value: string) {
-    if (!value && product) {
+    if(cabinets.some(v=>v.value===value)){
+      onChange({...f,kind:"cabinet",series:"",variantCode:"",model:value,unit:"台",
+        frontDoor:value==="AE-101"?"SINGLE":"DOUBLE",doorHinge:value==="AE-101"?f.doorHinge:""});
+      return;
+    }
+    if (!value && (product || ae)) {
       onChange({ ...f, kind: "", model: "", series: "", variantCode: "" });
       return;
     }
@@ -192,15 +201,15 @@ export function SpecForm({
       model: catalogModel(option, frontDoor), frontDoor, unit: "台" });
   }
   const unchangedKind = historical || (f.kind ? kindNames[f.kind] : "");
-  const oldOption = !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
+  const oldOption = !ae && !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
   return (
     <div className="sel-specs">
       <div className="sel-grid">
         <div data-spec="kind">
           <Combobox
             label="产品系列"
-            value={product?.value ?? (oldOption.length ? "historical" : "")}
-            options={[...oldOption, ...series]}
+            value={ae?f.model:product?.value ?? (oldOption.length ? "historical" : "")}
+            options={[...oldOption, ...cabinets, ...series.filter(v=>!cabinets.some(c=>c.value===v.value))]}
             emptyMessage="没有匹配的产品系列"
             placeholder="选择产品系列"
             disabled={readOnly}
@@ -226,6 +235,12 @@ export function SpecForm({
         {cabinet && input("depth", "深度（mm）", true)}
         {cabinet ? input("height", "高度（mm）", true) : input("model", "产品型号", false, "填写型号")}
         {!cabinet && (sheet || !f.kind ? chooseMaterial : input("material"))}
+        {ae&&f.model==="AE-101"&&<div className="sel-field" data-spec="doorHinge">
+          {bind("doorHinge")}
+          <Select label={labels.doorHinge} value={f.doorHinge??""} placeholder="选择铰链方向" disabled={readOnly}
+            options={[{value:"left",label:"左开门（左铰链）"},{value:"right",label:"右开门（右铰链）"}]}
+            onValueChange={v=>set("doorHinge",v)}/>
+        </div>}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
       {cabinet && <section className="sel-surface-fields" role="group" aria-label="材质 / 表面处理 / 颜色">
@@ -249,8 +264,8 @@ export function SpecForm({
         <div className="sel-door-fields">
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
-            <Select label={labels[key]} value={f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
-              placeholder={"选择" + labels[key]} disabled={readOnly} onValueChange={value => set(key, value)} />
+            <Select label={labels[key]} value={ae&&key==="frontDoor"?(f.model==="AE-101"?"SINGLE":"DOUBLE"):f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
+              placeholder={"选择" + labels[key]} disabled={readOnly||ae&&key==="frontDoor"} onValueChange={value => set(key, value)} />
           </div>)}
         </div>
       </section>}

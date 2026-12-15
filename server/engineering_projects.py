@@ -6,6 +6,7 @@ from hashlib import sha256
 
 import engineering_assembly as assembly
 import material_catalog
+import quote_bom
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -544,6 +545,13 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
+    if task is not None and engineering.configuration_packet(task).get("materialBom"):
+        original = json.loads(changes.line_record(db, task)["fields"])
+        draft_fields = quote_bom.engineering_fields(proposal, original)
+        sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
+                                               original, parts, row["member"], engineering.timestamp())
+        payload["materialBom"] = quote_bom.for_technical(sheet)
+        draft_fields["materialBom"] = sheet
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
@@ -566,6 +574,21 @@ def revision_view(row, status, message, root):
     result = cabinet.preview_summary(row, status, message, mesh_root=root)
     result["draftVersion"] = json.loads(row["payload"]).get("draftVersion")
     return result
+
+
+def local_bom(db, company, member, reference, revision):
+    """Current rules, applied to one saved model. Never substitute draft input or write a snapshot."""
+    row, task = find(db, company, member, reference)
+    need(task is None and type(revision) is int, "请选择本地工程的已生成版本。")
+    source = next((v for v in cabinet.previews(db, row["id"], workspace=True)
+                   if v["state"] == "ready" and v["revision"] == revision), None)
+    need(source, "此工程版本尚未生成或已更新。", 409)
+    spec = cabinet.preview_summary(source)
+    need("body" in spec["sheetStock"], "该工程版本没有箱体用料记录，无法预览。")
+    fields = quote_bom.engineering_fields(spec)
+    parts = json.loads(source["payload"]).get("assembly", [])
+    sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None)
+    return quote_bom.for_technical(sheet)
 
 
 def view(db, row, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):

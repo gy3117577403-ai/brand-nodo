@@ -1,0 +1,241 @@
+"""AE on synthetic records. Only a successful reviewed engineering change switches the effective BOM."""
+from contextlib import closing
+import json
+from pathlib import Path
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+import uuid
+from unittest.mock import patch
+
+from engineering_handoff_fixture import QUOTE, KEYS, quotation, wb
+from test_material_catalog import A, B, D, seed, prices
+from workspace_common import Problem
+
+COMPANY = wb.COMPANY
+LID = KEYS[0]
+engine = wb.engineering
+
+
+def library(path):
+    seed(path)
+    parts = [dict(id="auxiliary-rate-" + str(i), kind="auxiliary", name=p["name"], code=p["code"],
+                  price=str(i + 1), measure="piece", unit="件", selectable=True, basis="参考价",
+                  specification="普钢配置" if p["code"] in prices.standards.GROUPS else "通用")
+             for i, p in enumerate(wb.AE_POLICY["parts"], 10)]
+    manifest = path.parent / "demo-parts.json"
+    manifest.write_text(json.dumps(dict(company=COMPANY, items=parts)), encoding="utf-8")
+    with closing(wb.connect(path)) as db:
+        prices.import_snapshot(db, COMPANY, manifest)
+        with db:
+            db.execute("INSERT INTO material_assignments SELECT company,id,NULL,?,1 FROM price_catalog", ('["AE"]',))
+
+
+class QuoteBomTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.exchange = root / "cad"
+        self.exchange.mkdir()
+        (self.exchange / "worker.json").write_text(json.dumps({"time": time.time()}), encoding="utf-8")
+        self.path = root / "test.db"
+        library(self.path)
+        self.db = wb.connect(self.path)
+        self.addCleanup(self.db.close)
+        with self.db:
+            quotation(self.db)
+        self.fields = dict(self.line()["fields"], quantity="10", material="SECC", bomEnabled=True)
+        self.rev = self.line()["revision"]
+
+    def line(self):
+        return wb.documents(self.db, QUOTE)["lines"][0]
+
+    def preview(self, steps=None, **extra):
+        request = dict(revision=self.rev, fields=self.fields, plan=dict(steps=steps or []), options=True)
+        return wb.preview_bom(self.db, QUOTE, LID, {**request, **extra})["sheet"]
+
+    def save(self, steps=None):
+        if steps is not None:
+            self.fields["bomPlan"] = dict(steps=steps, check=self.preview(steps)["check"])
+        with self.db:
+            line = wb.save_line(self.db, QUOTE, LID, dict(revision=self.rev, fields=self.fields,
+                                                          status="confirmed", reason=""))["lines"][0]
+        self.fields, self.rev = line["fields"], line["revision"]
+        return self.fields["materialBom"]
+
+    def cost(self):
+        with self.db:
+            wb.submit(self.db, QUOTE, dict(lines=[dict(key=LID, revision=self.rev)]))
+        return json.loads(self.db.execute("SELECT snapshot FROM costing").fetchone()[0])
+
+    def task(self):
+        return engine.latest(self.db, QUOTE, LID)
+
+    def assign(self):
+        doc = wb.documents(self.db, QUOTE)
+        with self.db:
+            engine.send(self.db, COMPANY, doc, self.line(), dict(revision=self.rev,
+                        fileId=self.line()["files"][-1]["id"], note="核对"), wb.standard_parts(self.fields))
+            engine.act(self.db, self.task(), "claim", "zhou", {"version": self.task()["version"]})
+
+    def cancel(self):
+        key = next(r["id"] for r in self.preview()["rows"] if r["group"] == "门锁")
+        return dict(type="group", id=key, reason="不配门锁")
+
+    def test_missing_and_reference_allowed_only_on_bom(self):
+        sheet = self.save([self.cancel(), dict(type="add", id=D, qty=2)])
+        self.assertEqual(sheet["missing"], 1)
+        self.assertTrue(sheet["reference"])
+        self.assertIsNone(sheet["total"])
+        self.assertFalse(any(r["code"] in prices.standards.AE_RODS or r["group"] == "门锁" for r in sheet["rows"]))
+        receipt = self.cost()
+        self.assertEqual(receipt["line"]["fields"]["materialBom"], sheet)
+        self.assertEqual(receipt["standardParts"], wb.quote_bom.standard(sheet))
+        self.assertEqual(receipt["line"]["fields"]["catalogParts"]["auxiliary"][0]["perUnit"], 2)
+        self.assertEqual(next(r for r in sheet["rows"] if r["id"] == D)["quantity"], 20)
+        self.assertEqual(self.cost()["receipt"], receipt["receipt"])
+        with self.assertRaises(Problem):
+            self.save()
+
+    def test_saved_prices_frozen_and_explicit_refresh_with_old_revision(self):
+        self.save([dict(type="add", id=A, qty=1)])
+        first = self.preview(history=1)
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET price='34',revision=revision+1 WHERE id=?", (A,))
+        self.fields["materialBom"]["rows"][0]["price"] = "0"
+        self.assertEqual(self.save(), first)
+        self.fields["height"] = "700"
+        with self.assertRaises(Problem):
+            self.save()
+        updated = self.save([])
+        self.assertEqual(updated["revision"], 2)
+        self.assertNotEqual(first["total"], updated["total"])
+        self.assertEqual(self.preview(history=1), first)
+        self.assertTrue(updated["comparison"])
+        with self.assertRaises(Problem):
+            self.preview(history=3)
+
+    def test_template_owner_and_sales_price_visibility(self):
+        cmd = dict(document=str(uuid.uuid4()), revision=0, units=1,
+                   spec=self.preview()["spec"], steps=[dict(type="add", id=A, qty=2)])
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            cmd["check"] = wb.material_bom.configure(self.db, COMPANY, self.db.owner, "销售", cmd, True, "t")["check"]
+            wb.material_bom.configure(self.db, COMPANY, self.db.owner, "销售", cmd, True, "t", True)
+        plan = dict(template=dict(document=cmd["document"], revision=1))
+        self.db.principal = SimpleNamespace(name="销售", role="sales")
+        result = self.preview(plan=plan)
+        self.assertNotIn("total", result)
+        self.assertEqual(next(p["quantity"] for p in result["rows"] if p["id"] == A), 20)
+        self.db.principal = None
+        self.fields["bomPlan"] = dict(plan, check=self.preview(plan=plan)["check"])
+        self.save()
+        safe = wb.sales_response(dict(line=self.line()))
+        self.assertNotIn("price", safe["line"]["fields"]["materialBom"]["rows"][0])
+        with self.assertRaises(Problem):
+            wb.quote_bom.read_version(self.db, COMPANY, "other", cmd["document"], 1)
+
+    def test_detach_and_reattach_does_not_replace_old_bom(self):
+        first = self.save([self.cancel()])
+        changed = dict(self.fields, model="JA", catalogParts={}, bomEnabled=False)
+        with self.assertRaises(Problem):
+            wb.save_line(self.db, QUOTE, LID, dict(revision=self.rev, fields=changed, status="draft"))
+        with self.db:
+            doc = wb.save_line(self.db, QUOTE, LID, dict(revision=self.rev, fields=dict(changed, detachBom=True),
+                                                       status="draft"))
+        self.rev = doc["lines"][0]["revision"]
+        self.assertNotIn("materialBom", doc["lines"][0]["fields"])
+        self.fields.update(model="AE-101", doorHinge="right", height="800")
+        second = self.save([])
+        self.assertEqual(second["revision"], 2)
+        self.assertEqual(second["spec"]["hinge"], "right")
+        self.assertEqual(self.line()["fields"]["frontDoor"], "SINGLE")
+        self.assertEqual(self.preview(history=1), first)
+        self.assertTrue(any(r["group"] == "门锁" for r in second["rows"]))
+
+    def test_direct_ae_selection_draft_and_untrusted_plan(self):
+        with self.db:
+            result = wb.save_line(self.db, QUOTE, LID, dict(revision=self.rev, fields=self.fields, status="draft"))
+        pending = result["lines"][0]
+        self.assertTrue(pending["fields"]["bomEnabled"])
+        self.assertNotIn("materialBom", pending["fields"])
+        with self.assertRaises(Problem):
+            wb.quote_bom.require_handoff(pending["fields"])
+        self.rev = pending["revision"]
+        self.fields["bomPlan"] = {"steps": [], "check": self.preview()["check"]}
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET price='99',revision=revision+1 WHERE kind='auxiliary'")
+        with self.assertRaises(Problem):
+            self.save()
+        updated = self.save([])
+        self.assertEqual(updated["revision"], 1)
+        self.assertEqual(updated["units"], 10)
+
+    def test_tamper_stale_version_and_review_gates(self):
+        self.fields.update(bomPlan=dict(check=self.preview()["check"], steps=[dict(type="add", id=B, qty=2)]))
+        with self.assertRaises(Problem):
+            self.save()
+        with self.assertRaises(Problem):
+            self.preview(revision=0)
+        self.save([])
+        with self.assertRaises(Problem):
+            wb.check_sales_review_fields(dict(self.fields, series="JA"))
+        data = dict(coefficients={}, lines=[dict(key=l["key"], revision=l["revision"], factor=1,
+                                                  fields=l["fields"]) for l in wb.documents(self.db, QUOTE)["lines"]])
+        with patch.object(wb.quote_calculation, "calculate") as external:
+            with self.assertRaises(Problem):
+                wb.calculate_quote(self.db, QUOTE, data)
+            external.assert_not_called()
+        with self.assertRaises(Problem):
+            wb.calculate_sales_price(self.db, QUOTE, data)
+        with self.assertRaisesRegex(Problem, "暂不计算报价"):
+            wb.mark_quote_generated(self.db, QUOTE, dict(lines=data["lines"], signature="AE", outputRevision=0))
+        with self.assertRaisesRegex(Problem, "暂不计算报价"):
+            wb.save_quote_output(self.db, QUOTE, dict(orderNature="INTERNAL", revision=0, edits=[
+                dict(key=LID, revision=self.rev, unitPriceCents=1)]))
+        for part in [dict(name="参考", basis="参考价", price="1"), dict(name="缺", basis="业务价", price=None)]:
+            with self.assertRaises(Problem):
+                wb.quote_bom.require_business([part])
+
+    def test_technical_packet_and_costing_share_unchanged_version(self):
+        sheet = self.save([dict(type="add", id=A, qty=2), dict(type="assembly", id=A, mode="children",
+                           fee="3", parts=[dict(id=B, qty=2)])])
+        self.assign()
+        packet = engine.configuration_packet(self.task())
+        self.assertEqual(packet["materialBom"], wb.quote_bom.for_technical(sheet))
+        self.assertEqual(packet["parts"]["accessory"][0]["id"], A)
+        self.assertEqual(next(p["quantity"] for p in packet["materialBom"]["rows"] if p["id"] == B), 40)
+        for key in wb.material_bom.PRIVATE:
+            self.assertNotIn('"' + key + '":', json.dumps(packet))
+        with self.assertRaises(Problem):
+            self.cost()
+        with self.db:
+            engine.act(self.db, self.task(), "complete", "zhou", dict(version=self.task()["version"], note="完成"))
+        self.assertEqual(self.cost()["line"]["fields"]["materialBom"], sheet)
+
+    def test_approved_resize_only_applies_after_ready_and_keeps_group_exception(self):
+        from test_engineering_projects import ModelProjectTest
+        first = self.save([self.cancel()])
+        self.assign()
+        change = wb.engineering_changes
+        task = self.task()
+        with self.db:
+            change.submit(self.db, task, "zhou", dict(version=task["version"], baseRevision=None,
+                          dimensions=dict(width=1000, depth=300, height=720), reason="改高"), wb.standard_parts)
+        proposal = engine.latest_change(self.db, task["id"])
+        self.assertEqual(self.line()["fields"]["materialBom"], first)
+        with self.db:
+            change.decide(self.db, task, proposal["id"], self.db.owner, dict(action="approve"), self.exchange)
+        self.assertEqual(self.line()["fields"]["materialBom"], first)
+        change.refresh(self.db, task, self.exchange, wb.standard_parts)
+        ModelProjectTest.finish_cad(self, task["id"], 1, workspace=False)
+        active = change.refresh(self.db, task, self.exchange, wb.standard_parts)
+        second = self.line()["fields"]["materialBom"]
+        self.assertEqual(second["revision"], 2)
+        self.assertEqual(second["spec"]["height"], 720)
+        self.assertFalse(any(r["group"] == "门锁" for r in second["rows"]))
+        self.assertEqual(engine.configuration_packet(active)["materialBom"], wb.quote_bom.for_technical(second))
+        self.rev = self.line()["revision"]
+        self.assertEqual(self.preview(history=1), first)

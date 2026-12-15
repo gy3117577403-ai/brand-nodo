@@ -22,8 +22,9 @@ import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizabl
 import { DrawingViewer } from "./sales-drawing";
 import { SpecForm, labels, findIssue, surfaceFinishLabel, cabinetDoorFields, doorOptionLabel, withCabinetUnit } from "./selection-specs";
 import { FitStudio } from "./fitting-studio";
-import { isAE } from "./fitting-layout";
+import { isAE, type TrialItem } from "./fitting-layout";
 import { modelKinds } from "./price-library-api";
+import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { QuoteMaterials } from "./quote-materials";
 import { hingeName, resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
 import { QuoteConfigurationReview } from "./quote-configuration-review";
@@ -184,7 +185,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const [addProductOpen, setAddProductOpen] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const preferredStagedDrawing = useRef(initialStagedDrawing);
-  const [previewLine,setPreviewLine] = useState("");
+  const [previewLine,setPreviewLine] = useState<{key:string;items?:TrialItem[]}>();
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const [workspaceTab, setWorkspaceTab] = useState("configuration");
   const [, refreshPricingInputs] = useState(0);
@@ -382,9 +383,11 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     },
   }));
   const salesSignature = JSON.stringify(salesLines.map(({ key, fields, factor }) => ({ key, fields, factor })));
-  const costResult = legacyCalculation?.result;
-  const currentCalculation = calculation?.reviewRound === review?.round ? calculation : null;
-  const quoteResult = currentCalculation?.result ?? costResult;
+  const aeOnly=calculationLines.some(v=>v.fields.kind==="cabinet"&&isAE(v.fields.model))&&!doc.hasOfficialVersion;
+  const costResult = aeOnly ? undefined : legacyCalculation?.result;
+  const currentCalculation = !aeOnly && calculation?.reviewRound === review?.round ? calculation : null;
+  const aeReason="本单含 AE 箱，仅交物料清单，暂不计算报价。";
+  const quoteResult = aeOnly?undefined:currentCalculation?.result ?? costResult;
   const quoteLines = currentCalculation?.result.lines.map(row => {
     const previous = costResult?.lines.find(line => line.id === row.id);
     const override = review ? undefined : doc.draftQuoteOutput?.edits[row.id]?.unitPriceCents;
@@ -405,7 +408,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     const sizes = [fields.width, fields.depth, fields.height];
     const quantity = Number(item.fields.quantity);
     const pendingPrice = revising ? edits[item.key]?.unitPrice : undefined;
-    const price = pendingPrice === undefined ? item.unitPriceCents : priceInCents(pendingPrice);
+    const price = aeOnly ? undefined : pendingPrice === undefined ? item.unitPriceCents : priceInCents(pendingPrice);
     return {
       id: item.key, number: item.number, name: item.name,
       specification: sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined,
@@ -422,6 +425,14 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const pricedAccessories = new Map(quoteResult?.accessories.map(part => [part.id, part]));
   const detailAccessories = calculationLines.flatMap(item => {
     const fields = item.key === line.key ? f : item.fields;
+    if(isBound(fields)){
+      if(fields.bomPlan||edits[item.key]&&item.status!=="submitted")return [];
+      return (fields.materialBom?.rows??[]).filter(row=>!row.depth).map(row=>({
+        id:item.key+":"+row.id,lineId:item.key,name:row.name,
+        type:row.kind==="accessory"?"自制件" as const:"采购件" as const,
+        specification:[row.specification,row.source,"共 "+row.quantity+" "+row.unit].filter(Boolean).join(" · "),
+      }));
+    }
     const configured = [
       ...fields.extras.flatMap((part, index) => part.name.trim() ? [{ id: item.key + ":" + index, name: part.name }] : []),
       ...(["accessory", "auxiliary"] as const).flatMap(kind => (fields.catalogParts?.[kind] ?? []).map(part => ({
@@ -438,7 +449,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
 
   const missingDiscount = salesLines.some(item => !factors.has(item.key) && ["JA", "JE"].includes(item.fields.series ?? ""));
-  const draftOutputReason = busy || calculating ? "请等待当前操作完成。"
+  const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
     : missingDiscount ? "请先确认各产品系列的折扣系数。"
     : !calculation ? "请在「报价」页签提交整单核算，再生成报价单。"
     : calculationStale ? "报价数据已更改，请在「报价」页签重新提交核算。"
@@ -683,7 +694,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             : status === "draft"
             ? "已保存草稿"
             : status === "confirmed"
-              ? "明细已确认，可在「报价」页签提交核算。"
+              ? isAE(f.model)?"明细已确认，可交核算岗。":"明细已确认，可在「报价」页签提交核算。"
               : "已保留在我的待办，等待补件。",
         );
       },
@@ -848,7 +859,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
         <div className="sel-form-title">
           <h3>{line.name}</h3>
           <span className="sel-badge" data-tone={line.status}>
-            {statusNames[line.status]}
+            {line.status==="submitted"&&line.fields.materialBom?"已交核算":statusNames[line.status]}
           </span>
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
@@ -912,7 +923,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             <SpecForm
               fields={f}
               savedFields={line.fields}
-              onChange={edit}
+              onChange={v=>edit(onCabinetChanged(f,v))}
               readOnly={false}
               mark={mark}
               preview={highlight}
@@ -921,16 +932,24 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             />
           </fieldset>
         )}
-        <QuoteMaterials key={"materials-"+line.key}
-          onPreview={isAE(f.model) ? ()=>setPreviewLine(line.key) : undefined}
+        <QuoteBom key={"bom-"+line.key} quote={id} fields={f} line={line} disabled={busy} edit={edit}
+          locked={locked||!!review||!!line.engineering&&["pending","working","supplement"].includes(line.engineering.state)}
+          unsaved={!!buffer} fit={items=>setPreviewLine({key:line.key,items})}/>
+        {!isBound(f)&&(!line.fields.materialBom||f.detachBom)&&<QuoteMaterials key={"materials-"+line.key}
+          onPreview={isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
           parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
-          onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />
+          onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
           </TabsContent>
           <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>
             <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients quoteId={id} /></fieldset>
           </TabsContent>
           <TabsContent value="pricing" className="sales-quote-side-panel">
+            {aeOnly?<section className="bound-bom-card">
+              <strong>AE 箱 · 物料核对</strong>
+              <small>本单包含 AE 箱，暂不计算整单报价。</small>
+              <Button type="button" size="sm" variant="secondary" onClick={()=>setWorkspaceTab("configuration")}>返回选型配置</Button>
+            </section>:<>
             {review ? <>
               <fieldset disabled={busy || locked}>
                 <Input label="拟报价单价（元）" type="number" inputMode="decimal" min={0}
@@ -961,6 +980,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
                 : calculationStale && <span role="status">数据已修改，待重新核算</span>}
             </div>
             {calculationError && <p className="quote-pricing-message" role="alert">{calculationError}</p>}
+            </>}
             </>}
             <ProductRemark key={line.key} quoteId={id} line={line} fields={savedFields}
               preview={!!buffer && !locked && workspaceTab === "pricing"} disabled={locked || busy}
@@ -1001,11 +1021,11 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     </section>
   );
   return <>
-    {previewLine===line.key && <FitStudio close={()=>setPreviewLine("")}
+    {previewLine?.key===line.key && <FitStudio close={()=>setPreviewLine(undefined)}
       context={{quote:id,line:line.key,model:f.model,series:f.series}}
       source={{model:f.model,doorHinge:"doorHinge" in f ? String(f.doorHinge) : undefined,
         dimensions:{width:f.width,height:f.height,depth:f.depth}}}
-      items={modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
+      items={previewLine.items??modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
     <section className="sel-page arc-workbench-theme" aria-label="报价选型">
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>

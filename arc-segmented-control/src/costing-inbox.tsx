@@ -12,6 +12,7 @@ import {
   type SpecKey,
 } from "./selection-api";
 import { labels } from "./selection-specs";
+import { BomSnapshot } from "./bom-snapshot";
 import { QuotePartsList } from "./quote-materials";
 import { modelKinds } from "./price-library-api";
 import { partLabels } from "./part-labels";
@@ -88,6 +89,11 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
                   </div>
                 ))}
             </dl>
+            {r.line.fields.materialBom?<section className="bound-bom-summary">
+              <span><strong>物料 BOM · V{r.line.fields.materialBom.revision}</strong>
+              {r.line.fields.materialBom.rows.filter(row=>!row.depth).length} 项 · {r.line.fields.materialBom.units} 台</span>
+              <BomSnapshot sheet={r.line.fields.materialBom} label="查看物料清单"/>
+            </section>:<>
             {[...(r.standardParts ?? []), ...r.line.fields.extras].length > 0 && (
               <>
                 <h3>柜型基准与其他选配</h3>
@@ -107,6 +113,7 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
                 <QuotePartsList items={items} base={r.line.fields.unit || r.line.unit} />
               </section>;
             })}
+            </>}
             <h3>随单原图</h3>
             {r.line.files.length ? (
               <ul>

@@ -43,6 +43,10 @@ export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
+  materialBom?: import("./bom-data").Sheet;
+  bomPlan?: import("./bom-data").Plan;
+  bomEnabled?: boolean;
+  detachBom?: boolean;
   sheetStock?: CabinetStock;
 };
 export type LineStatus = "draft" | "confirmed" | "missing" | "submitted";
@@ -164,6 +168,8 @@ class ApiError extends Error {
     super(message);
   }
 }
+export const previewLineBom = <T>(quote:string,line:string,data:unknown)=>
+  request<T>("/quotes/"+quote+"/lines/"+line+"/bom-preview","POST",data);
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = {};

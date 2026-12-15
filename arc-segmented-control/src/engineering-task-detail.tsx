@@ -1,3 +1,4 @@
+import { BomSnapshot } from "./bom-snapshot";
 import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react";
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
@@ -75,7 +76,7 @@ export function EngineeringTaskDetail({
   const spec = task.specs;
   const dimensions = spec.width && spec.depth && spec.height
     ? [spec.width, spec.depth, spec.height].join(" × ") + " mm" : "";
-  const partGroups = [
+  const partGroups = task.materialBom?[]:[
     { title: partLabels.accessory, items: task.parts.accessory },
     { title: partLabels.auxiliary, items: task.parts.auxiliary },
     { title: "标配与手工选配", items: task.parts.standard },
@@ -136,6 +137,7 @@ export function EngineeringTaskDetail({
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
       </section>}
+      {task.materialBom&&<div className="bound-bom-summary"><BomSnapshot sheet={task.materialBom}/></div>}
       {hasMoreSpecs && <details className="eng-detail-section eng-review-disclosure">
         <summary><ChevronRight size={14} aria-hidden="true" />工艺与选配
           {partCount > 0 && <small>{partCount} 项</small>}

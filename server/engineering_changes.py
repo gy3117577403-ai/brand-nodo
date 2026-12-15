@@ -10,6 +10,7 @@ import engineering_handoff as engineering
 import engineering_openings as openings
 import engineering_stock as stock
 import price_library
+import quote_bom
 from workspace_common import encoded, need, string
 
 
@@ -76,7 +77,10 @@ def initialize(db, task, exchange):
         return
     items = cabinet.previews(db, task["id"])
     payload = cabinet.prepare_preview(db, task, {"dimensions": source["dimensions"]}, source, 0, {}, verify_stock=True)
-    payload["standardParts"] = engineering.configuration_packet(task)["parts"]["standard"]
+    packet = engineering.configuration_packet(task)
+    payload["standardParts"] = packet["parts"]["standard"]
+    if packet.get("materialBom"):
+        payload["materialBom"] = packet["materialBom"]
     cabinet.queue_preview(db, task, payload, exchange, items)
 
 
@@ -255,6 +259,8 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     model = data.get("model", before["model"])
     need(isinstance(model, str) and model in cabinet.MODELS, "请选择可核对的柜型。")
     fields["model"] = model
+    if previous_fields.get("materialBom"):
+        fields["frontDoor"] = "SINGLE" if model == "AE-101" else "DOUBLE"
     fields["doorHinge"] = data.get("doorHinge", before["doorHinge"]) if model == "AE-101" else ""
     need(isinstance(fields["doorHinge"], str), "单开门方向格式无效。")
     requested = cabinet.dimensions(data.get("dimensions", before["dimensions"]))
@@ -283,7 +289,19 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         need(all(hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
     diff = differences(before, after, prior, candidate)
     need(diff, "当前没有可送审的配置变更。")
-    fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+    if previous_fields.get("materialBom"):
+        sheet = quote_bom.engineering_revision(
+            db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
+            engineering.member_name(db, member), engineering.timestamp())
+        quote_bom.project(fields, sheet)
+        candidate["materialBom"] = quote_bom.for_technical(sheet)
+        if sheet["revision"] != previous_fields["materialBom"]["revision"]:
+            for change in sheet["comparison"]:
+                if change["before"] != change["after"]:
+                    diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
+                                 "after": number_text(change["after"]) + change["unit"]})
+    else:
+        fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
     candidate["standardParts"] = engineering.parts(fields, standard_parts(fields))["standard"]
     change_id = str(uuid.uuid4())
     db.execute(
@@ -353,6 +371,9 @@ def refresh(db, task, exchange, standard_parts, *, cad_root=None):
                 **engineering.configuration_packet(task), "cabinetRevision": candidate["revision"],
                 "specs": engineering.specs(fields), "parts": engineering.parts(fields, standard_parts(fields)),
             }
+            if fields.get("materialBom"):
+                quote_bom.capture(db, task["company"], task["quote_id"], fields, json.loads(line["fields"]).get("materialBom"))
+                packet["materialBom"] = quote_bom.for_technical(fields["materialBom"])
             at = engineering.timestamp()
             db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
                        (encoded(fields), at, task["quote_id"], task["line_id"]))

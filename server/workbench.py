@@ -45,6 +45,7 @@ import engineering_drawings
 import price_library
 import material_catalog
 import material_bom
+import quote_bom
 import quick_quote
 import quote_calculation
 import quote_flow
@@ -467,7 +468,7 @@ def save_line(db, qid, lid, data):
     if status == "missing":
         need(reason, "请填写待补资料。")
     quick_review = bool(review and review["quick"])
-    fields = selection_fields(db, line, data.get("fields"), status == "confirmed" and not quick_review)
+    fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review)
     if status == "confirmed" and quick_review:
         check_sales_review_fields(fields)
     quote_remarks.set_remark(fields, data["fields"], line["fields"])
@@ -476,6 +477,7 @@ def save_line(db, qid, lid, data):
         need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的拟报价单价。")
         fields["reviewUnitPriceCents"] = price
     engineering.before_selection_change(db, qid, lid, doc["owner"])
+    quote_bom.capture(db, COMPANY, qid, fields, line["fields"].get("materialBom"))
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
         (encoded(fields), status, reason if status == "missing" else "", now(), qid, lid),
@@ -487,6 +489,8 @@ AE_POLICY = json.loads((ROOT / "arc-segmented-control/src/ae-standard.json").rea
 
 
 def standard_parts(fields):
+    if fields.get("materialBom"):
+        return quote_bom.standard(fields["materialBom"])
     door = AE_POLICY["doors"].get(fields.get("model"))
     if fields.get("kind") != "cabinet" or not door or not positive(fields.get("height")):
         return []
@@ -616,6 +620,7 @@ def submit(db, qid, data):
             continue
         need(line["status"] == "confirmed", "只有已确认的明细可提交核算。", 409)
         checked_fields(line["fields"], {x["id"] for x in line["files"]}, True)
+        quote_bom.require_handoff(line["fields"])
         review, transferred_files = engineering.costing_review(db, qid, line)
         rid = str(uuid.uuid4())
         at = now()
@@ -647,7 +652,8 @@ def submit(db, qid, data):
                 "received": at,
                 "receiver": "核算岗",
                 "standardParts": standard_parts(line["fields"]),
-                "ruleVersion": AE_POLICY["version"],
+                "ruleVersion": ("BOM V" + str(line["fields"]["materialBom"]["revision"])
+                                if line["fields"].get("materialBom") else AE_POLICY["version"]),
             }
         )
         if review:
@@ -667,6 +673,8 @@ def sales_response(documents):
     for doc in documents if isinstance(documents, list) else [documents]:
         lines = [doc["line"]] if "line" in doc else doc.get("lines", [])
         for line in lines:
+            if line["fields"].get("materialBom"):
+                line["fields"]["materialBom"] = material_bom.visible(line["fields"]["materialBom"], False)
             for group in line["fields"].get("catalogParts", {}).values():
                 for item in group:
                     price_library.hide_prices(item)
@@ -776,6 +784,8 @@ def resubmit_quote_review(db, qid, data):
          "报价已有正式版本，请刷新。", 409)
     need(review["ready"], "请保存修改并核对整单选型和报价单价。", 409)
     for line in doc["lines"]:
+        quote_bom.guard_price(line["fields"])
+        quote_bom.require_business(quote_bom.selected(line["fields"]))
         if review["quick"]:
             check_sales_review_fields(line["fields"])
         else:
@@ -792,6 +802,7 @@ def require_review_editable(review):
 
 
 def check_sales_review_fields(fields):
+    quote_bom.guard_price(fields)
     need(fields.get("series") in {"JA", "JE"}, "请选择可核价的产品系列。")
     need(bool(fields.get("material")), "请选择材质。")
     for key, label in quick_quote.DIMENSIONS:
@@ -817,13 +828,14 @@ def submit_sales_review(db, qid, data):
              "请按当前明细重新生成报价单后再提交。", 409)
     checked = []
     for line, item in calculation_rows(doc, data.get("lines")):
+        quote_bom.guard_price(line["fields"])
         if line.get("engineering"):
             engineering.costing_review(db, qid, line)
         configuration = item.get("configuration")
         if line["status"] == "submitted":
             configuration = line["fields"]
         need(isinstance(configuration, dict), "报价配置无效。")
-        fields = selection_fields(db, line, configuration)
+        fields = selection_fields(db, qid, line, configuration)
         quote_remarks.set_remark(fields, configuration, line["fields"])
         fields["unit"] = "台"
         check_sales_review_fields(fields)
@@ -875,6 +887,9 @@ def mark_quote_generated(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
+    for line in doc["lines"]:
+        quote_bom.guard_price(line["fields"])
+        quote_bom.require_business(quote_bom.selected(line["fields"]))
     revisions = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
     output_revision = doc.get("draftQuoteOutput", {}).get("revision", 0)
     need(revisions and data.get("lines") == revisions and data.get("outputRevision") == output_revision,
@@ -1012,11 +1027,14 @@ def append_product(db, qid, data):
     return documents(db, qid)
 
 
-def selection_fields(db, line, data, confirm=False):
+def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
-    fields["catalogParts"] = price_library.quote_picks(
-        db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=confirm
-    )
+    if line["fields"].get("materialBom") and quote_bom.ae(fields):
+        fields["catalogParts"] = line["fields"].get("catalogParts", {})
+    else:
+        fields["catalogParts"] = price_library.quote_picks(
+            db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=confirm
+        )
     if fields["kind"] == "cabinet":
         fields["sheetStock"] = engineering_stock.requested(
             db, COMPANY, data.get("sheetStock"), line["fields"].get("sheetStock"),
@@ -1025,7 +1043,23 @@ def selection_fields(db, line, data, confirm=False):
         if body:
             fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
             fields["thickness"] = format(body["thickness"], "g")
+    if bind:
+        quote_bom.bind(db, COMPANY, qid, line, fields, data, now(), confirm=confirm)
     return fields
+
+
+def preview_bom(db, qid, lid, data):
+    doc = documents(db, qid)
+    line = next((l for l in doc["lines"] if l["key"] == lid), None)
+    need(line, "未找到报价明细。", 404)
+    need(type(data.get("revision")) is int and line["revision"] == data["revision"],
+         "明细已更新，请重新载入后核对 BOM。", 409)
+    if "history" in data:
+        return quote_bom.preview(db, COMPANY, qid, line, {}, data)
+    require_review_editable(doc.get("review"))
+    need(not doc["hasOfficialVersion"] and line["status"] != "submitted", "已交接或已批准的清单只读。", 409)
+    fields = selection_fields(db, qid, line, data.get("fields"), bind=False)
+    return quote_bom.preview(db, COMPANY, qid, line, fields, data)
 
 
 def preview_remark(db, qid, lid, data):
@@ -1034,7 +1068,7 @@ def preview_remark(db, qid, lid, data):
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
     need(line, "此报价没有这项明细。", 404)
     need(line["revision"] == data.get("revision"), "此明细已更新，请重新载入。", 409)
-    return {"remark": quote_remarks.configuration_remark(selection_fields(db, line, data.get("fields")))}
+    return {"remark": quote_remarks.configuration_remark(selection_fields(db, qid, line, data.get("fields")))}
 
 
 def save_quote_output(db, qid, data):
@@ -1064,6 +1098,9 @@ def save_quote_output(db, qid, data):
          "报价单已被更新，请返回详情后重新生成。", 409)
     changes = dict(existing.get("edits", {}))
     if edits:
+        for line in doc["lines"]:
+            quote_bom.guard_price(line["fields"])
+            quote_bom.require_business(quote_bom.selected(line["fields"]))
         lines = {line["key"]: line for line in doc["lines"]}
         keys = set()
         for edit in edits:
@@ -1131,6 +1168,9 @@ def calculate_quote(db, qid, data):
         fields["catalogParts"] = price_library.quote_picks(
             db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=True
         )
+        quote_bom.guard_price(line["fields"])
+        quote_bom.guard_price(fields)
+        quote_bom.require_business(quote_bom.selected(fields))
         entry = {"id": line["key"], "name": line["name"], "fields": fields, "factor": item["factor"]}
         if fields.get("series"):
             entry.update(product_code=fields["model"], variant_code=fields["variantCode"])
@@ -1141,7 +1181,13 @@ def calculate_quote(db, qid, data):
 def calculate_sales_price(db, qid, data):
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
-    return quick_quote.calculate_sales(db, COMPANY, list(calculation_rows(doc, data.get("lines"))))
+    checked = list(calculation_rows(doc, data.get("lines")))
+    for line, item in checked:
+        quote_bom.guard_price(line["fields"])
+        fields = item.get("fields")
+        need(isinstance(fields, dict), "请检查选型明细。")
+        quote_bom.guard_price(dict(fields, kind="cabinet"))
+    return quick_quote.calculate_sales(db, COMPANY, checked)
 
 
 def team_quote_ids(db, team):
@@ -1938,6 +1984,11 @@ class Handler(BaseHTTPRequestHandler):
             row, _ = engineering_projects.find(db, COMPANY, member, reference)
             need(row, "此工程尚无板面预览。", 404)
             return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], int(path[1]), plate_review=True))
+        if path == ["bom"] and not read:
+            with db:
+                db.execute("BEGIN")
+                sheet = engineering_projects.local_bom(db, COMPANY, member, reference, data.get("revision"))
+            return self.reply(200, encoded(sheet).encode())
         if path == ["delete"]:
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -2586,7 +2637,8 @@ class Handler(BaseHTTPRequestHandler):
                         calculating = len(rest) == 2 and rest[1] == "calculate" and self.command == "POST"
                         sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
-                        if sales_pricing or remark_preview:
+                        bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
+                        if sales_pricing or remark_preview or bom_preview:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
@@ -2595,6 +2647,8 @@ class Handler(BaseHTTPRequestHandler):
                         elif sales_pricing:
                             # Pricing results already contain the sales totals, without selection fields.
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
+                        elif bom_preview:
+                            return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif remark_preview:
                             result = preview_remark(db, uid(rest[0]), uid(rest[2]), data)
                         elif len(rest) == 2 and rest[1] == "submit" and self.command == "POST":

@@ -342,6 +342,26 @@ def configure(db, company, owner, actor, data, prices, now, save=False):
     need(type(revision) is int and revision == (previous["revision"] if previous else 0),
          "该清单已有更新，请在历史清单中打开最新版。", 409)
     prior = json.loads(previous["snapshot"]) if previous else None
+    result = compose(db, company, actor, key, revision, data, prior, prices)
+    if save:
+        need(db.in_transaction and data.get("check") == result["check"],
+             "清单、规则或价格有更新，请重新预览后保存。", 409)
+        freeze(result, now)
+        db.execute("INSERT INTO material_bom_versions VALUES (?,?,?,?,?,?,?,?)",
+                   (company, owner, key, revision + 1, result["title"], actor, now, encoded(result)))
+    return visible(result, prices)
+
+
+def freeze(result, now):
+    need(not result["warnings"], "请先处理清单中的冲突。")
+    result.pop("check")
+    result.update(created=now, revision=result["revision"] + 1)
+    for event in result["events"]:
+        event.update(created=now, actor=result["actor"])
+
+
+def compose(db, company, actor, key, revision, data, prior, prices):
+    """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -386,16 +406,5 @@ def configure(db, company, owner, actor, data, prices, now, save=False):
                   changes=changes(base, latest), comparison=comparison, document=key, title=title,
                   revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
                   cabinet=cabinet)
-    check = hashlib.sha256(encoded(result).encode()).hexdigest()
-    if save:
-        need(db.in_transaction and data.get("check") == check,
-             "清单、规则或价格有更新，请重新预览后保存。", 409)
-        need(not latest["warnings"], "请先处理清单中的冲突。")
-        result.update(created=now, revision=revision + 1)
-        for event in events:
-            event.update(created=now, actor=actor)
-        db.execute("INSERT INTO material_bom_versions VALUES (?,?,?,?,?,?,?,?)",
-                   (company, owner, key, revision + 1, title, actor, now, encoded(result)))
-    else:
-        result["check"] = check
-    return visible(result, prices)
+    result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
+    return result

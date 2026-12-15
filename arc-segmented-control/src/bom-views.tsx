@@ -77,10 +77,10 @@ export function Tree({sheet,items,edit}:ViewProps){
   const price=sheet.total!==undefined;
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
-      <small>柜体本体 × {sheet.units} 台 · 本体费用另计</small></div>
+      <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
     <table>
       <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>
-        {price&&<><th>核算单价</th><th>金额</th></>}{edit&&<th>总成</th>}</tr></thead>
+        {price&&<><th>物料单价</th><th>金额</th></>}{edit&&<th>总成</th>}</tr></thead>
       <tbody>
         {Array.from(sections(sheet.rows)).map(([name,rows],index)=>{
           let i=0;
@@ -98,7 +98,8 @@ export function Tree({sheet,items,edit}:ViewProps){
                 </div></td>
                 <td>{r.source}{r.mode!=="leaf"&&<small>{r.mode==="children"?"子件汇总":"总成核价"}</small>}</td>
                 <td>{r.perUnit} {r.unit}</td><td>{r.quantity} {r.unit}</td>
-                {price&&<><td>{r.charged?money(r.unitCost):"—"}</td>
+                {price&&<><td>{r.charged?money(r.unitCost):"—"}
+                  {r.charged&&r.mode!=="children"&&<small>{r.unitCost==null?"缺价":r.basis}</small>}</td>
                   <td>{!r.charged?"仅展开":money(r.total)}{r.charged&&r.mode==="children"&&<small>汇总值</small>}</td></>}
                 {edit&&<td>{r.measure!=="metre"&&<button type="button" className="bom-text"
                   onClick={()=>edit({type:"assembly",row:r})} aria-label={"设置组成 "+r.name}>

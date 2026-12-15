@@ -52,6 +52,7 @@ export interface EngineeringTask extends EngineeringSummary {
   supplements: Original[];
   assignedToMe: boolean;
   specs: Record<SpecKey, string>;
+  materialBom?: import("./bom-data").Sheet;
   parts: Record<"accessory" | "auxiliary" | "standard",
     { code?: string; name: string; specification?: string; version?: string; unit?: string; perUnit: number }[]>;
   events: { action: string; actor: string; note: string; at: string }[];
@@ -126,6 +127,7 @@ export interface CabinetPreview extends CabinetSpec {
   message: string;
   created: string;
   parts: CabinetPart[] | null;
+  materialBom?: import("./bom-data").Sheet;
   standardParts: EngineeringTask["parts"]["standard"];
   holes: CabinetHole[];
   meshUrl: string | null;
@@ -399,6 +401,8 @@ export const getModelProjects = (signal: AbortSignal) =>
   request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, signal);
 export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
+export const previewLocalBom = (id: string, revision: number) =>
+  request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision });
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);
 export const deleteLocalModelProject = (id: string) =>

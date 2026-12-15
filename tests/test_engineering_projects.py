@@ -489,6 +489,24 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def test_local_bom_reads_a_ready_revision_only_and_keeps_draft(self):
+        from test_quote_bom import library
+        library(self.server.db_path)
+        key, view, draft = self.local_archive()
+        draft["dimensions"]["height"] = "910"
+        pending = {"base": view["workingDraft"]["base"], "version": view["workingDraft"]["version"], "value": draft}
+        change = self.project(key, "/draft", pending)
+        result = self.project(key, "/bom", {"revision": 1})
+        self.assertEqual(result["spec"]["height"], 700)
+        self.assertEqual(result["units"], 1)
+        self.assertTrue(result["rows"])
+        self.assertNotIn("price", result["rows"][0])
+        self.assertEqual(self.project(key)["workingDraft"]["version"], change["version"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM material_bom_versions").fetchone()[0], 0)
+        self.denied(409, lambda: self.project(key, "/bom", {"revision": 2}))
+        self.server.engineering_user = "xu"
+        self.denied(404, lambda: self.project(key, "/bom", {"revision": 1}))
+
     def test_unchanged_local_save_keeps_the_revision_with_cad_offline(self):
         key, view, value = self.local_archive()
         value["dimensions"]["height"] = "0700.0"

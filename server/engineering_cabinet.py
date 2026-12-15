@@ -208,6 +208,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
                              sheets, double=model == "AE-202"),
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
         "standardParts": payload.get("standardParts"),
+        **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
     }

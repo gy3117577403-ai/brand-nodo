@@ -36,16 +36,17 @@ export function StandardBadge({item,info,scope,open}: BadgeProps & { open?: ()=>
     <span className="std-tag" data-mode={mode} title={title}>{content}</span>;
 }
 
-export function useParts() {
+export function useParts(enabled=true) {
   const [items, setItems] = useState<PriceRecord[]>([]);
   const [error, setError] = useState("");
   useEffect(()=>{
+    if(!enabled)return;
     const source = new AbortController();
     Promise.all([loadPrices("accessory",undefined,source.signal),loadPrices("auxiliary",undefined,source.signal)])
       .then(groups=>setItems(groups.flatMap(group=>group.items.filter(i=>i.selectable))))
       .catch(e=>{if(!source.signal.aborted)setError(errorText(e));});
     return ()=>source.abort();
-  },[]);
+  },[enabled]);
   return {items,error};
 }
 

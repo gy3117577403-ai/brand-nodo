@@ -2,22 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, History, ListTree, Plus, RotateCcw, Undo2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { materialRequest, type MaterialCatalog } from "./price-library-api";
+import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price-library-api";
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
-import { freshDraft, type Draft, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
 import { Adjust, Params } from "./bom-forms";
 import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
 import "./bom.css";
 
-type Props={info:MaterialCatalog; scope:string;initial?:PreviewStart;close:()=>void};
+type Link = { sheet:Sheet; plan:Plan; items:PriceRecord[]; templates:Version[];
+  compute:(plan:Plan, signal?:AbortSignal)=>Promise<Sheet>; apply:(plan:Plan)=>void };
+type Props={link?:Link;info:MaterialCatalog; scope:string;initial?:PreviewStart;close:()=>void};
 const tabs = {actual:"实际配置",bom:"BOM 清单",log:"调整记录"};
 type Exit = "new"|"close"|Version;
 
-export function BomStudio({info,scope,initial,close}:Props) {
-  const {items,error:loadError}=useParts();
-  const [draft,setDraft]=useState(()=>freshDraft(info,scope,initial));
-  const [sheet,setSheet]=useState<Sheet>();
+export function BomStudio({info,scope,initial,close,link}:Props) {
+  const {items:library,error:loadError}=useParts(!link);
+  const items=link?.items||library;
+  const [draft,setDraft]=useState<Draft>(()=>link ? {document:link.sheet.document,revision:link.sheet.revision,
+    title:link.sheet.title,units:link.sheet.units,spec:link.sheet.spec,steps:link.plan.steps,template:link.plan.template}
+    :freshDraft(info,scope,initial));
+  const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
+  const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
+    :materialRequest<Sheet>("bom",v,signal);
   const [page,setPage]=useState<Page>("actual");
   const [panel,setPanel]=useState<Panel>();
   const [busy,setBusy]=useState(false);
@@ -38,7 +45,7 @@ export function BomStudio({info,scope,initial,close}:Props) {
     if(sheet||readonly||invalid)return;
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
-      materialRequest<Sheet>("bom",draft,controller.signal)
+      compute(draft,controller.signal)
         .then(output=>{if(!controller.signal.aborted)setSheet(output);})
         .catch(e=>{if(!controller.signal.aborted)setError(errorText(e));});
     },140);
@@ -65,7 +72,7 @@ export function BomStudio({info,scope,initial,close}:Props) {
   function adjust(step:Step){
     void run(async()=>{
       const next={...draft,steps:[...draft.steps,{...step,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}]};
-      const output=await materialRequest<Sheet>("bom",next);
+      const output=await compute(next);
       setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
       setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
     });
@@ -78,6 +85,10 @@ export function BomStudio({info,scope,initial,close}:Props) {
   }
   function save(){
     if(!sheet?.check||sheet.warnings.length||readonly)return;
+    if(link){
+      link.apply({steps:draft.steps,template:draft.template,check:sheet.check});
+      return;
+    }
     void run(async()=>{
       const data=await materialRequest<Sheet>("bom-save",{...draft,check:sheet.check});
       openSnapshot(data);setMessage("已保存 V"+data.revision);
@@ -109,13 +120,13 @@ export function BomStudio({info,scope,initial,close}:Props) {
   }
   const View=page==="actual"?Actual:page==="bom"?Tree:Log;
   const edits=Object.keys(sheet?.edits||{}).length;
-  const title=versions?"历史清单":"非标与 BOM"+(draft.revision?" · V"+draft.revision:"");
+  const title=link?"调整物料 BOM":versions?"历史清单":"非标与 BOM"+(draft.revision?" · V"+draft.revision:"");
   return <Dialog open onOpenChange={open=>{if(!open)back();}}>
     <DialogContent className="arc-workbench-theme mat-dialog bom-dialog" title={title} closeLabel="关闭"
-      description={versions?"按账号保存 · 已存版本保持原价与用量":readonly?"已保存快照 · "+sheet?.actor:"仅调整本清单 · 不写入报价或工程"}
+      description={link?"沿用报价明细的柜型、尺寸和台数":versions?"按账号保存 · 已存版本保持原价与用量":readonly?"已保存快照 · "+sheet?.actor:"仅调整本清单 · 不写入报价或工程"}
       onCloseAutoFocus={e=>{if(focus.current?.isConnected){e.preventDefault();focus.current.focus({preventScroll:true});}}}>
       <div className="bom-layout" data-focused={!!panel||!!versions||undefined}>
-        <Params draft={draft} info={info} snapshot={readonly?sheet?.cabinet:undefined} disabled={locked||readonly||!!panel||!!versions} patch={patch}/>
+        <Params draft={draft} info={info} snapshot={readonly?sheet?.cabinet:undefined} disabled={!!link||locked||readonly||!!panel||!!versions} patch={patch}/>
         <div className="bom-work">
           {versions?<div className="bom-scroll"><HistoryList versions={versions} load={v=>exit(v)} busy={locked}/></div>
           :panel&&sheet?<Adjust panel={panel} sheet={sheet} items={items} info={info} busy={busy}
@@ -146,16 +157,27 @@ export function BomStudio({info,scope,initial,close}:Props) {
             <Button type="button" size="sm" onClick={()=>setDiscard(undefined)}>保留修改</Button></>
           :versions?<Button type="button" size="sm" variant="secondary" disabled={busy} onClick={back}><ChevronLeft size={15}/>返回清单</Button>
           :<>
+            {link?<>{!!link.templates.length&&<select aria-label="带入我的清单" className="bom-template"
+              value={draft.template?draft.template.document+"@"+draft.template.revision:""} disabled={busy}
+              onChange={e=>{
+                const choice=link.templates.find(v=>v.document+"@"+v.revision===e.target.value);
+                if(draft.steps.length&&!window.confirm("带入后将替换当前未保存的物料调整，继续吗？"))return;
+                patch({steps:[],template:choice?{document:choice.document,revision:choice.revision}:undefined});
+              }}>
+              <option value="">当前明细 · 可带入我的清单</option>
+              {link.templates.map(v=><option key={v.document+"@"+v.revision} value={v.document+"@"+v.revision}>
+                {v.title} · V{v.revision}</option>)}
+            </select>}</>:<>
             <Button type="button" size="sm" variant="ghost" disabled={busy}
               onClick={()=>void run(async()=>setVersions(await materialRequest<Version[]>("bom")))}><History size={15}/>历史清单</Button>
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>exit("new")}><Plus size={15}/>新建</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>exit("new")}><Plus size={15}/>新建</Button></>}
             {!readonly&&draft.steps.length>0&&<Button type="button" size="sm" variant="ghost" disabled={busy}
               onClick={()=>patch({steps:draft.steps.slice(0,-1)})}><Undo2 size={14}/>撤销上步</Button>}
-            <small className="bom-fill" role="status">{message||(!readonly&&dirty?"未保存":"")}</small>
+            <small className="bom-fill" role="status">{message||(link?"随明细一起保存":!readonly&&dirty?"未保存":"")}</small>
             {readonly?historical?<small>历史版本 · 只读</small>:
               <Button type="button" size="sm" disabled={busy} onClick={reprice}><RotateCcw size={14}/>按现价继续调整</Button>
             :<Button type="button" size="sm" onClick={save} disabled={locked||!sheet||!!alert||!!sheet.warnings.length}>
-              <ListTree size={16}/>{busy?"处理中…":"保存版本"}</Button>}
+              <ListTree size={16}/>{busy?"处理中…":link?"应用到明细":"保存版本"}</Button>}
           </>}
         </div>
       </>}

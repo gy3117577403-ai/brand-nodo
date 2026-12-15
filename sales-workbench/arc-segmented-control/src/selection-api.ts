@@ -32,6 +32,7 @@ export type SpecKey =
   | "requirements"
   | "drawingNo"
   | "baseHeight"
+  | "doorHinge"
   | "structure";
 export type Specs = Record<SpecKey, string> & {
   series?: string;
@@ -41,6 +42,10 @@ export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
+  materialBom?: import("./bom-data").Sheet;
+  bomPlan?: import("./bom-data").Plan;
+  bomEnabled?: boolean;
+  detachBom?: boolean;
 };
 export type LineStatus = "draft" | "confirmed" | "missing" | "submitted";
 export type EngineeringReview = {
@@ -173,6 +178,8 @@ class ApiError extends Error {
     super(message);
   }
 }
+export const previewLineBom = <T>(quote:string,line:string,data:unknown)=>
+  request<T>("/quotes/"+quote+"/lines/"+line+"/bom-preview","POST",data);
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = {};
@@ -294,6 +301,12 @@ export async function saveSelection(
     status,
     reason,
     unitPriceCents,
+  });
+}
+export const costingUrl = (id: string) => origin+"/costing?receipt="+encodeURIComponent(id);
+export function sendToCosting(id: string, lines: SelectionLine[]) {
+  return request<SelectionDoc>("/quotes/" + id + "/submit", "POST", {
+    lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
 export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[]) {
