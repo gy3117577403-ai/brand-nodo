@@ -6,6 +6,8 @@ import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import {crossSteps} from "./crossbar-layout";
+import type {ApplyCross} from "./crossbar-studio";
 import {innerSteps} from "./inner-door-layout";
 import type {ApplyInner} from "./inner-door-studio";
 import {deltaSteps} from "./interior-layout";
@@ -178,19 +180,28 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     showItem(leaf?{id:leaf.item}:undefined);
     setSheet(output);setDraft(next);setDirty(true);setError("");setMessage(remove?"已移除内门组件":"已更新内门组件");
   };
-  const applyInside:ApplyInside=async(entries,fixing,focus)=>{
+  const applyRows=async(kind:"crossbars"|"interior",steps:Step[],count:number,fixing:Fixing,focus?:string)=>{
     if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
-    const steps=deltaSteps(sheet,items,entries);
-    steps.push({type:"linkage",id:sheet.spec.model,settings:{...sheet.linkage.settings,fixing},reason:"柜内安装 · 调整位置"});
+    const label=kind==="crossbars"?"面板与支架":"柜内安装";
+    steps.push({type:"linkage",id:sheet.spec.model,settings:{...sheet.linkage.settings,fixing},reason:label+" · 调整位置"});
     const performed=new Date().toISOString();
     const next={...draft,steps:[...draft.steps,...steps.map(s=>({...s,performed,spec:draft.spec,units:draft.units}))]};
     const output=await compute(next);
-    const issue=output.fixingPlan?.interior?.parts.find(p=>p.issue);
+    const layout=output.fixingPlan?.[kind];
+    const issue=layout?.parts.find(p=>p.issue);
     if(issue)throw new Error(issue.name+" · "+issue.issue);
-    if((output.fixingPlan?.interior?.parts.length??0)!==entries.length)throw new Error("清单用量已变化，请重新核对");
-    const selected=output.fixingPlan?.interior?.parts.find(p=>p.item+"/"+p.index===focus);
+    if((layout?.parts.length??0)!==count)throw new Error("清单用量已变化，请重新核对");
+    const selected=layout?.parts.find(p=>p.item+"/"+p.index===focus);
     showItem(selected?{id:selected.item,index:selected.index}:undefined);
-    setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新柜内件");
+    setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新"+(kind==="crossbars"?label:"柜内件"));
+  };
+  const applyInside:ApplyInside=async(entries,fixing,focus)=>{
+    if(!sheet)throw new Error("清单正在更新");
+    await applyRows("interior",deltaSteps(sheet,items,entries),entries.length,fixing,focus);
+  };
+  const applyCross:ApplyCross=async(entries,fixing,focus)=>{
+    if(!sheet)throw new Error("清单正在更新");
+    await applyRows("crossbars",crossSteps(sheet,items,entries),entries.length,fixing,focus);
   };
   function undoLast(){
     let n=draft.steps.length-1;
@@ -198,8 +209,8 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     if(last?.reason?.startsWith("内门组件 · ")&&last.performed){
       while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason===last.reason)n--;
     }
-    if(last?.reason==="柜内安装 · 调整位置"&&last.performed){
-      while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith("柜内安装 · "))n--;
+    for(const label of ["柜内安装 · ","面板与支架 · "])if(last?.reason===label+"调整位置"&&last.performed){
+      while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith(label))n--;
     }
     patch({steps:draft.steps.slice(0,n)});
   }
@@ -209,7 +220,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
       settings:{...preview.linkage!.settings,fixing}}):undefined;
-    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
+    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

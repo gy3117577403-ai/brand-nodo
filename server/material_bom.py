@@ -430,7 +430,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
         layout = ae_fixings.attach(result, fixing_settings)
-        if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor")):
+        if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor") or layout.get("crossbars")):
             result["warnings"].extend(x for x in layout["issues"] if x not in result["warnings"])
             # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.
             if layout.get("outfit", {}).get("kits") or layout.get("innerDoor", {}).get("kits"):

@@ -66,8 +66,8 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
 
 function cabinetParts(mounts:Mount[]){
   const fixed:Part[]=[];
-  for(const m of mounts)if(m.interior||m.inner){
-    const [x,y,z,X,Y,Z]=(m.interior??m.inner!).bounds;
+  for(const m of mounts)if(m.interior||m.inner||m.crossbar){
+    const [x,y,z,X,Y,Z]=(m.interior??m.inner??m.crossbar!).bounds;
     fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
   }
   return fixed;
@@ -82,9 +82,19 @@ function attachment(m:Mount,gauge:number) {
 export function checkDoorClearance(mounts:Mount[],spec:Spec) {
   const fixed=cabinetParts(mounts);
   if(!fixed.length)return;
-  for(const p of fixed)if(p.item?.interior)for(const q of fixed)if(q.item?.inner&&p.box.intersectsOBB(q.box)){
-    p.item.issue||="与"+q.name+"重叠";
-    q.item.issue||="与"+p.name+"重叠";
+  for(const p of fixed)for(const q of fixed){
+    const a=p.item!,b=q.item!;
+    if(!(a.interior&&b.inner||a.crossbar&&(b.inner||b.interior)))continue;
+    if(p.box.intersectsOBB(q.box)){
+      a.issue||="与"+q.name+"重叠";
+      b.issue||="与"+p.name+"重叠";
+    }else if(a.crossbar&&b.inner?.kind==="leaf"){
+      const box=a.crossbar.bounds,door=b.inner.bounds;
+      if(box[4]<=door[1]&&box[5]>door[2]&&box[2]<door[5]){
+        a.issue||="挡住内门开合，请向柜内移动";
+        b.issue||="开门时请避开"+p.name;
+      }
+    }
   }
   const axis={x:axisOf(spec),y:8.5};
   for(const m of mounts){

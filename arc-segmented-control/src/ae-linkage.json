@@ -6,6 +6,13 @@
     "MS813": { "AE-101": 52.5, "AE-202": 35 },
     "MS821": { "AE-101": 56, "AE-202": 38 }
   },
+  "crossbars": {
+    "panel":"FJ.AE.1UMB", "bracket":"FJ.AE.ATZJ1",
+    "width":498, "height":69, "pitchX":476, "pitchZ":25,
+    "front":22.5, "rear":27.5, "spacing":100, "limit":12,
+    "panelShape":{"gauge":2, "min":0, "max":10, "ear":2},
+    "bracketShape":{"gauge":1.5, "min":-10.5, "max":36, "ear":36}
+  },
   "innerDoor": {
     "codes":{"leaf":"AE04.600.800.02","post03":"AE04.600.800.03","post0301":"AE04.600.800.03.01"},
     "defaults":{"hand":"left","recess":80,"axis":5,"pivot":0},

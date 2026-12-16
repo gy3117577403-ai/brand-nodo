@@ -1,3 +1,4 @@
+import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
 import {checkDoorClearance} from "./lock-clearance";
@@ -14,10 +15,11 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.crossbar ? crossLabel(m.crossbar) : m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
+  if(crossModel(m))return "crossbar";
   if(innerModel(m))return "innerDoor";
   if(insideModel(m))return "interior";
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
@@ -33,7 +35,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -99,6 +101,12 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if(kind==="crossbar"){
+      const group=fix?.crossbars?.parts.filter(p=>p.item===row.id&&p.code===row.code);
+      if(!group||group.length!==count){fail("此版本没有对应的面板与支架定位");continue;}
+      for(const p of group)mounts.push(crossMount(p,material));
+      continue;
+    }
     if(kind==="innerDoor"){
       const view=fix?.innerDoor;
       const p=view?.parts.find(p=>p.item===row.id&&p.code===row.code);

@@ -1,6 +1,7 @@
 import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
 import * as T from "three";
+import {seatCrossbar} from "./crossbar-geometry";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
 import { piercedPanel } from "./fitting-panel";
@@ -289,7 +290,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.inner)placeInner(object,m.inner);
+  if(m.crossbar)seatCrossbar(object,m.crossbar.code,m.crossbar.centre);
+  else if(m.inner)placeInner(object,m.inner);
   else if(m.interior)positionInside(object,m.interior);
   else if(m.outfit)positionOutfit(object,m,false);
   else if (m.hardware==="seal") {
@@ -332,7 +334,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
 }
 export function disposeTree(root: T.Object3D) {
   root.traverse(o => {
-    if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.LineSegments) {
+    if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Line) {
       o.geometry.dispose();
       o.material.dispose();
     }

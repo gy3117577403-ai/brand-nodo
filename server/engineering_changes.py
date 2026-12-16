@@ -14,6 +14,7 @@ import quote_bom
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
+import ae_crossbars
 from workspace_common import encoded, need, string
 
 
@@ -232,6 +233,9 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
                 f" · {rule['turn']*90}° · {mode}{status}")
 
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
+    if any(p.get("crossbars") for p in plans):
+        append("1U 面板与支架", *(ae_crossbars.describe(p["crossbars"]) if p.get("crossbars") else "无" for p in plans))
+        plans = [{k: v for k, v in p.items() if k != "crossbars"} for p in plans]
     label = ("内门组件" if any(p.get("innerDoor") for p in plans) else
              "柜内安装" if any(p.get("interior") for p in plans) else
              "底座与防雨" if any(p.get("outfit") for p in plans) else "壁挂与吊装")

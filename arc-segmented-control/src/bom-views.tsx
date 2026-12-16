@@ -25,6 +25,7 @@ export function Summary({sheet:s}:{sheet:Sheet}){
 }
 
 import {mountLabel} from "./inner-door-layout";
+import {crossLabel} from "./crossbar-layout";
 import {faceNames,kit} from "./interior-layout";
 import {sides} from "./outfit-layout";
 
@@ -32,15 +33,18 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
   const p=parts?.[0];
   const inside=!r.depth?sheet.fixingPlan?.interior?.parts.filter(v=>v.item===r.id):undefined;
+  const bars=!r.depth?sheet.fixingPlan?.crossbars?.parts.filter(v=>v.item===r.id):undefined;
   const door=sheet.fixingPlan?.innerDoor;
   const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
-  const fitted=inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
+  const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const explanation=r.innerFollower?"随内门板带入":r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
+    ...(bars?.length?[["柜内横装",bars.map(b=>crossLabel(b)+(b.issue?" · "+b.issue:"")).join("、")],
+      ["安装点","每件 4 处 · 476 × 25 mm · 固定支承待核，柜板不开孔"]]:[]),
     ...(inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
       inner.kind==="leaf"?["四窗","362 × 48 mm · 距顶 46 mm"]:["种焊定位",inner.studs.map(v=>v[2]).join(" / ")+" mm（距底）"]]:[]),
     ...(inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],

@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import ae_outfit
 import ae_interior
 import ae_inner_door
+import ae_crossbars
 import engineering_openings as openings
 import material_fittings
 from workspace_common import need
@@ -23,13 +24,15 @@ def mm(x):
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor", "crossbars"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
 
     def dimension(value, lo, hi):
         need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
         return mm(value)
 
     result = {}
+    if "crossbars" in raw:
+        result["crossbars"] = ae_crossbars.options(raw["crossbars"])
     if "innerDoor" in raw:
         result["innerDoor"] = ae_inner_door.options(raw["innerDoor"])
     if "interior" in raw:
@@ -64,6 +67,8 @@ def kind(row):
     if code == RING and row.get("modelCode") == "AE-PUR-" + RING:
         return "ring"
     if code == row.get("modelCode"):
+        if code in ae_crossbars.CODES:
+            return "crossbars"
         if code in ae_inner_door.KINDS:
             return "innerDoor"
         if code in ae_interior.CODES:
@@ -74,7 +79,7 @@ def kind(row):
 def explicit_rows(db, company, parts):
     """Pre-BOM handoffs can position only verified, explicitly selected hardware."""
     for part in parts:
-        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS, *ae_interior.CODES, *ae_inner_door.KINDS) or part.get("version") != 1 or part.get("trialFit"):
+        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS, *ae_interior.CODES, *ae_inner_door.KINDS, *ae_crossbars.CODES) or part.get("version") != 1 or part.get("trialFit"):
             continue
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
                             (company, part["id"])).fetchone()
@@ -101,7 +106,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     t = stock.get("wrap", {}).get("thickness", t)
     top = stock.get("top", {}).get("thickness", spec["thickness"])
     mirror = spec["model"] == "AE-101" and spec["hinge"] == "right"
-    groups = {key: [] for key in ("wall", "ring", "plate", "interior", "innerDoor", *ae_outfit.CODES)}
+    groups = {key: [] for key in ("wall", "ring", "plate", "interior", "innerDoor", "crossbars", *ae_outfit.CODES)}
     for row in sheet["rows"]:
         key = kind(row)
         if not row["depth"] and key:
@@ -191,6 +196,10 @@ def plan(sheet, manual=(), override=None, stock=None):
                                       stock, t, blocks, extra.get("interior"))
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])
+    if groups["crossbars"]:
+        layout = ae_crossbars.arrange(groups["crossbars"], spec, config.get("crossbars", {}), stock, t, extra)
+        extra["crossbars"] = layout
+        issues.extend(layout["issues"])
     # A conflicting group is never sent to the CAD worker as a partial set of holes.
     return dict(settings=config, wrap=t, top=top, stations=stations, **extra,
                 holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))
@@ -244,7 +253,7 @@ def read_archive(sheet, payload):
         plan = payload.get("fixingPlan", {})
         def historical(row):
             key = kind(row)
-            absent = (key in ae_outfit.CODES and not plan.get("outfit")) or (key in ("interior", "innerDoor") and not plan.get(key))
+            absent = (key in ae_outfit.CODES and not plan.get("outfit")) or (key in ("interior", "innerDoor", "crossbars") and not plan.get(key))
             return row["depth"] or not key or (absent and (row["id"] in selected or row["code"] in prior))
         sheet["rows"] = [r for r in sheet["rows"] if historical(r)] + payload["fixingRows"]
     elif "fixingPlan" not in payload:
@@ -267,6 +276,8 @@ def describe(layout):
         groups.append(f"{name} · {mode} · {cuts} · {coords}")
     if layout.get("outfit"):
         groups.append(ae_outfit.describe(layout["outfit"]))
+    if layout.get("crossbars"):
+        groups.append(ae_crossbars.describe(layout["crossbars"]))
     if layout.get("innerDoor"):
         groups.append(ae_inner_door.describe(layout["innerDoor"]))
     if layout.get("interior"):

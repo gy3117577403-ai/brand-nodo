@@ -1,3 +1,4 @@
+import {crossCodes} from "./crossbar-layout";
 import {inner,innerAvailable,innerCodes} from "./inner-door-layout";
 import {insideCodes} from "./interior-layout";
 import {isRoof,outfitCodes} from "./outfit-layout";
@@ -71,7 +72,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
       }
     }
     onChange(chosen);
-    if (isAE(model) && [...innerCodes,...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
+    if (isAE(model) && [...crossCodes,...innerCodes,...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
     else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }

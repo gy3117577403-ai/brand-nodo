@@ -5,9 +5,9 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
-const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
+const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
 const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
 const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
@@ -26,6 +26,8 @@ const inside=await import("../arc-segmented-control/src/interior-layout.ts");
 const {insideMarkers}=await import("../arc-segmented-control/src/interior-geometry.ts");
 const doors=await import("../arc-segmented-control/src/inner-door-layout.ts");
 const {innerTravel,placeInner}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
+const bar=await import("../arc-segmented-control/src/crossbar-layout.ts");
+const {seatCrossbar,crossMarkers,crossFrame}=await import("../arc-segmented-control/src/crossbar-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -108,6 +110,106 @@ test("Optional sleeves replace welds and stay concentric through rotation",()=>{
       assert.ok(count>12);
     }
     disposeTree(base);
+  }
+});
+
+const bars=bar.crossCodes.map(code=>({...make(code,code),targets:["AE-101","AE-202"]}));
+test("Crossbar slot centres match their ear plane and the raw folded parts keep their size",()=>{
+  for(const material of bars){
+    const panel=material.code===bar.cross.panel;
+    const ear=panel?2:36;
+    const part={vertices:[[0,0,panel?0:-10.5],[498,0,ear],[0,69,panel?10:36]],triangles:[[0,1,2]]};
+    const mesh=accessory({parts:[part]},{id:material.code,material,profile:"panel",hardware:"crossbar"});
+    for(const centre of [[300,130,400],[580,178,530],[300,130,400]]){
+      seatCrossbar(mesh,material.code,centre);
+      crossMarkers(mesh,true);
+      const marks=mesh.children[1].children,points=bar.crossPoints(...centre);
+      assert.equal(marks.length,4);
+      const local=mesh.children[0];
+      const world=(x,y,z)=>local.localToWorld(mesh.position.clone().set(x,y,z)).toArray().map(n=>Math.round(n*100)/100);
+      for(const [i,[x,y]] of [[11,22],[11,47],[487,22],[487,47]].entries()){
+        assert.deepEqual(world(x,y,ear),points[i]);
+        assert.ok(marks[i].getWorldPosition(mesh.position.clone()).distanceTo(mesh.position.clone().fromArray(points[i]))<1e-6);
+      }
+      assert.equal(world(498,0,0)[0]-world(0,0,0)[0],498);
+      assert.equal(world(0,69,0)[2]-world(0,0,0)[2],69);
+      assert.equal(world(0,0,part.vertices[2][2])[1]-world(0,0,part.vertices[0][2])[1],panel?10:46.5);
+      crossMarkers(mesh,false);
+      assert.equal(mesh.children[1].visible,false);
+    }
+    disposeTree(mesh);
+  }
+});
+test("Changing cabinets disposes each front and side guide",()=>{
+  const frame=crossFrame(spec);
+  assert.equal(frame.children.length,6);
+  let released=0;
+  for(const line of frame.children){
+    line.material.addEventListener("dispose",()=>released++);
+    line.geometry.addEventListener("dispose",()=>released++);
+  }
+  disposeTree(frame);
+  assert.equal(released,12);
+});
+const barRow=(m,lift=0,offset=0)=>({id:m.id,code:m.code,position:{lift,offset}});
+test("Changing SKU preserves all four slot centres, while height and depth follow cabinet size",()=>{
+  for(const s of [spec,double]){
+    const one=bars.map(m=>bar.planCrossbars(s,[barRow(m,75,20)]).parts[0]);
+    assert.deepEqual(one[0].points,one[1].points);
+    assert.deepEqual(one[1].centre,[s.width/2,142.5,s.height/2+75]);
+    const next=bar.planCrossbars({...s,height:s.height+200,depth:310},[barRow(bars[1],75,20)]);
+    assert.deepEqual(next.parts[0].centre,[s.width/2,172.5,s.height/2+175]);
+    assert.deepEqual(next.parts[0].size,[498,69,46.5]);
+    const doc=sheet([[bars[0]],[bars[1]]],s);
+    assert.equal(planAssembly(doc,bars).mounts.length,0);
+    const crossbars=bar.planCrossbars(s,[barRow(bars[0],100),barRow(bars[1],-100)]);
+    doc.fixingPlan={crossbars,stations:[],settings:defaultFixing};
+    const trial=planAssembly(doc,bars);
+    assert.equal(trial.mounts.length,2);
+    assert.ok(trial.mounts.every(m=>fixedToBody(m)&&!m.issue));
+    assert.equal(planAssembly(doc,bars,[{id:bars[1].id,placement:{}}]).mounts.length,1);
+    assert.equal(planAssembly(doc,bars.map(m=>({...m,version:2}))).mounts.length,0);
+  }
+});
+test("Adding, copying and snapping rows respects pitch, stock, depth and current positions",()=>{
+  const p=barRow(bars[0],0,21);
+  const plan=bar.planCrossbars(spec,[p]);
+  assert.deepEqual(bar.newCrossPosition(spec,plan,p.code,p.position,true),{lift:-100,offset:21});
+  const short={...spec,height:112};
+  assert.equal(bar.newCrossPosition(short,bar.planCrossbars(short,[p]),p.code,p.position,true),undefined);
+  const pair=bar.planCrossbars(spec,[p,barRow(bars[1],100)]);
+  assert.deepEqual(bar.moveCrossbar(pair.parts[1],pair,spec,-101,19,true).position,{lift:-100,offset:21});
+  assert.deepEqual(bar.moveCrossbar(pair.parts[1],pair,spec,-101,19,false).position,{lift:-101,offset:19});
+  assert.deepEqual(bar.moveCrossbar(pair.parts[1],pair,spec,800,-300,true).position,{lift:364,offset:-53.5});
+  assert.match(bar.planCrossbars(spec,[p,barRow(bars[1],69-1,42)]).issues[0],/同排/);
+  assert.match(bar.planCrossbars({...spec,width:500},[p]).issues[0],/净宽/);
+  assert.match(bar.planCrossbars(spec,[barRow(bars[1],0,-54)]).issues[0],/进深/);
+});
+test("Row changes restore a removed SKU before setting quantity, without changing saved defaults",()=>{
+  const [a,b]=bars,doc=sheet([[a,2]]);
+  doc.edits={prior:{id:b.id,type:"remove"}};
+  const row=barRow(b);
+  assert.deepEqual(bar.crossSteps(doc,bars,[row]).map(s=>[s.type,s.id,s.qty]),
+    [["remove",a.id,0],["restore","prior",undefined],["quantity",b.id,1]]);
+  const prior={[a.id]:[{lift:125,offset:-15}]};
+  assert.deepEqual(bar.crossSettings([row],prior,[barRow(a)]),{...prior,[b.id]:[row.position]});
+  assert.deepEqual(bar.crossSettings([row],prior),{[b.id]:[row.position]});
+  assert.deepEqual(bar.crossSettings([],prior),{});
+});
+test("Fixed rows are obstacles to moving door accessories and the inner door",()=>{
+  const bin={id:"bin",profile:"box",material:a4,rule:initialRule("box"),hand:"right",
+    x:300,y:397,w:270,h:230,size:[270,230,30]};
+  for(const offset of [-93,0]){
+    const p=bar.planCrossbars(spec,[barRow(bars[0],0,offset)]).parts[0];
+    const m=bar.crossMount(p,bars[0]);
+    checkDoorClearance([bin,m],spec);
+    assert.equal(!!m.issue,offset<0);
+    assert.equal(!!createClearance(spec,[bin,m],defaultMotion).at(closed),offset<0);
+    const {mounts}=doorAssembly(spec,doorPlan(spec,{recess:80}));
+    const reset=bar.crossMount(p,bars[0]);
+    checkDoorClearance([...mounts,reset],spec);
+    assert.equal(!!reset.issue,offset<0);
+    assert.equal(!!mounts.find(m=>m.inner.kind==="leaf").issue,offset<0);
   }
 });
 test("Moving envelopes distinguish the stepped seam, a fitting and a clear open leaf",()=>{

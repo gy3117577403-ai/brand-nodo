@@ -257,9 +257,15 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             hinge_edit = sheet["hingePlan"] != prior.get("hingePlan")
         if not fixing_edit and not hinge_edit and sheet["linkage"]["drive"] == linkage["drive"] and sheet["lockPlan"] == prior.get("lockPlan", []):
             return prior
-        sheet["events"] = [dict(type="linkage", label=("内门定位" if layout.get("innerDoor") else "安装件定位" if layout.get("outfit") or layout.get("interior") else "壁挂与吊装") if fixing_edit else "铰链定位" if hinge_edit else "锁具安装位置",
-                                reason="按工程定位更新装配与开孔" if hinge_edit or fixing_edit else "按工程定位更新锁孔与锁杆",
-                                changes=[], spec=prior["spec"], units=units)]
+        label = "铰链定位" if hinge_edit else "锁具安装位置"
+        reason = "按工程定位更新装配与开孔" if hinge_edit or fixing_edit else "按工程定位更新锁孔与锁杆"
+        if fixing_edit:
+            label = ("内门定位" if layout.get("innerDoor") else "安装件定位"
+                     if layout.get("outfit") or layout.get("interior") else "壁挂与吊装")
+            if layout.get("crossbars") != previous.get("crossbars"):
+                label = "1U 面板与支架"
+                reason = "按工程定位更新柜内横装位置，固定支承待核"
+        sheet["events"] = [dict(type="linkage", label=label, reason=reason, changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)
         sheet["check"] = hashlib.sha256(encoded(sheet).encode()).hexdigest()

@@ -1,0 +1,30 @@
+.fit-links .fit-create.cross-entry {grid-column:1/-1;color:var(--fit-teal);background:var(--fit-tint);}
+.auto-shell .inner-links {flex-wrap:wrap;}
+.auto-shell .inner-links button.inside-launch:first-child:nth-last-child(3) {flex-basis:100%;}
+.cross-layout .fit-work>.fit-switch button {flex:none;min-width:49px;}
+.cross-layout .inner-play i {display:inline-block;width:10px;height:10px;border:2px solid #e99820;
+  border-radius:50%;margin-right:6px;}
+.cross-layout .inner-play span {font-size:13px;white-space:nowrap;}
+.cross-layout .cross-add {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 12px;}
+.cross-layout .cross-add button {display:flex;flex-direction:column;gap:3px;min-height:75px;
+  padding:7px 2px;color:var(--fit-teal);border:1px solid var(--fit-line);}
+.cross-layout .cross-add img {width:100%;height:39px;object-fit:contain;}
+.cross-layout .cross-add span,.cross-layout .cross-edit,.cross-layout .cross-actions {display:flex;align-items:center;gap:5px;}
+.cross-layout .cross-add span {font-size:13px;}
+.cross-layout .cross-add svg {width:15px;height:15px;}
+.cross-layout .inner-parts {max-height:136px;overflow:auto;margin-bottom:12px;}
+.cross-layout .inner-parts button {padding:6px 10px;min-height:34px;font-size:13px;}
+.cross-layout .inner-parts button[data-risk] small {color:var(--overdue,#a33831);}
+.cross-layout .inner-parts button span {display:flex;align-items:center;gap:5px;}
+.cross-layout .inner-parts button span svg {width:15px;height:15px;color:var(--overdue,#a33831);}
+.cross-layout .cross-edit {justify-content:space-between;margin:3px 0;padding-top:10px;border-top:1px solid var(--fit-line);}
+.cross-layout .cross-edit button,.cross-layout .cross-actions button {font-size:13px;min-height:32px;padding:5px 9px;
+  background:var(--fit-tint);color:var(--fit-teal);white-space:nowrap;}
+.cross-layout .cross-actions {margin-top:7px;flex-wrap:wrap;}
+.cross-layout .cross-actions .inner-drop {margin:0 0 0 auto;background:transparent;color:#a33831;}
+.cross-layout fieldset label {margin:7px 0 0;}
+.cross-layout fieldset input[type=range] {height:23px;}
+@container fit-main (max-width:370px){
+  .cross-layout .fit-work>.fit-switch button {padding:5px 6px;}
+  .cross-layout .inner-play span {font-size:12px;}
+}
