@@ -54,6 +54,29 @@ class PreviewHomeTest(unittest.TestCase):
         cls.addClassCleanup(thread.join)
         cls.addClassCleanup(server.shutdown)
 
+    def test_only_local_administrator_can_read_the_fixed_ae_report(self):
+        client = Client(self.origin)
+        url = "/ae-trial.html"
+        self.assertEqual(client.request(url)[1]["Location"], "/login")
+        client.request(home.PICK, form={"identity":"sales"})
+        self.assertEqual(client.request(url)[0], 403)
+        client.request("/logout", form={})
+        client.request(home.PICK, form={"identity":"admin"})
+        self.assertEqual(client.request(url, form={"identity":"admin"})[0], 405)
+        self.assertEqual(client.request(url)[0], 404)
+        path = self.server.db_path.parent.parent / "test-ae-trial.json.gz"
+        path.write_bytes(b"test")
+        self.addCleanup(path.unlink)
+        with patch("ae_trial.report.render", return_value=b"<script>report</script>") as render:
+            status, headers, body = client.request(url)
+            self.assertEqual(status, 200)
+            nonce = headers["Content-Security-Policy"].split("'nonce-",1)[1].split("'",1)[0]
+            self.assertIn(f'<script nonce="{nonce}">report</script>'.encode(),body)
+            render.assert_called_once_with(b"test")
+            self.assertIn("sandbox allow-scripts", headers["Content-Security-Policy"])
+            self.assertEqual(headers["Cache-Control"],"no-store")
+        client.request("/logout", form={})
+
     def test_six_choices_land_in_correct_workspaces_and_logout(self):
         client = Client(self.origin)
         self.assertEqual(client.request("/")[1]["Location"], "/login")

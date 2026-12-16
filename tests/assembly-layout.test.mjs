@@ -8,7 +8,7 @@ const hook=registerHooks({resolve(name, context, next) {
   return next(["./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
-const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
+const {defaultLink,rodProfile,foamPath,balancedLift}=await import("../arc-segmented-control/src/ae-linkage.ts");
 const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
 const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
@@ -596,6 +596,24 @@ function linked(inputs={},dimensions={}) {
   s.linkage={settings:{...defaultLink,...inputs}};
   return planAssembly(s,[seal,big,short,long]);
 }
+test("A short cabinet can trial a balanced shaft without changing the default gaps or rigid ends",()=>{
+  for(const reverse of [true,false]){
+    const c={...defaultLink,reverse};
+    const original=linked(c,{height:550});
+    assert.match(original.checks[0].reason,/直杆段不足/);
+    const lock=original.mounts.find(m=>m.material.id===big.id);
+    const lift=balancedLift(lock.y,lock.rotation,544,c);
+    assert.equal(lift,15);
+    const fixed=linked({...c,lift},{height:550});
+    assert.deepEqual(fixed.checks,[]);
+    assert.deepEqual(fixed.mounts.filter(m=>m.rod).map(m=>m.h),[230.5,230.5]);
+    assert.equal(c.lift,0);
+    assert.equal(balancedLift(247,0,494,c),undefined);
+    assert.equal(balancedLift(272,0,544,{...c,automatic:false}),undefined);
+    assert.equal(balancedLift(272,2,544,c),-15);
+    assert.equal(balancedLift(397,0,794,c),undefined);
+  }
+});
 test("link rods to the real shaft point and holding gaps, not half the outer height",()=>{
   for (const height of [801,1100,1200,1700]) for (const reverse of [true,false]) {
     const {mounts,checks}=linked({lift:21,topGap:26,bottomGap:38,reverse},{height});
@@ -1163,6 +1181,16 @@ const int=inside.kit;
 function item(code,id,face,across=0,along=0,pair=0){
   return {id,code,position:{face,across,along,pair}};
 }
+test("A tight side rail clears the central lock or hinge, with saved positions still authoritative",()=>{
+  for(const hinge of ["left","right"]){
+    for(const [code,len] of Object.entries(inside.rails)){
+      const s={...internalSpec,height:800,depth:len+23,hinge};
+      assert.deepEqual([0,1,2].map(i=>inside.defaultPosition(code,i,s).across),[75,75,-75]);
+      assert.equal(inside.defaultPosition(code,0,{...s,depth:len+73}).across,0);
+      assert.equal(inside.planInside(s,[item(code,"saved","left")]).parts[0].u,400);
+    }
+  }
+});
 test("Recommendations preserve the original length and use different top and side clearances",()=>{
   for(const [d,recommended] of [[200,0],[210,187],[249,187],[250,227],[300,277],[350,327],[400,327]]){
     const depth={...internalSpec,depth:d};
@@ -1258,7 +1286,7 @@ test("The lock tongue sees a front rail and clears a shorter rail moved back wit
 test("Cabinet editing warns about the same partial release as the MS813 player before applying a pair",()=>{
   const {spec:s,mounts:[lock]}=lockScene({...internalSpec,hinge:"left"});
   const code="FJ.AE.KZG.277",m=make(code,code);
-  for(const z of [50,75]){
+  for(const z of [50,inside.defaultPosition(code,0,s).across]){
     const rail=inside.insideMount(inside.planInside(s,[item(code,"rail","right",z)]).parts[0],m);
     const mounts=[rail,lock],probe=createClearance(s,mounts,defaultMotion);
     assert.equal(probe.at(closed),undefined);

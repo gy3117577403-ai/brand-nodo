@@ -37,6 +37,17 @@ export function rodSize(code:string,shaft:number,height:number,c:LinkSettings):R
   if(length!==target)result.deviation=mm(length-target);
   return result;
 }
+// Preview a feasible shaft position without shortening rigid ends or changing the saved gaps.
+export function balancedLift(y:number,turn:number,height:number,c:LinkSettings){
+  if(!c.automatic || turn%2)return;
+  const shaft=mm(y+(turn===2?station:-station));
+  const codes=Object.keys(profile.rods);
+  if(!codes.some(code=>rodSize(code,shaft,height,c).issue?.includes("直杆段不足")))return;
+  const middle=mm((height+c.topExtra-c.topGap-c.bottomExtra+c.bottomGap)/2);
+  const lift=mm(c.lift+middle-shaft);
+  if(lift<ranges.lift[0]||lift>ranges.lift[1]||codes.some(code=>rodSize(code,middle,height,c).issue))return;
+  return lift;
+}
 export const rodNote=(r?:RodResult)=>!r?"":r.issue||
   (r.extension?"超原长 "+r.extension+" mm，核对采购":r.deviation?"偏离目标 "+r.deviation+" mm":"");
 

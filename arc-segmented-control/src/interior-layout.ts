@@ -30,8 +30,16 @@ export function insideModel(m:PriceRecord) {
 }
 export const availableInside=(m:PriceRecord,s:Spec)=>insideModel(m)&&m.selectable!==false&&m.meshUrl&&m.applicable!==false&&
   m.targets?.some(t=>[s.model,"AE","*"].includes(t));
-export function defaultPosition(code:string,i=0):Offset {
-  if(rails[code])return {face:i%2?"right":"left",across:Math.floor(i/2)*50,along:0,pair:0};
+export function defaultPosition(code:string,i=0,spec?:Spec):Offset {
+  if(rails[code]){
+    const step=2*kit.pitch;
+    const spare=spec?zone(spec,"left").clear-rails[code]:Infinity;
+    // Match the server. Leave the middle lock/hinge free on a close fit.
+    const across=spare>=0&&spare<step
+      ?(3*kit.pitch+Math.floor(i/4)*step)*(i%4>=2?-1:1)
+      :Math.floor(i/2)*step;
+    return {face:i%2?"right":"left",across,along:0,pair:0};
+  }
   return {face:code===kit.strip?"bottom":"top",across:0,along:i*50,pair:0};
 }
 export function zone(spec:Spec,face:Face):Zone {

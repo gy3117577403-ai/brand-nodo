@@ -1,0 +1,38 @@
+# AE 逐件装配实测
+
+仅用于本机开发预览。需要有 CAD 生成环境的 Python、Node 24、仓库 Three.js 依赖，以及已校验的开发库备份。请把备份、模型、工作目录和报告放在仓库外。导出的 HTML 含三维模型，不应提交到公开仓库。
+
+## 复现
+
+在仓库根目录使用 PowerShell。以下变量均指独立路径。
+
+- `$backup` 是开发库副本所在目录，含 `workspace.sqlite3`、`workspace.sqlite3.models` 和 `original`。后者存放从原 CAD 资源只读复制的所需 `meshes`。脚本以只读模式打开副本。
+- `$out` 是预先创建的空白工作目录。`$dest` 用于交付物。`$cadSource` 是原 CAD 工作进程所需的本机项目根目录，`$python` 是带 CAD 依赖的解释器。
+- 用 `fixtures.py` 核对五组宽、高、深和三种门向。柜型及材质资格以备份中的配置为准。使用普通 Python 模式以执行断言。
+
+```powershell
+$trial = 'local-tools/ae_trial'
+& $python -B -X utf8 "$trial/bases.py" $backup $out $cadSource
+if ($LASTEXITCODE) { throw '基柜生成失败' }
+foreach ($phase in 'accessory','auxiliary','extra') {
+  & $python -B -X utf8 "$trial/matrix.py" $backup $out $phase
+  if ($LASTEXITCODE) { throw '清单生成失败' }
+  node "$trial/run.mjs" $out $phase
+  if ($LASTEXITCODE) { throw '三维生成失败' }
+}
+& $python -B -X utf8 "$trial/followup.py" $backup $out
+if ($LASTEXITCODE) { throw '改尺寸或锁杆补测失败' }
+node "$trial/run.mjs" $out trial
+if ($LASTEXITCODE) { throw '调位试装失败' }
+node "$trial/views.mjs" $out
+if ($LASTEXITCODE) { throw '开关门投影检查失败' }
+& $python -B -X utf8 "$trial/report.py" $out $dest
+```
+
+## 核对和复测
+
+- 库内件通过实际清单命令添加、替换或恢复标配。成组物料保留装配前提，每次只测试一种目标。专项按单项设置生成。对照初始清单及孔位快照校验重置结果。
+- 每组保存基柜 CAD、整柜试装网格与开关门位置。运动检查复用工作台的包络与轨迹规则。投影中橙色目标可透过柜板显示，使用报告的实心视图检查内外方向。保留原图待核项，不能以该结果代替生产出图或实物验收。
+- 出现 `CHECK` 时核对 `results` 中的 `flags`、`faults` 及 `notes`。尺寸不适用和锁杆需调位均单列。补测沿用原价档与上下间隙，当前五组尺寸中对 550 mm 高柜试用大锁上移 15 mm。改变样本或库规则后要重新核对补测条件。
+- 仅位置规则改变时，可给 `matrix.py` 和 `run.mjs` 在阶段后追加受影响的用例编号，给 `views.mjs` 在工作目录后追加同一组编号。零件顺序有变化时请重新生成矩阵。复测前保留原始结果。
+- `report.py` 生成可独立打开的 HTML、三张 CSV 及证据 ZIP。如需展示在 61200，本机预览服务只从开发库工作区的同级目录读取 `<工作区名>-ae-trial.json.gz`，内容来自 `$out/report.json.gz`。以预览管理员打开 `/ae-trial.html`。此入口不在正式服务中启用。

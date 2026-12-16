@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDownUp, ArrowUpDown, Check, RotateCcw } from "lucide-react";
-import { defaultLink, foamPath, mm, ranges, rodNote, type DimensionKey, type LinkSettings } from "./ae-linkage";
+import { balancedLift, defaultLink, foamPath, mm, ranges, rodNote, type DimensionKey, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Mount } from "./fitting-layout";
 import { Switch } from "./fitting-controls";
 import type { Plan } from "./assembly-layout";
@@ -29,6 +29,8 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
   const rods=mounts.filter(m=>m.direction).sort((a,b)=>b.direction!-a.direction!);
   const seals=mounts.filter(m=>m.hardware==="seal");
   const failures=checks.filter(k=>["30199000155","30199000156"].includes(k.row.code));
+  const lift=lock&&!lock.issue&&!tune.global&&rods.length+failures.length===2
+    ?balancedLift(lock.y,lock.rotation,panel.height,c):undefined;
   const sealError=checks.find(k=>k.row.code==="30215000004");
   const tabs:[LinkPage,string][]=[["rods","锁杆"]];
   if(hinges)tabs.unshift(["hinges","铰链"]);
@@ -66,6 +68,9 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
         {note(lock?.issue || (!lock?"需一把 MS821 · 高于 800 mm 标配大锁":undefined))}
         {lock&&!rods.length&&!failures.length&&note("清单无联动锁杆")}
         {failures.map(f=><div key={f.row.id}>{note(f.row.code.slice(-3)+" · "+f.reason)}</div>)}
+        {lift!==undefined&&<button className="link-swap" type="button" onClick={()=>patch({lift})}>
+          <ArrowUpDown/>试装 · 大锁{lift>c.lift?"上移":"下移"} {Math.abs(mm(lift-c.lift))} mm
+        </button>}
         {rods.map(m=><div key={m.id}>
           <button className="link-part" type="button" aria-pressed={selected?.id===m.id} onClick={()=>pick(m.id)}>
             <span>{m.direction===1?"上杆":"下杆"} · {m.material.code.slice(-3)}</span><strong>{m.rod?.length} mm</strong>

@@ -3,6 +3,7 @@
 from contextlib import closing
 from html import escape
 from pathlib import Path
+from secrets import token_urlsafe
 from string import Template
 
 import dev_samples
@@ -93,7 +94,36 @@ class PreviewHomeHandler(wb.Handler):
             return self.show_picker(message, status)
         return super().sign_in_page(page, message, status)
 
+    def show_ae_trial(self):
+        # Local evidence is separate from the office server, business files and public assets.
+        wb.need(self.local_preview(), "页面不存在。", 404)
+        wb.need(self.command in {"GET", "HEAD"}, "请只读查看报告。", 405)
+        token = wb.accounts.read_token(self.headers.get("Cookie"))
+        with closing(self.connect_workspace()) as db:
+            account = wb.accounts.session_account(db, token)
+            if not account:
+                self.redirect("/login")
+                return True
+            admin = self.choices(db).get("admin")
+            wb.need(admin and admin.id == account.id, "请使用本机预览管理员查看。", 403)
+        from ae_trial.report import render
+        data = self.server.db_path.parent.parent / (self.server.db_path.parent.name + "-ae-trial.json.gz")
+        wb.need(data.is_file() and not data.is_symlink(), "尚未生成本机 AE 试装报告。", 404)
+        # A blob download needs the local origin. Trust only the two scripts in the
+        # checked-in template. Private trial bytes are base64, never executable markup.
+        nonce = token_urlsafe(24)
+        page = render(data.read_bytes()).replace(b"<script>", f'<script nonce="{nonce}">'.encode())
+        self.reply(200, page, mime=wb.MIMES[".html"], extra={
+            "Content-Security-Policy": "sandbox allow-scripts allow-downloads allow-same-origin; default-src 'none'; "
+                                       f"script-src 'nonce-{nonce}'; img-src data: blob:; "
+                                       "style-src 'unsafe-inline'; frame-ancestors 'none'; "
+                                       "form-action 'none'; base-uri 'none'",
+        })
+        return True
+
     def serve_office(self, path):
+        if path == "/ae-trial.html":
+            return self.show_ae_trial()
         if path != PICK:
             return super().serve_office(path)
         # Handler.run has already checked the request Host and exact same-origin POST.

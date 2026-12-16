@@ -58,9 +58,16 @@ def limits(spec, stock, wrap):
     return result
 
 
-def default_position(code, i):
+def default_position(code, i, clear=None):
     if code in RAILS:
-        return dict(face="right" if i % 2 else "left", across=(i//2)*50, along=0, pair=0)
+        # Centred rails with less than one pitch free at the front can meet the
+        # middle hinge or lock tongue. Reserve three pitches for the sweep.
+        step = 2 * PROFILE["pitch"]
+        tight = clear is not None and 0 <= clear - RAILS[code] < step
+        across = i//2 * step
+        if tight:
+            across = (3 * PROFILE["pitch"] + i//4 * step) * (-1 if i % 4 >= 2 else 1)
+        return dict(face="right" if i % 2 else "left", across=across, along=0, pair=0)
     return dict(face="bottom" if code == STRIP else "top", across=0, along=i*50, pair=0)
 
 
@@ -140,7 +147,7 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
             continue
         saved = settings.get(code, [])[:int(qty)]
         for i in range(int(qty)):
-            pos = (saved[i] if i < len(saved) else default_position(code, i)).copy()
+            pos = (saved[i] if i < len(saved) else default_position(code, i, zones["left"]["clear"])).copy()
             if pos["pair"] and sum(q["pair"] == pos["pair"] for q in saved) < 2:
                 pos["pair"] = 0
             face = pos["face"]

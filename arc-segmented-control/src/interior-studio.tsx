@@ -80,7 +80,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
         const samplePair=!start&&rails[code]&&!preset?.length;
         const count=preset?.length||(samplePair?2:1);
         for(let i=0;i<count;i++){
-          const position={...(preset?.[i]??defaultPosition(code,i))};
+          const position={...(preset?.[i]??defaultPosition(code,i,spec))};
           if(samplePair)position.pair=1;
           entries.push({id:newId(),code,position});
         }
@@ -164,7 +164,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
     const qty=entries.filter(e=>e.code===code).length;
     if(qty>=12){fail("同款每台最多 12 件");return;}
     const next=newId();
-    const origin=copy&&part?part.position:base.interior?.[code]?.[qty]??defaultPosition(code,qty);
+    const origin=copy&&part?part.position:base.interior?.[code]?.[qty]??defaultPosition(code,qty,spec);
     const pos={...origin,pair:0};
     if(!copy&&(rails[code]&&(!!part||!base.interior?.[code]?.[qty])||!part&&emptyFace))pos.face=face;
     const choices:Offset[]=[];

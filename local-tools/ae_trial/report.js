@@ -1,0 +1,333 @@
+"use strict";
+const $=id=>document.getElementById(id),T=window.THREE;
+const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const category={accessory:"自制件",auxiliary:"采购件",extra:"AE 专项"};
+const hand={L:"左开",R:"右开",D:"双门"};
+const tone={"通过":"ok","需调位":"tune","尺寸受限":"warn","异常":"bad"};
+const signs={"通过":"✓","需调位":"↕","尺寸受限":"!","异常":"×"};
+const bases=Object.keys(hand).flatMap(h=>[1,2,3,4,5].map(i=>h+i));
+const size=r=>[r.spec.width,r.spec.height,r.spec.depth].join(" × ");
+const nameOf=r=>r.name.replace("AE 箱深度扩展轨","扩展轨").replace("（图纸版）","");
+const count=(arr,field)=>new Set(arr.map(x=>x[field])).size;
+const rows=(headers,body)=>"<table><thead><tr>"+headers.map(h=>"<th>"+esc(h)+"</th>").join("")+"</tr></thead><tbody>"+
+  body.map(c=>"<tr>"+c.map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+const points=a=>a.map(p=>p.join(" / ")).join(" · ");
+let csv64,all,primary,adjusted,records,byBase,changes,store,current,active="",filter="",view=[],original,query="";
+let opened=true,ghost=true,closeup=false,spin,elevation,z=1,turn=0,renderer,camera,world,frame,rendered;
+const cache=new Map();
+async function inflate(b64){
+  const bin=atob(b64),src=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)src[i]=bin.charCodeAt(i);
+  const stream=new Blob([src]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).arrayBuffer();
+}
+async function getShape(key){
+  if(!cache.has(key))cache.set(key,(async()=>{
+    const b=await inflate(store[key]),[n,m]=new Uint32Array(b,0,2);
+    const g=new T.BufferGeometry();
+    g.setAttribute("position",new T.BufferAttribute(new Float32Array(b,8,3*n),3));
+    if(m)g.setIndex(new T.BufferAttribute(new Uint32Array(b,8+n*12,m),1));
+    g.computeBoundingBox();
+    return g;
+  })());
+  return cache.get(key);
+}
+function createRenderer(){
+  try{
+    renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    camera=new T.OrthographicCamera(-1,1,1,-1,.5,18000);
+    const el=renderer.domElement;
+    el.setAttribute("aria-label","实测三维装配模型");
+    $("stage").prepend(el);
+    let point;
+    el.onpointerdown=e=>{point=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId);};
+    el.onlostpointercapture=()=>point=undefined;
+    el.onpointermove=e=>{
+      if(!point)return;
+      spin-=(e.clientX-point[0])*.009;
+      elevation=Math.max(-1.5,Math.min(1.5,elevation+(e.clientY-point[1])*.009));
+      point=[e.clientX,e.clientY];paint();
+    };
+    el.onwheel=e=>{e.preventDefault();z=Math.min(10,Math.max(.5,z*Math.exp(-e.deltaY*.001)));paint();};
+    el.ondblclick=resetCamera;
+    new ResizeObserver(paint).observe($("stage"));
+  }catch(e){
+    renderer=null;
+    for(const id of ["fade","focus","reset"])$(id).hidden=true;
+  }
+}
+const materials=new Map();
+function material(target,color){
+  const key=target?"part":ghost?"ghost":color;
+  if(!materials.has(key)){
+    const faded=ghost&&!target;
+    const mat=new T.MeshStandardMaterial({color:target?0xf38522:faded?0x7994a9:color,
+      transparent:faded,opacity:faded?.16:1,depthWrite:!faded,roughness:.74,flatShading:true,side:T.DoubleSide});
+    if(faded)mat.forceSinglePass=true;
+    materials.set(key,mat);
+  }
+  return materials.get(key);
+}
+function orient(q){
+  spin=(q.base[0]==="R"?-.52:.52)+(q.name.includes("壁挂")?Math.PI:0);
+  elevation=/底部|凸台|底座|^安装条/.test(q.name)?-.48:.24;
+  z=1;closeup=false;
+}
+function resetCamera(){
+  if(!current)return;
+  orient(current);buttons();paint();
+}
+function paint(){
+  if(!renderer||!world||!frame||!rendered)return;
+  const w=$("stage").clientWidth,h=$("stage").clientHeight;
+  if(!w||!h)return;
+  const aspect=w/h;
+  renderer.setSize(w,h,false);
+  const box=closeup&&!frame.part.isEmpty()?frame.part:frame.all;
+  const centre=box.getCenter(new T.Vector3());
+  const forward=new T.Vector3(Math.sin(spin)*Math.cos(elevation),-Math.cos(spin)*Math.cos(elevation),Math.sin(elevation));
+  camera.position.copy(centre).addScaledVector(forward,5000);camera.up.set(0,0,1);camera.lookAt(centre);
+  camera.updateMatrixWorld(true);
+  let vx=0,vy=0;
+  const v=new T.Vector3();
+  for(const obj of rendered){
+    if(closeup&&!obj.userData.target)continue;
+    const {min:a,max:b}=obj.geometry.boundingBox;
+    for(let i=0;i<8;i++){
+      v.set(i&1?a.x:b.x,i&2?a.y:b.y,i&4?a.z:b.z).applyMatrix4(obj.matrix).applyMatrix4(camera.matrixWorldInverse);
+      vx=Math.max(vx,Math.abs(v.x));vy=Math.max(vy,Math.abs(v.y));
+    }
+  }
+  const scale=Math.max(50,vy,vx/aspect)*(closeup?1.55:1.1)/z;
+  camera.left=-scale*aspect;camera.right=scale*aspect;camera.top=scale;camera.bottom=-scale;
+  camera.updateProjectionMatrix();
+  renderer.render(world,camera);
+}
+function buttons(){
+  $("pose").textContent=opened?"关门":"开门";
+  $("fade").setAttribute("aria-pressed",ghost);
+  $("focus").setAttribute("aria-pressed",closeup);
+  $("focus").disabled=!current?.shapes.some(a=>a[1]);
+}
+async function display(q){
+  const token=++turn;
+  buttons();
+  const target=q.shapes.some(t=>t[1]);
+  $("key").textContent=target?(q.status==="尺寸受限"?"越界试装":"本次目标"):"仅显示基柜及配套";
+  $("key").hidden=!target;
+  $("fallback").src="data:image/png;base64,"+q.views[opened?1:0];
+  $("fallback").hidden=false;
+  $("gesture").textContent=renderer?"载入实测网格…":"实测投影 · 橙色为目标";
+  if(!renderer)return;
+  renderer.domElement.hidden=true;
+  try{
+    const mesh=await Promise.all(q.shapes.map(t=>getShape(t[0])));
+    if(turn!==token)return;
+    world=new T.Scene();
+    world.add(new T.HemisphereLight(0xffffff,0xb1c1c9,1.75));
+    const sun=new T.DirectionalLight(0xfff5ec,2.3);
+    sun.position.set(350,-600,900);world.add(sun);
+    const fill=new T.DirectionalLight(0xf1faff,1.25);
+    fill.position.set(-750,300,-100);world.add(fill);
+    frame={part:new T.Box3(),all:new T.Box3()};
+    rendered=mesh.map((g,i)=>{
+      const [,part,color,closed,open]=q.shapes[i];
+      const obj=new T.Mesh(g,material(part,color));
+      obj.matrixAutoUpdate=false;
+      obj.matrix.fromArray(opened&&open?open:closed);
+      obj.matrixWorldNeedsUpdate=true;
+      obj.userData.target=part;
+      const bounds=g.boundingBox.clone().applyMatrix4(obj.matrix);
+      frame.all.union(bounds);if(part)frame.part.union(bounds);
+      world.add(obj);return obj;
+    });
+    renderer.domElement.hidden=false;paint();
+    if(renderer.info.render.triangles<1)throw Error("空画面");
+    $("fallback").hidden=true;
+    $("gesture").textContent="拖动旋转 · 滚轮缩放";
+  }catch(e){
+    if(turn!==token)return;
+    renderer.domElement.hidden=true;$("gesture").textContent="实测投影 · 橙色为目标";
+  }
+}
+function option(label,pressed,select){
+  const b=document.createElement("button");b.setAttribute("aria-pressed",pressed);
+  b.innerHTML=label;b.onclick=select;return b;
+}
+function table(){
+  const n=primary.length;
+  const sum=k=>primary.filter(r=>r.status===k).length;
+  const metrics=[["",n,"全部测试","库内 "+primary.filter(r=>r.phase!=="extra").length+" · 专项 "+primary.filter(r=>r.phase==="extra").length],
+    ["通过",sum("通过"),"直接通过","含修复后复测"],["尺寸受限",sum("尺寸受限"),"尺寸受限","原规格无法安装"],
+    ["需调位",sum("需调位"),"调位后通过","保留原默认尺寸"]];
+  $("metrics").replaceChildren(...metrics.map(([k,total,title,caption])=>option(
+    '<strong style="color:'+({"通过":"#08796b","尺寸受限":"#ab590f","需调位":"#5b50a4"}[k]||"#1e3844")+'">'+total+
+    "</strong><span><b>"+title+"</b><small>"+caption+"</small></span>",filter===k,()=>{
+      filter=k;active="";query="";$("search").value="";refresh();
+    })));
+  $("tabs").replaceChildren(...[["","全部"],...Object.entries(category)].map(([k,title])=>option(
+      title+(k?" "+count(primary.filter(r=>r.phase===k),"item"):""),active===k,()=>{
+        active=k;refresh();
+      })));
+  const found=primary.filter(q=>(!active||active===q.phase)&&(!filter||filter===q.status)&&
+      (!query||[q.id,q.code,q.name,q.base].join(" ").toLowerCase().includes(query)));
+  const types=new Map();
+  for(const q of found){
+    if(!types.has(q.item))types.set(q.item,new Map());
+    types.get(q.item).set(q.base,q);
+  }
+  view=[];
+  let html='<thead><tr><th class="part" rowspan="2">目标物料</th><th colspan="5">AE-101 左开</th><th colspan="5">AE-101 右开</th><th colspan="5">AE-202 双门</th></tr><tr>';
+  for(const key of bases)html+='<th title="'+size(byBase.get(key))+'">'+key+"</th>";
+  html+="</tr></thead><tbody>";
+  for(const [item,items] of types){
+    const r=items.values().next().value;
+    html+='<tr class="'+(original?.item===item?"active":"")+'"><th title="'+esc(r.code)+'">'+esc(nameOf(r))+"</th>";
+    for(const b of bases){
+      const q=items.get(b);
+      if(!q){
+        html+=primary.some(a=>a.item===item&&a.base===b)?'<td></td>':'<td><span class="na" title="当前柜型不适用">–</span></td>';
+        continue;
+      }
+      view.push(q);
+      const label=esc(q.id+" "+q.name+" "+b+" "+size(q)+" "+q.status);
+      html+='<td><button data-id="'+q.id+'" title="'+label+'" aria-label="'+label+'" class="'+tone[q.status]+
+        '" aria-pressed="'+(original===q)+'">'+signs[q.status]+"</button></td>";
+    }
+    html+="</tr>";
+  }
+  $("matrix").innerHTML=html+"</tbody>";
+  $("amount").textContent=types.size+" 项 · "+view.length+" 组";
+  $("empty").hidden=!!view.length;
+  document.querySelector(".preview").hidden=!view.length;
+  $("next").disabled=$("prev").disabled=view.length<2;
+}
+function details(q){
+  const trial=!!q.source,base=trial?records.get(q.source):q,other=trial?base:adjusted.get(q.id);
+  $("name").textContent=q.name;
+  $("identity").textContent=[q.id,q.base+" · "+hand[q.base[0]],size(q)+" mm",q.spec.material==="steel"?"普钢":"不锈钢"].join("　");
+  $("pill").className=trial?"tune":tone[q.status];
+  $("pill").textContent=trial?"调位后通过":q.status;
+  let text=trial?"试装上移 15 mm，锁孔同步移动。上下杆各 230.5 mm，原默认尺寸保留。":
+    other?"原位置下杆需 215.5 mm，无法保留两端。试装时可将大锁上移 15 mm。":
+    q.flags.length?q.flags[0]:q.before?.length?"已修复 · 上移 50 mm 时解锁仍有干涉，改为 75 mm 后复测通过。":
+    q.before?"紧配合扩展轨上移 75 mm，已复测开关门。":"本次已生成目标模型，开关门检查与基柜恢复通过。";
+  if(!q.shapes.some(t=>t[1]))text+=" 本组未生成目标模型。";
+  let closest;
+  if(q.status==="尺寸受限"){
+    const ok=primary.filter(r=>r.item===q.item&&r.status==="通过");
+    closest=ok.find(r=>r.base[0]===q.base[0])||ok[0];
+  }
+  let info='<div class="message '+(trial?"tune":tone[q.status])+'">'+esc(text);
+  if(other)info+='<br><button id="compare">'+(trial?"返回原位置":"查看调位补测")+" · "+other.id+"</button>";
+  if(closest)info+='<br><button id="closest">查看可安装的 '+esc(closest.base+" · "+size(closest))+" mm</button>";
+  info+="</div>";
+  const a=q.angles,angle=Math.max(a.left,a.right);
+  const n=q.counts;
+  info+='<div class="muted">'+esc(q.note)+"　·　"+esc(q.code)+"　·　"+q.gross.toLocaleString("zh-CN")+" 个三角面<br>"+
+    "开合检查至 "+angle+"°　·　整柜开孔 "+n["开孔"]+"　种焊 "+n["种焊"]+"　定位 "+n["定位"]+"</div>";
+  const cautions=[...new Set([...q.flags,...q.faults,...q.notes])];
+  const change=changes.get(base.id);
+  if(cautions.length)info+="<details><summary>限制与待核事项（"+cautions.length+"）</summary>"+
+    cautions.map(x=>'<div class="note">'+esc(x)+"</div>").join("")+"</details>";
+  info+="<details><summary>安装位置与清单</summary>";
+  if(q.positions.length)info+=rows(["基准侧","定位 X / Z（mm）","包络下限 → 上限（mm）"],q.positions.map(p=>[
+    ({left:"左",right:"右",both:"双侧"})[p.hand]||p.hand,p.anchor.join(" / "),p.bounds.slice(0,3).join(" / ")+" → "+p.bounds.slice(3).join(" / ")]));
+  if(q.levels)info+='<div class="note">铰链高度　'+esc(q.levels.join(" / "))+" mm</div>";
+  if(q.holes?.length)info+='<div class="note">锁具位置　'+esc(points(q.holes.map(a=>[a[0],a[2],a[3]])))+"</div>";
+  info+=rows(["清单主项","编码","每台"],q.byKind.map(([code,title,num,target])=>[(target?"● ":"")+title,code,num]));
+  if(q.kit.length)info+=rows(["配套件","每台"],q.kit);
+  info+='</details><details><summary>整柜加工点（'+q.cuts.length+"）</summary>"+
+    rows(["面","工艺","物料","编号","U","V","规格","状态"],q.cuts.map(([f,...v])=>[
+      ({top:"顶",bottom:"底",back:"后",left:"左",right:"右",door:"门",door_left:"左门",door_right:"右门",mount:"安装板"})[f]||f,...v]))+
+    '<div class="note">含基础柜原有工艺，本表仅供核对。已知孔位按规则复算，不代替生产图。</div></details>';
+  info+='<details><summary>复位与改尺寸检查</summary><p class="note">移除并恢复后的清单、孔位和联动配置与初始基柜一致。</p>';
+  if(change)info+='<p class="note">保留原操作换至 '+esc(records.get(change[0]).base)+" · "+esc(change[1])+"</p>";
+  if(q.before)info+='<p class="note">原位置　'+esc(q.before.join(" / ")||"无干涉提示")+"<br>上移 50 mm　"+esc(q.middle.join(" / ")||"无干涉提示")+"<br>上移 75 mm　已通过</p>";
+  info+='<p class="muted" style="overflow-wrap:anywhere">基柜校验 SHA-256<br>'+esc(q.baseline)+"</p></details>";
+  $("facts").innerHTML=info;
+  if(other)$("compare").onclick=()=>select(other);
+  if(closest)$("closest").onclick=()=>{
+    filter="";query="";$("search").value="";
+    table();select(closest,true);
+  };
+}
+function select(q,scroll=false){
+  if(!q)return;
+  current=q;original=q.source?records.get(q.source):q;
+  const last=document.querySelector("#matrix button[aria-pressed=true]");
+  if(last){last.setAttribute("aria-pressed",false);last.closest("tr").classList.remove("active");}
+  const cell=document.querySelector('#matrix button[data-id="'+original.id+'"]');
+  if(cell){
+    cell.setAttribute("aria-pressed",true);cell.closest("tr").classList.add("active");
+    const port=$("matrix").parentElement,rect=cell.getBoundingClientRect(),box=port.getBoundingClientRect();
+    if(scroll&&(rect.top<box.top+60||rect.bottom>box.bottom))port.scrollTop+=rect.top-box.top-box.height/2;
+  }
+  orient(q);details(q);display(q);
+}
+function refresh(){
+  table();
+  if(view.length)select(view.includes(original)?current:view[0],true);
+}
+function step(n){
+  if(!view.length)return;
+  select(view[(view.indexOf(original)+n+view.length)%view.length],true);
+}
+function info(sizes){
+  $("title").textContent=sizes?"15 组基柜 · 宽 × 高 × 深（mm）":"测试说明与结果";
+  $("explain").innerHTML=sizes?rows(["组别","AE-101 左开","AE-101 右开","AE-202 双门"],
+    [1,2,3,4,5].map(i=>[i,...Object.keys(hand).map(k=>k+i+"　"+size(byBase.get(k+i)))]))+
+      '<p class="note">左右按铰链侧辨认。相同尺寸下对照单门镜像、双门中缝与开门方向。柜体参数以每组原始记录为准。</p>':
+    '<h3>范围与结果</h3>'+rows(["类别","目标数","用例","直接通过","尺寸受限","调位后通过"],
+      Object.entries(category).map(([key,title])=>{
+        const a=primary.filter(r=>r.phase===key);
+        return [title,count(a,"item"),a.length,...["通过","尺寸受限","需调位"].map(s=>a.filter(r=>r.status===s).length)];
+      }))+
+    '<p class="note">只计入 AE 可选自制件、采购件与 AE 联动专项。普钢与不锈钢价档分开。灰格不适用，不计入用例。调位补测单独编号，未重复计入主矩阵。</p>'+
+    "<h3>逐件执行</h3><ol>"+
+    "<li>读取开发库备份，以实际 CAD 引擎生成 15 台基础柜并校验实体。</li>"+
+    "<li>通过物料清单命令添加、替换或移除再恢复一个自制件，保留必要依赖。</li>"+
+    "<li>对采购件按同样流程核对原价档、数量、定位、门向及配套。</li>"+
+    "<li>AE 专项逐项启用。整套内门、锁杆、双锁、灯具支座等按设计联动，未叠加无关选配。</li>"+
+    "<li>生成真实三维网格，检查几何、解锁和开关门包络、回位以及孔位清单。移除目标并核对恢复。修复后复测。</li>"+
+    "<li>核对模型与数据，归档每组闭门和开门投影。此页复现所存坐标，橙色突出目标，透视柜体便于看内部。</li></ol>"+
+    "<h3>尺寸限制</h3>"+rows(["目标","受限组合数"],Array.from(new Set(primary.filter(r=>r.status==="尺寸受限").map(q=>q.name))).map(name=>[name,primary.filter(r=>r.name===name&&r.status==="尺寸受限").length]))+
+    "<h3>关键结果</h3><p>贴近柜前沿的扩展轨初始避让 75 mm，已保存的位置维持原值。550 mm 高柜的 MS821 可试装上移 15 mm。保留原规则的改尺寸检查共 "+changes.size+" 次。</p>"+
+    rows(["改尺寸结果","次数"],Array.from(new Set([...changes.values()].map(a=>a[1]))).map(t=>[t,[...changes.values()].filter(a=>a[1]===t).length]))+
+    "<h3>验收边界</h3><p>开关门投影图以橙色透视显示目标，图中可见的锁舌与加强板可能位于板件背面。可在三维视图关闭「透视柜体」检查内外侧。通过表示所测组合在当前规则下生成目标几何，未发现阻断项。按原图待核的锁扣、焊接、支承、示意件与参考价格仍须核实。开关门按程序包络和运动轨迹校核，画面保留关门与开至 90° 两个状态。未逐件重建生产实体，未做实物试装、出图或混装验收。</p>";
+  $("info").showModal();
+}
+function download(){
+  const csv=Uint8Array.from(atob(csv64),c=>c.charCodeAt(0));
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download="AE箱逐件装配结果.csv";
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+async function boot(){
+  const data=JSON.parse(new TextDecoder().decode(await inflate(encoded)));
+  all=data.rows;store=data.store;csv64=data.csv;
+  primary=all.filter(q=>!q.source);
+  adjusted=new Map(all.filter(q=>q.source).map(q=>[q.source,q]));
+  records=new Map(all.map(q=>[q.id,q]));
+  changes=new Map(data.resize.map(([a,b,v])=>[a,[b,v]]));
+  byBase=new Map(primary.map(q=>[q.base,q]));
+  $("stamp").textContent=data.stamp.slice(0,16).replace("T"," ")+"　·　本机 61200";
+  $("loading").hidden=true;$("root").hidden=false;
+  $("search").oninput=e=>{query=e.target.value.trim().toLowerCase();refresh();};
+  $("matrix").onclick=e=>{
+    const id=e.target.closest("button")?.dataset.id;
+    if(id){select(records.get(id));if(innerWidth<=1040)document.querySelector(".preview").scrollIntoView({block:"start"});}
+  };
+  $("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+  $("pose").onclick=()=>{opened=!opened;display(current);};
+  $("fade").onclick=()=>{ghost=!ghost;display(current);};
+  $("focus").onclick=()=>{closeup=!closeup;z=1;paint();buttons();};
+  $("reset").onclick=resetCamera;
+  $("sizes").onclick=()=>info(true);$("method").onclick=()=>info(false);
+  $("save").onclick=download;$("close").onclick=()=>$("info").close();
+  createRenderer();table();
+  select(records.get("A213")||view[0],true);
+}
+boot().catch(err=>{$("loading").hidden=false;$("loading").textContent="报告读取失败 · "+err.message;});

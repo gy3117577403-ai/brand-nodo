@@ -48,6 +48,17 @@ class InsideTests(unittest.TestCase):
                            (lib.COMPANY, code, "accessory", json.dumps(item), "8.25", "参考价", "", 1, 0))
                 db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE"]'))
 
+    def test_close_fit_avoids_lock_or_axle_without_moving_saved_rails(self):
+        for hand in ("left", "right"):
+            for length, code in RAIL.items():
+                spec = dict(SPEC, hinge=hand, depth=length+23)
+                parts = interior(self.sheet(add(code, 2), spec=spec))["parts"]
+                self.assertEqual([p["position"] for p in parts], [position("left",75), position("right",75)])
+                manual = change(code, position("left",0))
+                self.assertEqual(interior(self.sheet(add(code),manual,spec=spec))["parts"][0]["u"],400)
+                deep = interior(self.sheet(add(code),spec=dict(spec,depth=length+73)))
+                self.assertEqual(deep["parts"][0]["u"],400)
+
     def test_depth_match_does_not_change_sku_or_price(self):
         for d, length in [(200, 0), (210, 187), (249, 187), (250, 227), (300, 277), (350, 327), (420, 327)]:
             data = self.sheet(add(RAIL[227], 2), spec=dict(SPEC, depth=d), units=3)

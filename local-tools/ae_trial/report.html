@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AE 箱 · 逐件装配实测 | NODO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#19313d;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;--line:#dee6e9;--muted:#617583;--teal:#096762;--ink:#15333f}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #d7e2e5;border-radius:8px;padding:7px 12px}
+button,select,summary{cursor:pointer}button:hover,select:hover,summary:hover{color:#07645d;border-color:#80b1ae}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #08837e;outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:.4px}h2{font-size:18px}small,.muted{color:var(--muted);font-size:12px}
+.brand{font-weight:800;font-size:19px;letter-spacing:2px;color:var(--teal);border-right:1px solid #c9d6da;padding-right:17px;margin-right:4px}
+.flex{display:flex;align-items:center;gap:10px}.fill{flex:1}.wrap{flex-wrap:wrap}
+body>header{background:white;border-bottom:1px solid var(--line)}
+main,.top{max-width:1740px;margin:auto;padding:0 clamp(16px,2.5vw,44px)}
+.top{height:66px}.top small{margin-left:auto}.top button{font-size:13px}
+#metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0;gap:12px}
+#metrics button{padding:13px 17px;text-align:left;border-color:var(--line);border-radius:12px;display:flex;align-items:center;gap:12px}
+#metrics button:hover,#metrics [aria-pressed=true]{border-color:#32837e;box-shadow:0 0 0 1px #32837e}
+#metrics strong{font:600 29px/1.15 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+#metrics b{font-size:14px}#metrics small{display:block;margin-top:1px}
+[hidden]{display:none!important}
+.panels{display:grid;grid-template-columns:minmax(580px,1.26fr) minmax(390px,1fr);gap:16px;align-items:start}
+.card{background:white;border:1px solid var(--line);border-radius:14px;min-width:0;overflow:hidden}
+.tools{padding:14px 15px;justify-content:space-between;gap:7px;flex-wrap:wrap}
+nav{background:#edf2f4;padding:3px;border-radius:9px;display:flex;align-items:center}
+nav button{padding:6px 10px;font-size:13px;border:0;background:transparent;white-space:nowrap;color:#435b68}
+nav button[aria-pressed=true],.action[aria-pressed=true]{background:var(--teal);color:white}
+input{min-width:115px;width:150px;font-size:13px}
+#legend{border-top:1px solid #eef2f3;padding:10px 18px;display:flex;align-items:center;gap:13px;font-size:12px;color:#60717f;flex-wrap:wrap}
+mark{padding:0;border-radius:5px;color:inherit}#legend mark{display:inline-block;width:10px;height:10px;margin-right:5px}
+.ok{background:#d0eee4;color:#0d6c59}.warn{background:#ffe6c9;color:#92460d}.tune{background:#e3e3ff;color:#53469e}.bad{background:#ffe6e2;color:#ae4233}.na{background:#f1f4f6;color:#71828d}
+.grid{max-height:clamp(400px,calc(100vh - 320px),830px);overflow:auto;scrollbar-width:thin}
+table{border-spacing:0;font-size:13px;width:100%;text-align:left}th{font-weight:500;color:#44606d;background:#f6f9fa}
+#matrix{table-layout:fixed;min-width:564px}
+#matrix thead{position:sticky;top:0;z-index:2}#matrix thead th{text-align:center;font-size:12px;height:26px}
+#matrix thead tr:first-child th{height:32px;padding-top:6px}
+#matrix .part{text-align:left;font-size:13px;width:165px;padding-left:16px}
+#matrix tbody tr:hover,#matrix .active{background:#f1f9f8}
+#matrix tbody th{padding:9px 5px 9px 15px;background:transparent;color:var(--ink);font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+#matrix td{padding:5px 2px;text-align:center}#matrix tbody :is(td,th){border-bottom:1px solid #f0f3f5}
+#matrix tr>:nth-child(7),#matrix tr>:nth-child(12){border-left:1px solid #cfdcdf;padding-left:4px}
+#matrix td button{font-weight:600;width:100%;height:26px;border:0;font-size:13px;border-radius:5px;padding:0}
+#matrix td button:hover{box-shadow:inset 0 0 0 1px #146c65}
+#matrix td button[aria-pressed=true]{color:white;background:#096762;box-shadow:inset 0 0 0 2px white,0 0 0 1.5px #096762}
+#matrix td .na{display:block;line-height:25px;border-radius:5px}
+#empty{padding:36px 0;text-align:center}.caption{padding:10px 15px;border-top:1px solid var(--line)}
+.rightTop{padding:16px 18px 13px}#identity{font-size:12px;color:var(--muted);margin-top:4px}
+#pill{padding:4px 10px;font-weight:600;white-space:nowrap;border-radius:7px;font-size:12px}
+#stage{height:clamp(275px,38vh,570px);position:relative;overflow:hidden;background-color:#f2f6f8;background-image:radial-gradient(#d9e4e9 .8px,transparent 1px);background-size:18px 18px}
+#stage canvas,#fallback{height:100%;width:100%;position:absolute;inset:0;object-fit:contain}
+#stage canvas{touch-action:none;cursor:grab}#stage canvas:active{cursor:grabbing}
+#key,#gesture{position:absolute;font-size:12px;pointer-events:none;padding:3px 8px;border-radius:5px;background:#ffffffd9;color:#425761}
+#key{top:12px;left:12px}#key:before{content:"";display:inline-block;background:#eb8021;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#gesture{right:10px;bottom:8px}.actions{padding:12px 16px;gap:6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.actions button{padding:6px 11px;font-size:13px}#prev,#next{font-size:18px;line-height:19px}
+#facts{padding:12px 17px 16px;display:grid;gap:10px}.message{font-size:13px;padding:10px 12px;border-radius:8px;line-height:1.65}
+.message button{display:inline-block;font-size:12px;padding:4px 8px;margin-top:6px;border:0;color:#164f56}
+#facts .muted{line-height:1.8}details{border-top:1px solid var(--line);padding-top:9px}summary{font-weight:500;font-size:13px}
+#facts table{margin-top:10px;font-size:12px}#facts td,#facts th{padding:5px;vertical-align:top;overflow-wrap:anywhere}
+.note{font-size:13px;padding:8px 0;color:#455e6a}
+footer{padding:15px 1px;color:var(--muted);font-size:12px}
+dialog{color:inherit;border:1px solid var(--line);border-radius:16px;max-width:min(720px,92vw);padding:23px 25px;max-height:87vh}
+dialog::backdrop{background:#14263266}dialog h3{font-size:15px;margin:18px 0 6px}dialog p,dialog li{font-size:14px;line-height:1.75;color:#465d68}
+dialog li{margin-bottom:5px}dialog ol{padding-left:22px}dialog td,dialog th{border-bottom:1px solid var(--line);padding:5px 10px;line-height:1.6}
+#loading{padding:15vh 0;text-align:center;color:var(--muted)}#loading progress{display:block;margin:18px auto;accent-color:#096762}
+@media(max-width:1200px){.top{height:58px}.panels{gap:11px}.brand{font-size:16px}#metrics{gap:8px;margin:12px 0}#metrics button{padding:10px 12px;gap:8px}#metrics strong{font-size:26px}#metrics small{font-size:11px}#metrics b{font-size:13px}#matrix .part{width:146px}nav button{padding:6px 8px}.tools{padding:11px}.actions button{padding:6px 8px}input{width:126px}}
+@media(max-width:1040px){.panels{grid-template-columns:1fr}.grid{max-height:385px}.top small{display:none}.top h1{margin-right:auto}#metrics small{display:none}#stage{height:420px}.preview{scroll-margin:10px}}
+@media(max-width:680px){.brand{display:none}.top h1{font-size:16px}.top button{font-size:12px;padding:6px 8px}.top,main{padding:0 10px}.top{gap:6px}#metrics{grid-template-columns:1fr 1fr}#metrics button{padding:8px 12px}#metrics strong{font-size:22px}.tools input{width:100%}.tools nav{width:100%}.tools nav button{flex:1}#stage{height:320px}.grid{max-height:295px}#matrix tbody th,#matrix .part{position:sticky;left:0;background:white}#legend{gap:6px}}
+</style></head>
+<body>
+<header><div class="flex top"><span class="brand">NODO</span><h1>AE 箱 · 逐件装配实测</h1>
+<small id="stamp"></small><button id="method">测试说明</button><button id="save">导出明细</button></div></header>
+<main>
+<div id="loading" role="status">正在读取三维实测记录<progress></progress></div>
+<div id="root" hidden>
+<section id="metrics" aria-label="按结果筛选"></section>
+<div class="panels">
+<section class="card">
+<div class="flex tools"><nav id="tabs" aria-label="物料范围"></nav><input id="search" type="search" aria-label="查找物料" placeholder="名称 / 编码 / 编号"></div>
+<div id="legend"><span><mark class="ok"></mark>通过</span><span><mark class="warn"></mark>尺寸受限</span><span><mark class="tune"></mark>调位后通过</span><span><mark class="na"></mark>不适用</span><span class="fill"></span><span id="amount"></span></div>
+<div class="grid"><table id="matrix" aria-label="逐件装配测试矩阵"></table><div id="empty" hidden>没有符合条件的记录</div></div>
+<div class="caption muted flex"><span class="fill">点选格子查看模型 · 1 至 5 按尺寸排列</span><button id="sizes">查看尺寸</button></div>
+</section>
+<section class="card preview">
+<div class="rightTop"><div class="flex"><h2 id="name" class="fill"></h2><span id="pill"></span></div><div id="identity"></div></div>
+<div id="stage"><img id="fallback" alt="本次装配模型投影" hidden><span id="key"></span><span id="gesture"></span></div>
+<div class="flex actions">
+<button id="pose" class="action">关门</button><button id="fade" class="action">透视柜体</button>
+<button id="focus" class="action">聚焦零件</button><button id="reset">复位</button><span class="fill"></span>
+<button id="prev" aria-label="上一组">‹</button><button id="next" aria-label="下一组">›</button>
+</div><div id="facts"></div>
+</section></div>
+<footer>本机隔离实测 · 每次只选一种目标物料，保留必要配套。结果限于三维试装和规则校验，加工与价格须另行确认。</footer>
+</div>
+</main>
+<dialog id="info"><div class="flex"><h2 class="fill" id="title"></h2><button id="close" aria-label="关闭">关闭</button></div><div id="explain"></div></dialog>
+<script>window.THREE=(()=>{const exports={};/*THREE*/
+return exports;})();</script>
+<script>const encoded="@@DATA@@";
+/*APP*/
+</script>
+</body></html>
