@@ -1,3 +1,4 @@
+import {isRoof,outfitCodes} from "./outfit-layout";
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
 import { isAE, trialId, type Definition } from "./fitting-layout";
 import { Box, ChevronRight, Plus } from "lucide-react";
@@ -50,12 +51,15 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
       version: choice.version, unit: choice.unit, perUnit: choice.perUnit,
       origin: "engineering", state: "draft", partId: null, note: "",
     };
-    const replaced = picking?.replaceId ?? choice.id;
+    const roof=isRoof(choice.code)?items.find(p=>isRoof(p.code)):undefined;
+    const replaced = picking?.replaceId ?? roof?.id ?? choice.id;
     const target = items.findIndex(item => item.id === replaced);
     const next = items.flatMap((item, index) => index === target ? [replacement]
       : item.id === choice.id ? [] : [item]);
-    onChange(target >= 0 ? next : [...next, replacement]);
-    if (isAE(model) && [...wallCodes,eyeCode,plateCode].includes(choice.code)) onLocateFix(trialId(choice.id,0));
+    const dropCover=items[target]?.code===outfitCodes.base&&choice.code!==outfitCodes.base;
+    onChange((target >= 0 ? next : [...next, replacement]).filter(m=>
+      !(dropCover&&m.code===outfitCodes.cover)&&!(isRoof(choice.code)&&isRoof(m.code)&&m.id!==choice.id)));
+    if (isAE(model) && [...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
     else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }
@@ -108,7 +112,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
           onReplace={() => { if (part) openPicker(part.kind, part); }}
-          onRemove={() => { onChange(items.filter(item => item.id !== part?.id)); setSelection(null); }}
+          onRemove={() => { onChange(items.filter(item => item.id !== part?.id && !(part?.code===outfitCodes.base&&item.code===outfitCodes.cover))); setSelection(null); }}
           onApply={next => { onChange(items.map(item => item.id === next.id ? next : item)); setSelection(null); }} />
       </DialogContent>
     </Dialog>}

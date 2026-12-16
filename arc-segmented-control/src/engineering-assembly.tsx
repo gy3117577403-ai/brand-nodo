@@ -20,7 +20,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
     if (!draft) return;
     const ac=new AbortController();
     const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal)
-      .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],fixings:s.fixingPlan?.holes,issue:s.fixingPlan?.issues[0]});})
+      .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],fixings:s.fixingPlan?.holes,issue:s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
       .catch(()=>{if(!ac.signal.aborted)update({key,groups:[],error:"联动孔预览不可用，请在三维装配核对。"});}),160);
     return ()=>{ac.abort();window.clearTimeout(timer);};
   },[key]);

@@ -1,3 +1,4 @@
+import {isRoof,outfitCodes} from "./outfit-layout";
 import {initialCount} from "./fixing-layout";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
@@ -174,7 +175,7 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
       <QuotePartsList invalid={compatibility.invalid} items={data[kind] ?? []} base={base}
         change={onChange && !disabled ? (part) => open(kind, part) : undefined}
         remove={onChange && !disabled ? (part) => onChange({
-          ...data, [kind]: data[kind]?.filter((entry) => entry.id !== part.id),
+          ...data, [kind]: data[kind]?.filter((entry) => entry.id !== part.id && !(part.code===outfitCodes.base&&entry.code===outfitCodes.cover)),
         }) : undefined} />
     </section>)}
     {onChange && <Drawer open={Boolean(picking)} onOpenChange={(next) => { if (!next) setPicking(undefined); }}>
@@ -183,7 +184,8 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
         onAdd={(kind, part) => {
           const opposite = kind === "accessory" ? "auxiliary" : "accessory";
           const replaced = picking?.initial?.id;
-          const items = (data[kind] ?? []).filter(entry => entry.id !== replaced || entry.id === part.id);
+          const items = (data[kind] ?? []).filter(entry => entry.id===part.id || (entry.id!==replaced &&
+            !(isRoof(part.code)&&isRoof(entry.code))&&!(picking?.initial?.code===outfitCodes.base&&part.code!==outfitCodes.base&&entry.code===outfitCodes.cover)));
           onChange({ ...data, [opposite]: data[opposite]?.filter(entry => entry.id !== part.id) ?? [],
             [kind]: items.some((entry) => entry.id === part.id)
             ? items.map((entry) => entry.id === part.id ? part : entry) : [...items, part] });

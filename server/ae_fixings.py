@@ -3,6 +3,7 @@ import json
 from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
 
+import ae_outfit
 import engineering_openings as openings
 import material_fittings
 from workspace_common import need
@@ -20,13 +21,15 @@ def mm(x):
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and raw.keys() == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+    need(isinstance(raw, dict) and raw.keys()-{"outfit"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
 
     def dimension(value, lo, hi):
         need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
         return mm(value)
 
     result = {}
+    if "outfit" in raw:
+        result["outfit"] = ae_outfit.options(raw["outfit"])
     for key, template in DEFAULT.items():
         section = raw[key]
         need(isinstance(section, dict) and section.keys() == template.keys()
@@ -55,13 +58,13 @@ def kind(row):
     if code == RING and row.get("modelCode") == "AE-PUR-" + RING:
         return "ring"
     if code == row.get("modelCode"):
-        return "wall" if code in WALL else "plate" if code == PLATE else None
+        return "wall" if code in WALL else "plate" if code == PLATE else ae_outfit.KINDS.get(code)
 
 
 def explicit_rows(db, company, parts):
     """Pre-BOM handoffs can position only verified, explicitly selected hardware."""
     for part in parts:
-        if part["code"] not in (*WALL, RING, PLATE) or part.get("version") != 1 or part.get("trialFit"):
+        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS) or part.get("version") != 1 or part.get("trialFit"):
             continue
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
                             (company, part["id"])).fetchone()
@@ -75,11 +78,7 @@ def explicit_rows(db, company, parts):
             yield row
 
 
-def distance(hole, u, v):
-    if hole["type"] == "circle":
-        return hypot(u-hole["u"], v-hole["v"]) - hole["diameter"]/2
-    # Include the extent of imported profiles; never modify the original contour.
-    return hypot(max(0, abs(u-hole["u"])-hole["width"]/2), max(0, abs(v-hole["v"])-hole["height"]/2))
+distance = ae_outfit.footprint
 
 
 def plan(sheet, manual=(), override=None, stock=None):
@@ -92,7 +91,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     t = stock.get("wrap", {}).get("thickness", t)
     top = stock.get("top", {}).get("thickness", spec["thickness"])
     mirror = spec["model"] == "AE-101" and spec["hinge"] == "right"
-    groups = {key: [] for key in ("wall", "ring", "plate")}
+    groups = {key: [] for key in ("wall", "ring", "plate", *ae_outfit.CODES)}
     for row in sheet["rows"]:
         key = kind(row)
         if not row["depth"] and key:
@@ -164,8 +163,16 @@ def plan(sheet, manual=(), override=None, stock=None):
                 elif section["drill"] and at["source"] == "off":
                     at.update(source="new", holeId=next(available))
                     holes.append(dict(id=at["holeId"], type="circle", face=face, diameter=dia, u=u, v=v))
+    extra = {}
+    if any(groups[key] for key in ae_outfit.CODES):
+        outfit, cuts, faults = ae_outfit.arrange(
+            groups, spec, config, stock, t, manual, stations, available,
+            wall_offset=40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
+        extra["outfit"] = outfit
+        holes.extend(cuts)
+        issues.extend(faults)
     # A conflicting group is never sent to the CAD worker as a partial set of holes.
-    return dict(settings=config, wrap=t, top=top, stations=stations,
+    return dict(settings=config, wrap=t, top=top, stations=stations, **extra,
                 holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))
 
 
@@ -185,9 +192,16 @@ def apply(payload, sheet, override=None, *, initial=False):
     layout = plan(sheet, params["holes"], override or sheet["fixingPlan"]["settings"], payload.get("sheetStock"))
     if not layout:
         return
+    if initial and layout.get("outfit", {}).get("approved"):
+        # An initial handoff is not a technical drilling approval.
+        clean = dict(layout["settings"])
+        clean["outfit"] = dict(clean["outfit"])
+        clean["outfit"].pop("approved", None)
+        layout = plan(sheet, params["holes"], clean, payload.get("sheetStock"))
     if layout["issues"]:
         need(initial, " · ".join(layout["issues"]))
         layout["holes"] = []
+    need(initial or not layout.get("outfit", {}).get("pending"), "请先核对底座与防雨顶孔位，或关闭新增孔。")
     cuts = layout["holes"]
     if cuts:
         params.update(openingGeometry=openings.MATERIAL_INTERSECTION,
@@ -203,12 +217,15 @@ def read_archive(sheet, payload):
         sheet["fixingPlan"] = payload["fixingPlan"]
     else:
         sheet.pop("fixingPlan", None)
+    selected = {p["id"] for p in payload.get("assembly", [])}
+    prior = {p["code"] for p in payload.get("standardParts") or []}
     if "fixingRows" in payload:
-        # Other hardware continues to use the project's existing live-preview policy.
-        sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r)] + payload["fixingRows"]
+        # The older wall-only snapshot did not include explicitly selected plinths or roofs.
+        old = not payload.get("fixingPlan", {}).get("outfit")
+        sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r) or
+                         (old and kind(r) in ae_outfit.CODES and (r["id"] in selected or r["code"] in prior))
+                         ] + payload["fixingRows"]
     elif "fixingPlan" not in payload:
-        selected = {p["id"] for p in payload.get("assembly", [])}
-        prior = {p["code"] for p in payload.get("standardParts") or []}
         sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r)
                          or r["id"] in selected or r["code"] in prior]
 
@@ -226,4 +243,6 @@ def describe(layout):
         cuts = f'新孔 Ø{settings["diameter"]:g}' if settings["drill"] else "不开新孔"
         coords = "、".join(f'{p["u"]:g} × {p["v"]:g} mm / {p["turn"]*90}°' for p in points)
         groups.append(f"{name} · {mode} · {cuts} · {coords}")
+    if layout.get("outfit"):
+        groups.append(ae_outfit.describe(layout["outfit"]))
     return "，".join(groups) or "无"

@@ -5,15 +5,15 @@ import type {Spec, Mount} from "./fitting-layout";
 
 export const wallCodes=["FJ.AE.HDXBGJ","FJ.AE.HDXBGJ.40"];
 export const eyeCode="30315000020", plateCode="FJ.AE.DHJQB.50";
-export type Fixing=typeof profile.fixing;
+export type Fixing=typeof profile.fixing & {outfit?:import("./outfit-layout").OutfitSettings};
 export type Point=Fixing["wall"]["points"][number];
-export type Family=keyof Fixing;
+export type Family=keyof typeof profile.fixing;
 export type Station={
   kind:Family; item:string; index:number; x:number; y:number; z:number; turn:number;
   face:"back"|"top"; u:number; v:number; diameter:number; source:"native"|"manual"|"new"|"off";
   holeId?:string; issue:string;
 };
-export type FixingPlan={settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
+export type FixingPlan={outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
 export const defaultFixing=profile.fixing;
 
 export function initialCount(code:string,model?:string) {

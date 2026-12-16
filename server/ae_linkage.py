@@ -23,6 +23,8 @@ def settings(raw):
         if name == "fixing":
             need(value is not None, "请检查安装点。")
             result[name] = ae_fixings.options(value)
+            # Only a technical draft may carry a drilling approval.
+            result[name].get("outfit", {}).pop("approved", None)
         elif type(DEFAULTS[name]) is bool:
             need(type(value) is bool, "请核对联动方式。")
             result[name] = value

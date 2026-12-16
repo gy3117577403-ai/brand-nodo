@@ -1,4 +1,5 @@
 import {candidate,type Sheet,type Step} from "./bom-data";
+import {outfitCodes,isRoof} from "./outfit-layout";
 import {eyeCode,wallCodes} from "./fixing-layout";
 import type {MaterialCatalog,PriceRecord} from "./price-library-api";
 
@@ -28,9 +29,16 @@ export function FixModes({sheet,items,info,change,disabled}:{
     const restore=edits[key]?.type==="remove"?key:edits["group:吊环"]?"group:吊环":"";
     change(restore?{type:"restore",id:restore}:{type:"add",id:eye.id});
   }
-  const floor=spec.baseHeight>0;
+  const foot=rows.find(m=>m.code===outfitCodes.base);
+  const lid=rows.find(m=>m.code===outfitCodes.cover);
+  const rain=rows.find(m=>isRoof(m.code));
+  const base=pool.find(m=>m.code===outfitCodes.base);
+  const cover=pool.find(m=>m.code===outfitCodes.cover);
+  const roofs=pool.filter(m=>isRoof(m.code));
+  const floor=!!foot || spec.baseHeight>0;
+  const add=(id:string,qty=1)=>change({type:"add",id,qty});
   return <div className="fix-modes" role="group" aria-label="安装方式">
-    <strong>{wall?(ring?"壁挂 + 吊装":"壁挂安装"):floor?"落地预留":ring?"顶部吊装":"普通安装"}</strong>
+    <strong>{wall?(ring?"壁挂 + 吊装":"壁挂安装"):foot?"落地安装":floor?"落地预留":ring?"顶部吊装":"普通安装"}</strong>
     <select disabled={disabled} aria-label="背板壁挂件" value={wall?.id??""} onChange={e=>toggle(e.target.value)}>
       <option value="">无壁挂件</option>
       {options.map((m,i)=>m&&<option key={m.id} value={m.id}>{i?"蝴蝶型壁挂件 40":"蝴蝶型壁挂件"}</option>)}
@@ -39,7 +47,21 @@ export function FixModes({sheet,items,info,change,disabled}:{
       <input type="checkbox" checked={!!ring} disabled={disabled||(!eye&&!ring)} onChange={lift}/>
       M12 吊环{ring?" × "+ring.perUnit:""}
     </label>}
-    {floor&&<span>底座预留 {spec.baseHeight} mm</span>}
+    {spec.model==="AE-101"&&<>
+      {(base||foot)&&<label><input type="checkbox" disabled={disabled} checked={!!foot}
+        onChange={()=>foot?change({type:"remove",id:foot.id}):add(base!.id)}/>焊接底座</label>}
+      {foot&&cover&&<select aria-label="底座盖板数量" disabled={disabled} value={lid?.perUnit??0}
+        onChange={e=>{const qty=Number(e.target.value);if(lid)change({type:qty?"quantity":"remove",id:lid.id,qty});else if(qty)add(cover.id,qty);}}>
+        {[0,1,2,3,4].map(n=><option value={n} key={n}>{n?n+" 块盖板":"无盖板"}</option>)}
+      </select>}
+      {!!roofs.length&&<select disabled={disabled} aria-label="防雨顶款式" value={rain?.id??""}
+        onChange={e=>{const id=e.target.value;if(rain)change(id?{type:"replace",id:rain.id,target:id,qty:1}:{type:"remove",id:rain.id});else if(id)add(id);}}>
+        <option value="">无防雨顶</option>
+        {roofs.map(m=><option key={m.id} value={m.id}>{m.code===outfitCodes.weld?"焊接防雨顶":"FJD1 防雨顶"}</option>)}
+      </select>}
+      {sheet.fixingPlan?.outfit&&<span>安装总高 {sheet.fixingPlan.outfit.totalHeight} mm</span>}
+    </>}
+    {floor&&!foot&&<span>底座预留 {spec.baseHeight} mm</span>}
     {wall&&(ring||floor)&&<small>组合安装 · 请核对安装空间</small>}
   </div>;
 }

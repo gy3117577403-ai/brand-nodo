@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Box, Check, ChevronDown, Move, Plus, RotateCcw, X } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
+import {OutfitStudio} from "./outfit-studio";
+import {outfitKind} from "./outfit-layout";
 import { FixingStudio } from "./fixing-studio";
 import { LinkageStudio } from "./linkage-studio";
 import { hardware } from "./assembly-layout";
@@ -48,6 +50,7 @@ const lockLimit = policy.parts.find(p=>p.code==="30102000002")!.maxHeight!;
 const lockHint = (spec:Spec) => spec.height>lockLimit ? "高于 "+lockLimit+" mm，标配为 MS821 和两根锁杆" : "标配 MS813 × 1";
 export function FitStudio({ start, preferLock, close, cabinet, context, source, items, apply }:Props) {
   const [manageLink,setManageLink]=useState<"hinges"|"links">();
+  const [outfit,setOutfit]=useState<{start?:PriceRecord}>();
   const [fixing,setFixing]=useState<{start?:PriceRecord}>();
   const editing = !items;
   const viewOnly = !editing && !apply;
@@ -65,6 +68,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
   const {records,status,setRecords} = useFittingData(items ? context ?? { model:spec.model } : undefined);
   useEffect(()=>{
     const m=editing&&records.find(v=>v.id===start);
+    if(m&&outfitKind(m.code))setOutfit({start:m});
     if(m&&["wall","ring","plate"].includes(hardware(m)??""))setFixing({start:m});
   },[start,!!records.length,editing]);
   const samples = records.filter(r=>r.fitting!.template!=="panel").sort((a,b)=>a.modelCode.localeCompare(b.modelCode));
@@ -105,6 +109,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     resetNotice(); setFocus(id); setOpen(undefined); pane.current?.scrollTo(0,0);
   }
   function pick(m:PriceRecord,id:string,extra:boolean) {
+    if(editing&&outfitKind(m.code)){setOutfit({start:m});return;}
     if(editing&&["wall","ring","plate"].includes(hardware(m)??"")){setFixing({start:m});return;}
     if (target?.id===id) setOpen(undefined);
     if (editing && !visible.includes(m)) setChosen([...(extra ? visible.map(p=>p.id) : []),m.id]);
@@ -162,6 +167,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     (selected && r && (!r.enabled ? "当前规则已停用" : !eligible(r,spec) ? "超出适用范围" : "")) ||
     (incomplete ? "缺少柜体尺寸，当前为示例预览" : hingeUnknown ? "未选铰链，按右铰链预览" : "") ||
     (items && absent.length && !status ? absent.slice(0,2).join("、") : "");
+  if(outfit)return <OutfitStudio initial={spec} start={outfit.start} records={records} close={()=>setOutfit(undefined)}/>;
   if(fixing)return <FixingStudio initial={spec} start={fixing.start} records={records} close={()=>setFixing(undefined)}/>;
   if(manageLink)return <LinkageStudio initial={spec} records={records} hinges={manageLink==="hinges"} close={()=>setManageLink(undefined)}/>;
   const title = editing ? "安装规则与试装" : viewOnly ? "装配预览" : "工程试装";
@@ -184,7 +190,9 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
         <aside className="fit-side">
           <div className="fit-controls" tabIndex={-1} ref={pane}>
             {editing&&<div className="fit-links">
-              <button type="button" className="fit-create fix-entry" onClick={()=>setFixing({})}
+              <button type="button" className="fit-create" onClick={()=>setOutfit({})}
+                disabled={saving||!records.length}><Box/>底座与防雨</button>
+              <button type="button" className="fit-create" onClick={()=>setFixing({})}
                 disabled={saving||!records.length}><Box/>壁挂与吊装</button>
               <button type="button" className="fit-create" onClick={()=>setManageLink("hinges")}
                 disabled={saving||!records.length}><Move/>铰链试装</button>

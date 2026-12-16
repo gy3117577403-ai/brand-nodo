@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -20,6 +20,8 @@ const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
 const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
+const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
+const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -612,4 +614,77 @@ test("Lifting eye follows the top plate on both axes, with one bore per assembly
   const next=dragFixing(config,input.spec,mounts[1].fix,520,163,true);
   assert.deepEqual(next.ring.points.map(p=>[p.a,p.b]),[[80,0],[80,0]]);
   assert.equal(liveStation(input.spec,next,mounts[0].fix,1,[]).x,300);
+});
+
+test("Plinth and rain roof follow the body, preserve bores and reassemble without drift",()=>{
+  for(const key of ["base","weld","slope"]){
+    const item=make(outfitCodes[key],outfitCodes[key]);
+    const data=sheet([[item]],{depth:300});
+    const base=key==="base",weld=key==="weld";
+    const p={kind:key,index:0,item:item.id,face:base?"bottom":"top",gauge:1.5,
+      width:base?599:weld?610:660,depth:base?280:weld?320:330.1,height:base?100:weld?54.63:60,
+      front:base?20:weld?0:-30.1,pitchX:base?478:weld?559:570,pitchY:base?206.6:weld?170:210,issue:""};
+    p.points=[-1,1].flatMap(i=>[-1,1].map(j=>{
+      const x=300+i*p.pitchX/2,y=160+j*p.pitchY/2-(key==="slope"?5:0);
+      return {x,y,u:598.5-x,v:298.4-y,diameter:base?9:7,source:"preview"};
+    }));
+    data.fixingPlan={stations:[],settings:defaultFixing,wrap:1.5,outfit:{parts:[p]}};
+    const {mounts,checks,spec}=planAssembly(data,[item]);
+    assert.deepEqual(checks,[]);
+    assert.equal(mounts.length,1);
+    const m=mounts[0], mesh=accessory({parts:[]},m,spec);
+    assert.ok(mesh.children.length>=4);
+    if(key==="slope"){
+      const vertices=[];
+      mesh.traverse(o=>{
+        if(!o.isMesh)return;
+        const v=o.geometry.attributes.position;
+        for(let i=0;i<v.count;i++){
+          const a=o.localToWorld(o.position.clone().fromBufferAttribute(v,i));
+          if(Math.abs(a.z-800)<.01)vertices.push(a);
+        }
+      });
+      for(const a of p.points){
+        const ring=vertices.filter(v=>Math.abs(Math.hypot(v.x-a.x,v.y-a.y)-4.5)<.001);
+        assert.ok(ring.length>=24,"each flange bore must match its own panel cut");
+      }
+      assert.ok(vertices.some(v=>Math.abs(v.y+30.1)<.001),"front return faces the door");
+    }
+    const original=mesh.children.map(o=>o.position.toArray());
+    for(let j=0;j<3;j++){
+      positionOutfit(mesh,m,true);
+      assert.equal(mesh.position.z,base?-80:92);
+      locate(mesh,m,spec,true);
+      assert.deepEqual(mesh.position.toArray(),[0,0,0]);
+      assert.deepEqual(mesh.children.map(o=>o.position.toArray()),original);
+    }
+    const plate=outfitPlate(spec,m,mounts,[],false);
+    assert.equal(plate.children.length,5);
+    assert.equal(plate.children.at(-1).geometry.userData.omitted,0);
+    for(const a of p.points){
+      const v=plate.children.at(-1).geometry.attributes.position;
+      const r=Array.from({length:v.count},(_,n)=>Math.hypot(v.getX(n)+1.5-a.x,298.4-v.getZ(n)-a.y));
+      assert.ok(Math.abs(Math.min(...r)-a.diameter/2)<.001);
+    }
+    disposeTree(plate);disposeTree(mesh);
+    delete data.fixingPlan;
+    assert.equal(planAssembly(data,[item]).mounts.length,0);
+  }
+});
+
+test("Four service covers use distinct faces on a resized base",()=>{
+  const base=make(outfitCodes.base,outfitCodes.base),cover=make(outfitCodes.cover,outfitCodes.cover);
+  const data=sheet([[base],[cover,4]],{width:700,depth:350});
+  const parts=[{kind:"base",width:699,height:130,depth:330,item:base.id,index:0,face:"bottom"},
+    ...["front","back","left","right"].map((side,index)=>({kind:"cover",item:cover.id,index,face:"bottom",
+      side,width:180,height:80,depth:1.5}))];
+  data.fixingPlan={stations:[],settings:defaultFixing,outfit:{parts}};
+  const {mounts,spec}=planAssembly(data,[base,cover]);
+  assert.equal(mounts.length,5);
+  const positions=mounts.slice(1).map(m=>{
+    const g=accessory({parts:[]},m,spec);
+    const point=g.children[0].children[0].localToWorld(g.position.clone().set(90,40,0));
+    disposeTree(g);return point.toArray().map(v=>Number(v.toFixed(1)));
+  });
+  assert.deepEqual(positions,[[350,20,-65],[350,350,-65],[.5,185,-65],[699.5,185,-65]]);
 });

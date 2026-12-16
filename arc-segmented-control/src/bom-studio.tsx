@@ -6,6 +6,8 @@ import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import {isRoof,outfitCodes} from "./outfit-layout";
+import type {Fixing} from "./fixing-layout";
 import { FixModes } from "./fixing-modes";
 import { Adjust, Params } from "./bom-forms";
 import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
@@ -80,7 +82,17 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   }
   function adjust(step:Step){
     void run(async()=>{
-      const next={...draft,steps:[...draft.steps,{...step,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}]};
+      const rows=sheet?.rows.filter(r=>!r.depth)??[];
+      const selected=rows.find(r=>r.id===step.id);
+      const code=items.find(m=>m.id===(step.target??step.id))?.code??"";
+      const roof=rows.find(r=>isRoof(r.code));
+      const cover=rows.find(r=>r.code===outfitCodes.cover);
+      if(step.type==="add"&&isRoof(code)&&roof)step={...step,type:"replace",target:step.id,id:roof.id,qty:1};
+      const batch:Step[]=[];
+      if(selected?.code===outfitCodes.base&&cover&&(step.type==="remove"||step.type==="replace"))
+        batch.push({type:"remove",id:cover.id,reason:"随底座移除盖板"});
+      batch.push(step);
+      const next={...draft,steps:[...draft.steps,...batch.map(x=>({...x,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}))]};
       const output=await compute(next);
       if(step.type==="reset")showItem(undefined);
       if(["add","restore","replace","remove","quantity"].includes(step.type)){
@@ -88,7 +100,9 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
         const selected=output.fixingPlan?.stations.find(s=>s.item===target);
         const first=selected??(step.type==="remove"&&sheet?.fixingPlan?.stations.some(s=>s.item===target)
           ?output.fixingPlan?.stations[0]:undefined);
-        if(first)showItem({id:first.item});
+        const outer=output.fixingPlan?.outfit?.parts;
+        const part=outer?.find(p=>p.item===target)??(step.type==="remove"&&sheet?.fixingPlan?.outfit?.parts.some(p=>p.item===target)?outer?.[0]:undefined);
+        if(first||part)showItem({id:(part??first)!.item});
       }
       setTuning(undefined);setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
       setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
@@ -145,7 +159,9 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     if (!preview) return <div className="bom-pending" role="status">{pending?"正在装配…":""}</div>;
     const tune=!readonly&&preview.linkage?{value:tuning,edit:setTuning,busy:locked,
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
-    const props={sheet:preview,change,refreshing:!sheet,tune,focusItem};
+    const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
+      settings:{...preview.linkage!.settings,fixing}}):undefined;
+    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

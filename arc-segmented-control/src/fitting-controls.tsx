@@ -32,9 +32,9 @@ export function Switch<T extends string>({ items, active, pick, label }: {
     {items.map(([key,title])=><button key={key} type="button" aria-pressed={active === key} onClick={() => pick(key)}>{title}</button>)}
   </div>;
 }
-export function CabinetBar({ spec, update }: { spec:Spec; update?:(s:Spec)=>void }) {
+export function CabinetBar({ spec, update, single }: { spec:Spec; single?:boolean; update?:(s:Spec)=>void }) {
   return <div className="fit-bar">
-    {update ? <Switch items={[["AE-101","AE-101 单门"],["AE-202","AE-202 双门"]]} active={spec.model} label="试装柜型"
+    {update&&!single ? <Switch items={[["AE-101","AE-101 单门"],["AE-202","AE-202 双门"]]} active={spec.model} label="试装柜型"
       pick={model => { if (model !== spec.model) update({...presets[model]}); }}/> : <strong>{spec.model}</strong>}
     <div className="fit-dims">{dimensions.map(d => <label key={d}>{dimLabels[d]}
       {update ? <Value value={spec[d]} label={"柜体"+dimLabels[d]} min={50} change={n=>update({...spec,[d]:n})}/> : <b>{spec[d]}</b>}

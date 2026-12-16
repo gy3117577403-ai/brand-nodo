@@ -1,3 +1,4 @@
+import {outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
@@ -10,13 +11,14 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
   if(m.code===m.modelCode && wallCodes.includes(m.code))return "wall";
   if(m.code===plateCode && m.code===m.modelCode)return "plate";
+  if(m.modelCode===m.code)return outfitKind(m.code);
   if (m.modelCode !== "AE-PUR-"+m.code) return;
   switch (m.code) {
     case "30209000001": return "hinge";
@@ -26,7 +28,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => !!m.fix || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -92,6 +94,21 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if(kind==="base"||kind==="cover"||kind==="weld"||kind==="slope"){
+      const parts=fix?.outfit?.parts??[];
+      const mounted=parts.filter(p=>p.item===row.id && p.kind===kind);
+      if(s.model!=="AE-101" || mounted.length!==count){
+        fail(fix?.issues[0]||"此版本没有外装定位");continue;
+      }
+      for(const p of mounted){
+        const base=parts.find(b=>b.kind==="base");
+        const z=p.face==="top"?s.height+p.height/2:-(base?.height??0)/2;
+        const m=fixture(material,p.index,kind,spec.hinge,s.width/2,z,[p.width,p.height,p.depth],p.issue);
+        m.outfit=p;m.baseHeight=base?.height;m.wrap=fix?.wrap;
+        mounts.push(m);
+      }
+      continue;
+    }
     if(kind==="wall" || kind==="plate" || kind==="ring"&&fix){
       const plate=kind==="plate",wall=kind==="wall";
       const points=anchors.filter(a=>plate?a.kind==="ring":a.item===row.id);

@@ -77,8 +77,9 @@ export function sections(rows: BomRow[]) {
   const order=["标配自制件","标配采购件","选配自制件","选配采购件"];
   return new Map([...groups].sort(([a],[b])=>order.indexOf(a)-order.indexOf(b)));
 }
+import {outfitKind} from "./outfit-layout";
 export function candidate(item: PriceRecord, spec: Cabinet, info: MaterialCatalog) {
-  if(spec.model==="AE-202"&&(item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50"))return false;
+  if(spec.model==="AE-202"&&(outfitKind(item.code)||item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50"))return false;
   const model=info.cabinetIndex[spec.model];
   if (!item.selectable || !model?.active || !item.targets?.some(t=>t==="*"||t===model.code||t===model.parent)) return false;
   const all=item.standard?.rules||[];

@@ -1,4 +1,5 @@
 import * as T from "three";
+import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
 import { piercedPanel } from "./fitting-panel";
 import { prepareDrive } from "./lock-rig";
@@ -217,6 +218,7 @@ export function sizeOf(mesh: MeshData): Size {
   return bounds.getSize(new T.Vector3()).toArray();
 }
 export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
+  if(m.outfit&&spec)return outfitMesh(m,spec);
   const root = new T.Group(), local = new T.Group();
   root.add(local);
   const bounds = new T.Box3();
@@ -284,7 +286,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if (m.hardware==="seal") {
+  if(m.outfit)positionOutfit(object,m,false);
+  else if (m.hardware==="seal") {
     object.position.set(m.x,m.sealDepth!,m.y);
   } else if (m.hardware==="wall" && m.fix) {
     const {x,y,z,turn,index}=m.fix;
@@ -315,7 +318,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   }
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
-      const warning=m.issue||m.collision;
+      const warning=m.issue||m.collision||m.outfit?.warning&&m.outfit.face==="top";
       const tint = warning ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
       o.material.color.set(o.userData.color);
       if (warning || m.rod?.extension || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), warning ? .86 : .83);

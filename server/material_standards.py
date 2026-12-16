@@ -27,7 +27,7 @@ GROUPS = {"30102000002": "门锁", "30104000002": "门锁", "30209000001": "铰�
 
 
 def available(item, code, info):
-    if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE):
+    if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE, *fix.ae_outfit.KINDS):
         return False
     entry = info["cabinetIndex"].get(code)
     if not entry or not entry["active"]:

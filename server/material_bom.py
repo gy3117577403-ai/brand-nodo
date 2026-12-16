@@ -422,7 +422,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
-        ae_fixings.attach(result, fixing_settings)
+        layout = ae_fixings.attach(result, fixing_settings)
+        if layout and layout.get("outfit"):
+            result["warnings"].extend(x for x in layout["issues"] if x not in result["warnings"])
+            # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.
+            if layout["outfit"]["kits"]:
+                result["total"] = result["cost"] = result["difference"] = None
         if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         if any((item.get("code"), item.get("modelCode")) in ae_lockcuts.MODELS for item in items.values()):

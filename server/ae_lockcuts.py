@@ -74,7 +74,9 @@ def explicit(db, company, payload):
 
 
 def ensure_resolved(payload):
-    need(not payload.get("fixingPlan", {}).get("issues"), "请先核对壁挂与吊装定位，生成新修订。", 409)
+    fixture = payload.get("fixingPlan", {})
+    need(not fixture.get("issues"), "请先核对安装件位置，生成新修订。", 409)
+    need(not fixture.get("outfit", {}).get("pending"), "请技术岗核对底座与防雨顶孔位。", 409)
     hinge = payload.get("hingePlan", {})
     need(not hinge.get("tubeCount") or hinge.get("confirmed"), "待技术岗确认铰链管焊接贴合。", 409)
     need(not hinge.get("issue"), "请先核对铰链数量和安装间距，再生成修订。", 409)

@@ -151,7 +151,7 @@ def read_mesh(folder, status, payload):
     if any(actual.get(key) != "through" for key in params.get("lockHoleIds", ())):
         raise ValueError("锁孔未完整贯穿，无法归档。")
     if any(actual.get(key) != "through" for key in params.get("fixingHoleIds", ())):
-        raise ValueError("壁挂或吊装孔未完整贯穿，无法归档。")
+        raise ValueError("安装孔未完整贯穿，无法归档。")
     if request.get("verifyStock"):
         stock.verify_mesh(model, params)
     side = request.get("doorHinge", "")

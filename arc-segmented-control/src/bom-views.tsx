@@ -24,7 +24,13 @@ export function Summary({sheet:s}:{sheet:Sheet}){
   </div>;
 }
 
-function Details({row:r,items}:{row:BomRow;items:PriceRecord[]}){
+import {sides} from "./outfit-layout";
+
+function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet}){
+  const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
+  const p=parts?.[0];
+  const fitted=p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
+    p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const explanation=r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
@@ -36,7 +42,7 @@ function Details({row:r,items}:{row:BomRow;items:PriceRecord[]}){
     ...(explanation?[["带入依据",explanation]]:[]),
   ];
   return <details className="bom-row-detail">
-    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{r.specification||r.code}
+    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{fitted||r.specification||r.code}
       {r.modelStatus==="unmatched"?" · 模型待核对":""}</small></span></summary>
     <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
   </details>;
@@ -55,7 +61,7 @@ export function Actual({sheet,items,edit}:ViewProps){
     </div>
     {!rows.length&&<p className="rate-empty">当前条件下没有物料</p>}
     {rows.map(r=><div key={r.id} className="bom-actual">
-      <div className="bom-name"><Details row={r} items={items}/>
+      <div className="bom-name"><Details row={r} items={items} sheet={sheet}/>
         <small>{r.kind==="accessory"?"自制":"采购"} · {r.source}{r.mode!=="leaf"?" · 总成":""}</small>
       </div>
       {edit?<button className="bom-qty" type="button" aria-label={"修改用量 "+r.name} onClick={()=>edit({type:"quantity",row:r})}>
@@ -79,6 +85,8 @@ export function Tree({sheet,items,edit}:ViewProps){
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
+    {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
+      {kit.name} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套 · 待核价，未计入金额</div>)}
     {sheet.linkage?.foam&&<div className="bom-line link-length">
       发泡条 R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
         "每扇 "+sheet.linkage.foam.perDoor+" mm · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · 仅计长度"}
@@ -99,7 +107,7 @@ export function Tree({sheet,items,edit}:ViewProps){
               return <tr key={r.path} className={r.depth?"bom-child":""}>
                 <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
                   <small>{index+1}.{path.join(".")}</small>
-                  <div><Details row={r} items={items}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
+                  <div><Details row={r} items={items} sheet={sheet}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
                     {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 试装 {r.rod.length} mm · 原长 {r.rod.stock} mm</small>}
                     {rodNote(r.rod)&&<small className="link-alert">{rodNote(r.rod)}</small>}
                     {r.seal&&<small className={r.seal.issue?"link-alert":""}>{r.seal.issue||"上下各一件 · 示意 "+r.seal.size.join(" × ")+" mm"}</small>}

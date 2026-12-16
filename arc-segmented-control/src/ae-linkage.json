@@ -15,6 +15,16 @@
       {"a":50,"b":0,"turn":0}, {"a":50,"b":0,"turn":0}
     ]}
   },
+  "outfit": {
+    "height": 100, "weldRear":20, "slopeRear":0, "sides": ["front","back","left","right"],
+    "base": {"across":0, "along":0, "diameter":9, "drill":true},
+    "weld": {"across":0, "along":0, "diameter":7, "drill":true},
+    "slope": {"across":0, "along":0, "diameter":7, "drill":true}
+  },
+  "outfitCodes": {
+    "base":"FJ.AE.DZ.500.100.250", "cover":"FJ.AE.DZ.600.100.350.03",
+    "weld":"FJ.FYD.400.250", "slope":"FJ.AE.FJD1.600.300"
+  },
   "rods": {
     "30199000155": { "stock": 520.6, "start": 149.58, "end": 446 },
     "30199000156": { "stock": 854.6, "start": 149.58, "end": 780 }

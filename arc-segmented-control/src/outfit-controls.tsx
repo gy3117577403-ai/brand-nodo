@@ -1,0 +1,72 @@
+import {AlertTriangle, Check, RotateCcw} from "lucide-react";
+import {mm} from "./ae-linkage";
+import {Value} from "./fitting-controls";
+import type {Fixing} from "./fixing-layout";
+import type {Mount} from "./fitting-layout";
+import {defaultOutfit,orderSides,outfitNames,sides,type OutfitPlan,type OutfitSettings} from "./outfit-layout";
+import "./outfit.css";
+
+export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,pick,mounts,studio}:{
+  selected:Mount;settings:Fixing;plan:OutfitPlan;edit?:(next:Fixing)=>void;
+  review?:boolean;busy?:boolean;problems:string[];pick:(id:string)=>void;mounts:Mount[];studio?:boolean;
+}){
+  const panel=selected.outfit!;
+  const p=panel.kind==="cover"?plan.parts.find(a=>a.kind==="base"):panel;
+  if(!p||p.kind==="cover")return <p className="outfit-alert">请先选择底座</p>;
+  const floor=p.kind==="base",key=p.kind;
+  const setup=settings.outfit??defaultOutfit as OutfitSettings;
+  const field=setup[key];
+  const change=(patch:Partial<OutfitSettings>)=>edit?.({...settings,outfit:{...setup,approved:undefined,...patch}});
+  const update=(patch:Partial<typeof field>)=>change({[key]:{...field,...patch}});
+  const covers=mounts.filter(m=>m.hardware==="cover");
+  const current=selected.hardware==="cover"?selected.index:0;
+  const issue=problems[0]||p.warning;
+  const holeCount=p.points.filter(a=>a.source!=="off").length;
+  return <div className="outfit-detail" aria-busy={busy}>
+    {!studio&&<div className="outfit-title">
+      <strong>{outfitNames[key]}</strong><span>总高 {plan.totalHeight} mm</span></div>}
+    <div className="outfit-size"><span>宽 × 深 × 高</span><b>{p.width} × {p.depth} × {p.height}</b> mm</div>
+    {floor&&plan.fixedHeight&&<small>底座高度沿用清单规格</small>}
+    {floor&&edit&&!plan.fixedHeight&&<label className="outfit-number">底座高度
+      <Value value={setup.height} label="底座高度" min={85} max={2000} change={height=>change({height})}/>mm</label>}
+    {!floor&&edit&&<label className="outfit-number">后伸量
+      <Value label="防雨顶后伸量" min={0} max={key==="weld"?20:30.1}
+        value={key==="weld"?setup.weldRear:setup.slopeRear} change={v=>change(key==="weld"?{weldRear:v}:{slopeRear:v})}/>mm</label>}
+    {floor&&!studio&&!!covers.length&&<div>
+      <div className="outfit-title"><strong>盖板位置</strong><span>共 {covers.length} 块</span></div>
+      <div className="outfit-faces" role="group" aria-label="盖板安装面">
+        {Object.entries(sides).map(([side,title])=>{
+          const existing=covers.find(c=>c.outfit?.side===side);
+          return <button key={side} type="button" disabled={!existing&&!edit} aria-pressed={!!existing}
+            data-active={existing===selected||undefined}
+            onClick={()=>{if(existing)pick(existing.id);else change({sides:orderSides(setup.sides,current,side)});}}>
+            {existing&&<Check/>}{title}</button>;
+        })}
+      </div>
+      {edit&&covers.length<4&&<small>选中盖板，点空闲面换位</small>}
+    </div>}
+    {issue&&<div className="outfit-alert" role="status"><AlertTriangle/>{issue}</div>}
+    {!p.invalid&&<details className="outfit-advanced">
+      <summary>安装孔设置 <span>{field.drill?holeCount+" × Ø"+field.diameter:"不开新孔"}</span></summary>
+      <fieldset disabled={!edit||busy}>
+        <label>新增安装孔<input type="checkbox" checked={field.drill} onChange={e=>update({drill:e.target.checked})}/></label>
+        <label className="outfit-number">横向孔距<Value label="横向孔距" min={10} max={p.width}
+          value={p.pitchX} change={v=>update({across:mm(field.across+v-p.pitchX)})}/>mm</label>
+        <label className="outfit-number">前后孔距<Value label="前后孔距" min={10} max={p.depth}
+          value={p.pitchY} change={v=>update({along:mm(field.along+v-p.pitchY)})}/>mm</label>
+        <label className="outfit-number">柜板孔径<Value label="柜板孔径" min={floor?8:6} max={floor?12:9}
+          value={field.diameter} change={diameter=>update({diameter})}/>mm</label>
+        {edit&&<button type="button" onClick={()=>update(defaultOutfit[key])}><RotateCcw/>恢复图纸孔距</button>}
+      </fieldset>
+    </details>}
+    {review&&edit&&(plan.pending||plan.approved)&&<button type="button" className="outfit-approve"
+      disabled={!!problems.length||busy} aria-pressed={plan.approved} onClick={()=>{
+        if(plan.approved){change({});return;}
+        const summary=plan.parts.filter(b=>b.points.some(v=>v.source==="preview")).map(b=>
+          outfitNames[b.kind]+"  "+b.pitchX+" × "+b.pitchY+" mm · Ø"+b.points[0].diameter);
+        if(window.confirm("确认本版安装孔？尺寸或孔位改变后需要重新核对。\n"+summary.join("\n")))
+          change({approved:plan.token});
+      }}><Check/>{plan.approved?"已核孔 · 撤销确认":"核对本版安装孔"}</button>}
+    {!review&&plan.pending&&<small>孔位预览 · 技术岗核对后开孔</small>}
+  </div>;
+}
