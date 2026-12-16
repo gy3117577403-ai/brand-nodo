@@ -220,15 +220,15 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
       settings:{...preview.linkage!.settings,fixing}}):undefined;
-    const onStructure=readonly?undefined:async(settings:LinkSettings,controls=false)=>{
+    const onStructure=readonly?undefined:async(settings:LinkSettings,controls:boolean|"entry"=false)=>{
       if(locked||!sheet?.linkage)throw new Error("清单正在更新");
-      const step:Step={type:"linkage",id:sheet.spec.model,settings,reason:controls?"调整门控与照明":"调整基础结构",spec:draft.spec,
+      const step:Step={type:"linkage",id:sheet.spec.model,settings,reason:controls==="entry"?"调整底部进线":controls?"调整门控与照明":"调整基础结构",spec:draft.spec,
         units:draft.units,performed:new Date().toISOString()};
       const next={...draft,steps:[...draft.steps,step]};
       const output=await compute(next);
-      const issue=output.structurePlan?.controls?.issues[0]||output.structurePlan?.issues[0]||output.fixingPlan?.issues.find(v=>/螺柱|安装板或折边/.test(v));
+      const issue=output.structurePlan?.entry?.issues[0]||output.structurePlan?.controls?.issues[0]||output.structurePlan?.issues[0]||output.fixingPlan?.issues.find(v=>/螺柱|安装板或折边/.test(v));
       if(issue||!output.structurePlan)throw new Error(issue||"请核对柜体规格");
-      setSheet(output);setDraft(next);setDirty(true);setError("");setMessage(controls?"已更新门控与照明":"已调整基础结构");
+      setSheet(output);setDraft(next);setDirty(true);setError("");setMessage(controls==="entry"?"已更新底部进线":controls?"已更新门控与照明":"已调整基础结构");
     };
     const onPanels=readonly?undefined:async(settings:LinkSettings,reselect:boolean)=>{
       if(locked||!sheet?.linkage)throw new Error("清单正在更新");

@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -34,6 +34,8 @@ const panels=await import("../arc-segmented-control/src/panel-layout.ts");
 const panelMesh=await import("../arc-segmented-control/src/panel-geometry.ts");
 const devices=await import("../arc-segmented-control/src/control-layout.ts");
 const {buildRig,focusPoint}=await import("../arc-segmented-control/src/control-rig.ts");
+const entry=await import("../arc-segmented-control/src/entry-layout.ts");
+const bottom=await import("../arc-segmented-control/src/entry-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -117,6 +119,79 @@ test("Optional sleeves replace welds and stay concentric through rotation",()=>{
     }
     disposeTree(base);
   }
+});
+
+test("bottom recommendations, size following and right-hand drawing datums",()=>{
+  const s={model:"AE-101",width:600,height:800,depth:300,hinge:"right",frameGauge:1.5};
+  assert.equal(entry.recommended({...s,width:1100}),1);
+  assert.equal(entry.recommended({...s,model:"AE-202",width:999}),1);
+  const cfg=entry.update(entry.preset(s),0,{side:94});
+  const plate=entry.layout(s,cfg).plates[0];
+  assert.deepEqual([plate.x,plate.y,plate.u,plate.v,plate.clearWidth,plate.clearDepth],[307,160,291.5,138.4,378,112]);
+  const left=entry.layout({...s,hinge:"left"},cfg).plates[0];
+  assert.equal(left.u,305.5);
+  const dual={...s,model:"AE-202",width:1000};
+  const pair=entry.preset(dual);
+  const wide=entry.layout({...dual,width:1200,depth:350},pair);
+  assert.deepEqual(wide.plates.map(p=>[p.width,p.depth,p.x,p.y]),[[500,210,330,185],[500,210,870,185]]);
+  assert.equal(entry.layout({...dual,width:920},pair).plates.length,2);
+  assert.equal(entry.layout(dual,entry.blank).plates.length,0);
+});
+
+test("dragging and resizing in physical coordinates preserve sync or independent layouts",()=>{
+  const s={model:"AE-202",width:1000,height:800,depth:300};
+  const cfg=entry.preset(s);
+  const moved=entry.drag(cfg,0,"move",12,4);
+  const a=entry.layout(s,moved);
+  assert.deepEqual(a.plates.map(p=>[p.width,p.x,p.y]),[[400,292,164],[400,708,164]]);
+  assert.equal(a.gap,16);
+  assert.equal(a.issues.length,0);
+  const b=entry.layout(s,entry.drag({...moved,sync:false},1,"right",-12,0));
+  assert.deepEqual(b.plates[0],a.plates[0]);
+  assert.equal(b.plates[1].clearWidth,340);
+  assert.equal(b.plates[1].points.at(-1).x,a.plates[1].points.at(-1).x-12);
+  assert.equal(entry.layout(s,entry.drag(cfg,0,"front",0,8)).plates[0].clearDepth,104);
+  assert.match(entry.layout(s,entry.drag(cfg,0,"move",14,0)).issues[0],/中缝/);
+  assert.match(entry.layout(s,entry.update(cfg,0,{lap:16})).issues[0],/密封带/);
+  assert.match(entry.layout(s,cfg,[{face:"bottom",id:"H7",type:"circle",u:200,v:140,diameter:7}]).issues[0],/H7/);
+  assert.match(entry.layout(s,cfg,[],{interior:{parts:[{bounds:[70,90,4,250,300,12],code:"rail"}]}}).issues[0],/rail/);
+  assert.match(entry.layout(s,entry.update(cfg,0,{rear:40}),[],{outfit:{parts:[{kind:"base",height:100,points:[]}]}}).issues[0],/底座/);
+});
+
+test("explosion is reversible and the cover holes stay concentric with the drilled floor",()=>{
+  const s={model:"AE-202",width:1000,height:900,depth:300};
+  s.structure=structureOf(s);
+  const cfg=entry.update({...entry.preset(s,2,true),sync:false},1,{stud:true,front:100});
+  const plan=entry.layout(s,cfg);
+  const {root,pose}=bottom.underside(s,plan,0,false);
+  const floor=root.children.find(m=>m.userData.surface==="bottom");
+  const paths=floor.geometry.parameters.shapes.holes;
+  assert.equal(paths.length,8);
+  const covers=root.children.filter(m=>m.name==="cover");
+  const face=covers[0].children.at(-1);
+  const holes=face.geometry.parameters.shapes.holes;
+  assert.equal(holes.length,7);
+  assert.deepEqual(paths.slice(1,7).map(h=>h.getPoints()),holes.slice(0,6).map(h=>h.getPoints()));
+  const positions=()=>root.children.map(m=>m.position.z);
+  const initial=positions();
+  for(const t of [.5,1,.3,.8,0,1,0]){
+    pose(t);
+    assert.equal(floor.position.z,0);
+    assert.equal(covers[0].position.z,covers[1].position.z);
+    if(t>=.5){
+      assert.ok(root.children.find(m=>m.name==="fix").position.z<covers[0].position.z);
+      assert.ok(covers[0].position.z<root.children.find(m=>m.name==="seal").position.z);
+    }
+  }
+  assert.deepEqual(positions().map(n=>n+0),initial);
+  disposeTree(root);
+  const body=enclosure({...s,structure:{...s.structure,entry:plan}}).base;
+  assert.equal(body.children.filter(m=>m.name==="cover").length,2);
+  assert.equal(body.children.find(m=>m.userData.surface==="bottom").geometry.parameters.shapes.holes.length,8);
+  disposeTree(body);
+  const off=bottom.underside(s,entry.layout(s,{...cfg,cut:false}),0,true).root;
+  assert.deepEqual(off.children.find(m=>m.userData.surface==="bottom").geometry.parameters.shapes.holes,[]);
+  disposeTree(off);
 });
 
 test("AE limit linkage respects slot travel throughout either hand and alternating leaves",()=>{

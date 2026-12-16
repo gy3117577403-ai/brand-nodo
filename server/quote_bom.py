@@ -268,7 +268,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
         ae_panels.attach(sheet,parts=parts)
         def unpriced(s):
-            return any(s.get("structurePlan",{}).get(k,{}).get("kits") for k in ("panels","controls"))
+            return any(s.get("structurePlan",{}).get(k,{}).get("kits") for k in ("panels","controls","entry"))
         if unpriced(sheet):
             sheet["total"] = sheet["cost"] = sheet["difference"] = None
         elif unpriced(prior) and sheet.get("known") is not None and not sheet.get("missing"):
@@ -298,6 +298,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             label, reason = "门板与通风", "按工程定位更新弯角件、门锁及通风孔组"
         if sheet.get("structurePlan",{}).get("controls") != prior.get("structurePlan",{}).get("controls"):
             label, reason = "门控与照明", "更新门控组件及顶板种焊位置"
+        if sheet.get("structurePlan",{}).get("entry") != prior.get("structurePlan",{}).get("entry"):
+            label, reason = "底部进线", "按底盖配置更新密封、进线开口和固定位置"
         sheet["events"] = [dict(type="linkage", label=label, reason=reason, changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)

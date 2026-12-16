@@ -50,6 +50,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
   const [controls,showControls]=useState<string>();
+  const [floor,showFloor]=useState<number>();
+  const entry=sheet.structurePlan?.entry;
   const devices=sheet.structurePlan?.controls;
   const work=sheet.structurePlan?.panels;
   const [core,showCore]=useState(false);
@@ -163,10 +165,11 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage spec={spec} cabinet={onFixing&&sheet.structurePlan?.config.panels?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
+        <FittingStage spec={spec} cabinet={onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
           onFix={fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
           onFace={face=>{
+            if(face.startsWith("entry/")&&canCore&&!refreshing){showFloor(+face.split("/")[1]);return;}
             if(face.startsWith("control/")&&canCore&&!refreshing){showControls(face);return;}
             if(face.startsWith("panel/")&&canCore&&!refreshing){showPanels(true);return;}
             const m=mounts.find(m=>m.fix?.face===face);if(m&&!editing)pick(m.id);
@@ -203,11 +206,24 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {(canCore||canInner||canCross)&&<div className="inner-links">
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
             {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
+            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showFloor(0)}>底部进线</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
             {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
             {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
             {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           </div>}
+          {canCore&&entry?.issues[0]&&<div className="fit-warning">{entry.issues[0]}</div>}
+          {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!entry.issues.length}
+            onClick={()=>{
+              const lines=entry.plates.map((v,i)=>{
+                const p=entry.config.plates[i],label=entry.plates.length===1?"底盖":i?"右板":"左板";
+                return label+"净口 "+v.clearWidth+" × "+v.clearDepth+"  中心 "+v.x+" / "+v.y+
+                  "\n"+(p.stud?"种焊标记":"通孔 Ø"+p.bore)+" × "+v.points.length+"  孔边距 "+p.edge+"  搭边 "+p.lap+
+                  "\n"+v.points.map(k=>k.x+"/"+k.y).join("  ");
+              });
+              if(window.confirm("底板 · 距左 / 距前（mm）\n"+lines.join("\n")+"\n已按实物图确认开口、固定和密封，允许本版加工？"))
+                onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,entry:{...entry.config,approved:entry.check}}});
+            }}>核对底板开孔 · {entry.plates.length} 块</button>}
           {canCore&&devices?.issues[0]&&<div className="fit-warning">{devices.issues[0]}</div>}
           {canCore&&devices?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!devices.issues.length}
             onClick={()=>{
@@ -280,6 +296,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {floor!=null&&<StructureStudio entry={floor} initial={spec} records={records} sheet={sheet}
+      apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showFloor(undefined)}/>}
     {controls&&<StructureStudio controls device={controls} initial={spec} records={records} sheet={sheet} assembly={mounts}
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showControls(undefined)}/>}
     {panels&&<StructureStudio panels initial={spec} records={records} sheet={sheet} assembly={mounts}

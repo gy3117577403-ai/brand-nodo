@@ -511,7 +511,9 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             result["warnings"].extend(x for x in work["issues"] if x not in result["warnings"])
             controls=result["structurePlan"].get("controls",{})
             result["warnings"].extend(x for x in controls.get("issues",[]) if x not in result["warnings"])
-            if work["kits"] or controls.get("kits"):
+            entry=result["structurePlan"].get("entry",{})
+            result["warnings"].extend(x for x in entry.get("issues",[]) if x not in result["warnings"])
+            if work["kits"] or controls.get("kits") or entry.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

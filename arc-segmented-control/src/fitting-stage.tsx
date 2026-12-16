@@ -394,7 +394,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       light.shadow.camera.updateProjectionMatrix();
       if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || (focus && !props.automatic)) home();
     }
-    floor.position.z=-(mounts.find(m=>m.hardware==="base")?.baseHeight??0)-4;
+    floor.position.z=-Math.max(mounts.find(m=>m.hardware==="base")?.baseHeight??0,
+      ...spec.structure?.entry?.config.plates.map(p=>Math.max(16,p.boss+p.gauge+2))??[])-4;
     floor.visible=(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
     const hinges=linked.filter(m=>m.hardware==="hinge");
@@ -618,6 +619,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         device=node.userData.control;
         surface="control/"+device!.item+"/"+device!.index;
       }
+      if (node.userData.entry!=null) surface="entry/"+node.userData.entry;
       if (node.userData.pick) surface="panel/"+node.userData.pick;
       if (node.userData.hand) hand = node.userData.hand;
       node = node.parent;
@@ -648,7 +650,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       while(node) {
         if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) || canShift(m) || canFix(m) ? "move":"pointer"; break; }
         if (node.userData.control){cursor=props.controls?.drag?"move":"pointer";break;}
-        if (node.userData.pick&&props.onFace)cursor="pointer";
+        if ((node.userData.pick||node.userData.entry!=null)&&props.onFace)cursor="pointer";
         if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
         node=node.parent;
       }

@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
 import ae_structure
+import ae_entry
 import ae_interior
 import ae_inner_door
 import ae_crossbars
@@ -221,10 +222,18 @@ def attach(sheet, override=None, manual=(), *, structure=True, stock=None):
         sheet["fixingPlan"] = layout
     else:
         sheet.pop("fixingPlan", None)
+    ae_entry.attach(sheet, manual)
     return layout
 
 
 def apply(payload, sheet, override=None, *, initial=False):
+    # Resolve the frame and interior before adding the entry. Its cutouts must
+    # not be mistaken for manual holes in an existing base drilling approval.
+    _apply(payload, sheet, override, initial)
+    ae_entry.apply(payload, sheet, initial)
+
+
+def _apply(payload, sheet, override, initial):
     if sheet.get("structurePlan") and "configuration" in payload["parameters"]:
         config = options(override or sheet.get("fixingPlan", {}).get("settings")
                          or sheet["linkage"]["settings"].get("fixing", DEFAULT))

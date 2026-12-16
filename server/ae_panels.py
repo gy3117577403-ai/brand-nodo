@@ -8,6 +8,7 @@ from math import floor
 
 import engineering_openings as openings
 import ae_controls
+import ae_entry
 import material_fittings
 from workspace_common import encoded, need
 
@@ -291,6 +292,7 @@ def attach(sheet, manual=(), parts=()):
     data=plan(sheet,core,manual,sheet.get("lockPlan",()),sheet.get("fixingPlan"),parts)
     sheet["structurePlan"]=dict(core,panels=data)
     controls(sheet,sheet["structurePlan"],manual,parts,sheet.get("lockPlan",()))
+    ae_entry.attach(sheet,manual)
 
 
 def apply(payload, sheet, value, initial):

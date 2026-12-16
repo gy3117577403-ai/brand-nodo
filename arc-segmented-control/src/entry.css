@@ -1,0 +1,67 @@
+.fit-links .fit-create.floor-entry {color:var(--fit-teal);background:var(--fit-tint)}
+.fit-links:has(.floor-entry) .core-entry {grid-column:auto}
+.entry-layout .entry-choice,.entry-layout .entry-select {margin:12px 0}
+.entry-layout .entry-select,.entry-layout .entry-cut,.entry-layout .entry-measure {
+  display:flex;align-items:center;justify-content:space-between;gap:8px}
+.entry-layout .entry-select .fit-switch {flex:1}
+.entry-layout .entry-select>button {font-size:13px;color:var(--fit-soft);border:1px solid var(--fit-line);padding:8px 12px}
+.entry-layout .entry-select>button[aria-pressed=true] {color:var(--fit-teal);background:var(--fit-tint);border-color:transparent}
+.entry-layout .entry-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:10px 0 16px}
+.entry-layout .fit-controls .entry-pair label {display:grid;gap:5px;margin:0;font-weight:500;font-size:13px}
+.entry-layout .fit-controls .entry-pair label>span {display:flex;align-items:center;gap:6px;color:var(--fit-soft);
+  padding:0 9px 0 1px;border-radius:9px;border:1px solid var(--fit-line);font-size:12px}
+.entry-layout .fit-controls .entry-pair label>span:focus-within {border-color:var(--fit-teal)}
+.entry-layout .fit-controls .entry-pair input[type=number] {width:100%;min-width:0;text-align:left;outline:none;
+  padding:7px 8px;font-size:14px;font-weight:540;border:none;background:transparent;color:var(--fit-ink);box-shadow:none}
+.entry-layout button.entry-measure {width:100%;padding:11px 12px;background:var(--fit-tint);color:var(--fit-teal);
+  border-radius:11px;font-size:13px;margin:0 0 12px}
+.entry-layout button.entry-measure b {width:auto;font-weight:620;color:inherit;margin:0 auto 0 0;padding:0;background:none;font-size:14px}
+.entry-layout button.entry-suggest {color:var(--fit-teal);font-size:13px;margin:4px 0}
+.entry-layout details {border-bottom:1px solid var(--fit-line);border-top:none;font-size:13px;padding:1px 0;margin:0}
+.entry-layout .fit-controls .entry-choice .fit-switch {margin:0}
+.entry-layout .entry-fields {margin:0}
+.entry-layout .entry-fields details[open] summary {padding-bottom:9px}
+.entry-layout details>summary {cursor:pointer;padding:11px 2px;font-weight:560;color:var(--fit-ink)}
+.entry-layout .fit-controls details summary small {display:inline;float:right;font-size:12px;margin:0;font-weight:450}
+.entry-layout .entry-cut {font-size:13px;font-weight:540;margin-top:14px}
+.entry-layout .fit-controls .entry-cut .fit-switch {width:auto;min-width:62%;margin:0}
+.entry-layout .entry-cut .fit-switch button {white-space:nowrap}
+.entry-stage .entry-grips {position:absolute;inset:0;pointer-events:none}
+.entry-stage .entry-grips button:not([hidden]) {position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);
+  width:32px;height:32px;padding:0;border-radius:50%;pointer-events:auto;touch-action:none;cursor:ew-resize;background:#008b8030}
+.entry-stage .entry-grips button:is([data-edge=front],[data-edge=rear]) {cursor:ns-resize}
+.entry-stage .entry-grips button[hidden] {display:none}
+.entry-stage .entry-grips button i {width:14px;height:14px;border-radius:50%;border:2px solid white;background:#08776f;box-shadow:0 1px 5px #10242f66}
+.entry-stage .entry-grips button:is(:hover,:focus) i {background:#bd5a2b}
+.entry-stage .entry-grips span,.entry-layout .entry-caption {position:absolute;white-space:nowrap;
+  border-radius:8px;pointer-events:none;font-size:13px;font-weight:600;color:#114f56;background:#f7ffffed;
+  padding:4px 9px;transform:translate(-50%,-50%);box-shadow:0 1px 5px #10242f18}
+.entry-layout .entry-caption {left:50%;bottom:12px;transform:translateX(-50%);padding:7px 13px}
+.entry-layout .entry-play svg {width:15px;color:var(--fit-teal)}
+.entry-layout .entry-play input {min-width:64px;flex:1}
+.entry-layout .fit-work .fit-switch {white-space:nowrap}
+@container fit-scene (max-width:550px) {
+  .entry-layout .entry-stage .core-zoom {top:auto;bottom:8px;left:10px;transform:none;flex-direction:row}
+  .entry-layout .entry-stage .core-zoom button {height:30px;width:32px}
+  .entry-stage .entry-grips span {font-size:11px;padding:2px 5px}
+  .entry-stage .entry-grips button:not([hidden]) {width:24px;height:24px}
+  .entry-stage .entry-grips button i {width:11px;height:11px}
+  .entry-layout .entry-caption {bottom:60px;font-size:12px}
+}
+@media(min-width:721px) and (max-height:830px) {
+  .entry-layout .fit-side .fit-controls {padding:10px 16px}
+  .entry-layout .fit-controls .entry-choice,.entry-layout .fit-controls .entry-select {margin:7px 0}
+  .entry-layout .fit-controls .entry-pair {gap:6px 14px;margin:4px 0 10px}
+  .entry-layout .fit-controls .entry-pair label {gap:2px}
+  .entry-layout .fit-controls .entry-pair input[type=number] {padding:5px 7px}
+  .entry-layout .fit-controls .entry-measure {margin-bottom:2px;padding:9px 10px}
+  .entry-layout .fit-controls .entry-cut {margin-top:8px}
+  .entry-layout details>summary {padding:8px 2px}
+  .entry-layout .fit-side .fit-actions {padding:10px 16px}
+}
+@media(max-width:720px){
+  .entry-layout .fit-main .entry-play {flex-wrap:nowrap;min-height:42px}
+  .entry-layout .fit-main .entry-play small {width:auto;font-size:12px}
+  .entry-layout .entry-play:has(input) small {display:none}
+  .fit-layout.inner-layout.entry-layout .fit-main {min-height:300px;height:46dvh}
+}

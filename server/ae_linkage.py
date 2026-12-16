@@ -26,7 +26,7 @@ def settings(raw):
             result[name] = ae_fixings.options(value)
             # Only a technical draft may carry a drilling approval.
             result[name].get("outfit", {}).pop("approved", None)
-            for section in ("panels","controls"):
+            for section in ("panels","controls","entry"):
                 result[name].get("structure",{}).get(section,{}).pop("approved",None)
         elif type(DEFAULTS[name]) is bool:
             need(type(value) is bool, "请核对联动方式。")

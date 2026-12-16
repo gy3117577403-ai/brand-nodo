@@ -1,3 +1,4 @@
+import {covers,floorSkin} from "./entry-geometry";
 import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
 import * as T from "three";
@@ -66,7 +67,8 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
     if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
     else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
-    plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
+    if(!s&&spec.structure?.entry)floorSkin(root,spec,spec.structure.entry);
+    else plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     if(dual)socket(root,spec,dual,!!s);
     else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
@@ -167,6 +169,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
       if(panel) {door.userData.sheet=object; door.userData.archived=true;}
     }
   }
+  if(spec.structure?.entry)covers(base,spec,spec.structure.entry);
   const cfg=spec.structure?.panels?.config;
   if(cfg)for(const f of ["door","door_right","left","right","back"] as Face[]){
     if(spec.model==="AE-101"&&f==="door_right")continue;

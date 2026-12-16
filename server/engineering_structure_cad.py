@@ -190,9 +190,9 @@ def models(module):
                 data = dict(data,marks=[])
             return data
         item = flat(part,p)
-        if part=="top" and (plan(p) or {}).get("topMarks"):
+        if part in ("top","bottom") and (plan(p) or {}).get(part+"Marks"):
             from process_rules import map_point
-            marks=[("circle",*map_point("top",p,u,v),.75) for u,v in plan(p)["topMarks"]]
+            marks=[("circle",*map_point(part,p,u,v),.75) for u,v in plan(p)[part+"Marks"]]
             return dict(item,marks=[*item["marks"],*marks])
         return weld_marks(item,p) if part == "wrap" and plan(p) else item
 
@@ -230,6 +230,9 @@ def modular(module):
         if plan(p).get("topMarks"):
             for target in (out["cuts"],drawings):
                 target["top"]=digest([target["top"],"M6x16",plan(p)["topMarks"]])
+        if plan(p).get("bottomMarks"):
+            for target in (out["cuts"],drawings):
+                target["bottom"]=digest([target["bottom"],"entry-weld",plan(p)["bottomMarks"]])
         if brace_spec(p):
             for key in parts:
                 if key.startswith("brace_"):

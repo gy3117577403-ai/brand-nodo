@@ -1,0 +1,152 @@
+import * as T from "three";
+import {socket} from "./structure-geometry";
+import type {Spec} from "./fitting-layout";
+import {rule,type Layout,type Plan} from "./entry-layout";
+
+type Parts=Pick<Plan,"plates"|"config">;
+const ink="#476679",teal="#06857f",amber="#c68639";
+function rectangle<TPath extends T.Path>(path:TPath,x:number,y:number,w:number,d:number){
+  path.moveTo(x-w/2,y-d/2);path.lineTo(x+w/2,y-d/2);
+  path.lineTo(x+w/2,y+d/2);path.lineTo(x-w/2,y+d/2);path.closePath();
+  return path;
+}
+const rect=(x:number,y:number,w:number,d:number)=>rectangle(new T.Path(),x,y,w,d);
+const circle=(x:number,y:number,r:number)=>new T.Path().absarc(x,y,r,0,Math.PI*2,false);
+function mesh(group:T.Group,g:T.BufferGeometry,color:string,outline?:string){
+  const m=new T.Mesh(g,new T.MeshStandardMaterial({color,roughness:.58,metalness:.12}));
+  group.add(m);
+  if(outline){
+    const line=new T.LineSegments(new T.EdgesGeometry(g,35),new T.LineBasicMaterial({color:outline,transparent:true,opacity:.6}));
+    line.raycast=()=>{};
+    m.add(line);
+  }
+  return m;
+}
+function sheet(group:T.Group,x:number,y:number,w:number,d:number,z:number,t:number,color:string,holes:T.Path[]=[],outline=ink){
+  const shape=rectangle(new T.Shape(),x,y,w,d);
+  shape.holes=holes;
+  const m=mesh(group,new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false,curveSegments:10}),color,outline);
+  m.position.z=z;
+  return m;
+}
+function pin(group:T.Group,x:number,y:number,r:number,z:number,t:number,color:string,n=20){
+  const m=mesh(group,new T.CylinderGeometry(r,r,t,n).rotateX(Math.PI/2),color);
+  m.position.set(x,y,z+t/2);
+  return m;
+}
+function ring(group:T.Group,x:number,y:number,r:number,z:number,color:string){
+  const m=mesh(group,new T.RingGeometry(r,r+1.6,28),color);
+  m.position.set(x,y,z);m.rotation.x=Math.PI;
+  return m;
+}
+function perimeter(g:T.Group,x:number,y:number,w:number,d:number,z:number,color:string){
+  const arr=rect(x,y,w,d).getPoints().map(v=>new T.Vector3(v.x,v.y,z));
+  const l=new T.Line(new T.BufferGeometry().setFromPoints(arr),new T.LineDashedMaterial({color,dashSize:6,gapSize:4}));
+  l.computeLineDistances();l.raycast=()=>{};g.add(l);
+}
+export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
+  const w=s.width,d=s.depth,wrap=s.structure?.wrap??1.5,bottom=s.structure?.panel.bottom??1.5;
+  const holes:T.Path[]=[];
+  if(plan.config.cut)plan.plates.forEach(({x,y,clearWidth:a,clearDepth:b,points,issue},i)=>{
+    if(issue||Math.min(a,b)<=0)return;
+    const p=plan.config.plates[i];
+    holes.push(rect(x,y,a,b));
+    if(!p.stud)for(const pt of points)holes.push(circle(pt.x,pt.y,p.bore/2));
+  });
+  const front=22.5,end=d-wrap-.1;
+  const skin=sheet(root,w/2,(end+front)/2,w-2*wrap,end-front,0,bottom,"#c9d7e1",holes,"");
+  skin.userData.surface="bottom";
+  if(inspect)for(const [i,a] of plan.plates.entries()){
+    if(a.issue||Math.min(a.clearDepth,a.clearWidth)<=0)continue;
+    const p=plan.config.plates[i];
+    const g=new T.Group();g.userData.entry=i;root.add(g);
+    perimeter(g,a.x,a.y,a.width,a.depth,-.2,"#41918a");
+    if(!plan.config.cut)perimeter(g,a.x,a.y,a.clearWidth,a.clearDepth,-.4,amber);
+    else sheet(g,a.x,a.y,a.clearWidth+4,a.clearDepth+4,-.4,.35,"#168e88",
+      [rect(a.x,a.y,a.clearWidth,a.clearDepth)],"");
+    for(const v of a.points){
+      if(p.stud||!plan.config.cut)pin(g,v.x,v.y,2.5,-.55,.5,amber);
+      ring(g,v.x,v.y,p.stud?3:p.bore/2,-.25,p.stud||!plan.config.cut?amber:teal);
+    }
+  }
+}
+export const spacing=(s:Spec)=>Math.max(142,s.width*.2,s.depth*.89);
+export const spreadFactor=1.46;
+
+// Each layer is always positioned relative to its original mating face. No cumulative translations.
+export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
+  const layers:{group:T.Group;factor:number}[]=[];
+  const spread=spacing(s);
+  const guides:T.Line[]=[];
+  const gasket=rule.sealThickness;
+  for(const [i,a] of plan.plates.entries()){
+    const {x,y,width:w,depth:d,clearWidth:c,clearDepth:l}=a;
+    if(Math.min(w,d)<=0)continue;
+    const layer=(name:string,factor:number)=>{
+      const group=new T.Group();group.userData.entry=i;group.name=name;
+      root.add(group);layers.push({group,factor});return group;
+    };
+    const p=plan.config.plates[i],g=p.gauge,k=p.boss;
+    const seal=layer("seal",.50),cover=layer("cover",1),fix=layer("fix",spreadFactor);
+    const edge=a.issue?"#c24537":active===i?teal:ink;
+    const color=a.issue?"#eda797":active===i?"#73c3c0":"#acbfd0";
+    const valid=Math.min(c,l)>0&&!a.issue,step=valid&&k>=g*2;
+    const holes=valid?a.points.map(pt=>circle(pt.x,pt.y,p.bore/2)):[];
+    if(valid){
+      const land=rule.sealLand*2;
+      sheet(seal,x,y,c+land+p.seal*2,l+land+p.seal*2,-gasket,gasket,"#344852",[rect(x,y,c+land,l+land)]);
+    }
+    if(step){
+      holes.push(rect(x,y,c-2*g,l-2*g));
+      sheet(cover,x,y,c,l,-gasket-k,k-g,active===i?"#318b8e":"#839aaa",[rect(x,y,c-2*g,l-2*g)],edge);
+      sheet(cover,x,y,c,l,-gasket-k-g,g,color,[],edge);
+    }
+    sheet(cover,x,y,w,d,-gasket-g,g,color,holes,edge);
+    if(!valid)continue;
+    if(active>=0)for(const pt of a.points){
+      const guide=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3(0,0,-spread*spreadFactor)]),
+        new T.LineDashedMaterial({color:ink,dashSize:5,gapSize:6,transparent:true,opacity:.42}));
+      guide.position.set(pt.x,pt.y,0);guide.computeLineDistances();guide.raycast=()=>{};
+      root.add(guide);guides.push(guide);
+    }
+    for(const pt of a.points){
+      const x=pt.x,y=pt.y,r=p.bore/2,z=-gasket-g;
+      // Studs stay welded to the blank. Loose nuts, washers and bolts come off first.
+      if(p.stud)pin(root,x,y,r*.82,-16,16,amber);
+      else pin(fix,x,y,r*.82,z,16,"#667c8b");
+      pin(fix,x,y,r*1.98,z-1,1,"#526979");
+      pin(fix,x,y,r*1.64,z-4,3,p.stud?"#d9a961":"#ebf2f8",6);
+      pin(fix,x,y,r*.72,z-4.35,.38,p.stud?"#73634b":"#496071",6);
+    }
+  }
+  return (t:number)=>{
+    for(const line of guides){line.visible=t>.05;line.scale.z=t;}
+    for(const {group,factor} of layers){
+      const start=factor>1?0:factor===1?.12:.3;
+      const progress=Math.max(0,Math.min(1,(t-start)/(1-start)));
+      group.position.z=-spread*factor*progress;
+    }
+  };
+}
+
+export function underside(s:Spec,plan:Layout,active:number,inspect:boolean){
+  const root=new T.Group(),w=s.width,d=s.depth;
+  floorSkin(root,s,plan,inspect);
+  // The centre seal slot belongs to the vertical front return, not the cable-entry plane.
+  if(s.model==="AE-202"&&s.structure)socket(root,s,s.structure,false);
+  else sheet(root,w/2,21,w-4,2,0,24,"#91a5b6");
+  for(const [x,y,a,b] of [[w/2,d-1,w,2],[1,(d+20)/2,2,d-20],[w-1,(d+20)/2,2,d-20]]){
+    sheet(root,x,y,a,b,0,24,"#aebfcd");
+  }
+  if(plan.base){
+    const {width,depth}=plan.base,frame=rule.frame;
+    sheet(root,w/2,(d+20)/2,width,depth,-2,2,"#839aaa",[rect(w/2,(d+20)/2,width-frame*2,depth-frame*2)]);
+  }
+  for(const v of plan.obstacles){
+    const z=inspect?-2.8:-.7;
+    if(v.circle)pin(root,v.x,v.y,v.width/2,z,.5,amber);
+    else perimeter(root,v.x,v.y,v.width,v.depth,z,amber);
+  }
+  const pose=inspect?()=>{}:covers(root,s,plan,active);
+  return {root,pose};
+}
