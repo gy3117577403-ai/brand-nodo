@@ -21,6 +21,11 @@
     "lockEdge":50,"minLeaf":[455,620],"doorGauge":2,
     "kits":[{"name":"M6×16 种焊螺钉","perUnit":6,"unit":"件"},{"name":"紧固螺钉组件（含 M6 法兰螺母）","perUnit":6,"unit":"套"}]
   },
+  "fastening": {
+    "ground":{"side":"auto","edge":45,"bottom":35,"length":14},
+    "patterns":{"FJ.A4":{"dx":253,"dy":170},"JN-ATT-010":{"dx":300,"dy":350}},
+    "count":4,"bore":5.5
+  },
   "interior": {
     "strip": "FJ.AE.AZT.477", "lamp": "FJ.AE.DZJ.400.60",
     "rails": {"FJ.AE.KZG.187":187, "FJ.AE.KZG.227":227, "FJ.AE.KZG.277":277, "FJ.AE.KZG.327":327},

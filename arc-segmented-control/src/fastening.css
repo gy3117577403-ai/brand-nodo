@@ -1,0 +1,37 @@
+.fit-links .fit-create.mount-launch,.inner-links .inside-launch.mount-launch {background:var(--fit-tint);color:var(--fit-teal)}
+.mount-layout .mount-add,.mount-layout .mount-tabs,.mount-layout .mount-tools {
+  display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.mount-layout .mount-tools {margin:8px 0 12px}
+.mount-layout .mount-tools small {margin:0 auto 0 0;color:var(--fit-soft);font-size:13px;font-variant-numeric:tabular-nums}
+.mount-layout :is(.mount-add,.mount-tabs,.mount-tools) button,.mount-layout .mount-reset {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:34px;padding:5px 8px;
+  border-radius:9px;border:1px solid var(--fit-line);font-size:13px;font-weight:550;color:var(--fit-ink)}
+.mount-layout :is(.mount-add,.mount-tabs,.mount-tools) svg,.mount-layout .mount-reset svg {width:15px;height:15px}
+.mount-layout .mount-add button {flex:auto;white-space:nowrap;color:var(--fit-teal)}
+.mount-layout :is(.mount-add,.mount-tabs,.mount-tools) button:enabled:hover {background:var(--fit-tint);color:var(--fit-teal)}
+.mount-layout .mount-tabs {padding:4px 0 12px;border-bottom:1px solid var(--fit-line)}
+.mount-layout .mount-tabs button[aria-pressed=true] {background:var(--fit-teal);color:white;border-color:transparent}
+.mount-layout .mount-tabs button[data-warn=true] {box-shadow:inset 0 -3px #cf4a24}
+.mount-layout .mount-tools button:last-child:enabled:hover {color:#a43820;background:#fff0e9}
+.mount-layout .mount-sub {margin:14px 0 7px;font-size:13px;font-weight:600}
+.mount-layout .mount-detail {margin:8px 0}
+.mount-layout .mount-reset {margin-bottom:10px;border:none;color:var(--fit-teal)}
+.mount-layout .mount-trial,.mount-layout .mount-empty,.mount-layout .entry-pair small {
+  font-size:13px;color:var(--fit-soft);display:block;margin:12px 0;align-self:center}
+.mount-layout .mount-caption {display:flex;align-items:center;gap:8px;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);
+  font-size:13px;line-height:1.3;white-space:nowrap;color:var(--fit-ink);background:#fffffff0;pointer-events:none;
+  box-shadow:0 3px 16px #263f5414;border:1px solid #dce4ec;border-radius:16px;padding:6px 12px}
+.mount-caption i {width:9px;height:9px;border-radius:50%;background:#306fc7;margin-left:4px}
+.mount-caption[data-kind=screw] i {background:#00825e}
+.mount-caption[data-kind=weld] i {background:#d38210}
+.mount-caption[data-kind=issue] i {background:#d7462d}
+.mount-layout .fit-controls fieldset {min-width:0;padding:0;border:0}
+.mount-layout .entry-fields>.fit-switch button {white-space:nowrap}
+.mount-layout .mount-stage canvas {touch-action:none}
+@media(max-width:680px){
+  .mount-layout .mount-caption {bottom:6px;font-size:11px;padding:4px 9px}
+  .mount-layout :is(.mount-tabs,.mount-add,.mount-tools) {margin:6px 0}
+  .mount-layout :is(.mount-add,.mount-tabs,.mount-tools) button {min-height:36px;font-size:12px}
+  .mount-layout .mount-stage .core-zoom {left:6px;right:auto;width:max-content;padding:3px;gap:1px}
+  .mount-layout .mount-stage .core-zoom button {width:32px;height:32px}
+}

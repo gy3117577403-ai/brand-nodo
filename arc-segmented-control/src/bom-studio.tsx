@@ -162,6 +162,19 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   const active=page==="assembly"&&!canAssemble?"actual":page;
   const View=active==="actual"?Actual:active==="bom"?Tree:Log;
   const change=readonly||locked?undefined:begin;
+  const applyPoints:import("./fastening-studio").ApplyPoints=async(steps,fixing,focus)=>{
+    if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
+    const performed=new Date().toISOString();
+    steps.push({type:"linkage",id:sheet.spec.model,settings:{...sheet.linkage.settings,fixing}});
+    const next={...draft,steps:[...draft.steps,...steps.map(step=>({...step,spec:draft.spec,units:draft.units,performed,reason:"调整内门与资料盒"}))]};
+    const output=await compute(next);
+    const issue=output.structurePlan?.fastening?.issues[0]||output.fixingPlan?.innerDoor?.issues[0];
+    if(issue)throw new Error(issue);
+    if(output.structurePlan?.fastening?.boxes.length!==fixing.structure?.fastening?.boxes.length&&
+      (output.structurePlan?.fastening?.boxes.length||fixing.structure?.fastening?.boxes.length))throw new Error("请核对资料盒用量和适用柜型");
+    showItem(focus?{id:focus}:undefined);
+    setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新内门与资料盒");
+  };
   const applyInner:ApplyInner=async(config,remove)=>{
     if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
     const steps=innerSteps(sheet,items,!remove);
@@ -241,7 +254,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
       setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新门板与通风");
       showItem(undefined);
     };
-    const props={sheet:preview,onPanels,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
+    const props={sheet:preview,onPoints:readonly?undefined:applyPoints,onPanels,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

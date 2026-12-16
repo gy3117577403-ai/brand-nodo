@@ -9,6 +9,7 @@ from math import floor
 import engineering_openings as openings
 import ae_controls
 import ae_entry
+import ae_fastening
 import material_fittings
 from workspace_common import encoded, need
 
@@ -97,27 +98,8 @@ def overlap(a,b,space=0):
 
 
 def occupied_boxes(sheet,parts):
-    spec=sheet["spec"]
-    model,hinge=spec["model"],spec.get("hinge","")
-    width,height=dims(spec,"door")
-    for row in sheet["rows"]:
-        fit=row.get("fitting") or {}
-        if row.get("depth") or fit.get("template")!="box" or not fit.get("size"):
-            continue
-        rules=fit["rules"]
-        base=rules.get(material_fittings.rule_key(model,hinge,rules))
-        if not material_fittings.applicable(base,spec):
-            continue
-        local=next((p.get("fitOverrides") or {} for p in parts if p["id"]==row["id"]
-                    and p.get("version")==row.get("modelVersion")), {})
-        specific=local.get(material_fittings.rule_key(model,hinge,local),[])
-        for i in range(min(int(row["perUnit"]),material_fittings.MAX_COPIES)):
-            custom=specific[i] if i<len(specific) else None
-            rule=custom or base
-            right=hinge=="right" if model=="AE-101" else (rule["face"]=="right") ^ (i%2==1 and not custom)
-            x,z,w,h,_=material_fittings.pose("box",fit["size"],rule,right,width,height)
-            u=width-x if right else x
-            yield "door_right" if model=="AE-202" and right else "door",(u-w/2,z-h/2,u+w/2,z+h/2),row["name"]
+    for b in ae_fastening.boxes(sheet,parts,sheet.get("structurePlan",{})):
+        yield b["face"],b["bounds"],b["name"]
 
 
 def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
@@ -293,6 +275,7 @@ def attach(sheet, manual=(), parts=()):
     sheet["structurePlan"]=dict(core,panels=data)
     controls(sheet,sheet["structurePlan"],manual,parts,sheet.get("lockPlan",()))
     ae_entry.attach(sheet,manual)
+    ae_fastening.attach(sheet,manual,parts)
 
 
 def apply(payload, sheet, value, initial):
@@ -301,6 +284,7 @@ def apply(payload, sheet, value, initial):
         return
     linked=set(params.get("lockHoleIds",()))
     manual=[h for h in params["holes"] if h["id"] not in linked]
+    sheet=dict(sheet,structurePlan=value)
     data=plan(sheet,value,manual,payload.get("lockPlan",sheet.get("lockPlan",())),sheet.get("fixingPlan"),payload.get("assembly",()))
     value["panels"]=data
     work=controls(sheet,value,manual,payload.get("assembly",()),payload.get("lockPlan",sheet.get("lockPlan",())))

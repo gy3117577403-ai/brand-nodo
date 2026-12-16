@@ -191,7 +191,7 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
     if (!sheet) continue;
     const face=spec.model==="AE-202"&&hand==="right"?"door_right":"door";
     const cuts=mounts.filter(m=>kindOf(m)&&m.hand===hand).flatMap(m=>lockPattern(m,spec));
-    const holes=[...(manual??[]).filter(h=>h.face===face),...cuts,...(spec.structure?.panels?.holes??[]).filter(h=>h.face===face)];
+    const holes=[...(manual??[]).filter(h=>h.face===face),...cuts,...(spec.structure?.fastening?.holes??[]).filter(h=>h.face===face),...(spec.structure?.panels?.holes??[]).filter(h=>h.face===face)];
     const dynamic=archived ? manual!==undefined : !!holes.length;
     const key=dynamic?JSON.stringify(holes):"";
     if (door.userData.sketchKey!==key) {
@@ -294,6 +294,22 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   if (lock && m.material.modelCode?.startsWith("JN-MS821-")) local.position.y = -center.y;
   if (lock) prepareDrive(root,local,m,spec);
   if (!lock) local.position.set(-center.x,-center.y,-bounds.min.z);
+  if(m.fastening&&m.fastening.mode!=="locate"&&!m.issue){
+    const {mode,bore,count,dx,dy}=m.fastening;
+    const weld=mode==="weld",radius=weld?3:bore/2-.35,gauge=spec?.gauge??2;
+    // Door-local X reverses on the inside. These remain children of the same
+    // mount so alternate hands, turns and animated openings use one transform.
+    for(const x of [-dx/2,dx/2])for(const y of count===2?[dy/2]:[dy/2,-dy/2]){
+      const pin=(r:number,length:number,z:number,color:string,n=20)=>{
+        const obj=body(root,new T.CylinderGeometry(r,r,length,n),color,.35);
+        obj.rotation.x=Math.PI/2;obj.position.set(x,y,z);
+      };
+      pin(radius,16,weld?8:8-gauge,weld?"#b77833":"#607b93");
+      if(!weld)pin(radius+2.5,3.5,-gauge-1.75,"#54798c",6);
+      pin(radius+3,1,2,"#c8b69b");
+      pin(radius+2.5,4,4.5,weld?"#dbad65":"#54798c",6);
+    }
+  }
   if (m.profile === "box" && m.material.modelCode === "FJ.A4") {
     local.rotation.y = Math.PI;
     local.position.set(center.x,-center.y,bounds.max.z);

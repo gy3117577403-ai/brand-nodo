@@ -81,7 +81,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const canFix=(m?:Mount)=>!!m?.fix&&!!props.onFix||!!m?.interior&&!!props.onInside||
     !!m?.crossbar&&!!props.onCross&&props.crossView!=="points";
   let paths:T.Mesh[]=[], pathKey="";
-  const shape=(m:Mount)=>m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const shape=(m:Mount)=>m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;

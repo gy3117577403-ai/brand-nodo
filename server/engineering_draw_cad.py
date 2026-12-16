@@ -332,6 +332,9 @@ def run(legacy, folder):
         build_cabinet.main()
         failure = "archive"
         result = worker.make_outputs(work, request)
+        if parameters.get("structureMachining",{}).get("innerGround"):
+            from engineering_structure_cad import add_inner_reference
+            add_inner_reference(work,result["files"],parameters)
         failure = "preview"
         render_hidden_preview(work, result["files"])
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})

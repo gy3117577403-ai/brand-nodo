@@ -60,6 +60,15 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
   local.rotation.x=Math.PI/2;
   if(p.kind==="leaf"){
     panel(local,p,mesh);
+    if(p.ground){
+      const {x,y,length,issue}=p.ground;
+      const u=p.hand==="left"?p.size[0]-x:x;
+      for(const [r,len,offset] of [[3,length,length/2],[5.5,1.2,.6]]){
+        const pin=metal(local,new T.CylinderGeometry(r,r,len,28),issue?"#c24730":"#c98a39",true);
+        pin.rotation.x=Math.PI/2;pin.position.set(u,y,p.gauge+offset);
+        pin.userData.earth=true;
+      }
+    }
     const h=p.size[1];
     const path=new T.BufferGeometry().setFromPoints([new T.Vector3(0,0,-12),new T.Vector3(0,0,h+12)]);
     const axis=new T.LineSegments(path,new T.LineDashedMaterial({color:0xb67323,dashSize:7,gapSize:4,depthTest:false}));
@@ -105,7 +114,7 @@ function solid(b:Bounds){
   return new OBB(new T.Vector3((x+X)/2,(y+Y)/2,(z+Z)/2),new T.Vector3((X-x)/2-.005,(Y-y)/2-.005,(Z-z)/2-.005));
 }
 // Rectangular swept envelopes are conservative. They are not production clearances.
-export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan){
+export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:import("./fastening-layout").Contact){
   const leaf=plan.parts.find(p=>p.kind==="leaf");
   if(!leaf||!plan.fits||!plan.complete)return {limit:0,warning:""};
   const [a,b]=plan.pivot,dir=leaf.hand==="left"?-1:1;
@@ -114,13 +123,20 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan){
   for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
     {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});
-  const door=solid(leaf.bounds),dx=door.center.x-a,dy=door.center.y-b;
+  const moving=[{name:"内门",box:solid(leaf.bounds)}];
+  if(ground){
+    const x=leaf.bounds[0]+ground.x,y=leaf.bounds[1]+plan.gauge,z=leaf.bounds[2]+ground.y;
+    moving.push({name:"接地螺柱",box:solid([x-5,y,z-5,x+5,y+ground.length,z+5])});
+  }
+  const sweep=moving.map(m=>({...m,dx:m.box.center.x-a,dy:m.box.center.y-b}));
   for(let i=0;i<=180;i++){
     const theta=dir*i/2*rad,c=Math.cos(theta),t=Math.sin(theta);
-    door.center.x=a+c*dx-t*dy;door.center.y=b+t*dx+c*dy;
-    door.rotation.set(c,-t,0,t,c,0,0,0,1);
-    const hit=fixed.find(v=>door.intersectsOBB(v.box));
-    if(hit)return {limit:Math.max(0,Math.floor((i-1)/2)),warning:"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+    for(const {name,box,dx,dy} of sweep){
+      box.center.x=a+c*dx-t*dy;box.center.y=b+t*dx+c*dy;
+      box.rotation.set(c,-t,0,t,c,0,0,0,1);
+      const hit=fixed.find(v=>box.intersectsOBB(v.box));
+      if(hit)return {limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+    }
   }
   return {limit:90,warning:""};
 }

@@ -9,6 +9,7 @@ import material_catalog
 import quote_bom
 import ae_lockcuts
 import ae_hinges
+import ae_fastening
 import ae_fixings
 import ae_structure
 import ae_panels
@@ -282,7 +283,7 @@ def clean_draft(value):
     holes = openings.normalize(value.get("holes", []), keep_source=True)
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
-            **({"fixingSettings": ae_fixings.options(value["fixingSettings"])} if value.get("fixingSettings") is not None else {}),
+            **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
             **clean_hole_group(value.get("lastHoleGroup", []), holes),
@@ -399,8 +400,8 @@ def start_plate_review(db, row, task, version, exchange):
         if "panels" in core:
             bare = dict(ae_panels.DEFAULT,brace=core["panels"]["brace"])
             settings["structure"]=dict(core,panels=bare)
-        if "controls" in core or "entry" in core:
-            settings["structure"]={k:v for k,v in settings["structure"].items() if k not in ("controls","entry")}
+        if any(k in core for k in ("controls","entry","fastening")):
+            settings["structure"]={k:v for k,v in settings["structure"].items() if k not in ("controls","entry","fastening")}
         plate = dict(spec=dict(model=draft["model"], thickness=proposal["thickness"], **dims),
                      linkage={"settings":{}}, rows=[])
         ae_structure.apply(payload, plate, settings, False)

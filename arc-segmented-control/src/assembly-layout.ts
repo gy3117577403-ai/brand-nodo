@@ -115,7 +115,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       const p=view?.parts.find(p=>p.item===row.id&&p.code===row.code);
       if(spec.model!=="AE-101"||!view||!p){fail("此版本没有内门定位");continue;}
       if(!view.fits||count!==1){fail(view.issues[0]||"请核对内门用量");continue;}
-      const mount=innerMount(p,material);
+      const ground=core?.fastening?.ground;
+      const mount=innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,material);
       mount.issue||=view.issues[0]||"";
       mounts.push(mount);continue;
     }
@@ -204,10 +205,14 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       const frozen=sheet.linkage?.drive;
       const id=trialId(row.id,i);
       const archived=sheet.lockPlan?.find(g=>g.id===id);
-      const chosen=(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
+      const point=fitting.template==="box"?core?.fastening?.boxes.find(b=>b.option.id===row.id&&
+        b.option.index===i&&b.option.version===row.modelVersion):undefined;
+      const chosen=point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
         (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
+      if(point)m.fastening=point.option;
+      if(point?.issue)m.issue=point.issue;
       if (big && config) {
         const g=panelSize(spec);
         m.y=mm(m.y+config.lift);

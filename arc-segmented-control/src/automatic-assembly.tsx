@@ -4,6 +4,8 @@ import {defaultFixing as emptyFixing} from "./fixing-layout";
 import {StructureStudio,type ApplyStructure} from "./structure-studio";
 import {CrossbarStudio,type ApplyCross} from "./crossbar-studio";
 import {crossAvailable} from "./crossbar-layout";
+import {FasteningStudio,type ApplyPoints} from "./fastening-studio";
+import {isBox} from "./fastening-layout";
 import {InnerDoorStudio,type ApplyInner} from "./inner-door-studio";
 import {innerAvailable} from "./inner-door-layout";
 import {InteriorStudio,type ApplyInside} from "./interior-studio";
@@ -32,7 +34,7 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
-  onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
+  onPoints?:ApplyPoints;onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
@@ -44,13 +46,15 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
   const [controls,showControls]=useState<string>();
   const [floor,showFloor]=useState<number>();
+  const [points,showPoints]=useState(false);
+  const fixingPoints=sheet.structurePlan?.fastening;
   const entry=sheet.structurePlan?.entry;
   const devices=sheet.structurePlan?.controls;
   const work=sheet.structurePlan?.panels;
@@ -146,7 +150,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;
   const savedLock=sheet.lockPlan?.find(g=>g.id===lockSelected?.id);
   const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>onLock({...lockRules,[lockSelected.id]:{rule,confirmed}}) : undefined;
-  const canMove=selected && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
+  const canMove=selected && !(sheet.structurePlan&&isBox(selected.material.code)) && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
   if ([spec.width,spec.height,spec.depth].some(v=>!Number.isFinite(v)||v<1||v>10000)) {
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
@@ -185,6 +189,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
             selected.crossbar?" · 固定支承待核":selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
           {selected.crossbar&&canCross&&<button type="button" className="inside-launch" onClick={()=>showCross(true)}><Move/>{applyCross?"调整位置":"查看位置"}</button>}
+          {canCore&&(isBox(selected.material.code)||selected.inner)&&<button type="button" className="inside-launch" onClick={()=>showPoints(true)}><Move/>固定点</button>}
           {selected.inner&&canInner&&<button type="button" className="inside-launch" onClick={()=>showInner(true)}><Move/>试开内门</button>}
           {selected.interior&&canInspect&&<button type="button" className="inside-launch" onClick={()=>showInterior(true)}><Move/>{applyInside?"调整位置":"查看位置"}</button>}
           {canMove&&<button type="button" onClick={()=>onAdjust(selected.id)}><Move/>调整位置</button>}
@@ -206,12 +211,24 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {(canCore||canInner||canCross)&&<div className="inner-links">
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
             {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
+            {canCore&&(onPoints||fixingPoints)&&<button className="inside-launch mount-launch" type="button" disabled={refreshing} onClick={()=>showPoints(true)}>内门与资料盒</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showFloor(0)}>底部进线</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
             {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
             {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
             {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           </div>}
+          {canCore&&fixingPoints?.issues[0]&&<div className="fit-warning">{fixingPoints.issues[0]}</div>}
+          {canCore&&fixingPoints?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!fixingPoints.issues.length}
+            onClick={()=>{
+              const group=fixingPoints.ground;
+              const rows=fixingPoints.boxes.flatMap(b=>b.option.mode==="locate"?[]:[
+                b.code+" · "+(b.points[0].face==="door_right"?"右门":spec.model==="AE-202"?"左门":"外门")+" · "+b.points.length+
+                (b.option.mode==="screw"?" 孔 Ø"+b.option.bore:" 个焊点")+" · "+b.option.dx+" × "+b.option.dy+" mm"]);
+              if(group&&fixingPoints.config.mark)rows.unshift("围板 6 点 · 内门接地 "+group.x+" / "+group.y+" mm，柱长 "+group.length+" mm");
+              if(window.confirm(rows.join("\n")+"\n已核对安装位置、点距和固定方式，按此出图？"))
+                onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,fastening:{...fixingPoints.config,approved:fixingPoints.check}}});
+            }}>核对固定点 · {fixingPoints.holes.length} 孔 / {fixingPoints.marks.length+(fixingPoints.config.mark&&fixingPoints.ground?7:0)} 焊点</button>}
           {canCore&&entry?.issues[0]&&<div className="fit-warning">{entry.issues[0]}</div>}
           {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!entry.issues.length}
             onClick={()=>{
@@ -296,6 +313,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {points&&<FasteningStudio initial={spec} records={records} sheet={sheet} manual={manualHoles}
+      current={selected} apply={onPoints} technical={onFixing} close={()=>showPoints(false)}/>}
     {floor!=null&&<StructureStudio entry={floor} initial={spec} records={records} sheet={sheet}
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showFloor(undefined)}/>}
     {controls&&<StructureStudio controls device={controls} initial={spec} records={records} sheet={sheet} assembly={mounts}

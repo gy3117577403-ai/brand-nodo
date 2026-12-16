@@ -19,6 +19,7 @@ import ae_structure
 import ae_panels
 import ae_controls
 import ae_entry
+import ae_fastening
 from workspace_common import encoded, need, string
 
 
@@ -240,6 +241,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
                 f" · {rule['turn']*90}° · {mode}{status}")
 
     append("基础结构", *(ae_structure.describe(p.get("structurePlan")) for p in (previous, proposal)))
+    append("固定点", *(ae_fastening.describe(p.get("structurePlan",{}).get("fastening")) for p in (previous,proposal)))
     append("底部进线", *(ae_entry.describe(p.get("structurePlan",{}).get("entry")) for p in (previous,proposal)))
     append("门控与照明", *(ae_controls.describe(p.get("structurePlan",{}).get("controls")) for p in (previous,proposal)))
     append("门板与通风", *(ae_panels.describe(p.get("structurePlan",{}).get("panels")) for p in (previous,proposal)))
@@ -277,6 +279,9 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         if not source and any(h["id"]==key for p in (proposal,previous)
                               for h in p.get("structurePlan",{}).get("entry",{}).get("holes",())):
             source="底部进线"
+        if not source and any(h["id"]==key for p in (proposal,previous)
+                              for h in p.get("structurePlan",{}).get("fastening",{}).get("holes",())):
+            source="资料盒固定"
         prefix=source+" · " if source else "联动锁孔 " if linked else "安装孔 " if fixing else "孔位 "
         append(prefix + key, old_text, new_text)
     return entries

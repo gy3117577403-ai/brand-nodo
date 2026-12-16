@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Fan, Layers3, Lightbulb, Move, PanelTop, Plus, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Fan, FileText, Layers3, Lightbulb, Move, PanelTop, Plus, RotateCcw, X } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
 import {StructureStudio} from "./structure-studio";
 import {CrossbarStudio} from "./crossbar-studio";
 import {crossModel} from "./crossbar-layout";
+import {FasteningStudio} from "./fastening-studio";
 import {InnerDoorStudio} from "./inner-door-studio";
 import {innerModel} from "./inner-door-layout";
 import {InteriorStudio} from "./interior-studio";
@@ -59,6 +60,8 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const [manageLink,setManageLink]=useState<"hinges"|"links">();
   const innerEntry=useRef<HTMLButtonElement>(null);
   const crossEntry=useRef<HTMLButtonElement>(null);
+  const pointsEntry=useRef<HTMLButtonElement>(null);
+  const [points,showPoints]=useState(false);
   const floorEntry=useRef<HTMLButtonElement>(null);
   const [floor,showFloor]=useState(false);
   const controlEntry=useRef<HTMLButtonElement>(null);
@@ -67,7 +70,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const [panels,showPanels]=useState(false);
   const coreEntry=useRef<HTMLButtonElement>(null);
   const [core,showCore]=useState(false);
-  const returning=useRef<"inner"|"cross"|"core"|"panels"|"controls"|"floor"|null>(null);
+  const returning=useRef<"inner"|"cross"|"core"|"panels"|"controls"|"floor"|"points"|null>(null);
   const [cross,setCross]=useState<{start?:PriceRecord}>();
   const [inner,setInner]=useState<{start?:PriceRecord}>();
   const [inside,setInside]=useState<{start?:PriceRecord}>();
@@ -194,6 +197,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
     (selected && r && (!r.enabled ? "当前规则已停用" : !eligible(r,spec) ? "超出适用范围" : "")) ||
     (incomplete ? "缺少柜体尺寸，当前为示例预览" : hingeUnknown ? "未选铰链，按右铰链预览" : "") ||
     (items && absent.length && !status ? absent.slice(0,2).join("、") : "");
+  if(points)return <FasteningStudio toBom={toBom} initial={spec} records={records} close={()=>{returning.current="points";showPoints(false);}}/>;
   if(floor)return <StructureStudio entry={0} toBom={toBom} initial={spec} records={records} close={()=>{returning.current="floor";showFloor(false);}}/>;
   if(controls)return <StructureStudio controls toBom={toBom} initial={spec} records={records} close={()=>{returning.current="controls";showControls(false);}}/>;
   if(panels)return <StructureStudio panels toBom={toBom} initial={spec} records={records} close={()=>{returning.current="panels";showPanels(false);}}/>;
@@ -209,7 +213,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel="关闭试装"
       onOpenAutoFocus={e=>{
         e.preventDefault();
-        const entry=returning.current==="floor"?floorEntry.current:returning.current==="controls"?controlEntry.current:returning.current==="panels"?panelEntry.current:returning.current==="core"?coreEntry.current:returning.current==="inner"?innerEntry.current:returning.current==="cross"?crossEntry.current:null;
+        const entry=returning.current==="points"?pointsEntry.current:returning.current==="floor"?floorEntry.current:returning.current==="controls"?controlEntry.current:returning.current==="panels"?panelEntry.current:returning.current==="core"?coreEntry.current:returning.current==="inner"?innerEntry.current:returning.current==="cross"?crossEntry.current:null;
         (entry??pane.current)?.focus({preventScroll:true});
         returning.current=null;
       }}>
@@ -231,6 +235,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
             {editing&&<div className="fit-links">
               <button type="button" ref={panelEntry} className="fit-create panels-entry" disabled={saving} onClick={()=>showPanels(true)}><Fan/>门板与通风</button>
               <button type="button" ref={controlEntry} className="fit-create controls-entry" disabled={saving} onClick={()=>showControls(true)}><Lightbulb/>门控与照明</button>
+              <button type="button" ref={pointsEntry} className="fit-create mount-launch" disabled={saving} onClick={()=>showPoints(true)}><FileText/>内门与资料盒</button>
               <button type="button" ref={floorEntry} className="fit-create floor-entry" disabled={saving} onClick={()=>showFloor(true)}><Layers3/>底部进线</button>
               <button type="button" ref={coreEntry} className="fit-create core-entry" disabled={saving} onClick={()=>showCore(true)}><Box/>基础结构</button>
               <button type="button" ref={crossEntry} className="fit-create cross-entry" onClick={()=>setCross({})}

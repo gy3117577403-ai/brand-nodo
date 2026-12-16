@@ -100,6 +100,8 @@ export function Tree({sheet,items,edit}:ViewProps){
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
     {sheet.structurePlan&&<div className="bom-line link-length">安装板 · {sheet.structurePlan.width} × {sheet.structurePlan.height} × {sheet.structurePlan.gauge.mount} mm · {sheet.structurePlan.folded?"双侧折边 "+sheet.structurePlan.config.lip+" mm":"平板"} · 每台 1 块 · 合计 {sheet.units} 块</div>}
     {sheet.structurePlan?.panels&&<div className="bom-line link-length">弯角件 · FJ.WJJ.{sheet.structurePlan.panels.brace.length} · 每台 {sheet.spec.model==="AE-202"?4:2} 根 · 端孔 Ø6 · 随门板列示</div>}
+    {sheet.structurePlan?.fastening?.kits.map(kit=><div className="bom-line link-length" key={"fastening-"+kit.name}>
+      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.entry?.kits.map(kit=><div className="bom-line link-length" key={"entry-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.controls?.kits.map(kit=><div className="bom-line link-length" key={"control-"+kit.name}>

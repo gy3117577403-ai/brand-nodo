@@ -7,6 +7,7 @@ import re
 
 import ae_linkage
 import ae_panels
+import ae_fastening
 import ae_fixings
 import ae_hinges
 import ae_lockcuts
@@ -466,6 +467,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             need("panels" in core,"缺少门板设置。")
             select_door_lock(edits,core["panels"]["lock"],base,at,info,items,prices)
         latest = calculate(info, items, at, at_units, edits, base)
+        if at["model"] in standards.AE["doors"] and cmd["type"] in ("replace","remove","quantity","group","restore"):
+            ae_fastening.prune(edits, ae_linkage.slot(at["model"]), latest["rows"])
         reason = string(cmd.get("reason"), 180) or LABELS[cmd["type"]]
         performed = string(cmd.get("performed"), 40)
         if performed:
@@ -513,7 +516,9 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             result["warnings"].extend(x for x in controls.get("issues",[]) if x not in result["warnings"])
             entry=result["structurePlan"].get("entry",{})
             result["warnings"].extend(x for x in entry.get("issues",[]) if x not in result["warnings"])
-            if work["kits"] or controls.get("kits") or entry.get("kits"):
+            points=result["structurePlan"].get("fastening",{})
+            result["warnings"].extend(x for x in points.get("issues",[]) if x not in result["warnings"])
+            if work["kits"] or controls.get("kits") or entry.get("kits") or points.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

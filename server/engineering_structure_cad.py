@@ -118,6 +118,9 @@ def weld_marks(item,p):
         raise ValueError("围板原图焊点数量待核对")
     marks.extend(marker((total-p["width"])/2+x,v) for x,v in plan(p)["studs"])
     marks.extend(marker(x,z) for x in (ground,total-ground))
+    for side,depth,v in plan(p).get("wrapMarks",[]):
+        x = assumption(p,"sideGroundX")+depth-62
+        marks.append(marker(x if side=="left" else total-x,v))
     return dict(item,marks=marks)
 
 
@@ -190,6 +193,12 @@ def models(module):
                 data = dict(data,marks=[])
             return data
         item = flat(part,p)
+        if part in ("door","door_right") and (plan(p) or {}).get(part+"Marks"):
+            from flats import develop
+            def datum(u,v):
+                return develop(dict(face=part,u=u,v=v,anchor="left",anchorV="bottom"),p)
+            marks=[("circle",*datum(u,v),.75) for u,v in plan(p)[part+"Marks"]]
+            return dict(item,marks=[*item["marks"],*marks])
         if part in ("top","bottom") and (plan(p) or {}).get(part+"Marks"):
             from process_rules import map_point
             marks=[("circle",*map_point(part,p,u,v),.75) for u,v in plan(p)[part+"Marks"]]
@@ -230,6 +239,10 @@ def modular(module):
         if plan(p).get("topMarks"):
             for target in (out["cuts"],drawings):
                 target["top"]=digest([target["top"],"M6x16",plan(p)["topMarks"]])
+        for key in ("door","door_right"):
+            if plan(p).get(key+"Marks"):
+                for target in (out["cuts"],drawings):
+                    target[key]=digest([target[key],"box-weld",plan(p)[key+"Marks"]])
         if plan(p).get("bottomMarks"):
             for target in (out["cuts"],drawings):
                 target["bottom"]=digest([target["bottom"],"entry-weld",plan(p)["bottomMarks"]])
@@ -391,3 +404,39 @@ def sheet_title(module):
     def title(part,p,*args,**kwargs):
         return setup(part,brace_size(p) if part=="brace" and brace_spec(p) else p,*args,**kwargs)
     module.setup=title
+
+def add_inner_reference(work,files,p):
+    """The optional inner leaf is not a cabinet blank. Deliver a separate weld jig view."""
+    g = (plan(p) or {}).get("innerGround")
+    if not g:
+        return
+    import ezdxf
+    from zipfile import ZipFile, ZIP_DEFLATED
+    doc = ezdxf.new("R2010", setup=True)
+    doc.units = 4
+    for layer,color in (("DATUM",8),("FORM_REFERENCE",2),("NOTES",7)):
+        doc.layers.add(layer, color=color)
+    m = doc.modelspace()
+    w,h,x,y = (g[k] for k in ("width","height","x","y"))
+    def rect(a,b,c,d):
+        m.add_lwpolyline([(a,b),(a+c,b),(a+c,b+d),(a,b+d)],close=True,dxfattribs={"layer":"DATUM"})
+    rect(0,0,w,h)
+    for a,b,c,d in g["windows"]:
+        rect(a,b,c,d)
+    m.add_circle((x,y),.75,dxfattribs={"layer":"FORM_REFERENCE"})
+    m.add_line((x-8,y),(x+8,y),dxfattribs={"layer":"DATUM"})
+    m.add_line((x,y-8),(x,y+8),dxfattribs={"layer":"DATUM"})
+    for i,t in enumerate([f'AE-101   {w:g} x {h:g} x {g["gauge"]:g} mm   /   {g["hand"].upper()} HINGE',
+                          f'M6 SS EARTH STUD   X {x:g}   Y {y:g}   L {g["length"]:g}',
+                          'FRONT VIEW / WELD ON BACK / ORIGIN LOWER LEFT / NO CUT']):
+        m.add_text(t,height=6,dxfattribs={"layer":"NOTES"}).set_placement((0,-18-i*13))
+    for angle,base,pt in [(0,(0,-8),(x,0)),(90,(-12,0),(0,y))]:
+        m.add_linear_dim(base=base,p1=(0,0),p2=pt,angle=angle,
+                         override={"dimtxt":4,"dimasz":2}).render()
+    path = work/"AE-inner-door-weld.dxf"
+    doc.saveas(path)
+    with ZipFile(work/files["bundle"],"a",ZIP_DEFLATED) as bundle:
+        bundle.write(path,"references/"+path.name)
+    with ZipFile(work/files["bundle"]) as bundle:
+        if bundle.testzip():
+            raise ValueError("内门焊点交付包回读失败")

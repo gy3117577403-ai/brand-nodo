@@ -11,7 +11,7 @@ export type InnerKind=keyof typeof inner.codes;
 export type InnerConfig={hand:Hand;recess:number;axis:number;pivot:number};
 export const innerDefault=inner.defaults as InnerConfig;
 export type Bounds=[number,number,number,number,number,number];
-export type InnerPart={kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string};
+export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
   wrap:number;pivot:[number,number];windows:number[][];blocks:Block[];parts:InnerPart[];
   kits:typeof inner.kits;issues:string[]};

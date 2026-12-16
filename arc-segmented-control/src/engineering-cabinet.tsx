@@ -287,7 +287,18 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }, [taskId, refresh]);
 
   function edit(patch: Partial<CabinetDraft>) {
-    setDraft(previous => previous && { ...previous, ...patch });
+    setDraft(previous=>{
+      if(!previous)return previous;
+      const next={...previous,...patch};
+      const fixing=next.fixingSettings,core=fixing?.structure,config=core?.fastening;
+      if(patch.parts&&fixing&&core&&config){
+        const keep=config.boxes.filter(b=>patch.parts!.some(p=>p.id===b.id&&p.perUnit>b.index));
+        const mark=config.mark&&patch.parts.some(p=>p.code==="AE04.600.800.02");
+        if(keep.length!==config.boxes.length||mark!==config.mark)
+          next.fixingSettings={...fixing,structure:{...core,fastening:{...config,boxes:keep,mark,approved:undefined}}};
+      }
+      return next;
+    });
   }
 
   function startChange() {

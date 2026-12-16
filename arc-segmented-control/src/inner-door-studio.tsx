@@ -9,6 +9,7 @@ import {presets,type Mount,type Spec} from "./fitting-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
+import {blank,contact} from "./fastening-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
@@ -74,14 +75,16 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
     const catalog=records.filter(innerAvailable);
     const plan=previous&&(!editable||positionOnly&&!previous.complete)?previous:
       previewInner(spec,cfg,catalog,previous,interior);
+    const ground=(!sheet||source.structurePlan?.fastening)&&plan.complete
+      ?contact(plan,source.structurePlan?.fastening?.config.ground??blank.ground,spec):undefined;
     const parts=plan.fits?plan.parts.flatMap(p=>{
       const m=catalog.find(m=>m.id===p.item);
-      return m?[innerMount(p,m)]:[];
+      return m?[innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,m)]:[];
     }):[];
     const mounts=[...outside.filter(m=>!m.inner).map(m=>({...m})),...parts];
     checkDoorClearance(mounts,spec);
-    return {plan,mounts,parts,travel:innerTravel(spec,plan,interior)};
-  },[spec,cfg,records,outside,interior,editable,positionOnly,previous]);
+    return {plan,mounts,parts,travel:innerTravel(spec,plan,interior,ground)};
+  },[spec,cfg,records,outside,interior,editable,positionOnly,previous,source,sheet]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const missing=plan.fits&&parts.length!==plan.parts.length;
   const loading=refreshing&&!refreshError||mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);

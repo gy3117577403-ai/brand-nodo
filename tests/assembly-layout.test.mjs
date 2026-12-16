@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -25,7 +25,8 @@ const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/ou
 const inside=await import("../arc-segmented-control/src/interior-layout.ts");
 const {insideMarkers}=await import("../arc-segmented-control/src/interior-geometry.ts");
 const doors=await import("../arc-segmented-control/src/inner-door-layout.ts");
-const {innerTravel,placeInner}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
+const points=await import("../arc-segmented-control/src/fastening-layout.ts");
+const {innerTravel,placeInner,innerMesh}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
 const bar=await import("../arc-segmented-control/src/crossbar-layout.ts");
 const {seatCrossbar,crossMarkers,crossFrame}=await import("../arc-segmented-control/src/crossbar-geometry.ts");
 const core=await import("../arc-segmented-control/src/structure-layout.ts");
@@ -1387,4 +1388,74 @@ test("Inner swing and exterior sweep report actual obstructions while leaving ro
     const probe=createClearance(s,[bin,...mounts],defaultMotion);
     assert.equal(!!probe.at(closed),recess===26);
   }
+});
+
+const bigBox=make("JN-ATT-010","JN-ATT-010","box",[342.1,430.8,90]);
+const fixtureRecords=[...innerRecords,a4,bigBox];
+const tryPoints=(s,d,manual=[])=>points.preview(s,d,sheet([],s),fixtureRecords,manual);
+test("AE A4 drawing centres follow the door and the hinge side without projecting to both panels",()=>{
+  const d=points.addBox(points.startState(),spec,a4);
+  assert.equal(tryPoints(spec,d).holes.length,0);
+  const b=points.replaceBox(d,0,{mode:"screw",rule:{...d.cfg.boxes[0].rule,x:22}});
+  for(const [hinge,u] of [["left",319.5],["right",275.5]]){
+    const plan=tryPoints({...spec,hinge},b);
+    assert.deepEqual(plan.issues,[]);
+    assert.deepEqual(new Set(plan.holes.map(h=>h.u)),new Set([u-126.5,u+126.5]));
+    assert.deepEqual(new Set(plan.holes.map(h=>h.v)),new Set([90,260]));
+    assert.ok(plan.holes.every(h=>h.face==="door"&&h.diameter===5.5));
+  }
+  const [m]=tryPoints(spec,d).mounts;
+  assert.equal(points.moveBox(spec,m,298,140).x,0);
+  assert.equal(points.moveBox(spec,m,320.5,155).y,40);
+  assert.equal(tryPoints(spec,b,[{face:"door",u:200,v:130,type:"circle",id:"H12",diameter:8}]).holes.length,0);
+});
+test("two leaves use separate counters, machining and BOM deltas on copy and removal",()=>{
+  const b=points.replaceBox(points.addBox(points.startState(),double,a4),0,{mode:"screw"});
+  const both=points.replaceBox(points.addBox(b,double,a4,b.cfg.boxes[0]),1,{mode:"weld"});
+  const plan=tryPoints(double,both);
+  assert.deepEqual(plan.issues,[]);
+  assert.ok(plan.holes.every(h=>h.face==="door_right"));
+  assert.equal(plan.holes.length,4);
+  assert.ok(plan.boxes[1].points.every(h=>h.face==="door"));
+  const one=points.removeBox(both,0);
+  assert.equal(tryPoints(double,one).holes.length,0);
+  assert.equal(one.cfg.boxes[0].index,0);
+  assert.deepEqual(points.pointSteps(sheet([[a4,2]],double),[a4],one),[{type:"quantity",id:a4.id,qty:1}]);
+  assert.deepEqual(points.pointSteps(sheet([[a4]]),[a4],points.removeBox(one,0)),[{type:"remove",id:a4.id}]);
+});
+test("independent A3 trial pattern reports inner leaf and brace collisions",()=>{
+  const d=points.addBox({...points.startState(),inner:doors.innerDefault},spec,bigBox);
+  assert.notEqual(d.cfg.boxes[0].dx,253);
+  assert.match(tryPoints(spec,d).issues[0],/内门/);
+  const deeper={...d,inner:{...d.inner,recess:115}};
+  assert.deepEqual(tryPoints(spec,deeper).issues,[]);
+  assert.match(tryPoints(spec,points.replaceBox(deeper,0,{rule:{...d.cfg.boxes[0].rule,x:100}})).issues[0],/弯角件/);
+});
+test("inner earth stud follows opening leaf, fixed posts keep their datums",()=>{
+  for(const hand of ["left","right"]){
+    const d={...points.startState(),inner:{...doors.innerDefault,hand}};
+    const p=tryPoints(spec,d),x=hand==="left"?45:495;
+    assert.deepEqual([p.ground.x,p.ground.y],[x,35]);
+    assert.equal(p.inner.parts.flatMap(t=>t.studs).length,6);
+    const m=p.mounts.find(m=>m.inner.kind==="leaf");
+    const leaf=innerMesh({parts:[]},m.inner,m.id);
+    const pos=angle=>{
+      placeInner(leaf,m.inner,{mode:"inner",pivot:p.inner.pivot,angle});
+      leaf.updateMatrixWorld(true);
+      const pin=leaf.children[0].children.find(v=>v.userData.earth);
+      return pin.getWorldPosition(pin.position.clone()).toArray().map(v=>Math.round(v));
+    };
+    assert.deepEqual(pos(0),[x+30,89,65]);
+    assert.notDeepEqual(pos(65),pos(0));
+    assert.equal(pos(65)[2],65);
+    assert.match(points.contact(p.inner,{side:"left",edge:200,bottom:655,length:14},spec).issue,/窗口/);
+  }
+});
+test("automatic assembly uses the reviewed box rule and the matching version only",()=>{
+  const d=points.addBox(points.startState(),spec,a4),o=d.cfg.boxes[0];
+  const data=sheet([[a4]]);
+  data.structurePlan={gauge:{door:2},config:{},fastening:{boxes:[{option:{...o,rule:{...o.rule,x:42}}}]}};
+  assert.equal(planAssembly(data,[a4]).mounts[0].x,339.5);
+  data.structurePlan.fastening.boxes[0].option.version=2;
+  assert.equal(planAssembly(data,[a4]).mounts[0].x,297.5);
 });

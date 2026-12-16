@@ -22,6 +22,7 @@ export type Mount = {
   end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
   crossbar?:import("./crossbar-layout").CrossPart;
   inner?:import("./inner-door-layout").InnerPart;
+  fastening?:import("./fastening-layout").Option;
   interior?:import("./interior-layout").InsidePart;
   outfit?:import("./outfit-layout").OutfitPart; baseHeight?:number; wrap?:number;
   fix?:import("./fixing-layout").Station; topGauge?:number;

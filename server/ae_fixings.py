@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import ae_outfit
 import ae_structure
 import ae_entry
+import ae_fastening
 import ae_interior
 import ae_inner_door
 import ae_crossbars
@@ -223,6 +224,7 @@ def attach(sheet, override=None, manual=(), *, structure=True, stock=None):
     else:
         sheet.pop("fixingPlan", None)
     ae_entry.attach(sheet, manual)
+    ae_fastening.attach(sheet, manual)
     return layout
 
 
@@ -231,6 +233,7 @@ def apply(payload, sheet, override=None, *, initial=False):
     # not be mistaken for manual holes in an existing base drilling approval.
     _apply(payload, sheet, override, initial)
     ae_entry.apply(payload, sheet, initial)
+    ae_fastening.apply(payload, sheet, initial)
 
 
 def _apply(payload, sheet, override, initial):
