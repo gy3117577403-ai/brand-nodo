@@ -6,6 +6,15 @@
     "MS813": { "AE-101": 52.5, "AE-202": 35 },
     "MS821": { "AE-101": 56, "AE-202": 38 }
   },
+  "fixing": {
+    "wall": {"sync": true, "drill": true, "diameter": 8.5, "points": [
+      {"a":20,"b":20,"turn":0}, {"a":20,"b":20,"turn":0},
+      {"a":20,"b":20,"turn":0}, {"a":20,"b":20,"turn":0}
+    ]},
+    "ring": {"sync": true, "drill": true, "diameter": 13.5, "points": [
+      {"a":50,"b":0,"turn":0}, {"a":50,"b":0,"turn":0}
+    ]}
+  },
   "rods": {
     "30199000155": { "stock": 520.6, "start": 149.58, "end": 446 },
     "30199000156": { "stock": 854.6, "start": 149.58, "end": 780 }

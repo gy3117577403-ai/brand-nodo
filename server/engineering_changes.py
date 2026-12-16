@@ -13,6 +13,7 @@ import price_library
 import quote_bom
 import ae_lockcuts
 import ae_hinges
+import ae_fixings
 from workspace_common import encoded, need, string
 
 
@@ -86,8 +87,11 @@ def initialize(db, task, exchange):
         sheet = packet["materialBom"]
         ae_lockcuts.apply(payload, sheet, managed="lockPlan" in sheet, initial=True)
         ae_hinges.apply(payload, sheet, initial=True)
+        ae_fixings.apply(payload, sheet, initial=True)
     else:
-        ae_lockcuts.apply(payload, ae_lockcuts.explicit(db, task["company"], payload), initial=True)
+        sheet = ae_lockcuts.explicit(db, task["company"], payload)
+        ae_lockcuts.apply(payload, sheet, initial=True)
+        ae_fixings.apply(payload, sheet, initial=True)
     cabinet.queue_preview(db, task, payload, exchange, items)
 
 
@@ -118,7 +122,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
-            **{k: stored[k] for k in ("lockRules", "hingeSettings") if k in stored},
+            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings") if k in stored},
             "reason": change["reason"],
         }
     return result
@@ -227,6 +231,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         return (f"{item['kind']} · 距锁边 {item['edge']:g} · 距底 {item['y']:g} mm"
                 f" · {rule['turn']*90}° · {mode}{status}")
 
+    append("壁挂与吊装", ae_fixings.describe(previous.get("fixingPlan")), ae_fixings.describe(proposal.get("fixingPlan")))
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
     next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}
@@ -247,7 +252,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         if old_text == new_text:
             new_text += " · 轮廓已调整" if same_measurements else " · 原始值有变动"
         linked = any(key in v["parameters"].get("lockHoleIds", []) for v in (previous, proposal))
-        append(("联动锁孔 " if linked else "孔位 ") + key, old_text, new_text)
+        fixing = any(key in v["parameters"].get("fixingHoleIds", []) for v in (previous, proposal))
+        append(("联动锁孔 " if linked else "安装孔 " if fixing else "孔位 ") + key, old_text, new_text)
     return entries
 
 
@@ -313,22 +319,26 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
     diff = []
     if previous_fields.get("materialBom"):
+        fixing = ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings")))
         offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
         sheet = quote_bom.engineering_revision(
             db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
-            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets)
+            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
+            fixing_settings=fixing)
         quote_bom.project(fields, sheet)
         candidate["materialBom"] = quote_bom.for_technical(sheet)
         ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
         ae_hinges.apply(candidate, sheet, offsets)
+        ae_fixings.apply(candidate, sheet, fixing)
         if sheet["revision"] != previous_fields["materialBom"]["revision"]:
             for change in sheet["comparison"]:
                 if change["before"] != change["after"]:
                     diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
                                  "after": number_text(change["after"]) + change["unit"]})
     else:
-        ae_lockcuts.apply(candidate, ae_lockcuts.explicit(db, task["company"], candidate),
-                          overrides, managed="lockPlan" in prior)
+        sheet = ae_lockcuts.explicit(db, task["company"], candidate)
+        ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
+        ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
         fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
     diff = differences(before, after, prior, candidate) + diff
     need(diff, "当前没有可送审的配置变更。")

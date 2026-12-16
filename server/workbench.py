@@ -497,11 +497,17 @@ def standard_parts(fields):
     if fields.get("kind") != "cabinet" or not door or not positive(fields.get("height")):
         return []
     height = float(fields["height"])
-    return [
+    parts = [
         {"code": part["code"], "name": part["name"], "perUnit": part[door]}
         for part in material_standards.policy_rows()
         if door in part and material_standards.applies_at(part, height)
     ]
+    # Non-BOM selection shows the same one-for-one kit. A frozen BOM above
+    # already resolves explicit omissions and has its own price rows.
+    eyes = next((p["perUnit"] for p in parts if p["code"] == material_standards.fix.RING), 0)
+    if eyes:
+        parts.append(dict(AE_POLICY["liftingPlate"], perUnit=eyes))
+    return parts
 
 
 def uploaded_files(header, parts, limit):

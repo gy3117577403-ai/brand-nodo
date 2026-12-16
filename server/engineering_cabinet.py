@@ -150,6 +150,8 @@ def read_mesh(folder, status, payload):
     actual = {h["id"]: h.get("cutStatus") for p in model["parts"] for h in p.get("holes", ())}
     if any(actual.get(key) != "through" for key in params.get("lockHoleIds", ())):
         raise ValueError("锁孔未完整贯穿，无法归档。")
+    if any(actual.get(key) != "through" for key in params.get("fixingHoleIds", ())):
+        raise ValueError("壁挂或吊装孔未完整贯穿，无法归档。")
     if request.get("verifyStock"):
         stock.verify_mesh(model, params)
     side = request.get("doorHinge", "")
@@ -216,7 +218,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
-        **{k: payload[k] for k in ("hingePlan", "hingeSettings") if k in payload},
+        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "fixingPlan", "fixingSettings") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,

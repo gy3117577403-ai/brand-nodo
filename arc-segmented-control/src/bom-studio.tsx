@@ -6,6 +6,7 @@ import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import { FixModes } from "./fixing-modes";
 import { Adjust, Params } from "./bom-forms";
 import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
 import { AssemblyScene, AutomaticAssembly } from "./automatic-assembly";
@@ -29,6 +30,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
   const [tuning,setTuning]=useState<LinkSettings>();
+  const [focusItem,showItem]=useState<{id:string}>();
   const [page,setPage]=useState<Page>("actual");
   const [panel,setPanel]=useState<Panel>();
   const [busy,setBusy]=useState(false);
@@ -80,12 +82,21 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     void run(async()=>{
       const next={...draft,steps:[...draft.steps,{...step,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}]};
       const output=await compute(next);
+      if(step.type==="reset")showItem(undefined);
+      if(["add","restore","replace","remove","quantity"].includes(step.type)){
+        const target=step.target??(step.type==="restore"?sheet?.edits[step.id]?.id:step.id);
+        const selected=output.fixingPlan?.stations.find(s=>s.item===target);
+        const first=selected??(step.type==="remove"&&sheet?.fixingPlan?.stations.some(s=>s.item===target)
+          ?output.fixingPlan?.stations[0]:undefined);
+        if(first)showItem({id:first.item});
+      }
       setTuning(undefined);setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
       setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
     });
   }
   function openSnapshot(data:Sheet,older=false){
     const spec={...data.spec,hinge:data.spec.hinge==="both"?"left":data.spec.hinge};
+    showItem(undefined);
     setDraft({title:data.title,document:data.document,revision:data.revision,spec,units:data.units,steps:[]});
     setDirty(false);setReadonly(true);setHistorical(older);setSheet(data);setVersions(undefined);
     setPanel(undefined);setDiscard(undefined);show("bom");
@@ -107,7 +118,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     setDiscard(undefined);
     if(target==="close"){close();return;}
     if(target==="new"){
-      setVersions(undefined);setPanel(undefined);setReadonly(false);setHistorical(false);show("actual");
+      showItem(undefined);setVersions(undefined);setPanel(undefined);setReadonly(false);setHistorical(false);show("actual");
       setError("");setMessage("");setSheet(undefined);setDraft(freshDraft(info,scope));setDirty(false);return;
     }
     void run(async()=>{
@@ -134,7 +145,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
     if (!preview) return <div className="bom-pending" role="status">{pending?"正在装配…":""}</div>;
     const tune=!readonly&&preview.linkage?{value:tuning,edit:setTuning,busy:locked,
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
-    const props={sheet:preview,change,refreshing:!sheet,tune};
+    const props={sheet:preview,change,refreshing:!sheet,tune,focusItem};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;
@@ -154,6 +165,8 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
               {(Object.keys(tabs) as Page[]).filter(k=>k!=="assembly"||canAssemble).map(k=><button type="button" key={k} disabled={!!tuning} aria-pressed={active===k}
                 onClick={()=>show(k)}>{tabs[k]}{k==="log"&&edits>0?" · "+edits:""}</button>)}
             </div>
+            {sheet&&isAE(sheet.spec.model)&&!readonly&&(active==="assembly"||active==="actual")&&
+              <FixModes sheet={sheet} info={info} items={items} change={adjust} disabled={locked||!!tuning}/>}
             {active==="assembly"?null:sheet?<Summary sheet={sheet}/>:<div className="bom-pending" role="status">{pending?"正在核对用量…":"—"}</div>}
             {sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
               {sheet.warnings.map((v,n)=><p key={n}>{v}</p>)}</div>}

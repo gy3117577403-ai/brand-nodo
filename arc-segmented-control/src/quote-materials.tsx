@@ -1,3 +1,4 @@
+import {initialCount} from "./fixing-layout";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
@@ -61,7 +62,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     setPreview("");
   }
   function select(record: PriceRecord) {
-    if (choice?.id !== record.id) setQuantity("1");
+    if (choice?.id !== record.id) setQuantity(String(initialCount(record.code,context?.model)));
     setChoice(record);
     setError("");
   }

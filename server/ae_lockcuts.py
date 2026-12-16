@@ -1,6 +1,7 @@
 """AE lock cuts. Only server-resolved fitting instances can own machining geometry."""
 from hashlib import sha256
 
+import ae_fixings
 import ae_linkage
 import engineering_openings as openings
 import material_fittings as fit
@@ -40,10 +41,10 @@ def template_holes(params):
 
 
 def selected_only(sheet, parts):
-    """Pre-BOM sales handoffs own only their explicit catalog locks, never inferred defaults."""
+    """Pre-BOM handoffs own only their explicit machining operations."""
     selected = {r["id"] for r in parts}
     return dict(sheet, rows=[r for r in sheet["rows"] if r["id"] in selected or
-                             (r.get("code"), r.get("modelCode")) not in MODELS])
+                             ((r.get("code"), r.get("modelCode")) not in MODELS and not ae_fixings.kind(r))])
 
 
 def explicit(db, company, payload):
@@ -60,13 +61,20 @@ def explicit(db, company, payload):
             settings = definition["instances"]
             rows.append(dict(id=p["id"], depth=0, code=p["code"], modelCode=model, modelVersion=p["version"],
                              perUnit=p["perUnit"], fitting=dict(definition, rules={spec["model"]:settings[0]})))
-    if not rows:
+    fixtures = list(ae_fixings.explicit_rows(db, company, payload["assembly"]))
+    if not rows and not fixtures:
         return {}
-    defaults = ae_linkage.defaults(fit.latest(db, company), spec["model"])
-    return dict(spec=spec, rows=rows, linkage=defaults)
+    saved = fit.latest(db, company)
+    sheet = dict(spec=spec, rows=rows, linkage=ae_linkage.defaults(saved, spec["model"]))
+    if fixtures:
+        spec["thickness"] = params.get("thickness", {}).get("body", 1.5)
+        rows.extend(r for r in fixtures if (r["id"], r["modelVersion"]) not in saved)
+        ae_fixings.attach(sheet)
+    return sheet
 
 
 def ensure_resolved(payload):
+    need(not payload.get("fixingPlan", {}).get("issues"), "请先核对壁挂与吊装定位，生成新修订。", 409)
     hinge = payload.get("hingePlan", {})
     need(not hinge.get("tubeCount") or hinge.get("confirmed"), "待技术岗确认铰链管焊接贴合。", 409)
     need(not hinge.get("issue"), "请先核对铰链数量和安装间距，再生成修订。", 409)

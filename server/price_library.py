@@ -263,6 +263,10 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             saved = standards.latest(db, company)
             for item in rows:
                 standards.attach(item, saved)
+            # The plate's sources can be in the other library. Show the same live
+            # rules as the BOM without writing or duplicating a catalog record.
+            if any(item.get("code") == standards.fix.PLATE for item in rows):
+                standards.link_plates(rows, standards.inventory(db, company))
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,

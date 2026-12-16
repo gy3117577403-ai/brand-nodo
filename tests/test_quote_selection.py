@@ -117,7 +117,12 @@ class SelectionTests(unittest.TestCase):
         self.assertIn("30199000156", parts("AE-202", 801))
         self.assertEqual(parts("AE-202", 801)["30209000001"], 6)
         self.assertEqual(parts("AE-101", 801)["30209000001"], 3)
-        self.assertNotIn("30315000020", parts("AE-101", 1000))
+        self.assertNotIn("30315000020", parts("AE-101", 999))
+        self.assertEqual(parts("AE-101", 1000)["30315000020"], 2)
+        self.assertNotIn("30315000020", parts("AE-202", 1100))
+        self.assertNotIn("FJ.AE.DHJQB.50", parts("AE-101", 999))
+        self.assertEqual(parts("AE-101", 1000)["FJ.AE.DHJQB.50"], 2)
+        self.assertNotIn("FJ.AE.DHJQB.50", parts("AE-202", 1100))
         self.assertEqual(parts("AE-101", 1001)["30315000020"], 2)
         self.assertFalse(parts("其他", 900))
 

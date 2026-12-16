@@ -36,6 +36,7 @@ export type Audit = {type: Action; reason: string; label: string; performed?: st
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
 export type Sheet = Omit<Draft, "steps"> & {
+  fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;
   lockPlan?:import("./lock-pattern").LockPlan[];
   linkage?:Linkage; cabinet: string; actor: string; created?: string; check?: string; rows: BomRow[]; warnings: string[]; dormant: string[];
@@ -77,6 +78,7 @@ export function sections(rows: BomRow[]) {
   return new Map([...groups].sort(([a],[b])=>order.indexOf(a)-order.indexOf(b)));
 }
 export function candidate(item: PriceRecord, spec: Cabinet, info: MaterialCatalog) {
+  if(spec.model==="AE-202"&&(item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50"))return false;
   const model=info.cabinetIndex[spec.model];
   if (!item.selectable || !model?.active || !item.targets?.some(t=>t==="*"||t===model.code||t===model.parent)) return false;
   const all=item.standard?.rules||[];

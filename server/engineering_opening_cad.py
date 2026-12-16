@@ -108,6 +108,8 @@ def plan_cuts(stock, holes, faces, parameters):
             status = "through"
         if hole["id"] in parameters.get("lockHoleIds", ()) and status != "through":
             raise ValueError(f"锁孔 {hole['id']} 未完整贯穿，请核对板边及重叠孔位。")
+        if hole["id"] in parameters.get("fixingHoleIds", ()) and status != "through":
+            raise ValueError(f"安装孔 {hole['id']} 未完整贯穿，请核对板边及重叠孔位。")
         previous[key].extend((piece, piece.bounding_box()) for piece in pieces)
         yield Cut(hole, face, center, plane, pieces, area, status)
 

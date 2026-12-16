@@ -1,3 +1,4 @@
+import {initialCount} from "./fixing-layout";
 import { useState } from "react";
 import { Check, ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Button from "./arc/button/button";
@@ -120,7 +121,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
         <div className="bom-options bom-picker" role="group" aria-label="可用物料">
           {filtered.map(p=><label key={p.id} data-picked={target===p.id}>
             <input type="radio" name="target" checked={target===p.id} onChange={()=>{
-              setTarget(p.id); setCustom(false); setQty(row && row.unit===p.unit ? row.perUnit : 1);
+              setTarget(p.id); setCustom(false); setQty(row && row.unit===p.unit ? row.perUnit : initialCount(p.code,sheet.spec.model));
             }}/>
             <span><strong>{p.name}</strong><small>{[p.kind==="accessory"?"自制":"采购",p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
             {priced&&<span>{amount(p.price)} / {p.unit}</span>}</label>)}

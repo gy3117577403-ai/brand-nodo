@@ -1,9 +1,10 @@
 {
-  "version": "AE-AUX-02",
+  "version": "AE-AUX-03",
   "doors": {
     "AE-101": "single",
     "AE-202": "double"
   },
+  "liftingPlate": {"code":"FJ.AE.DHJQB.50","name":"吊环加强板"},
   "parts": [
     {
       "code": "30209000001",
@@ -50,7 +51,7 @@
     {
       "code": "30315000020",
       "name": "吊环",
-      "above": 1000,
+      "minHeight": 1000,
       "single": 2
     }
   ]

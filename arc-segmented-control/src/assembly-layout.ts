@@ -1,3 +1,4 @@
+import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
 import type { CabinetHole } from "./engineering-api";
@@ -9,11 +10,13 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
+  if(m.code===m.modelCode && wallCodes.includes(m.code))return "wall";
+  if(m.code===plateCode && m.code===m.modelCode)return "plate";
   if (m.modelCode !== "AE-PUR-"+m.code) return;
   switch (m.code) {
     case "30209000001": return "hinge";
@@ -23,7 +26,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => !!m.fix || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -64,6 +67,9 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   const saved=hp && offsets && hp.top===offsets.hingeTop && hp.bottom===offsets.hingeBottom;
   if(layout && hp && saved && hp.levels.length===layout.n)layout.levels=hp.levels;
   const rods:{row:BomRow;material:PriceRecord;kind:"short"|"long"}[]=[];
+  const fix=sheet.fixingPlan;
+  const override=config?.fixing;
+  const anchors=fix?fixings(fix,spec,override===fix.settings?undefined:override,manual):[];
   const seen=new Set<string>();
   const catalog=new Map(records.map(r=>[r.id,r]));
   const overrides=new Map(local.map(item=>[item.id,item]));
@@ -86,6 +92,20 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if(kind==="wall" || kind==="plate" || kind==="ring"&&fix){
+      const plate=kind==="plate",wall=kind==="wall";
+      const points=anchors.filter(a=>plate?a.kind==="ring":a.item===row.id);
+      if(points.length!==count)fail(plate?"请核对吊环及加强板数量":fix?"请核对安装件数量":"此版本没有安装定位");
+      for(const at of points.slice(0,count)){
+        const tall=material.code===wallCodes[1];
+        const size:Size=wall?[54,tall?59:53,tall?47:19]:plate?[50,50,2]:[51.66,75,23.6];
+        const issue=at.issue||(wall&&!tall&&at.diameter>9?"孔径超过挂耳孔":"");
+        const m=fixture(material,at.index,kind,spec.hinge,at.x,at.z,size,issue);
+        m.fix=at;m.topGauge=fix?.top??spec.frameGauge;
+        mounts.push(m);
+      }
+      continue;
+    }
     if (config && spec.model==="AE-202" && kind==="seal") {
       if (count!==2) { fail("请核对上下密封件用量"); continue; }
       const issue=sealIssue(spec.width,spec.height,spec.depth,config);

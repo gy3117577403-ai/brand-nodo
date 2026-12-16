@@ -50,11 +50,11 @@ const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", 
 // Lightweight folded profiles for interactive dimensions when there is no matching archived CAD mesh.
 function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
-  plate(root, [w/2,d-1,h/2], [w,2,h], shell);
+  plate(root, [w/2,d-1,h/2], [w,2,h], shell).userData.surface="back";
   for (const s of [0,1]) {
     const x = s ? w-1 : 1, z = s ? h-1 : 1;
-    plate(root, [x, d/2+10, h/2], [2,d-20,h], shell);
-    plate(root, [w/2,d/2+10,z],[w-4,d-20,2], cover);
+    plate(root, [x, d/2+10, h/2], [2,d-20,h], shell).userData.surface=s?"right":"left";
+    plate(root, [w/2,d/2+10,z],[w-4,d-20,2], cover).userData.surface=s?"top":"bottom";
     const gauge=spec.frameGauge??1.5;
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
@@ -140,6 +140,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     const updated=linked&&editHinges&&part.id==="wrap"?splitReturns(part,spec):undefined;
     if(updated)base.userData.returnProfile=updated.profile;
     const object = body(door || base, geometry(updated?.wrap??part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    if(!door)object.userData.surface=part.id==="wrap"?"back":part.id;
     if (door) {
       object.position.sub(door.position).sub(door.parent!.position);
       if(panel) {door.userData.sheet=object; door.userData.archived=true;}
@@ -248,7 +249,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
       }
       object.userData.detail=core||tongue||name.includes("锁芯环");
     }
-    object.userData.color = color;
+    object.userData.color = m.hardware==="plate"?"#c2904c":m.fix?"#607b92":color;
     if(m.direction) {
       object.userData.detail=true;
       object.userData.color=m.direction===1?"#b48442":"#5c83a3";
@@ -268,6 +269,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     local.position.set(4.55-bounds.max.x,-center.y,4.525-bounds.max.z);
   } else if (m.hardware==="tube") {
     local.position.set(0,0,12.5);
+  } else if (m.hardware==="wall") {
+    // Single bore on the slotted flange is the cabinet datum. Do not centre on the folded bounds.
+    local.position.set(-27,m.material.code.endsWith(".40")?-47:-10,0);
+  } else if (m.hardware==="plate") {
+    local.position.set(0,0,0);
   } else if (m.hardware === "ring") {
     local.position.set(-center.x,-center.y,-31); // underside of washer
   } else if (m.direction) {
@@ -280,9 +286,18 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   const inside = !kindOf(m) && m.rule.side === "inside";
   if (m.hardware==="seal") {
     object.position.set(m.x,m.sealDepth!,m.y);
+  } else if (m.hardware==="wall" && m.fix) {
+    const {x,y,z,turn,index}=m.fix;
+    const outward=[2,-1,0,1];
+    const side=turn%2 ? index%2?3:1 : index<2?0:2;
+    const quarter=outward[side]+(turn>=2?2:0)+(m.material.code.endsWith(".40")?2:0);
+    object.position.set(x,y,z);
+    object.rotation.set(-Math.PI/2,0,quarter*Math.PI/2);
+  } else if(m.hardware==="plate" && m.fix){
+    object.position.set(m.x,m.fix.y,m.y-(m.topGauge??1.5)-2);
   } else if (m.hardware === "ring") {
-    object.position.set(m.x,(spec.depth+20)/2,m.y);
-    object.rotation.set(Math.PI,0,0);
+    object.position.set(m.x,m.fix?.y??(spec.depth+20)/2,m.y);
+    object.rotation.set(Math.PI,0,(m.fix?.turn??0)*Math.PI/2);
   } else if (m.hardware === "hinge") {
     object.position.set(m.x,8.5,m.y);
     object.rotation.set(Math.PI/2,0,m.hand === "left" ? Math.PI : 0);

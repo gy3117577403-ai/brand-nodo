@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fitting-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -18,6 +18,8 @@ const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-con
 const {createClearance}=await import("../arc-segmented-control/src/lock-clearance.ts");
 const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
+const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -541,4 +543,73 @@ test("Inward parts that only intersect the turning tongue midway are reported by
   assert.equal(hit.other,blocker.id);
   assert.ok(hit.pose.release>0 && hit.pose.release<1);
   assert.match(hit.label,/锁舌/);
+});
+
+test("Rear screen handedness, individual adjustments, snapping and resize",()=>{
+  const rear={index:0,kind:"wall",face:"back"};
+  for(const s of [spec,{...spec,hinge:"left"},double]){
+    const factory=liveStation(s,defaultFixing,rear,0,[]);
+    assert.equal(factory.source,"native");
+    assert.equal(factory.x,s.width-20);
+    const one=adjustPoint(defaultFixing,"wall",0,{a:75,b:45,turn:1},false);
+    assert.equal(one.wall.points[1].a,20);
+    const moved=liveStation(s,one,rear,0,[]);
+    assert.equal(moved.u,s.hinge==="right"?75:s.width-75);
+    assert.equal(moved.v,s.height-45);
+    assert.equal(moved.source,"new");
+    const reused=liveStation(s,one,rear,0,[{id:"H8001",type:"circle",face:"back",u:moved.u,v:moved.v,diameter:8.5}]);
+    assert.equal(reused.source,"manual");
+    const snapped=dragFixing(one,s,moved,s.width-22,s.height-19,true);
+    assert.equal(liveStation(s,snapped,rear,0,[]).source,"native");
+    assert.match(liveStation(s,dragFixing(one,s,moved,s.width-22,s.height-19,false),rear,0,[]).issue,/压型/);
+    const grouped=adjustPoint(one,"wall",0,{},true);
+    assert.deepEqual(grouped.wall.points.map(p=>p.a),[75,75,75,75]);
+    assert.equal(liveStation(s,grouped,{...rear,index:3},0,[]).z,45);
+  }
+});
+
+test("Both brackets use the folded flange bore, not the bounding-box centre",()=>{
+  for(const code of wallCodes){
+    const bracket=make(code,code),input=sheet([[bracket,4]]);
+    input.fixingPlan={settings:defaultFixing,stations:Array.from({length:4},(_,index)=>
+      liveStation(spec,defaultFixing,{index,kind:"wall",face:"back",item:code},0,[]))};
+    const {mounts,checks}=planAssembly(input,[bracket]);
+    assert.deepEqual(checks,[]);
+    assert.equal(mounts.length,4);
+    const v=code.endsWith(".40")?47:10;
+    for(const m of mounts){
+      const part=accessory({parts:[{vertices:[[0,0,0],[54,0,0],[27,v,2]],triangles:[[0,1,2]]}]},m,spec);
+      locate(part,m,spec,false);
+      part.updateMatrixWorld(true);
+      const axis=part.children[0].localToWorld(part.position.clone().set(27,v,0));
+      assert.ok(axis.distanceTo(part.position)<1e-6);
+      const tip=part.children[0].localToWorld(part.position.clone().set(27,v+(v===47?-30:30),12));
+      assert.ok(tip.y>spec.depth);
+      assert.equal(tip.z>m.y,m.index<2);
+      disposeTree(part);
+    }
+  }
+});
+
+test("Lifting eye follows the top plate on both axes, with one bore per assembly",()=>{
+  const plate=make(plateCode,plateCode);
+  const input=sheet([[ring,2],[plate,2]],{height:1000,depth:300});
+  input.fixingPlan={top:2.5,wrap:1.5,settings:defaultFixing,stations:[0,1].map(index=>({
+    kind:"ring",index,item:ring.id,face:"top"
+  }))};
+  const config=adjustPoint(defaultFixing,"ring",0,{a:60,b:15});
+  const {mounts,checks}=planAssembly(input,[ring,plate],[],false,undefined,{...defaultLink,fixing:config});
+  assert.deepEqual(checks,[]);
+  assert.deepEqual(mounts.map(m=>m.x),[60,540,60,540]);
+  assert.equal(mounts[0].fix,mounts[2].fix);
+  assert.equal(mounts[0].fix.y,175);
+  assert.equal(mounts[0].fix.u,538.5);
+  assert.equal(mounts[0].fix.v,123.4);
+  const skin=fixingPlate(input.spec,mounts[0],mounts,[],false);
+  assert.equal(skin.children.length,3);
+  assert.equal(skin.children.at(-1).geometry.userData.omitted,0);
+  disposeTree(skin);
+  const next=dragFixing(config,input.spec,mounts[1].fix,520,163,true);
+  assert.deepEqual(next.ring.points.map(p=>[p.a,p.b]),[[80,0],[80,0]]);
+  assert.equal(liveStation(input.spec,next,mounts[0].fix,1,[]).x,300);
 });

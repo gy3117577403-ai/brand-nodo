@@ -1,0 +1,229 @@
+"""AE rear brackets and paired top lifting points. A single plan owns only new holes."""
+import json
+from math import hypot
+from decimal import Decimal, ROUND_HALF_UP
+
+import engineering_openings as openings
+import material_fittings
+from workspace_common import need
+
+WALL = ("FJ.AE.HDXBGJ", "FJ.AE.HDXBGJ.40")
+RING = "30315000020"
+PLATE = "FJ.AE.DHJQB.50"
+DEFAULT = material_fittings.AE_PROFILE["fixing"]
+
+
+def mm(x):
+    return float(Decimal(str(x)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+
+
+def options(raw):
+    if raw is None:
+        return None
+    need(isinstance(raw, dict) and raw.keys() == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+
+    def dimension(value, lo, hi):
+        need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
+        return mm(value)
+
+    result = {}
+    for key, template in DEFAULT.items():
+        section = raw[key]
+        need(isinstance(section, dict) and section.keys() == template.keys()
+             and all(type(section[k]) is bool for k in ("sync", "drill"))
+             and isinstance(section["points"], list) and len(section["points"]) == len(template["points"]),
+             "请核对安装点及联动方式。")
+        wall = key == "wall"
+        diameter = dimension(section["diameter"], 8 if wall else 12, 10.2 if wall else 13.5)
+        points = []
+        for p in section["points"]:
+            need(isinstance(p, dict) and set(p) == {"a", "b", "turn"}
+                 and type(p["turn"]) is int and p["turn"] in range(4), "请检查挂耳或吊环朝向。")
+            points.append(dict(a=dimension(p["a"], 0, 10000),
+                               b=dimension(p["b"], 0 if wall else -5000, 10000 if wall else 5000),
+                               turn=p["turn"]))
+        if section["sync"]:
+            points = [dict(points[0]) for _ in points]
+        result[key] = dict(sync=section["sync"], drill=section["drill"], diameter=diameter, points=points)
+    return result
+
+
+def kind(row):
+    code = row["code"]
+    if row.get("modelVersion") != 1 or (row.get("fitting") or {}).get("revision"):
+        return None
+    if code == RING and row.get("modelCode") == "AE-PUR-" + RING:
+        return "ring"
+    if code == row.get("modelCode"):
+        return "wall" if code in WALL else "plate" if code == PLATE else None
+
+
+def explicit_rows(db, company, parts):
+    """Pre-BOM handoffs can position only verified, explicitly selected hardware."""
+    for part in parts:
+        if part["code"] not in (*WALL, RING, PLATE) or part.get("version") != 1 or part.get("trialFit"):
+            continue
+        record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
+                            (company, part["id"])).fetchone()
+        meta = json.loads(record[0]) if record else {}
+        if (not meta.get("asset") or part.get("asset") != meta["asset"] or meta.get("version") != 1
+                or meta["code"] != part["code"] or meta["measure"] != "piece"):
+            continue
+        row = dict(id=part["id"], depth=0, code=part["code"], modelVersion=1,
+                   modelCode=meta.get("modelCode"), perUnit=part["perUnit"])
+        if kind(row):
+            yield row
+
+
+def distance(hole, u, v):
+    if hole["type"] == "circle":
+        return hypot(u-hole["u"], v-hole["v"]) - hole["diameter"]/2
+    # Include the extent of imported profiles; never modify the original contour.
+    return hypot(max(0, abs(u-hole["u"])-hole["width"]/2), max(0, abs(v-hole["v"])-hole["height"]/2))
+
+
+def plan(sheet, manual=(), override=None, stock=None):
+    if not sheet.get("linkage"):
+        return None
+    config = options(override or sheet["linkage"]["settings"].get("fixing", DEFAULT))
+    spec = sheet["spec"]
+    w, h, d, t = (spec[k] for k in ("width", "height", "depth", "thickness"))
+    stock = stock or {}
+    t = stock.get("wrap", {}).get("thickness", t)
+    top = stock.get("top", {}).get("thickness", spec["thickness"])
+    mirror = spec["model"] == "AE-101" and spec["hinge"] == "right"
+    groups = {key: [] for key in ("wall", "ring", "plate")}
+    for row in sheet["rows"]:
+        key = kind(row)
+        if not row["depth"] and key:
+            groups[key].append(row)
+    if not any(groups.values()):
+        return None
+
+    issues, holes, stations = [], [], []
+    used = {p["id"] for p in manual}
+    available = (f"H{n}" for n in range(8001, 9000) if f"H{n}" not in used)
+    native = [(a, b) for a in (20, w-20) for b in (20, h-20)]
+    studs = [(a, b) for a in ([50, w/2, w-50] if spec["model"] == "AE-202" else [50, w-50])
+             for b in (27.5, h-27.5)]
+    counts = {k: sum(r["perUnit"] for r in rows) for k, rows in groups.items()}
+    if counts["plate"] and counts["plate"] != counts["ring"]:
+        issues.append("吊环与加强板数量不一致")
+    if (counts["ring"] or counts["plate"]) and spec["model"] != "AE-101":
+        issues.append("吊环和加强板仅适用于 AE-101")
+    for category in ("wall", "ring"):
+        section = config[category]
+        wall = category == "wall"
+        face = "back" if wall else "top"
+        if len(groups[category]) > 1 or counts[category] > len(section["points"]):
+            issues.append("请选用一款壁挂件，每台最多四件" if wall else "请核对吊环规格，每台最多两件")
+        for row in groups[category]:
+            for i, p in enumerate(section["points"][:int(row["perUnit"])]):
+                # X is measured from the left looking at the front. At the rear, screen left is +X.
+                if wall:
+                    x, y, z = mm(p["a"] if i % 2 else w-p["a"]), d, mm(h-p["b"] if i < 2 else p["b"])
+                    u, v = (mm(w-x) if mirror else x), z
+                else:
+                    x = mm(w/2 if counts["ring"] == 1 and section["sync"] else w-p["a"] if i else p["a"])
+                    y, z = mm((d+20)/2+p["b"]), h
+                    # Face coordinates of the actual folded sheet, not the outside cabinet dimensions.
+                    u, v = mm((w-x if mirror else x)-t), mm(d-t-.1-y)
+                dia = section["diameter"]
+                at = dict(kind=category, item=row["id"], index=i, x=x, y=y, z=z, turn=p["turn"],
+                          face=face, u=u, v=v, diameter=dia, source="off", issue="")
+                def fail(message):
+                    at["issue"] = at["issue"] or message
+                if wall:
+                    if min(u, v, w-u, h-v) < 4+dia/2:
+                        fail("壁挂孔过于靠近板边")
+                    if any(hypot(u-a, v-b) <= 3+dia/2 for a, b in studs):
+                        fail("避开安装板螺柱")
+                elif min(u, w-2*t-u, v, d-22.6-t-v) < 27:
+                    fail("吊装位置过于靠近折边")
+                for other in stations:
+                    if other["face"] == face and abs(other["u"]-u) < (59 if wall else 52) and abs(other["v"]-v) < (59 if wall else 50):
+                        fail("安装件相互重叠")
+                        other["issue"] = other["issue"] or "安装件相互重叠"
+                stations.append(at)
+                if wall and (u, v) in native:
+                    at.update(source="native", diameter=8.5)
+                elif wall and any(hypot(u-a, v-b) <= 9.1+dia/2 for a, b in native):
+                    fail("靠近背板压型，请吸附原孔或移远")
+                for existing in manual:
+                    if face != existing["face"] or distance(existing, u, v) > dia/2+.001:
+                        continue
+                    if (at["source"] == "off" and existing["type"] == "circle" and
+                            abs(existing["diameter"]-dia) < .001 and hypot(u-existing["u"], v-existing["v"]) < .001):
+                        at.update(source="manual", holeId=existing["id"])
+                    else:
+                        fail("与孔位 " + existing["id"] + " 重叠")
+                if wall and row["code"] == WALL[0] and at["diameter"] > 9:
+                    fail("孔径超过挂耳孔")
+                if at["issue"]:
+                    issues.append(at["issue"])
+                elif section["drill"] and at["source"] == "off":
+                    at.update(source="new", holeId=next(available))
+                    holes.append(dict(id=at["holeId"], type="circle", face=face, diameter=dia, u=u, v=v))
+    # A conflicting group is never sent to the CAD worker as a partial set of holes.
+    return dict(settings=config, wrap=t, top=top, stations=stations,
+                holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))
+
+
+def attach(sheet, override=None, manual=()):
+    layout = plan(sheet, manual, override)
+    if layout:
+        sheet["fixingPlan"] = layout
+    else:
+        sheet.pop("fixingPlan", None)
+    return layout
+
+
+def apply(payload, sheet, override=None, *, initial=False):
+    if "fixingPlan" not in sheet:
+        return
+    params = payload["parameters"]
+    layout = plan(sheet, params["holes"], override or sheet["fixingPlan"]["settings"], payload.get("sheetStock"))
+    if not layout:
+        return
+    if layout["issues"]:
+        need(initial, " · ".join(layout["issues"]))
+        layout["holes"] = []
+    cuts = layout["holes"]
+    if cuts:
+        params.update(openingGeometry=openings.MATERIAL_INTERSECTION,
+                      fixingHoleIds=[h["id"] for h in cuts], holes=openings.normalize([*params["holes"], *cuts]))
+    payload.update(fixingPlan=layout, fixingSettings=layout["settings"])
+    if "materialBom" in payload:
+        payload["materialBom"] = dict(payload["materialBom"], fixingPlan=layout)
+
+
+def read_archive(sheet, payload):
+    """A local V01 preview may predate the kit. Never project today's new defaults onto it."""
+    if "fixingPlan" in payload:
+        sheet["fixingPlan"] = payload["fixingPlan"]
+    else:
+        sheet.pop("fixingPlan", None)
+    if "fixingRows" in payload:
+        # Other hardware continues to use the project's existing live-preview policy.
+        sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r)] + payload["fixingRows"]
+    elif "fixingPlan" not in payload:
+        selected = {p["id"] for p in payload.get("assembly", [])}
+        prior = {p["code"] for p in payload.get("standardParts") or []}
+        sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r)
+                         or r["id"] in selected or r["code"] in prior]
+
+
+def describe(layout):
+    if not layout:
+        return "无"
+    groups = []
+    for key, name in (("wall", "背板"), ("ring", "顶板")):
+        points = [p for p in layout["stations"] if p["kind"] == key]
+        if not points:
+            continue
+        settings = layout["settings"][key]
+        mode = "同步" if settings["sync"] else "单独"
+        cuts = f'新孔 Ø{settings["diameter"]:g}' if settings["drill"] else "不开新孔"
+        coords = "、".join(f'{p["u"]:g} × {p["v"]:g} mm / {p["turn"]*90}°' for p in points)
+        groups.append(f"{name} · {mode} · {cuts} · {coords}")
+    return "，".join(groups) or "无"

@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import math
 
 import material_fittings as fitting
+import ae_fixings
 from workspace_common import encoded, need
 
 PROFILE = fitting.AE_PROFILE
@@ -16,10 +17,13 @@ def mm(value):
 
 
 def settings(raw):
-    need(isinstance(raw, dict) and set(raw) <= DEFAULTS.keys(), "请核对联动参数。")
+    need(isinstance(raw, dict) and set(raw)-{"fixing"} <= DEFAULTS.keys(), "请核对联动参数。")
     result = dict(DEFAULTS)
     for name, value in raw.items():
-        if type(DEFAULTS[name]) is bool:
+        if name == "fixing":
+            need(value is not None, "请检查安装点。")
+            result[name] = ae_fixings.options(value)
+        elif type(DEFAULTS[name]) is bool:
             need(type(value) is bool, "请核对联动方式。")
             result[name] = value
         else:

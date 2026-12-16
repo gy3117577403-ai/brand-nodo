@@ -1,0 +1,82 @@
+import profile from "./ae-linkage.json" with {type:"json"};
+import {mm} from "./ae-linkage";
+import type {CabinetHole} from "./engineering-api";
+import type {Spec, Mount} from "./fitting-layout";
+
+export const wallCodes=["FJ.AE.HDXBGJ","FJ.AE.HDXBGJ.40"];
+export const eyeCode="30315000020", plateCode="FJ.AE.DHJQB.50";
+export type Fixing=typeof profile.fixing;
+export type Point=Fixing["wall"]["points"][number];
+export type Family=keyof Fixing;
+export type Station={
+  kind:Family; item:string; index:number; x:number; y:number; z:number; turn:number;
+  face:"back"|"top"; u:number; v:number; diameter:number; source:"native"|"manual"|"new"|"off";
+  holeId?:string; issue:string;
+};
+export type FixingPlan={settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
+export const defaultFixing=profile.fixing;
+
+export function initialCount(code:string,model?:string) {
+  if(model==="AE-101"&&code===eyeCode)return 2;
+  return (model==="AE-101"||model==="AE-202")&&wallCodes.includes(code)?4:1;
+}
+export const cornerNames=["左上","右上","左下","右下"];
+export function positionName(m:Mount){
+  return m.fix?.kind==="wall" ? "背面"+cornerNames[m.index] : (m.index?"右":"左")+(m.hardware==="plate"?"加强板":"吊环");
+}
+export function adjustPoint(f:Fixing,kind:Family,i:number,patch:Partial<Point>,sync=f[kind].sync):Fixing {
+  const active=f[kind], point={...active.points[i],...patch};
+  return {...f,[kind]:{...active,sync,points:active.points.map((p,j)=>sync||i===j?point:p)}};
+}
+export function dragFixing(f:Fixing,s:Spec,at:Station,x:number,y:number,snap:boolean):Fixing {
+  const wall=at.kind==="wall",i=at.index;
+  const clamp=(v:number,max:number)=>mm(Math.min(max,Math.max(0,v)));
+  let a=clamp(Boolean(i%2)===wall ? x : s.width-x,s.width);
+  let b=wall?clamp(i<2?s.height-y:y,s.height):mm(clamp(y,s.depth)-(s.depth+20)/2);
+  if(snap&&wall&&Math.hypot(a-20,b-20)<9)a=b=20;
+  if(snap&&!wall&&Math.abs(b)<5)b=0;
+  return adjustPoint(f,at.kind,i,{a,b});
+}
+
+// The back camera looks toward -Y. The drawing still measures X from the front left.
+export function liveStation(s:Spec,f:Fixing,seed:Station,count:number,manual:CabinetHole[],wrap=s.frameGauge??1.5):Station {
+  const {width:w,height:h,depth:d}=s,{index:i,kind}=seed, wall=kind==="wall";
+  const {drill,points,diameter,sync}=f[kind], {a,b,turn}=points[i];
+  const x=mm(!wall&&count===1&&sync ? w/2 : Boolean(i%2)===wall ? a : w-a);
+  const y=wall?d:mm((d+20)/2+b), z=wall?mm(i<2?h-b:b):h;
+  const ux=s.model==="AE-101"&&s.hinge==="right"?w-x:x;
+  const u=mm(wall?ux:ux-wrap),v=wall?z:mm(d-wrap-.1-y);
+  const at:Station={...seed,x,y,z,u,v,turn,diameter,source:"off",holeId:undefined,issue:""};
+  if(wall){
+    if(Math.min(u,v,w-u,h-v)<4+diameter/2)at.issue="壁挂孔过于靠近板边";
+    const studs=s.model==="AE-202"?[50,w/2,w-50]:[50,w-50];
+    for(const sx of studs)for(const sy of [27.5,h-27.5])
+      if(Math.hypot(u-sx,v-sy)<=3+diameter/2)at.issue||="避开安装板螺柱";
+    const edge=Math.hypot(Math.min(u,w-u)-20,Math.min(v,h-v)-20);
+    if(edge<.001){at.source="native";at.diameter=8.5;}
+    else if(edge<=9.1+diameter/2)at.issue||="靠近背板压型，请吸附原孔或移远";
+  }else if(Math.min(u,w-2*wrap-u,v,d-22.6-wrap-v)<27)at.issue="吊装位置过于靠近折边";
+  for(const hole of manual){
+    if(hole.face!==at.face)continue;
+    const du=Math.abs(u-hole.u),dv=Math.abs(v-hole.v);
+    const gap=hole.type==="circle"?Math.hypot(du,dv)-hole.diameter!/2:
+      Math.hypot(Math.max(0,du-hole.width!/2),Math.max(0,dv-hole.height!/2));
+    if(gap>diameter/2+.001)continue;
+    if(at.source==="off"&&hole.type==="circle"&&Math.abs(hole.diameter!-diameter)<.001&&Math.hypot(du,dv)<.001){
+      at.source="manual";at.holeId=hole.id;
+    }else at.issue||="与孔位 "+hole.id+" 重叠";
+  }
+  if(!at.issue&&drill&&at.source==="off")at.source="new";
+  return at;
+}
+export function fixings(plan:FixingPlan,s:Spec,f:Fixing|undefined,manual:CabinetHole[]){
+  if(!f)return plan.stations;
+  const count=plan.stations.filter(p=>p.kind==="ring").length;
+  const points=plan.stations.map(p=>liveStation(s,f,p,count,manual,plan.wrap));
+  for(const p of points){
+    const wall=p.kind==="wall";
+    if(points.some(q=>q!==p&&q.kind===p.kind&&Math.abs(q.u-p.u)<(wall?59:52)&&Math.abs(q.v-p.v)<(wall?59:50)))
+      p.issue||="安装件相互重叠";
+  }
+  return points;
+}

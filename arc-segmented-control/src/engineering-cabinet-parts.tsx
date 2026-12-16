@@ -1,4 +1,5 @@
-import { isAE, type Definition } from "./fitting-layout";
+import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
+import { isAE, trialId, type Definition } from "./fitting-layout";
 import { Box, ChevronRight, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "./arc/button/button";
@@ -15,9 +16,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ onTrial, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange }: {
-  onTrial:(id?:string)=>void;
+  onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
   items: CabinetPart[];
   standard: StandardPart[];
@@ -54,7 +55,8 @@ export function CabinetParts({ onTrial, model, items, standard, standardLabel = 
     const next = items.flatMap((item, index) => index === target ? [replacement]
       : item.id === choice.id ? [] : [item]);
     onChange(target >= 0 ? next : [...next, replacement]);
-    if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
+    if (isAE(model) && [...wallCodes,eyeCode,plateCode].includes(choice.code)) onLocateFix(trialId(choice.id,0));
+    else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }
 

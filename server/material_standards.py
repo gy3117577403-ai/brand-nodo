@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import material_catalog as catalog
+import ae_fixings as fix
 from workspace_common import encoded, need, string
 
 SCHEMA = """
@@ -26,6 +27,8 @@ GROUPS = {"30102000002": "门锁", "30104000002": "门锁", "30209000001": "铰�
 
 
 def available(item, code, info):
+    if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE):
+        return False
     entry = info["cabinetIndex"].get(code)
     if not entry or not entry["active"]:
         return False
@@ -60,6 +63,10 @@ def presets(item):
     # Reuse the existing policy only for matching selectable price records. A reference
     # mesh, a similar name or a shared article code alone never binds a different SKU.
     found = []
+    if item["code"] in fix.WALL and item.get("modelCode") == item["code"]:
+        return [dict(target=model, mode="optional", groups=[], variant="", group="壁挂件", exclusive=True,
+                     qty=dict(type="fixed", value=4)) for model in AE["doors"]
+                if set(item["targets"]) & {"*", "AE", model}]
     for part in policy_rows():
         if part["code"] != item["code"]:
             continue
@@ -107,7 +114,20 @@ def inventory(db, company):
             continue
         item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"], basis=row["basis"])
         result[row["id"]] = attach(catalog.describe(item, states), rules)
+    link_plates(result.values(), result)
     return result
+
+
+def link_plates(rows, result):
+    # Follow the selected price tier by item id, including a manually selected ring below 1000 mm.
+    for plate in rows:
+        if plate.get("selectable") and plate["code"] == plate.get("modelCode") == fix.PLATE and not plate["standard"]["revision"]:
+            plate["standard"]["rules"] = [
+                dict(target="AE-101", mode="conditional", groups=[[dict(field="has", op="=", value=key)]],
+                     variant="", group="", exclusive=False, qty=dict(type="follow", source=key, value=1))
+                for key, item in result.items() if item["code"] == fix.RING and
+                item.get("modelCode") == "AE-PUR-" + fix.RING and set(item["targets"]) & {"*", "AE", "AE-101"}
+            ] if set(plate["targets"]) & {"*", "AE", "AE-101"} else []
 
 
 def number(v, low=0, high=100000):
@@ -334,6 +354,8 @@ def resolve(info, items, data, show_price, *, changes=None):
             if label and label in disabled and key != disabled[label]:
                 continue
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
+            if model == "AE-101" and item["code"] == fix.RING and not rule and not item["standard"]["revision"]:
+                qty = dict(type="fixed", value=2)
             count = overrides.get(key, quantity(qty, spec, amounts) * (lock_count or 1))
             metre = item["measure"] == "metre"
             if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):

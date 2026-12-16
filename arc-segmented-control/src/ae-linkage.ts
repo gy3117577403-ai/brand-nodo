@@ -1,7 +1,7 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type { Rule } from "./fitting-layout";
 
-export type LinkSettings = typeof profile.defaults;
+export type LinkSettings = typeof profile.defaults & {fixing?:import("./fixing-layout").Fixing};
 export type DimensionKey = keyof typeof profile.ranges;
 export type Linkage = {
   version:number; revision:number; settings:LinkSettings;

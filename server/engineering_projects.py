@@ -9,6 +9,7 @@ import material_catalog
 import quote_bom
 import ae_lockcuts
 import ae_hinges
+import ae_fixings
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -279,6 +280,7 @@ def clean_draft(value):
     holes = openings.normalize(value.get("holes", []), keep_source=True)
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
+            **({"fixingSettings": ae_fixings.options(value["fixingSettings"])} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
             **clean_hole_group(value.get("lastHoleGroup", []), holes),
@@ -540,10 +542,14 @@ def preview_assembly(db, company, member, reference, data):
         original = json.loads(changes.line_record(db, task)["fields"])
     fields = quote_bom.engineering_fields(proposal, original)
     sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
-                                           lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")))
+                                           lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")),
+                                           fixing_settings=ae_fixings.options(data.get("fixingSettings")))
     if task is not None and not original:
         sheet = ae_lockcuts.selected_only(sheet, parts)
         sheet.pop("hingePlan", None)
+        ae_fixings.attach(sheet, data.get("fixingSettings"))
+    if sheet.get("fixingPlan"):
+        sheet = dict(sheet, fixingPlan=ae_fixings.plan(sheet, manual, sheet["fixingPlan"]["settings"], draft["sheetStock"]))
     if sheet.get("hingePlan"):
         sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
                                                       ae_hinges.options(data.get("hingeSettings"))))
@@ -584,18 +590,24 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
                                                original, parts, row["member"], engineering.timestamp(), lock_rules=overrides,
-                                               hinge_settings=draft.get("hingeSettings"))
+                                               hinge_settings=draft.get("hingeSettings"),
+                                               fixing_settings=draft.get("fixingSettings"))
         payload["materialBom"] = quote_bom.for_technical(sheet)
         draft_fields["materialBom"] = sheet
     elif task is None:
         fields = quote_bom.engineering_fields(proposal)
         sheet = quote_bom.engineering_revision(db, row["company"], row["id"], fields, {}, parts, row["member"],
-                                               None, lock_rules=overrides, hinge_settings=draft.get("hingeSettings"))
+                                               None, lock_rules=overrides, hinge_settings=draft.get("hingeSettings"),
+                                               fixing_settings=draft.get("fixingSettings"))
     else:
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
     ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
     ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
-    if task is None and "hingePlan" in sheet:
+    ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
+    if task is None and "fixingPlan" in sheet:
+        payload["fixingRows"] = [r for r in quote_bom.for_technical(sheet)["rows"]
+                                 if not r["depth"] and ae_fixings.kind(r)]
+    if task is None and ("hingePlan" in sheet or "fixingPlan" in sheet):
         draft_fields["materialBom"] = sheet
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
     if task is None and active:
@@ -637,6 +649,7 @@ def local_bom(db, company, member, reference, revision):
                                            lock_rules=payload.get("lockRules"))
     # Never present a recalculated template hole as a manufactured opening on an older revision.
     sheet["lockPlan"] = payload.get("lockPlan", [])
+    ae_fixings.read_archive(sheet, payload)
     if "hingePlan" in payload:
         sheet["hingePlan"] = payload["hingePlan"]
     else:
