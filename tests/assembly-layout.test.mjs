@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./body-cuts","./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./door-motion","./body-cuts","./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath,balancedLift}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -1671,4 +1671,41 @@ test("Light proposal does not mutate the original or carry a prior approval",()=
   assert.equal(move.next.approved,undefined);
   assert.equal(cfg.light.original,true);
   assert.equal(cfg.approved,"historical");
+});
+
+test("AE-101 keeps the original door set, guides both hinges and rejects insufficient opening",()=>{
+  for(const hinge of ["left","right"]){
+    const s={...spec,width:800,height:1200,depth:400,hinge,gauge:2};
+    const c=devices.defaultSettings(s,true);
+    c.leaves[0].lift=false;
+    const door=doorPlan(s,{hand:hinge});
+    const source={...sheet([],s),structurePlan:{wrap:1.5,panel:{top:1.5,bottom:1.5}},fixingPlan:{innerDoor:door}};
+    const before=structuredClone(c);
+    const move=smart.avoidDoors(s,c,source,[],[]);
+    assert.ok(move);
+    assert.deepEqual(c,before);
+    assert.equal(move.plan.sequence.minimum,93);
+    assert.equal(move.plan.pilots.length,3);
+    assert.equal(move.plan.marks.length,2);
+    const leaf=move.next.leaves[0];
+    assert.ok(leaf.low&&leaf.sensor&&leaf.stop&&leaf.fit==="bridge");
+    assert.equal(leaf.angle,110);
+    assert.equal(leaf.press,2);
+    const shifted=devices.moved(move.next,s,{item:"stop",index:0},0,.1).leaves[0];
+    assert.equal(shifted.guideDrop,25);
+    assert.equal(shifted.down,leaf.down);
+    assert.equal(shifted.pinStop,true);
+    const down=devices.moved(move.next,s,{item:"stop",index:0},0,-5);
+    assert.equal(down.leaves[0].guideDrop,28);
+    assert.ok(devices.plan(s,down,source).issues.some(m=>m.includes("净空")));
+    assert.equal(devices.contact(s,leaf,0).pressed,true);
+    assert.equal(devices.contact(s,leaf,1).pressed,false);
+    const low=devices.plan(s,{...move.next,leaves:[{...leaf,angle:90}]},source);
+    assert.match(low.sequence.issue,/内门/);
+    const locked={...c,leaves:[{...c.leaves[0],pinSwitch:true,pinStop:true}]};
+    assert.equal(smart.avoidDoors(s,locked,source,[],[]),undefined);
+    const pilot=move.plan.pilots[1],u=(hinge==="left"?pilot.x:s.width-pilot.x)-1.5;
+    const hit=devices.plan(s,move.next,source,[{id:"H1",face:"top",u,v:398.4-pilot.y,type:"circle",diameter:8}]);
+    assert.ok(hit.issues.some(t=>t.includes("H1")));
+  }
 });

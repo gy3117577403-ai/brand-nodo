@@ -443,7 +443,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (piece.object.parent !== door) door.add(piece.object);
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
       locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
-      if(m.inner&&props.innerView)placeInner(piece.object,m.inner,props.innerView);
+      const swing=props.innerView??props.controls?.swing;
+      if(m.inner&&swing)placeInner(piece.object,m.inner,swing);
     }
     if(props.insideView){
       for(const m of mounts){
@@ -501,12 +502,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     const control=props.controls;
     const plan=control?.plan??spec.structure?.controls;
-    const show=plan&&enabled(plan.config)&&!props.innerView&&!props.insideView&&!props.crossView&&!props.fixView&&!props.hingeView&&props.lockView==="whole";
-    const signature=show?JSON.stringify([plan,control?.mode,control?.active]):"";
+    const show=plan&&enabled(plan.config)&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&!props.crossView&&!props.fixView&&!props.hingeView&&props.lockView==="whole";
+    const signature=show?JSON.stringify([plan,control?.mode,control?.active,control?.previous]):"";
     if(signature!==rigKey||old.references!==props.references){
       if(rig)disposeTree(rig.root);
       rigKey=signature;
-      rig=show?buildRig(spec,plan,props.references,control?.mode,control?.active):undefined;
+      rig=show?buildRig(spec,plan,props.references,control?.mode,control?.active,control?.previous):undefined;
       if(rig)base.add(rig.root);
     }
     if(control){
@@ -749,8 +750,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const m = props.selected;
     if(props.controls?.drag&&props.controls.active&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){
       e.preventDefault();const step=e.shiftKey?10:1;
-      props.controls.drag(props.controls.active,step*(Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft")),
-        step*(Number(e.key==="ArrowUp")-Number(e.key==="ArrowDown")),!e.repeat);
+      const spot=props.controls.active;
+      const fine=spot.item==="stop"&&props.controls.plan.config.leaves[spot.index]?.low;
+      props.controls.drag(spot,step*(Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft")),
+        (fine?step/10:step)*(Number(e.key==="ArrowUp")-Number(e.key==="ArrowDown")),!e.repeat);
       return;
     }
     if(m?.crossbar&&props.onCross&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){

@@ -1,4 +1,5 @@
-import {avoidLight} from "./ae-smart";
+import {bridge} from "./door-motion";
+import {avoidLight,avoidDoors,bracketName} from "./ae-smart";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowUpFromLine,Check,ChevronLeft,ChevronRight,DoorOpen,Lightbulb,MapPin,Play,Plus,Square,ToggleRight,Undo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -45,19 +46,31 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const [busy,wait]=useState(false),[error,fail]=useState("");
   const [actual,observe]=useState<Angles>(closed);
   const [target,pose]=useState<Angles>(closed);
-  const [demo,play]=useState<"idle"|"start"|"open"|"close">("idle");
+  const [demo,play]=useState<"idle"|"start"|"open"|"inside"|"return"|"close">("idle");
   const [manualLight,force]=useState<boolean>();
   const mounts=useMemo(()=>assembly??planAssembly(source,records).mounts,[assembly,source,records]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
-  const scene=useMemo(()=>plan(spec,cfg,source,manual,mounts),[spec,cfg,source,manual,mounts]);
-  const {leaves,light}=cfg,index=active?.index??0,leaf=leaves[index],hand=scene.leaves[index].hand;
+  const [innerAngle,turn]=useState(0);
+  const [proposal,compare]=useState<NonNullable<ReturnType<typeof avoidDoors>>>();
+  const [before,prior]=useState(false);
+  const preview=!!proposal&&!before;
+  const scene0=useMemo(()=>plan(spec,cfg,source,manual,mounts),[spec,cfg,source,manual,mounts]);
+  const scene=preview?proposal.plan:scene0;
+  const inner=source.fixingPlan?.innerDoor,sequence=scene.sequence;
+  const paired=!!inner?.complete&&inner.fits&&!dual;
+  const {leaves,light}=scene.config,index=active?.index??0,leaf=leaves[index],hand=scene.leaves[index].hand;
+  const pilots=scene.pilots??[];
+  const canCycle=paired&&!scene.issues.length&&sequence?.minimum!=null;
+  const controlHit=paired&&(leaf.stop||leaf.sensor)&&scene0.issues.some(s=>/限位|内门|开关|传动片|侧装/.test(s));
+  const itemPinned=(leaf.pinSwitch&&leaf.sensor)||(leaf.pinStop&&leaf.stop);
+  const canTurn=canCycle&&mode==="whole"&&actual[hand]>=(sequence?.minimum??180)&&actual[hand]===Math.min(target[hand],leaf.stop?Math.min(scene.leaves[0].limit,leaf.angle):147.6);
   const degree=actual[hand],status=contact(spec,leaf,degree);
   const dirty=JSON.stringify(cfg)!==JSON.stringify(original);
   const editable=!sheet||!!technical||!!apply;
   const ready=sheet||source.spec.width===spec.width&&source.spec.height===spec.height&&source.spec.depth===spec.depth&&
     (dual||source.spec.hinge===spec.hinge);
   const issue=error||requestError||scene.issues[0];
-  const on=light.enabled&&(manualLight??lit(spec,cfg,actual));
+  const on=light.enabled&&(manualLight??lit(spec,scene.config,actual));
   const max=(i:number)=>leaves[i].stop?Math.min(leaves[i].angle,scene.leaves[i].limit):147.6;
   const opened=(angle=147.6)=>Object.fromEntries(scene.leaves.map((side,i)=>[side.hand,Math.min(angle,max(i))]));
   const goals:Angles={...closed};
@@ -68,16 +81,33 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const done=actual.left===goals.left&&actual.right===goals.right;
   useEffect(()=>{
     if(demo==="idle"||!done)return;
+    if(demo==="inside"||demo==="return"){
+      const start=performance.now(),reverse=demo==="return";
+      const quick=matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let frame=0;
+      const tick=(now:number)=>{
+        const t=quick?1:Math.min(1,(now-start)/950);
+        const a=Math.round(90*t*t*(3-2*t));
+        turn(reverse?90-a:a);
+        if(t<1)frame=requestAnimationFrame(tick);
+        else timer=window.setTimeout(()=>play(reverse?"close":"return"),reverse?330:1150);
+      };
+      let timer=0;frame=requestAnimationFrame(tick);
+      return ()=>{cancelAnimationFrame(frame);window.clearTimeout(timer);};
+    }
     const timer=window.setTimeout(()=>{
       if(demo==="start"){play("open");openBoth();}
-      else if(demo==="open"){play("close");pose(closed);}
+      else if(demo==="open"&&canCycle&&mode==="whole"){play("inside");}
+      else if(demo==="open"||demo==="close"&&anyOpen){play("close");pose(closed);}
       else play("idle");
-    },demo==="open"?1550:650);
+    },demo==="open"?canCycle?560:1300:460);
     return ()=>window.clearTimeout(timer);
-  },[demo,done]);
+  },[demo,done,canCycle,mode,anyOpen]);
+  useEffect(()=>{if(!canTurn)turn(0);},[canTurn]);
+  useEffect(()=>{compare(undefined);prior(false);turn(0);play("idle");},[source,spec.width,spec.depth,spec.height,spec.hinge]);
   useEffect(()=>{if(requestError)play("idle");},[requestError]);
   const choose=(spot?:Spot,next:CameraMode=spot?"detail":"whole")=>{
-    idle();select(spot);view(next);
+    idle();turn(0);select(spot);view(next);
   };
   function go(next:CameraMode){
     if(next!=="detail"){choose(undefined,next);return;}
@@ -86,11 +116,23 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   }
   const change=(next:Settings,first=true)=>{
     if(!editable||busy)return;
+    turn(0);compare(undefined);prior(false);
     const {approved:_,...value}=next;
     if(first){history.current.push(state.current);if(history.current.length>64)history.current.shift();}
+    if(paired&&value.leaves[0].pinSwitch&&value.leaves[0].fit&&value.leaves[0].fit!=="jp"){
+      const entry=value.leaves[0],last=state.current.leaves[0];
+      if(!entry.fixedStroke||!last.pinSwitch||last.offsetY!==entry.offsetY||last.fit!==entry.fit){
+        const fixedStroke=bridge(inner,{...entry,pinSwitch:false},spec.gauge).stroke;
+        value.leaves=[{...entry,fixedStroke}];
+      }
+    }
     idle();state.current=value;set(value);fail("");
   };
-  const patch=(i:number,v:Partial<Leaf>)=>change({...cfg,leaves:leaves.map((l,k)=>i===k?{...l,...v}:l)});
+  const patch=(i:number,v:Partial<Leaf>)=>{
+    const lock=Object.keys(v).some(k=>["sense","offsetY"].includes(k))?{pinSwitch:true}:
+      Object.keys(v).some(k=>["seat","back","down","guideDrop","pivot"].includes(k))?{pinStop:true}:{};
+    change({...cfg,leaves:leaves.map((l,k)=>i===k?{...l,...(!dual?lock:{}),...v}:l)});
+  };
   const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...light,...v}});
   const setup=()=>{
     const next=defaultSettings(spec,true);
@@ -103,7 +145,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   };
   const show=(id:string)=>{
     const target=asDevice(id);
-    if(target)choose(target);
+    if(target&&!proposal)choose(target);
   };
   function leave(){
     if(!busy&&(!sheet||!dirty||window.confirm("放弃这次门控与照明调整？")))close();
@@ -162,6 +204,20 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
     if(add&&editable){toggle(k,i,true);if(k!=="light")pose(closed);}
     choose({item:k,index:i});
   };
+  const tryMove=()=>{
+    const hit=avoidDoors(spec,cfg,source,manual,mounts);
+    if(!hit){
+      fail(itemPinned?"已锁定位置，可在对应部件中切回自动定位":scene0.issues[0]||"当前尺寸无可用位置");
+      return;
+    }
+    choose();turn(0);fail("");prior(false);compare(hit);openBoth();
+  };
+  function discard(){
+    idle();turn(0);compare(undefined);prior(false);
+  }
+  const toggleLock=(key:"pinSwitch"|"pinStop")=>
+    <Switch label="定位方式" items={[["auto","自动定位"],["pin","锁定位置"]]}
+      active={leaf[key]?"pin":"auto"} pick={x=>patch(0,{[key]:x==="pin"})}/>;
   const lights=light.enabled&&<button type="button" className="device-lamp" aria-pressed={on}
     title="切换试灯或联动" onClick={()=>{play("idle");force(manualLight==null?!on:undefined);}}>
     <Lightbulb/>{on?"灯亮":"灯灭"} · {manualLight!=null?"回到自动":linkLight?"开关联动":"试灯"}</button>;
@@ -177,34 +233,48 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
             <FittingStage spec={spec} mounts={mounts} assets={assets} compact automatic linked open={anyOpen}
               setOpen={v=>{idle();if(v)openBoth();else pose(closed);}} angles={goals} select={()=>{}} onFace={show}
               linkage={link.settings} manualHoles={manual}
-              controls={{loaded,plan:scene,mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length?"whole":mode,
-                active,drag:editable?pan:undefined,motion:observe,forceLight:manualLight}}/>
-            <Switch label="门控视图" items={options} active={mode} pick={go}/>
+              controls={{loaded,plan:scene,previous:preview?scene0:undefined,
+                swing:paired&&inner?{mode:"cabinet",angle:innerAngle,pivot:inner.pivot}:undefined,
+                mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length&&!pilots.length?"whole":mode,
+                active,drag:editable&&!proposal?pan:undefined,motion:observe,forceLight:manualLight}}/>
+            {!proposal&&<Switch label="门控视图" items={options} active={mode} pick={go}/>}
             {lights}
           </div>
           <div className="inner-play device-play">
-            <button type="button" disabled={!enabled(cfg)} onClick={()=>{
-              if(demo==="idle"){force(undefined);pose(closed);play("start");}else{idle();pose({left:actual.left,right:actual.right});}
-            }}>{demo==="idle"?<><Play/>演示</>:<><Square/>暂停</>}</button>
-            <button type="button" onClick={()=>{idle();if(anyOpen)pose(closed);else openBoth();}}>{anyOpen?"关闭柜门":"打开柜门"}</button>
+            <button type="button" disabled={!enabled(cfg)||!!(paired&&scene.issues.length)} onClick={()=>{
+              if(demo==="idle"){force(undefined);turn(0);pose(closed);play("start");}else{idle();pose({left:actual.left,right:actual.right});}
+            }}>{demo==="idle"?<><Play/>{canCycle&&mode==="whole"?"联动演示":"演示"}</>:<><Square/>暂停</>}</button>
+            <button type="button" onClick={()=>{idle();if(innerAngle)turn(0);else if(anyOpen)pose(closed);else openBoth();}}>{innerAngle?"先关内门":anyOpen?"关闭柜门":"打开柜门"}</button>
             {[...scene.leaves].reverse().map(({hand:h},j)=>{
-              const name=dual?label(spec,h):"开门",i=leaves.length-1-j;
+              const name=dual?label(spec,h):paired?"外门":"开门",i=leaves.length-1-j;
               return <label key={h}>{name}
-                <input type="range" min={0} max={max(i)} step={.1} value={goals[h]} aria-label={name+"角度"}
+                <input type="range" min={0} max={max(i)} step={.1} value={goals[h]} disabled={innerAngle>0} aria-label={name+"角度"}
                   onChange={e=>{idle();pose({...goals,[h]:Number(e.target.value)});}}/>
                 <output>{fmt(actual[h])}°</output></label>;
             })}
+            {paired&&mode==="whole"&&<label>内门
+              <input type="range" aria-label="内门角度" value={innerAngle} min={0} max={90} step={.5}
+                disabled={!canTurn} onChange={e=>{idle();turn(+e.target.value);}}/>
+              <output>{fmt(innerAngle)}°</output></label>}
           </div>
         </section>
         <aside className="fit-side">
           <div className="fit-controls" inert={busy}>
             <div className="inner-head">
               {mode==="whole"&&!item?<strong>门控与照明</strong>:<button type="button" onClick={back}><ChevronLeft/>{mode==="marks"?"顶板固定点":title}</button>}
-              {editable&&<button type="button" disabled={!history.current.length} onClick={()=>{
+              {editable&&!proposal&&<button type="button" disabled={!history.current.length} onClick={()=>{
                 const last=history.current.pop();
                 if(last){idle();state.current=last;set(last);fail("");}
               }}><Undo2/>撤销</button>}
             </div>
+            {paired&&mode==="whole"&&<div className="joint-state" data-conflict={!!scene.issues.length}>
+              <strong>{canCycle?"外门 "+sequence!.minimum+"° 起 · 内门可开 90°":scene.issues.length?"开门路径受阻":"内门已安装"}</strong>
+              {canCycle&&<button type="button" onClick={()=>{idle();turn(0);openBoth(sequence!.minimum!);}}>开到位</button>}
+              {controlHit&&editable&&!proposal&&<button type="button" onClick={tryMove}>智能避让</button>}
+              {proposal&&<><small>{proposal.label} · 试装待核</small>
+                <Switch label="避让对比" items={[["old","原位置"],["new","避让后"]]}
+                  active={before?"old":"new"} pick={v=>{idle();turn(0);prior(v==="old");}}/></>}
+            </div>}
             {!item&&mode==="whole"&&<>
               {!sheet&& !enabled(cfg)&&<button type="button" aria-label="试装门控与照明示例" className="device-sample" onClick={setup}>
                 <Play/>一键试装示例</button>}
@@ -212,14 +282,14 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                 {devices.map(k=>{
                   const [name,Icon]=info[k];
                   const used=k==="light"?light.enabled:leaves.some(l=>l[k]);
-                  return <button type="button" key={k} aria-label={(used?"调整":editable?"添加":"查看")+name}
+                  return <button type="button" key={k} disabled={!!proposal} aria-label={(used?"调整":editable?"添加":"查看")+name}
                     data-used={used} onClick={()=>showItem(k,!used)}>
                     <Icon/><span>{name}<small>{hint(k)}</small></span>{used||!editable?<ChevronRight/>:<Plus/>}</button>;
                 })}
               </div>
-              <button type="button" className="device-marks" onClick={()=>go("marks")}>
-                <MapPin/>顶板固定点<span>{scene.marks.length} 点</span><ChevronRight/></button>
-              <small className="panels-note">{enabled(cfg)?"点选部件看局部，拖动定位":"点 + 单独添加部件"}</small>
+              <button type="button" className="device-marks" disabled={!!proposal} onClick={()=>go("marks")}>
+                <MapPin/>{pilots.length?"门控固定点":"顶板固定点"}<span>{scene.marks.length+pilots.length} 点</span><ChevronRight/></button>
+              {!proposal&&<small className="panels-note">{enabled(cfg)?"点选部件看局部，拖动定位":"点 + 单独添加部件"}</small>}
             </>}
             {item&&active&&<>
               {dual&&item!=="light"&&<Switch label="安装门扇" items={[["1","左门"],["0","右门"]]} active={String(index)}
@@ -228,16 +298,22 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                 <label className="panels-toggle"><input type="checkbox" checked={!!applied}
                   onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
                 {applied&&<small className="panels-note">{item==="stop"?refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
-                  item==="sensor"?[refs.sensor?"开关原模型":"开关示意",refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
+                  item==="sensor"?[refs.sensor?"开关原模型":"开关示意",leaf.fit&&leaf.fit!=="jp"?bracketName(leaf):refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
                   item==="lift"?"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
                 {applied&&item==="stop"&&<>
                   <Switch label="限位角" items={[["90","90°"],["110","110°"],["120","120°"]]}
                     active={String(leaf.angle)} pick={a=>patch(index,{angle:+a})}/>
+                  {!dual&&<>
+                    {paired&&toggleLock("pinStop")}
+                    <Switch label="限位导向" items={[["standard","原滑块"],["low","低矮导向座"]]}
+                      active={leaf.low?"low":"standard"} pick={v=>patch(0,{low:v==="low"})}/>
+                    {leaf.low&&<small>保留 2519.000 长槽臂 · 导向座待核</small>}
+                  </>}
                   {field("目标开角","angle","°")}
                   <div className="device-state">槽内行程 {fmt(mechanism(spec,leaf,degree).span-24)} / 96 mm
                     <small>按当前支座位置最多开到 {scene.leaves[index].limit}°</small></div>
                   {suggest&&editable&&<button className="device-try" type="button" onClick={()=>patch(index,{back:trialBack})}>试用支座进深 {trialBack} mm</button>}
-                  {field("门销距轴","pivot")}{field("支座距轴","seat")}{field("支座进深","back")}{field("距柜顶","down")}
+                  {field("门销距轴","pivot")}{field("支座距轴","seat")}{field("支座进深","back")}{field("距柜顶",leaf.low?"guideDrop":"down")}
                   {field("上支座宽","saddle")}
                 </>}
                 {applied&&item==="lift"&&<>
@@ -247,7 +323,13 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                 </>}
                 {applied&&item==="sensor"&&<>
                   <div className="device-state">{status.state} · 压入 {fmt(status.depth)} mm
-                    <small>JP 支架用于 AE 待核</small></div>
+                    <small>{bracketName(leaf)} · 试装待核</small></div>
+                  {!dual&&<>
+                    {toggleLock("pinSwitch")}
+                    <Switch label="开关支架" items={[["jp","原支架"],["bridge","紧凑"],["side","侧装"]]}
+                      active={leaf.fit??"jp"} pick={fit=>patch(index,{fit})}/>
+                    {leaf.fit&&leaf.fit!=="jp"&&field("后移余量","offsetY")}
+                  </>}
                   {field("距铰链侧","sense")}{field("关门压入","press")}{field("触发行程","trip")}{field("允许行程","travel")}{field("触片厚度","pad")}
                 </>}
                 {applied&&item==="light"&&<>
@@ -275,6 +357,9 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               <button type="button" className="core-go" onClick={back}>返回整柜</button>
             </>}
             {mode==="marks"&&<>
+              {pilots.length>0&&<div className="device-points"><small>试装定位 · 不加工 · X / Y / Z</small>
+                {pilots.map((p,i)=><button key={i} type="button" onClick={()=>choose({item:p.owner==="低矮导向座"?"stop":"sensor",index:0})}>
+                  {p.owner}<span>{[p.x,p.y,p.z].map(fmt).join(" / ")}</span></button>)}</div>}
               {scene.marks.length>0?<fieldset disabled={!editable}>
                 <label className="panels-toggle"><input type="checkbox" checked={cfg.mark} onChange={e=>change({...cfg,mark:e.target.checked})}/>
                   M6×16 种焊</label>
@@ -283,7 +368,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   {scene.marks.map((p,n)=><button type="button" key={n} onClick={()=>choose({item:p.owner==="灯支架"?"light":"sensor",index:p.owner.startsWith("左门")?1:0})}>
                     <i data-lamp={p.owner==="灯支架"}/>{p.owner}<span>{fmt(p.x)} × {fmt(p.y)}</span></button>)}
                 </div>
-              </fieldset>:<p>安装行程开关或灯支架后显示固定点</p>}
+              </fieldset>:pilots.length?null:<p>安装行程开关或灯支架后显示固定点</p>}
               <button type="button" className="core-go" onClick={back}>返回整柜</button>
             </>}
           </div>
@@ -292,13 +377,16 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               Object.keys(errors).length?<span className="fit-warning">部分模型未载入<button onClick={reload} type="button">重试</button></span>:
               <span role="status" className="fit-ok">{!ready?"正在匹配规格…":!sheet?"仅试装 · 不改已有清单":!editable?"查看已存版本":
                 scene.pending&&(dirty||core.controls?.pending)?"种焊标记须在技术岗核对":core.controls?.check&&!dirty?"本版种焊标记已核对":"选配件单列待核价"}</span>}
-            {editable&&light.enabled&&scene.issues.length>0&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
+            {!proposal&&controlHit&&editable&&mode!=="whole"&&<button type="button" className="core-go" onClick={tryMove}>智能避让</button>}
+            {!proposal&&!controlHit&&editable&&light.enabled&&scene.issues.length>0&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
               const hit=avoidLight(spec,cfg,source,manual,mounts);
               if(hit)change(hit.next);else fail("未找到合适位置，请检查灯具支承和门控位置");
             }}>{light.original&&spec.width-2*(spec.frameGauge??1.5)<987?"试用短灯":light.mount==="rail"&&spec.depth<237?"试用灯支架":"自动避让"}</button>}
-            <div><button type="button" disabled={busy} onClick={leave}>返回</button>
+            {proposal?<div><button type="button" onClick={discard}>取消预览</button>
+              <button type="button" className="fit-primary" disabled={before} onClick={()=>{change(proposal.next);choose();}}>应用避让</button>
+            </div>:<div><button type="button" disabled={busy} onClick={leave}>返回</button>
               {(sheet||toBom)&&editable&&<button type="button" className="fit-primary" disabled={busy||!dirty||!ready||!!reason||!!requestError} onClick={save}>
-                <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>
+                <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>}
           </div>
         </aside>
       </div>

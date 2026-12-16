@@ -1,5 +1,6 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
+import {sequence,bridge,fit,drop,type Sequence} from "./door-motion";
 import {innerTravel} from "./inner-door-geometry";
 import {transmission,mainFace} from "./panel-layout";
 import {axisOf,type Angles} from "./hinge-layout";
@@ -16,7 +17,8 @@ export type Item="stop"|"lift"|"sensor"|"light";
 export type Spot={item:Item;index:number};
 export type Mark={owner:string;x:number;y:number;u:number;v:number};
 export type Support={x:number;y:number;reuse:boolean;rails?:{x:number;y:number;length:number}[]};
-export type Plan={seats?:{name:string;bounds:import("./inner-door-layout").Bounds}[];config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
+export type Pilot={owner:string;face:"top"|Hand;x:number;y:number;z:number};
+export type Plan={sequence?:Sequence|null;pilots?:Pilot[];seats?:{name:string;bounds:import("./inner-door-layout").Bounds}[];config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
   pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string}[]};
 export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge];
 export const singles=(s:Spec)=>s.model==="AE-101";
@@ -52,8 +54,8 @@ export function reach(s:Spec,l:Leaf){
 }
 function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[string,number,number,number,number][]){
   const end=Math.min(q.angle,limit);
-  for(let i=0;i<=Math.ceil(end);i++){
-    const {u,v,yaw}=mechanism(s,q,Math.min(end,i));
+  for(let i=0;i<=Math.ceil(end*2);i++){
+    const {u,v,yaw}=mechanism(s,q,Math.min(end,i/2));
     const dx=-Math.cos(yaw),dy=-Math.sin(yaw),tail=u+142*dx;
     if(tail<wrap+9||tail>width-4||v+142*dy>s.depth-wrap-9)return "限位臂摆动超出柜内";
     for(const [title,left,front,right,rear] of blocks){
@@ -105,15 +107,17 @@ export function moved(cfg:Settings,s:Spec,spot:Spot,dx:number,dy:number):Setting
   if(item==="light")return {...cfg,light:{...light,offset:bound("offset",light.offset+dx),at:fixed(Math.min(100,Math.max(0,light.at+dy*100/s.depth)))}};
   const side=hands(s)[index],x=dx*spin(side);
   return {...cfg,leaves:cfg.leaves.map((q,i)=>i!==index?q:item==="stop"?
-    {...q,pivot:bound("pivot",q.pivot+x),down:bound("down",q.down-dy)}:
-    item==="sensor"?{...q,sense:bound("sense",q.sense+x)}:
+    {...q,pinStop:true,pivot:bound("pivot",q.pivot+x),
+      ...(q.low?{guideDrop:bound("guideDrop",drop(q)-dy)}:{down:bound("down",q.down-dy)})}:
+    item==="sensor"?{...q,pinSwitch:true,sense:bound("sense",q.sense+x)}:
     {...q,liftX:bound("liftX",q.liftX-x),rise:bound("rise",q.rise+dy)})};
 }
 
-export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mounts:Mount[]=[]):Plan{
+export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mounts:Mount[]=[],search=false):Plan{
   const {width:w,height:h,depth:d}=s,{width:leaf}=panelSize(s);
   const base=sheet?.structurePlan,wrap=base?.wrap??1.5,t=s.gauge??2,top=base?.panel.top??1.5;
-  const issues:string[]=[],marks:Mark[]=[],notes:string[]=[];
+  const issues:string[]=[],marks:Mark[]=[],notes:string[]=[],pilots:Pilot[]=[];
+  const inner=sheet?.fixingPlan?.innerDoor;
   const lights=cfg.light,list=sheet?.fixingPlan?.interior?.parts??[];
   const volumes:{x:number;y:number;a:number;b:number;depth:number;name:string}[]=[];
   const warn=(m:string)=>{if(!issues.includes(m))issues.push(m);};
@@ -182,10 +186,20 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     }
     if(l.stop){
       if(l.angle>limit)warn(title+"限位槽行程不足，最多 "+limit+"°");
-      check(title+"限位座",axis+l.pivot,h-l.down,19,23);
+      if(l.low){
+        if(!singles(s))warn("低矮导向座仅用于单门");
+        check(title+"限位座",axis+l.pivot+4,h-drop(l)-20,23,17);
+        if(drop(l)+1.7>30-fit.clearance||drop(l)-2.3<22)warn("限位臂与内门或顶框净空不足");
+      }else check(title+"限位座",axis+l.pivot,h-l.down,19,23);
       if(l.back>d-42||l.seat+axis>leaf-18)warn(title+"限位支座超出柜内");
-      if(l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-l.down-z)<41))warn(title+"限位座靠近铰链");
-      if(l.down<h-25){
+      if(l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-drop(l)-z)<41))warn(title+"限位座靠近铰链");
+      if(l.low){
+        const x=X(axis+l.seat),span=l.saddle??24;
+        reserve(title+"限位支座",x,l.back,span,18,drop(l)+1.7-top);
+        seat(title+"限位支座",x,l.back,h-top,span,18,drop(l)+1.7-top);
+        pilots.push({owner:"低矮导向座",face:"top",x,y:l.back,z:h-top});
+        notes.push("2519.000 沿用原长槽臂和门座，低矮导向座仅试装定位");
+      }else if(l.down<h-25){
         reserve(title+"限位支座",X(axis+l.seat),l.back+4,l.saddle??24,24,l.down+12);
         seat(title+"限位支座",X(axis+l.seat),l.back+4,h-top,l.saddle??24,24,l.down-top);
       }
@@ -198,14 +212,35 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       if(l.rise-l.gap-(l.roller??7)<bottom+5)warn(title+"提升斜座高度不足");
     }
     if(l.sensor){
-      check(title+"开关触点",l.sense,h-top-40,6,5);
+      const extended=!!l.fit&&l.fit!=="jp";
+      check(title+"开关触点",l.sense,extended?h-26:h-top-40,extended?8:6,extended?1:5);
       if(l.press+(l.pad??0)<l.trip)warn(title+"行程开关未触发");
       if(l.press+(l.pad??0)>l.travel)warn(title+"开关压入过量");
       if(l.trip>l.travel)warn(title+"触发行程超过允许行程");
-      const x=X(l.sense),y=t+85.8-l.press;
-      reserve(title+"行程开关",x,y-19,61,54,64);
-      seat(title+"行程开关",x,y-19,h-top,61,54,64);
-      for(const j of [-1,1])mark(title+"开关",x+j*rule.switchHoles/2,y);
+      const x=X(l.sense);
+      if(extended){
+        if(!singles(s))warn("AE 专用支架仅用于单门");
+        const {anchor:y}=bridge(inner,l,t);
+        if(Math.abs(l.press)>5.8||l.press+(l.pad??0)>5.8)warn("触片超出原开关推杆行程");
+        reserve(title+"后置开关",x,y-38,61,96,50);
+        seat(title+"后置开关",x,y-38,h-top,61,96,50);
+        if(l.sense<54||l.sense>w-54)warn("传动触片靠近门框折边");
+        reserve(title+"传动片",x,(24+y-86)/2,16,Math.max(1,y-110),27-top);
+        seat(title+"传动片",x,(y-86)/2,h-25,16,y-86,2);
+        if(l.fit==="side"){
+          const span=l.sense-wrap,a=span-30.5;
+          if(span>fit.sideReach)warn("侧装支架伸出过长");
+          reserve("侧装横座",X(wrap+a/2),y-8,a,24,48);
+          seat("侧装横座",X(wrap+a/2),y-8,h-top,a,24,48);
+          for(const off of [12,36])pilots.push({owner:"开关侧座",face:hand,x:X(wrap),y:y-8,z:h-top-off});
+        }else for(const j of [-1,1])pilots.push({owner:"开关顶座",face:"top",x:x+j*rule.switchHoles/2,y,z:h-top});
+        notes.push("支架与触片为试装，原开关外形保留，仅定位");
+      }else{
+        const y=t+85.8-l.press;
+        reserve(title+"行程开关",x,y-19,61,54,64);
+        seat(title+"行程开关",x,y-19,h-top,61,54,64);
+        for(const j of [-1,1])mark(title+"开关",x+j*rule.switchHoles/2,y);
+      }
     }
     return {hand,limit};
   });
@@ -243,20 +278,31 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const title=label(s,hand);
     const blocks:[string,number,number,number,number][]=[];
     for(const m of volumes){
-      if(q.down>m.depth+top+2||m.name===title+"限位支座")continue;
+      if(drop(q)>m.depth+top+2||m.name===title+"限位支座")continue;
       const x=outer(s,hand,m.x);
-      blocks.push([m.name,x-m.a/2,m.y-m.b/2,x+m.a/2,m.y+m.b/2]);
+      const g=q.low?fit.clearance:0;
+      blocks.push([m.name,x-m.a/2-g,m.y-m.b/2-g,x+m.a/2+g,m.y+m.b/2+g]);
     }
-    if(sheet?.hingePlan?.levels.some(z=>Math.abs(h-q.down-z)<26))blocks.push(["铰链",0,-3,23,34]);
+    if(sheet?.hingePlan?.levels.some(z=>Math.abs(h-drop(q)-z)<26))blocks.push(["铰链",0,-3,23,34]);
     const fault=sweep(s,q,limit,leaf,wrap,blocks);
     if(fault)warn(title+fault);
   });
-  const result={config:cfg,leaves,seats,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
-  const inner=sheet?.fixingPlan?.innerDoor;
+  const result:Plan={config:cfg,leaves,seats,pilots,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
+  if(search&&issues.length)return result;
   if(inner&&base&&seats.length){
     const travel=innerTravel(s,inner,sheet.fixingPlan?.interior,base.fastening?.ground??undefined,
       {...sheet,structurePlan:{...base,controls:result}});
-    if(seats.some(seat=>travel.warning.includes(seat.name)))warn(travel.warning);
+    if(travel.warning)warn(travel.warning);
+    else if(inner.complete&&inner.fits){
+      const safe={...result,seats:seats.map(p=>({...p,bounds:p.bounds.map((n,i)=>n+(i<3?-1:1)*(fit.clearance-.0001)) as typeof p.bounds}))};
+      const check=innerTravel(s,inner,sheet.fixingPlan?.interior,base.fastening?.ground??undefined,
+        {...sheet,structurePlan:{...base,controls:safe}});
+      if(check.warning)warn("内门与门控运动间隙不足 3 mm");
+    }
+  }
+  if(inner&&(!search||!issues.length)){
+    result.sequence=sequence(inner,s,cfg.leaves[0],leaves[0].limit,mechanism);
+    if(result.sequence?.issue)warn(result.sequence.issue);
   }
   result.pending&&=!issues.length;
   return result;

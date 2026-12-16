@@ -32,3 +32,17 @@
   .controls-layout .device-play:has(label+label) {display:grid;grid-template-columns:1fr 1fr}
   .controls-layout .fit-work button.device-lamp {left:8px;bottom:8px;font-size:12px;padding:5px 8px}
 }
+
+.controls-layout .joint-state {
+  display:grid;grid-template-columns:1fr auto;gap:9px;align-items:center;margin-block:10px;
+  padding:12px;border:1px solid var(--fit-line);border-radius:12px;background:var(--fit-tint);
+  color:var(--fit-teal);font-size:13px;font-variant-numeric:tabular-nums}
+.controls-layout .joint-state[data-conflict=true] {color:#a9452e;background:#fff5eb;border-color:#ebc8ad}
+.controls-layout .joint-state>button {padding:7px 12px;min-height:34px;background:var(--fit-teal);color:white;white-space:nowrap}
+.controls-layout .joint-state>:not(strong,button) {grid-column:1/-1}
+.controls-layout .joint-state>small {line-height:1.55;color:var(--fit-ink)}
+.controls-layout .device-play:has(label+label) label {min-width:110px}
+.controls-layout .device-play:has(label+label) input {width:100%;flex:1}
+@media (prefers-color-scheme:dark){
+  .controls-layout .joint-state[data-conflict=true] {color:#ffcca7;background:#432d21;border-color:#70472d}
+}

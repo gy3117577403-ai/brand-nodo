@@ -69,3 +69,32 @@ if ($LASTEXITCODE) { throw '报告核验失败' }
 - 两次调位分别处理主冲突和联动后仍需调整的位置，例如矮柜的大锁和 A3 资料盒。原位置以 B 前缀留存，不计入通过数。受限组合保留冲突，替代订单另列。
 - 逐项核查孔位表和焊点，非铰链孔另做三维射线贯通检查。折边铰链预留孔按左右孔组及高度核对。运动包络、试装模型及待核点均需结合图纸复核。
 - 用 `$out/report.json.gz` 更新本机开发工作区同级的 `<工作区名>-ae-combo.json.gz`，预览管理员可打开 `/ae-combo.html`。与逐件报告分开保存。HTML、CSV、图片、模型及证据压缩包仅留本机。
+
+## 内外门联动实测
+
+沿用前述备份约定。`$prior` 指已核对的组合实测目录，使用独立空目录 `$out`、`$dest`，避免误用其他轮次的调位结果。先核对同版 15 份 CAD 基柜及原始物料摘要。保留左右开单门和双门的基柜回归，内门联动仅用于适配的单门，尺寸不足、手动锁定、开角和触发行程越界等场景应拦截。
+
+```powershell
+$trial = 'local-tools/ae_trial'
+Copy-Item -LiteralPath (Join-Path $prior 'base') -Destination (Join-Path $out 'base') -Recurse
+& $python -B -X utf8 "$trial/matrix.py" $backup $out catalog
+if ($LASTEXITCODE) { throw '模型提取失败' }
+& $python -B -X utf8 "$trial/door_trials.py" $backup $out
+if ($LASTEXITCODE) { throw '原始清单生成失败' }
+node "$trial/solve.mjs" $out
+if ($LASTEXITCODE) { throw '避让建议生成失败' }
+& $python -B -X utf8 "$trial/door_trials.py" $backup $out
+if ($LASTEXITCODE) { throw '避让后重算失败' }
+foreach ($phase in 'combo','originals') {
+  node "$trial/run.mjs" $out $phase
+  if ($LASTEXITCODE) { throw '门控三维检查失败' }
+}
+node "$trial/views.mjs" $out combo
+if ($LASTEXITCODE) { throw '视图绘制失败' }
+& $python -B -X utf8 "$trial/door_report.py" $out $dest
+if ($LASTEXITCODE) { throw '联动证据核验失败' }
+```
+
+- 每个可用组合按 0.5° 采样，按实际三维部件的位置核查内门与门控包络、槽臂行程、开关压入、灯光及回程复位。目标开角和最低可开角分别验证。调整前对照以 B 开头，独立于主场景。保护性拦截只核对拒绝原因，不计为成功开合。
+- O004 使用内存数据库核对保存重开。低矮导向座和开关支架仅定位。不能用包络检查代替制造公差或实物试验。
+- 将核验过的 `$out/report.json.gz` 放入本机工作区同级的 `<工作区名>-ae-doors.json.gz`，开发预览管理员访问 `/ae-doors.html`。旧报告独立保留，所有导出物只留本机。

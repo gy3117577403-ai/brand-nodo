@@ -22,6 +22,7 @@ const {buildRig}=await src("control-rig");
 const {refs,enabled}=await src("control-layout");
 const {panelSize}=await src("fitting-layout");
 const {placeInner}=await src("inner-door-geometry");
+export const controls=await src("control-layout");
 export const smart=await src("ae-smart");
 export const {choice}=await src("ae-choice");
 hook.deregister();
@@ -146,6 +147,11 @@ export function build(row,assets){
     if(doors.right)doors.right.parent.rotation.z=T.MathUtils.degToRad(q.right);
     for(const {obj,m} of pieces)drive(obj,m,s,q.release,defaultMotion);
     base.getObjectByName("ms830-drive")?.userData.slide(q.release);
+    if(row.motion){
+      const door=sheet.fixingPlan?.innerDoor; // Optional on baseline cabinets.
+      for(const {m,obj} of pieces)if(m.inner&&door)
+        placeInner(obj,m.inner,{mode:"cabinet",pivot:door.pivot,angle:q.inner??0});
+    }
     rig?.pose(q);
     base.updateMatrixWorld(true);
   }
@@ -184,6 +190,6 @@ export function build(row,assets){
   setPose(closed);
   if(pieces.some(({obj},i)=>box(obj).some((v,k)=>Math.abs(v-initial[i][k])>.01)))faults.push("回锁后坐标偏移");
   const counts=Object.fromEntries(["开孔","种焊","原图","定位"].map(k=>[k,review.rows.filter(r=>r.kind===k).length]));
-  return {plan,review,base,doors,pieces,highlights,faults,positions,gross,counts,planned,record,opened,
+  return {plan,review,base,doors,pieces,rig,highlights,faults,positions,gross,counts,planned,record,opened,
           pose:setPose,close:()=>setPose(closed),dispose:()=>disposeTree(base)};
 }

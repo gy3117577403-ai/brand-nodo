@@ -2,7 +2,7 @@ import {balancedLift,mm,type LinkSettings} from "./ae-linkage";
 import {defaultFixing} from "./fixing-layout";
 import {layout,pct,span,type PanelSettings} from "./panel-layout";
 import {moveBox,preview,replaceBox,startState,type DraftPoints} from "./fastening-layout";
-import {plan as lighting,type Settings} from "./control-layout";
+import {plan as lighting,reach,type Leaf,type Settings} from "./control-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {overlapsBounds,type InnerPlan} from "./inner-door-layout";
 import {checkDoorClearance} from "./lock-clearance";
@@ -119,6 +119,88 @@ export function avoidLight(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],
   }
 }
 
+export const bracketName=(l:Leaf)=>l.fit==="side"?"AE 侧装支架":l.fit==="bridge"?"AE 紧凑支架":"JP 原支架";
+
+// Never compensate by reducing travel or by deleting a device. Search the
+// original mount first, coarse to fine, keeping both manual positions fixed.
+export function avoidDoors(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],mounts:Mount[]){
+  const inner=sheet.fixingPlan?.innerDoor;
+  if(s.model!=="AE-101"||!inner?.complete||!inner.fits)return;
+  const src=cfg.leaves[0],list:Leaf[]=[];
+  if(!src.stop&&!src.sensor)return;
+  if(src.sensor&&(src.press+(src.pad??0)<src.trip||src.press+(src.pad??0)>Math.min(5.8,src.travel)))return;
+  const valid=(v:Leaf)=>!v.stop||reach(s,v)>=v.angle;
+  if(valid(src))list.push(src);
+  if(src.stop&&!src.pinStop){
+    for(const back of [32,36,40,45,54]){
+      const alt={...src,back};
+      if(back!==src.back&&valid(alt))list.push(alt);
+    }
+  }
+  if(src.stop&&!src.pinStop&&!src.low){
+    const alternatives=[...list,{...src,pivot:54,seat:78,back:38},{...src,pivot:54,seat:73,back:33}];
+    for(const c of alternatives){
+      const v={...c,low:true,guideDrop:25.1};
+      if(valid(v)&&!list.some(r=>r.low&&r.seat===v.seat&&r.back===v.back&&r.pivot===v.pivot))list.push(v);
+    }
+  }
+  const accept=(l:Leaf)=>{
+    const next:Settings={...cfg,leaves:[l],approved:undefined};
+    const p=lighting(s,next,sheet,manual,mounts,true);
+    if(p.issues.length||p.sequence?.minimum==null)return;
+    const text:string[]=[];
+    if(src.stop&&l.low&&!src.low)text.push("原长槽臂 · 低矮导向座");
+    if(src.stop&&(src.pivot!==l.pivot||src.seat!==l.seat||src.back!==l.back))
+      text.push("限位座 "+l.seat+" × "+l.back+" mm");
+    if(src.sensor&&(l.fit!==src.fit||l.sense!==src.sense||l.offsetY!==src.offsetY))
+      text.push(bracketName(l)+" · 距铰链 "+l.sense+" mm"+(l.offsetY?" · 后移 "+l.offsetY+" mm":""));
+    if(text.length)return {next,label:text.join(" · "),plan:p};
+  };
+  for(const l of list){
+    // Eliminate a blocked carrier before trying every switch location.
+    if(l.stop){
+      const only={...cfg,leaves:[{...l,sensor:false}]};
+      if(lighting(s,only,sheet,manual,mounts,true).issues.length)continue;
+    }
+    if(!l.sensor||l.pinSwitch){
+      const same=accept(l);
+      if(same)return same;
+      continue;
+    }
+    const primary=l.fit??"jp";
+    for(const style of new Set([primary,"jp","bridge","side"])){
+      const jp=style==="jp";
+      const start=jp?0:l.offsetY??0;
+      const spans=jp?[0]:[...new Set([start,0,10,20,30,40,60,80,100,120])];
+      const max=style==="side"?Math.min(211,s.width-54):s.width-54;
+      // At the original depth a 61 mm shoe cannot fit either 30 mm edge gap.
+      const leaf=inner.parts.find(p=>p.kind==="leaf");
+      if(jp&&leaf&&leaf.bounds[1]<93.8&&leaf.bounds[4]>39.8)continue;
+      const startX=Math.min(max,Math.max(54,Math.round(l.sense)));
+      const distances=[0];
+      for(let dx=5;dx<=Math.max(startX-54,max-startX)+4;dx+=5)distances.push(dx,-dx);
+      for(const offsetY of spans){
+        if(!jp&&inner.config.recess+offsetY+110>s.depth-26)continue;
+        for(const dx of distances){
+          const x=Math.max(54,Math.min(max,startX+dx));
+          if(x!==startX+dx&&Math.abs(x-startX)<Math.abs(dx)-4)continue;
+          const item={...l,sense:x,fit:style,offsetY};
+          const hit=accept(item);
+          if(!hit)continue;
+          const sign=Math.sign(dx);
+          for(let step=4;sign&&step>0;step--){
+            const sense=x-step*sign;
+            if(sense<54||sense>max||Math.abs(sense-startX)>=Math.abs(x-startX))continue;
+            const finer=accept({...item,sense});
+            if(finer)return finer;
+          }
+          return hit;
+        }
+      }
+    }
+  }
+}
+
 function deeper(s:Spec,door:InnerPlan,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[],mounts:Mount[]){
   if(!door.fits||!door.complete)return;
   const d=startState(sheet);
@@ -154,6 +236,12 @@ export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:Cabin
     }
   }
   const door=sheet.fixingPlan?.innerDoor;
+  if(door&&cfg.controls&&core.controls?.issues.length){
+    const move=avoidDoors(s,cfg.controls,sheet,manual,mounts);
+    if(move)return {settings:settings({controls:move.next}),label:move.label};
+    if(cfg.controls.leaves.some(q=>q.pinSwitch||q.pinStop||q.sensor&&(
+      q.press+(q.pad??0)<q.trip||q.press+(q.pad??0)>q.travel)))return;
+  }
   if(door&&(core.controls?.issues.length||core.fastening?.issues.length||innerTravel(s,door,sheet.fixingPlan?.interior,core.fastening?.ground??undefined,sheet).warning)){
     const move=deeper(s,door,sheet,records,manual,mounts);
     if(move)return {settings:{...current,fixing:{...fixing,innerDoor:move.next}},label:move.label};

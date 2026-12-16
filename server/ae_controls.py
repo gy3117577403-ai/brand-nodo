@@ -7,6 +7,7 @@ import json
 from math import sin, cos, hypot, radians, ceil
 
 import ae_interior
+import ae_door_motion as motion
 from material_fittings import AE_PROFILE
 from workspace_common import encoded, need
 
@@ -26,7 +27,9 @@ def options(raw):
              <= PROFILE[kind].keys() | PROFILE["fittings"][kind].keys(),MESSAGE)
         out={}
         for k,v in data.items():
-            if k=="mount":
+            if k=="fit":
+                need(v in ("jp","bridge","side"),MESSAGE)
+            elif k=="mount":
                 need(v in ("weld","strip","rail"),MESSAGE)
             elif k in PROFILE["limits"]:
                 low,high=PROFILE["limits"][k]
@@ -60,8 +63,8 @@ def sweep(leaf, gauge, limit, width, depth, wrap, blocks):
     # here are clearance envelopes, never a source of drilling coordinates.
     axis=7.1+gauge
     end=min(leaf["angle"],limit)
-    for i in range(ceil(end)+1):
-        u,v=joint(leaf,gauge,min(end,i))
+    for i in range(ceil(end*2)+1):
+        u,v=joint(leaf,gauge,min(end,i/2))
         dx,dy=leaf["seat"]-u,leaf["back"]-v
         length=hypot(dx,dy)
         if length<1e-6:
@@ -107,31 +110,7 @@ def reach(leaf, gauge):
 
 
 def inner_sweep(door, seats):
-    """Half-degree swept leaf envelope against stationary control components."""
-    if not seats or not door.get("fits") or not door.get("complete"):
-        return ""
-    part=next(p for p in door["parts"] if p["kind"]=="leaf")
-    x,y,z,X,Y,Z=part["bounds"]
-    px,py=door["pivot"]
-    dx,dy=(x+X)/2-px,(y+Y)/2-py
-    a,b=(X-x)/2,(Y-y)/2
-    sign=-1 if part["hand"]=="left" else 1
-    for i in range(181):
-        r=radians(sign*i/2)
-        c,s=cos(r),sin(r)
-        u,v=px+c*dx-s*dy,py+s*dx+c*dy
-        for seat in seats:
-            l,t,lo,h,k,hi=seat["bounds"]
-            if Z<lo or hi<z:
-                continue
-            ex,ey=(h-l)/2,(k-t)/2
-            du,dv=u-(h+l)/2,v-(k+t)/2
-            if (abs(du)<=ex+a*abs(c)+b*abs(s) and abs(dv)<=ey+a*abs(s)+b*abs(c)
-                    and abs(du*c+dv*s)<=a+ex*abs(c)+ey*abs(s)
-                    and abs(dv*c-du*s)<=b+ex*abs(s)+ey*abs(c)):
-                return f'内门开至约 {i/2:g}° 时与{seat["name"]}干涉'
-    return ""
-
+    return motion.swing(door, seats)
 
 def plan(sheet, core, manual, locks, boxes):
     spec=sheet["spec"]
@@ -193,6 +172,8 @@ def plan(sheet, core, manual, locks, boxes):
         clearances.append((name,bounds))
 
     seats=[]
+    pilots=[]
+    inner=fixture.get('innerDoor') or {}
     def seat(part, x, y, z, a, b, c):
         seats.append(dict(name=part, bounds=[round(v,4) for v in (x-a/2,y-b/2,z-c,x+a/2,y+b/2,z)]))
     for i,q in enumerate(cfg["leaves"]):
@@ -221,21 +202,36 @@ def plan(sheet, core, manual, locks, boxes):
                 issue(name+"与门内弯角件重叠")
         limit=147.6
         if q["stop"]:
+            down=motion.drop(q)
             limit=reach(q,t)
             if q["angle"]>limit:
                 issue(title+f"限位槽行程不足，最多 {limit:g}°")
-            check(title+"限位座",axis+q["pivot"],h-q["down"],19,23)
+            if q.get("low"):
+                need(not dual, "低矮导向座仅用于单门。")
+                check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17)
+                if down+1.7>30-motion.GAP or down-2.3<22:
+                    issue("限位臂与内门或顶框净空不足")
+            else:
+                check(title+"限位座",axis+q["pivot"],h-down,19,23)
             # The stationary slider is held by a reference support, not drilled.
             if q["back"]>d-42 or q["seat"]+axis>width-18:
                 issue(title+"限位支座超出柜内")
-            if q["pivot"]<52 and any(abs(h-q["down"]-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
+            if q["pivot"]<52 and any(abs(h-down-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
                 issue(title+"限位座靠近铰链")
-            if q["down"]<h-25:
+            if q.get("low"):
+                span=q.get("saddle",24)
+                sx,sy=X(axis+q["seat"]),q["back"]
+                reserve(title+"限位支座",sx,sy,span,18,down+1.7-top)
+                seat(title+"限位支座",sx,sy,h-top,span,18,down+1.7-top)
+                pilots.append(dict(owner="低矮导向座",face="top",x=sx,y=sy,z=h-top))
+                mounts[f"AE 低矮导向座 {span:g} mm（试装待核）"]+=1
+                notes.append("2519.000 沿用原长槽臂和门座，低矮导向座仅试装定位")
+            elif q["down"]<h-25:
                 span=q.get("saddle",24)
                 reserve(title+"限位支座",X(axis+q["seat"]),q["back"]+4,span,24,q["down"]+12)
                 seat(title+"限位支座",X(axis+q["seat"]),q["back"]+4,h-top,span,24,q["down"]-top)
                 mounts[f"限位上支座 {span:g} mm（试装）"]+=1
-            mounts["门限位器 2519.000（参考）"]+=1
+            mounts["2519.000 原长槽臂与门座（参考）" if q.get("low") else "门限位器 2519.000（参考）"]+=1
         if q["lift"]:
             check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
             if q["gap"]>=5:
@@ -248,7 +244,9 @@ def plan(sheet, core, manual, locks, boxes):
             mounts[f"门提升器 Ø{2*radius:g} 滚轮（示意）"]+=1
             mounts["提升斜座（试装）"]+=1
         if q["sensor"]:
-            check(title+"开关触点",q["sense"],h-top-40,6,5)
+            fit=q.get("fit","jp")
+            extended=fit!="jp"
+            check(title+"开关触点",q["sense"],h-26 if extended else h-top-40,8 if extended else 6,1 if extended else 5)
             pad=q.get("pad",0)
             if pad:
                 mounts[f"行程开关触片 {pad:g} mm（试装）"]+=1
@@ -259,12 +257,44 @@ def plan(sheet, core, manual, locks, boxes):
             if q["trip"]>q["travel"]:
                 issue(title+"触发行程超过允许行程")
             x,y=X(q["sense"]),t+85.8-q["press"]
-            reserve(title+"行程开关",x,y-19,61,54,64)  # Contact travel is checked on the moving leaf.
-            seat(title+"行程开关",x,y-19,h-top,61,54,64)
-            for sign in (-1,1):
-                weld(title+"开关",x+sign*PROFILE["switchHoles"]/2,y)
             mounts["行程开关（参考）"]+=1
-            mounts["开关支架 FJ.JP.XCZJ.30（AE 待核）"]+=1
+            if extended:
+                need(not dual, "AE 专用支架仅用于单门。")
+                y,length=motion.bridge(inner,q,t)
+                if not 0 <= q["press"]+pad <= 5.8:
+                    issue("触片超出原开关推杆行程")
+                if abs(q["press"])>5.8:
+                    issue("请先校准触片压入量")
+                reserve(title+"后置开关",x,y-38,61,96,50)
+                seat(title+"后置开关",x,y-38,h-top,61,96,50)
+                # Only the flat transfer passes through the 8 mm header gap.
+                if q["sense"]<54 or q["sense"]>w-54:
+                    issue("传动触片靠近门框折边")
+                reserve(title+"传动片",x,(24+y-86)/2,16,max(1,y-110),27-top)
+                seat(title+"传动片",x,(y-86)/2,h-25,16,y-86,2)
+                if fit=="side":
+                    span=q["sense"]-wrap
+                    if span>motion.FIT["sideReach"]:
+                        issue("侧装支架伸出过长")
+                    edge=X(wrap)
+                    length_x=span-30.5
+                    center=X(wrap+length_x/2)
+                    reserve("侧装横座",center,y-8,length_x,24,48)
+                    seat("侧装横座",center,y-8,h-top,length_x,24,48)
+                    for offset in (12,36):
+                        pilots.append(dict(owner="开关侧座",face=hand,x=edge,y=y-8,z=h-top-offset))
+                else:
+                    for sign in (-1,1):
+                        pilots.append(dict(owner="开关顶座",face="top",x=x+sign*PROFILE["switchHoles"]/2,y=y,z=h-top))
+                mounts["AE "+("侧装" if fit=="side" else "紧凑")+"开关支架（试装待核）"]+=1
+                mounts[f"导向触片 L{length:g}（试装待核）"]+=1
+                notes.append("支架与触片为试装，原开关外形保留，仅定位")
+            else:
+                reserve(title+"行程开关",x,y-19,61,54,64)
+                seat(title+"行程开关",x,y-19,h-top,61,54,64)
+                for sign in (-1,1):
+                    weld(title+"开关",x+sign*PROFILE["switchHoles"]/2,y)
+                mounts["开关支架 FJ.JP.XCZJ.30（AE 待核）"]+=1
         leaves.append(dict(hand=hand,limit=limit))
     support=None
     if lamp["enabled"]:
@@ -318,11 +348,12 @@ def plan(sheet, core, manual, locks, boxes):
             continue
         right=side["hand"]=="right"
         title=("右门" if right else "左门") if dual else "门板"
-        z=h-q["down"]
+        z=h-motion.drop(q)
         swept=[]
         for name,(x0,y0,z0,x1,y1,z1) in clearances:
             if z0-2<=z<=z1+2 and name!=title+"限位支座":
-                swept.append((name,w-x1 if right else x0,y0,w-x0 if right else x1,y1))
+                g=motion.GAP if q.get("low") else 0
+                swept.append((name,(w-x1 if right else x0)-g,y0-g,(w-x0 if right else x1)+g,y1+g))
         if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
             swept.append(("铰链",0,-3,23,34))
         fault=sweep(q,t,side["limit"],width,d,wrap,swept)
@@ -333,9 +364,14 @@ def plan(sheet, core, manual, locks, boxes):
             for seat_part in seats:
                 if ae_interior.overlap(bounds,seat_part["bounds"]):
                     issue("横装侧支承与"+seat_part["name"]+"重叠")
-    conflict=inner_sweep(fixture.get("innerDoor",{}),seats)
+    conflict=inner_sweep(inner,seats)
     if conflict:
         issue(conflict)
+    elif motion.swing(inner,seats,motion.GAP):
+        issue("内门与门控运动间隙不足 3 mm")
+    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint)
+    if seq and seq["issue"]:
+        issue(seq["issue"])
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
         mounts["顶板配套紧固件（待核）"]+=len(marks)
@@ -345,7 +381,7 @@ def plan(sheet, core, manual, locks, boxes):
     if cfg["mark"] and marks and not issues:
         body=[spec,wrap,top,t,{k:v for k,v in cfg.items() if k!="approved"},marks]
         token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
-    return dict(leaves=leaves,seats=seats,support=support,marks=marks,notes=notes,issues=issues,check=token,
+    return dict(leaves=leaves,seats=seats,pilots=pilots,sequence=seq,support=support,marks=marks,notes=notes,issues=issues,check=token,
                 pending=bool(token and token!=cfg.get("approved")),config=cfg,
                 kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k else "件") for k,n in mounts.items()])
 
@@ -358,10 +394,13 @@ def describe(data):
     for leaf,geometry in zip(cfg["leaves"],data["leaves"]):
         actions=[]
         if leaf["stop"]:
-            actions.append("限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**leaf))
+            actions.append(("低矮导向座 " if leaf.get("low") else "")+
+                           "限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**dict(leaf,down=motion.drop(leaf))))
         if leaf["lift"]:
             actions.append("提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
         if leaf["sensor"]:
+            if leaf.get("fit","jp")!="jp":
+                actions.append(("侧装" if leaf["fit"]=="side" else "紧凑")+"支架 后移余量 "+str(leaf.get("offsetY",0)))
             actions.append("开关 {sense:g} 压入 {press:g} 触发 {trip:g} 行程 {travel:g}".format(**leaf))
         for key,display,enabled in (("saddle","上座宽","stop"),("roller","滚轮半径","lift"),("pad","触片厚度","sensor")):
             if leaf[enabled] and key in leaf:

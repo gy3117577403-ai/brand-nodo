@@ -2,11 +2,12 @@ import * as T from "three";
 import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
 import {axisOf,type Angles} from "./hinge-layout";
+import {fit,drop} from "./door-motion";
 import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,type Plan,type Spot} from "./control-layout";
 
 export type Library=Partial<Record<keyof typeof refs | `rail${number}`,MeshData>>;
 export type CameraMode="whole"|"detail"|"marks";
-export type ControlScene={plan:Plan;active?:Spot;mode:CameraMode;drag?:(spot:Spot,dx:number,dy:number,first:boolean)=>void;
+export type ControlScene={plan:Plan;swing?:import("./inner-door-layout").InnerView;previous?:Plan;active?:Spot;mode:CameraMode;drag?:(spot:Spot,dx:number,dy:number,first:boolean)=>void;
   loaded?:(assets:Library)=>void;motion?:(pose:Angles)=>void;forceLight?:boolean};
 const steel=0x8195a9,ink=0x31485f,brass=0xcc9039,teal=0x117574;
 type V=[number,number,number];
@@ -36,7 +37,7 @@ function mount(parent:T.Object3D,at:V=[0,0,0],spot?:Spot){
   if(spot)g.userData.control=spot;
   parent.add(g);return g;
 }
-export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole",target?:Spot){
+export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole",target?:Spot,previous?:Plan){
   const t=s.gauge??2,h=s.height,w=s.width,top=h-(s.structure?.panel.top??1.5);
   const config=plan.config,axis=axisOf(s),leaf=panelSize(s).width;
   const root=new T.Group(),animate:((angles:Angles)=>void)[]=[],illuminate:((on:boolean)=>void)[]=[];
@@ -60,7 +61,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     if(detail&&(detail.index!==index||detail.item==="light"))continue;
     if(q.stop&&(!detail||detail.item==="stop")){
       const spot:Spot={item:"stop",index};
-      const z=h-q.down,chosen=flag(spot);
+      const z=h-drop(q),chosen=flag(spot);
       if(chosen)datum(moving,[118,t,152],[q.pivot,t/2-rule.axisY,z-12]);
       const support=mount(side,[axis+q.seat,q.back,z],spot);
       const joint=mount(moving,[q.pivot,t+rule.pinY-rule.axisY,z],spot);
@@ -72,6 +73,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         for(const p of assets.stop.parts){
           const partName=p.name??"";
           const group=partName==="长槽限位臂"?beam:/滑块|旋钮座|顶帽/.test(partName)?head:fixed;
+          if(q.low&&group===head)continue;
           solid(group,p,group===head?ink:group===beam?chosen?teal:brass:steel);
         }
       }else{
@@ -79,18 +81,30 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         box(joint,[14,24,5],[0,-11,-6],ink);
         for(const y of [-6.5,6.5])box(arm,[142,5,3],[-67,y,0],brass);
         for(const x of [-131,-9])box(arm,[22,8,3],[x,0,0],brass);
-        pin(joint,5,11,[0,0,-2],ink);pin(support,4,14,[0,0,0],steel);pin(support,10,6,[0,0,10],ink);
-        pin(support,4,11,[0,0,18.5],ink);
+        pin(joint,5,11,[0,0,-2],ink);
+        if(!q.low){
+          pin(support,4,14,[0,0,0],steel);pin(support,10,6,[0,0,10],ink);
+          pin(support,4,11,[0,0,18.5],ink);
+        }
       }
       // Short return from the top attachment to the guide; no assumed holes.
       const width=q.saddle??24;
-      for(const side of [-1,1]){
-        const x=side*(width/2-3);
-        box(support,[2,10,Math.min(15,top-z-26)],[x,7,top-z-8],ink);
+      if(q.low){
+        // The reference cap/slider does not fit the header. The drawn slot,
+        // moving pin and clevis keep their actual dimensions and pivot.
+        box(support,[width,18,2],[0,0,top-z-1],teal);
+        box(support,[width-5,12,top-z-6],[0,0,(top-z+2)/2],steel);
+        pin(support,6,2,[0,0,3],ink);
+        pin(support,3.5,3.6,[0,0,.2],brass);
+      }else{
+        for(const side of [-1,1]){
+          const x=side*(width/2-3);
+          box(support,[2,10,Math.min(15,top-z-26)],[x,7,top-z-8],ink);
+        }
+        box(support,[width-5,3,top-z-26],[0,13,(top-z+26)/2],steel);
+        box(support,[width-5,24,3],[0,4,25],steel);
+        box(support,[width,18,2],[0,9,top-z-1],ink);
       }
-      box(support,[width-5,3,top-z-26],[0,13,(top-z+26)/2],steel);
-      box(support,[width-5,24,3],[0,4,25],steel);
-      box(support,[width,18,2],[0,9,top-z-1],ink);
       for(const x of [-13,21])pin(joint,2.2,3,[x,-22,-21],brass,"y");
       animate.push(a=>{
         const {u,v,yaw}=mechanism(s,q,a[hand]);
@@ -122,21 +136,43 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     }
     if(q.sensor&&(!detail||detail.item==="sensor")){
       const spot:Spot={item:"sensor",index};
-      const y=t+85.8-q.press;
+      const extended=!!q.fit&&q.fit!=="jp";
+      const rear=plan.seats?.find(p=>p.name.endsWith("后置开关"));
+      const y=extended&&rear?rear.bounds[4]-10:t+85.8-q.press;
+      const extra=y-(t+85.8-q.press),level=extended?h-fit.transferDrop+10-top:-28;
+      const blade=extended?mount(side,[q.sense,t-q.press,h-fit.transferDrop],spot):null;
       if(detail){
-        datum(side,[134,95,2],[q.sense,62,top+1]);
+        datum(side,[134,95+extra,2],[q.sense,62+extra/2,top+1]);
         datum(moving,[120,t,100],[q.sense-axis,t/2-rule.axisY,top-52]);
       }
-      if(q.pad)box(moving,[18,q.pad,16],[q.sense-axis,t+q.pad/2-rule.axisY,top-38],brass);
+      if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-rule.axisY,extended?h-26:top-38],brass);
       const group=mount(side,[q.sense,y,top],spot);
       const bracket=mount(group,[-30.5,-61,-30]);
-      if(assets.bracket)for(const p of assets.bracket.parts)solid(bracket,p,flag(spot)?teal:steel);
+      if(blade){
+        group.name="AE-"+q.fit;
+        blade.name="guided-transfer";
+        const tint=flag(spot)?teal:steel;
+        box(blade,[12,extra,fit.blade],[0,extra/2,0],brass);
+        box(blade,[16,1.5,2],[0,.75,0],brass);
+        // A shallow U guide on the top carries the blade without moving the body.
+        for(const sign of [-1,1])box(group,[2,12,-level+13],[sign*7,-78,(level-13)/2],tint);
+        box(group,[16,12,1],[0,-78,level-13],tint);
+        box(group,[42,78,2],[0,-41,level+1],tint);
+        if(q.fit==="side"){
+          const length=q.sense-(s.frameGauge??1.5);
+          box(group,[length,20,2],[-length/2,-8,level+3],tint);
+          box(group,[2,22,44],[-length+1,-8,-23],tint);
+        }else{
+          box(group,[61,18,2],[0,0,-1],tint);
+          for(const sign of [-1,1])box(group,[3,14,-level-2],[sign*19,0,(level-2)/2],tint);
+        }
+      }else if(assets.bracket)for(const p of assets.bracket.parts)solid(bracket,p,flag(spot)?teal:steel);
       else{
         box(group,[61,11,2],[0,0,-1],steel);
         box(group,[61,2,30],[0,-7,-15],steel);
         box(group,[36,53,2],[0,-34,-29],steel);
       }
-      const body=mount(group,[0,-43,-28]);body.rotation.z=-Math.PI/2;body.scale.z=-1;
+      const body=mount(group,[0,-43,level]);body.rotation.z=-Math.PI/2;body.scale.z=-1;
       const button=mount(body);button.name=hand+"-plunger";
       if(assets.sensor?.parts.some(p=>p.name?.includes("Plunger"))){
         for(const p of assets.sensor.parts){
@@ -152,6 +188,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       animate.push(a=>{
         const state=contact(s,q,a[hand]);
         button.position.x=-Math.min(state.depth,q.travel);
+        if(blade)blade.position.y=t-q.press-button.position.x;
         status.material.emissive.setHex(state.pressed?0x00ad80:0xe39825);
       });
     }
@@ -244,6 +281,27 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       for(const v of [0,1])box(group,v?[1,32,1]:[32,1,1],[0,0,-3],color);
     }else if(config.mark)pin(group,6,3,[0,0,-4],ink);
   }
+  for(const pt of plan.pilots??[]){
+    if(detail&&detail.item!=="sensor")continue;
+    const group=mount(dots,[pt.x,pt.y,pt.z],{item:pt.owner==="低矮导向座"?"stop":"sensor",index:0});
+    const ring=part(group,new T.TorusGeometry(5,1.1,8,32),brass,[0,0,plate?3:0]);
+    if(pt.face!=="top")ring.rotation.y=Math.PI/2;
+    ring.name="trial-point";
+  }
+  if(mode==="whole"&&(previous||plan.issues.length)){
+    const before=previous??plan;
+    for(const {name,bounds:[x,y,z,X,Y,Z]} of before.seats??[]){
+      if(!/开关|限位|传动片|侧装/.test(name))continue;
+      const changed=previous&&!plan.seats?.some(q=>q.name===name&&q.bounds[0]===x&&q.bounds[2]===z&&q.bounds[1]===y);
+      if(!changed&&!plan.issues.some(e=>e.includes(name)||e.includes("限位")&&name.includes("限位")))continue;
+      const outline=box(root,[X-x,Y-y,Z-z],[(x+X)/2,(y+Y)/2,(z+Z)/2],previous?0x7790ac:0xf04739);
+      Object.assign(outline.material,{transparent:true,opacity:previous?.14:.32,depthTest:false,depthWrite:false});
+      outline.renderOrder=43;outline.raycast=()=>{};
+      const wire=new T.LineSegments(new T.EdgesGeometry(outline.geometry),new T.LineBasicMaterial({
+        color:previous?0x7697b1:0xe83928,transparent:true,opacity:.86,depthTest:false,depthWrite:false}));
+      wire.renderOrder=44;wire.raycast=()=>{};outline.add(wire);
+    }
+  }
   function pose(a:Angles,force?:boolean){
     for(const drive of animate)drive(a);
     const on=force??lit(s,config,a);
@@ -261,10 +319,13 @@ export function focusPoint(s:Spec,plan:Plan,target:Spot,angles:Angles){
     const pos=plan.support;
     return {point:new T.Vector3(pos?.x??s.width/2,pos?.y??s.depth/2,h-32),size:plan.config.light.original?580:Math.max(240,plan.config.light.length*.6)};
   }
-  if(item==="sensor")return {point:new T.Vector3(outer(s,side,q.sense),46,h-32),size:82};
+  if(item==="sensor"){
+    const y=plan.seats?.find(p=>p.name.endsWith("后置开关"))?.bounds[4]??92;
+    return {point:new T.Vector3(outer(s,side,q.sense),y/2,h-32),size:Math.max(82,y*.72)};
+  }
   if(item==="stop"){
     const p=mechanism(s,q,angles[side]);
-    return {point:new T.Vector3(outer(s,side,(p.u+axisOf(s)+q.seat)/2),(q.back+p.v)/2,h-q.down),size:136};
+    return {point:new T.Vector3(outer(s,side,(p.u+axisOf(s)+q.seat)/2),(q.back+p.v)/2,h-drop(q)),size:136};
   }
   const a=angles[side]*Math.PI/180,x=w+2.5-q.liftX,d=x-axisOf(s);
   return {point:new T.Vector3(outer(s,side,axisOf(s)+d*Math.cos(a)+(t+3)*Math.sin(a)),10-d*Math.sin(a),q.rise),size:75};

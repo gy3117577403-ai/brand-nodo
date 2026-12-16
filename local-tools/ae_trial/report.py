@@ -17,16 +17,18 @@ PHASE = dict(accessory="自制件", auxiliary="采购件", extra="AE专项")
 HANDS = dict(L="左开", R="右开", D="双门")
 
 
-def render(data, combo=False):
+def render(data, combo=False, doors=False):
     # Only trusted checkout files are executable. Inject the private payload as base64, never HTML.
     template = (HERE/"report.html").read_text(encoding="utf8")
-    if combo:
+    if combo or doors:
         for source, replacement in [
             ("逐件装配","组合装配"), ("物料范围","测试类别"), ("查找物料","查找组合"),
             ("尺寸受限","已拦截"),("调位后通过","调整后通过"), ("不适用","未安排"),
             ("聚焦零件","聚焦组合"), ("每次只选一种目标物料，保留必要配套。","保留原标配，逐项叠加选配。"),
         ]:
             template=template.replace(source,replacement)
+    if doors:
+        template = template.replace("组合装配","内外门联动").replace("聚焦组合","门控近景").replace("查找组合","查找编号或组合")
     license_text = (THREE/"LICENSE").read_text(encoding="utf8")
     library = (THREE/"build/three.cjs").read_text(encoding="utf8")
     code = (HERE/"report.js").read_text(encoding="utf8")

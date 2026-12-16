@@ -113,8 +113,13 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     add("原图","mount","螺柱缺口",x-27.5,z-17.5,"开口槽 · 螺柱轴线");
   }
   if(c)for(const face of ["left","right"])add("种焊",face,"接地",d-c.earth[0],c.earth[1],"M6×14");
-  const g=a?.ground;
   const side=(face:string)=>mirror?(face==="left"?"right":"left"):face;
+  for(const q of l?.pilots??[]){
+    const cap=q.face==="top";
+    add("定位",cap?"top":side(q.face),q.owner,cap?(mirror?w-q.x:q.x)-(c?.wrap??1.5):d-q.y,
+        cap?d-(c?.wrap??1.5)-.1-q.y:q.z,"试装 · 不加工",true);
+  }
+  const g=a?.ground;
   if(g){
     const k=a!.config.mark&&!!a!.check?"种焊":"定位";
     add(k,"inner","内门接地",g.x,g.y,"M6×"+g.length,a!.pending);
@@ -179,6 +184,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   }
   if(p?.config.lock.kind==="MS830")report(p.config.lock.drive?"待核":"缺项",p.config.lock.drive?"MS830 传动行程与导向座待实物核对":"MS830 未试装传动组件");
   for(const msg of p?.pending??[])report("待核",msg+" 图纸孔组");
+  if(l?.pilots?.length)report("待核","门控试装支架与触片 · 仅定位");
   if(l?.pending)report("待核","顶板种焊点",undefined,"top");
   if(e?.pending)report("待核","底部进线口与紧固点",undefined,"bottom");
   if(a?.pending)report("待核","内门或资料盒固定点");

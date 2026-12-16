@@ -21,7 +21,7 @@ LIMITS = {
 }
 
 
-def verify(q, root):
+def verify(q, root, door=False):
     key=q["id"]
     row=load(root/"cases"/(key+".json"))
     assert not q.get("error") and q["restored"] and not q["faults"], (key,q["faults"])
@@ -45,13 +45,16 @@ def verify(q, root):
     initial=key.startswith("B")
     main=key[1:] if initial else key
     q["phase"]=main[0]
+    if door and main=="O004":
+        q["item"]="O004"
+        q["name"]="O004 · 内门照明柜"
     q["baseSha"]=sha256((root/"base"/q["base"]/"cabinet.json").read_bytes()).hexdigest()
     if initial:
         assert q["flags"] and q["warnings"]
         q.update(status="避让前",source=main,summary=q["flags"][0])
     elif q["flags"]:
-        assert q["warnings"] and not q["saved"] and q["code"] in LIMITS
-        q.update(status="已拦截",summary=LIMITS[q["code"]][1])
+        assert q["warnings"] and not q["saved"] and (door or q["code"] in LIMITS)
+        q.update(status="已拦截",summary=q["warnings"][0] if door else LIMITS[q["code"]][1])
     else:
         assert not q["warnings"] and q["planned"]>0
         assert q["saved"]==(key[0]=="O")
@@ -59,7 +62,7 @@ def verify(q, root):
                  summary=" · ".join(q["moved"]) or "当前尺寸下，装配、开合与复位检查通过。")
     if key=="O007":
         q["summary"]="O004 的独立备选。只装内门、接地和短灯，未替换原方案。"
-    if key.startswith("R"):
+    if not door and key.startswith("R"):
         q["summary"]=q["trace"][-1][0]+" · 保留原操作，风机中心随门高按 75% 定位。"
     q["prices"]=[[r["code"],r["name"],r["perUnit"],r["quantity"],r["unit"],r.get("basis") or "待核",
                   "未定价" if r.get("price") is None else "与原档一致"] for r in row["plan"]["rows"] if not r["depth"]]

@@ -125,7 +125,7 @@ def round_trip(tmp, spec, steps, sheet, name):
     assert opened==final and mx.digest(opened)==mx.digest(sheet)
 
 
-def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None):
+def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None,setup=None):
     steps=[]
     stock=state=compose(db,spec,steps)
     trace=[]
@@ -135,7 +135,14 @@ def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None):
             state=compose(db,spec,steps)
         price_check(state,items)
         trace.append([token,len(state["rows"]),len(state["warnings"])])
-    if key.startswith("R"):
+    if setup:
+        settings=deepcopy(state["linkage"]["settings"])
+        setup(settings["fixing"])
+        steps.append(dict(type="linkage",id=spec["model"],settings=settings))
+        state=compose(db,spec,steps)
+        price_check(state,items)
+        trace.append([name,len(state["rows"]),len(state["warnings"])])
+    if tag=="resize" and key.startswith("R"):
         origin=base[0]+str(int(base[1])%5+1)
         source=dict(sizes())[origin]
         alt=compose(db,source,[])

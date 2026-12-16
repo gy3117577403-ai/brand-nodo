@@ -44,6 +44,44 @@ class ControlsTests(unittest.TestCase):
         self.assertIn("2.5°",ctl.inner_sweep(door,[switch]))
         self.assertFalse(ctl.inner_sweep(door,[dict(name="灯",bounds=[235,224,1145,565,256,1198])]))
 
+    def test_inner_guides_keep_original_angle_and_separate_weld_points(self):
+        spec=dict(fx.SPEC,width=800,height=1200,depth=400,hinge="left")
+        sheet=self.sample(spec,low=True,fit="bridge",sense=234,lift=False)
+        core=sheet["structurePlan"]
+        fixture=sheet.setdefault("fixingPlan",{})
+        fixture["innerDoor"]=dict(fits=True,complete=True,pivot=[35,80],parts=[
+            dict(kind="leaf",hand="left",bounds=[30,80,30,770,95,1170])])
+        def run(**patch):
+            changed=deepcopy(core)
+            changed["config"]["controls"]["leaves"][0].update(patch)
+            return ctl.plan(sheet,changed,[],[],[])
+        ok=run()
+        self.assertFalse(ok["issues"])
+        self.assertEqual((ok["sequence"]["minimum"],ok["sequence"]["outer"]),(93,110))
+        self.assertEqual(len(ok["pilots"]),3)
+        self.assertTrue(all(m["owner"]=="灯支架" for m in ok["marks"]))
+        self.assertTrue(any("低矮" in r["name"] for r in ok["kits"]))
+        self.assertFalse(any("JP." in r["name"] for r in ok["kits"]))
+        for patch in (dict(angle=90),dict(guideDrop=28),dict(sense=156),dict(press=.2),dict(fit="jp")):
+            bad=run(**patch)
+            self.assertTrue(bad["issues"],patch)
+            self.assertFalse(bad["check"])
+
+    def test_fixed_switch_stays_put_when_inner_recess_changes(self):
+        def at(depth, pinned):
+            part = dict(kind="leaf", hand="left", bounds=[30,depth,30,770,depth+15,1170])
+            inner = dict(pivot=[35,depth], parts=[part])
+            return ctl.motion.bridge(inner, dict(press=2, pinSwitch=pinned, fixedStroke=100), 2)
+        self.assertEqual(at(80, True), at(120, True))
+        self.assertEqual(at(120, False)[1] - at(80, False)[1], 40)
+
+    def test_trial_fixture_validation(self):
+        for args in (dict(fit="fake"),dict(guideDrop=32),dict(low=1),dict(offsetY=-5),dict(pinSwitch="yes")):
+            with self.assertRaises(Problem):
+                ctl.options(config(True,**args)["structure"]["controls"])
+        with self.assertRaises(Problem):
+            self.sample(low=True)
+
     def test_kits_do_not_borrow_prices_or_mutate_the_catalog(self):
         before=self.sheet(units=3)
         cmd=fx.step(fixing=config())

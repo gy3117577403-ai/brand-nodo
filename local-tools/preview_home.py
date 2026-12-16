@@ -94,7 +94,7 @@ class PreviewHomeHandler(wb.Handler):
             return self.show_picker(message, status)
         return super().sign_in_page(page, message, status)
 
-    def show_ae_trial(self, combo=False):
+    def show_ae_trial(self, combo=False, doors=False):
         # Local evidence is separate from the office server, business files and public assets.
         wb.need(self.local_preview(), "页面不存在。", 404)
         wb.need(self.command in {"GET", "HEAD"}, "请只读查看报告。", 405)
@@ -107,13 +107,13 @@ class PreviewHomeHandler(wb.Handler):
             admin = self.choices(db).get("admin")
             wb.need(admin and admin.id == account.id, "请使用本机预览管理员查看。", 403)
         from ae_trial.report import render
-        suffix = "-ae-combo.json.gz" if combo else "-ae-trial.json.gz"
+        suffix = "-ae-doors.json.gz" if doors else "-ae-combo.json.gz" if combo else "-ae-trial.json.gz"
         data = self.server.db_path.parent.parent / (self.server.db_path.parent.name + suffix)
         wb.need(data.is_file() and not data.is_symlink(), "尚未生成本机 AE 试装报告。", 404)
         # A blob download needs the local origin. Trust only the two scripts in the
         # checked-in template. Private trial bytes are base64, never executable markup.
         nonce = token_urlsafe(24)
-        page = render(data.read_bytes(), combo=combo).replace(b"<script>", f'<script nonce="{nonce}">'.encode())
+        page = render(data.read_bytes(), combo=combo, doors=doors).replace(b"<script>", f'<script nonce="{nonce}">'.encode())
         self.reply(200, page, mime=wb.MIMES[".html"], extra={
             "Content-Security-Policy": "sandbox allow-scripts allow-downloads allow-same-origin; default-src 'none'; "
                                        f"script-src 'nonce-{nonce}'; img-src data: blob:; "
@@ -123,8 +123,8 @@ class PreviewHomeHandler(wb.Handler):
         return True
 
     def serve_office(self, path):
-        if path in ("/ae-trial.html", "/ae-combo.html"):
-            return self.show_ae_trial(combo=path=="/ae-combo.html")
+        if path in ("/ae-trial.html", "/ae-combo.html", "/ae-doors.html"):
+            return self.show_ae_trial(combo=path=="/ae-combo.html", doors=path=="/ae-doors.html")
         if path != PICK:
             return super().serve_office(path)
         # Handler.run has already checked the request Host and exact same-origin POST.
