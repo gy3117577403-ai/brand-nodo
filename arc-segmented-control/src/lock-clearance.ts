@@ -3,7 +3,7 @@ import { OBB } from "three/addons/math/OBB.js";
 import { axisOf } from "./hinge-layout";
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
-import { rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
+import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
 type Part={box:OBB;name:string;item?:Mount;panel?:Hand};
 export type Contact={id:string;other?:string;label:string;pose:Pose};
@@ -64,12 +64,53 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
   ];
 }
 
+function cabinetParts(mounts:Mount[]){
+  const fixed:Part[]=[];
+  for(const m of mounts)if(m.interior){
+    const [x,y,z,X,Y,Z]=m.interior.bounds;
+    fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
+  }
+  return fixed;
+}
+function attachment(m:Mount,gauge:number) {
+  const d=m.size[2],depth=m.rule.side==="inside"?gauge+d/2:-d/2;
+  return part(m.material.name,m.x,depth,m.y,m.w,d,m.h,m);
+}
+
+// Check the motion before the user applies a position. The door stays seated during release.
+// During the subsequent swing the full player also probes the moving leaves.
+export function checkDoorClearance(mounts:Mount[],spec:Spec) {
+  const fixed=cabinetParts(mounts);
+  if(!fixed.length)return;
+  const axis={x:axisOf(spec),y:8.5};
+  for(const m of mounts){
+    if(m.hardware&&!m.direction)continue;
+    const move=leaf(spec,m.hand,0,axis);
+    const lock=kindOf(m);
+    const steps=m.direction?Math.ceil(defaultMotion.stroke*2):lock==="MS813"?Math.ceil(defaultMotion.turn):0;
+    for(let i=0;i<=steps;i++){
+      if(fixed.every(o=>o.item!.issue))return;
+      const release=i/(steps||1);
+      const shapes=m.direction||lock?hardware(spec,m,release,defaultMotion):[attachment(m,spec.gauge??2)];
+      for(const moving of shapes.map(move))for(const other of fixed){
+        const mount=other.item!;
+        if(!mount.issue&&moving.box.intersectsOBB(other.box)){
+          const stage=i?"解锁约 "+Math.round(release*100)+"% 时":"关门时";
+          mount.issue=stage+"请核对"+moving.name+"间隙";
+        }
+      }
+    }
+  }
+}
+
 export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
                                 axis:Axes={x:axisOf(spec),y:8.5}) {
   const {width:W,height:H}=spec, {width:w,height:h}=panelSize(spec);
   const dual=spec.model==="AE-202",t=spec.gauge??2,g=spec.frameGauge??1.5;
   const locks=mounts.filter(m=>kindOf(m)||m.direction);
+  const inside=cabinetParts(mounts);
   const fixed:Part[]=[
+    ...inside,
     part("安装板",W/2,spec.depth-24,H/2,W-55,2.5,H-35),
   ];
   for(const s of [0,1]) {
@@ -86,9 +127,10 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
   }
   const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
+  const active=!!locks.length||!!(inside.length&&neighbours.length);
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
   function at(pose:Pose):Contact|undefined {
-    if(!locks.length)return;
+    if(!active)return;
     const obstacles=fixed.slice(), parts:Part[]=[];
     for(const hand of hands) {
       const move=leaf(spec,hand,pose[hand],axis);
@@ -103,8 +145,10 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       }
       if(dual && hand==="left")obstacles.push(move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,h-52.55)));
       for(const m of neighbours)if(m.hand===hand) {
-        const d=m.size[2], depth=m.rule.side==="inside"?t+d/2:-d/2;
-        obstacles.push(move(part(m.material.name,m.x,depth,m.y,m.w,d,m.h,m)));
+        const moving=move(attachment(m,t));
+        for(const q of inside)if(moving.box.intersectsOBB(q.box))
+          return {id:m.id,other:q.item?.id,label:moving.name+"与"+q.name,pose};
+        obstacles.push(moving);
       }
       for(const m of locks)if(m.hand===hand) {
         for(const p of hardware(spec,m,pose.release,cfg))parts.push(move(p));
@@ -122,7 +166,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   // The flange is only 1–2 mm thick. Bound the travel at the free edge near
   // closure, and include the end point even on a dropped animation frame.
   function sweep(from:Pose,to:Pose):Contact|undefined {
-    if(!locks.length)return;
+    if(!active)return;
     const d=Math.max(Math.abs(to.left-from.left),Math.abs(to.right-from.right));
     const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d));
     for(let i=0;i<n;i++) {

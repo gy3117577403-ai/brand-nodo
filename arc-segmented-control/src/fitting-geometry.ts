@@ -1,3 +1,4 @@
+import {positionInside} from "./interior-geometry";
 import * as T from "three";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
@@ -286,7 +287,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.outfit)positionOutfit(object,m,false);
+  if(m.interior)positionInside(object,m.interior);
+  else if(m.outfit)positionOutfit(object,m,false);
   else if (m.hardware==="seal") {
     object.position.set(m.x,m.sealDepth!,m.y);
   } else if (m.hardware==="wall" && m.fix) {
@@ -327,7 +329,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
 }
 export function disposeTree(root: T.Object3D) {
   root.traverse(o => {
-    if (o instanceof T.Mesh || o instanceof T.LineSegments) {
+    if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.LineSegments) {
       o.geometry.dispose();
       o.material.dispose();
     }

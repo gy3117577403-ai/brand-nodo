@@ -21,8 +21,9 @@ export function playback(report:(r:Reading)=>void) {
     const next=goalPose(spec,open,released,angles);
     independent=!!angles;
     hasLocks=mounts.some(m=>kindOf(m));
-    const key=hasLocks?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,
-      m.h,m.w,m.size,m.direction,m.rule.side,m.sealDepth,m.material.modelCode])]):"";
+    const inspect=hasLocks||mounts.some(m=>m.interior)&&mounts.some(m=>!m.hardware);
+    const key=inspect?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,
+      m.h,m.w,m.size,m.direction,m.rule.side,m.sealDepth,m.material.modelCode,m.interior?.bounds])]):"";
     if(!samePose(next,goal)){
       // A continuous drag emits many consecutive targets. Retain a brief strike
       // until the user reverses or starts a new movement.
@@ -33,7 +34,7 @@ export function playback(report:(r:Reading)=>void) {
     }
     if(shape!==key) {
       shape=key;
-      probe=hasLocks?createClearance(spec,mounts,trial,axis):undefined;
+      probe=inspect?createClearance(spec,mounts,trial,axis):undefined;
       tip="";
       hit=probe?.at(closed);
       // Re-evaluate an already open assembly after dragging or switching models.

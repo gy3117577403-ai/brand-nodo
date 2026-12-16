@@ -1,3 +1,5 @@
+import {insideModel,insideMount,faceNames} from "./interior-layout";
+import {checkDoorClearance} from "./lock-clearance";
 import {outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
@@ -11,10 +13,11 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
+  if(insideModel(m))return "interior";
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
   if(m.code===m.modelCode && wallCodes.includes(m.code))return "wall";
   if(m.code===plateCode && m.code===m.modelCode)return "plate";
@@ -28,7 +31,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -94,6 +97,12 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if(kind==="interior"){
+      const parts=fix?.interior?.parts.filter(p=>p.item===row.id&&p.code===row.code);
+      if(!parts||parts.length!==count){fail("此版本没有柜内定位");continue;}
+      for(const part of parts)mounts.push(insideMount(part,material));
+      continue;
+    }
     if(kind==="base"||kind==="cover"||kind==="weld"||kind==="slope"){
       const parts=fix?.outfit?.parts??[];
       const mounted=parts.filter(p=>p.item===row.id && p.kind===kind);
@@ -216,6 +225,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     m.rod=rod;
     mounts.push(m);
   }
+  checkDoorClearance(mounts,spec);
   const moving=mounts.filter(m=>!fixedToBody(m)&&m.hardware!=="tube");
   for (const m of moving) {
     const other=moving.find(p=>!(p.direction && m.direction) && overlaps(m,p));

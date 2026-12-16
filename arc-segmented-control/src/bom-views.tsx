@@ -24,18 +24,22 @@ export function Summary({sheet:s}:{sheet:Sheet}){
   </div>;
 }
 
+import {faceNames,kit} from "./interior-layout";
 import {sides} from "./outfit-layout";
 
 function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet}){
   const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
   const p=parts?.[0];
-  const fitted=p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
+  const inside=!r.depth?sheet.fixingPlan?.interior?.parts.filter(v=>v.item===r.id):undefined;
+  const fitted=inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const explanation=r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
+    ...(inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],
+      ...(r.code===kit.lamp?[["固定点","每件两处 · 间距 367 mm · 焊钉待核"]]:[])]:[]),
     ...(r.priceVersion?[["价格",money(r.price)+" / "+r.unit+" · "+r.basis+" · V"+r.priceVersion]]:[]),
     ...(r.depth?[["每套用量",r.factor+" "+r.unit]]:[]),
     ...(r.mode==="children"&&r.fee?[["每套加工费",money(r.fee)]]:[]),

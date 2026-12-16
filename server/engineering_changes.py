@@ -231,8 +231,10 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         return (f"{item['kind']} · 距锁边 {item['edge']:g} · 距底 {item['y']:g} mm"
                 f" · {rule['turn']*90}° · {mode}{status}")
 
-    append("底座与防雨" if any(p.get("fixingPlan", {}).get("outfit") for p in (previous, proposal)) else "壁挂与吊装",
-           ae_fixings.describe(previous.get("fixingPlan")), ae_fixings.describe(proposal.get("fixingPlan")))
+    plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
+    label = ("柜内安装" if any(p.get("interior") for p in plans) else
+             "底座与防雨" if any(p.get("outfit") for p in plans) else "壁挂与吊装")
+    append(label, *(ae_fixings.describe(p) for p in plans))
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
     next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}

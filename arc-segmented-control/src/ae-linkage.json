@@ -6,6 +6,13 @@
     "MS813": { "AE-101": 52.5, "AE-202": 35 },
     "MS821": { "AE-101": 56, "AE-202": 38 }
   },
+  "interior": {
+    "strip": "FJ.AE.AZT.477", "lamp": "FJ.AE.DZJ.400.60",
+    "rails": {"FJ.AE.KZG.187":187, "FJ.AE.KZG.227":227, "FJ.AE.KZG.277":277, "FJ.AE.KZG.327":327},
+    "stripSize":[477,25,10], "lampSize":[400,43.5,20], "railSpan":35, "railRise":24.62,
+    "stripPitch":461, "lampPitch":366.98, "pitch":25, "railFirst":29.38,
+    "railColumns":{"187":6,"227":7,"277":9,"327":11}
+  },
   "fixing": {
     "wall": {"sync": true, "drill": true, "diameter": 8.5, "points": [
       {"a":20,"b":20,"turn":0}, {"a":20,"b":20,"turn":0},

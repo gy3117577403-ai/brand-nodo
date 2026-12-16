@@ -6,6 +6,8 @@ import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import {deltaSteps} from "./interior-layout";
+import type {ApplyInside} from "./interior-studio";
 import {isRoof,outfitCodes} from "./outfit-layout";
 import type {Fixing} from "./fixing-layout";
 import { FixModes } from "./fixing-modes";
@@ -32,7 +34,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
   const [tuning,setTuning]=useState<LinkSettings>();
-  const [focusItem,showItem]=useState<{id:string}>();
+  const [focusItem,showItem]=useState<{id:string;index?:number}>();
   const [page,setPage]=useState<Page>("actual");
   const [panel,setPanel]=useState<Panel>();
   const [busy,setBusy]=useState(false);
@@ -102,7 +104,8 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
           ?output.fixingPlan?.stations[0]:undefined);
         const outer=output.fixingPlan?.outfit?.parts;
         const part=outer?.find(p=>p.item===target)??(step.type==="remove"&&sheet?.fixingPlan?.outfit?.parts.some(p=>p.item===target)?outer?.[0]:undefined);
-        if(first||part)showItem({id:(part??first)!.item});
+        if(target&&output.fixingPlan?.interior?.parts.some(p=>p.item===target))showItem({id:target});
+        else if(first||part)showItem({id:(part??first)!.item});
       }
       setTuning(undefined);setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
       setMessage(step.type==="reset"?"已按当前尺寸恢复标配":"已更新清单");
@@ -155,13 +158,35 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const active=page==="assembly"&&!canAssemble?"actual":page;
   const View=active==="actual"?Actual:active==="bom"?Tree:Log;
   const change=readonly||locked?undefined:begin;
+  const applyInside:ApplyInside=async(entries,fixing,focus)=>{
+    if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
+    const steps=deltaSteps(sheet,items,entries);
+    steps.push({type:"linkage",id:sheet.spec.model,settings:{...sheet.linkage.settings,fixing},reason:"柜内安装 · 调整位置"});
+    const performed=new Date().toISOString();
+    const next={...draft,steps:[...draft.steps,...steps.map(s=>({...s,performed,spec:draft.spec,units:draft.units}))]};
+    const output=await compute(next);
+    const issue=output.fixingPlan?.interior?.parts.find(p=>p.issue);
+    if(issue)throw new Error(issue.name+" · "+issue.issue);
+    if((output.fixingPlan?.interior?.parts.length??0)!==entries.length)throw new Error("清单用量已变化，请重新核对");
+    const selected=output.fixingPlan?.interior?.parts.find(p=>p.item+"/"+p.index===focus);
+    showItem(selected?{id:selected.item,index:selected.index}:undefined);
+    setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新柜内件");
+  };
+  function undoLast(){
+    let n=draft.steps.length-1;
+    const last=draft.steps[n];
+    if(last?.reason==="柜内安装 · 调整位置"&&last.performed){
+      while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith("柜内安装 · "))n--;
+    }
+    patch({steps:draft.steps.slice(0,n)});
+  }
   function assemblyView(){
     if (!preview) return <div className="bom-pending" role="status">{pending?"正在装配…":""}</div>;
     const tune=!readonly&&preview.linkage?{value:tuning,edit:setTuning,busy:locked,
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
       settings:{...preview.linkage!.settings,fixing}}):undefined;
-    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit};
+    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;
@@ -221,7 +246,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
               onClick={()=>void run(async()=>setVersions(await materialRequest<Version[]>("bom")))}><History size={15}/>历史清单</Button>
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>exit("new")}><Plus size={15}/>新建</Button></>}
             {!readonly&&draft.steps.length>0&&<Button type="button" size="sm" variant="ghost" disabled={busy}
-              onClick={()=>patch({steps:draft.steps.slice(0,-1)})}><Undo2 size={14}/>撤销上步</Button>}
+              onClick={undoLast}><Undo2 size={14}/>撤销上步</Button>}
             <small className="bom-fill" role="status">{message||(link?"随明细一起保存":!readonly&&dirty?"未保存":"")}</small>
             {readonly?historical?<small>历史版本 · 只读</small>:
               <Button type="button" size="sm" disabled={busy} onClick={reprice}><RotateCcw size={14}/>按现价继续调整</Button>

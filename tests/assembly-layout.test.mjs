@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -15,13 +15,15 @@ const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import(
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
 const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-control/src/lock-motion.ts");
-const {createClearance}=await import("../arc-segmented-control/src/lock-clearance.ts");
+const {createClearance,checkDoorClearance}=await import("../arc-segmented-control/src/lock-clearance.ts");
 const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
 const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
+const inside=await import("../arc-segmented-control/src/interior-layout.ts");
+const {insideMarkers}=await import("../arc-segmented-control/src/interior-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -687,4 +689,142 @@ test("Four service covers use distinct faces on a resized base",()=>{
     disposeTree(g);return point.toArray().map(v=>Number(v.toFixed(1)));
   });
   assert.deepEqual(positions,[[350,20,-65],[350,350,-65],[.5,185,-65],[699.5,185,-65]]);
+});
+
+const internalSpec={...spec,depth:300,frameGauge:1.5};
+const int=inside.kit;
+function item(code,id,face,across=0,along=0,pair=0){
+  return {id,code,position:{face,across,along,pair}};
+}
+test("Recommendations preserve the original length and use different top and side clearances",()=>{
+  for(const [d,recommended] of [[200,0],[210,187],[249,187],[250,227],[300,277],[350,327],[400,327]]){
+    const depth={...internalSpec,depth:d};
+    const view=inside.planInside(depth,[item("FJ.AE.KZG.277","rail","left")]);
+    assert.equal(view.zones.left.recommended,recommended);
+    assert.equal(view.parts[0].size[1],277);
+    assert.equal(!!view.parts[0].issue,d<300);
+  }
+  assert.equal(inside.zone(internalSpec,"top").recommended,227);
+});
+test("All six rigid bodies align their mounting datums on each face without changes on reselect",()=>{
+  for(const code of inside.insideCodes)for(const f of Object.keys(inside.faceNames)){
+    const s={...internalSpec,depth:400};
+    const p=inside.planInside(s,[item(code,"one",f,5,3)]).parts[0];
+    const m=inside.insideMount(p,make(code,code));
+    const obj=accessory({parts:[{vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]}]},m,s);
+    for(let i=0;i<3;i++){
+      locate(obj,m,s,i%2===1);insideMarkers(obj,p,true);
+      const world=(x,y,z)=>obj.children[0].localToWorld(obj.position.clone().set(x,y,z)).toArray().map(n=>Math.round(n*100)/100);
+      let expected=p.points.map(pt=>inside.atFace(p,...pt));
+      const measured=code===int.lamp?[world(16.51,0,35.5),world(383.49,0,35.5)]:
+        code===int.strip?[world(8,12.5,0),world(469,12.5,0)]:[world(13.38,17.5,18.5)];
+      const sort=list=>list.map(v=>JSON.stringify(v)).sort();
+      assert.deepEqual(sort(measured),sort(expected));
+      assert.equal(obj.children.length,2);
+      assert.equal(obj.children[1].children.length,expected.length);
+    }
+    disposeTree(obj);
+  }
+});
+test("Drag snaps to slot and pitch, Alt remains free, mirrored deletion releases the survivor",()=>{
+  const entries=[item(int.strip,"a","left",0,0,1),item(int.strip,"b","right",0,0,1)];
+  const plan=inside.planInside(internalSpec,entries);
+  let move=inside.snapPosition(plan.parts[0],plan,27,76);
+  assert.equal(move.position.across,25);assert.equal(move.position.along,75);
+  const moved=inside.setPosition(entries,"a",move.position);
+  assert.deepEqual(moved[1].position,{...moved[0].position,face:"right"});
+  const left=inside.removeEntry(moved,"b");
+  assert.equal(left.length,1);assert.equal(left[0].position.pair,0);
+  assert.equal(inside.snapPosition(plan.parts[0],plan,27,76,false).position.along,76);
+  plan.blocks.push({face:"left",u:180,y:133,bore:6.5,a:6.5,b:6.5,title:"H1"});
+  move=inside.snapPosition(plan.parts[0],plan,12,-26);
+  assert.equal(move.hint,"吸附 H1");assert.equal(move.position.across,10.5);
+  assert.equal(move.position.along,-27);
+});
+test("Saving one adjusted default does not write sample pairs or truncate other presets",()=>{
+  const rail="FJ.AE.KZG.277";
+  const sample=[item(rail,"a","left",0,0,1),item(rail,"b","right",0,0,1),item(int.lamp,"c","top")];
+  const moved=inside.setPosition(sample,"c",{...sample[2].position,along:20});
+  const previous={[int.strip]:[inside.defaultPosition(int.strip),inside.defaultPosition(int.strip,1)]};
+  const saved=inside.settingsFor(moved,previous,sample);
+  assert.deepEqual(saved,{...previous,[int.lamp]:[moved[2].position]});
+  assert.equal(inside.settingsFor(moved,previous)[rail].length,2);
+  const after=inside.setPosition(moved,"b",{...moved[1].position,across:30});
+  const twice=inside.settingsFor(after,saved,moved);
+  assert.equal(twice[rail][0].across,30);
+  assert.deepEqual(twice[int.lamp],saved[int.lamp]);
+});
+test("BOM rows combine repeated placements, maintain frozen layouts and do not invent a rule for old rows",()=>{
+  const m=make(int.lamp,int.lamp), data=sheet([[m]],{thickness:1.5,depth:300});
+  assert.equal(planAssembly(data,[m]).mounts.length,0);
+  const positions=[item(m.code,m.id,"top")];
+  data.fixingPlan={stations:[],settings:defaultFixing,interior:inside.planInside(internalSpec,positions)};
+  const layout=planAssembly(data,[m]);
+  assert.equal(layout.mounts[0].hardware,"interior");
+  assert.equal(layout.mounts[0].interior.position.face,"top");
+  assert.equal(inside.deltaSteps(data,[m],positions).length,0);
+  assert.equal(inside.deltaSteps(data,[m],[])[0].type,"remove");
+  const copy=inside.deltaSteps(data,[m],[...positions,item(m.code,"b","bottom")]);
+  assert.equal(copy[0].qty,2);assert.equal(copy[0].type,"quantity");
+  assert.equal(data.rows[0].perUnit,1);
+});
+test("Straight drags keep the untouched axis even near an opposite hole column",()=>{
+  const plan=inside.planInside(internalSpec,[item(int.lamp,"lamp","top"),item(int.strip,"strip","bottom")]);
+  const moved=inside.snapPosition(plan.parts[0],plan,0,-52);
+  assert.equal(moved.position.across,0);
+  assert.equal(moved.position.along,-50);
+});
+test("The lock tongue sees a front rail and clears a shorter rail moved back without changing its face",()=>{
+  const {spec:s,mounts:[lock]}=lockScene(internalSpec);
+  const code="FJ.AE.KZG.187",m=make(code,code);
+  const rail=offset=>inside.insideMount(inside.planInside(s,[item(code,"rail","left",0,offset)]).parts[0],m);
+  const front=rail(-45),rear=rail(45);
+  checkDoorClearance([lock,front,rear],s);
+  assert.match(front.issue,/锁舌/);assert.equal(rear.issue,"");
+  const player=playback(()=>{});
+  const update=r=>player.update({spec:s,mounts:[lock,r],trial:defaultMotion,open:false,released:false},{x:9.1,y:8.5});
+  update(front);
+  assert.equal(player.tick(0).hit.other,front.id);
+  update(rear);
+  assert.equal(player.tick(0).hit,undefined);
+});
+test("Cabinet editing warns about the same partial release as the MS813 player before applying a pair",()=>{
+  const {spec:s,mounts:[lock]}=lockScene({...internalSpec,hinge:"left"});
+  const code="FJ.AE.KZG.277",m=make(code,code);
+  for(const z of [50,75]){
+    const rail=inside.insideMount(inside.planInside(s,[item(code,"rail","right",z)]).parts[0],m);
+    const mounts=[rail,lock],probe=createClearance(s,mounts,defaultMotion);
+    assert.equal(probe.at(closed),undefined);
+    checkDoorClearance(mounts,s);
+    const hit=probe.sweep(closed,{...closed,release:1});
+    if(z===50){
+      assert.equal(hit.other,rail.id);
+      assert.match(rail.issue,/解锁.*锁舌/);
+      assert.ok(rail.issue.includes(Math.round(hit.pose.release*100)+"%"));
+    }else{
+      assert.equal(rail.issue,"");assert.equal(hit,undefined);
+    }
+  }
+});
+test("Door-mounted bins are checked against interior pieces during motion even on a lock-free sheet",()=>{
+  const s=internalSpec;
+  const bin={...lockScene(s).mounts[0],id:"bin",profile:"box",material:a4,rule:initialRule("box"),
+    x:147.5,y:397,w:270,h:230,size:[270,230,30]};
+  const code="FJ.AE.KZG.277";
+  const p=inside.planInside(s,[item(code,"rail","left")]).parts[0];
+  const m=inside.insideMount(p,make(code,code));
+  const scan=createClearance(s,[bin,m],defaultMotion);
+  const open=goalPose(s,true,false);
+  assert.equal(scan.at(open),undefined);
+  assert.equal(scan.sweep(open,closed).other,m.id);
+  assert.equal(createClearance(s,[{...bin,x:300},m],defaultMotion).at(closed),undefined);
+});
+test("Interference sees the other face, peers and fixed points, and keeps disjoint copies clear",()=>{
+  const layout=placements=>inside.planInside(internalSpec,placements);
+  const first=item(int.lamp,"a","top");
+  assert.equal(layout([first,item(int.lamp,"b","top",0,50)]).parts[0].issue,"");
+  assert.ok(layout([first,item(int.lamp,"b","top",0,20)]).parts.every(p=>p.issue));
+  assert.ok(layout([item(int.lamp,"a","top",-90),item(int.strip,"b","left",155)]).parts[0].issue);
+  const result=inside.planInside(internalSpec,[first],{stations:[{kind:"ring",x:180,y:150}]});
+  assert.match(result.parts[0].issue,/吊环/);
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {InteriorStudio,type ApplyInside} from "./interior-studio";
+import {availableInside} from "./interior-layout";
 import {OutfitDetails} from "./outfit-controls";
 import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
@@ -24,10 +26,11 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
+  onInterior?:ApplyInside;
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
-  focusItem?:{id:string}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
+  focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
 
 export function AutomaticAssembly({context,...props}:Props & {context?:ModelContext}) {
@@ -35,10 +38,11 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
+  const [interior,showInterior]=useState(false);
   const [door,setDoor]=useState<boolean>();
   const [collapsed,collapse]=useState(false);
   const [browse,setBrowse]=useState(false);
@@ -70,7 +74,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
   useEffect(()=>{
     if(focusItem){
-      choose(trialId(focusItem.id,0));
+      choose(trialId(focusItem.id,focusItem.index??0));
       setBrowse(false);collapse(false);setFixView("whole");
     }
   },[focusItem]);
@@ -131,6 +135,10 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   if ([spec.width,spec.height,spec.depth].some(v=>!Number.isFinite(v)||v<1||v>10000)) {
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
+  const canInspect=sheet.linkage&&!editing&&!editingFix&&!!(onInterior||sheet.fixingPlan?.interior)&&records.some(m=>availableInside(m,spec));
+  const applyInside:ApplyInside|undefined=onInterior??(onFixing?async(_entries,f,id)=>{
+    onFixing(f);if(id)pick(id);
+  }:undefined);
   return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
@@ -148,6 +156,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         {selected&&!showHinge&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
             selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
+          {selected.interior&&canInspect&&<button type="button" className="inside-launch" onClick={()=>showInterior(true)}><Move/>{applyInside?"调整位置":"查看位置"}</button>}
           {canMove&&<button type="button" onClick={()=>onAdjust(selected.id)}><Move/>调整位置</button>}
         </div>}
         <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
@@ -160,6 +169,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
           {!status&&!!review&&<span>待核对 {review} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
+          {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
@@ -222,5 +232,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {interior&&<InteriorStudio initial={spec} records={records} sheet={sheet} current={selected} assembly={mounts}
+      apply={applyInside} positionOnly={!onInterior} close={()=>showInterior(false)}/>}
   </section>;
 }

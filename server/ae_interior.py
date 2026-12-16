@@ -1,0 +1,177 @@
+"""AE internal hardware. Face coordinates are measured from the left/bottom and from the door.
+The two lamp points are layout datums only. This module never emits machining jobs or holes.
+"""
+from decimal import Decimal, ROUND_HALF_UP
+
+from material_fittings import AE_PROFILE
+from workspace_common import need
+
+PROFILE = AE_PROFILE["interior"]
+RAILS = PROFILE["rails"]
+STRIP, LAMP = PROFILE["strip"], PROFILE["lamp"]
+CODES = (STRIP, LAMP, *RAILS)
+FACES = {"left": "左侧", "right": "右侧", "top": "顶部", "bottom": "底部"}
+OPPOSITE = {"left": "right", "right": "left"}
+
+
+def mm(n):
+    return float(Decimal(str(n)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
+
+
+def options(data):
+    need(isinstance(data, dict) and data.keys() <= set(CODES), "请核对柜内安装件。")
+    result = {}
+    for code, entries in data.items():
+        need(isinstance(entries, list) and len(entries) <= 12, "同款柜内件每台最多 12 件。")
+        positions = result[code] = []
+        pairs = {}
+        for p in entries:
+            need(isinstance(p, dict) and p.keys() == {"face", "across", "along", "pair"}
+                 and isinstance(p["face"], str) and p["face"] in FACES
+                 and type(p["pair"]) is int and 0 <= p["pair"] <= 12
+                 and all(type(p[k]) in (int, float) and -10000 <= p[k] <= 10000 for k in ("across", "along")),
+                 "请核对柜内件安装面与位置。")
+            point = dict(face=p["face"], across=mm(p["across"]), along=mm(p["along"]), pair=p["pair"])
+            positions.append(point)
+            if point["pair"]:
+                pairs.setdefault(point["pair"], []).append(point)
+        for pair in pairs.values():
+            need(len(pair) == 2 and pair[1] == dict(pair[0], face=OPPOSITE.get(pair[0]["face"])),
+                 "对称安装需左右各一件且位置一致。")
+    return result
+
+
+def limits(spec, stock, wrap):
+    # Side rails fit in the recess alongside the mounting plate. The top and bottom
+    # share its width, so reserve the back 27.5 mm there. No scaling of catalog meshes.
+    w, h, d = (spec[k] for k in ("width", "height", "depth"))
+    top, bottom = (stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top", "bottom"))
+    result = {}
+    for face in FACES:
+        side = face in OPPOSITE
+        first, last = (20 + wrap, d - wrap) if side else (22.5, d - 27.5)
+        clear = mm(last - first)
+        gauge = wrap if side else top if face == "top" else bottom
+        low, high = (bottom, h-top) if side else (wrap, w-wrap)
+        result[face] = dict(first=mm(first), last=mm(last), low=mm(low), high=mm(high), gauge=mm(gauge),
+                            clear=max(0, clear), recommended=max((v for v in RAILS.values() if v <= clear), default=0))
+    return result
+
+
+def default_position(code, i):
+    if code in RAILS:
+        return dict(face="right" if i % 2 else "left", across=(i//2)*50, along=0, pair=0)
+    return dict(face="bottom" if code == STRIP else "top", across=0, along=i*50, pair=0)
+
+
+def dimensions(code):
+    if code in RAILS:
+        return [PROFILE["railSpan"], RAILS[code], PROFILE["railRise"]]
+    return PROFILE["stripSize" if code == STRIP else "lampSize"]
+
+
+def datums(code, u, y):
+    if code in RAILS:
+        return [[u, mm(y-RAILS[code]/2+13.38)]]
+    pitch = PROFILE["stripPitch" if code == STRIP else "lampPitch"]
+    return [[mm(u+sign*pitch/2), mm(y+(13.75 if code == LAMP else 0))] for sign in (-1, 1)]
+
+
+def envelope(spec, face, limit, size, u, y):
+    w, h = spec["width"], spec["height"]
+    a, b, rise = size
+    g = limit["gauge"]
+    normal = g + rise/2
+    x = normal if face == "left" else w-normal if face == "right" else u
+    z = normal if face == "bottom" else h-normal if face == "top" else u
+    dx, dz = (rise, a) if face in OPPOSITE else (a, rise)
+    return [mm(x-dx/2), mm(y-b/2), mm(z-dz/2), mm(x+dx/2), mm(y+b/2), mm(z+dz/2)]
+
+
+def overlap(a, b):
+    return all(min(a[i+3], b[i+3]) > max(a[i], b[i]) + .001 for i in range(3))
+
+
+def obstacles(spec, manual, wrap, stations, outside):
+    result = []
+    w, d = spec["width"], spec["depth"]
+    reverse = spec["model"] == "AE-101" and spec["hinge"] == "right"
+    for hole in manual:
+        face = hole["face"]
+        if face not in FACES:
+            continue
+        a = hole.get("width", hole.get("diameter", 0))
+        b = hole.get("height", hole.get("diameter", 0))
+        if face in OPPOSITE:
+            x, y = hole["v"], d-hole["u"]
+            a, b = b, a
+        else:
+            x, y = wrap+hole["u"], d-wrap-.1-hole["v"]
+            if reverse:
+                x = w-x
+        result.append(dict(face=face, u=mm(x), y=mm(y), a=a, b=b, title="已有孔 "+hole["id"],
+                           bore=hole.get("diameter", 0) if hole["type"] == "circle" else 0))
+    for s in stations:
+        if s["kind"] == "ring":
+            result.append(dict(face="top", u=s["x"], y=s["y"], a=50, b=50, title="吊环加强板", bore=0))
+    for p in (outside or {}).get("parts", []):
+        for q in p["points"]:
+            result.append(dict(face=p["face"], u=q["x"], y=q["y"], a=16, b=16,
+                               title="底座固定点" if p["face"] == "bottom" else "顶盖固定点", bore=0))
+    return result
+
+
+def arrange(rows, spec, settings, stock, wrap, manual, stations, outside):
+    zones = limits(spec, stock, wrap)
+    blocks = obstacles(spec, manual, wrap, stations, outside)
+    parts, issues = [], []
+    def fail(part, message):
+        if not part["issue"]:
+            part["issue"] = message
+            issues.append(part["name"]+" · "+message)
+    for row in rows:
+        code, qty = row["code"], row["perUnit"]
+        if not 1 <= qty <= 12 or qty != int(qty):
+            issues.append(row["name"]+" 每台限 1–12 件")
+            continue
+        saved = settings.get(code, [])[:int(qty)]
+        for i in range(int(qty)):
+            pos = (saved[i] if i < len(saved) else default_position(code, i)).copy()
+            if pos["pair"] and sum(q["pair"] == pos["pair"] for q in saved) < 2:
+                pos["pair"] = 0
+            face = pos["face"]
+            z = zones[face]
+            size = dimensions(code)
+            a, b, _ = size
+            u = mm((z["high"]+z["low"])/2+pos["across"])
+            y = mm((z["first"]+z["last"])/2+pos["along"])
+            bounds = envelope(spec, face, z, size, u, y)
+            points = datums(code, u, y)
+            part = dict(item=row["id"], code=code, index=i, name=row["name"], position=pos, u=u, y=y,
+                        size=size, bounds=bounds, points=points, gauge=z["gauge"], issue="")
+            if b > z["clear"]:
+                fail(part, f'净深 {z["clear"]:g} mm，放不下 {b:g} mm')
+            elif u-a/2 < z["low"]-.005 or u+a/2 > z["high"]+.005:
+                fail(part, "超出安装面")
+            elif y-b/2 < z["first"]-.005 or y+b/2 > z["last"]+.005:
+                fail(part, "前后位置超界")
+            if face in OPPOSITE and z["gauge"]+size[2] > 27.5 and y+b/2 > spec["depth"]-27.5:
+                fail(part, "与安装板重叠")
+            for block in blocks:
+                if block["face"] != face or abs(u-block["u"]) >= (a+block["a"])/2 or abs(y-block["y"]) >= (b+block["b"])/2:
+                    continue
+                if code == STRIP and 0 < block["bore"] <= 6.8 and any(
+                        abs(x-block["u"]) < .01 and abs(v-block["y"]) < .01 for x,v in points):
+                    continue
+                fail(part, "与"+block["title"]+"重叠")
+            for other in parts:
+                if overlap(bounds, other["bounds"]):
+                    fail(other, "与"+row["name"]+"重叠")
+                    fail(part, "与"+other["name"]+"重叠")
+            parts.append(part)
+    return dict(zones=zones, blocks=blocks, parts=parts), issues
+
+
+def describe(plan):
+    return "，".join(f'{p["name"]} {FACES[p["position"]["face"]]} {p["u"]:g} × {p["y"]:g} mm'
+                    + (" 对称" if p["position"]["pair"] else "") for p in plan["parts"])

@@ -1,3 +1,4 @@
+import {insideCodes} from "./interior-layout";
 import {isRoof,outfitCodes} from "./outfit-layout";
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
 import { isAE, trialId, type Definition } from "./fitting-layout";
@@ -59,7 +60,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
     const dropCover=items[target]?.code===outfitCodes.base&&choice.code!==outfitCodes.base;
     onChange((target >= 0 ? next : [...next, replacement]).filter(m=>
       !(dropCover&&m.code===outfitCodes.cover)&&!(isRoof(choice.code)&&isRoof(m.code)&&m.id!==choice.id)));
-    if (isAE(model) && [...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
+    if (isAE(model) && [...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
     else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }

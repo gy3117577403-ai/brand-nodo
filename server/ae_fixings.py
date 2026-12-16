@@ -4,6 +4,7 @@ from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
+import ae_interior
 import engineering_openings as openings
 import material_fittings
 from workspace_common import need
@@ -21,13 +22,15 @@ def mm(x):
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and raw.keys()-{"outfit"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
 
     def dimension(value, lo, hi):
         need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
         return mm(value)
 
     result = {}
+    if "interior" in raw:
+        result["interior"] = ae_interior.options(raw["interior"])
     if "outfit" in raw:
         result["outfit"] = ae_outfit.options(raw["outfit"])
     for key, template in DEFAULT.items():
@@ -58,13 +61,15 @@ def kind(row):
     if code == RING and row.get("modelCode") == "AE-PUR-" + RING:
         return "ring"
     if code == row.get("modelCode"):
+        if code in ae_interior.CODES:
+            return "interior"
         return "wall" if code in WALL else "plate" if code == PLATE else ae_outfit.KINDS.get(code)
 
 
 def explicit_rows(db, company, parts):
     """Pre-BOM handoffs can position only verified, explicitly selected hardware."""
     for part in parts:
-        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS) or part.get("version") != 1 or part.get("trialFit"):
+        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS, *ae_interior.CODES) or part.get("version") != 1 or part.get("trialFit"):
             continue
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
                             (company, part["id"])).fetchone()
@@ -91,7 +96,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     t = stock.get("wrap", {}).get("thickness", t)
     top = stock.get("top", {}).get("thickness", spec["thickness"])
     mirror = spec["model"] == "AE-101" and spec["hinge"] == "right"
-    groups = {key: [] for key in ("wall", "ring", "plate", *ae_outfit.CODES)}
+    groups = {key: [] for key in ("wall", "ring", "plate", "interior", *ae_outfit.CODES)}
     for row in sheet["rows"]:
         key = kind(row)
         if not row["depth"] and key:
@@ -171,6 +176,10 @@ def plan(sheet, manual=(), override=None, stock=None):
         extra["outfit"] = outfit
         holes.extend(cuts)
         issues.extend(faults)
+    if groups["interior"]:
+        extra["interior"], faults = ae_interior.arrange(
+            groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"))
+        issues.extend(faults)
     # A conflicting group is never sent to the CAD worker as a partial set of holes.
     return dict(settings=config, wrap=t, top=top, stations=stations, **extra,
                 holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))
@@ -220,11 +229,13 @@ def read_archive(sheet, payload):
     selected = {p["id"] for p in payload.get("assembly", [])}
     prior = {p["code"] for p in payload.get("standardParts") or []}
     if "fixingRows" in payload:
-        # The older wall-only snapshot did not include explicitly selected plinths or roofs.
-        old = not payload.get("fixingPlan", {}).get("outfit")
-        sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r) or
-                         (old and kind(r) in ae_outfit.CODES and (r["id"] in selected or r["code"] in prior))
-                         ] + payload["fixingRows"]
+        # Keep the original lines on older revisions but never invent placements for them.
+        plan = payload.get("fixingPlan", {})
+        def historical(row):
+            key = kind(row)
+            absent = (key in ae_outfit.CODES and not plan.get("outfit")) or (key == "interior" and not plan.get("interior"))
+            return row["depth"] or not key or (absent and (row["id"] in selected or row["code"] in prior))
+        sheet["rows"] = [r for r in sheet["rows"] if historical(r)] + payload["fixingRows"]
     elif "fixingPlan" not in payload:
         sheet["rows"] = [r for r in sheet["rows"] if r["depth"] or not kind(r)
                          or r["id"] in selected or r["code"] in prior]
@@ -245,4 +256,6 @@ def describe(layout):
         groups.append(f"{name} · {mode} · {cuts} · {coords}")
     if layout.get("outfit"):
         groups.append(ae_outfit.describe(layout["outfit"]))
+    if layout.get("interior"):
+        groups.append(ae_interior.describe(layout["interior"]))
     return "，".join(groups) or "无"
