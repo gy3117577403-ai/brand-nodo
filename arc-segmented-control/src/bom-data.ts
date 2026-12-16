@@ -17,7 +17,7 @@ export type BomRow = {
   fitting?: PriceRecord["fitting"];
   rod?: RodResult; seal?:{size:[number,number,number];issue:string};
   dependencies?: Pick<PriceRecord, "id" | "name">[];
-  lockFollower: boolean; edit?: string; fee?: string;
+  innerFollower?:boolean; lockFollower: boolean; edit?: string; fee?: string;
 };
 export type Mode = "self" | "children";
 export type Component = { id: string; qty: number };

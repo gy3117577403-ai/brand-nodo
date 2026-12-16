@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Check, ChevronDown, Move, Plus, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Move, Plus, RotateCcw, X } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
+import {InnerDoorStudio} from "./inner-door-studio";
+import {innerModel} from "./inner-door-layout";
 import {InteriorStudio} from "./interior-studio";
 import {insideModel} from "./interior-layout";
 import {OutfitStudio} from "./outfit-studio";
@@ -52,6 +54,9 @@ const lockLimit = policy.parts.find(p=>p.code==="30102000002")!.maxHeight!;
 const lockHint = (spec:Spec) => spec.height>lockLimit ? "高于 "+lockLimit+" mm，标配为 MS821 和两根锁杆" : "标配 MS813 × 1";
 export function FitStudio({ start, preferLock, close, cabinet, context, source, items, apply }:Props) {
   const [manageLink,setManageLink]=useState<"hinges"|"links">();
+  const innerEntry=useRef<HTMLButtonElement>(null);
+  const returning=useRef(false);
+  const [inner,setInner]=useState<{start?:PriceRecord}>();
   const [inside,setInside]=useState<{start?:PriceRecord}>();
   const [outfit,setOutfit]=useState<{start?:PriceRecord}>();
   const [fixing,setFixing]=useState<{start?:PriceRecord}>();
@@ -71,6 +76,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
   const {records,status,setRecords} = useFittingData(items ? context ?? { model:spec.model } : undefined);
   useEffect(()=>{
     const m=editing&&records.find(v=>v.id===start);
+    if(m&&innerModel(m))setInner({start:m});
     if(m&&insideModel(m))setInside({start:m});
     if(m&&outfitKind(m.code))setOutfit({start:m});
     if(m&&["wall","ring","plate"].includes(hardware(m)??""))setFixing({start:m});
@@ -113,6 +119,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     resetNotice(); setFocus(id); setOpen(undefined); pane.current?.scrollTo(0,0);
   }
   function pick(m:PriceRecord,id:string,extra:boolean) {
+    if(editing&&innerModel(m)){setInner({start:m});return;}
     if(editing&&insideModel(m)){setInside({start:m});return;}
     if(editing&&outfitKind(m.code)){setOutfit({start:m});return;}
     if(editing&&["wall","ring","plate"].includes(hardware(m)??"")){setFixing({start:m});return;}
@@ -172,6 +179,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     (selected && r && (!r.enabled ? "当前规则已停用" : !eligible(r,spec) ? "超出适用范围" : "")) ||
     (incomplete ? "缺少柜体尺寸，当前为示例预览" : hingeUnknown ? "未选铰链，按右铰链预览" : "") ||
     (items && absent.length && !status ? absent.slice(0,2).join("、") : "");
+  if(inner)return <InnerDoorStudio initial={spec} start={inner.start} records={records} close={()=>{returning.current=true;setInner(undefined);}}/>;
   if(inside)return <InteriorStudio initial={spec} start={inside.start} records={records} close={()=>setInside(undefined)}/>;
   if(outfit)return <OutfitStudio initial={spec} start={outfit.start} records={records} close={()=>setOutfit(undefined)}/>;
   if(fixing)return <FixingStudio initial={spec} start={fixing.start} records={records} close={()=>setFixing(undefined)}/>;
@@ -179,7 +187,11 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
   const title = editing ? "安装规则与试装" : viewOnly ? "装配预览" : "工程试装";
   return <Dialog open onOpenChange={next=>{ if (!next) attemptClose(); }}>
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel="关闭试装"
-      onOpenAutoFocus={e=>{e.preventDefault();pane.current?.focus({preventScroll:true});}}>
+      onOpenAutoFocus={e=>{
+        e.preventDefault();
+        (returning.current&&innerEntry.current||pane.current)?.focus({preventScroll:true});
+        returning.current=false;
+      }}>
       <div className="fit-layout">
         <section className="fit-main" aria-label="三维试装区">
           <CabinetBar spec={spec} update={editing ? preview : undefined}/>
@@ -196,6 +208,8 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
         <aside className="fit-side">
           <div className="fit-controls" tabIndex={-1} ref={pane}>
             {editing&&<div className="fit-links">
+              <button type="button" ref={innerEntry} className="fit-create inside-entry" onClick={()=>setInner({})}
+                disabled={saving||!records.some(innerModel)}><DoorOpen/>内门组件</button>
               <button type="button" className="fit-create inside-entry" onClick={()=>setInside({})}
                 disabled={saving||!records.some(insideModel)}><Box/>柜内安装</button>
               <button type="button" className="fit-create" onClick={()=>setOutfit({})}

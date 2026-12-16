@@ -232,7 +232,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
                 f" · {rule['turn']*90}° · {mode}{status}")
 
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
-    label = ("柜内安装" if any(p.get("interior") for p in plans) else
+    label = ("内门组件" if any(p.get("innerDoor") for p in plans) else
+             "柜内安装" if any(p.get("interior") for p in plans) else
              "底座与防雨" if any(p.get("outfit") for p in plans) else "壁挂与吊装")
     append(label, *(ae_fixings.describe(p) for p in plans))
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))

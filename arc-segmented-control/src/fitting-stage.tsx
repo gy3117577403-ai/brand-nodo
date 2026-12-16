@@ -1,3 +1,5 @@
+import type {InnerView} from "./inner-door-layout";
+import {placeInner} from "./inner-door-geometry";
 import {insideMarkers,insidePlane,insideShell,type InsideView} from "./interior-geometry";
 import {side,atFace} from "./interior-layout";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -26,6 +28,7 @@ export type SceneProps = {
   hingeView?:HingeView; viewHinge?:(view:HingeView)=>void; linked?:boolean; angles?:Angles; onShiftHinge?:(m:Mount,z:number)=>void;
   fixView?:FixView; viewFix?:(v:FixView)=>void; onFix?:(item:Mount,x:number,y:number,snap:boolean)=>void;
   onFace?:(face:string)=>void;
+  innerView?:InnerView;onOuterReady?:(ready:boolean)=>void;
   insideView?:InsideView;onFlat?:(flat:boolean)=>void;onInside?:(m:Mount,across:number,along:number,snap:boolean)=>void;
   linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
@@ -68,7 +71,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   let inspectionPlate:T.Group|undefined, plateKey="";
   const canFix=(m?:Mount)=>!!m?.fix&&!!props.onFix||!!m?.interior&&!!props.onInside;
   let paths:T.Mesh[]=[], pathKey="";
-  const shape=(m:Mount)=>m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const shape=(m:Mount)=>m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
@@ -87,6 +90,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     focus = undefined;
     pan.set(0,0,0);
     const {hingeView,selected}=props;
+    if(props.innerView){
+      az=props.innerView.mode==="studs"?.34:(props.spec.hinge==="right"?-.24:.24);
+      pitch=props.innerView.mode==="studs"?.12:.16;
+      return;
+    }
     if(props.insideView){
       const {face,flat}=props.insideView;
       az=side(face)?(face==="right"?-1:1)*(flat?Math.PI/2:.53):.37;
@@ -232,7 +240,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     function include(p: T.Vector3) {
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
-    if(props.insideView?.flat){
+    if(props.innerView&&props.innerView.mode!=="cabinet"){
+      for(const x of [0,width])for(const y of [0,depth])for(const z of [0,height])include(new T.Vector3(x,y,z));
+    }else if(props.insideView?.flat){
       const f=props.insideView.face;
       for(const u of [0,side(f)?height:width])for(const y of [20,depth])
         include(side(f)?new T.Vector3(f==="left"?0:width,y,u):new T.Vector3(u,y,f==="top"?height:0));
@@ -281,10 +291,18 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         }
       }
     }
+    if(props.innerView&&props.innerView.mode!=="studs"){
+      const panel=props.mounts.find(m=>m.inner?.kind==="leaf");
+      const obj=panel&&pieces.get(panel.id)?.object;
+      if(obj&&panel?.inner){
+        const [w,h,d]=panel.inner.size;
+        for(const x of [0,w])for(const z of [0,h])for(const y of [0,d])include(obj.children[0].localToWorld(new T.Vector3(x,z,y)));
+      }
+    }
     const size = extents.getSize(new T.Vector3()), mid = extents.getCenter(new T.Vector3());
     // Leave room for the lock controls and the vertical tool rail in narrow views.
     const lockTools=!!kindOf(selected);
-    const bottomDock = !!props.insideView || lockTools || !!props.fixView || !props.compact && w<=h*1.2;
+    const bottomDock = !!props.innerView || !!props.insideView || lockTools || !!props.fixView || !props.compact && w<=h*1.2;
     const gutter=lockTools && !focus && w<880 ? 47 : 0;
     const freeWidth = bottomDock ? Math.max(w*.65,w*.93-gutter*1.6) : Math.min(w*.87,Math.max(w*.72,w-122));
     const freeHeight = bottomDock ? Math.max(80,h-140) : h*.83;
@@ -295,7 +313,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.right = -camera.left;
     camera.top = h*unit/2;
     camera.bottom = -camera.top;
-    inspection.visible=!!props.insideView||props.lockView==="inside"||!!props.fixView;
+    inspection.visible=!!props.innerView||!!props.insideView||props.lockView==="inside"||!!props.fixView;
     if(inspection.visible){inspection.position.copy(camera.position);inspection.target.position.copy(center);}
     camera.lookAt(center);
     camera.updateProjectionMatrix();
@@ -331,7 +349,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (old.spec.model !== spec.model || old.spec.hinge !== spec.hinge || (focus && !props.automatic)) home();
     }
     floor.position.z=-(mounts.find(m=>m.hardware==="base")?.baseHeight??0)-4;
-    floor.visible=!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
+    floor.visible=(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
     const hinges=linked.filter(m=>m.hardware==="hinge");
     const k=props.linked?JSON.stringify(hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])):"";
@@ -347,7 +365,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];
       pathKey=nextKey;
     }
-    if(!drag&&(inspectChanged||!props.insideView&&old.selected?.interior?.position.face!==selected?.interior?.position.face))home();
+    if(!drag&&(old.innerView?.mode!==props.innerView?.mode||inspectChanged||!props.insideView&&old.selected?.interior?.position.face!==selected?.interior?.position.face))home();
     else if(old.fixView!==props.fixView || old.selected?.outfit?.side!==selected?.outfit?.side ||
         old.selected?.outfit?.kind!==selected?.outfit?.kind || old.selected?.fix?.kind!==selected?.fix?.kind || (props.fixView && !drag && old.selected?.id!==selected?.id))home();
     else if(reframe || old.hingeView!==props.hingeView || props.hingeView && old.selected?.id!==selected?.id) {
@@ -372,6 +390,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (piece.object.parent !== door) door.add(piece.object);
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
       locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
+      if(m.inner&&props.innerView)placeInner(piece.object,m.inner,props.innerView);
     }
     if(props.insideView){
       for(const m of mounts){
@@ -382,6 +401,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       }
     }else lockDoors(base,doors,spec,mounts,props.manualHoles,props.bare?selected?.hand:undefined);
     if(props.linked)isolateJoint(base,doors,joints,selected,props.hingeView,linked,!!props.bare);
+    if(props.innerView&&props.innerView.mode!=="cabinet"){
+      for(const obj of base.children){
+        const part=mounts.find(m=>m.id===obj.userData.item)?.inner;
+        obj.visible=!!part&&(props.innerView.mode!=="studs"||part.kind!=="leaf");
+      }
+    }
     const isolated=props.fixView==="split"||props.fixView==="holes";
     if(!props.linked && (old.fixView||props.fixView))for(const obj of base.children)obj.visible=true;
     const stamp=isolated&&selected?.outfit?JSON.stringify([props.fixView,selected.id,mounts.map(m=>m.outfit),props.manualHoles]):
@@ -704,6 +729,8 @@ export function FittingStage(props: SceneProps) {
   const [trial,setTrial]=useState(defaultMotion);
   const [freeId,release]=useState<string>();
   const [reading,setReading]=useState<Reading>({phase:"已锁闭"});
+  const {onOuterReady}=props;
+  useLayoutEffect(()=>onOuterReady?.(reading.phase==="已开门"),[reading.phase,onOuterReady]);
   const input:StageInput={...props,bare:view==="holes",trial,lockView:view,
     released:!!lock&&!!freeId&&props.selected?.id===freeId};
   const [error,setError] = useState(false);
@@ -745,7 +772,7 @@ export function FittingStage(props: SceneProps) {
     <div className="fit-view-tools" aria-label="视图工具">
       <button type="button" aria-label="放大" title="放大" onClick={() => live.current?.zoom(1.24)}><Plus/></button>
       <button type="button" aria-label="缩小" title="缩小" onClick={() => live.current?.zoom(1/1.24)}><Minus/></button>
-      {!props.insideView&&!props.fixView&&<><button type="button" aria-label="正视" title="正视" onClick={() => {if(lock)choose("whole");else setInspect(undefined);live.current?.front();}}><Maximize/></button>
+      {!props.innerView&&!props.insideView&&!props.fixView&&<><button type="button" aria-label="正视" title="正视" onClick={() => {if(lock)choose("whole");else setInspect(undefined);live.current?.front();}}><Maximize/></button>
       <button type="button" aria-label="定位零件" title="定位零件" disabled={!props.selected}
         onClick={() => lock?choose(view==="whole"?"front":"whole"):live.current?.focus()}><Focus/></button>
       <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={view==="inside"||view==="holes"||props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
@@ -779,7 +806,7 @@ export function FittingStage(props: SceneProps) {
     {view!=="holes"&&<Risk reading={reading}/>}
     {view==="holes"&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
-    {!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
+    {!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
       {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>}
   </div>;
 }

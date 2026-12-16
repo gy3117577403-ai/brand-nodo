@@ -155,6 +155,11 @@ def apply(edits, cmd, current, spec, info, items, prices):
                 (action == "assembly" or r["depth"] == 0)), None)
     need(row is not None or action == "add", "物料已不在当前清单，请重新核对。", 409)
     item = items[key]
+    # An engineering picker may send all three rows after the leaf has already brought in the posts.
+    if action == "add" and row and row.get("innerFollower"):
+        if cmd.get("qty") is None or count(cmd["qty"], item) == row["perUnit"]:
+            return item["name"]
+        action = "quantity"
     label = item["name"]
     if action == "assembly":
         need(item["measure"] != "metre", "按长度计量的物料不能作总成。")
@@ -271,6 +276,8 @@ def calculate(info, items, spec, units, edits, base=None):
                    group=top.get("group", ""), exclusive=top.get("exclusive", False),
                    edit=links.get(key) if not path else None, charged=charged,
                    rule=top.get("rule"), lockFollower=top.get("lockFollower", False))
+        if top.get("innerFollower"):
+            row["innerFollower"] = True
         if row["rule"]:
             sources = dict.fromkeys(standards.dependencies([row["rule"]]))
             row["dependencies"] = [dict(id=i, name=items[i]["name"]) for i in sources if i in items]
@@ -423,10 +430,10 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
         layout = ae_fixings.attach(result, fixing_settings)
-        if layout and (layout.get("outfit") or layout.get("interior")):
+        if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor")):
             result["warnings"].extend(x for x in layout["issues"] if x not in result["warnings"])
             # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.
-            if layout.get("outfit", {}).get("kits"):
+            if layout.get("outfit", {}).get("kits") or layout.get("innerDoor", {}).get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
         if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings)

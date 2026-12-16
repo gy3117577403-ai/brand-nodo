@@ -1,3 +1,4 @@
+import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {outfitKind,partPosition} from "./outfit-layout";
@@ -13,10 +14,11 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+export const assemblySide = (m: Mount) => m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
+  if(innerModel(m))return "innerDoor";
   if(insideModel(m))return "interior";
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
   if(m.code===m.modelCode && wallCodes.includes(m.code))return "wall";
@@ -31,7 +33,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -97,6 +99,15 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
     const kind=hardware(material);
+    if(kind==="innerDoor"){
+      const view=fix?.innerDoor;
+      const p=view?.parts.find(p=>p.item===row.id&&p.code===row.code);
+      if(spec.model!=="AE-101"||!view||!p){fail("此版本没有内门定位");continue;}
+      if(!view.fits||count!==1){fail(view.issues[0]||"请核对内门用量");continue;}
+      const mount=innerMount(p,material);
+      mount.issue||=view.issues[0]||"";
+      mounts.push(mount);continue;
+    }
     if(kind==="interior"){
       const parts=fix?.interior?.parts.filter(p=>p.item===row.id&&p.code===row.code);
       if(!parts||parts.length!==count){fail("此版本没有柜内定位");continue;}

@@ -20,10 +20,11 @@ export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
   end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
+  inner?:import("./inner-door-layout").InnerPart;
   interior?:import("./interior-layout").InsidePart;
   outfit?:import("./outfit-layout").OutfitPart; baseHeight?:number; wrap?:number;
   fix?:import("./fixing-layout").Station; topGauge?:number;
-  hardware?: "interior" | import("./outfit-layout").OutfitKind | "wall" | "plate" | "hinge" | "tube" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
+  hardware?: "innerDoor" | "interior" | import("./outfit-layout").OutfitKind | "wall" | "plate" | "hinge" | "tube" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
   rod?:import("./ae-linkage").RodResult; sealDepth?:number; lift?:number;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
   hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string; collision?:boolean;

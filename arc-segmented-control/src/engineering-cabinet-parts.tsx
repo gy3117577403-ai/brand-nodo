@@ -1,3 +1,4 @@
+import {inner,innerAvailable,innerCodes} from "./inner-door-layout";
 import {insideCodes} from "./interior-layout";
 import {isRoof,outfitCodes} from "./outfit-layout";
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
@@ -9,7 +10,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer } from "./arc/drawer/drawer";
 import { Input } from "./arc/input/input";
 import type { CabinetPart, EngineeringTask } from "./engineering-api";
-import { modelKinds, type ModelKind, type PricePart } from "./price-library-api";
+import { modelKinds, type ModelKind, type PricePart, type PriceRecord } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
 import { partLabels } from "./part-labels";
@@ -45,7 +46,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
     setPicking({ kind, replaceId: replace?.id, sequence: ++sequence.current });
   }
 
-  function applyChoice(kind: ModelKind, choice: PricePart, fitting?:Definition) {
+  function applyChoice(kind: ModelKind, choice: PricePart, fitting:Definition|undefined, catalog:PriceRecord[]) {
     const existing = items.find(item => item.id === choice.id && item.version === choice.version);
     const replacement: CabinetPart = existing ? { ...existing, kind, perUnit: choice.perUnit } : {
       id: choice.id, kind, code: choice.code, name: choice.name, specification: choice.specification,
@@ -58,9 +59,19 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
     const next = items.flatMap((item, index) => index === target ? [replacement]
       : item.id === choice.id ? [] : [item]);
     const dropCover=items[target]?.code===outfitCodes.base&&choice.code!==outfitCodes.base;
-    onChange((target >= 0 ? next : [...next, replacement]).filter(m=>
-      !(dropCover&&m.code===outfitCodes.cover)&&!(isRoof(choice.code)&&isRoof(m.code)&&m.id!==choice.id)));
-    if (isAE(model) && [...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
+    const chosen=(target >= 0 ? next : [...next, replacement]).filter(m=>
+      !(dropCover&&m.code===outfitCodes.cover)&&!(isRoof(choice.code)&&isRoof(m.code)&&m.id!==choice.id));
+    if(model==="AE-101"&&choice.code===inner.codes.leaf&&catalog.some(m=>m.id===choice.id&&innerAvailable(m))){
+      for(const code of [inner.codes.post03,inner.codes.post0301]){
+        if(chosen.some(m=>m.code===code))continue;
+        const matches=catalog.filter(m=>m.code===code&&innerAvailable(m));
+        if(matches.length!==1)continue;
+        const {id,name,version,unit,specification}=matches[0];
+        chosen.push({id,kind,code,name,version,unit,specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""});
+      }
+    }
+    onChange(chosen);
+    if (isAE(model) && [...innerCodes,...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
     else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
   }
@@ -113,7 +124,13 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
           onReplace={() => { if (part) openPicker(part.kind, part); }}
-          onRemove={() => { onChange(items.filter(item => item.id !== part?.id && !(part?.code===outfitCodes.base&&item.code===outfitCodes.cover))); setSelection(null); }}
+          onRemove={() => {
+            const group=part?.code===inner.codes.leaf&&items.some(m=>m.code!==part.code&&innerCodes.includes(m.code));
+            if(group&&!window.confirm("同时移出内门板与两款立柱？"))return;
+            onChange(items.filter(item=>item.id!==part?.id&&!(group&&innerCodes.includes(item.code))&&
+              !(part?.code===outfitCodes.base&&item.code===outfitCodes.cover)));
+            setSelection(null);
+          }}
           onApply={next => { onChange(items.map(item => item.id === next.id ? next : item)); setSelection(null); }} />
       </DialogContent>
     </Dialog>}

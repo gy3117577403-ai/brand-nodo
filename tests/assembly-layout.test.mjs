@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -24,6 +24,8 @@ const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts"
 const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
 const inside=await import("../arc-segmented-control/src/interior-layout.ts");
 const {insideMarkers}=await import("../arc-segmented-control/src/interior-geometry.ts");
+const doors=await import("../arc-segmented-control/src/inner-door-layout.ts");
+const {innerTravel,placeInner}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -827,4 +829,100 @@ test("Interference sees the other face, peers and fixed points, and keeps disjoi
   assert.ok(layout([item(int.lamp,"a","top",-90),item(int.strip,"b","left",155)]).parts[0].issue);
   const result=inside.planInside(internalSpec,[first],{stations:[{kind:"ring",x:180,y:150}]});
   assert.match(result.parts[0].issue,/吊环/);
+});
+
+const innerRecords=doors.innerCodes.map(code=>({...make(code,code),targets:["AE-101"]}));
+const doorPlan=(s=spec,patch={},inside)=>doors.previewInner(s,{...doors.innerDefault,...patch},innerRecords,undefined,inside);
+function doorAssembly(s,plan){
+  const data=sheet(innerRecords.map(m=>[m]),s);
+  data.fixingPlan={innerDoor:plan,settings:defaultFixing,stations:[],holes:[],issues:[]};
+  return planAssembly(data,innerRecords);
+}
+test("AE-101 inner set follows the panel once, repairs one post, and never invents historical placements",()=>{
+  const baseline=sheet([]);baseline.edits={};
+  const [leaf,left,right]=innerRecords;
+  const act=doors.innerSteps(baseline,innerRecords,true);
+  assert.deepEqual(act.map(v=>v.id),[leaf.id]);
+  const existing=sheet([[leaf],[left],[right]]);
+  existing.edits={};existing.rows[1].innerFollower=existing.rows[2].innerFollower=true;
+  assert.equal(doors.innerSteps(existing,innerRecords,true).length,0);
+  assert.deepEqual(doors.innerSteps(existing,innerRecords,false).map(v=>v.id),[leaf.id]);
+  assert.equal(planAssembly(existing,innerRecords).mounts.length,0);
+  existing.rows.pop();
+  existing.edits.dropped={id:right.id,type:"remove"};
+  assert.deepEqual(doors.innerSteps(existing,innerRecords,true).map(v=>v.type),["restore"]);
+  assert.throws(()=>doors.innerSteps(baseline,[leaf,left],true));
+  assert.equal(doorAssembly(spec,doorPlan()).mounts.length,3);
+  assert.equal(doorAssembly(double,doorPlan()).mounts.length,0);
+});
+test("Four centred windows and one leaf pivot remain fixed to their datums in either hand",()=>{
+  const s={...spec,width:700,height:950,gauge:2.5};
+  for(const hand of ["left","right"]){
+    const plan=doorPlan(s,{hand,axis:5,recess:92,pivot:2});
+    assert.deepEqual(plan.issues,[]);
+    assert.deepEqual(plan.windows, [796,646,496,346].map(y=>[139,y,362,48]));
+    const left=hand==="left",a=left?35:665;
+    assert.deepEqual(plan.pivot,[a,94]);
+    const {mounts}=doorAssembly(s,plan);
+    const leaf=mounts.find(m=>m.inner.kind==="leaf");
+    const obj=accessory({parts:[]},leaf,s);
+    const at=(x,y,z)=>obj.children[0].localToWorld(obj.position.clone().set(x,y,z)).toArray().map(v=>Math.round(v*100)/100);
+    const panel=obj.children[0].children[0].geometry;
+    assert.equal(panel.parameters.shapes.holes.length,4);
+    assert.equal(panel.parameters.options.depth,2.5);
+    for(const angle of [0,40,90,0,90,0]){
+      placeInner(obj,leaf.inner,{mode:"inner",angle,pivot:plan.pivot});
+      assert.deepEqual(at(635,0,2),[a,94,30]);
+      if(!angle)assert.deepEqual(at(0,890,0),[left?670:30,92,920]);
+      if(angle===90)assert.deepEqual(at(0,890,2),[a,-541,920]);
+      assert.ok(obj.children[1].visible);
+    }
+    locate(obj,leaf,s,true);
+    assert.equal(obj.children[1].visible,false);
+    assert.deepEqual(at(0,890,0),[left?670:30,92,920]);
+    disposeTree(obj);
+  }
+});
+test("Both handed uprights retain slot end distances, mirror with the pivot and stay still during swing",()=>{
+  const s={...spec,height:950,frameGauge:1.5};
+  const mesh={parts:[{vertices:[[0,50,12],[0,370,12],[0,690,12],[0,740,16]],triangles:[[0,1,3],[1,2,3]]}]};
+  for(const hand of ["left","right"]){
+    const plan=doorPlan(s,{hand});
+    const pillars=doorAssembly(s,plan).mounts.filter(m=>m.inner.kind!=="leaf");
+    assert.equal(pillars.length,2);
+    for(const m of pillars){
+      const p=m.inner,obj=accessory(mesh,m,s),x=p.hand==="left"?1.5:598.5;
+      assert.equal(p.hand===hand,p.kind==="post03");
+      assert.deepEqual(p.studs,[80,475,870].map(z=>[x,109,z]));
+      const body=obj.children[0].children[0];
+      for(const angle of [0,90]){
+        placeInner(obj,p,{mode:"studs",angle,pivot:plan.pivot});
+        assert.equal(obj.children[1].children.length,3);
+        const points=[0,1,2].map(i=>body.localToWorld(obj.position.clone().fromBufferAttribute(body.geometry.attributes.position,i)).toArray().map(v=>Math.round(v*100)/100));
+        assert.deepEqual(points,p.studs);
+      }
+      disposeTree(obj);
+    }
+  }
+});
+test("Inner swing and exterior sweep report actual obstructions while leaving room at the trial setting",()=>{
+  for(const hand of ["left","right"]){
+    assert.deepEqual(innerTravel(spec,doorPlan(spec,{hand})),{limit:90,warning:""});
+    assert.match(innerTravel(spec,doorPlan(spec,{hand,axis:24})).warning,/立柱/);
+    const obstacle={parts:[{bounds:[570,24,100,590,78,300],name:"扩展轨"}]};
+    if(hand==="left")assert.match(innerTravel(spec,doorPlan(spec,{hand}),obstacle).warning,/扩展轨/);
+  }
+  assert.equal(doorPlan({...spec,width:510}).fits,false);
+  assert.equal(doorPlan({...spec,height:580}).fits,false);
+  assert.ok(doorPlan({...spec,depth:130}).issues.length);
+  const s=spec,bin={...lockScene(s).mounts[0],id:"bin",profile:"box",material:a4,rule:initialRule("box"),
+    x:300,y:397,w:270,h:230,size:[270,230,30]};
+  for(const recess of [26,80]){
+    const {mounts}=doorAssembly(s,doorPlan(s,{recess}));
+    const leaf=mounts.find(m=>m.inner.kind==="leaf");
+    checkDoorClearance([bin,...mounts],s);
+    assert.equal(!!leaf.issue,recess===26);
+    const probe=createClearance(s,[bin,...mounts],defaultMotion);
+    assert.equal(!!probe.at(closed),recess===26);
+  }
 });

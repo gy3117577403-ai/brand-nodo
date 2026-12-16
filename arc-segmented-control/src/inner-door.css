@@ -1,0 +1,59 @@
+:root[data-theme="dark"] .arc-workbench-theme.fit-dialog:has(.inner-layout) {
+  --fit-line:var(--edge);--fit-ink:var(--text);--fit-soft:var(--secondary);--fit-teal:var(--accent);
+  --fit-tint:var(--selected);--fit-bg:var(--well);background:var(--surface);
+}
+:root[data-theme="dark"] .inner-layout :is(.fit-main,.fit-actions,.fit-work>.fit-switch) {background:var(--surface);}
+:root[data-theme="dark"] .inner-layout :is(.fit-switch button[aria-pressed=true],button:enabled:hover) {background:var(--selected);color:var(--accent);}
+:root[data-theme="dark"] .inner-layout :is(.fit-primary,.fit-work>.fit-switch button[aria-pressed=true]) {background:var(--action-top);color:var(--action-ink);}
+:root[data-theme="dark"] .inner-layout :is(.inner-drop,.fit-warning) {color:var(--overdue);}
+:root[data-theme="dark"] .inner-layout .fix-note {color:var(--secondary);}
+:root[data-theme="dark"] .inner-layout .fit-stage {--fit-teal:#126d70;}
+.inner-layout .fit-work>.fit-switch {
+  position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#fffffff2;box-shadow:0 2px 14px #25364418;
+}
+.inner-layout .fit-work>.fit-switch button[aria-pressed=true] {background:var(--fit-teal);color:white;}
+.inner-layout .inner-space {position:absolute;top:47%;left:50%;transform:translateX(-50%);white-space:nowrap;
+  background:#fff6e7;color:#8a4813;box-shadow:0 4px 20px #33415521;padding:9px 14px;border-radius:10px;pointer-events:none;}
+.inner-layout .fit-controls {padding:14px 18px;}
+.inner-layout .inner-play,.inner-head,.inner-layout fieldset label,.inner-layout .inner-parts button {
+  display:flex;align-items:center;gap:8px;justify-content:space-between;
+}
+.inner-layout .inner-play {padding:11px 15px;gap:14px;min-height:58px;border-top:1px solid var(--fit-line);justify-content:center;}
+.inner-layout .inner-play small {white-space:nowrap;}
+.inner-layout .inner-play button {background:var(--fit-tint);color:var(--fit-teal);}
+.inner-layout .inner-play output {min-width:33px;font-variant-numeric:tabular-nums;}
+.inner-layout input[type=range] {accent-color:var(--fit-teal);display:block;flex:1;width:100%;height:28px;cursor:pointer;}
+.inner-layout input[type=range]:disabled {cursor:default;}
+.inner-head {min-height:34px;}
+.inner-layout .inner-head button,.inner-layout .inner-drop {min-height:32px;font-size:13px;color:var(--fit-soft);}
+.inner-layout .inner-drop {margin-top:10px;color:#a33831;}
+.inner-layout .inner-parts {display:grid;gap:4px;margin:5px 0 16px;}
+.inner-layout .inner-parts button {background:var(--fit-bg);border:1px solid transparent;padding:8px 12px;}
+.inner-layout .inner-parts button[aria-pressed=true] {color:var(--fit-teal);background:var(--fit-tint);border-color:currentColor;}
+.inner-layout small {font-size:12px;color:var(--fit-soft);font-variant-numeric:tabular-nums;}
+.inner-layout fieldset {border:none;padding:0;margin:0;min-width:0;}
+.inner-layout legend {padding:0;font-weight:620;margin-bottom:8px;}
+.inner-layout fieldset label {margin:12px 0 4px;min-height:32px;font-size:13px;}
+.inner-layout fieldset b,.inner-layout fieldset input[type=number] {margin-left:auto;width:75px;text-align:center;
+  font-variant-numeric:tabular-nums;font-size:14px;font-weight:580;}
+.inner-layout fieldset input[type=number] {border:1px solid var(--fit-line);padding:6px;}
+.inner-layout details,.inner-info {border-top:1px solid var(--fit-line);margin-top:10px;}
+.inner-layout summary {cursor:pointer;color:var(--fit-teal);padding:10px 0 2px;font-size:13px;}
+.inner-layout details[open] summary {padding-bottom:0;}
+.auto-shell .inner-links {display:flex;align-items:center;gap:5px;margin:3px 3px 7px;}
+.auto-shell .inner-links button.inside-launch {flex:1;background:#ecf6f5;justify-content:center;min-height:32px;padding:6px;white-space:nowrap;}
+@container fit-main (max-width:555px){
+  .inner-layout .inner-play {flex-wrap:wrap;row-gap:3px;}
+  .inner-layout .inner-play small {width:100%;text-align:center;}
+}
+@container fit-main (max-width:465px){
+  .inner-layout .inner-play {padding:7px 8px;gap:3px 6px;}
+  .inner-layout .inner-play button {font-size:13px;padding:5px 7px;}
+  .inner-layout .fit-work>.fit-switch button {font-size:12px;padding:5px 8px;}
+}
+@container fit-main (max-width:365px){
+  .inner-layout .inner-play svg {display:none;}
+}
+@container assembly (max-width:615px){
+  .auto-shell .inner-links {flex-direction:column;align-items:stretch;margin-right:7px;}
+}

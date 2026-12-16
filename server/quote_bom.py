@@ -104,7 +104,11 @@ def reconcile(rows, before, after, reason):
     previous = {r["id"]: r for r in before}
     wanted = {r["id"]: r for r in after}
     moves = []
+    drop_inner = any(r.get("code") == ae_fixings.ae_inner_door.CODES["leaf"] and r["id"] in previous
+                     and r["id"] not in wanted for r in rows)
     for key in previous:
+        if drop_inner and current.get(key, {}).get("innerFollower"):
+            continue
         if key not in wanted and key in current:
             moves.append(dict(type="remove", id=key, reason=reason))
     for key, item in wanted.items():
@@ -253,7 +257,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             hinge_edit = sheet["hingePlan"] != prior.get("hingePlan")
         if not fixing_edit and not hinge_edit and sheet["linkage"]["drive"] == linkage["drive"] and sheet["lockPlan"] == prior.get("lockPlan", []):
             return prior
-        sheet["events"] = [dict(type="linkage", label=("安装件定位" if layout.get("outfit") or layout.get("interior") else "壁挂与吊装") if fixing_edit else "铰链定位" if hinge_edit else "锁具安装位置",
+        sheet["events"] = [dict(type="linkage", label=("内门定位" if layout.get("innerDoor") else "安装件定位" if layout.get("outfit") or layout.get("interior") else "壁挂与吊装") if fixing_edit else "铰链定位" if hinge_edit else "锁具安装位置",
                                 reason="按工程定位更新装配与开孔" if hinge_edit or fixing_edit else "按工程定位更新锁孔与锁杆",
                                 changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)

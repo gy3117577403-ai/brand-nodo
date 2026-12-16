@@ -1,0 +1,149 @@
+"""AE inner-door trial. All price entries and engineering drafts are temporary."""
+import json
+import unittest
+from copy import deepcopy
+
+import ae_fixings as fixing
+import ae_inner_door as inner
+import ae_linkage
+import quote_bom
+import test_ae_linkage as lib
+from workspace_common import Problem
+
+SPEC = dict(lib.SPEC, width=600, height=800, depth=250, thickness=1.5, hinge="right")
+LEAF = inner.CODES["leaf"]
+LEFT, RIGHT = inner.POSTS
+
+
+def add(code):
+    return dict(type="add", id=code, qty=1)
+
+
+def change(**patch):
+    settings = dict(fixing=dict(fixing.DEFAULT, innerDoor=dict(inner.DEFAULT, **patch)))
+    return dict(type="linkage", id="AE-101", settings=settings)
+
+
+def door(sheet):
+    return sheet["fixingPlan"]["innerDoor"]
+
+
+class InnerDoorTests(unittest.TestCase):
+    def setUp(self):
+        fixture = lib.LinkageTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        self.sheet = fixture.sheet
+        self.db = fixture.db
+        db = fixture.db
+        with db:
+            for code, price in [(LEAF,"23"), (LEFT,"12.25"), (RIGHT,"16")]:
+                item = dict(code=code, name=code, category="test", specification="test", modelCode=code,
+                            unit="件", measure="piece", selectable=True, mesh=True, version=1, asset=code)
+                db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",
+                           (lib.COMPANY, code, "accessory", json.dumps(item), price, "业务价", "", 1, 0))
+                db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE-101"]'))
+
+    def test_priced_rows_once_unbound_studs_and_nuts(self):
+        for steps in [(add(LEAF),), (add(LEFT), add(LEAF)), (add(LEAF), add(LEFT), add(RIGHT))]:
+            result = self.sheet(*steps, spec=SPEC, units=3)
+            self.assertFalse(result["warnings"])
+            rows = [lib.by_code(result, code) for code in (LEAF, LEFT, RIGHT)]
+            self.assertEqual([r["quantity"] for r in rows], [3, 3, 3])
+            self.assertEqual([r["total"] for r in rows], ["69.0000", "36.7500", "48.0000"])
+            self.assertEqual([(k["perUnit"], k["unit"]) for k in door(result)["kits"]], [(6, "件"), (6, "套")])
+            self.assertIsNone(result["cost"])
+            self.assertIsNone(result["total"])
+        self.assertNotIn("innerDoor", self.sheet(spec=lib.DOUBLE).get("fixingPlan", {}))
+        with self.assertRaises(Problem):
+            self.sheet(add(LEAF), spec=lib.DOUBLE)
+
+    def test_followers_remove_restore_and_explicit_shortage(self):
+        result = self.sheet(add(LEAF), spec=SPEC)
+        self.assertTrue(lib.by_code(result, RIGHT)["innerFollower"])
+        chosen = [lib.by_code(result, code) for code in (LEFT, LEAF, RIGHT)]
+        moves = quote_bom.reconcile(result["rows"], chosen, [], "移除")
+        self.assertEqual([m["id"] for m in moves], [LEAF])
+        gone = self.sheet(add(LEAF), *moves, spec=SPEC)
+        self.assertNotIn("innerDoor", gone.get("fixingPlan", {}))
+        drop = dict(type="remove", id=RIGHT)
+        partial = self.sheet(add(LEAF), drop, spec=SPEC)
+        self.assertFalse(door(partial)["complete"])
+        self.assertTrue(partial["warnings"])
+        slot = next(k for k, v in partial["edits"].items() if v["id"] == RIGHT)
+        restored = self.sheet(add(LEAF), drop, dict(type="restore", id=slot), spec=SPEC)
+        self.assertTrue(door(restored)["complete"])
+        self.assertTrue(self.sheet(add(LEAF), dict(type="quantity", id=LEFT, qty=2), spec=SPEC)["warnings"])
+
+    def test_pivot_mirror_size_and_gauge(self):
+        standard = door(self.sheet(add(LEAF), spec=SPEC))
+        self.assertEqual(standard["pivot"], [35, 80])
+        self.assertEqual(standard["windows"], [[89, y, 362, 48] for y in [646, 496, 346, 196]])
+        self.assertEqual({p["code"]: p["hand"] for p in standard["parts"]}, {LEAF:"left", LEFT:"left", RIGHT:"right"})
+        result = self.sheet(add(LEAF), change(hand="right", axis=7, recess=90, pivot=2),
+                            spec=dict(SPEC, width=700, height=950, hinge="left"))
+        self.assertFalse(result["warnings"])
+        for thickness in (1.5, 2.5):
+            layout = fixing.plan(result, stock={"door":{"thickness":thickness}, "wrap":{"thickness":2}})
+            self.assertFalse(layout["holes"])
+            plan = layout["innerDoor"]
+            self.assertEqual(plan["pivot"], [663, 92])
+            self.assertEqual(plan["windows"], [[139, y, 362, 48] for y in [796, 646, 496, 346]])
+            parts = {p["code"]: p for p in plan["parts"]}
+            self.assertEqual(parts[LEAF]["size"], [640, 890, 15])
+            self.assertEqual(parts[LEAF]["gauge"], thickness)
+            for code, x in [(LEFT, 698), (RIGHT, 2)]:
+                self.assertEqual(parts[code]["gauge"], 2)
+                self.assertEqual(parts[code]["studs"], [[x, 119, z] for z in (80, 475, 870)])
+
+    def test_no_bores_side_holes_space_and_input_guards(self):
+        s = self.sheet(add(LEAF), spec=SPEC)
+        hole = dict(face="left", type="circle", u=141, v=400, diameter=7, id="H11")
+        self.assertIn("H11", fixing.plan(s, [hole])["issues"][0])
+        payload = {"parameters":{"holes":[dict(hole, u=20)]}}
+        original = deepcopy(payload)
+        fixing.apply(payload, s)
+        self.assertEqual(payload["parameters"], original["parameters"])
+        for dims in [dict(height=500), dict(width=490), dict(depth=130), dict(width=530)]:
+            narrow = self.sheet(add(LEAF), spec=dict(SPEC, **dims))
+            self.assertTrue(narrow["warnings"])
+            with self.assertRaises(Problem):
+                fixing.apply({"parameters":{"holes":[]}}, narrow)
+        for patch in [dict(hand="both"), dict(recess=True), dict(axis=31), dict(pivot=-16), dict(depth=10)]:
+            with self.assertRaises(Problem):
+                inner.options(dict(inner.DEFAULT, **patch))
+
+    def test_explicit_technical_rows_do_not_require_commercial_metadata(self):
+        selected = [dict(id=code, code=code, perUnit=1) for code in (LEAF, LEFT, RIGHT)]
+        rail = dict(name="扩展轨", bounds=[2, 65, 200, 22, 205, 230])
+        layout = inner.arrange(selected, SPEC, inner.DEFAULT, {}, 1.5, [], {"parts":[rail]})
+        self.assertIn("扩展轨", layout["issues"][0])
+
+    def test_default_save_affects_new_trials_only_and_preserves_other_linkage(self):
+        old = self.sheet(add(LEAF), spec=SPEC, save=True)
+        settings = deepcopy(old["linkage"]["settings"])
+        layout = old["fixingPlan"]["settings"]
+        cfg = dict(inner.DEFAULT, recess=94, axis=6, hand="right")
+        settings["fixing"] = dict(layout, innerDoor=cfg)
+        request = dict(action="linkage", model="AE-101", revision=old["linkage"]["revision"], settings=settings)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            saved = ae_linkage.save(self.db, lib.COMPANY, request, "test", "t")
+            self.assertEqual(saved["settings"], settings)
+            with self.assertRaises(Problem):
+                ae_linkage.save(self.db, lib.COMPANY, request, "test", "t")
+        fresh = self.sheet(add(LEAF), spec=SPEC)
+        self.assertEqual(door(fresh)["config"], cfg)
+        self.assertEqual(door(old)["config"], inner.DEFAULT)
+        self.assertNotIn("innerDoor", self.sheet(spec=SPEC).get("fixingPlan", {}))
+        self.assertEqual(lib.by_code(fresh, LEAF)["total"], lib.by_code(old, LEAF)["total"])
+
+    def test_preserve_archived_and_technical_scope(self):
+        data = self.sheet(add(LEAF), change(hand="right"), spec=SPEC, save=True)
+        technical = quote_bom.for_technical(data)
+        self.assertNotIn("price", lib.by_code(technical, LEAF))
+        self.assertEqual(door(data), door(technical))
+        old = deepcopy(data)
+        fixing.read_archive(old, {"fixingRows":[], "fixingPlan":{"stations":[]}, "assembly":[{"id":LEAF}]})
+        self.assertNotIn("innerDoor", old["fixingPlan"])
+        self.assertEqual([r["id"] for r in old["rows"] if r["code"] in inner.KINDS], [LEAF])

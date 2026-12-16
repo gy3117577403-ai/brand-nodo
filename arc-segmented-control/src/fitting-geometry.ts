@@ -1,3 +1,4 @@
+import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
 import * as T from "three";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
@@ -219,6 +220,7 @@ export function sizeOf(mesh: MeshData): Size {
   return bounds.getSize(new T.Vector3()).toArray();
 }
 export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
+  if(m.inner)return innerMesh(mesh,m.inner,m.id);
   if(m.outfit&&spec)return outfitMesh(m,spec);
   const root = new T.Group(), local = new T.Group();
   root.add(local);
@@ -287,7 +289,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.interior)positionInside(object,m.interior);
+  if(m.inner)placeInner(object,m.inner);
+  else if(m.interior)positionInside(object,m.interior);
   else if(m.outfit)positionOutfit(object,m,false);
   else if (m.hardware==="seal") {
     object.position.set(m.x,m.sealDepth!,m.y);

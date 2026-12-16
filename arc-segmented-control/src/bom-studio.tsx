@@ -6,10 +6,12 @@ import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
+import {innerSteps} from "./inner-door-layout";
+import type {ApplyInner} from "./inner-door-studio";
 import {deltaSteps} from "./interior-layout";
 import type {ApplyInside} from "./interior-studio";
 import {isRoof,outfitCodes} from "./outfit-layout";
-import type {Fixing} from "./fixing-layout";
+import {defaultFixing,type Fixing} from "./fixing-layout";
 import { FixModes } from "./fixing-modes";
 import { Adjust, Params } from "./bom-forms";
 import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
@@ -104,7 +106,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
           ?output.fixingPlan?.stations[0]:undefined);
         const outer=output.fixingPlan?.outfit?.parts;
         const part=outer?.find(p=>p.item===target)??(step.type==="remove"&&sheet?.fixingPlan?.outfit?.parts.some(p=>p.item===target)?outer?.[0]:undefined);
-        if(target&&output.fixingPlan?.interior?.parts.some(p=>p.item===target))showItem({id:target});
+        if(target&&(output.fixingPlan?.interior?.parts.some(p=>p.item===target)||output.fixingPlan?.innerDoor?.parts.some(p=>p.item===target)))showItem({id:target});
         else if(first||part)showItem({id:(part??first)!.item});
       }
       setTuning(undefined);setSheet(output);setDraft(next);setPanel(undefined);setDirty(true);
@@ -158,6 +160,24 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const active=page==="assembly"&&!canAssemble?"actual":page;
   const View=active==="actual"?Actual:active==="bom"?Tree:Log;
   const change=readonly||locked?undefined:begin;
+  const applyInner:ApplyInner=async(config,remove)=>{
+    if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
+    const steps=innerSteps(sheet,items,!remove);
+    if(!remove){
+      const settings=sheet.linkage.settings;
+      const fixing={...(sheet.fixingPlan?.settings??settings.fixing??defaultFixing),innerDoor:config};
+      steps.push({type:"linkage",id:sheet.spec.model,settings:{...settings,fixing}});
+    }
+    const performed=new Date().toISOString();
+    const reason="内门组件 · "+(remove?"移除整套":sheet.fixingPlan?.innerDoor?.complete?"调整位置":"成套装配");
+    const next={...draft,steps:[...draft.steps,...steps.map(s=>({...s,reason,performed,spec:draft.spec,units:draft.units}))]};
+    const output=await compute(next);
+    const plan=output.fixingPlan?.innerDoor;
+    if(remove?!!plan:!plan?.complete||plan.issues.length)throw new Error(plan?.issues[0]||"请核对内门物料及用量");
+    const leaf=plan?.parts.find(p=>p.kind==="leaf");
+    showItem(leaf?{id:leaf.item}:undefined);
+    setSheet(output);setDraft(next);setDirty(true);setError("");setMessage(remove?"已移除内门组件":"已更新内门组件");
+  };
   const applyInside:ApplyInside=async(entries,fixing,focus)=>{
     if(!sheet?.linkage||locked||readonly)throw new Error("清单正在更新");
     const steps=deltaSteps(sheet,items,entries);
@@ -175,6 +195,9 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   function undoLast(){
     let n=draft.steps.length-1;
     const last=draft.steps[n];
+    if(last?.reason?.startsWith("内门组件 · ")&&last.performed){
+      while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason===last.reason)n--;
+    }
     if(last?.reason==="柜内安装 · 调整位置"&&last.performed){
       while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith("柜内安装 · "))n--;
     }
@@ -186,7 +209,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
       settings:{...preview.linkage!.settings,fixing}}):undefined;
-    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onInterior:readonly?undefined:applyInside};
+    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

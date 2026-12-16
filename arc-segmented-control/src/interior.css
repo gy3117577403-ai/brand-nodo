@@ -1,4 +1,4 @@
-.fit-links .fit-create.inside-entry {grid-column:1/-1;color:var(--fit-teal);background:var(--fit-tint);}
+.fit-links .fit-create.inside-entry {color:var(--fit-teal);background:var(--fit-tint);}
 .inside-layout .fit-controls {padding:16px 17px 12px;}
 .inside-chip {
   position:absolute;top:16px;left:16px;pointer-events:none;background:var(--fit-surface,#fffffff2);

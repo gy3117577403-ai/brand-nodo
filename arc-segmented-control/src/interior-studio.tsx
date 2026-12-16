@@ -108,7 +108,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
     const m=material(p.code);
     return m?[insideMount(p,m,p.item)]:[];
   });
-  const others=assembly?.filter(m=>!m.interior)??[];
+  const others=assembly?.filter(m=>!m.interior).map(m=>m.inner?{...m}:m)??[];
   if(others.length)checkDoorClearance([...mounts,...others],spec);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const missing=mounts.length!==entries.length;

@@ -66,8 +66,8 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
 
 function cabinetParts(mounts:Mount[]){
   const fixed:Part[]=[];
-  for(const m of mounts)if(m.interior){
-    const [x,y,z,X,Y,Z]=m.interior.bounds;
+  for(const m of mounts)if(m.interior||m.inner){
+    const [x,y,z,X,Y,Z]=(m.interior??m.inner!).bounds;
     fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
   }
   return fixed;
@@ -82,6 +82,10 @@ function attachment(m:Mount,gauge:number) {
 export function checkDoorClearance(mounts:Mount[],spec:Spec) {
   const fixed=cabinetParts(mounts);
   if(!fixed.length)return;
+  for(const p of fixed)if(p.item?.interior)for(const q of fixed)if(q.item?.inner&&p.box.intersectsOBB(q.box)){
+    p.item.issue||="与"+q.name+"重叠";
+    q.item.issue||="与"+p.name+"重叠";
+  }
   const axis={x:axisOf(spec),y:8.5};
   for(const m of mounts){
     if(m.hardware&&!m.direction)continue;

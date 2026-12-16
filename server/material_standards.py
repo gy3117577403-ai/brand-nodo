@@ -7,6 +7,7 @@ from pathlib import Path
 
 import material_catalog as catalog
 import ae_fixings as fix
+import ae_inner_door as inner
 from workspace_common import encoded, need, string
 
 SCHEMA = """
@@ -27,7 +28,7 @@ GROUPS = {"30102000002": "门锁", "30104000002": "门锁", "30209000001": "铰�
 
 
 def available(item, code, info):
-    if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE, *fix.ae_outfit.KINDS):
+    if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE, *fix.ae_outfit.KINDS, *inner.KINDS):
         return False
     entry = info["cabinetIndex"].get(code)
     if not entry or not entry["active"]:
@@ -313,6 +314,20 @@ def resolve(info, items, data, show_price, *, changes=None):
     amounts, rows, warnings = {}, {}, []
     pending = {i: set(dependencies(rules, i in selected))
                for i, rules in active.items() if rules or i in selected}
+    # Only the verified inner leaf can request the two handed posts. Explicit choices,
+    # deletions and saved quantity rules keep their existing precedence.
+    leaves, posts = set(), set()
+    if model == "AE-101":
+        members = [i for i, item in items.items() if inner.catalog_part(item) and available(item, model, info)]
+        leaves = {i for i in members if items[i]["code"] == inner.CODES["leaf"] and i in pending}
+        if leaves:
+            for code in inner.POSTS:
+                matches_ = [i for i in members if items[i]["code"] == code]
+                if len(matches_) == 1:
+                    key = matches_[0]
+                    if key not in selected and not items[key]["standard"]["revision"]:
+                        posts.add(key)
+                        pending.setdefault(key, set()).update(leaves)
     # The built-in 155/156 pair belongs to the actual MS821. Explicit library rules take precedence.
     locks = {i for i in pending if items[i]["code"] == AE_LARGE_LOCK}
     followers = {i for i in pending if bom and model in AE["doors"] and items[i]["code"] in AE_RODS
@@ -343,7 +358,8 @@ def resolve(info, items, data, show_price, *, changes=None):
             if len(hits) > 1:
                 warnings.append(name + " 同时命中多条用量规则。")
                 continue
-            if not hits and key not in selected:
+            follow_leaf = key in posts and any(i in amounts for i in leaves)
+            if not hits and key not in selected and not follow_leaf:
                 continue
             if not candidates and active[key]:
                 warnings.append(name + " 与柜体材质不匹配。")
@@ -372,11 +388,17 @@ def resolve(info, items, data, show_price, *, changes=None):
             if bom:
                 result.update(group=label, exclusive=bool(assigned and assigned["exclusive"]),
                               lockFollower=bool(lock_count))
+            if follow_leaf:
+                result.update(innerFollower=True, manual=False)
             if show_price:
                 price = item["price"]
                 result.update(price=price, subtotal=None if price is None else
                               str((Decimal(price) * Decimal(str(count))).quantize(Decimal(".0001"), ROUND_HALF_UP)))
             rows[key] = result
+    if any(i in amounts for i in leaves):
+        for code in inner.POSTS:
+            if sum(items[i]["code"] == code for i in amounts) != 1:
+                warnings.append("请核对内门立柱 "+code.split("800.")[-1]+" 的选配和适用范围。")
     for label, flags in groups.items():
         if len(flags) > 1 and any(flags):
             warnings.append("「" + label + "」只能带入一款，请检查替换组。")

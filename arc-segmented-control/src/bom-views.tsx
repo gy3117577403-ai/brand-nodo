@@ -24,6 +24,7 @@ export function Summary({sheet:s}:{sheet:Sheet}){
   </div>;
 }
 
+import {mountLabel} from "./inner-door-layout";
 import {faceNames,kit} from "./interior-layout";
 import {sides} from "./outfit-layout";
 
@@ -31,13 +32,17 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
   const p=parts?.[0];
   const inside=!r.depth?sheet.fixingPlan?.interior?.parts.filter(v=>v.item===r.id):undefined;
-  const fitted=inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
+  const door=sheet.fixingPlan?.innerDoor;
+  const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
+  const fitted=inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
-  const explanation=r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
+  const explanation=r.innerFollower?"随内门板带入":r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
+    ...(inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
+      inner.kind==="leaf"?["四窗","362 × 48 mm · 距顶 46 mm"]:["种焊定位",inner.studs.map(v=>v[2]).join(" / ")+" mm（距底）"]]:[]),
     ...(inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],
       ...(r.code===kit.lamp?[["固定点","每件两处 · 间距 367 mm · 焊钉待核"]]:[])]:[]),
     ...(r.priceVersion?[["价格",money(r.price)+" / "+r.unit+" · "+r.basis+" · V"+r.priceVersion]]:[]),
@@ -89,6 +94,8 @@ export function Tree({sheet,items,edit}:ViewProps){
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
+    {sheet.fixingPlan?.innerDoor?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
+      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套 · 待核价，未计入金额</div>)}
     {sheet.linkage?.foam&&<div className="bom-line link-length">

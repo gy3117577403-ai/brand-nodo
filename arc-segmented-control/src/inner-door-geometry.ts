@@ -1,0 +1,126 @@
+import * as T from "three";
+import {OBB} from "three/addons/math/OBB.js";
+import type {MeshData,Spec} from "./fitting-layout";
+import type {InteriorPlan} from "./interior-layout";
+import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+
+const rad=Math.PI/180;
+const edgeColor=0x345069;
+function metal(group:T.Group,shape:T.BufferGeometry,color:string,detail=false){
+  const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({color,roughness:.64,metalness:.18,side:T.DoubleSide}));
+  mesh.castShadow=mesh.receiveShadow=true;
+  mesh.add(new T.LineSegments(new T.EdgesGeometry(shape,32),
+    new T.LineBasicMaterial({color:edgeColor,transparent:true,opacity:.36})));
+  mesh.userData={color,detail};
+  group.add(mesh);return mesh;
+}
+function box(group:T.Group,x:number,y:number,z:number,w:number,h:number,d:number){
+  metal(group,new T.BoxGeometry(w,h,d),"#b7cad7").position.set(x,y,z);
+}
+function panel(local:T.Group,p:InnerPart,mesh:MeshData){
+  const [w,h,fold]=p.size,t=p.gauge;
+  const shape=new T.Shape();
+  shape.moveTo(0,0);shape.lineTo(w,0);shape.lineTo(w,h);shape.lineTo(0,h);shape.closePath();
+  const [ww,wh]=inner.window;
+  for(let i=0;i<4;i++){
+    const x=(w-ww)/2,y=h-inner.windowTop-wh-inner.pitch*i;
+    const hole=new T.Path();
+    hole.moveTo(x,y);hole.lineTo(x,y+wh);hole.lineTo(x+ww,y+wh);hole.lineTo(x+ww,y);hole.closePath();
+    shape.holes.push(hole);
+  }
+  // Reuse the clipped circular lock outline from the verified 540 x 740 source.
+  const contour=new Map<string,T.Vector2>();
+  for(const [x,y] of mesh.parts[0]?.vertices??[]){
+    if(Math.abs(x-inner.lockEdge)>11||Math.abs(y-370)>11)continue;
+    contour.set(x+"/"+y,new T.Vector2(x,y-370+h/2));
+  }
+  const phase=(pt:T.Vector2)=>Math.atan2(pt.y-h/2,pt.x-inner.lockEdge);
+  if(contour.size>=8){
+    const lock=new T.Path([...contour.values()].sort((a,b)=>phase(b)-phase(a)));
+    lock.closePath();shape.holes.push(lock);
+  }
+  metal(local,new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false}),"#d2e1ec");
+  for(const x of [t/2,w-t/2])box(local,x,h/2,(t+fold)/2,t,h,fold-t);
+  for(const y of [t/2,h-t/2])box(local,w/2,y,(t+fold)/2,w-2*t-.4,t,fold-t);
+}
+function pillar(local:T.Group,p:InnerPart,mesh:MeshData){
+  const delta=p.size[1]-740;
+  for(const part of mesh.parts){
+    if(!part.vertices||!part.triangles)continue;
+    // Both end patterns retain their own references. Only the straight webs change length.
+    const points=part.vertices.flatMap(([x,y,z])=>[x,y+(y<100?0:y>640?delta:delta/2),z]);
+    const g=new T.BufferGeometry();
+    g.setAttribute("position",new T.Float32BufferAttribute(points,3));g.setIndex(part.triangles.flat());g.computeVertexNormals();
+    metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
+  }
+}
+export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
+  const root=new T.Group(),local=new T.Group(),marks=new T.Group();
+  root.add(local,marks);root.userData.item=id;
+  local.rotation.x=Math.PI/2;
+  if(p.kind==="leaf"){
+    panel(local,p,mesh);
+    const h=p.size[1];
+    const path=new T.BufferGeometry().setFromPoints([new T.Vector3(0,0,-12),new T.Vector3(0,0,h+12)]);
+    const axis=new T.LineSegments(path,new T.LineDashedMaterial({color:0xb67323,dashSize:7,gapSize:4,depthTest:false}));
+    axis.computeLineDistances();axis.renderOrder=40;marks.add(axis);
+    for(const z of [inner.jointEnd,h/2,h-inner.jointEnd]){
+      const ball=new T.Mesh(new T.SphereGeometry(5,18,12),new T.MeshBasicMaterial({color:0xf5a939,depthTest:false}));
+      ball.position.z=z;ball.renderOrder=41;marks.add(ball);
+    }
+  }else{
+    pillar(local,p,mesh);
+    const sign=p.hand==="left"?1:-1;
+    for(const [,y,z] of p.studs){
+      const shaft=metal(root,new T.CylinderGeometry(3,3,16,20),"#ab8552",true);
+      shaft.rotation.z=Math.PI/2;shaft.position.set(sign*8,y-p.bounds[1],z-p.bounds[2]);
+      const nut=metal(root,new T.CylinderGeometry(5.8,5.8,6,6),"#a68e6c",true);
+      nut.rotation.z=Math.PI/2;nut.position.set(sign*5,y-p.bounds[1],z-p.bounds[2]);
+      const spot=new T.Mesh(new T.SphereGeometry(7,18,12),new T.MeshBasicMaterial({color:0xffab35,depthTest:false}));
+      spot.position.set(sign*16,y-p.bounds[1],z-p.bounds[2]);spot.renderOrder=42;marks.add(spot);
+    }
+  }
+  return root;
+}
+
+export function placeInner(root:T.Group,p:InnerPart,view?:InnerView){
+  const [local,marks]=root.children,[x,y,z,X]=p.bounds;
+  const left=p.hand==="left";
+  if(p.kind==="leaf"){
+    const [a,b]=view?.pivot??[left?x:X,y];
+    root.position.set(a,b,z);
+    root.rotation.z=(left?-1:1)*(view?.angle??0)*rad;
+    local.position.set((left?X:x)-a,y-b,0);
+    local.scale.set(left?-1:1,1,-1);
+    marks.visible=view?.mode==="inner";
+  }else{
+    root.position.set(left?x:X,y,z);
+    local.scale.set((p.kind==="post03")===left?1:-1,1,-1);
+    marks.visible=view?.mode==="studs";
+  }
+}
+
+function solid(b:Bounds){
+  const [x,y,z,X,Y,Z]=b;
+  return new OBB(new T.Vector3((x+X)/2,(y+Y)/2,(z+Z)/2),new T.Vector3((X-x)/2-.005,(Y-y)/2-.005,(Z-z)/2-.005));
+}
+// Rectangular swept envelopes are conservative. They are not production clearances.
+export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan){
+  const leaf=plan.parts.find(p=>p.kind==="leaf");
+  if(!leaf||!plan.fits||!plan.complete)return {limit:0,warning:""};
+  const [a,b]=plan.pivot,dir=leaf.hand==="left"?-1:1;
+  const fixed=plan.parts.filter(p=>p!==leaf).map(p=>({name:partName(p),box:solid(p.bounds)}));
+  for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds)});
+  for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
+  fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
+    {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});
+  const door=solid(leaf.bounds),dx=door.center.x-a,dy=door.center.y-b;
+  for(let i=0;i<=180;i++){
+    const theta=dir*i/2*rad,c=Math.cos(theta),t=Math.sin(theta);
+    door.center.x=a+c*dx-t*dy;door.center.y=b+t*dx+c*dy;
+    door.rotation.set(c,-t,0,t,c,0,0,0,1);
+    const hit=fixed.find(v=>door.intersectsOBB(v.box));
+    if(hit)return {limit:Math.max(0,Math.floor((i-1)/2)),warning:"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+  }
+  return {limit:90,warning:""};
+}
