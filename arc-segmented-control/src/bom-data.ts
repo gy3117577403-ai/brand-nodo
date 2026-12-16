@@ -25,7 +25,7 @@ export const actions = { add:"添加物料", replace:"更换物料", quantity:"�
   group:"取消整组", assembly:"总成组成", linkage:"联动尺寸", restore:"恢复此项", reset:"恢复标配" };
 export type Action = keyof typeof actions;
 export type Step = {type: Action; id: string; spec?: Cabinet; performed?: string; units?: number; target?: string; qty?: number; reason?: string;
-  parts?: Component[]; fee?: string; mode?: Mode; settings?: LinkSettings};
+  panelLock?:boolean; parts?: Component[]; fee?: string; mode?: Mode; settings?: LinkSettings};
 export type Edit = Step & { label: string; group?: string; targetName?: string };
 export type Template = {document:string;revision:number};
 export type Plan = {steps:Step[]; template?:Template; check?:string};

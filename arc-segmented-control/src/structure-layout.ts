@@ -6,12 +6,12 @@ import type {CabinetHole} from "./engineering-api";
 
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
 export type Pad=Pick<LinkSettings,"sealTop"|"sealBottom"|"sealX"|"sealDepth"|"sealWidth"|"sealHeight"|"sealThickness">;
-export type Core=typeof coreDefault & {pad?:Pad};
+export type Core=typeof coreDefault & {pad?:Pad;panels?:import("./panel-layout").PanelSettings};
 export type CoreView="cabinet"|"plate"|"stud"|"slot";
 export type Detail="plate"|"stud"|"earth"|"top"|"bottom";
 export type XY=[number,number];
 type Gauges=Record<"door"|"mount",number>;
-export type Structure={version:number;config:Core;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
+export type Structure={version:number;config:Core;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
   kits:{name:string;perUnit:number;unit:string}[]};
 export function padOf({sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness}:Pad):Pad{

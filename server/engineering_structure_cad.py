@@ -8,6 +8,15 @@ def plan(p):
     return p.get("structureMachining")
 
 
+def brace_spec(p):
+    return (plan(p) or {}).get("brace")
+
+
+def brace_size(p):
+    b = brace_spec(p)
+    return dict(p, height=p["height"]+60-2*b["end"]) if b else p
+
+
 def profile(p):
     from sheet_parameters import thicknesses
     t = thicknesses(p)["mount"]
@@ -131,7 +140,28 @@ def models(module):
         wrap = ts["wrap"]
         wanted = set(part_ids(p) if only is None else only)
         basic = {i for i in wanted if i != "mount" and not i.startswith(("stud_", "earth_"))}
+        b = brace_spec(p)
+        braces = sorted(i for i in basic if b and i.startswith("brace_"))
+        basic.difference_update(braces)
         parts = original(p,basic) if basic else []
+        if braces:
+            from geometry import bracket
+            dual = p["configuration"]["kind"]=="double"
+            for ident in braces:
+                inside = ident.startswith("brace_right")
+                second = dual and ident in ("brace_left_right","brace_right_right")
+                dx = (b["inset"]-31)*(-1 if inside else 1) - (35 if inside and dual else 0)
+                shape = bracket(inside,w/2 if dual else w,brace_size(p)["height"],d,ts["brace"],ts["door"],end_radius=3)
+                shape = shape.mirror(bd.Plane(origin=(0,d/2,0),z_dir=(0,1,0))).translate((dx,0,b["end"]-30))
+                if second:
+                    shape = shape.mirror(bd.Plane(origin=(w/2,0,0),z_dir=(1,0,0)))
+                if not shape.is_valid or len(shape.solids())!=1:
+                    raise ValueError("弯角件实体无效")
+                color=(.59,.68,.70)
+                name=(("右门·" if second else "左门·") if dual else "")+("内侧" if inside else "外侧")+"加强件"
+                parts.append(dict(id=ident,name=name,code=f'FJ.WJJ.{h-2*b["end"]:g}',thickness=ts["brace"],
+                                  group="door_right" if second else "door",color=color,explode=[0,-60,0],
+                                  shape=named(shape,ident,color)))
         def add(key, name, code, shape, gauge=None):
             if not shape.is_valid or len(shape.solids()) != 1:
                 raise ValueError(name+"实体无效")
@@ -153,6 +183,12 @@ def models(module):
     def prepare(part,p):
         if plan(p) and part == "mount":
             return blank(p)
+        if part=="brace" and brace_spec(p):
+            from flats import base_flat
+            data = base_flat("brace",module.legacy_parameters(brace_size(p)))
+            if module.dual(p):
+                data = dict(data,marks=[])
+            return data
         item = flat(part,p)
         return weld_marks(item,p) if part == "wrap" and plan(p) else item
 
@@ -187,6 +223,15 @@ def modular(module):
             out["cuts"][key] = digest([out["cuts"][key],parts[key]])
             for name in (key,"formed_"+key):
                 drawings[name] = digest([drawings[name],parts[key]])
+        if brace_spec(p):
+            for key in parts:
+                if key.startswith("brace_"):
+                    parts[key] = digest([parts[key],"end-hole-6",brace_spec(p)])
+            out["projections"]["brace"] = parts["brace_left"]
+            out["cuts"]["brace"] = digest([out["cuts"]["brace"],parts["brace_left"]])
+            for name in ("brace","formed_brace","door_weld","door_right_weld"):
+                if name in drawings:
+                    drawings[name]=digest([drawings[name],parts["brace_left"]])
         out["projections"]["assembly"] = digest(parts)
         drawings["body_weld"] = digest([drawings["body_weld"],[parts[i] for i in weld_members(p,"body_weld")]])
         drawings["assembly"] = digest([drawings["assembly"],plan(p)])
@@ -203,6 +248,12 @@ def keepouts(module):
         items = [v for v in items if v["name"] not in ("安装板螺柱预留区","接地螺柱预留区")]
         def circle(name, x, y, r):
             items.append(dict(part="wrap",name=name,type="circle",x=x,y=y,diameter=2*r))
+        b = brace_spec(p)
+        if b and face["id"] in ("door","door_right"):
+            for k in items:
+                if k["part"].startswith("brace_"):
+                    k["x"]+=(b["inset"]-31)*(-1 if k["part"].startswith("brace_right") else 1)
+                    k["height"]+=60-2*b["end"]
         if face["id"] == "back":
             for x,z in plan(p)["studs"]:
                 circle("安装板螺柱预留区",x,z,6)
@@ -219,6 +270,11 @@ def formed_template(module):
         low,high = native(part,p)
         if part=="mount" and plan(p) and plan(p)["lip"]:
             low[1] = high[1]-plan(p)["lip"]
+        if part=="brace" and brace_spec(p):
+            b=brace_spec(p)
+            low[0]+=b["inset"]-31
+            high[0]+=b["inset"]-31
+            low[2],high[2]=b["end"],p["height"]-b["end"]
         return low,high
     module.part_bounds = bounds
 
@@ -239,6 +295,18 @@ def assembly_template(module):
 def drawing(module):
     """Rebase registered dimension endpoints, never the source files or paper furniture."""
     from copy import deepcopy
+    if hasattr(module,"brace_dimensions"):
+        annotate=module.brace_dimensions
+        module.brace_dimensions=lambda doc,p,*args:annotate(doc,brace_size(p),*args)
+    if hasattr(module,"update_bom"):
+        update=module.update_bom
+        def bom(doc,p,stem):
+            codes=update(doc,p,stem)
+            if brace_spec(p):
+                replace_code(doc,p)
+                codes["brace"]=f'FJ.WJJ.{brace_size(p)["height"]-60:g}'
+            return codes
+        module.update_bom=bom
     native = module.compose
 
     def compose(part,p,*args,**kwargs):
@@ -293,3 +361,23 @@ def drawing(module):
         finally:
             module.document = document
     module.compose = compose
+
+def replace_code(doc,p):
+    old=f'FJ.WJJ.{p["height"]-60:g}'
+    new=f'FJ.WJJ.{brace_size(p)["height"]-60:g}'
+    if old==new:
+        return
+    for obj in doc.entitydb.values():
+        if not obj.is_alive:
+            continue
+        if obj.dxftype()=="MTEXT":
+            obj.text=obj.text.replace(old,new)
+        elif obj.dxftype() in ("TEXT","ATTRIB"):
+            obj.dxf.text=obj.dxf.text.replace(old,new)
+
+
+def sheet_title(module):
+    setup=module.setup
+    def title(part,p,*args,**kwargs):
+        return setup(part,brace_size(p) if part=="brace" and brace_spec(p) else p,*args,**kwargs)
+    module.setup=title

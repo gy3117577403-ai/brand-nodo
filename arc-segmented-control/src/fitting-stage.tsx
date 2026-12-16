@@ -565,6 +565,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     let hit: string | undefined, hand: Hand | undefined;
     while (node) {
       if (node.userData.item) hit = node.userData.item;
+      if (node.userData.pick) surface="panel/"+node.userData.pick;
       if (node.userData.hand) hand = node.userData.hand;
       node = node.parent;
     }
@@ -593,6 +594,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       let cursor="grab";
       while(node) {
         if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) || canShift(m) || canFix(m) ? "move":"pointer"; break; }
+        if (node.userData.pick&&props.onFace)cursor="pointer";
         if (node.userData.hand && props.change && props.spec.model==="AE-202") cursor="pointer";
         node=node.parent;
       }

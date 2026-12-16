@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Move, PanelTop, Plus, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Fan, Move, PanelTop, Plus, RotateCcw, X } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
 import {StructureStudio} from "./structure-studio";
@@ -23,7 +23,7 @@ import policy from "./ae-standard.json";
 import "./fitting-studio.css";
 
 type Props = {
-  start?:string; preferLock?:boolean; close:()=>void; cabinet?:MeshData; context?:ModelContext; source?:Source;
+  toBom?:import("./panel-studio").OpenBom;start?:string; preferLock?:boolean; close:()=>void; cabinet?:MeshData; context?:ModelContext; source?:Source;
   items?:TrialItem[]; apply?:(updates:Record<string,Adjustments>,id:string)=>void;
 };
 function Thumb({ m }:{m:PriceRecord}) {
@@ -55,13 +55,15 @@ function Tray({ choices,active,add,remove,more }: {
 function same(a:unknown,b:unknown) { return JSON.stringify(a)===JSON.stringify(b); }
 const lockLimit = policy.parts.find(p=>p.code==="30102000002")!.maxHeight!;
 const lockHint = (spec:Spec) => spec.height>lockLimit ? "高于 "+lockLimit+" mm，标配为 MS821 和两根锁杆" : "标配 MS813 × 1";
-export function FitStudio({ start, preferLock, close, cabinet, context, source, items, apply }:Props) {
+export function FitStudio({ toBom, start, preferLock, close, cabinet, context, source, items, apply }:Props) {
   const [manageLink,setManageLink]=useState<"hinges"|"links">();
   const innerEntry=useRef<HTMLButtonElement>(null);
   const crossEntry=useRef<HTMLButtonElement>(null);
+  const panelEntry=useRef<HTMLButtonElement>(null);
+  const [panels,showPanels]=useState(false);
   const coreEntry=useRef<HTMLButtonElement>(null);
   const [core,showCore]=useState(false);
-  const returning=useRef<"inner"|"cross"|"core"|null>(null);
+  const returning=useRef<"inner"|"cross"|"core"|"panels"|null>(null);
   const [cross,setCross]=useState<{start?:PriceRecord}>();
   const [inner,setInner]=useState<{start?:PriceRecord}>();
   const [inside,setInside]=useState<{start?:PriceRecord}>();
@@ -188,6 +190,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     (selected && r && (!r.enabled ? "当前规则已停用" : !eligible(r,spec) ? "超出适用范围" : "")) ||
     (incomplete ? "缺少柜体尺寸，当前为示例预览" : hingeUnknown ? "未选铰链，按右铰链预览" : "") ||
     (items && absent.length && !status ? absent.slice(0,2).join("、") : "");
+  if(panels)return <StructureStudio panels toBom={toBom} initial={spec} records={records} close={()=>{returning.current="panels";showPanels(false);}}/>;
   if(core)return <StructureStudio initial={spec} records={records} close={()=>{returning.current="core";showCore(false);}}/>;
   if(cross)return <CrossbarStudio initial={spec} start={cross.start} records={records} close={()=>{returning.current="cross";setCross(undefined);}}/>;
   if(inner)return <InnerDoorStudio initial={spec} start={inner.start} records={records} close={()=>{returning.current="inner";setInner(undefined);}}/>;
@@ -200,7 +203,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel="关闭试装"
       onOpenAutoFocus={e=>{
         e.preventDefault();
-        const entry=returning.current==="core"?coreEntry.current:returning.current==="inner"?innerEntry.current:returning.current==="cross"?crossEntry.current:null;
+        const entry=returning.current==="panels"?panelEntry.current:returning.current==="core"?coreEntry.current:returning.current==="inner"?innerEntry.current:returning.current==="cross"?crossEntry.current:null;
         (entry??pane.current)?.focus({preventScroll:true});
         returning.current=null;
       }}>
@@ -220,6 +223,7 @@ export function FitStudio({ start, preferLock, close, cabinet, context, source, 
         <aside className="fit-side">
           <div className="fit-controls" tabIndex={-1} ref={pane}>
             {editing&&<div className="fit-links">
+              <button type="button" ref={panelEntry} className="fit-create panels-entry" disabled={saving} onClick={()=>showPanels(true)}><Fan/>门板与通风</button>
               <button type="button" ref={coreEntry} className="fit-create core-entry" disabled={saving} onClick={()=>showCore(true)}><Box/>基础结构</button>
               <button type="button" ref={crossEntry} className="fit-create cross-entry" onClick={()=>setCross({})}
                 disabled={saving||!records.some(crossModel)}><PanelTop/>1U 面板与支架</button>

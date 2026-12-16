@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -30,6 +30,8 @@ const bar=await import("../arc-segmented-control/src/crossbar-layout.ts");
 const {seatCrossbar,crossMarkers,crossFrame}=await import("../arc-segmented-control/src/crossbar-geometry.ts");
 const core=await import("../arc-segmented-control/src/structure-layout.ts");
 const {detailModel}=await import("../arc-segmented-control/src/structure-geometry.ts");
+const panels=await import("../arc-segmented-control/src/panel-layout.ts");
+const panelMesh=await import("../arc-segmented-control/src/panel-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -187,6 +189,94 @@ test("fold and earth adjustments detect collisions with existing internal equipm
   const run=cfg=>core.structure(s,{...core.coreDefault,...cfg},structureOf(s),core.padOf(defaultLink),[],[],{crossbars:{parts}});
   assert.deepEqual(run({}).issues,["支架与安装板或折边重叠","导轨与接地螺柱重叠"]);
   assert.deepEqual(run({fold:1,earthBase:75}).issues,[]);
+});
+
+test("Double MS813 keeps one active leaf, symmetric centres and two true cuts after handing and resizing",()=>{
+  for(const s of [spec,{...spec,hinge:"left"},{...spec,model:"AE-202",width:1000,height:1100}]){
+    const c={...panels.defaults,lock:panels.stock(s,"MS813",2)};
+    const start=panels.layout(s,c,sheet([]));
+    assert.equal(start.groups.length,2);
+    assert.deepEqual(start.faults,[]);
+    assert.equal(start.holes.length,2);
+    const moved=panels.move(s,c,c.lock,"l1",0,15);
+    const a=panels.layout(s,moved,sheet([]));
+    assert.ok(Math.abs(a.holes[0].v+a.holes[1].v-(s.height-6))<1e-5);
+    assert.ok(Math.abs(a.holes[0].v-start.holes[0].v+15)<1e-5);
+    assert.ok(a.holes.every(h=>h.face===panels.mainFace(s)&&h.width===21.2));
+    const b=panels.move(s,c,{...c.lock,sync:false},"l0",0,-12);
+    assert.equal(b.lock.bottom,25);
+  }
+});
+test("Drawing locks are independent contours and never punch twice",()=>{
+  for(const [kind,n] of [["MS705",1],["MS713-C",1],["MS830",4],["MS821",3],["MS813",1]]){
+    const p={...panels.defaults,lock:panels.stock(spec,kind)};
+    const plan=panels.layout(spec,p,sheet([]));
+    assert.equal(plan.holes.length,n);
+    assert.deepEqual(plan.faults,[]);
+    const bare=panels.layout(spec,{...p,lock:{...p.lock,cut:false}},sheet([]));
+    assert.equal(bare.holes.length,0);
+    assert.equal(plan.groups.length,1);
+  }
+});
+test("Vent footprints stay in drawing coordinates on both hands and reserve welds and manual holes",()=>{
+  for(let i=0;i<6;i++){
+    const v=panels.makeVent("door",i);
+    const p={...panels.defaults,vents:[v]};
+    const plan=panels.layout(spec,p,{...sheet([]),lockPlan:[]});
+    assert.equal(plan.holes.length,5);
+    assert.deepEqual(plan.faults,[]);
+    const h=plan.holes[0];
+    assert.equal(h.width,panels.drawings.vents[i].size);
+    assert.equal(plan.holes[4].u-plan.holes[1].u,panels.drawings.vents[i].pitch);
+    assert.match(panels.layout(spec,p,sheet([]),[{...h,id:"H99"}]).faults[0],/H99/);
+    assert.match(panels.layout(spec,{...p,vents:[v,v]},sheet([])).faults[0],/重叠/);
+    assert.equal(panels.layout(spec,{...p,vents:[{...v,cut:false}]},{...sheet([]),lockPlan:[]}).holes.length,0);
+  }
+  assert.equal(panels.ventPatch(panels.makeVent("left",5),{kit:"filter"}).cut,false);
+  const v=panels.makeVent("left",0,35,45);
+  assert.equal(panels.duplicate(spec,v,true).face,"right");
+  assert.equal(panels.duplicate({...spec,model:"AE-202"},{...v,face:"door"},true).face,"door_right");
+  for(const hinge of ["left","right"]){
+    const right=hinge==="right",s={...spec,hinge};
+    for(const face of ["left","right","back","door"]){
+      const frame=panelMesh.frame(s,face);
+      const p=frame.position.clone().set(90,0,170);
+      frame.localToWorld(p);
+      if(face==="left"||face==="right"){
+        assert.ok(Math.abs(p.x-((face==="left")===right?s.width:0))<.001);
+        assert.equal(p.y,s.depth-90);
+      }else assert.equal(p.x,right?panels.span(s,face).width-90:90);
+      assert.equal(p.z,170);
+    }
+  }
+});
+test("A single vent cut is shared by two parts and travels with its leaf, not the body",()=>{
+  const s={...spec,model:"AE-202",width:1000,height:1100};
+  const cfg={...panels.defaults,vents:[panels.makeVent("door_right"),panels.makeVent("left")],brace:{inset:34,end:35}};
+  const p=panels.layout(s,cfg,{...sheet([]),lockPlan:[]});
+  const plan=structureOf(s,{panels:cfg});
+  const scene={...s,structure:{...plan,panels:{config:cfg,holes:p.holes}}};
+  const {base,doors}=enclosure(scene,undefined,true,true,true);
+  lockDoors(base,doors,scene,[],[]);
+  assert.equal(doors.right.userData.sketch.geometry.userData.omitted,0);
+  assert.equal(doors.left.userData.sketch,undefined);
+  const groups={};
+  base.traverse(o=>{if(o.userData.pick)groups[o.userData.pick]=o;});
+  const point=o=>o.getWorldPosition(o.position.clone());
+  const side=point(groups.v1),before=point(groups.v0);
+  doors.right.parent.rotation.z=.7;
+  assert.ok(point(groups.v0).distanceTo(before)>100);
+  assert.ok(point(groups.v1).distanceTo(side)<1e-6);
+  assert.equal(groups.b0.children[2].geometry.userData.omitted,0);
+  assert.equal(p.brace.length,1030);
+  disposeTree(base);
+});
+test("A custom MS821 rod only blocks the matching leaf of an AE-202",()=>{
+  const s={...spec,model:"AE-202",width:1000,height:1100};
+  const lock={...panels.stock(s,"MS821"),edge:165};
+  const faults=face=>panels.layout(s,{...panels.defaults,lock,vents:[panels.makeVent(face,0,200/3,25)]},sheet([])).faults;
+  assert.deepEqual(faults("door"),[]);
+  assert.match(faults("door_right")[0],/与锁杆重叠/);
 });
 
 const bars=bar.crossCodes.map(code=>({...make(code,code),targets:["AE-101","AE-202"]}));

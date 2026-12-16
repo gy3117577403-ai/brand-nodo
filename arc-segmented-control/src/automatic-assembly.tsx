@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {defaultFixing as emptyFixing} from "./fixing-layout";
 import {StructureStudio,type ApplyStructure} from "./structure-studio";
 import {CrossbarStudio,type ApplyCross} from "./crossbar-studio";
 import {crossAvailable} from "./crossbar-layout";
@@ -31,8 +32,8 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
-  onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
-  onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing)=>void;
+  onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
+  onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
   focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
@@ -43,10 +44,12 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
+  const [panels,showPanels]=useState(false);
+  const work=sheet.structurePlan?.panels;
   const [core,showCore]=useState(false);
   const [cross,showCross]=useState(false);
   const [inner,showInner]=useState(false);
@@ -158,10 +161,13 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage spec={spec} cabinet={cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
+        <FittingStage spec={spec} cabinet={onFixing&&sheet.structurePlan?.config.panels?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
           onFix={fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
-          onFace={face=>{const m=mounts.find(m=>m.fix?.face===face);if(m&&!editing)pick(m.id);}}
+          onFace={face=>{
+            if(face.startsWith("panel/")&&canCore&&!refreshing){showPanels(true);return;}
+            const m=mounts.find(m=>m.fix?.face===face);if(m&&!editing)pick(m.id);
+          }}
           linked={!!hp} angles={showHinge?angles:undefined} onShiftHinge={shift}
           hingeView={showHinge?inspect:undefined} viewHinge={showHinge?view:undefined}
           change={adjust} manualHoles={manualHoles} lockOnly
@@ -192,11 +198,18 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
           {(canCore||canInner||canCross)&&<div className="inner-links">
+            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
             {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
             {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
             {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           </div>}
+          {canCore&&work&&work.issues.length>0&&<div className="fit-warning">{work.issues[0]}</div>}
+          {canCore&&work&&work.pending.length>0&&onFixing&&<button type="button" className="panels-check" disabled={refreshing}
+            onClick={()=>{
+              const text=work.pending.join("、")+"\n请先对照图纸核对孔型、孔径和定位。确认本版孔组用于出图？";
+              if(window.confirm(text))onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}});
+            }}>核对图纸孔组 · {work.pending.length}</button>}
           {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
             plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
             problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
@@ -256,6 +269,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {panels&&<StructureStudio panels initial={spec} records={records} sheet={sheet} assembly={mounts}
+      onPanels={onPanels} technical={onFixing} manual={manualHoles} close={()=>showPanels(false)}/>}
     {core&&<StructureStudio initial={spec} records={records} sheet={sheet} assembly={mounts}
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showCore(false)}/>}
     {cross&&<CrossbarStudio initial={spec} records={records} sheet={sheet} current={selected} assembly={mounts}

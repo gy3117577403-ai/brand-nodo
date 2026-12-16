@@ -20,12 +20,14 @@ export function lockPattern(m:Mount,spec:Spec):CabinetHole[] {
   const kind=kindOf(m), c=m.rule.allowance??0;
   if (!kind || m.rule.cut===false) return [];
   const right=m.hand==="right", width=panelSize(spec).width;
-  const p = { face:spec.model==="AE-202"&&right?"door_right":"door", anchor:"left" as const, anchorV:"bottom" as const,
-    u:right?width-m.x:m.x,v:m.y,id:m.id+"/0" };
+  return stockCuts(kind,spec.model==="AE-202"&&right?"door_right":"door",right?width-m.x:m.x,m.y,m.id,c);
+}
+export function stockCuts(kind:"MS813"|"MS821",face:string,u:number,v:number,id:string,c=0):CabinetHole[]{
+  const p = {face,anchor:"left" as const,anchorV:"bottom" as const,u,v,id:id+"/0"};
   if (kind==="MS813") return [{...p,type:"rectangle",width:21.2+2*c,height:21.2+2*c}];
   const w=9.25+c, r=3+c;
   const path:CutContour=[[-w,4-c,0],[w,4-c,0],[w,46+c,0],[r,46+c,0],[r,50,1],[-r,50,0],[-r,46+c,0],[-w,46+c,0]];
-  const halves=[1,-1].map((d,i):CabinetHole=>({...p,id:m.id+"/"+(i+1),v:m.y+28.5*d,type:"profile",
+  const halves=[1,-1].map((d,i):CabinetHole=>({...p,id:id+"/"+(i+1),v:v+28.5*d,type:"profile",
     width:2*w,height:49+2*c,contour:path.map(([x,y,b])=>[d*x,d*(y-28.5),b])}));
   return [...halves,{...p,type:"circle",diameter:5.2+2*c}];
 }
@@ -39,7 +41,8 @@ export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
   if (dual && m.hand!=="right") return fit("请移至右侧主动门");
   if (m.rotation%2 || (!big && m.rule.turn)) return fit(big?"请竖装大锁":"锁舌应朝锁边");
   const radius=big?16.7:13;
-  if (Math.abs(edge-(dual?66:31))<=8+radius || Math.abs(width-edge-31)<=8+radius) return fit("与门内加强件重叠");
+  const inset=spec.structure?.config.panels?.brace.inset??31;
+  if (Math.abs(edge-inset-(dual?35:0))<=8+radius || Math.abs(width-edge-inset)<=8+radius) return fit("与门内加强件重叠");
   if ((!foam || foam.foam) && Math.min(edge-(big?9.25:10.6)-c,width-edge-radius,m.y-m.h/2,height-m.y-m.h/2) <
       (foam?.inset??17)+(foam?.radius??6)) return fit("与发泡密封带重叠");
   if (!big && !dual && edge<41.5) return fit("锁舌伸出柜框");

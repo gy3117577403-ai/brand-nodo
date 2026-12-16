@@ -4,6 +4,7 @@ import math
 
 import material_fittings as fitting
 import ae_fixings
+import ae_panels
 from workspace_common import encoded, need
 
 PROFILE = fitting.AE_PROFILE
@@ -25,6 +26,7 @@ def settings(raw):
             result[name] = ae_fixings.options(value)
             # Only a technical draft may carry a drilling approval.
             result[name].get("outfit", {}).pop("approved", None)
+            result[name].get("structure",{}).get("panels",{}).pop("approved",None)
         elif type(DEFAULTS[name]) is bool:
             need(type(value) is bool, "请核对联动方式。")
             result[name] = value
@@ -72,7 +74,7 @@ def perimeter(width, height, count, units, config):
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 
 
-def drive(rows, spec, config, width, height, parts, options=None):
+def drive(rows, spec, config, width, height, parts, options=None, panel=None):
     locks = [r for r in rows if r.get("modelCode") in ("JN-MS821-PLASTIC", "JN-MS821-STAINLESS")
              and r.get("code") == "30104000002"]
     if len(locks) != 1 or locks[0]["perUnit"] != 1:
@@ -90,7 +92,7 @@ def drive(rows, spec, config, width, height, parts, options=None):
                       and p.get("version") == row.get("modelVersion")), {})
     positions = overrides.get(fitting.rule_key(model, hinge, overrides))
     rule = (options or {}).get(row["id"]+"/0", {}).get("rule") or (
-        positions[0] if positions and positions[0] else base)
+        positions[0] if positions and positions[0] else ae_panels.lock_rule(base,"MS821",0,1,panel or ae_panels.DEFAULT))
     if not fitting.applicable(rule, spec):
         return None
     right = (rule["face"] if model == "AE-202" else hinge) == "right"
@@ -138,7 +140,7 @@ def seal_issue(config, half_width, height, depth, count):
     return ""
 
 
-def attach(sheet, current, parts=(), options=None):
+def attach(sheet, current, parts=(), options=None, fixing=None):
     spec = sheet["spec"]
     model = spec["model"]
     edit = sheet["edits"].get(slot(model))
@@ -147,7 +149,8 @@ def attach(sheet, current, parts=(), options=None):
     width = (spec["width"]-10)/2 if double else spec["width"]-5
     height = spec["height"]-6
     rows = [r for r in sheet["rows"] if not r["depth"]]
-    lock = drive(rows, spec, config, width, height, parts, options)
+    panel = (fixing or config.get("fixing",{})).get("structure",{}).get("panels")
+    lock = drive(rows, spec, config, width, height, parts, options, panel)
     sheet["linkage"] = dict(version=VERSION, revision=current["revision"], settings=config, drive=lock,
                             foam=perimeter(width, height, 2 if double else 1, sheet["units"], config))
     for row in rows:

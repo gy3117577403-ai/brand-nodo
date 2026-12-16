@@ -124,6 +124,10 @@ function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: C
   const config=draft.fixingSettings?.structure,plan=preview?.structurePlan;
   const keys=["edge","end","earthFront","earthBase","fold","lip","door","mount"] as const;
   if(config&&(!plan||keys.some(k=>plan.config[k]!==config[k])))return false;
+  if(config&&plan){
+    const a=config.panels?.brace??{inset:31,end:30},b=plan.config.panels?.brace??{inset:31,end:30};
+    if(a.inset!==b.inset||a.end!==b.end)return false;
+  }
   if(plan&&preview){
     const sheets=Object.keys({...preview.sheetStock,...draft.sheetStock}) as SheetKey[];
     if(sheets.some(k=>preview.sheetStock[k]?.thickness!==draft.sheetStock[k]?.thickness))return false;
@@ -210,10 +214,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
   const locks=usePlateLocks(taskId,(holeMode||specTab==="stock")&&visibleDraft?visibleDraft:undefined);
   const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
-  const fixingHoles=visibleDraft?locks?.fixings:selected?.fixingPlan?.holes;
+  const fixingHoles=useMemo(()=>visibleDraft?locks?.fixings:[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[]],
+    [visibleDraft,locks,selected]);
   const owned = useMemo(()=>[...(lockPlan?.flatMap(g=>g.holes)??[]),...(fixingHoles??[])],[lockPlan,fixingHoles]);
   const oldLockHoles=useMemo(()=>[...(selected?.lockPlan?.flatMap(g=>g.holes)??
-    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...(selected?.fixingPlan?.holes??[])],
+    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...(selected?.fixingPlan?.holes??[]),...(selected?.structurePlan?.panels?.holes??[])],
     [selected,!!visibleDraft,lockPlan?.length]);
   const archivedHoles=useMemo(()=>[...(selected?.holes??[]),...oldLockHoles],[selected,oldLockHoles]);
   const linkedHoles = useMemo(() => new Set([...linkedCabinetHoles(archiveMesh.mesh),...owned.map(h=>h.id)]), [archiveMesh.mesh,owned]);
@@ -766,8 +771,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId} onFixing={fixingSettings=>{
-              setError(""); setSaveNotice(""); edit({fixingSettings});
+        : available && automatic ? <EngineeringAssembly project={taskId} onFixing={(fixingSettings,reselect,position)=>{
+              setError(""); setSaveNotice("");
+              const parts=items.filter(p=>!["30102000002","30104000002","30199000155","30199000156"].includes(p.code));
+              if(reselect&&parts.length!==items.length&&!window.confirm("按门板设置重新匹配门锁与锁杆，替换当前草稿的锁具选配？"))throw new Error("保留原选配");
+              if(position&&!reselect){
+                const keep=items.map(p=>["30102000002","30104000002"].includes(p.code)?{...p,fitOverrides:undefined}:p);
+                edit({fixingSettings,parts:keep,lockRules:{}});
+              }else edit(reselect?{fixingSettings,parts,lockRules:{}}:{fixingSettings});
             }} onHinge={hingeSettings=>{
               setError(""); setSaveNotice(""); edit({hingeSettings});
             }} onLock={lockRules=>{

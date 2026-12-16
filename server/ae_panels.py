@@ -1,0 +1,300 @@
+"""Panel machining is derived from the selected drawing and the current leaf.
+All stored positions use percentages of the usable face. No catalog prices here.
+"""
+from collections import Counter
+from hashlib import sha256
+import json
+from math import floor
+
+import engineering_openings as openings
+import material_fittings
+from workspace_common import encoded, need
+
+RULE = material_fittings.AE_PROFILE["panels"]
+TEMPLATES = RULE["templates"]
+FACES = ("door", "door_right", "back", "left", "right")
+KNOWN = {"30102000002":"MS813","30104000002":"MS821"}
+DEFAULT = dict(brace=RULE["brace"],lock=RULE["lock"],vents=[])
+MESSAGE = "请核对门板和通风设置。"
+
+
+def number(x, lo, hi):
+    need(type(x) in (float,int) and lo <= x <= hi, MESSAGE)
+    return round(x, 6)
+
+
+def options(raw):
+    need(isinstance(raw,dict) and raw.keys()-{"approved"} == DEFAULT.keys(), MESSAGE)
+    b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
+    need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
+    need(isinstance(lock,dict) and lock.keys()==RULE["lock"].keys(), MESSAGE)
+    need(lock["kind"] in ("stock","none","MS813","MS821",*TEMPLATES)
+         and type(lock["count"]) is int and lock["count"] in (1,2)
+         and (lock["count"]==1 or lock["kind"]=="MS813")
+         and all(type(lock[k]) is bool for k in ("sync","cut")), MESSAGE)
+    out = dict(brace=dict(inset=number(b["inset"],26,500),end=number(b["end"],20,500)),
+               lock=dict(lock,edge=number(lock["edge"],0,5000),top=number(lock["top"],0,100),
+                         bottom=number(lock["bottom"],0,100)),vents=[])
+    if lock["sync"] and lock["count"]==2:
+        out["lock"]["bottom"]=round(100-out["lock"]["top"],6)
+    need(isinstance(vents,list) and len(vents)<=24,"每柜最多 24 组通风件。")
+    for v in vents:
+        need(isinstance(v,dict) and set(v)=={"face","model","kit","x","z","cut","bore"} and
+             v["face"] in FACES and type(v["model"]) is int and 0<=v["model"]<len(RULE["vents"]) and
+             v["kit"] in ("filter","fan","pair") and type(v["cut"]) is bool, MESSAGE)
+        template = RULE["vents"][v["model"]]
+        need(v["kit"]=="filter" or template["fan"], "该图未指定配套风机。")
+        bore = number(v["bore"],2,10)
+        need(v["model"]==2 or bore==template["bore"],"固定孔径应与原图一致。")
+        need(not (v["model"]==5 and v["kit"]=="filter" and v["cut"]), "国产 9802 单独滤网不加工。")
+        out["vents"].append(dict(v,x=number(v["x"],0,100),z=number(v["z"],0,100),bore=bore))
+    if "approved" in raw:
+        need(isinstance(raw["approved"],str) and len(raw["approved"])==64,MESSAGE)
+        out["approved"]=raw["approved"]
+    return out
+
+
+def selected(sheet):
+    source = sheet.get("structurePlan",{}).get("config",{})
+    return source.get("panels",DEFAULT)
+
+
+def lock_rule(rule, kind, index, count, cfg):
+    lock = cfg["lock"]
+    if lock["kind"] == kind and lock["count"]==count:
+        y = lock["bottom" if index else "top"]
+        return dict(rule,face="right",side="outside",across="latch",x=lock["edge"],
+                    vertical="ratio",y=round(y,3),turn=0,cut=lock["cut"],allowance=rule.get("allowance",0))
+    if kind=="MS813" and count==2:
+        return dict(rule,face="right",vertical="ratio",y=25 if index else 75)
+    return rule
+
+
+def dims(spec,face):
+    if face in ("door","door_right"):
+        return spec["width"]/(2 if spec["model"]=="AE-202" else 1)-5, spec["height"]-6
+    return (spec["width"] if face=="back" else spec["depth"]-20),spec["height"]
+
+
+def make_lock(kind,face,u,v):
+    return [dict({k:t for k,t in h.items() if k!="dy"},face=face,u=round(u,6),v=round(v+h["dy"],6))
+            for h in TEMPLATES[kind]]
+
+
+def size(h):
+    return [h.get(k,h.get("diameter")) for k in ("width","height")]
+
+
+def box(h):
+    w,hgt = size(h)
+    return h["u"]-w/2,h["v"]-hgt/2,h["u"]+w/2,h["v"]+hgt/2
+
+
+def overlap(a,b,space=0):
+    return all(min(a[i+2],b[i+2])+space>max(a[i],b[i]) for i in (0,1))
+
+
+def occupied_boxes(sheet,parts):
+    spec=sheet["spec"]
+    model,hinge=spec["model"],spec.get("hinge","")
+    width,height=dims(spec,"door")
+    for row in sheet["rows"]:
+        fit=row.get("fitting") or {}
+        if row.get("depth") or fit.get("template")!="box" or not fit.get("size"):
+            continue
+        rules=fit["rules"]
+        base=rules.get(material_fittings.rule_key(model,hinge,rules))
+        if not material_fittings.applicable(base,spec):
+            continue
+        local=next((p.get("fitOverrides") or {} for p in parts if p["id"]==row["id"]
+                    and p.get("version")==row.get("modelVersion")), {})
+        specific=local.get(material_fittings.rule_key(model,hinge,local),[])
+        for i in range(min(int(row["perUnit"]),material_fittings.MAX_COPIES)):
+            custom=specific[i] if i<len(specific) else None
+            rule=custom or base
+            right=hinge=="right" if model=="AE-101" else (rule["face"]=="right") ^ (i%2==1 and not custom)
+            x,z,w,h,_=material_fittings.pose("box",fit["size"],rule,right,width,height)
+            u=width-x if right else x
+            yield "door_right" if model=="AE-202" and right else "door",(u-w/2,z-h/2,u+w/2,z+h/2),row["name"]
+
+
+def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
+    spec=sheet["spec"]
+    cfg=core["config"].get("panels",DEFAULT)
+    b,lock=cfg["brace"],cfg["lock"]
+    dual=spec["model"]=="AE-202"
+    door="door_right" if dual else "door"
+    width,height=dims(spec,door)
+    length=spec["height"]-2*b["end"]
+    count=floor((length-65)/25)+1
+    inset=b["inset"]
+    right=width-inset-(35 if dual else 0)
+    issues,groups,holes,reviews=[],[],[],[]
+    kits=Counter()
+    if count<1 or right-inset<30:
+        issues.append("弯角件长度或左右间距不足")
+    if lock["count"]==2 and lock["top"]<=lock["bottom"]:
+        issues.append("上锁应高于下锁")
+    picked=[r for r in sheet["rows"] if not r.get("depth") and r.get("code") in KNOWN]
+    if lock["kind"] in KNOWN.values() and (len(picked)!=1 or KNOWN[picked[0]["code"]]!=lock["kind"]
+                                            or picked[0]["perUnit"]!=lock["count"]):
+        issues.append("锁具与清单不一致，请重新应用门锁")
+    if lock["kind"] in TEMPLATES and picked:
+        issues.append("请先移除原门锁，再应用图纸锁孔")
+    if lock["kind"] in KNOWN.values() and "lockPlan" in sheet and not locks:
+        issues.append("未匹配有效的锁具模型或安装规则")
+    if lock["kind"]=="none" and picked:
+        issues.append("清单仍有门锁，请核对选配")
+    if lock["kind"] in TEMPLATES and any(r.get("code") in ("30199000155","30199000156")
+                                          and not r.get("depth") for r in sheet["rows"]):
+        issues.append("请核对原锁杆用量，不自动套用新锁")
+    existing=list(manual)
+    if b!=DEFAULT["brace"]:
+        for hole in manual:
+            if not hole["face"].startswith("door"):
+                continue
+            x,z,X,Z=box(hole)
+            if z<height-b["end"]+3 and Z>b["end"]-3 and any(x<cx+8 and X>cx-8 for cx in (inset,right)):
+                issues.append("弯角件与已有孔 "+hole["id"]+" 重叠")
+    for group in locks:
+        existing.extend(group.get("holes",()))
+    if fixture:
+        existing.extend(fixture.get("holes",()))
+    used={h["id"] for h in existing}
+    tags=(f"H{i}" for i in range(7001,8000) if f"H{i}" not in used)
+    pads=[("back",x,z,6) for x,z in core["studs"]]
+    pads.extend((f,spec["depth"]-core["earth"][0],core["earth"][1],5) for f in ("left","right"))
+    pads.extend(("back",x,z,9.1) for x in (20,spec["width"]-20) for z in (20,spec["height"]-20))
+    boxes=list(occupied_boxes(sheet,parts)) if cfg["vents"] or lock["kind"] in TEMPLATES else []
+    foam=sheet["linkage"]["settings"]
+    margin=max(18,foam.get("inset",17)+foam.get("radius",6) if foam.get("foam",True) else 0)
+    # Reserve existing through holes, welds, both braces and hardware, even when viewing a bare panel.
+    def obstacle(face,r,vent=False):
+        w,h=dims(spec,face)
+        x,z,X,Z=r
+        leaf=face.startswith("door")
+        if face=="door_right" and not dual:
+            return "柜型已变化，请重选门板"
+        if min(x,z,w-X,h-Z)<(margin if leaf else 12):
+            return "靠近折边或密封带"
+        if leaf and any(x<cx+7 and X>cx-7 and z<h-b["end"]+3 and Z>b["end"]-3 for cx in (inset,right)):
+            return "与门内弯角件重叠"
+        for side,a,c,t in pads:
+            if face==side and overlap(r,(a-t,c-t,a+t,c+t)):
+                return "与原孔或螺柱重叠"
+        for other in existing:
+            if other["face"]==face and overlap(r,box(other),.5):
+                return "与已有孔 "+other["id"]+" 重叠"
+        for side,rect,name in boxes:
+            if side==face and overlap(r,rect,.5):
+                return "与"+name+"重叠"
+        if vent and leaf:
+            for g in locks:
+                if g.get("face")!=face or "u" not in g:
+                    continue
+                a,c=g["u"],g["y"]
+                tall=62 if g["kind"]=="MS821" else 19
+                if overlap(r,(a-19,c-tall,a+19,c+tall)) or (g["kind"]=="MS821" and x<a+12 and X>a-12):
+                    return "与门锁或锁杆重叠"
+        if any(g["face"]==face and overlap(r,g["bounds"],1) for g in groups):
+            return "与其他孔组重叠"
+        return ""
+
+    def append(face,name,at,rect,rows,check=False,vent=False):
+        reason=obstacle(face,rect,vent)
+        if reason:
+            issues.append(name+" · "+reason)
+        if check and rows:
+            reviews.append(name)
+        for h in rows:
+            h["id"]=next(tags)
+        groups.append(dict(face=face,name=name,at=at,bounds=rect,ids=[h["id"] for h in rows],issue=reason))
+        holes.extend(rows)
+
+    kind=lock["kind"]
+    if kind in TEMPLATES:
+        u=width-lock["edge"]
+        v=height*lock["top"]/100
+        rows=make_lock(kind,door,u,v)
+        rectangles=[box(h) for h in rows]
+        extent=[f(r[i] for r in rectangles) for i,f in enumerate((min,min,max,max))]
+        append(door,kind,[u,v],extent,rows if lock["cut"] else [],True)
+        kits[kind+" 锁具（图纸示意）"]+=1
+    for n,row in enumerate(cfg["vents"]):
+        face=row["face"]
+        w,h=dims(spec,face)
+        u,v=round(w*row["x"]/100,6),round(h*row["z"]/100,6)
+        idx,kit=row["model"],row["kit"]
+        t=RULE["vents"][idx]
+        a,g=t["size"],t["pitch"]/2
+        if kit!="fan":
+            kits[t["name"]+" 过滤网"]+=2 if idx==5 and kit=="pair" else 1
+        if kit!="filter":
+            kits[t["fan"]+" 风机"]+=1
+        parts=[dict(type="rectangle",face=face,u=u,v=v,width=a,height=a)]
+        parts.extend(dict(type="circle",face=face,diameter=row["bore"],u=round(u+i*g,6),v=round(v+j*g,6))
+                     for i in (-1,1) for j in (-1,1))
+        r=g+max(5,row["bore"]/2)
+        append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts if row["cut"] else [],idx in (2,5),True)
+    if reviews:
+        # Browser round trips can reorder properties and turn 1.0 into 1.
+        data=[spec,core["gauge"],core["wrap"],b,lock,cfg["vents"],holes]
+        canonical=json.loads(encoded(data),parse_int=float)
+        token=sha256(json.dumps(canonical,sort_keys=True).encode()).hexdigest()
+    else:
+        token=""
+    return dict(config=cfg,double=dual,mirror=not dual and spec.get("hinge")=="right",
+                brace=dict(length=length,count=max(0,count),inset=inset,end=b["end"],endBore=6),
+                groups=groups,holes=openings.normalize(holes),issues=list(dict.fromkeys(issues)),
+                kits=[dict(name=k,perUnit=v,unit="件") for k,v in kits.items()],
+                check=token,pending=reviews if token!=cfg.get("approved","") else [])
+
+
+def describe(plan):
+    if not plan:
+        return "原图"
+    p=plan["config"]
+    b=plan["brace"]
+    data=[f'弯角件 长 {b["length"]:g} · 距边 {b["inset"]:g} · 端孔 Ø6']
+    faces=dict(door="左门" if plan.get("double") else "门板",door_right="右门",
+               left="左侧板",right="右侧板",back="背板")
+    if plan.get("mirror"):
+        faces.update(left="右侧板",right="左侧板")
+    kinds=dict(filter="滤网",fan="风机",pair="风机与滤网")
+    start=len(plan["groups"])-len(p["vents"])
+    for i,g in enumerate(plan["groups"]):
+        detail=g["name"]
+        if i>=start:
+            vent=p["vents"][i-start]
+            detail+=" "+kinds[vent["kit"]]+(f' Ø{vent["bore"]:g}' if vent["cut"] else "")
+        data.append(f'{detail} {faces[g["face"]]} {g["at"][0]:g} × {g["at"][1]:g} · {len(g["ids"])} 孔')
+    if plan["pending"]:
+        data.append("待核孔")
+    return "，".join(data)
+
+
+def attach(sheet, manual=(), parts=()):
+    core=sheet.get("structurePlan")
+    if not core:
+        return
+    data=plan(sheet,core,manual,sheet.get("lockPlan",()),sheet.get("fixingPlan"),parts)
+    sheet["structurePlan"]=dict(core,panels=data)
+
+
+def apply(payload, sheet, value, initial):
+    params=payload["parameters"]
+    if "panels" not in sheet.get("structurePlan",{}) and "panels" not in value["config"]:
+        return
+    linked=set(params.get("lockHoleIds",()))
+    manual=[h for h in params["holes"] if h["id"] not in linked]
+    data=plan(sheet,value,manual,payload.get("lockPlan",sheet.get("lockPlan",())),sheet.get("fixingPlan"),payload.get("assembly",()))
+    value["panels"]=data
+    if data["issues"] or data["pending"]:
+        need(initial," · ".join(data["issues"]) or "请技术岗核对图纸孔组后再生成。")
+        data["holes"]=[]
+        return
+    if "structureMachining" in params:
+        params["structureMachining"]["brace"]=data["config"]["brace"]
+    if data["holes"] and not value["issues"]:
+        params["fixingHoleIds"]=[h["id"] for h in data["holes"]]
+        params["holes"]=openings.normalize([*params["holes"],*data["holes"]])

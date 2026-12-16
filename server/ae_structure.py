@@ -2,6 +2,7 @@
 import math
 
 import ae_outfit
+import ae_panels
 import engineering_openings as openings
 import material_fittings
 from workspace_common import need
@@ -15,13 +16,15 @@ PAD = tuple(k for k in PROFILE["ranges"] if k.startswith("seal"))
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"pad"} == DEFAULT.keys(), "请检查基础结构设置。")
+    need(isinstance(raw, dict) and raw.keys()-{"pad","panels"} == DEFAULT.keys(), "请检查基础结构设置。")
     result = {}
     for k, (lo, hi) in RULE["ranges"].items():
         x = raw[k]
         need(type(x) in (float, int) and (lo <= x <= hi or k in ("door", "mount") and x == 0)
              and (k != "fold" or x in (0, 1, 2)), "板厚、折边或焊点尺寸超出范围。")
         result[k] = round(x, 2)
+    if "panels" in raw:
+        result["panels"] = ae_panels.options(raw["panels"])
     if "pad" in raw:
         pad = raw["pad"]
         need(isinstance(pad, dict) and set(pad) == set(PAD), "请检查密封胶位置。")
@@ -140,6 +143,7 @@ def plan(sheet, config, manual=(), stock=None):
 def attach(sheet, config, manual=(), stock=None):
     result = plan(sheet, config, manual, stock)
     sheet["structurePlan"] = result
+    ae_panels.attach(sheet, manual)
     for r in sheet["rows"]:
         if r.get("seal") and result["slots"]:
             r["seal"] = dict(issue=next((s["issue"] for s in result["slots"] if s["issue"]), ""),
@@ -160,6 +164,7 @@ def apply(payload, sheet, config, initial):
     params["openingGeometry"] = openings.MATERIAL_INTERSECTION
     params["structureMachining"] = dict(version=1, studs=value["studs"], earth=value["earth"],
                                         lip=value["config"]["lip"] if value["folded"] else 0)
+    ae_panels.apply(payload, sheet, value, initial)
 
 
 def boards(rows, layout):
@@ -212,6 +217,25 @@ def verify_mesh(model, params):
         check(a[1]-a[0],14)
         check(sum(b)/2,plan["earth"][0])
         check(sum(c)/2,plan["earth"][1])
+    if plan.get("brace"):
+        dual=params["configuration"]["kind"]=="double"
+        b=plan["brace"]
+        width=params["width"]
+        expected={"brace_left":b["inset"]+3.5,
+                  "brace_right":width/(2 if dual else 1)-b["inset"]-3.5-(35 if dual else 0)}
+        if dual:
+            expected.update({k+"_right":width-u for k,u in list(expected.items())})
+        if {k for k in parts if k.startswith("brace_")}!=set(expected):
+            raise ValueError("弯角件数量不符。")
+        for key,x in expected.items():
+            a,_,c=bounds(key)
+            check(c[0],b["end"])
+            check(c[1],params["height"]-b["end"])
+            check(a[1]-a[0],12)
+            pts=parts[key]["vertices"]
+            for z in (c[0]+6.5,c[1]-6.5):
+                if sum(abs((u-x)**2+(v-z)**2-9)<.1 for u,_,v in pts)<12:
+                    raise ValueError("弯角件端孔不符。")
     a,b,c = bounds("mount")
     check(a[1]-a[0],params["width"]-55)
     check(c[1]-c[0],params["height"]-35)

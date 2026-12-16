@@ -38,7 +38,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
 }
 export const fixedToBody = (m:Mount) => !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
-function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
+export function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
   const rule = { ...initialRule("panel"), face:hand };
   return { id:trialId(material.id,index), material, index, hardware:kind, direction, rule,

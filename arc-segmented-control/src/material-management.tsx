@@ -149,7 +149,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
             <Plus size={15} />从库中添加</Button>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
-          {trial && <FitStudio preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
+          {trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "configure", rows: [] })}>
@@ -453,7 +453,7 @@ function ManageDialog({ info, job, items, close, done }: {
                 {key === "move" ? "移至" + priceLabels[destination] : titles[key]}</Button>)}
             {one?.fitting && <Button type="button" size="sm" variant="secondary" disabled={busy}
               onClick={()=>setStudio(true)}><Box size={15}/>安装规则</Button>}
-            {one && studio && <FitStudio start={one.id} close={()=>setStudio(false)}/>}
+            {one && studio && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} start={one.id} close={()=>setStudio(false)}/>}
           </div>}
           {action === "scope" && <>
             <label className="mat-field">设置方式<select value={mode} disabled={busy} onChange={e => {

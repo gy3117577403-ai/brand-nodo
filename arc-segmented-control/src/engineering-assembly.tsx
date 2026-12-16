@@ -8,7 +8,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
-  onFixing:(settings:import("./fixing-layout").Fixing)=>void;
+  onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
   project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; draft?:CabinetDraft; items:TrialItem[];
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
@@ -20,7 +20,8 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
     if (!draft) return;
     const ac=new AbortController();
     const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal)
-      .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],structure:s.structurePlan,fixings:s.fixingPlan?.holes,issue:s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
+      .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[]],
+        issue:s.structurePlan?.panels?.issues[0]||(s.structurePlan?.panels?.pending.length?"请先在三维装配中核对图纸孔组。":"")||s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
       .catch(()=>{if(!ac.signal.aborted)update({key,groups:[],error:"联动孔预览不可用，请在三维装配核对。"});}),160);
     return ()=>{ac.abort();window.clearTimeout(timer);};
   },[key]);

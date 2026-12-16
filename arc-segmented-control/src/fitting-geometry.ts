@@ -4,6 +4,8 @@ import * as T from "three";
 import {seatCrossbar} from "./crossbar-geometry";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
+import {braces,frame,hardware,wrapPanel} from "./panel-geometry";
+import type {Face} from "./panel-layout";
 import { piercedPanel } from "./fitting-panel";
 import { prepareDrive } from "./lock-rig";
 import { defaultMotion, rodPosition, tongueDepth } from "./lock-motion";
@@ -56,11 +58,14 @@ const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", 
 function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
   const t=spec.structure?.wrap??2, dual=spec.model==="AE-202"&&spec.structure;
-  plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
+  const vent=spec.structure?.panels?.config.vents.length;
+  if(vent)wrapPanel(root,spec,"back",t,shell);
+  else plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
   for (const s of [0,1]) {
     const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??2;
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
-    plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
+    if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
+    else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
     plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     if(dual)socket(root,spec,dual,!!s);
@@ -100,6 +105,7 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
       plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
       plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
     }
+    if(spec.structure?.panels)continue;
     const inset=spec.model==="AE-202" && Boolean(s)===(hand==="left") ? 66 : 31;
     const rx = s ? w-inset : inset;
     plate(group, [rx,t+7.5,h/2],[12,15,h-54],fold);
@@ -112,6 +118,10 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
     plate(group, [x,11,y], [12,6,50], rail);
     pin(group,x,8.5,y,4.8,39,dark,true);
     for (const dz of [-20,20]) pin(group,x,8.5,y+dz,5,4,rail,true);
+  }
+  if(spec.structure?.panels){
+    const layer=frame(spec,spec.model==="AE-202"&&hand==="right"?"door_right":"door");
+    braces(layer,spec,spec.structure.panels.config);group.add(layer);
   }
   const stud = hand === "left" ? 53 : w-53;
   pin(group,stud,10,51,5,17,"#bda16a");
@@ -157,6 +167,14 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
       if(panel) {door.userData.sheet=object; door.userData.archived=true;}
     }
   }
+  const cfg=spec.structure?.panels?.config;
+  if(cfg)for(const f of ["door","door_right","left","right","back"] as Face[]){
+    if(spec.model==="AE-101"&&f==="door_right")continue;
+    const target=f==="door"?doors[spec.model==="AE-202"?"left":spec.hinge]:f==="door_right"?doors.right:base;
+    const layer=frame(spec,f);
+    hardware(layer,spec,cfg,f);
+    if(layer.children.length)target?.add(layer);
+  }
   return { base, doors };
 }
 /** Rebuild just the affected door skin. Keep both pivots, camera, hardware and the archived mesh intact. */
@@ -170,7 +188,7 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
     if (!sheet) continue;
     const face=spec.model==="AE-202"&&hand==="right"?"door_right":"door";
     const cuts=mounts.filter(m=>kindOf(m)&&m.hand===hand).flatMap(m=>lockPattern(m,spec));
-    const holes=[...(manual??[]).filter(h=>h.face===face),...cuts];
+    const holes=[...(manual??[]).filter(h=>h.face===face),...cuts,...(spec.structure?.panels?.holes??[]).filter(h=>h.face===face)];
     const dynamic=archived ? manual!==undefined : !!holes.length;
     const key=dynamic?JSON.stringify(holes):"";
     if (door.userData.sketchKey!==key) {

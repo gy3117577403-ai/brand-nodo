@@ -253,7 +253,7 @@ def apply(payload, sheet, override=None, *, initial=False):
     cuts = layout["holes"]
     if cuts:
         params.update(openingGeometry=openings.MATERIAL_INTERSECTION,
-                      fixingHoleIds=[h["id"] for h in cuts], holes=openings.normalize([*params["holes"], *cuts]))
+                      fixingHoleIds=[*params.get("fixingHoleIds",()),*(h["id"] for h in cuts)], holes=openings.normalize([*params["holes"], *cuts]))
     payload.update(fixingPlan=layout, fixingSettings=layout["settings"])
     if "materialBom" in payload:
         payload["materialBom"] = dict(payload["materialBom"], fixingPlan=layout)

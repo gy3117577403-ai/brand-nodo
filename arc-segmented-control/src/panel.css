@@ -1,0 +1,39 @@
+.arc-workbench-theme .panels-layout .fit-controls {scrollbar-gutter:stable}
+.panels-layout .fit-work>.fit-switch {white-space:nowrap}
+.panels-layout .fit-controls fieldset>select,.panels-layout .panels-fields select {
+  width:100%;min-width:0;font:inherit;font-size:13px;border:1px solid var(--fit-line);color:var(--fit-ink);
+  background:var(--fit-bg);padding:9px 6px;border-radius:9px;margin:4px 0 9px;height:39px;text-overflow:ellipsis
+}
+.panels-layout .panels-fields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:8px}
+.panels-layout .fit-controls label.panels-toggle {display:flex;gap:9px;align-items:center;justify-content:flex-start;
+  cursor:pointer;margin:11px 0;min-height:28px;color:var(--fit-ink)}
+.panels-layout .fit-controls label.panels-toggle input {accent-color:var(--fit-teal);height:17px;width:17px;margin:0;appearance:auto}
+.panels-layout .panels-tools {display:flex;gap:5px;margin-top:14px}
+.panels-layout .panels-tools button {flex:1;padding:8px 0;font-size:13px;border:1px solid var(--fit-line)}
+.panels-layout .panels-list {display:flex;gap:5px;flex-wrap:wrap;max-height:105px;overflow:auto}
+.panels-layout .panels-list button {background:var(--fit-bg);border-radius:8px;font-size:12px;gap:5px;padding:6px 8px}
+.panels-layout .panels-list span {color:var(--fit-soft);font-variant-numeric:tabular-nums}
+.panels-layout .panels-schedule {display:grid;gap:6px;margin-top:12px}
+.panels-layout .panels-schedule button {display:flex;justify-content:space-between;padding:12px;text-align:left;
+  background:var(--fit-bg);border:1px solid transparent}
+.panels-layout .panels-schedule b {font-weight:500;color:var(--fit-teal)}
+.panels-layout .panels-schedule small,.panels-layout .panels-source small,.panels-layout .panels-note {display:block;margin-top:4px}
+.panels-layout .panels-source {margin-top:18px;font-size:13px;line-height:1.6}
+.panels-layout .panels-source summary {cursor:pointer;margin-bottom:6px}
+.panels-layout .panels-list button[aria-pressed=true],.panels-layout .panels-schedule button[aria-pressed=true]{
+  color:var(--fit-teal);background:var(--fit-tint);box-shadow:inset 0 0 0 1px var(--fit-teal)}
+.panels-layout .panels-add {margin:9px 0}
+.panels-layout .fit-side fieldset {margin-top:12px}
+.panels-layout .fit-stage .core-pins[data-invalid] i {background:#ce4536}
+.auto-shell .inner-links button.inside-launch:first-child:nth-last-child(5) {flex:1 0 100%}
+.auto-shell .inner-links button.inside-launch:first-child:nth-last-child(5)~button {flex:1 0 calc(50% - 6px)}
+.auto-shell button.panels-check {color:var(--fit-teal);background:var(--fit-tint);padding:9px;width:100%;font-size:13px;border-radius:8px}
+.fit-links .fit-create.panels-entry {color:var(--fit-teal);border:1px solid var(--fit-line);background:var(--fit-bg)}
+@media(max-width:700px){
+ .panels-layout .fit-work>.fit-switch button {padding:6px 10px;min-width:0}
+ .panels-layout .inner-play {gap:8px}
+ .panels-layout .inner-play small {font-size:11px}
+ .panels-layout .fit-controls {scrollbar-gutter:auto}
+}
+.panels-stage .core-pins button::before {content:"";position:absolute;top:50%;right:50%;width:var(--lead,0px);height:1px;
+  transform-origin:right;transform:scaleX(var(--direction,1));background:#21615fd6;pointer-events:none;z-index:-1}

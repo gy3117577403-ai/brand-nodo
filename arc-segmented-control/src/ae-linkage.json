@@ -28,6 +28,23 @@
     "stripPitch":461, "lampPitch":366.98, "pitch":25, "railFirst":29.38,
     "railColumns":{"187":6,"227":7,"277":9,"327":11}
   },
+  "panels": {
+    "brace":{"inset":31,"end":30},
+    "lock":{"kind":"stock","count":1,"edge":52.5,"top":50,"bottom":25,"sync":true,"cut":true},
+    "templates": {
+      "MS705":[{"type":"profile","width":20.1,"height":20.1,"dy":0,"contour":[[10.05,-5.0556899,0],[10.05,5.0556899,0.161025784],[5.0556899,10.05,0],[-5.0556899,10.05,0.161025784],[-10.05,5.0556899,0],[-10.05,-5.0556899,0.161025784],[-5.0556899,-10.05,0],[5.0556899,-10.05,0.161025784]]}],
+      "MS713-C":[{"type":"rectangle","width":27,"height":85,"dy":-27.5}],
+      "MS830":[{"type":"circle","diameter":8,"dy":56},{"type":"rectangle","width":16,"height":26,"dy":37},{"type":"profile","width":18.5,"height":58.5,"dy":-10,"contour":[[-9.25,-20.5,0],[-4.25,-20.5,0],[-4.25,-25,1],[4.25,-25,0],[4.25,-20.5,0],[9.25,-20.5,0],[9.25,20.5,0],[4.25,20.5,0],[4.25,25,1],[-4.25,25,0],[-4.25,20.5,0],[-9.25,20.5,0]]},{"type":"circle","diameter":8,"dy":-120}]
+    },
+    "vents": [
+      {"name":"9801A","fan":"8025","size":82.5,"pitch":92,"bore":6},
+      {"name":"9802A","fan":"","size":94.5,"pitch":103.5,"bore":6},
+      {"name":"9803","fan":"1238","size":122,"pitch":131,"bore":5},
+      {"name":"9804","fan":"1725","size":175,"pitch":184,"bore":5},
+      {"name":"9805A","fan":"2206","size":223,"pitch":233,"bore":6},
+      {"name":"国产 9802","fan":"9225","size":92,"pitch":101.5,"bore":6}
+    ]
+  },
   "structure": {
     "defaults": {"edge":50,"end":27.5,"earthFront":42,"earthBase":30,"fold":0,"lip":15,"door":0,"mount":0},
     "ranges": {"edge":[46,5000],"end":[25,500],"earthFront":[8,5000],"earthBase":[8,5000],

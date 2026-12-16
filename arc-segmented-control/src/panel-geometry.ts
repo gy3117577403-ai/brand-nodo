@@ -1,0 +1,127 @@
+import * as T from "three";
+import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
+import {piercedPanel} from "./fitting-panel";
+import {drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
+import type {CabinetHole} from "./engineering-api";
+import type {Spec} from "./fitting-layout";
+
+export function solid(parent:T.Object3D,geo:T.BufferGeometry,color:string,x=0,y=0,z=0,line=false){
+  const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,metalness:.21,roughness:.6,side:T.DoubleSide}));
+  m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;
+  if(line)m.add(new T.LineSegments(new T.EdgesGeometry(geo,28),new T.LineBasicMaterial({color:"#2b4659",transparent:true,opacity:.36})));
+  parent.add(m);
+  return m;
+}
+function block(p:T.Object3D,w:number,t:number,h:number,color:string,x:number,y:number,z:number,r=0){
+  return solid(p,r?new RoundedBoxGeometry(w,t,h,2,r):new T.BoxGeometry(w,t,h),color,x,y,z);
+}
+function cylinder(p:T.Object3D,r:number,h:number,color:string,x:number,y:number,z:number){
+  return solid(p,new T.CylinderGeometry(r,r,h,32),color,x,y,z);
+}
+export function frame(s:Spec,face:Face){
+  const result=new T.Group(),where=physical(s,face);
+  if(face.startsWith("door")){
+    if(face==="door_right"||mirrored(s)){result.scale.x=-1;result.position.x=span(s,face).width;}
+  }else if(face==="back"){
+    result.position.set(mirrored(s)?s.width:0,s.depth,0);result.scale.set(mirrored(s)?-1:1,-1,1);
+  }else{
+    result.position.set(where==="right"?s.width:0,s.depth,0);
+    result.rotation.z=-Math.PI/2;
+    result.scale.y=where==="right"?-1:1;
+  }
+  return result;
+}
+export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
+  const rows=s.structure?.panels?.holes.filter(h=>h.face===f)??[];
+  const surf=frame(s,f),{width,height}=span(s,f);
+  const m=solid(surf,piercedPanel(width,height,t,false,rows),color,0,0,0,true);
+  surf.userData.surface=m.userData.surface=physical(s,f);
+  parent.add(surf);
+}
+export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
+  const {inset,end}=cfg.brace,length=s.height-2*end;
+  const {width,height}=span(s,"door"),t=s.gauge??2;
+  if(length<30)return;
+  const holes:CabinetHole[]=[6.5,length-6.5].map((v,i)=>({face:"brace",type:"circle",id:"e"+i,u:7,v,
+    diameter:6,anchor:"left",anchorV:"bottom"}));
+  const n=Math.floor((length-65)/25)+1;
+  const flange=holes.slice();
+  for(let i=0;i<n;i++)flange.push({...holes[0],id:"r"+i,v:length/2+(i-(n-1)/2)*25,diameter:4.2} as CabinetHole);
+  for(const i of [0,1]){
+    const root=new T.Group(),cx=i?width-inset-(s.model==="AE-202"?35:0):inset;
+    const paint=active[0]==="b"?invalid?"#db6657":"#25938f":"#879ea8";
+    root.scale.x=i?-1:1;root.position.set(cx-6*root.scale.x,t,(height-length)/2);
+    root.userData.pick="b"+i;
+    solid(root,piercedPanel(12,length,1.5,false,holes),active[0]==="b"?"#254959":"#627583",0,0,0,true);
+    block(root,1.5,12,length,paint,.75,7.5,length/2);
+    solid(root,piercedPanel(12,length,1.5,false,flange),paint,0,13.5,0,true);
+    parent.add(root);
+  }
+}
+function fan(root:T.Group,r:number,y:number){
+  const ring=new T.Shape();
+  ring.absarc(0,0,r,0,2*Math.PI,false);
+  const bore=new T.Path();bore.absarc(0,0,r*.91,0,2*Math.PI,true);ring.holes.push(bore);
+  const thickness=Math.min(32,r*.52);
+  solid(root,new T.ExtrudeGeometry(ring,{depth:thickness,bevelEnabled:false,curveSegments:32}),"#334354",0,y+thickness,0).rotation.x=Math.PI/2;
+  for(let j=0;j<7;j++){
+    const blade=new T.Shape();
+    blade.moveTo(.22*r,0);blade.bezierCurveTo(.54*r,-.02*r,.75*r,-.2*r,.88*r,-.1*r);
+    blade.bezierCurveTo(.9*r,.14*r,.63*r,.47*r,.18*r,.15*r);
+    const mesh=solid(root,new T.ExtrudeGeometry(blade,{depth:2,bevelEnabled:false}),"#526c7e",0,y+thickness*.49,0);
+    mesh.rotation.set(Math.PI/2,0,j*Math.PI*2/7);mesh.rotateX(.24);
+  }
+  cylinder(root,r*.32,thickness*.8,"#263846",0,y+thickness*.5,0);
+  cylinder(root,r*.21,thickness*.9,"#688590",0,y+thickness*.5,0);
+}
+export function ventilation(v:Vent,id:string,t:number,spread=0,active=false){
+  const root=new T.Group(),drawing=drawings.vents[v.model],a=drawing.pitch+10,r=drawing.size/2;
+  root.userData.pick=id;
+  const trim=active?"#117e80":"#435767";
+  if(v.kit!=="fan"){
+    const y=-spread-4;
+    for(const d of [-1,1]){
+      block(root,8,8,a,trim,d*(a-8)/2,y,0,1.4);
+      block(root,a-16,8,8,trim,0,y,d*(a-8)/2,1.4);
+    }
+    block(root,a-14,2,a-14,"#273945",0,y+2,0);
+    const n=Math.max(7,Math.floor((a-20)/8));
+    for(let i=0;i<n;i++)block(root,a-14,6,(a-18)/n*.65,"#dce7ed",0,y-2,(i-(n-1)/2)*(a-18)/n,.65).rotation.x=.32;
+  }
+  if(v.kit!=="filter"){
+    const m=new T.Group();root.add(m);
+    fan(m,r,t+spread);
+    if(v.kit==="pair"&&v.model===5){
+      const inner=ventilation({...v,kit:"filter",cut:false},id,t);
+      inner.rotation.z=Math.PI;
+      inner.position.y=t+spread*1.55+Math.min(32,r*.52);
+      m.add(inner);
+    }
+  }
+  if(v.cut&&v.kit!=="fan")for(const x of [-1,1])for(const z of [-1,1])
+    cylinder(root,v.bore/2,1.5,"#92abbc",x*drawing.pitch/2,-8-spread,z*drawing.pitch/2);
+  return root;
+}
+export function outlineLock(kind:string){
+  // These are drawing locators, never substituted for a catalog mesh.
+  const obj=new T.Group(),small=kind==="MS705",big=kind==="MS830";
+  const z=small?0:big?-32:-27.5,h=small?30:big?196:95;
+  block(obj,small?30:36,7,h,"#b27a39",0,-4,z,3);
+  if(!small)block(obj,20,10,h*.7,"#efc58e",0,-11,z,4);
+  cylinder(obj,7,6,"#72513a",0,-14,small?0:z+h*.22);
+  return obj;
+}
+export function hardware(parent:T.Object3D,s:Spec,cfg:PanelSettings,face:Face,selected="",spread=0){
+  const {width,height}=span(s,face);
+  cfg.vents.forEach((item,i)=>{
+    if(item.face!==face)return;
+    const key="v"+i,t=face.startsWith("door")?s.gauge??2:s.structure?.wrap??1.5;
+    const v=ventilation(item,key,t,selected===key?spread:0,selected===key);
+    v.position.set(item.x*width/100,0,item.z*height/100);parent.add(v);
+  });
+  if(face===mainFace(s)&&cfg.lock.kind in drawings.templates){
+    const lock=outlineLock(cfg.lock.kind);
+    lock.position.set(width-cfg.lock.edge,0,height*cfg.lock.top/100);
+    lock.userData.pick="l0";parent.add(lock);
+  }
+}

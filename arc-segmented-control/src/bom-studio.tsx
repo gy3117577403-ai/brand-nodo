@@ -24,22 +24,22 @@ import "./bom.css";
 
 type Link = { context:{quote:string;line:string}; sheet:Sheet; plan:Plan; items:PriceRecord[]; templates:Version[];
   compute:(plan:Plan, signal?:AbortSignal)=>Promise<Sheet>; apply:(plan:Plan)=>void };
-type Props={link?:Link;info:MaterialCatalog; scope:string;initial?:PreviewStart;close:()=>void};
+type Props={trial?:Draft;link?:Link;info:MaterialCatalog; scope:string;initial?:PreviewStart;close:()=>void};
 const tabs = {actual:"实际配置",assembly:"三维装配",bom:"BOM 清单",log:"调整记录"};
 type Exit = "new"|"close"|Version;
 
-export function BomStudio({info,scope,initial,close,link}:Props) {
+export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   const {items:library,error:loadError}=useParts(!link);
   const items=link?.items||library;
   const [draft,setDraft]=useState<Draft>(()=>link ? {document:link.sheet.document,revision:link.sheet.revision,
     title:link.sheet.title,units:link.sheet.units,spec:link.sheet.spec,steps:link.plan.steps,template:link.plan.template}
-    :freshDraft(info,scope,initial));
+    :trial??freshDraft(info,scope,initial));
   const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
   const [tuning,setTuning]=useState<LinkSettings>();
   const [focusItem,showItem]=useState<{id:string;index?:number}>();
-  const [page,setPage]=useState<Page>("actual");
+  const [page,setPage]=useState<Page>(trial?"assembly":"actual");
   const [panel,setPanel]=useState<Panel>();
   const [busy,setBusy]=useState(false);
   const [readonly,setReadonly]=useState(false);
@@ -47,7 +47,7 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
   const [versions,setVersions]=useState<Version[]>();
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
-  const [dirty,setDirty]=useState(!!initial?.selected.length);
+  const [dirty,setDirty]=useState(!!trial||!!initial?.selected.length);
   const [discard,setDiscard]=useState<Exit>();
   const focus=useRef(document.activeElement as HTMLElement);
   const area=useRef<HTMLDivElement>(null);
@@ -230,7 +230,18 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
       if(issue||!output.structurePlan)throw new Error(issue||"请核对柜体规格");
       setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已调整基础结构");
     };
-    const props={sheet:preview,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
+    const onPanels=readonly?undefined:async(settings:LinkSettings,reselect:boolean)=>{
+      if(locked||!sheet?.linkage)throw new Error("清单正在更新");
+      const step:Step={type:"linkage",id:sheet.spec.model,settings,panelLock:reselect,reason:"调整门板与通风",
+        spec:draft.spec,units:draft.units,performed:new Date().toISOString()};
+      const next={...draft,steps:[...draft.steps,step]};
+      const output=await compute(next),plan=output.structurePlan?.panels;
+      const issue=plan?.issues[0]||output.lockPlan?.find(v=>v.issue)?.issue;
+      if(issue||!plan)throw new Error(issue||"请重新核对柜体规格");
+      setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新门板与通风");
+      showItem(undefined);
+    };
+    const props={sheet:preview,onPanels,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

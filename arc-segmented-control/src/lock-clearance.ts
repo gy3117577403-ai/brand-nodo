@@ -160,10 +160,11 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       panel.panel=hand; // the mounting hole is checked separately
       obstacles.push(move(panel));
       for(const s of [0,1]) {
-        const d=dual && Boolean(s)===(hand==="left")?66:31;
+        const b=spec.structure?.config.panels?.brace;
+        const d=(b?.inset??31)+(dual && Boolean(s)===(hand==="left")?35:0);
         obstacles.push(move(part("门折边",s?w-1:1,8,h/2,2,14,h)),
           move(part("门折边",w/2,8,s?h-1:1,w,14,2)),
-          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h-54)));
+          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(b?.end??30))));
       }
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));

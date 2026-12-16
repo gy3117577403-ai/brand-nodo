@@ -348,7 +348,7 @@ def modular(module):
 
 
 ADAPTERS = {
-    "modular": modular, "formed_template": structure.formed_template,
+    "drawings": structure.sheet_title, "modular": modular, "formed_template": structure.formed_template,
     "assembly_template": structure.assembly_template, "source_design": structure.drawing,
     "reference_models": reference_models, "reference_drawing": reference_drawing, "formed_drawing": formed_drawing,
     "cut_shapes": cut_shapes, "features": features, "flats": flats, "structural_keepouts": keepouts,

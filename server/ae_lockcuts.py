@@ -3,6 +3,7 @@ from hashlib import sha256
 
 import ae_fixings
 import ae_linkage
+import ae_panels
 import engineering_openings as openings
 import material_fittings as fit
 from workspace_common import encoded, need
@@ -16,6 +17,9 @@ def pattern(model, face, u, v, c=0):
     def item(kind, offset=0, **values):
         return dict(type=kind, face=face, u=round(u, 6), v=round(v+offset, 6), **values)
     need(0 <= c <= .5, "锁孔单边余量应为 0 至 0.5 mm。")
+    if model in ae_panels.TEMPLATES:
+        need(not c, "图纸锁孔按原轮廓加工。")
+        return ae_panels.make_lock(model,face,u,v)
     if model == "MS813":
         return [item("rectangle", width=21.2+2*c, height=21.2+2*c)]
     need(model == "MS821", "没有匹配的锁孔图纸。")
@@ -75,6 +79,8 @@ def explicit(db, company, payload):
 
 def ensure_resolved(payload):
     need(not payload.get("structurePlan", {}).get("issues"), "请核对基础结构与槽口位置。", 409)
+    work = payload.get("structurePlan",{}).get("panels",{})
+    need(not work.get("issues") and not work.get("pending"),"请先核对门板与通风孔组。",409)
     fixture = payload.get("fixingPlan", {})
     need(not fixture.get("issues"), "请先核对安装件位置，生成新修订。", 409)
     need(not fixture.get("outfit", {}).get("pending"), "请技术岗核对底座与防雨顶孔位。", 409)
@@ -126,7 +132,12 @@ def resolve(sheet, parts, overrides):
             key = row["id"]+"/"+str(i)
             custom = overrides.get(key, {}).get("rule") or (specific[i] if i < len(specific) else None)
             rule = dict(custom or base)
-            if not custom and i % 2 and model == "AE-202":
+            if not custom and sheet.get("structurePlan",{}).get("panels"):
+                rule = ae_panels.lock_rule(rule,kind,i,count,ae_panels.selected(sheet))
+                if kind=="MS813" and model=="AE-202" and rule!=base:
+                    rule=fit.rule(rule,"lock")
+            if not custom and i % 2 and model == "AE-202" and not (
+                    count==2 and kind=="MS813" and sheet.get("structurePlan",{}).get("panels")):
                 rule["face"] = "left" if rule["face"] == "right" else "right"
             rows.append(locate(sheet, key, kind, definition["size"], rule))
     return rows
@@ -156,7 +167,8 @@ def locate(sheet, key, kind, size, rule):
     if min(x, width-x) < w/2 or min(y, height-y) < h/2 or spec["depth"] < size[2]:
         checks.append("锁体超出门板或柜内空间")
     radius = 16.7 if big else 13
-    if abs(edge-(66 if dual else 31)) <= 8+radius or abs(width-edge-31) <= 8+radius:
+    inset = ae_panels.selected(sheet)["brace"]["inset"]
+    if abs(edge-inset-(35 if dual else 0)) <= 8+radius or abs(width-edge-inset) <= 8+radius:
         checks.append("与门内加强件重叠")
     if cfg.get("foam") and min(edge-(9.25 if big else 10.6)-allowance,
                                width-edge-radius, y-h/2, height-y-h/2) < cfg["inset"]+cfg["radius"]:
@@ -215,7 +227,11 @@ def plan(sheet, parts=(), overrides=None, manual=()):
             gauge = sheet.get("structurePlan", {}).get("gauge", {}).get("door", 2)
             if gauge != 2:
                 key.append(float(gauge))
-            token = sha256(encoded([key, group["id"], group["rule"], holes]).encode()).hexdigest()
+            # A JSON client sends e.g. 75.0 back as 75. Preserve old tokens outside panel edits.
+            signed=group["rule"]
+            if ae_panels.selected(sheet)["lock"]["kind"]=="MS813":
+                signed={k:float(v) if type(v) in (int,float) else v for k,v in signed.items()}
+            token = sha256(encoded([key, group["id"], signed, holes]).encode()).hexdigest()
             group["check"] = token
             group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token
     return groups

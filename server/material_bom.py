@@ -6,6 +6,7 @@ import json
 import re
 
 import ae_linkage
+import ae_panels
 import ae_fixings
 import ae_hinges
 import ae_lockcuts
@@ -243,7 +244,7 @@ def exceptions(edits, spec, items, info, warnings):
             if not compatible(items.get(target), spec, info) or e.get("unit", items[target]["unit"]) != items[target]["unit"]:
                 warnings.append(e["label"] + " 不适用当前柜型、材质或单位，请恢复该调整或改回原参数。")
                 continue
-            if action != "quantity":
+            if action != "quantity" or e.get("fixedLock"):
                 selected.append(target)
             if "qty" in e:
                 quantities[target] = e["qty"]
@@ -380,6 +381,61 @@ def freeze(result, now):
         event.update(created=now, actor=result["actor"])
 
 
+def reset_panel_selection(edits,cmd,spec,items):
+    # Editing the lock from the existing BOM picker takes precedence over a previous studio
+    # selection. Keep the unrelated brace and ventilation settings on that same sheet.
+    if spec["model"] not in standards.AE["doors"]:
+        return
+    key=ae_linkage.slot(spec["model"])
+    link=edits.get(key)
+    if not link or cmd.get("type") not in ("add","replace","quantity","remove","group","restore"):
+        return
+    settings=link["settings"]
+    fixing=settings.get("fixing",{})
+    core=fixing.get("structure",{})
+    panel=core.get("panels")
+    if not panel or panel["lock"]["kind"]=="stock":
+        return
+    old=edits.get(string(cmd.get("id"),170),{}) if cmd["type"]=="restore" else cmd
+    if not any(items.get(string(old.get(k),170),{}).get("code") in ae_panels.KNOWN for k in ("id","target")):
+        return
+    new=dict(panel,lock=ae_panels.DEFAULT["lock"])
+    new.pop("approved",None)
+    edits[key]=dict(link,settings=dict(settings,fixing=dict(fixing,structure=dict(core,panels=new))))
+
+
+def select_door_lock(edits, lock, base, spec, info, items, prices):
+    """Replace the exclusive lock group in one edit. Recalculate its dependent rods normally."""
+    def model(item):
+        return ae_lockcuts.MODELS.get((item.get("code"),item.get("modelCode")))
+    for key,edit in list(edits.items()):
+        if edit["type"] in ("linkage","assembly"):
+            continue
+        if model(items.get(edit["id"],{})) or model(items.get(edit.get("target"),{})):
+            edits.pop(key)
+    kind=lock["kind"]
+    if kind=="stock":
+        return
+    current=calculate(info,items,spec,1,edits,base) if edits else base
+    fitted=[r for r in current["rows"] if not r["depth"] and model(r)]
+    need(len(fitted)<=1,"清单有多种门锁，请先核对用量。")
+    old=fitted[0]["id"] if fitted else ""
+    if kind not in ae_panels.KNOWN.values():
+        if old:
+            apply(edits,dict(type="group" if fitted[0]["group"] else "remove",id=old),current,spec,info,items,prices)
+        return
+    targets=[k for k,item in items.items() if model(item)==kind and compatible(item,spec,info)
+             and item["modelCode"].endswith("-STAINLESS")==(spec["material"]=="stainless")]
+    need(len(targets)==1,"请先核对该材质的 "+kind+" 价档和模型。")
+    key=targets[0]
+    cmd=dict(type="quantity" if old==key else "replace" if old else "add",id=old or key,target=key,qty=lock["count"])
+    apply(edits,cmd,current,spec,info,items,prices)
+    # Explicit lock selection stays on the chosen model when height crosses the standard rule.
+    if old==key:
+        edit=edits["part:"+key]
+        edit.update(fixedLock=True,group=fitted[0]["group"],target=key)
+
+
 def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
@@ -403,7 +459,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             latest = calculate(info, items, at, at_units, edits, base) if edits else base
         before = latest
         last_spec, last_units = at, at_units
+        reset_panel_selection(edits,cmd,at,items)
         label = apply(edits, cmd, before, at, info, items, prices)
+        if cmd["type"]=="linkage" and cmd.get("panelLock") is True:
+            core=edits[ae_linkage.slot(at["model"])]["settings"].get("fixing",{}).get("structure",{})
+            need("panels" in core,"缺少门板设置。")
+            select_door_lock(edits,core["panels"]["lock"],base,at,info,items,prices)
         latest = calculate(info, items, at, at_units, edits, base)
         reason = string(cmd.get("reason"), 180) or LABELS[cmd["type"]]
         performed = string(cmd.get("performed"), 40)
@@ -428,7 +489,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                   cabinet=cabinet)
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
-        ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
+        ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
         configured = fixing_settings or result["linkage"]["settings"].get("fixing", {})
         modeled = any(r.get("modelCode") for r in items.values())
@@ -444,5 +505,11 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         if any((item.get("code"), item.get("modelCode")) in ae_lockcuts.MODELS for item in items.values()):
             result["lockPlan"] = ae_lockcuts.plan(result, project_parts, lock_rules)
+        if result.get("structurePlan"):
+            ae_panels.attach(result,parts=project_parts)
+            work = result["structurePlan"]["panels"]
+            result["warnings"].extend(x for x in work["issues"] if x not in result["warnings"])
+            if work["kits"]:
+                result["total"] = result["cost"] = result["difference"] = None
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

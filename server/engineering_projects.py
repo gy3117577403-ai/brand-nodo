@@ -11,6 +11,7 @@ import ae_lockcuts
 import ae_hinges
 import ae_fixings
 import ae_structure
+import ae_panels
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -358,6 +359,8 @@ def matching_plate_specs(preview, draft):
     layout = spec.get("structurePlan")
     if core and (not layout or any(layout["config"][k] != core[k] for k in ae_structure.DEFAULT)):
         return False
+    if core and core.get("panels",ae_panels.DEFAULT)["brace"]!=layout["config"].get("panels",ae_panels.DEFAULT)["brace"]:
+        return False
     if layout and any(spec["sheetStock"].get(k, {}).get("thickness") != draft["sheetStock"].get(k, {}).get("thickness")
                       for k in stock.STOCK_KEYS):
         return False
@@ -392,6 +395,10 @@ def start_plate_review(db, row, task, version, exchange):
         settings = ae_fixings.options(config or ae_fixings.DEFAULT)
         if "structure" not in settings and active_layout and original["model"] == draft["model"]:
             settings["structure"] = active_layout["config"]
+        core = settings.get("structure", {})
+        if "panels" in core:
+            bare = dict(ae_panels.DEFAULT,brace=core["panels"]["brace"])
+            settings["structure"]=dict(core,panels=bare)
         plate = dict(spec=dict(model=draft["model"], thickness=proposal["thickness"], **dims),
                      linkage={"settings":{}}, rows=[])
         ae_structure.apply(payload, plate, settings, False)
@@ -574,7 +581,9 @@ def preview_assembly(db, company, member, reference, data):
     if sheet.get("hingePlan"):
         sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
                                                       ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
-    return quote_bom.for_technical(dict(sheet, lockPlan=ae_lockcuts.plan(sheet, parts, overrides, manual)))
+    sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
+    ae_panels.attach(sheet,manual,parts)
+    return quote_bom.for_technical(sheet)
 
 
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):
@@ -667,7 +676,7 @@ def local_bom(db, company, member, reference, revision):
     payload = json.loads(source["payload"])
     parts = payload.get("assembly", [])
     sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None,
-                                           lock_rules=payload.get("lockRules"))
+                                           lock_rules=payload.get("lockRules"),fixing_settings=payload.get("fixingSettings"))
     # Never present a recalculated template hole as a manufactured opening on an older revision.
     sheet["lockPlan"] = payload.get("lockPlan", [])
     ae_fixings.read_archive(sheet, payload)

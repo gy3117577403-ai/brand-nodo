@@ -16,6 +16,7 @@ import ae_hinges
 import ae_fixings
 import ae_crossbars
 import ae_structure
+import ae_panels
 from workspace_common import encoded, need, string
 
 
@@ -237,6 +238,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
                 f" · {rule['turn']*90}° · {mode}{status}")
 
     append("基础结构", *(ae_structure.describe(p.get("structurePlan")) for p in (previous, proposal)))
+    append("门板与通风", *(ae_panels.describe(p.get("structurePlan",{}).get("panels")) for p in (previous,proposal)))
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
     if any(p.get("crossbars") for p in plans):
         append("1U 面板与支架", *(ae_crossbars.describe(p["crossbars"]) if p.get("crossbars") else "无" for p in plans))
@@ -266,7 +268,10 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             new_text += " · 轮廓已调整" if same_measurements else " · 原始值有变动"
         linked = any(key in v["parameters"].get("lockHoleIds", []) for v in (previous, proposal))
         fixing = any(key in v["parameters"].get("fixingHoleIds", []) for v in (previous, proposal))
-        append(("联动锁孔 " if linked else "安装孔 " if fixing else "孔位 ") + key, old_text, new_text)
+        source=next((g["name"] for p in (proposal,previous) for g in
+                     p.get("structurePlan",{}).get("panels",{}).get("groups",[]) if key in g["ids"]),None)
+        prefix=source+" · " if source else "联动锁孔 " if linked else "安装孔 " if fixing else "孔位 "
+        append(prefix + key, old_text, new_text)
     return entries
 
 

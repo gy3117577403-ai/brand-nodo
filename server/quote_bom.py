@@ -6,6 +6,7 @@ import ae_linkage
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
+import ae_panels
 import material_bom as bom
 import material_catalog
 import material_standards as rules
@@ -236,7 +237,16 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     old = selected(original)
     previous = {p["id"]: p["perUnit"] for p in old}
     actual = {p["id"]: p["perUnit"] for p in parts}
-    if prior and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
+    panel=(fixing_settings or {}).get("structure",{}).get("panels")
+    old_panel=(prior or {}).get("structurePlan",{}).get("config",{}).get("panels",ae_panels.DEFAULT)
+    def choice(p):
+        return p["lock"]["kind"],p["lock"]["count"]
+    reselect=panel and choice(panel)!=choice(old_panel)
+    if reselect and old_panel["lock"]["kind"]=="stock":
+        active=(prior or {}).get("lockPlan") or []
+        if active and choice(panel)==(active[0]["kind"],len(active)):
+            reselect=False
+    if prior and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
         # A moved MS821 can change rod lengths without changing the sales selection or its prices.
         linkage = prior.get("linkage")
         if not linkage:
@@ -244,8 +254,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         # A position-only change uses the original prices, model versions, fitting rules and gaps.
         # Keep the archived rows untouched until a new revision is reviewed.
         sheet = dict(prior, rows=[dict(r) for r in prior["rows"]], actor=actor, comparison=[])
-        ae_linkage.attach(sheet, linkage, parts, lock_rules)
-        sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
+        ae_linkage.attach(sheet, linkage, parts, lock_rules, fixing_settings or prior.get("fixingPlan",{}).get("settings"))
         fixing_edit = False
         if "fixingPlan" in prior or "structurePlan" in prior or fixing_settings:
             previous = prior.get("fixingPlan", {})
@@ -256,6 +265,16 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             layout = ae_fixings.attach(sheet, config, structure="structurePlan" in prior or "structure" in (config or {}),
                                       stock=fields.get("sheetStock"))
             fixing_edit = bool(layout) and layout["settings"] != previous.get("settings")
+        sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
+        ae_panels.attach(sheet,parts=parts)
+        if sheet.get("structurePlan",{}).get("panels",{}).get("kits"):
+            sheet["total"] = sheet["cost"] = sheet["difference"] = None
+        elif prior.get("structurePlan",{}).get("panels",{}).get("kits") and sheet.get("known") is not None and not sheet.get("missing"):
+            current=sheet.get("fixingPlan",{})
+            if not any(current.get(k,{}).get("kits") for k in ("outfit","innerDoor")):
+                sheet["total"]=sheet["known"]
+                sheet["cost"]=bom.amount(bom.decimal(sheet["known"])/units)
+                sheet["difference"]=bom.delta(sheet["standardCost"],sheet["cost"])
         core_edit = sheet.get("structurePlan") != prior.get("structurePlan")
         hinge_edit = False
         if "hingePlan" in prior or hinge_settings:
@@ -273,6 +292,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
                 reason = "按工程定位更新柜内横装位置，固定支承待核"
         if core_edit:
             label, reason = "基础结构", "按工程定位更新安装板、焊点或槽口配合"
+        if sheet.get("structurePlan",{}).get("panels",{}).get("config") != prior.get("structurePlan",{}).get("panels",{}).get("config"):
+            label, reason = "门板与通风", "按工程定位更新弯角件、门锁及通风孔组"
         sheet["events"] = [dict(type="linkage", label=label, reason=reason, changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)
@@ -295,6 +316,12 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     moves = reconcile(roots(sheet), old, parts, "技术调整选配")
     if moves:
         sheet = evaluate(moves)
+    panels=(fixing_settings or {}).get("structure",{}).get("panels")
+    if panels and (reselect or panels["lock"]["kind"]!="stock") and not any(
+            p.get("code") in ae_panels.KNOWN for p in parts):
+        settings=dict(sheet["linkage"]["settings"],fixing=fixing_settings)
+        sheet=evaluate([*moves,dict(type="linkage",id=spec["model"],settings=settings,panelLock=True,
+                                    reason="按工程门板更新门锁")])
     # A changed cabinet can turn a manually placed option into a standard part.
     # Never silently change the count or bind a different model to that placement.
     actual_rows = {r["id"]: r for r in roots(sheet)}

@@ -489,6 +489,33 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def test_panel_drawings_require_technical_review_and_preserve_unedited_revision(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config,vent
+        key,view,draft=self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+        draft["fixingSettings"]=config("MS830",[vent(2,"left")],edge=38)
+        work=self.project(key,"/assembly",draft)["structurePlan"]["panels"]
+        self.assertEqual(work["pending"],["MS830","9803 · 1"])
+        old=self.project(key,"/bom",{"revision":1})
+        self.assertFalse(old.get("structurePlan",{}).get("panels"))
+        saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
+        self.denied(422,lambda:self.project(key,"/generate",{"version":saved["version"]}))
+        draft["fixingSettings"]["structure"]["panels"]["approved"]=work["check"]
+        saved=self.project(key,"/draft",{**saved,"value":draft})
+        checked=self.project(key,"/assembly",saved["value"])["structurePlan"]["panels"]
+        self.assertFalse(checked["pending"])
+        review=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        result=self.project(key,"/generate",{"version":saved["version"],"confirmation":review["confirmation"]})
+        out=result["workingPreview"]
+        self.assertEqual(out["revision"],2)
+        self.assertEqual(out["holes"],[])
+        self.assertEqual(len(out["structurePlan"]["panels"]["holes"]),9)
+        self.assertEqual(self.project(key)["activeRevision"],1)
+
     def test_live_assembly_uses_unsaved_dimensions_without_writing_or_submitting(self):
         from test_quote_bom import library
         library(self.server.db_path)
