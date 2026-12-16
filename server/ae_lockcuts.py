@@ -1,5 +1,6 @@
 """AE lock cuts. Only server-resolved fitting instances can own machining geometry."""
 from hashlib import sha256
+from math import cos, sin, radians
 
 import ae_fixings
 import ae_linkage
@@ -204,6 +205,36 @@ def touches(a, b):
         abs(a[axis]-b[axis])*2 <= size(a, dim)+size(b, dim)+1e-6
         for axis, dim in (("u", "width"), ("v", "height")))
 
+def tongue_clearance(sheet, group):
+    """Match the default 0..90 degree release sweep in lock-clearance.ts."""
+    if group["kind"]!="MS813" or sheet["spec"]["model"]!="AE-101":
+        return ""
+    layout=sheet.get("fixingPlan",{})
+    wrap=sheet.get("structurePlan",{}).get("wrap",sheet["spec"]["thickness"])
+    front=20+wrap+.5
+    hand=group["hand"]
+    for part in layout.get("interior",{}).get("parts",()):
+        if part["position"]["face"]!=("right" if hand=="left" else "left"):
+            continue
+        x,y,z,X,Y,Z=part["bounds"]
+        if y>=front+4.49 or Y<=front+.01:
+            continue
+        # Project the rotating 53 x 20 tongue into the rail's X/Z plane.
+        a,b=26.495,9.995
+        ex,ez=(X-x)/2-.005,(Z-z)/2-.005
+        for i in range(91):
+            r=radians(180+i if hand=="left" else -i)
+            c,s=cos(r),sin(r)
+            dx=group["x"]+2.5-17.5*c-(x+X)/2
+            dz=group["y"]+3-17.5*s-(z+Z)/2
+            if (abs(dx)<=ex+a*abs(c)+b*abs(s) and abs(dz)<=ez+a*abs(s)+b*abs(c)
+                    and abs(dx*c+dz*s)<=a+ex*abs(c)+ez*abs(s)
+                    and abs(dz*c-dx*s)<=b+ex*abs(s)+ez*abs(c)):
+                moment=f"解锁约 {round(i/90*100)}% 时" if i else "关门时"
+                return moment+"锁舌与"+part["name"]+"重叠"
+    return ""
+
+
 def plan(sheet, parts=(), overrides=None, manual=()):
     if not sheet.get("linkage"):
         return []
@@ -226,6 +257,8 @@ def plan(sheet, parts=(), overrides=None, manual=()):
                and abs(g["y"]-group["y"]) < sum(117 if v["kind"] == "MS821" else 35
                                                  for v in (g, group))/2 for g in groups if g is not group):
             group["issue"] = "锁具安装位置重叠"
+        if not group["issue"]:
+            group["issue"]=tongue_clearance(sheet, group)
         prior.extend(holes)
         if group["face"] == "door_right" and group["kind"] == "MS813" and holes:
             spec = sheet["spec"]

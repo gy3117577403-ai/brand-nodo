@@ -114,6 +114,8 @@ def obstacles(spec, manual, wrap, stations, outside, core=None):
         a = hole.get("width", hole.get("diameter", 0))
         b = hole.get("height", hole.get("diameter", 0))
         if face in OPPOSITE:
+            if reverse:
+                face = OPPOSITE[face]
             x, y = hole["v"], d-hole["u"]
             a, b = b, a
         else:
@@ -132,9 +134,14 @@ def obstacles(spec, manual, wrap, stations, outside, core=None):
     return result
 
 
-def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=None):
+def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=None, levels=()):
     zones = limits(spec, stock, wrap)
     blocks = obstacles(spec, manual, wrap, stations, outside, core)
+    # The AE hinge mesh reaches 44.1 mm from the front. Use the same levels as the door.
+    hands = ("left", "right") if spec["model"]=="AE-202" else (spec["hinge"],)
+    for hand in hands:
+        for z in levels:
+            blocks.append(dict(face=hand,u=z,y=22.05,a=60,b=44.1,title="铰链",bore=0))
     parts, issues = [], []
     def fail(part, message):
         if not part["issue"]:

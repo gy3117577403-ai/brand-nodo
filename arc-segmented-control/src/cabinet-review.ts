@@ -46,6 +46,10 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   const add=(kind:Kind,face:string,owner:string,u:number,v:number,detail:string,pending=false,
     id="",width=0,height=0,shape="point")=>{
     const state=kind==="定位"?"不加工":kind==="原图"?"原图保留":pending?"待技术复核":"方案";
+    if(kind==="种焊"&&!width){
+      const diameter=Number(/^M(\d+)/.exec(detail)?.[1]??6);
+      width=height=diameter;shape="circle";
+    }
     rows.push({kind,face,owner,u,v,id:id||seq("P",rows.length),detail,width,height,shape,state});
   };
   function hole(k:CabinetHole,name:string,review=false){
@@ -76,7 +80,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     add("定位","bottom","进线口",q.u,q.v,"试装",false,"",q.clearWidth,q.clearDepth,"rectangle");
     for(const pt of q.points)add("定位","bottom","进线板",pt.u,pt.v,"固定点");
   }
-  for(const q of l?.marks??[])add(l!.config.mark?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
+  for(const q of l?.marks??[])add(l!.config.mark&&!l!.issues.length?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
   for(const [i,q] of (l?.config.leaves??[]).entries()){
     const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
     if(q.stop)add("定位",face,"限位门销",q.pivot+7.1+(s.gauge??2)-2.5,h-q.down-3,"门销中心");
@@ -203,7 +207,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
       report("干涉",tag+" 超出板面",undefined,r.face,r.id);
     const seen=known.get(r.face)??[];
     for(const prior of seen){
-      if(r.kind!=="开孔"&&prior.kind!=="开孔"||!overlap(r,prior))continue;
+      if(r.kind!=="开孔"&&prior.kind!=="开孔"&&r.kind!=="种焊"&&prior.kind!=="种焊")continue;
+      if(!overlap(r,prior))continue;
       const profile=r.shape==="profile"||prior.shape==="profile";
       report(profile?"待核":"干涉",tag+" 与 "+prior.owner+" "+prior.id+(profile?" 外框重叠，核对轮廓":" 重叠"),
         undefined,r.face,r.id);

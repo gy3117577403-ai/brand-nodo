@@ -1,3 +1,4 @@
+import {avoidInside} from "./ae-smart";
 import {useEffect,useRef,useState} from "react";
 import {Check,Copy,FlipHorizontal2,Move,Plus,RotateCcw,Trash2,Undo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -317,6 +318,10 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
                 {problem.id===active?"":insideName(problem.material.code)+" · "+faceNames[problem.interior!.position.face]+" · "}{problem.issue}</button>
               :<span className="fix-note" role="status">{note.startsWith("已保存")?note:!editable?"此版本仅查看":
                 sheet?(positionOnly?"仅调整本工程位置":"按每台用量更新清单"):dirty?"试装中 · 未保存":"试装不会改变清单"}</span>}
+            {editable&&problem&&sheet&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
+              const hit=avoidInside(spec,entries,sheet,entries.findIndex(e=>e.id===problem.id),[...mounts,...others]);
+              if(hit)commit(hit.next,problem.id,hit.label);else fail("当前面未找到空位，请换面或更换规格");
+            }}>自动避让</button>}
             <div><button type="button" onClick={back} disabled={busy}>{dirty?"取消":"返回"}</button>
               {editable&&<button type="button" className="fit-primary" onClick={save}
                 disabled={!dirty||busy||!!loadError||!!problem||loading||missing||(!sheet&&!changed.length)}>

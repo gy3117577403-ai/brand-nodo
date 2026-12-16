@@ -1,0 +1,180 @@
+import {balancedLift,mm,type LinkSettings} from "./ae-linkage";
+import {defaultFixing} from "./fixing-layout";
+import {layout,pct,span,type PanelSettings} from "./panel-layout";
+import {moveBox,preview,replaceBox,startState,type DraftPoints} from "./fastening-layout";
+import {plan as lighting,type Settings} from "./control-layout";
+import {innerTravel} from "./inner-door-geometry";
+import {overlapsBounds,type InnerPlan} from "./inner-door-layout";
+import {checkDoorClearance} from "./lock-clearance";
+import {insideMount,planInside,rails,setPosition,settingsFor,type Entry} from "./interior-layout";
+import {panelSize,type Mount,type Spec} from "./fitting-layout";
+import type {CabinetHole} from "./engineering-api";
+import type {PriceRecord} from "./price-library-api";
+import type {Sheet} from "./bom-data";
+import type {Plan} from "./assembly-layout";
+
+// Search the same face only. Euclidean distance first, then prefer vertical displacement.
+// The list is built once, on demand. No search runs during a drag or animation.
+let grid:number[][]|undefined;
+function nearest<T>(probe:(dx:number,dy:number)=>T|undefined){
+  if(!grid){
+    grid=[];
+    for(let i=-60;i<=60;i++)for(let j=60;j>=-60;j--){
+      const r=i*i+j*j;
+      if(r&&r<=3600)grid.push([5*i,5*j,r]);
+    }
+    grid.sort((a,b)=>a[2]-b[2]||Math.abs(a[0])-Math.abs(b[0]));
+  }
+  for(const [x,y] of grid){
+    const result=probe(x,y);
+    if(result)return result;
+  }
+}
+const delta=(dx:number,dz:number)=>[dx?(dx>0?"向右 ":"向左 ")+Math.abs(dx):"",dz?(dz>0?"上移 ":"下移 ")+Math.abs(dz):""].filter(Boolean).join(" · ")+" mm";
+export function avoidVent(s:Spec,cfg:PanelSettings,sheet:Sheet,manual:CabinetHole[],mounts:Mount[],index:number){
+  const item=cfg.vents[index];
+  if(!item)return;
+  const {width,height}=span(s,item.face);
+  const before=layout(s,cfg,sheet,manual,mounts);
+  if(!before.faults.length)return;
+  const start=before.groups.find(g=>g.id==="v"+index)!;
+  return nearest((dx,dz)=>{
+    const u=start.u+dx,v=start.v+dz;
+    if(u<start.a||v<start.b||u>width-start.a||v>height-start.b)return;
+    const vents=cfg.vents.slice();
+    vents[index]={...item,x:pct(u,width),z:pct(v,height)};
+    const next={...cfg,vents,approved:undefined};
+    const result=layout(s,next,sheet,manual,mounts);
+    if(result.faults.length>=before.faults.length||result.groups.find(g=>g.id==="v"+index)?.issue)return;
+    if(result.faults.some(f=>!before.faults.includes(f)))return;
+    return {next,label:start.name+" "+delta(dx,dz)};
+  });
+}
+
+export function avoidBox(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[],index:number){
+  const prev=preview(s,d,sheet,records,manual);
+  const selected=prev.boxes.find(b=>b.index===index);
+  if(!selected?.issue||/内门|安装板|固定点|规则/.test(selected.issue))return;
+  const m=selected.mount,{width,height}=panelSize(s);
+  return nearest((dx,dz)=>{
+    const x=m.x+dx,y=m.y+dz;
+    if(x<m.w/2+18||x>width-m.w/2-18||y<m.h/2+18||y>height-m.h/2-18)return;
+    const next=replaceBox(d,index,{rule:moveBox(s,m,x,y,false)});
+    next.cfg.approved=undefined;
+    const result=preview(s,next,sheet,records,manual);
+    if(result.issues.length>=prev.issues.length||result.boxes.find(b=>b.index===index)?.issue)return;
+    if(result.issues.some(f=>!prev.issues.includes(f)))return;
+    return {next,label:m.material.name+" "+delta(dx,dz)};
+  });
+}
+
+export function avoidInside(s:Spec,entries:Entry[],sheet:Sheet,index:number,mounts:Mount[]=[]){
+  const e=entries[index],fixed=sheet.fixingPlan;
+  if(!e)return;
+  const old=planInside(s,entries,fixed);
+  const q=old.parts[index];
+  const parts=mounts.filter(m=>m.interior);
+  if((!q.issue&&!parts[index]?.issue)||q.size[1]>old.zones[e.position.face].clear)return;
+  for(let n=5;n<=Math.max(s.width,s.height);n+=5)for(const dx of [n,-n]){
+    const next=setPosition(entries,e.id,{...e.position,across:mm(e.position.across+dx)});
+    const test=planInside(s,next,fixed);
+    if(test.parts[index].issue||test.parts.some((p,i)=>p.issue&&!old.parts[i].issue))continue;
+    if(test.parts.some((p,i)=>next[i]!==entries[i]&&[...fixed?.innerDoor?.parts??[],...fixed?.crossbars?.parts??[]]
+        .some(b=>overlapsBounds(p.bounds,b.bounds))))continue;
+    if(parts.length===entries.length){
+      const copy=test.parts.map((p,i)=>insideMount(p,parts[i].material));
+      checkDoorClearance([...copy,...mounts.filter(m=>!m.interior).map(m=>({...m}))],s);
+      if(copy.some((m,i)=>m.issue&&(next[i]!==entries[i]||!parts[i].issue)))continue;
+    }
+    const vertical=e.position.face==="left"||e.position.face==="right";
+    return {next,label:q.name+" "+delta(vertical?0:dx,vertical?dx:0)};
+  }
+}
+
+export function avoidLight(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],mounts:Mount[]){
+  if(!cfg.light.enabled)return;
+  const start=lighting(s,cfg,sheet,manual,mounts);
+  if(!start.issues.length)return;
+  const light={...cfg.light},edits:string[]=[];
+  if(light.original&&s.width-2*(s.frameGauge??1.5)<987){
+    Object.assign(light,{length:330,original:false,offset:0});
+    edits.push("改用 330 mm 短灯示意");
+  }
+  if(light.mount==="rail"&&s.depth-50<Math.min(...Object.values(rails))){
+    light.mount="weld";
+    edits.push("改用灯支架");
+  }
+  const check=(at:number)=>{
+    if(at<0||at>100)return;
+    const next:Settings={...cfg,light:{...light,at},approved:undefined};
+    const result=lighting(s,next,sheet,manual,mounts);
+    if(result.issues.length||!result.support)return;
+    const label=[...edits];
+    if(at!==light.at)label.push("灯具移至柜深 "+at+"%");
+    if(label.length)return {next,label:label.join(" · ")};
+  };
+  for(let i=0;i<=100;i++){
+    const hit=check(light.at+i)??(i?check(light.at-i):undefined);
+    if(hit)return hit;
+  }
+}
+
+function deeper(s:Spec,door:InnerPlan,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[],mounts:Mount[]){
+  if(!door.fits||!door.complete)return;
+  const d=startState(sheet);
+  for(let n=5;door.config.recess+n<s.depth-27.5;n+=5){
+    const next={...door.config,recess:mm(door.config.recess+n)};
+    const t=preview(s,{...d,inner:next},sheet,records,manual);
+    if(!t.inner?.complete||t.issues.length)continue;
+    const controls=sheet.structurePlan?.controls?.config;
+    if(controls&&lighting(s,controls,{...sheet,fixingPlan:{...sheet.fixingPlan!,innerDoor:t.inner}},manual,[...mounts.filter(m=>!m.inner),...t.mounts.filter(m=>m.inner)]).issues.length)continue;
+    if(innerTravel(s,t.inner,sheet.fixingPlan?.interior,t.ground,sheet).warning)continue;
+    return {next,label:"内门进深 "+door.config.recess+" → "+next.recess+" mm"};
+  }
+}
+
+// A proposal changes one component or linked pair only. The caller recomputes the
+// full server BOM and motion review before allowing a user to accept the change.
+export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:CabinetHole[]=[]):{settings:LinkSettings;label:string}|undefined{
+  const current=sheet.linkage?.settings,core=sheet.structurePlan;
+  if(!current||!core)return;
+  const {spec:s,mounts}=plan;
+  const fixing=current.fixing??sheet.fixingPlan?.settings??defaultFixing;
+  const settings=(patch:Partial<typeof core.config>):LinkSettings=>({...current,fixing:{...fixing,structure:{...core.config,...patch}}});
+  const cfg=core.config;
+  const lock=mounts.find(m=>m.profile==="lock"&&m.material.modelCode?.startsWith("JN-MS821-"));
+  if(lock&&plan.hasRods){
+    const lift=balancedLift(lock.y,lock.rotation,panelSize(s).height,current);
+    if(lift!==undefined&&lift!==current.lift)return {settings:{...current,lift},label:"锁轴"+delta(0,lift-current.lift)+" · 联动上下杆"};
+  }
+  if(cfg.panels&&core.panels?.issues.length){
+    for(let i=cfg.panels.vents.length-1;i>=0;i--){
+      const move=avoidVent(s,cfg.panels,sheet,manual,mounts,i);
+      if(move)return {settings:settings({panels:move.next}),label:move.label};
+    }
+  }
+  const door=sheet.fixingPlan?.innerDoor;
+  if(door&&(core.controls?.issues.length||core.fastening?.issues.length||innerTravel(s,door,sheet.fixingPlan?.interior,core.fastening?.ground??undefined,sheet).warning)){
+    const move=deeper(s,door,sheet,records,manual,mounts);
+    if(move)return {settings:{...current,fixing:{...fixing,innerDoor:move.next}},label:move.label};
+  }
+  if(core.fastening?.issues.length){
+    const d=startState(sheet);
+    for(let i=d.cfg.boxes.length-1;i>=0;i--){
+      const move=avoidBox(s,d,sheet,records,manual,i);
+      if(move)return {settings:settings({fastening:move.next.cfg}),label:move.label};
+    }
+  }
+  if(cfg.controls&&core.controls?.issues.length){
+    const move=avoidLight(s,cfg.controls,sheet,manual,mounts);
+    if(move)return {settings:settings({controls:move.next}),label:move.label};
+  }
+  const inside=sheet.fixingPlan?.interior;
+  if(inside&&mounts.some(m=>m.interior&&m.issue)){
+    const entries=inside.parts.map(({position,code},i)=>({position,code,id:String(i)}));
+    for(let i=entries.length-1;i>=0;i--){
+      const move=avoidInside(s,entries,sheet,i,mounts);
+      if(move)return {settings:{...current,fixing:{...fixing,interior:settingsFor(move.next,current.fixing?.interior,entries)}},label:move.label};
+    }
+  }
+}

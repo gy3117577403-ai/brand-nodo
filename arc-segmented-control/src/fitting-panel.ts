@@ -4,7 +4,7 @@ import { bounds, touches } from "./lock-pattern";
 
 // CAD face U points toward the outside hinge on the left leaf, and is reversed
 // on a right leaf. Sketch in drawing coordinates and orient the whole face once.
-function opening(h:CabinetHole) {
+export function opening(h:CabinetHole) {
   const p=new T.Path(), {u,v}=h;
   if (h.type==="profile") {
     h.contour.forEach(([x,y,b],i)=>{

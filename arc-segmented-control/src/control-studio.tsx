@@ -1,3 +1,4 @@
+import {avoidLight} from "./ae-smart";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowUpFromLine,Check,ChevronLeft,ChevronRight,DoorOpen,Lightbulb,MapPin,Play,Plus,Square,ToggleRight,Undo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -291,6 +292,10 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               Object.keys(errors).length?<span className="fit-warning">部分模型未载入<button onClick={reload} type="button">重试</button></span>:
               <span role="status" className="fit-ok">{!ready?"正在匹配规格…":!sheet?"仅试装 · 不改已有清单":!editable?"查看已存版本":
                 scene.pending&&(dirty||core.controls?.pending)?"种焊标记须在技术岗核对":core.controls?.check&&!dirty?"本版种焊标记已核对":"选配件单列待核价"}</span>}
+            {editable&&light.enabled&&scene.issues.length>0&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
+              const hit=avoidLight(spec,cfg,source,manual,mounts);
+              if(hit)change(hit.next);else fail("未找到合适位置，请检查灯具支承和门控位置");
+            }}>{light.original&&spec.width-2*(spec.frameGauge??1.5)<987?"试用短灯":light.mount==="rail"&&spec.depth<237?"试用灯支架":"自动避让"}</button>}
             <div><button type="button" disabled={busy} onClick={leave}>返回</button>
               {(sheet||toBom)&&editable&&<button type="button" className="fit-primary" disabled={busy||!dirty||!ready||!!reason||!!requestError} onClick={save}>
                 <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>

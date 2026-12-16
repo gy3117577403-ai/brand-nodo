@@ -496,6 +496,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
         configured = fixing_settings or result["linkage"]["settings"].get("fixing", {})
         modeled = any(r.get("modelCode") for r in items.values())
+        if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
+            result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)
         if "structurePlan" in result:
             result["warnings"].extend(x for x in result["structurePlan"]["issues"] if x not in result["warnings"])
@@ -504,8 +506,6 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.
             if any(layout.get(k, {}).get("kits") for k in ("outfit","innerDoor","crossbars")):
                 result["total"] = result["cost"] = result["difference"] = None
-        if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
-            result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         if any((item.get("code"), item.get("modelCode")) in ae_lockcuts.MODELS for item in items.values()):
             result["lockPlan"] = ae_lockcuts.plan(result, project_parts, lock_rules)
         if result.get("structurePlan"):
@@ -518,6 +518,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             result["warnings"].extend(x for x in entry.get("issues",[]) if x not in result["warnings"])
             points=result["structurePlan"].get("fastening",{})
             result["warnings"].extend(x for x in points.get("issues",[]) if x not in result["warnings"])
+            for fault in (result.get("hingePlan",{}).get("issue"),
+                          *(g.get("issue") for g in result.get("lockPlan",[])),
+                          *(r.get("rod",{}).get("issue") for r in result["rows"] if not r["depth"])):
+                if fault and fault not in result["warnings"]:
+                    result["warnings"].append(fault)
+            # Conflicts block freezing. Keep the existing priced subtotal visible for comparison.
             if work["kits"] or controls.get("kits") or entry.get("kits") or points.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()

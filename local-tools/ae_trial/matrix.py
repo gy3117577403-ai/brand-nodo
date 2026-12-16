@@ -169,6 +169,8 @@ def export(backup, out, phase, limit=None):
         (out/"mesh"/original.name).write_bytes(data)
         x["sha256"]=sha256(data).hexdigest()
     save(out/"catalog.json",records)
+    if phase=="catalog":
+        return
     dims=dict(sizes())
     jobs=[]
     if phase=="extra":

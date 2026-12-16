@@ -71,7 +71,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
   const core=sheet.structurePlan;
   if(core&&config&&core.config.pad)config={...config,...core.config.pad};
-  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core};
+  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts:sheet.fixingPlan?.holes};
   const mounts:Mount[]=[], checks:Check[]=[];
   const hp=sheet.hingePlan;
   const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
@@ -132,6 +132,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if(s.model!=="AE-101" || mounted.length!==count){
         fail(fix?.issues[0]||"此版本没有外装定位");continue;
       }
+      const invalid=mounted.find(p=>p.invalid);
+      if(invalid){fail(invalid.issue||"外装件尺寸不适用");continue;}
       for(const p of mounted){
         const base=parts.find(b=>b.kind==="base");
         const z=p.face==="top"?s.height+p.height/2:-(base?.height??0)/2;

@@ -1,3 +1,4 @@
+import {choice} from "./ae-choice";
 import {candidate,type Sheet,type Step} from "./bom-data";
 import {outfitCodes,isRoof} from "./outfit-layout";
 import {eyeCode,wallCodes} from "./fixing-layout";
@@ -35,6 +36,7 @@ export function FixModes({sheet,items,info,change,disabled}:{
   const base=pool.find(m=>m.code===outfitCodes.base);
   const cover=pool.find(m=>m.code===outfitCodes.cover);
   const roofs=pool.filter(m=>isRoof(m.code));
+  const footChoice=!foot&&base?choice(sheet,base.code):undefined;
   const floor=!!foot || spec.baseHeight>0;
   const add=(id:string,qty=1)=>change({type:"add",id,qty});
   return <div className="fix-modes" role="group" aria-label="安装方式">
@@ -43,12 +45,12 @@ export function FixModes({sheet,items,info,change,disabled}:{
       <option value="">无壁挂件</option>
       {options.map((m,i)=>m&&<option key={m.id} value={m.id}>{i?"蝴蝶型壁挂件 40":"蝴蝶型壁挂件"}</option>)}
     </select>
-    {spec.model==="AE-101"&&<label>
-      <input type="checkbox" checked={!!ring} disabled={disabled||(!eye&&!ring)} onChange={lift}/>
+    {spec.model==="AE-101"&&<label title={!ring&&rain?"请先移除防雨顶":undefined}>
+      <input type="checkbox" checked={!!ring} disabled={disabled||(!ring&&(!eye||!!rain))} onChange={lift}/>
       M12 吊环{ring?" × "+ring.perUnit:""}
     </label>}
     {spec.model==="AE-101"&&<>
-      {(base||foot)&&<label><input type="checkbox" disabled={disabled} checked={!!foot}
+      {(base||foot)&&<label title={footChoice?.reason}><input type="checkbox" disabled={disabled||footChoice?.state==="blocked"} checked={!!foot}
         onChange={()=>foot?change({type:"remove",id:foot.id}):add(base!.id)}/>焊接底座</label>}
       {foot&&cover&&<select aria-label="底座盖板数量" disabled={disabled} value={lid?.perUnit??0}
         onChange={e=>{const qty=Number(e.target.value);if(lid)change({type:qty?"quantity":"remove",id:lid.id,qty});else if(qty)add(cover.id,qty);}}>
@@ -57,7 +59,13 @@ export function FixModes({sheet,items,info,change,disabled}:{
       {!!roofs.length&&<select disabled={disabled} aria-label="防雨顶款式" value={rain?.id??""}
         onChange={e=>{const id=e.target.value;if(rain)change(id?{type:"replace",id:rain.id,target:id,qty:1}:{type:"remove",id:rain.id});else if(id)add(id);}}>
         <option value="">无防雨顶</option>
-        {roofs.map(m=><option key={m.id} value={m.id}>{m.code===outfitCodes.weld?"焊接防雨顶":"FJD1 防雨顶"}</option>)}
+        {roofs.map(m=>{
+          const hint=choice(sheet,m.code,rain?.id);
+          const blocked=hint?.state==="blocked"&&m.id!==rain?.id;
+          return <option key={m.id} value={m.id} disabled={blocked} title={hint?.reason}>
+            {m.code===outfitCodes.weld?"焊接防雨顶":"FJD1 防雨顶"}{blocked?(ring?" · 先移除吊环":" · 尺寸不足"):""}
+          </option>;
+        })}
       </select>}
       {sheet.fixingPlan?.outfit&&<span>安装总高 {sheet.fixingPlan.outfit.totalHeight} mm</span>}
     </>}

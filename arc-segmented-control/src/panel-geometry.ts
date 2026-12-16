@@ -32,7 +32,7 @@ export function frame(s:Spec,face:Face){
   return result;
 }
 export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
-  const rows=s.structure?.panels?.holes.filter(h=>h.face===f)??[];
+  const rows=[...s.structure?.panels?.holes??[],...s.bodyCuts??[]].filter(h=>h.face===f);
   const surf=frame(s,f),{width,height}=span(s,f);
   const m=solid(surf,piercedPanel(width,height,t,false,rows),color,0,0,0,true);
   surf.userData.surface=m.userData.surface=physical(s,f);

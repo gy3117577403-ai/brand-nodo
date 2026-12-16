@@ -1,5 +1,6 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
+import {innerTravel} from "./inner-door-geometry";
 import {transmission,mainFace} from "./panel-layout";
 import {axisOf,type Angles} from "./hinge-layout";
 import type {CabinetHole} from "./engineering-api";
@@ -120,6 +121,13 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const u=fixed((singles(s)&&s.hinge==="right"?w-x:x)-wrap),v=fixed(d-wrap-.1-y);
     if(Math.min(u,w-2*wrap-u,v,d-wrap-24.1-v)<8)warn(owner+"种焊点靠近顶板折边");
     if(marks.some(m=>Math.hypot(u-m.u,v-m.v)<12))warn(owner+"种焊点重叠");
+    for(const hole of [...manual,...sheet?.fixingPlan?.holes??[]]){
+      if(hole.face!=="top")continue;
+      const a=Math.abs(u-hole.u),b=Math.abs(v-hole.v);
+      if(hole.type==="circle"?Math.hypot(a,b)<=3+hole.diameter/2:
+          Math.hypot(Math.max(0,a-hole.width/2),Math.max(0,b-hole.height/2))<=3)
+        warn(owner+"种焊点与顶板孔 "+hole.id+" 重叠");
+    }
     marks.push({owner,x:fixed(x),y:fixed(y),u,v});
   }
   function reserve(name:string,x:number,y:number,a:number,b:number,depth:number,ignore:typeof list=[]){
@@ -243,5 +251,13 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const fault=sweep(s,q,limit,leaf,wrap,blocks);
     if(fault)warn(title+fault);
   });
-  return {config:cfg,leaves,seats,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
+  const result={config:cfg,leaves,seats,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
+  const inner=sheet?.fixingPlan?.innerDoor;
+  if(inner&&base&&seats.length){
+    const travel=innerTravel(s,inner,sheet.fixingPlan?.interior,base.fastening?.ground??undefined,
+      {...sheet,structurePlan:{...base,controls:result}});
+    if(seats.some(seat=>travel.warning.includes(seat.name)))warn(travel.warning);
+  }
+  result.pending&&=!issues.length;
+  return result;
 }

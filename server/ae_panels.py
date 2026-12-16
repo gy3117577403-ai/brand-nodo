@@ -120,6 +120,25 @@ def transmission(lock, face, width, height):
     return dict(face=face,u=u,v=v,stroke=d["stroke"],upper=rod(1,height-d["upper"]),lower=rod(-1,d["lower"]))
 
 
+def hits_rod_end(sheet, lock, bounds):
+    """Both end fittings sweep through 12 mm on release. The wide side flips with the door."""
+    drive=sheet.get("linkage",{}).get("drive")
+    if not drive or lock.get("kind")!="MS821":
+        return False
+    for row in sheet.get("rows",()):
+        rod=row.get("rod")
+        if not rod or not rod.get("length") or rod.get("issue"):
+            continue
+        sign=1 if rod["side"]=="top" else -1
+        z=drive["shaft"]+sign*(rod["length"]-material_fittings.AE_PROFILE["pin"])
+        u=lock["u"]
+        left,right=(26.3,7.25) if (lock["hand"]=="left")==(sign==1) else (7.25,26.3)
+        stop=z-sign*(64.35+12)
+        if overlap(bounds,(u-left,min(z,stop),u+right,max(z,stop)),.5):
+            return True
+    return False
+
+
 def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     spec=sheet["spec"]
     cfg=core["config"].get("panels",DEFAULT)
@@ -179,6 +198,19 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             return "柜型已变化，请重选门板"
         if min(x,z,w-X,h-Z)<(margin if leaf else 12):
             return "靠近折边或密封带"
+        if vent and face in ("left","right") and fixture:
+            # The side-board U datum is at the back. Inside parts are positioned from the front.
+            hand=("right" if face=="left" else "left") if not dual and spec.get("hinge")=="right" else face
+            for part in fixture.get("interior",{}).get("parts",()):
+                if part["position"]["face"]==hand:
+                    _,y0,z0,_,y1,z1=part["bounds"]
+                    if overlap(r,(spec["depth"]-y1,z0,spec["depth"]-y0,z1),.5):
+                        return "与"+part["name"]+"重叠"
+            for post in fixture.get("innerDoor",{}).get("parts",()):
+                if post["kind"]!="leaf" and post["hand"]==hand:
+                    _,y0,z0,_,y1,z1=post["bounds"]
+                    if overlap(r,(spec["depth"]-y1,z0,spec["depth"]-y0,z1),.5):
+                        return "与内门立柱重叠"
         if leaf and any(x<cx+7 and X>cx-7 and z<h-b["end"]+3 and Z>b["end"]-3 for cx in (inset,right)):
             return "与门内弯角件重叠"
         for side,a,c,t in pads:
@@ -194,6 +226,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             for g in locks:
                 if g.get("face")!=face or "u" not in g:
                     continue
+                if hits_rod_end(sheet,g,r):
+                    return "与锁杆端头重叠"
                 a,c=g["u"],g["y"]
                 tall=62 if g["kind"]=="MS821" else 19
                 if overlap(r,(a-19,c-tall,a+19,c+tall)) or (g["kind"]=="MS821" and x<a+12 and X>a-12):
@@ -261,6 +295,12 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         if drive and face==door and overlap(rect,(u-r,v-r,u+r,v+r),.5):
             issues.append("通风件 "+str(n+1)+" 与 MS830 传动重叠")
         append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts if row["cut"] else [],idx in (2,5),True)
+    if issues:
+        # Keep the drawing datums for editing but withhold the entire conflicting cut set.
+        holes=[]
+        reviews=[]
+        for group in groups:
+            group["ids"]=[]
     if reviews:
         # Browser round trips can reorder properties and turn 1.0 into 1.
         data=[spec,core["gauge"],core["wrap"],b,lock,cfg["vents"],holes]

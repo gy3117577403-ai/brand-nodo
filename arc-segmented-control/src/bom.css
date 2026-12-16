@@ -155,3 +155,15 @@
   .bom-fill { flex-basis:120px; }
   .bom-title small { margin-left:0; }
 }
+
+.bom-picker .ae-fit { color:var(--bom-ink); font-size:12px; font-style:normal; flex:none; }
+.bom-picker .ae-fit[data-state=adjust] { color:var(--warning,#955510); }
+.bom-picker .ae-fit[data-state=blocked] { color:var(--danger,#a03d39); }
+.ae-advice { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  border-radius:10px; padding:8px 12px; background:var(--bom-tint); font-size:13px; color:var(--bom-ink); }
+.ae-split { display:flex; gap:3px; }
+.ae-split button { border:0; padding:6px 12px; background:none; border-radius:7px; color:inherit; cursor:pointer; font:inherit; }
+.ae-split button[aria-pressed=true] { background:var(--bom-ink); color:var(--surface); }
+.bom-issues .ae-suggest { float:right; margin-inline:12px; }
+.bom-issues summary { cursor:pointer; font-size:12px; }
+@media(max-width:540px){.bom-picker label { flex-wrap:wrap; }.bom-picker label span:first-of-type { min-width:110px; }}

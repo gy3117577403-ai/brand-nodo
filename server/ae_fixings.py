@@ -196,7 +196,8 @@ def plan(sheet, manual=(), override=None, stock=None):
         issues.extend(faults)
     if groups["interior"]:
         extra["interior"], faults = ae_interior.arrange(
-            groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"), core)
+            groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"), core,
+            sheet.get("hingePlan", {}).get("levels", ()))
         issues.extend(faults)
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)

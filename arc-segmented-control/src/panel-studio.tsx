@@ -1,3 +1,4 @@
+import {avoidVent} from "./ae-smart";
 import {useRef,useState} from "react";
 import {AlertTriangle,Check,ChevronRight,Copy,Fan,FlipHorizontal2,KeyRound,PanelLeft,Plus,ScanLine,Trash2,Undo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -307,6 +308,10 @@ export function PanelEditor({spec:s,source,records,close,sheet,assembly,manual=[
             {issue?<span role="alert" className="fit-warning"><AlertTriangle/>{issue}</span>:
               Object.keys(errors).length?<span className="fit-warning">部分模型未载入<button onClick={reload} type="button">重试</button></span>:
               <span role="status" className="fit-ok">{!sheet?(!fresh?"正在匹配规格…":toBom?"仅试装 · 不改已有清单":"试装预览 · 到非标 BOM 应用"):!editable?"查看已存版本":vents.length||art?"图纸选件单列待核价":dirty?"待应用 · 仅当前"+(technical?"工程":"清单"):"按柜体尺寸联动"}</span>}
+            {editable&&vent&&plan.faults.length>0&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
+              const hit=avoidVent(s,cfg,source,manual,old,index);
+              if(hit)edit(hit.next);else fail("同面未找到空位，试试换面或缩小规格");
+            }}>自动避让</button>}
             <div><button type="button" disabled={busy} onClick={leave}>返回</button>
               {(sheet||toBom)&&editable&&<button type="button" className="fit-primary" disabled={busy||!dirty||currentProblem} onClick={save}>
                 <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>

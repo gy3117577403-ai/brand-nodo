@@ -146,7 +146,7 @@ def inner_points(spec, layout, cfg, issues, kits):
                 hand=hand, windows=door["windows"], marks=marks, issue=fault)
 
 def plan(sheet,core,manual,layout,parts,locks):
-    from ae_panels import box, overlap, dims
+    from ae_panels import box, overlap, dims, hits_rod_end
     spec = sheet["spec"]
     width,height = dims(spec,"door")
     cfg = core["config"].get("fastening",DEFAULT)
@@ -161,17 +161,19 @@ def plan(sheet,core,manual,layout,parts,locks):
     ids = (f"H{i}" for i in range(5001,6000) if f"H{i}" not in used)
     groups = panels.get("groups",[])
     if ground:
+        def side(face):
+            return ("left" if face=="right" else "right") if spec["hinge"]=="right" else face
         # A side vent may miss all three centres and still cut through the post web.
         for part in layout["innerDoor"]["parts"]:
             if part["kind"]=="leaf":
                 continue
             _,y,z,_,end,top = part["bounds"]
             for a in groups:
-                if a["face"]==part["hand"] and overlap((spec["depth"]-end,z,spec["depth"]-y,top),a["bounds"]):
+                if a["face"]==side(part["hand"]) and overlap((spec["depth"]-end,z,spec["depth"]-y,top),a["bounds"]):
                     issues.append("内门立柱与"+a["name"]+"重叠")
         for p in ground["marks"]:
             for a in groups:
-                if a["face"]==p["face"]:
+                if a["face"]==side(p["face"]):
                     x,y = spec["depth"]-p["depth"],p["v"]
                     if overlap((x-8,y-8,x+8,y+8),a["bounds"]):
                         issues.append("立柱焊点与"+a["name"]+"重叠")
@@ -201,6 +203,8 @@ def plan(sheet,core,manual,layout,parts,locks):
         for lock in locks:
             if lock.get("face")!=face or "u" not in lock:
                 continue
+            if hits_rod_end(sheet,lock,r):
+                return "与锁杆端头重叠"
             a,c = lock["u"],lock["y"]
             t = 62 if lock["kind"]=="MS821" else 19
             if overlap(r,(a-19,c-t,a+19,c+t)) or (lock["kind"]=="MS821" and x<a+12 and X>a-12):

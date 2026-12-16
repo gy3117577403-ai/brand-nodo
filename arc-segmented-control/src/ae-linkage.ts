@@ -12,6 +12,18 @@ export type RodResult = {
   side?:"top"|"bottom"; stock?:number; length?:number; target?:number;
   issue?:string; extension?:number; deviation?:number;
 };
+// Measured envelope used by the moving 155 / 156 end fittings in lock-clearance.
+export function hitsRodEnd(sheet:import("./bom-data").Sheet,lock:import("./lock-pattern").LockPlan,
+    x:number,y:number,X:number,Y:number){
+  const drive=sheet.linkage?.drive;
+  if(!drive||lock.kind!=="MS821")return false;
+  return sheet.rows.some(({rod})=>{
+    if(!rod?.length||rod.issue)return false;
+    const sign=rod.side==="top"?1:-1,z=drive.shaft+sign*(rod.length-pin),end=z-sign*(64.35+12);
+    const [left,right]=(lock.hand==="left")===(sign===1)?[26.3,7.25]:[7.25,26.3];
+    return x<lock.u+right+.5&&X>lock.u-left-.5&&y<Math.max(z,end)+.5&&Y>Math.min(z,end)-.5;
+  });
+}
 export const defaultLink=profile.defaults;
 export const ranges=profile.ranges;
 export const station=profile.shaft, pin=profile.pin;

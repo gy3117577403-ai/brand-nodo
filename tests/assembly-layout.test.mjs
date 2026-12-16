@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./body-cuts","./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath,balancedLift}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -39,6 +39,8 @@ const entry=await import("../arc-segmented-control/src/entry-layout.ts");
 const bottom=await import("../arc-segmented-control/src/entry-geometry.ts");
 const audit=await import("../arc-segmented-control/src/cabinet-review.ts");
 const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
+const smart=await import("../arc-segmented-control/src/ae-smart.ts");
+const {choice}=await import("../arc-segmented-control/src/ae-choice.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -1612,4 +1614,61 @@ test("The inner-door preview and assembly review stop at the same fixed switch o
   const other={fixingPlan:{crossbars:{parts:[bar]}}};
   assert.match(innerTravel(s,innerDoor,undefined,undefined,other).warning,/横装侧支承/);
   assert.equal(innerTravel(s,innerDoor).limit,90);
+});
+
+test("AE size advice follows clear depth, assembly dependencies and intentional exclusions",()=>{
+  const small=sheet([],{height:550,depth:200,width:500,thickness:1.5});
+  for(const code of ["FJ.AE.KZG.187",outfitCodes.cover,outfitCodes.base,outfitCodes.weld,
+    doors.inner.codes.leaf,bar.cross.panel,bar.cross.bracket])
+    assert.equal(choice(small,code).state,"blocked",code);
+  assert.equal(choice(small,big.code).state,"adjust");
+  const wider=sheet([],{thickness:1.5});
+  assert.equal(choice(wider,"FJ.AE.KZG.327").alternative,"FJ.AE.KZG.227");
+  assert.equal(choice(wider,"FJ.AE.KZG.227").state,"ok");
+  assert.equal(choice(wider,outfitCodes.cover).alternative,outfitCodes.base);
+  assert.equal(choice(sheet([[ring,2]]),outfitCodes.slope).state,"blocked");
+  assert.equal(choice(sheet([],{model:"JA"}),outfitCodes.cover),undefined);
+});
+
+test("Vent avoidance moves only the chosen group and respects independent manual holes",()=>{
+  const a=panels.makeVent("door",0,50,50),b={...a};
+  const cfg={...panels.defaults,vents:[a,b],approved:"stale"};
+  const data={...sheet([]),lockPlan:[]};
+  const plan=panels.layout(spec,cfg,data);
+  assert.match(plan.faults[0],/其他孔组/);
+  const {u,v}=plan.groups[0];
+  const manual=[{id:"H7",face:"door",u,v:v+105,type:"circle",diameter:10}];
+  const hit=smart.avoidVent(spec,cfg,data,manual,[],1);
+  assert.equal(hit.next.approved,undefined);
+  assert.deepEqual(hit.next.vents[0],a);
+  assert.deepEqual(cfg.vents[1],a);
+  assert.deepEqual(panels.layout(spec,hit.next,data,manual).faults,[]);
+  assert.equal(panels.layout(spec,hit.next,data,manual).holes.length,10);
+  assert.equal(smart.avoidVent(spec,hit.next,data,manual,[],1),undefined);
+  assert.equal(manual[0].v,v+105);
+});
+
+test("Right-hand cabinet maps drawing-side vents to the physical rail, never the opposite wall",()=>{
+  const source={...sheet([]),lockPlan:[],fixingPlan:{holes:[],interior:{parts:[
+    {name:"侧轨",position:{face:"left"},bounds:[1.5,30,380,20,230,420]}]}}};
+  const draw=face=>({...panels.defaults,vents:[panels.makeVent(face,0,50,50)]});
+  assert.match(panels.layout(spec,draw("right"),source).faults[0],/侧轨/);
+  assert.equal(panels.layout(spec,draw("left"),source).faults.length,0);
+  const hit=smart.avoidVent(spec,draw("right"),source,[],[],0);
+  assert.equal(panels.layout(spec,hit.next,source).faults.length,0);
+  assert.equal(hit.next.vents[0].face,"right");
+});
+
+test("Light proposal does not mutate the original or carry a prior approval",()=>{
+  const s={...spec,depth:200};
+  const cfg=devices.defaultSettings(s);
+  cfg.light={...cfg.light,enabled:true,original:true,mount:"rail"};
+  cfg.approved="historical";
+  const move=smart.avoidLight(s,cfg,sheet([],s),[],[]);
+  assert.ok(move);
+  assert.equal(move.next.light.mount,"weld");
+  assert.equal(move.next.light.original,false);
+  assert.equal(move.next.approved,undefined);
+  assert.equal(cfg.light.original,true);
+  assert.equal(cfg.approved,"historical");
 });

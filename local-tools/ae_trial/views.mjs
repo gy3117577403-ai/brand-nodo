@@ -100,7 +100,7 @@ function draw(q,opened){
   }
   return {body,part,triangles,bytes:png(rgb)};
 }
-const ids=wanted.length?wanted:["accessory","auxiliary","extra","trial"].flatMap(t=>read(join(out,t+".json")));
+const ids=wanted[0]==="combo"?["combo","originals"].flatMap(t=>read(join(out,t+".json"))):wanted.length?wanted:["accessory","auxiliary","extra","trial"].flatMap(t=>read(join(out,t+".json")));
 let done=0;
 for(const id of ids){
   const q=read(join(out,"results",id+".json"));

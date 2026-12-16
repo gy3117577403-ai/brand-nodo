@@ -1,3 +1,4 @@
+import {cutBody} from "./body-cuts";
 import {covers,floorSkin} from "./entry-geometry";
 import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
@@ -60,14 +61,22 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
   const t=spec.structure?.wrap??2, dual=spec.model==="AE-202"&&spec.structure;
   const vent=spec.structure?.panels?.config.vents.length;
-  if(vent)wrapPanel(root,spec,"back",t,shell);
+  if(vent||spec.bodyCuts?.some(h=>h.face==="back"))wrapPanel(root,spec,"back",t,shell);
   else plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
   for (const s of [0,1]) {
     const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??2;
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
     if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
     else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
-    if(!s&&spec.structure?.entry)floorSkin(root,spec,spec.structure.entry);
+    const face=s?"top":"bottom";
+    const cuts=[...spec.bodyCuts??[],...spec.structure?.entry?.holes??[]].filter(q=>q.face===face);
+    if(cuts.length){
+      const shape=piercedPanel(w-2*t,d-t-22.6,cap,spec.model==="AE-101"&&spec.hinge==="right",cuts);
+      shape.rotateX(Math.PI/2);
+      const mesh=body(root,shape,cover,.24);
+      mesh.position.set(t,d-t-.1,s?h-cap:0);
+      mesh.userData.surface=face;
+    }else if(!s&&spec.structure?.entry)floorSkin(root,spec,spec.structure.entry);
     else plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     if(dual)socket(root,spec,dual,!!s);
@@ -162,7 +171,8 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     const panel = part.id === "door" || part.id === "door_right";
     const updated=linked&&editHinges&&part.id==="wrap"?splitReturns(part,spec):undefined;
     if(updated)base.userData.returnProfile=updated.profile;
-    const object = body(door || base, geometry(updated?.wrap??part), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    const model=updated?.wrap??part;
+    const object = body(door || base, geometry(linked&&editHinges?cutBody(model,spec):model), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
     if(!door)object.userData.surface=part.id==="wrap"?"back":part.id;
     if (door) {
       object.position.sub(door.position).sub(door.parent!.position);

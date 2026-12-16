@@ -106,6 +106,33 @@ def reach(leaf, gauge):
     return 147.6
 
 
+def inner_sweep(door, seats):
+    """Half-degree swept leaf envelope against stationary control components."""
+    if not seats or not door.get("fits") or not door.get("complete"):
+        return ""
+    part=next(p for p in door["parts"] if p["kind"]=="leaf")
+    x,y,z,X,Y,Z=part["bounds"]
+    px,py=door["pivot"]
+    dx,dy=(x+X)/2-px,(y+Y)/2-py
+    a,b=(X-x)/2,(Y-y)/2
+    sign=-1 if part["hand"]=="left" else 1
+    for i in range(181):
+        r=radians(sign*i/2)
+        c,s=cos(r),sin(r)
+        u,v=px+c*dx-s*dy,py+s*dx+c*dy
+        for seat in seats:
+            l,t,lo,h,k,hi=seat["bounds"]
+            if Z<lo or hi<z:
+                continue
+            ex,ey=(h-l)/2,(k-t)/2
+            du,dv=u-(h+l)/2,v-(k+t)/2
+            if (abs(du)<=ex+a*abs(c)+b*abs(s) and abs(dv)<=ey+a*abs(s)+b*abs(c)
+                    and abs(du*c+dv*s)<=a+ex*abs(c)+ey*abs(s)
+                    and abs(dv*c-du*s)<=b+ex*abs(s)+ey*abs(c)):
+                return f'内门开至约 {i/2:g}° 时与{seat["name"]}干涉'
+    return ""
+
+
 def plan(sheet, core, manual, locks, boxes):
     spec=sheet["spec"]
     dual=spec["model"]=="AE-202"
@@ -133,6 +160,16 @@ def plan(sheet, core, manual, locks, boxes):
             issue(owner+"种焊点靠近顶板折边")
         if any(hypot(s["u"]-u,s["v"]-v)<12 for s in marks):
             issue(owner+"种焊点重叠")
+        # The welded stud can miss the support envelope and still meet the edge of a cut.
+        for hole in [*manual,*fixture.get("holes",())]:
+            if hole["face"]!="top":
+                continue
+            du=abs(hole["u"]-u)
+            dv=abs(hole["v"]-v)
+            clash=(hypot(du,dv)<=3+hole["diameter"]/2 if hole["type"]=="circle" else
+                   hypot(max(0,du-hole["width"]/2),max(0,dv-hole["height"]/2))<=3)
+            if clash:
+                issue(owner+"种焊点与顶板孔 "+hole["id"]+" 重叠")
         marks.append(dict(owner=owner,x=round(x,4),y=round(y,4),u=u,v=v))
 
     # All top obstacles and welds share the physical (outside left, front) frame.
@@ -296,13 +333,16 @@ def plan(sheet, core, manual, locks, boxes):
             for seat_part in seats:
                 if ae_interior.overlap(bounds,seat_part["bounds"]):
                     issue("横装侧支承与"+seat_part["name"]+"重叠")
+    conflict=inner_sweep(fixture.get("innerDoor",{}),seats)
+    if conflict:
+        issue(conflict)
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
         mounts["顶板配套紧固件（待核）"]+=len(marks)
     if any(q["stop"] or q["lift"] for q in cfg["leaves"]):
         notes.append("限位及提升器只定位，不在门板和柜框开孔")
     token=""
-    if cfg["mark"] and marks:
+    if cfg["mark"] and marks and not issues:
         body=[spec,wrap,top,t,{k:v for k,v in cfg.items() if k!="approved"},marks]
         token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
     return dict(leaves=leaves,seats=seats,support=support,marks=marks,notes=notes,issues=issues,check=token,

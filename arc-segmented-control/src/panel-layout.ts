@@ -1,5 +1,5 @@
 import profile from "./ae-linkage.json" with {type:"json"};
-import {mm} from "./ae-linkage";
+import {hitsRodEnd,mm} from "./ae-linkage";
 import {lockEdge,panelSize,type Mount,type Spec} from "./fitting-layout";
 import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
 import type {CabinetHole} from "./engineering-api";
@@ -93,19 +93,29 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     if(Math.min(u-a,width-u-a,v-b,height-v-b)<(leaf?edge:12)-1e-5)return "靠近折边或密封带";
     if((f==="left"||f==="right")&&sheet.fixingPlan?.crossbars?.parts.some(p=>p.supports?.some(
       ([,y,z,,Y,Z])=>s.depth-u+a>y&&s.depth-u-a<Y&&v+b>z&&v-b<Z)))return "与横装侧支承重叠";
+    if((f==="left"||f==="right")&&g.id.startsWith("v")){
+      const spans=([,y,z,,Y,Z]:number[])=>s.depth-u+a+.5>y&&s.depth-u-a-.5<Y&&v+b+.5>z&&v-b-.5<Z;
+      const side=sheet.fixingPlan?.interior?.parts.find(p=>p.position.face===physical(s,f)&&spans(p.bounds));
+      if(side)return "与"+side.name+"重叠";
+      if(sheet.fixingPlan?.innerDoor?.parts.some(p=>p.kind!=="leaf"&&p.hand===physical(s,f)&&spans(p.bounds)))return "与内门立柱重叠";
+    }
     if(leaf&&hitsBrace(u,v,a,b))return "与弯角件重叠";
     if(f==="back"&&(core?.studs.some(([x,y])=>near(x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";
     if(core&&(f==="left"||f==="right")&&near(s.depth-core.earth[0],core.earth[1],5))return "与接地焊点重叠";
     if(leaf&&(g.id[0]==="v"||lock.kind in drawings.templates))for(const m of assembly){
       if(m.profile!=="box"||m.hand!==((f==="door_right"||mirrored(s))?"right":"left"))continue;
-      if(near(m.hand==="right"?w-m.x:m.x,m.y,m.w/2,m.h/2))return "与"+m.material.name+"重叠";
+      if(near(m.hand==="right"?w-m.x:m.x,m.y,m.w/2+.5,m.h/2+.5))return "与"+m.material.name+"重叠";
     }
-    if(f===mainFace(s)&&g.id.startsWith("v")&&lock.kind==="MS821"&&Math.abs(u-w+lock.edge)<a+12)return "与锁杆重叠";
+    if(f===mainFace(s)&&g.id.startsWith("v")){
+      if(sheet.lockPlan?.some(k=>hitsRodEnd(sheet,k,u-a,v-b,u+a,v+b)))return "与锁杆端头重叠";
+      if(lock.kind==="MS821"&&Math.abs(u-w+lock.edge)<a+12)return "与锁杆重叠";
+      if(groups.some(p=>p.id.startsWith("l")&&near(p.u,p.v,19,lock.kind==="MS821"?62:19)))return "与门锁重叠";
+    }
     for(const c of existing){
       const size=bounds(c);
       if(c.face===f&&near(c.u,c.v,size.a,size.b))return "与孔 "+c.id+" 重叠";
     }
-    if(groups.some(x=>x.face===f&&near(x.u,x.v,x.a,x.b)))return "与其他孔组重叠";
+    if(groups.some(x=>x.face===f&&near(x.u,x.v,x.a+.5,x.b+.5)))return "与其他孔组重叠";
     return "";
   }
   function add(g:Group){

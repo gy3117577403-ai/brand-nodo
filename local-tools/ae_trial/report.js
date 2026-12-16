@@ -12,6 +12,7 @@ const count=(arr,field)=>new Set(arr.map(x=>x[field])).size;
 const rows=(headers,body)=>"<table><thead><tr>"+headers.map(h=>"<th>"+esc(h)+"</th>").join("")+"</tr></thead><tbody>"+
   body.map(c=>"<tr>"+c.map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
 const points=a=>a.map(p=>p.join(" / ")).join(" · ");
+let combo=false,selection=[];
 let csv64,all,primary,adjusted,records,byBase,changes,store,current,active="",filter="",view=[],original,query="";
 let opened=true,ghost=true,closeup=false,spin,elevation,z=1,turn=0,renderer,camera,world,frame,rendered;
 const cache=new Map();
@@ -158,11 +159,12 @@ function option(label,pressed,select){
 function table(){
   const n=primary.length;
   const sum=k=>primary.filter(r=>r.status===k).length;
-  const metrics=[["",n,"全部测试","库内 "+primary.filter(r=>r.phase!=="extra").length+" · 专项 "+primary.filter(r=>r.phase==="extra").length],
+  const metrics=combo?[["",n,"三维场景","15 组基柜 · 仅 AE"],["直接通过",sum("直接通过"),"直接通过","按所测配置安装"],
+    ["调整后通过",sum("调整后通过"),"调整后通过","可对比原位置"],["已拦截",sum("已拦截"),"已拦截","尺寸、互斥或干涉"]]:[["",n,"全部测试","库内 "+primary.filter(r=>r.phase!=="extra").length+" · 专项 "+primary.filter(r=>r.phase==="extra").length],
     ["通过",sum("通过"),"直接通过","含修复后复测"],["尺寸受限",sum("尺寸受限"),"尺寸受限","原规格无法安装"],
     ["需调位",sum("需调位"),"调位后通过","保留原默认尺寸"]];
   $("metrics").replaceChildren(...metrics.map(([k,total,title,caption])=>option(
-    '<strong style="color:'+({"通过":"#08796b","尺寸受限":"#ab590f","需调位":"#5b50a4"}[k]||"#1e3844")+'">'+total+
+    '<strong style="color:'+({"直接通过":"#08796b","调整后通过":"#5b50a4","已拦截":"#ab590f","通过":"#08796b","尺寸受限":"#ab590f","需调位":"#5b50a4"}[k]||"#1e3844")+'">'+total+
     "</strong><span><b>"+title+"</b><small>"+caption+"</small></span>",filter===k,()=>{
       filter=k;active="";query="";$("search").value="";refresh();
     })));
@@ -171,14 +173,14 @@ function table(){
         active=k;refresh();
       })));
   const found=primary.filter(q=>(!active||active===q.phase)&&(!filter||filter===q.status)&&
-      (!query||[q.id,q.code,q.name,q.base].join(" ").toLowerCase().includes(query)));
+      (!query||[q.id,q.code,q.name,q.base,q.note,...(combo?q.byKind.flat():[])].join(" ").toLowerCase().includes(query)));
   const types=new Map();
   for(const q of found){
     if(!types.has(q.item))types.set(q.item,new Map());
     types.get(q.item).set(q.base,q);
   }
   view=[];
-  let html='<thead><tr><th class="part" rowspan="2">目标物料</th><th colspan="5">AE-101 左开</th><th colspan="5">AE-101 右开</th><th colspan="5">AE-202 双门</th></tr><tr>';
+  let html='<thead><tr><th class="part" rowspan="2">'+(combo?'测试组合':'目标物料')+'</th><th colspan="5">AE-101 左开</th><th colspan="5">AE-101 右开</th><th colspan="5">AE-202 双门</th></tr><tr>';
   for(const key of bases)html+='<th title="'+size(byBase.get(key))+'">'+key+"</th>";
   html+="</tr></thead><tbody>";
   for(const [item,items] of types){
@@ -187,7 +189,7 @@ function table(){
     for(const b of bases){
       const q=items.get(b);
       if(!q){
-        html+=primary.some(a=>a.item===item&&a.base===b)?'<td></td>':'<td><span class="na" title="当前柜型不适用">–</span></td>';
+        html+=primary.some(a=>a.item===item&&a.base===b)?'<td></td>':'<td><span class="na" title="'+(combo?'本组未安排':'当前柜型不适用')+'">–</span></td>';
         continue;
       }
       view.push(q);
@@ -208,35 +210,41 @@ function details(q){
   $("name").textContent=q.name;
   $("identity").textContent=[q.id,q.base+" · "+hand[q.base[0]],size(q)+" mm",q.spec.material==="steel"?"普钢":"不锈钢"].join("　");
   $("pill").className=trial?"tune":tone[q.status];
-  $("pill").textContent=trial?"调位后通过":q.status;
-  let text=trial?"试装上移 15 mm，锁孔同步移动。上下杆各 230.5 mm，原默认尺寸保留。":
+  $("pill").textContent=trial&&!combo?"调位后通过":q.status;
+  let text=combo?q.summary:trial?"试装上移 15 mm，锁孔同步移动。上下杆各 230.5 mm，原默认尺寸保留。":
     other?"原位置下杆需 215.5 mm，无法保留两端。试装时可将大锁上移 15 mm。":
     q.flags.length?q.flags[0]:q.before?.length?"已修复 · 上移 50 mm 时解锁仍有干涉，改为 75 mm 后复测通过。":
     q.before?"紧配合扩展轨上移 75 mm，已复测开关门。":"本次已生成目标模型，开关门检查与基柜恢复通过。";
   if(!q.shapes.some(t=>t[1]))text+=" 本组未生成目标模型。";
   let closest;
-  if(q.status==="尺寸受限"){
-    const ok=primary.filter(r=>r.item===q.item&&r.status==="通过");
+  if(q.status==="尺寸受限"||q.status==="已拦截"){
+    const ok=primary.filter(r=>r.item===q.item&&r.status.endsWith("通过"));
+    if(combo&&q.code==="order4")ok.push(records.get("O007"));
     closest=ok.find(r=>r.base[0]===q.base[0])||ok[0];
   }
   let info='<div class="message '+(trial?"tune":tone[q.status])+'">'+esc(text);
-  if(other)info+='<br><button id="compare">'+(trial?"返回原位置":"查看调位补测")+" · "+other.id+"</button>";
-  if(closest)info+='<br><button id="closest">查看可安装的 '+esc(closest.base+" · "+size(closest))+" mm</button>";
+  if(other)info+='<br><button id="compare">'+(combo?(trial?"查看调整后":"对比调整前"):(trial?"返回原位置":"查看调位补测"))+" · "+other.id+"</button>";
+  if(closest)info+='<br><button id="closest">'+(q.code==="order4"?"查看备选 O007 · ":"查看可安装的 ")+esc(closest.base+" · "+size(closest))+" mm</button>";
   info+="</div>";
   const a=q.angles,angle=Math.max(a.left,a.right);
   const n=q.counts;
-  info+='<div class="muted">'+esc(q.note)+"　·　"+esc(q.code)+"　·　"+q.gross.toLocaleString("zh-CN")+" 个三角面<br>"+
+  info+='<div class="muted">'+esc(q.note)+"　·　"+esc(combo?category[q.phase]:q.code)+"　·　"+q.gross.toLocaleString("zh-CN")+" 个三角面<br>"+
     "开合检查至 "+angle+"°　·　整柜开孔 "+n["开孔"]+"　种焊 "+n["种焊"]+"　定位 "+n["定位"]+"</div>";
+  if(combo){
+    info+='<div class="note">孔心检查 '+q.checked+' 处 · '+(q.saved?"隔离保存重开一致":q.warnings.length?"已阻止保存":"原价档与用量核对通过")+'</div>';
+    info+="<details><summary>选配顺序与处理</summary>"+rows(["操作","清单行数","提示数"],q.trace)+"</details>";
+  }
   const cautions=[...new Set([...q.flags,...q.faults,...q.notes])];
   const change=changes.get(base.id);
   if(cautions.length)info+="<details><summary>限制与待核事项（"+cautions.length+"）</summary>"+
     cautions.map(x=>'<div class="note">'+esc(x)+"</div>").join("")+"</details>";
   info+="<details><summary>安装位置与清单</summary>";
   if(q.positions.length)info+=rows(["基准侧","定位 X / Z（mm）","包络下限 → 上限（mm）"],q.positions.map(p=>[
-    ({left:"左",right:"右",both:"双侧"})[p.hand]||p.hand,p.anchor.join(" / "),p.bounds.slice(0,3).join(" / ")+" → "+p.bounds.slice(3).join(" / ")]));
+    (combo?p.code+" · ":"")+(({left:"左",right:"右",both:"双侧"})[p.hand]||p.hand),p.anchor.join(" / "),p.bounds.slice(0,3).join(" / ")+" → "+p.bounds.slice(3).join(" / ")]));
   if(q.levels)info+='<div class="note">铰链高度　'+esc(q.levels.join(" / "))+" mm</div>";
   if(q.holes?.length)info+='<div class="note">锁具位置　'+esc(points(q.holes.map(a=>[a[0],a[2],a[3]])))+"</div>";
   info+=rows(["清单主项","编码","每台"],q.byKind.map(([code,title,num,target])=>[(target?"● ":"")+title,code,num]));
+  if(combo)info+=rows(["编码","价格性质","价档检查"],q.prices.map(r=>[r[0],r[5],r[6]]));
   if(q.kit.length)info+=rows(["配套件","每台"],q.kit);
   info+='</details><details><summary>整柜加工点（'+q.cuts.length+"）</summary>"+
     rows(["面","工艺","物料","编号","U","V","规格","状态"],q.cuts.map(([f,...v])=>[
@@ -245,7 +253,7 @@ function details(q){
   info+='<details><summary>复位与改尺寸检查</summary><p class="note">移除并恢复后的清单、孔位和联动配置与初始基柜一致。</p>';
   if(change)info+='<p class="note">保留原操作换至 '+esc(records.get(change[0]).base)+" · "+esc(change[1])+"</p>";
   if(q.before)info+='<p class="note">原位置　'+esc(q.before.join(" / ")||"无干涉提示")+"<br>上移 50 mm　"+esc(q.middle.join(" / ")||"无干涉提示")+"<br>上移 75 mm　已通过</p>";
-  info+='<p class="muted" style="overflow-wrap:anywhere">基柜校验 SHA-256<br>'+esc(q.baseline)+"</p></details>";
+  info+='<p class="muted" style="overflow-wrap:anywhere">基柜校验 SHA-256<br>'+esc(q.baseSha??q.baseline)+"</p></details>";
   $("facts").innerHTML=info;
   if(other)$("compare").onclick=()=>select(other);
   if(closest)$("closest").onclick=()=>{
@@ -274,9 +282,34 @@ function step(n){
   if(!view.length)return;
   select(view[(view.indexOf(original)+n+view.length)%view.length],true);
 }
+function combinedInfo(){
+  const counts=[...Object.entries(category)].map(([key,title])=>{
+    const rows=primary.filter(r=>r.phase===key);
+    return [title,rows.length,...["直接通过","调整后通过","已拦截"].map(s=>rows.filter(r=>r.status===s).length)];
+  });
+  const sum=f=>primary.reduce((n,q)=>n+f(q),0);
+  const blocked=primary.filter(r=>r.status==="已拦截");
+  const codes=[...new Set(blocked.map(r=>r.item))];
+  const orders=primary.filter(r=>r.phase==="O");
+  return "<h3>AE 组合装配 · 15 组基柜</h3>"+
+    rows(["类别","用例","直接通过","调整后通过","已拦截"],counts)+
+    '<p class="note">每组以原有标配起步，按顺序加入选配，灰格未安排。主表包含六套模拟订单和一套备选。'+adjusted.size+' 份原位置快照只用于对比，不重复计数。调整含位置、支承或示意规格的试装，均不修改原库。</p>'+
+    "<h3>需处理的组合</h3>"+rows(["组合","基柜","处理"],codes.map(k=>{
+      const items=blocked.filter(q=>q.item===k);return [items[0].name,items.map(q=>q.base).join("、"),items[0].summary];
+    }))+
+    "<h3>模拟订单</h3>"+rows(["编号","配置","处理","清单"],orders.map(q=>[q.id+" · "+q.base,q.name,q.status,q.saved?"保存重开一致":"已阻止保存"]))+
+    "<h3>验证范围</h3><ol>"+
+    "<li>对照上轮 "+selection.length+" 条选料例外，核对尺寸、锁杆与照明建议。仅复核记录，不重复计入三维场景。</li>"+
+    "<li>使用开发库只读备份和 15 台已校验 CAD 基柜，调用工作台装配、孔组及清单程序。八类组合逐步加件，使用实际网格和规则生成试装件。</li>"+
+    "<li>按解锁、开门、关门、回锁顺序检查运动包络。右开镜像，双门右扇先开。内门独立核对 0–90° 行程。橙色为本次组合，可切换关闭和开至 90° 的快照。</li>"+
+    "<li>逐组核对 "+sum(q=>q.cuts.length)+" 条开孔及种焊记录。对 "+sum(q=>q.checked)+" 处孔中心做射线穿透检查，铰链折边孔另按高度和数量核对。包含受限方案的未冲突点位。</li>"+
+    "<li>变更和撤销时检查孔位、配套件和清单，按原操作改尺寸 15 次。逐行比对价档与用量，未定价配套单列。仅在内存副本保存，冲突方案验证保存被拒绝。</li>"+
+    "<li>报告基于自动三维试装、运动采样与孔心检查。未穷举全部排列，未逐单重建生产实体。待核尺寸、焊接、原图差异和参考价均保留，不能据此直接出图或报价。</li></ol>"+
+    "<details><summary>上轮选料例外核对（"+selection.length+"）</summary>"+rows(["编号","柜型","物料","结论","依据","建议"],selection)+"</details>";
+}
 function info(sizes){
   $("title").textContent=sizes?"15 组基柜 · 宽 × 高 × 深（mm）":"测试说明与结果";
-  $("explain").innerHTML=sizes?rows(["组别","AE-101 左开","AE-101 右开","AE-202 双门"],
+  $("explain").innerHTML=combo&&!sizes?combinedInfo():sizes?rows(["组别","AE-101 左开","AE-101 右开","AE-202 双门"],
     [1,2,3,4,5].map(i=>[i,...Object.keys(hand).map(k=>k+i+"　"+size(byBase.get(k+i)))]))+
       '<p class="note">左右按铰链侧辨认。相同尺寸下对照单门镜像、双门中缝与开门方向。柜体参数以每组原始记录为准。</p>':
     '<h3>范围与结果</h3>'+rows(["类别","目标数","用例","直接通过","尺寸受限","调位后通过"],
@@ -301,12 +334,19 @@ function info(sizes){
 function download(){
   const csv=Uint8Array.from(atob(csv64),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
-  const link=document.createElement("a");link.href=url;link.download="AE箱逐件装配结果.csv";
+  const link=document.createElement("a");link.href=url;link.download=combo?"AE箱组合装配实测-明细.csv":"AE箱逐件装配结果.csv";
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 async function boot(){
   const data=JSON.parse(new TextDecoder().decode(await inflate(encoded)));
+  combo=!!data.combo;selection=data.selection??[];
+  if(combo){
+    for(const key of Object.keys(category))delete category[key];
+    Object.assign(category,{C:"组合",V:"专项",R:"改尺寸",O:"订单"});
+    Object.assign(tone,{"直接通过":"ok","调整后通过":"tune","已拦截":"warn","避让前":"warn"});
+    Object.assign(signs,{"直接通过":"✓","调整后通过":"↕","已拦截":"!"});
+  }
   all=data.rows;store=data.store;csv64=data.csv;
   primary=all.filter(q=>!q.source);
   adjusted=new Map(all.filter(q=>q.source).map(q=>[q.source,q]));
@@ -328,6 +368,6 @@ async function boot(){
   $("sizes").onclick=()=>info(true);$("method").onclick=()=>info(false);
   $("save").onclick=download;$("close").onclick=()=>$("info").close();
   createRenderer();table();
-  select(records.get("A213")||view[0],true);
+  select(records.get(combo?"O006":"A213")||view[0],true);
 }
 boot().catch(err=>{$("loading").hidden=false;$("loading").textContent="报告读取失败 · "+err.message;});

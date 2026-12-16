@@ -1,3 +1,5 @@
+import {physical} from "./panel-layout";
+import {hitsRodEnd} from "./ae-linkage";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
 import {baseRule,eligible,initialRule,panelSize,pose,positionRule,type Hand,type Mount,type Rule,type Size,type Spec} from "./fitting-layout";
@@ -112,7 +114,7 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     for(const p of door.parts){
       if(p.kind==="leaf")continue;
       const [,y,z,,end,top]=p.bounds;
-      const vent=sheet.structurePlan?.panels?.groups.find(g=>g.face===p.hand&&g.bounds[0]<s.depth-y&&
+      const vent=sheet.structurePlan?.panels?.groups.find(g=>g.face===physical(s,p.hand)&&g.bounds[0]<s.depth-y&&
         g.bounds[2]>s.depth-end&&g.bounds[1]<top&&g.bounds[3]>z);
       if(vent){p.issue="内门立柱与"+vent.name+"重叠";issues.push(p.issue);}
     }
@@ -141,7 +143,7 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
       [inset,width-inset-(s.model==="AE-202"?35:0)].some(t=>a<t+7&&c>t-7)&&b<height-(panels?.brace.end??30)&&e>(panels?.brace.end??30)?"与门内弯角件重叠":
       o.dx+bore>m.size[0]||o.dy+bore>m.size[1]||Math.min(o.dx,o.dy)<=bore?"固定点超出盒体或间距不足":
       g?"与"+g.name+"重叠":hole?"与已有孔 "+hole.id+" 重叠":
-      sheet.lockPlan?.some(k=>k.hand===m.hand&&(hit(k.u,k.y,38,k.kind==="MS821"?124:38)||k.kind==="MS821"&&a<k.u+12&&c>k.u-12))?"与门锁或锁杆重叠":
+      sheet.lockPlan?.some(k=>k.hand===m.hand&&(hitsRodEnd(sheet,k,a,b,c,e)||hit(k.u,k.y,38,k.kind==="MS821"?124:38)||k.kind==="MS821"&&a<k.u+12&&c>k.u-12))?"与门锁或锁杆重叠":
       m.size[2]+(s.gauge??2)>s.depth-27.5?"与安装板重叠":
       door&&m.size[2]+(s.gauge??2)>door.config.recess?"与内门重叠，请增加内门进深":"");
     mounts.push(m);

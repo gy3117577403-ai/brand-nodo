@@ -4,7 +4,7 @@ import type { PriceRecord } from "./price-library-api";
 export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
-export type Spec = Record<Dim, number> & { model: Model; hinge: Hand; gauge?: number; frameGauge?:number; structure?:import("./structure-layout").Structure };
+export type Spec = Record<Dim, number> & { bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; structure?:import("./structure-layout").Structure };
 export type Source = { holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
 export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;

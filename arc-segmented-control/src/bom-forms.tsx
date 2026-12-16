@@ -1,3 +1,4 @@
+import {choice} from "./ae-choice";
 import {sizing} from "./structure-layout";
 import {initialCount} from "./fixing-layout";
 import { useState } from "react";
@@ -99,7 +100,13 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
       && (!assembly || !parts.some(c=>c.id===p.id)))
     .sort((a,b)=>family(b)-family(a));
   const filtered=pool.filter(p=>partText(p).toLowerCase().includes(search.trim().toLowerCase()));
+  const advice=picker&&chosen?choice(sheet,chosen.code,row?.id):undefined;
+  const alternate=advice?.alternative?pool.find(p=>p.code===advice.alternative):undefined;
+  function pick(p:PriceRecord){
+    setTarget(p.id); setCustom(false); setQty(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model));
+  }
   function apply(){
+    if(advice?.state==="blocked")return;
     const action: Step={type:cancelGroup?"group":type,id:slot||row?.id||target,reason:reason.trim()};
     if(type==="replace")action.target=target;
     if(type==="quantity"||(picker&&(!automatic||custom)))action.qty=qty;
@@ -127,14 +134,22 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
         <input type="search" autoFocus aria-label="搜索可用物料" placeholder="搜索名称、编码或规格"
           value={search} onChange={e=>{setSearch(e.target.value);setTarget("");}}/>
         <div className="bom-options bom-picker" role="group" aria-label="可用物料">
-          {filtered.map(p=><label key={p.id} data-picked={target===p.id}>
-            <input type="radio" name="target" checked={target===p.id} onChange={()=>{
-              setTarget(p.id); setCustom(false); setQty(row && row.unit===p.unit ? row.perUnit : initialCount(p.code,sheet.spec.model));
-            }}/>
-            <span><strong>{p.name}</strong><small>{[p.kind==="accessory"?"自制":"采购",p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
-            {priced&&<span>{amount(p.price)} / {p.unit}</span>}</label>)}
+          {filtered.map(p=>{
+            const fit=choice(sheet,p.code,row?.id);
+            return <label key={p.id} data-picked={target===p.id}>
+              <input type="radio" name="target" checked={target===p.id} onChange={()=>pick(p)}/>
+              <span><strong>{p.name}</strong><small>{[p.kind==="accessory"?"自制":"采购",p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
+              {fit&&<em className="ae-fit" data-state={fit.state} title={fit.reason}>
+                {{ok:"可选",adjust:"需调整",blocked:"不适用"}[fit.state]}</em>}
+              {priced&&<span>{amount(p.price)} / {p.unit}</span>}
+            </label>;
+          })}
           {!filtered.length&&<p className="rate-empty">当前范围没有匹配的可选物料</p>}
         </div>
+        {advice?.reason&&<div className="ae-advice" role="status">
+          <span>{advice.reason}</span>
+          {alternate&&<Button size="sm" variant="secondary" type="button" onClick={()=>{setSearch(alternate.code);pick(alternate);}}>选用{alternate.name}</Button>}
+        </div>}
       </>}
       {automatic&&<label className="bom-auto"><input type="checkbox" checked={!custom}
         onChange={e=>setCustom(!e.target.checked)}/>按选配规则计算用量</label>}
@@ -170,7 +185,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
     <footer className="bom-line">
       <Button variant="secondary" type="button" size="sm" disabled={busy} onClick={cancel}>取消</Button>
       <Button variant={type==="remove"?"danger":"primary"} type="submit" size="sm"
-        disabled={busy||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>确认{cancelGroup?"取消整组":actions[type]}</Button>
+        disabled={busy||advice?.state==="blocked"||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>确认{cancelGroup?"取消整组":actions[type]}</Button>
     </footer>
   </form>;
 }

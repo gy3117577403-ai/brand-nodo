@@ -37,6 +37,13 @@ class ControlsTests(unittest.TestCase):
         c=config(single=spec["model"]=="AE-101",**kwargs)
         return self.sheet(dict(fx.step(fixing=c),id=spec["model"]),spec=spec)
 
+    def test_clear_at_rest_does_not_imply_clear_swing(self):
+        part=dict(kind="leaf",hand="left",bounds=[30,100,30,770,115,1170])
+        door=dict(complete=True,fits=True,pivot=[35,100],parts=[part])
+        switch=dict(name="行程开关",bounds=[125.5,39.8,1134.5,186.5,93.8,1198.5])
+        self.assertIn("2.5°",ctl.inner_sweep(door,[switch]))
+        self.assertFalse(ctl.inner_sweep(door,[dict(name="灯",bounds=[235,224,1145,565,256,1198])]))
+
     def test_kits_do_not_borrow_prices_or_mutate_the_catalog(self):
         before=self.sheet(units=3)
         cmd=fx.step(fixing=config())

@@ -47,6 +47,25 @@ class PanelTests(unittest.TestCase):
         with self.lib.db:
             examples.enable_models(self.lib.db)
 
+    def test_conflicting_vent_groups_never_emit_partial_cuts(self):
+        sheet=self.sheet(choose("stock",[vent(),vent()]))
+        value=work(sheet)
+        self.assertTrue(any("重叠" in m for m in sheet["warnings"]))
+        self.assertEqual((value["holes"],value["pending"],value["check"]),([],[],""))
+        self.assertTrue(all(not g["ids"] for g in value["groups"]))
+        corrected=self.sheet(choose("stock",[vent(),vent(z=75)]))
+        self.assertEqual(len(work(corrected)["holes"]),10)
+
+    def test_wide_end_of_rod_switches_side_with_the_hinge(self):
+        data=dict(linkage=dict(drive=dict(shaft=272)),rows=[
+            dict(rod=dict(side="top",length=230.5)),dict(rod=dict(side="bottom",length=230.5))])
+        lock=dict(kind="MS821",u=439,hand="left")
+        top=(76,450,418.55,490)
+        self.assertTrue(panels.hits_rod_end(data,lock,top))
+        self.assertFalse(panels.hits_rod_end(data,dict(lock,hand="right"),top))
+        self.assertTrue(panels.hits_rod_end(data,dict(lock,hand="right"),(76,60,418.55,88)))
+        self.assertFalse(panels.hits_rod_end(data,lock,(76,450,408,490)))
+
     def test_double_lock_one_price_two_units_and_no_rod_after_resize(self):
         cmd=choose("MS813",edge=35,count=2,top=75)
         cmd["spec"]=dict(fx.DOUBLE,height=800)

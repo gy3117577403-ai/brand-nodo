@@ -36,3 +36,36 @@ if ($LASTEXITCODE) { throw '开关门投影检查失败' }
 - 出现 `CHECK` 时核对 `results` 中的 `flags`、`faults` 及 `notes`。尺寸不适用和锁杆需调位均单列。补测沿用原价档与上下间隙，当前五组尺寸中对 550 mm 高柜试用大锁上移 15 mm。改变样本或库规则后要重新核对补测条件。
 - 仅位置规则改变时，可给 `matrix.py` 和 `run.mjs` 在阶段后追加受影响的用例编号，给 `views.mjs` 在工作目录后追加同一组编号。零件顺序有变化时请重新生成矩阵。复测前保留原始结果。
 - `report.py` 生成可独立打开的 HTML、三张 CSV 及证据 ZIP。如需展示在 61200，本机预览服务只从开发库工作区的同级目录读取 `<工作区名>-ae-trial.json.gz`，内容来自 `$out/report.json.gz`。以预览管理员打开 `/ae-trial.html`。此入口不在正式服务中启用。
+
+## 组合装配复测
+
+`$prior` 指上次逐件实测工作目录，`$out` 和 `$dest` 使用新的空目录。先核对 15 份基柜 CAD 与原报告的摘要，以及同版开发库备份。组合脚本只在内存副本验证模拟订单保存。没有用户确认时，真实工程不会自动套用测试中的调位。
+
+```powershell
+$trial = 'local-tools/ae_trial'
+Copy-Item -LiteralPath (Join-Path $prior 'base') -Destination (Join-Path $out 'base') -Recurse
+& $python -B -X utf8 "$trial/matrix.py" $backup $out catalog
+if ($LASTEXITCODE) { throw '物料模型读取失败' }
+node "$trial/screen.mjs" $prior $out
+if ($LASTEXITCODE) { throw '原始选料对照失败' }
+& $python -B -X utf8 "$trial/combinations.py" $backup $out
+if ($LASTEXITCODE) { throw '组合生成失败' }
+foreach ($pass in 1,2) {
+  node "$trial/solve.mjs" $out
+  if ($LASTEXITCODE) { throw '避让建议生成失败' }
+  & $python -B -X utf8 "$trial/combinations.py" $backup $out
+  if ($LASTEXITCODE) { throw '调位校验失败' }
+}
+foreach ($phase in 'combo','originals') {
+  node "$trial/run.mjs" $out $phase
+  if ($LASTEXITCODE) { throw '三维生成失败' }
+}
+node "$trial/views.mjs" $out combo
+if ($LASTEXITCODE) { throw '开关门视图生成失败' }
+& $python -B -X utf8 "$trial/combo_report.py" $out $dest
+if ($LASTEXITCODE) { throw '报告核验失败' }
+```
+
+- 两次调位分别处理主冲突和联动后仍需调整的位置，例如矮柜的大锁和 A3 资料盒。原位置以 B 前缀留存，不计入通过数。受限组合保留冲突，替代订单另列。
+- 逐项核查孔位表和焊点，非铰链孔另做三维射线贯通检查。折边铰链预留孔按左右孔组及高度核对。运动包络、试装模型及待核点均需结合图纸复核。
+- 用 `$out/report.json.gz` 更新本机开发工作区同级的 `<工作区名>-ae-combo.json.gz`，预览管理员可打开 `/ae-combo.html`。与逐件报告分开保存。HTML、CSV、图片、模型及证据压缩包仅留本机。

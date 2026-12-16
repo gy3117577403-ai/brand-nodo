@@ -1,4 +1,4 @@
-.fit-layout .fit-links .audit-launch,.inner-links .audit-launch.inside-launch {
+.fit-layout .fit-links .audit-launch,.auto-shell .inner-links button.audit-launch.inside-launch {
   background:#126c70;color:#fff;grid-column:1/-1;border-color:#126c70
 }
 .fit-layout.audit-layout {grid-template-columns:minmax(0,1fr) 350px;min-height:0;color:#203d51}

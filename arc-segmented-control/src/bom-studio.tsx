@@ -20,6 +20,9 @@ import { Actual, HistoryList, Log, Summary, Tree } from "./bom-views";
 import { AssemblyScene, AutomaticAssembly } from "./automatic-assembly";
 import type { LinkSettings } from "./ae-linkage";
 import { isAE } from "./fitting-layout";
+import {planAssembly} from "./assembly-layout";
+import {inspectCabinet} from "./cabinet-review";
+import {suggest} from "./ae-smart";
 import "./bom.css";
 
 type Link = { context:{quote:string;line:string}; sheet:Sheet; plan:Plan; items:PriceRecord[]; templates:Version[];
@@ -37,6 +40,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
+  const [proposal,compare]=useState<{next:Draft;result:Sheet;label:string;original:boolean}>();
   const [tuning,setTuning]=useState<LinkSettings>();
   const [focusItem,showItem]=useState<{id:string;index?:number}>();
   const [page,setPage]=useState<Page>(trial?"assembly":"actual");
@@ -69,7 +73,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   const preview=sheet ?? (cached && cached.document===draft.document && cached.spec.model===draft.spec.model && !error ? cached : undefined);
   const pending=!sheet&&!invalid&&!error&&!readonly;
   const alert=loadError||error||(invalid?"请检查柜型、尺寸、板厚和台数。":"");
-  const locked=busy||!!discard;
+  const locked=busy||!!discard||!!proposal;
   function patch(partial:Partial<Draft>){
     if (sheet && page==="assembly") remember(sheet);
     setDraft(value=>({...value,...partial}));setSheet(undefined);setError("");setMessage("");setDirty(true);
@@ -98,7 +102,8 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
       if(selected?.code===outfitCodes.base&&cover&&(step.type==="remove"||step.type==="replace"))
         batch.push({type:"remove",id:cover.id,reason:"随底座移除盖板"});
       batch.push(step);
-      const next={...draft,steps:[...draft.steps,...batch.map(x=>({...x,spec:draft.spec,units:draft.units,performed:new Date().toISOString()}))]};
+      const performed=new Date().toISOString();
+      const next={...draft,steps:[...draft.steps,...batch.map(x=>({...x,spec:draft.spec,units:draft.units,performed}))]};
       const output=await compute(next);
       if(step.type==="reset")showItem(undefined);
       if(["add","restore","replace","remove","quantity"].includes(step.type)){
@@ -121,6 +126,33 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
     setDraft({title:data.title,document:data.document,revision:data.revision,spec,units:data.units,steps:[]});
     setDirty(false);setReadonly(true);setHistorical(older);setSheet(data);setVersions(undefined);
     setPanel(undefined);setDiscard(undefined);show("bom");
+  }
+  function previewMove(){
+    if(!sheet||locked||readonly||tuning)return;
+    void run(async()=>{
+      const rows=(v:Sheet)=>JSON.stringify(v.rows.map(r=>[r.id,r.quantity,r.price,r.priceVersion,r.basis,r.charged]));
+      const labels:string[]=[];
+      let result=sheet,next=draft;
+      for(let i=0;i<8;i++){
+        const advice=suggest(result,items,planAssembly(result,items));
+        if(!advice||labels.includes(advice.label))break;
+        labels.push(advice.label);
+        const step:Step={type:"linkage",id:draft.spec.model,settings:advice.settings,spec:draft.spec,
+          units:draft.units,reason:"组合避让 · "+labels.join("，").slice(0,80),performed:new Date().toISOString()};
+        next={...draft,steps:[...draft.steps,step]};
+        result=await compute(next);
+        if(rows(result)!==rows(sheet))throw new Error("物料或价档已变化，请先刷新清单");
+        if(!result.warnings.length)break;
+      }
+      if(!labels.length||result.warnings.length){
+        setMessage("当前组合无法安全移位，请检查规格或移除冲突件");
+        show("assembly");return;
+      }
+      const issue=inspectCabinet(result,planAssembly(result,items)).notes.find(n=>n.level!=="待核");
+      if(issue){setMessage("仍需核对 · "+issue.text);show("assembly");return;}
+      compare({next,result,label:labels.join(" · "),original:false});
+      show("assembly");
+    });
   }
   function save(){
     if(!sheet?.check||sheet.warnings.length||readonly)return;
@@ -149,6 +181,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   }
   function back(){
     if(busy)return;
+    if(proposal){compare(undefined);return;}
     if(tuning){setTuning(undefined);return;}
     if(discard){setDiscard(undefined);return;}
     if(panel){begin();return;}
@@ -219,6 +252,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   function undoLast(){
     let n=draft.steps.length-1;
     const last=draft.steps[n];
+    if(last?.performed&&n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason==="随底座移除盖板")n--;
     if(last?.reason?.startsWith("内门组件 · ")&&last.performed){
       while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason===last.reason)n--;
     }
@@ -229,6 +263,10 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   }
   function assemblyView(){
     if (!preview) return <div className="bom-pending" role="status">{pending?"正在装配…":""}</div>;
+    if(proposal){
+      const selected=proposal.original?preview:proposal.result;
+      return link?<AutomaticAssembly sheet={selected} context={link.context}/>:<AssemblyScene sheet={selected} records={items}/>;
+    }
     const tune=!readonly&&preview.linkage?{value:tuning,edit:setTuning,busy:locked,
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
@@ -271,15 +309,27 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
             cancel={()=>begin()} submit={adjust} error={error}/>
           :<>
             <div className="bom-line bom-nav">
-              {(Object.keys(tabs) as Page[]).filter(k=>k!=="assembly"||canAssemble).map(k=><button type="button" key={k} disabled={!!tuning} aria-pressed={active===k}
+              {(Object.keys(tabs) as Page[]).filter(k=>k!=="assembly"||canAssemble).map(k=><button type="button" key={k} disabled={!!tuning||locked} aria-pressed={active===k}
                 onClick={()=>show(k)}>{tabs[k]}{k==="log"&&edits>0?" · "+edits:""}</button>)}
             </div>
-            {sheet&&isAE(sheet.spec.model)&&!readonly&&(active==="assembly"||active==="actual")&&
+            {!proposal&&sheet&&isAE(sheet.spec.model)&&!readonly&&(active==="assembly"||active==="actual")&&
               <FixModes sheet={sheet} info={info} items={items} change={adjust} disabled={locked||!!tuning}/>}
             {active==="assembly"?null:sheet?<Summary sheet={sheet}/>:<div className="bom-pending" role="status">{pending?"正在核对用量…":"—"}</div>}
-            {sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
-              {sheet.warnings.map((v,n)=><p key={n}>{v}</p>)}</div>}
-            {!tuning&&!!sheet?.dormant.length&&page!=="log"&&<button className="bom-text" type="button" onClick={()=>show("log")}>
+            {proposal?<div className="ae-advice" role="status">
+              <strong>{proposal.label}</strong>
+              <div className="ae-split">
+                <button type="button" aria-pressed={proposal.original} onClick={()=>compare({...proposal,original:true})}>原位置</button>
+                <button type="button" aria-pressed={!proposal.original} onClick={()=>compare({...proposal,original:false})}>避让后</button>
+              </div>
+            </div>:sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
+              {canAssemble&&!readonly&&!tuning&&sheet.linkage&&
+                !sheet.warnings.every(v=>/净宽不足|内门空间不足|遮挡吊环|净深 .*放不下|底座试装需要/.test(v))&&
+                <Button size="sm" className="ae-suggest" type="button" disabled={locked} onClick={previewMove}>预览避让</Button>}
+              <p>{sheet.warnings[0]}</p>
+              {sheet.warnings.length>1&&<details><summary>另有 {sheet.warnings.length-1} 项</summary>
+                {sheet.warnings.slice(1).map((v,n)=><p key={n}>{v}</p>)}</details>}
+            </div>}
+            {!proposal&&!tuning&&!!sheet?.dormant.length&&page!=="log"&&<button className="bom-text" type="button" onClick={()=>show("log")}>
               当前尺寸下有 {sheet.dormant.length} 项调整未启用 · 查看记录</button>}
             <div className="bom-scroll" ref={area} aria-busy={pending}>
               {active==="assembly" ? assemblyView() : sheet&&<View sheet={sheet} items={items} edit={change}/>}
@@ -292,7 +342,11 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
           {!readonly&&!invalid&&!versions&&!loadError&&<Button type="button" size="sm" variant="secondary"
             disabled={locked} onClick={()=>patch({})}>重新预览</Button>}</div>}
         <div className="bom-line bom-footer">
-          {tuning?<><small className="bom-fill" role="status">正在试调 · 仅本清单</small>
+          {proposal?<><small className="bom-fill">预览中 · 物料数量与价档不变</small>
+            <Button type="button" size="sm" variant="ghost" onClick={back}>取消</Button>
+            <Button type="button" size="sm" disabled={proposal.original} onClick={()=>{
+              setSheet(proposal.result);setDraft(proposal.next);setDirty(true);compare(undefined);setMessage("已应用避让 · 可撤销");
+            }}>应用到清单</Button></>:tuning?<><small className="bom-fill" role="status">正在试调 · 仅本清单</small>
             {(!preview||!sheet)&&<Button size="sm" type="button" variant="ghost" onClick={back}>取消试调</Button>}</>
           :discard?<><span role="alert" className="bom-fill">放弃未保存的调整？</span>
             <Button type="button" size="sm" variant="ghost" onClick={()=>exit(discard,true)}>放弃修改</Button>

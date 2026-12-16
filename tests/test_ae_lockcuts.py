@@ -35,6 +35,22 @@ class LockTests(unittest.TestCase):
         with self.db:
             enable_models(self.db)
 
+    def test_rail_may_clear_closed_tongue_but_block_release(self):
+        for hand, face, x, left, right in (("right", "left", 52.5, 1.5, 26.12),
+                                           ("left", "right", 542.5, 573.88, 598.5)):
+            part = dict(position={"face": face}, name="测试轨")
+            group = dict(kind="MS813", hand=hand, x=x, y=397)
+            sheet = dict(spec=dict(model="AE-101", thickness=1.5),
+                         fixingPlan=dict(interior=dict(parts=[part])))
+            for offset, issue in ((0, "关门"), (50, "解锁"), (55, ""), (-30, "")):
+                with self.subTest(hand=hand, offset=offset):
+                    part["bounds"] = [left, 21.5, 382.5 + offset, right, 298.5, 417.5 + offset]
+                    warning = locks.tongue_clearance(sheet, group)
+                    if issue:
+                        self.assertIn(issue, warning)
+                    else:
+                        self.assertEqual("", warning)
+
     def test_single_mirror_and_unchanged_manual(self):
         for hinge in ("left", "right"):
             sheet = self.fixture.sheet(spec=dict(fixtures.SPEC, hinge=hinge))

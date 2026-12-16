@@ -1,3 +1,4 @@
+import {avoidBox} from "./ae-smart";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,Check,Copy,DoorOpen,FileText,Move,Plus,RotateCcw,Trash2,Undo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -300,6 +301,10 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
               {loadError&&<button type="button" onClick={reload}>重试</button>}</span>:
               <span role="status" className="fit-ok">{plan.holes.length||markCount?
                 [plan.holes.length?plan.holes.length+" 孔":"",markCount?markCount+" 焊点":""].filter(Boolean).join(" · ")+" · ":""}{status}</span>}
+            {editable&&currentBox?.issue&&<button type="button" className="core-go" disabled={busy} onClick={()=>{
+              const hit=avoidBox(s,d,source,records,manual,i);
+              if(hit)change(hit.next);else fail("同面未找到空位，请核对进深或资料盒规格");
+            }}>自动避让</button>}
             <div><button type="button" disabled={busy} onClick={leave}>返回</button>
               {editable&&(sheet||toBom)&&<button type="button" className="fit-primary" disabled={!canSave} onClick={save}>
                 <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>
