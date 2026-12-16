@@ -36,6 +36,7 @@ export type Audit = {type: Action; reason: string; label: string; performed?: st
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
 export type Sheet = Omit<Draft, "steps"> & {
+  structurePlan?:import("./structure-layout").Structure;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;
   lockPlan?:import("./lock-pattern").LockPlan[];

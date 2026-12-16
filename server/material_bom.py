@@ -380,7 +380,7 @@ def freeze(result, now):
         event.update(created=now, actor=result["actor"])
 
 
-def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None):
+def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -429,7 +429,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules)
-        layout = ae_fixings.attach(result, fixing_settings)
+        # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
+        configured = fixing_settings or result["linkage"]["settings"].get("fixing", {})
+        modeled = any(r.get("modelCode") for r in items.values())
+        layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)
+        if "structurePlan" in result:
+            result["warnings"].extend(x for x in result["structurePlan"]["issues"] if x not in result["warnings"])
         if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor") or layout.get("crossbars")):
             result["warnings"].extend(x for x in layout["issues"] if x not in result["warnings"])
             # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.

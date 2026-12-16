@@ -15,6 +15,7 @@ import ae_lockcuts
 import ae_hinges
 import ae_fixings
 import ae_crossbars
+import ae_structure
 from workspace_common import encoded, need, string
 
 
@@ -45,9 +46,12 @@ def baseline(db, task, rows, source=None):
     for row in rows:
         payload = json.loads(row["payload"])
         params = payload["parameters"]
+        expected = dict(expected_gauges)
+        if payload.get("structurePlan") and params.get("structureMachining"):
+            expected.update(payload["structurePlan"]["gauge"])
         if (all(params[key] == value for key, value in source["dimensions"].items())
                 and params["configuration"]["kind"] == cabinet.MODELS[source["model"]]
-                and params.get("materials") == expected_materials and params.get("thickness") == expected_gauges
+                and params.get("materials") == expected_materials and params.get("thickness") == expected
                 and payload.get("doorHinge", "") == source["doorHinge"] and not openings.with_sources(payload)
                 and parts_key(payload.get("assembly", [])) == expected_parts):
             matching.append(row)
@@ -201,8 +205,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     append("柜型", describe_spec(before), describe_spec(after))
     for key, label in (("width", "柜宽"), ("height", "柜高"), ("depth", "柜深")):
         append(label, number_text(before["dimensions"][key]) + " mm", number_text(after["dimensions"][key]) + " mm")
-    old_boards = {row["key"]: row for row in before["boards"]}
-    for board in after["boards"]:
+    old_boards = {row["key"]: row for row in ae_structure.boards(before["boards"],previous.get("structurePlan"))}
+    for board in ae_structure.boards(after["boards"],proposal.get("structurePlan")):
         old_board = old_boards[board["key"]]
         append(board["name"], describe_board(old_board), describe_board(board))
         for key, label in (("condition", "来料状态"), ("finish", "表面处理"), ("note", "材料依据")):
@@ -232,6 +236,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
         return (f"{item['kind']} · 距锁边 {item['edge']:g} · 距底 {item['y']:g} mm"
                 f" · {rule['turn']*90}° · {mode}{status}")
 
+    append("基础结构", *(ae_structure.describe(p.get("structurePlan")) for p in (previous, proposal)))
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
     if any(p.get("crossbars") for p in plans):
         append("1U 面板与支架", *(ae_crossbars.describe(p["crossbars"]) if p.get("crossbars") else "无" for p in plans))

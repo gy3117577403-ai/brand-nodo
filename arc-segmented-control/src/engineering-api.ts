@@ -133,6 +133,7 @@ export interface CabinetPreview extends CabinetSpec {
   fixingSettings?:import("./fixing-layout").Fixing;
   hingeSettings?:import("./hinge-layout").HingeSettings;
   lockRules?:import("./lock-pattern").LockRules;
+  structurePlan?:import("./structure-layout").Structure;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   lockPlan?:import("./lock-pattern").LockPlan[];
   templateHoles?:CabinetHole[];

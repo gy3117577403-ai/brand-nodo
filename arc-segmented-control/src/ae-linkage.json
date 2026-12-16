@@ -28,6 +28,12 @@
     "stripPitch":461, "lampPitch":366.98, "pitch":25, "railFirst":29.38,
     "railColumns":{"187":6,"227":7,"277":9,"327":11}
   },
+  "structure": {
+    "defaults": {"edge":50,"end":27.5,"earthFront":42,"earthBase":30,"fold":0,"lip":15,"door":0,"mount":0},
+    "ranges": {"edge":[46,5000],"end":[25,500],"earthFront":[8,5000],"earthBase":[8,5000],
+               "fold":[0,2],"lip":[10,60],"door":[1,3],"mount":[1,4]},
+    "slot": {"width":29,"height":5,"base":11.915,"front":20,"relief":27,"tip":13.885,"step":26.275}
+  },
   "fixing": {
     "wall": {"sync": true, "drill": true, "diameter": 8.5, "points": [
       {"a":20,"b":20,"turn":0}, {"a":20,"b":20,"turn":0},
@@ -56,7 +62,7 @@
     "reverse": false, "automatic": true, "lift": 0,
     "topGap": 50, "bottomGap": 50, "topExtra": 0, "bottomExtra": 0,
     "topLength": 520.6, "bottomLength": 854.6,
-    "sealTop": 6, "sealBottom": 6, "sealX": 0, "sealDepth": 7,
+    "sealTop": 4.92, "sealBottom": 4.92, "sealX": 0, "sealDepth": 10,
     "sealWidth": 32, "sealHeight": 14, "sealThickness": 10,
     "foam": true, "inset": 17, "radius": 6, "corner": 16
   },

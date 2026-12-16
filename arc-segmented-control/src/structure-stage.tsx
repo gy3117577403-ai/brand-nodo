@@ -1,0 +1,162 @@
+import {useLayoutEffect,useRef,useState} from "react";
+import {Focus,Minus,Plus,RotateCcw,Scan} from "lucide-react";
+import * as T from "three";
+import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
+import {disposeTree} from "./fitting-geometry";
+import {detailModel} from "./structure-geometry";
+import {dragCore,type Core,type Detail,type Structure} from "./structure-layout";
+import type {Spec} from "./fitting-layout";
+
+type Scene={spec:Spec;p:Structure;detail:Detail;pull:number;edit?:(v:Core,merge?:boolean)=>void};
+type Grab={x:number;y:number;initial:Scene;delta:(dx:number,dy:number)=>[number,number];moved:boolean};
+
+function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
+  const gpu=new T.WebGLRenderer({canvas,antialias:true,alpha:true});
+  gpu.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,.01,50000);
+  camera.up.set(0,0,1);
+  const controls=new OrbitControls(camera,canvas);
+  controls.minZoom=.35;controls.maxZoom=35;
+  controls.minPolarAngle=.15;controls.maxPolarAngle=Math.PI-.15;
+  controls.zoomToCursor=true;
+  const key=new T.DirectionalLight(0xfffaf1,2.05);
+  key.position.set(-3,-5,7);
+  const rim=new T.DirectionalLight(0xe1f7ff,1.1);rim.position.set(4,1,4);
+  const sky=new T.HemisphereLight(0xffffff,0xb7c9de,1.86);sky.position.set(0,0,1);
+  scene.add(key,rim,sky);
+  const handle=labels.querySelector("button")!,stamp=labels.querySelector("span")!;
+  let state=initial,object:T.Group,frame=0,width=0,height=0,detailZoom=false;
+  const start=new T.Vector3(),reference=new T.Vector3();
+  const screen=(v:T.Vector3)=>{
+    const out=v.clone().project(camera);
+    return new T.Vector2((out.x+1)*width/2,(1-out.y)*height/2);
+  };
+  function draw(){
+    frame=0;
+    if(!width||!height)return;
+    gpu.render(scene,camera);
+    for(const [el,pt] of [[handle,start],[stamp,reference]] as const){
+      if(el===stamp&&(state.detail==="top"||state.detail==="bottom")){
+        stamp.removeAttribute("style");continue;
+      }
+      const {x,y}=screen(pt);
+      el.style.left=x+"px";el.style.top=y+"px";
+      el.style.visibility=x<4||x>width-4||y<6||y>height-6?"hidden":"visible";
+    }
+  }
+  function queue(){if(!frame)frame=requestAnimationFrame(draw);}
+  function home(close=false){
+    detailZoom=close;
+    const {spec:{width:w,depth:d,height:h},detail,p}=state;
+    const seat=detail==="top"||detail==="bottom",earth=detail==="earth";
+    const focus=seat?new T.Vector3(w/2,5,detail==="top"?h-12:12):
+      earth?new T.Vector3(4,p.earth[0],p.earth[1]):close?start.clone():new T.Vector3(w/2,d-27,h/2);
+    const dir=seat?new T.Vector3(.43,-1,detail==="top"?-.49:.49):earth?new T.Vector3(1,-.35,.27):
+      close?new T.Vector3(-.7,-1,.47):detail==="plate"?new T.Vector3(.44,-1,.22):new T.Vector3(.1,-1,.07);
+    const aspect=width/Math.max(height,1);
+    const span=seat?Math.max(76,132/aspect):earth||close?Math.max(142,204/aspect):
+      Math.max(h*1.26,(w+66)*1.2/aspect);
+    camera.top=span/2;camera.bottom=-camera.top;
+    camera.right=aspect*span/2;camera.left=-camera.right;
+    camera.position.copy(focus).addScaledVector(dir.normalize(),Math.max(w,h,d)*2+1000);
+    camera.zoom=1;controls.target.copy(focus);
+    camera.updateProjectionMatrix();controls.update();queue();
+  }
+  function update(input:Scene){
+    const last=state;
+    state=input;
+    const {spec:s,p,detail,pull}=state;
+    const changes=last.detail!==detail||last.spec.width!==s.width||last.spec.height!==s.height||last.spec.depth!==s.depth;
+    if(object&&last.p===p&&last.pull===pull&&!changes)return;
+    if(object)disposeTree(object);
+    object=detailModel(s,p,detail,pull);scene.add(object);
+    const [x,z]=p.studs[0],d=s.depth;
+    if(detail==="top"||detail==="bottom"){
+      const pad=p.pad;
+      start.set(s.width/2+pad.sealX,pad.sealDepth-pull,detail==="top"?s.height-pad.sealTop-pad.sealHeight/2:pad.sealBottom+pad.sealHeight/2);
+      reference.set(s.width/2,19,detail==="top"?s.height-5:5);
+    }else if(detail==="earth"){
+      start.set(p.wrap+14,...p.earth);
+      reference.set(5,p.earth[0],p.earth[1]+19);
+    }else{
+      start.set(x,d-p.wrap-32,z);
+      reference.set(x,d-25-pull,z+26);
+    }
+    if(changes)home();
+    queue();
+  }
+  function delta(){
+    // Invert the projected two-axis basis so dragging follows the rotated work plane.
+    const a=screen(start),earth=state.detail==="earth";
+    const u=screen(start.clone().add(new T.Vector3(earth?0:1,earth?1:0,0))).sub(a);
+    const v=screen(start.clone().add(new T.Vector3(0,0,1))).sub(a);
+    const det=u.x*v.y-u.y*v.x;
+    return (x:number,y:number):[number,number]=>Math.abs(det)<.05*u.length()*v.length()?[0,0]:
+      [(x*v.y-y*v.x)/det,(y*u.x-x*u.y)/det];
+  }
+  function size(){
+    width=canvas.clientWidth;height=canvas.clientHeight;
+    if(!width||!height)return;
+    gpu.setSize(width,height,false);home(detailZoom);
+  }
+  update(initial);size();
+  controls.addEventListener("change",queue);
+  const observer=new ResizeObserver(size);observer.observe(canvas);
+  return {update,delta,home,zoom:(n:number)=>{
+    camera.zoom=T.MathUtils.clamp(camera.zoom*n,.35,35);camera.updateProjectionMatrix();queue();
+  },dispose:()=>{
+    controls.removeEventListener("change",queue);controls.dispose();observer.disconnect();cancelAnimationFrame(frame);
+    disposeTree(scene);gpu.dispose();
+  }};
+}
+
+export function StructureStage(props:Scene){
+  const canvas=useRef<HTMLCanvasElement>(null),labels=useRef<HTMLDivElement>(null);
+  const live=useRef<ReturnType<typeof renderer>|null>(null),grab=useRef<Grab|null>(null);
+  const [error,fail]=useState(false),[zoom,close]=useState(false);
+  const {spec,p,detail,edit}=props;
+  const slot=detail==="top"||detail==="bottom",ground=detail==="earth";
+  const editable=edit&&(!slot||p.slots.length>0);
+  useLayoutEffect(()=>{
+    try{live.current=renderer(canvas.current!,labels.current!,props);}catch{fail(true);}
+    return ()=>{live.current?.dispose();live.current=null;};
+  },[]);
+  useLayoutEffect(()=>{live.current?.update(props);});
+  useLayoutEffect(()=>{close(false);},[detail,spec.width,spec.depth,spec.height]);
+  return <div className="fit-stage core-stage">
+    <canvas ref={canvas} aria-label="基础结构三维细节"/>
+    <div ref={labels} className="core-pins" data-slot={slot||undefined}>
+      <button type="button" hidden={!editable} title="拖动调整，方向键微调"
+        aria-label={slot?"拖动密封胶":ground?"拖动接地焊点":"拖动安装板焊点"}
+        onPointerDown={e=>{
+          if(!live.current||!editable||e.button!==0)return;
+          grab.current={x:e.clientX,y:e.clientY,initial:props,delta:live.current.delta(),moved:false};
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onLostPointerCapture={()=>{grab.current=null;}}
+        onPointerMove={e=>{
+          const g=grab.current;if(!g||!edit)return;
+          const [x,z]=g.delta(e.clientX-g.x,e.clientY-g.y);
+          const snap=(v:number)=>Math.round(v*(slot?10:2))/(slot?10:2);
+          if(!g.moved&&!snap(x)&&!snap(z))return;
+          edit(dragCore(detail,spec,g.initial.p,snap(x),snap(z)),g.moved);g.moved=true;
+        }}
+        onKeyDown={e=>{
+          if(!edit||!["ArrowDown","ArrowUp","ArrowLeft","ArrowRight"].includes(e.key))return;
+          e.preventDefault();e.stopPropagation();
+          const n=e.shiftKey?1:.1;
+          edit(dragCore(detail,spec,p,e.key==="ArrowLeft"?-n:e.key==="ArrowRight"?n:0,
+            e.key==="ArrowDown"?-n:e.key==="ArrowUp"?n:0));
+        }}><i/></button>
+      <span hidden={!slot&&!ground&&!zoom}>{slot?"原槽 29 × 5":ground?"M6 × 14":"M8 × 32"}</span>
+    </div>
+    <div className="core-zoom">
+      {!slot&&!ground&&<button type="button" aria-label="放大焊点" title="放大焊点" aria-pressed={zoom}
+        onClick={()=>{live.current?.home(!zoom);close(!zoom);}}><Focus/></button>}
+      <button type="button" aria-label="放大" onClick={()=>live.current?.zoom(1.3)}><Plus/></button>
+      <button type="button" aria-label="缩小" onClick={()=>live.current?.zoom(1/1.3)}><Minus/></button>
+      <button type="button" aria-label="还原视角" title="还原视角" onClick={()=>{live.current?.home();close(false);}}>{zoom?<Scan/>:<RotateCcw/>}</button>
+    </div>
+    {error&&<div className="fit-fail" role="alert">未能加载三维细节，请检查浏览器图形加速</div>}
+  </div>;
+}

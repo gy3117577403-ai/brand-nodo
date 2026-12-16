@@ -74,6 +74,7 @@ def explicit(db, company, payload):
 
 
 def ensure_resolved(payload):
+    need(not payload.get("structurePlan", {}).get("issues"), "请核对基础结构与槽口位置。", 409)
     fixture = payload.get("fixingPlan", {})
     need(not fixture.get("issues"), "请先核对安装件位置，生成新修订。", 409)
     need(not fixture.get("outfit", {}).get("pending"), "请技术岗核对底座与防雨顶孔位。", 409)
@@ -211,6 +212,9 @@ def plan(sheet, parts=(), overrides=None, manual=()):
         if group["face"] == "door_right" and group["kind"] == "MS813" and holes:
             spec = sheet["spec"]
             key = [spec[k] for k in ("model", "width", "height", "depth")]
+            gauge = sheet.get("structurePlan", {}).get("gauge", {}).get("door", 2)
+            if gauge != 2:
+                key.append(float(gauge))
             token = sha256(encoded([key, group["id"], group["rule"], holes]).encode()).hexdigest()
             group["check"] = token
             group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token

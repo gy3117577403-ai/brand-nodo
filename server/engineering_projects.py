@@ -10,6 +10,7 @@ import quote_bom
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
+import ae_structure
 import engineering_cabinet as cabinet
 import engineering_changes as changes
 import engineering_handedness as handedness
@@ -353,6 +354,13 @@ def matching_plate_specs(preview, draft):
     if not preview:
         return False
     spec = cabinet.preview_summary(preview)
+    core = (draft.get("fixingSettings") or {}).get("structure")
+    layout = spec.get("structurePlan")
+    if core and (not layout or any(layout["config"][k] != core[k] for k in ae_structure.DEFAULT)):
+        return False
+    if layout and any(spec["sheetStock"].get(k, {}).get("thickness") != draft["sheetStock"].get(k, {}).get("thickness")
+                      for k in stock.STOCK_KEYS):
+        return False
     return (spec["model"] == draft["model"] and spec["doorHinge"] == draft["doorHinge"]
             and spec["dimensions"] == cabinet.dimensions(draft["dimensions"]))
 
@@ -377,6 +385,16 @@ def start_plate_review(db, row, task, version, exchange):
     proposal = cabinet.cabinet_specs(None, specs)
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
                                      latest["revision"] if latest else 0, verify_stock=True)
+    config = draft.get("fixingSettings") or {}
+    active_layout = cabinet.preview_summary(active).get("structurePlan")
+    if "structure" in config or active_layout:
+        # A bare-board review must share the formed plate, without adding accessory holes.
+        settings = ae_fixings.options(config or ae_fixings.DEFAULT)
+        if "structure" not in settings and active_layout and original["model"] == draft["model"]:
+            settings["structure"] = active_layout["config"]
+        plate = dict(spec=dict(model=draft["model"], thickness=proposal["thickness"], **dims),
+                     linkage={"settings":{}}, rows=[])
+        ae_structure.apply(payload, plate, settings, False)
     cabinet.queue_model(db, row["id"], payload, exchange, reviews, plate_review=True)
 
 
@@ -422,10 +440,8 @@ def hole_import_geometry(db, row, task, data):
     version = data.get("draftVersion")
     need(row["draft"] and type(version) is int and version == row["draft_version"]
          and json.loads(row["draft_base"]) == basis(task, active), "工程草稿已更新，请重新载入后再导入。", 409)
-    spec = cabinet.preview_summary(shown)
     draft = json.loads(row["draft"])
-    need(draft["model"] == spec["model"] and draft["doorHinge"] == spec["doorHinge"]
-         and cabinet.dimensions(draft["dimensions"]) == spec["dimensions"],
+    need(matching_plate_specs(shown, draft),
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
     return draft, mesh
@@ -547,12 +563,17 @@ def preview_assembly(db, company, member, reference, data):
     if task is not None and not original:
         sheet = ae_lockcuts.selected_only(sheet, parts)
         sheet.pop("hingePlan", None)
-        ae_fixings.attach(sheet, data.get("fixingSettings"))
+        ae_fixings.attach(sheet, data.get("fixingSettings"), structure=False)
+        sheet.pop("structurePlan", None)
+    if sheet.get("structurePlan") and (original or task is None):
+        config = ae_fixings.options(data.get("fixingSettings")) or {"structure":sheet["structurePlan"]["config"]}
+        sheet = dict(sheet, rows=[dict(r) for r in sheet["rows"]])
+        ae_structure.attach(sheet, config, manual, proposal["sheetStock"])
     if sheet.get("fixingPlan"):
-        sheet = dict(sheet, fixingPlan=ae_fixings.plan(sheet, manual, sheet["fixingPlan"]["settings"], draft["sheetStock"]))
+        sheet = dict(sheet, fixingPlan=ae_fixings.plan(sheet, manual, sheet["fixingPlan"]["settings"], proposal["sheetStock"]))
     if sheet.get("hingePlan"):
         sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
-                                                      ae_hinges.options(data.get("hingeSettings"))))
+                                                      ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
     return quote_bom.for_technical(dict(sheet, lockPlan=ae_lockcuts.plan(sheet, parts, overrides, manual)))
 
 

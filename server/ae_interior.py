@@ -92,10 +92,14 @@ def overlap(a, b):
     return all(min(a[i+3], b[i+3]) > max(a[i], b[i]) + .001 for i in range(3))
 
 
-def obstacles(spec, manual, wrap, stations, outside):
+def obstacles(spec, manual, wrap, stations, outside, core=None):
     result = []
     w, d = spec["width"], spec["depth"]
     reverse = spec["model"] == "AE-101" and spec["hinge"] == "right"
+    if core:
+        for face in ("left", "right"):
+            result.append(dict(face=face, u=core["earthBase"], y=20+core["earthFront"],
+                               a=10, b=10, title="接地螺柱", bore=0))
     for hole in manual:
         face = hole["face"]
         if face not in FACES:
@@ -121,9 +125,9 @@ def obstacles(spec, manual, wrap, stations, outside):
     return result
 
 
-def arrange(rows, spec, settings, stock, wrap, manual, stations, outside):
+def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=None):
     zones = limits(spec, stock, wrap)
-    blocks = obstacles(spec, manual, wrap, stations, outside)
+    blocks = obstacles(spec, manual, wrap, stations, outside, core)
     parts, issues = [], []
     def fail(part, message):
         if not part["issue"]:

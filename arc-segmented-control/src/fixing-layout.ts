@@ -1,3 +1,4 @@
+import {points as studPoints} from "./structure-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
 import type {CabinetHole} from "./engineering-api";
@@ -5,7 +6,7 @@ import type {Spec, Mount} from "./fitting-layout";
 
 export const wallCodes=["FJ.AE.HDXBGJ","FJ.AE.HDXBGJ.40"];
 export const eyeCode="30315000020", plateCode="FJ.AE.DHJQB.50";
-export type Fixing=typeof profile.fixing & {crossbars?:import("./crossbar-layout").CrossSettings;innerDoor?:import("./inner-door-layout").InnerConfig;interior?:import("./interior-layout").InteriorSettings;outfit?:import("./outfit-layout").OutfitSettings};
+export type Fixing=typeof profile.fixing & {structure?:import("./structure-layout").Core;crossbars?:import("./crossbar-layout").CrossSettings;innerDoor?:import("./inner-door-layout").InnerConfig;interior?:import("./interior-layout").InteriorSettings;outfit?:import("./outfit-layout").OutfitSettings};
 export type Point=Fixing["wall"]["points"][number];
 export type Family=keyof typeof profile.fixing;
 export type Station={
@@ -49,9 +50,8 @@ export function liveStation(s:Spec,f:Fixing,seed:Station,count:number,manual:Cab
   const at:Station={...seed,x,y,z,u,v,turn,diameter,source:"off",holeId:undefined,issue:""};
   if(wall){
     if(Math.min(u,v,w-u,h-v)<4+diameter/2)at.issue="壁挂孔过于靠近板边";
-    const studs=s.model==="AE-202"?[50,w/2,w-50]:[50,w-50];
-    for(const sx of studs)for(const sy of [27.5,h-27.5])
-      if(Math.hypot(u-sx,v-sy)<=3+diameter/2)at.issue||="避开安装板螺柱";
+    for(const [sx,sy] of studPoints(w,h,f.structure))
+      if(Math.hypot(u-sx,v-sy)<=6+diameter/2)at.issue||="避开安装板螺柱";
     const edge=Math.hypot(Math.min(u,w-u)-20,Math.min(v,h-v)-20);
     if(edge<.001){at.source="native";at.diameter=8.5;}
     else if(edge<=9.1+diameter/2)at.issue||="靠近背板压型，请吸附原孔或移远";

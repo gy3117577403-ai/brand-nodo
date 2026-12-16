@@ -7,6 +7,7 @@ import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
 import type { CabinetHole } from "./engineering-api";
+import {seats} from "./structure-layout";
 import { mm, pin, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
 import type { BomRow, Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
@@ -68,7 +69,9 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   lockRules?:LockRules,manual:CabinetHole[]=[],archivedPanel=false,hingeSettings?:HingeSettings):Plan {
   const s=sheet.spec;
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
-  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||2,frameGauge:s.thickness};
+  const core=sheet.structurePlan;
+  if(core&&config&&core.config.pad)config={...config,...core.config.pad};
+  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core};
   const mounts:Mount[]=[], checks:Check[]=[];
   const hp=sheet.hingePlan;
   const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
@@ -154,10 +157,11 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (config && spec.model==="AE-202" && kind==="seal") {
       if (count!==2) { fail("请核对上下密封件用量"); continue; }
       const issue=sealIssue(spec.width,spec.height,spec.depth,config);
+      const slots=core&&seats(spec,config);
       for (const i of [0,1]) {
         const z=i ? config.sealBottom+config.sealHeight/2 : spec.height-config.sealTop-config.sealHeight/2;
         const m=fixture(material,i,"seal","right",spec.width/2+config.sealX,z,
-          [config.sealWidth,config.sealHeight,config.sealThickness],issue);
+          [config.sealWidth,config.sealHeight,config.sealThickness],issue||slots?.[i].issue||"");
         m.sealDepth=config.sealDepth+config.sealThickness/2;
         mounts.push(m);
       }

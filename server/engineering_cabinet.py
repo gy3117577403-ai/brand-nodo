@@ -10,6 +10,7 @@ import uuid
 
 import ae_lockcuts
 import ae_hinges
+import ae_structure
 import engineering_assembly as assembly
 import material_catalog
 import engineering_handedness as handedness
@@ -144,6 +145,7 @@ def read_mesh(folder, status, payload):
                        for part in model["parts"])):
         raise ValueError("模型与工程规格不符")
     ae_hinges.verify_mesh(model, params)
+    ae_structure.verify_mesh(model, params)
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     openings.verify_cut_mesh(model, params.get("holes", ()),
                              material_intersection=openings.uses_material_intersection(params))
@@ -212,13 +214,13 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "message": row["message"] or message,
         "created": row["created"],
         "model": model, "doorHinge": payload.get("doorHinge", ""), "sheetStock": sheets,
-        "boards": stock.rows(params.get("materials", {}), params.get("thickness", {}),
-                             sheets, double=model == "AE-202"),
+        "boards": ae_structure.boards(stock.rows(params.get("materials", {}), params.get("thickness", {}),
+                                                  sheets, double=model == "AE-202"),payload.get("structurePlan")),
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
-        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "fixingPlan", "fixingSettings") if k in payload},
+        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,

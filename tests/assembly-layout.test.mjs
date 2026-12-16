@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -28,6 +28,8 @@ const doors=await import("../arc-segmented-control/src/inner-door-layout.ts");
 const {innerTravel,placeInner}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
 const bar=await import("../arc-segmented-control/src/crossbar-layout.ts");
 const {seatCrossbar,crossMarkers,crossFrame}=await import("../arc-segmented-control/src/crossbar-geometry.ts");
+const core=await import("../arc-segmented-control/src/structure-layout.ts");
+const {detailModel}=await import("../arc-segmented-control/src/structure-geometry.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -111,6 +113,80 @@ test("Optional sleeves replace welds and stay concentric through rotation",()=>{
     }
     disposeTree(base);
   }
+});
+
+function structureOf(spec,config={},source={},holes=[],wall=[]) {
+  return core.structure(spec,{...core.coreDefault,...config},{
+    wrap:1.5,locked:[],panel:{top:1.5,bottom:1.5},slots:[{}],kits:[{perUnit:4},{perUnit:2}],...source
+  },config.pad??core.padOf(defaultLink),holes,wall);
+}
+
+test("plate gauge, bent sides and weld pattern follow independent thresholds",()=>{
+  for (const [width,height,n,mount,door,folded] of [[599,599,4,2,1.5,false],[600,600,6,2.5,1.5,false],
+    [601,501,6,2,2,false],[500,800,4,2.5,2,false],[600,801,6,2.5,2,true]]){
+    const s={width,height,model:"AE-101",depth:250};
+    const p=structureOf(s);
+    assert.deepEqual([p.width,p.height,p.studs.length,p.kits[0].perUnit,p.folded],[width-55,height-35,n,n,folded]);
+    assert.deepEqual(p.gauge,{mount,door});
+    assert.deepEqual([p.slots,p.issues],[[],[]]);
+    const root=detailModel(s,p,"plate",80);
+    const plates=root.children.filter(m=>m.userData.surface==="mount");
+    assert.equal(plates.length,folded?3:1);
+    assert.equal(plates[0].position.y,s.depth-25-80);
+    const posts=root.children.filter(m=>m.userData.surface==="stud");
+    assert.deepEqual(posts.map(m=>[m.position.x,m.position.z]),p.studs);
+    assert.ok(posts.every(m=>m.position.y===s.depth-1.5-16));
+    disposeTree(root);
+  }
+});
+
+test("dragged welds mirror and avoid manual holes, mount slots and rear brackets",()=>{
+  const {spec:s}=linked();
+  const initial=structureOf(s);
+  const config=core.dragCore("stud",s,initial,7,4.5);
+  const p=structureOf(s,config);
+  assert.deepEqual(p.studs,[57,s.width-57,s.width/2].flatMap(x=>[[x,32],[x,s.height-32]]));
+  const shifted=core.dragCore("earth",s,p,13,13);
+  const holes=[["back",57,32],["left",s.depth-75,43],["mount",29.5,15],["mount",4,200]]
+    .map(([face,u,v],i)=>({id:"H"+i,type:"circle",diameter:6,face,u,v}));
+  const bad=structureOf(s,shifted,{},holes,[{x:57,z:32,diameter:10}]);
+  assert.deepEqual(bad.earth,[75,43]);
+  assert.equal(bad.issues.length,5);
+  assert.ok(holes.every(h=>bad.issues.some(v=>v.endsWith(h.id))));
+  assert.deepEqual(initial.studs[0],[50,27.5]);
+  const locked=structureOf(s,{mount:2,door:1.8},{locked:["mount"],gauge:{mount:3}});
+  assert.deepEqual(locked.gauge,{mount:3,door:1.8});
+});
+
+test("double door pads slide independently and register on the native socket for either panel thickness",()=>{
+  const {spec:s,mounts}=linked();
+  const p=structureOf(s,{}, {panel:{top:1.2,bottom:2}});
+  assert.equal(createClearance({...s,structure:p},mounts,defaultMotion).at(closed),undefined);
+  assert.deepEqual(p.slots.map(v=>[v.x,v.y,v.z,v.issue]),[[500,20,1088.085,""],[500,20,11.915,""]]);
+  const shifted=core.dragCore("bottom",s,p,0,9);
+  assert.equal(shifted.pad.sealTop,p.pad.sealTop);
+  assert.match(structureOf(s,shifted).issues[0],/下胶/);
+  assert.match(core.seats(s,{...p.pad,sealDepth:11})[0].issue,/穿入/);
+  assert.deepEqual(core.align({...shifted.pad,sealX:7,sealDepth:8}),p.pad);
+  for(const mode of ["top","bottom"]){
+    const root=detailModel(s,p,mode,0);
+    const pad=root.children.find(m=>m.userData.surface==="pad");
+    const lip=root.children[0];
+    assert.equal(lip.position.y-p.panel[mode],20);
+    assert.equal(lip.geometry.parameters.shapes.holes.length,1);
+    assert.equal(pad.position.y+p.pad.sealThickness/2,20);
+    disposeTree(root);
+  }
+  assert.deepEqual(structureOf(s,{},{slots:[]}).slots,[]);
+});
+
+test("fold and earth adjustments detect collisions with existing internal equipment",()=>{
+  const {spec:s}=linked();
+  const parts=[{name:"支架",bounds:[28,s.depth-38,50,41,s.depth-35,100]},
+    {name:"导轨",bounds:[2,55,23,12,75,40]}];
+  const run=cfg=>core.structure(s,{...core.coreDefault,...cfg},structureOf(s),core.padOf(defaultLink),[],[],{crossbars:{parts}});
+  assert.deepEqual(run({}).issues,["支架与安装板或折边重叠","导轨与接地螺柱重叠"]);
+  assert.deepEqual(run({fold:1,earthBase:75}).issues,[]);
 });
 
 const bars=bar.crossCodes.map(code=>({...make(code,code),targets:["AE-101","AE-202"]}));

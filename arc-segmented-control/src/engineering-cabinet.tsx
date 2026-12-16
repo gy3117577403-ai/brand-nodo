@@ -121,6 +121,13 @@ type RevisionReview = Extract<ModelProjectSaveDecision, { state: "confirm" }> & 
 type ManualUndo = { after: CabinetHole; before?: CabinetHole; base: number | null };
 
 function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: CabinetDraft) {
+  const config=draft.fixingSettings?.structure,plan=preview?.structurePlan;
+  const keys=["edge","end","earthFront","earthBase","fold","lip","door","mount"] as const;
+  if(config&&(!plan||keys.some(k=>plan.config[k]!==config[k])))return false;
+  if(plan&&preview){
+    const sheets=Object.keys({...preview.sheetStock,...draft.sheetStock}) as SheetKey[];
+    if(sheets.some(k=>preview.sheetStock[k]?.thickness!==draft.sheetStock[k]?.thickness))return false;
+  }
   return Boolean(preview && preview.model === draft.model && preview.doorHinge === draft.doorHinge
     && dimensionFields.every(([axis]) => preview.dimensions[axis] === Number(draft.dimensions[axis])));
 }
@@ -201,7 +208,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
-  const locks=usePlateLocks(taskId,holeMode&&visibleDraft?visibleDraft:undefined);
+  const locks=usePlateLocks(taskId,(holeMode||specTab==="stock")&&visibleDraft?visibleDraft:undefined);
   const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
   const fixingHoles=visibleDraft?locks?.fixings:selected?.fixingPlan?.holes;
   const owned = useMemo(()=>[...(lockPlan?.flatMap(g=>g.holes)??[]),...(fixingHoles??[])],[lockPlan,fixingHoles]);
@@ -535,7 +542,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const workerHint = configuration?.worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
     : configuration?.worker === "offline" ? "CAD 计算进程离线。" : "";
   const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
-  const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202") : spec?.boards ?? [];
+  const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
   const trialSource = visibleDraft && editing && !incomplete && (local || !working || showDraftModel)

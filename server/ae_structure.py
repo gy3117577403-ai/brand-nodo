@@ -1,0 +1,234 @@
+"""AE body datums in assembled coordinates. Studs are weld marks, never hole rows."""
+import math
+
+import ae_outfit
+import engineering_openings as openings
+import material_fittings
+from workspace_common import need
+
+PROFILE = material_fittings.AE_PROFILE
+RULE = PROFILE["structure"]
+DEFAULT = RULE["defaults"]
+SLOT = RULE["slot"]
+SEAL = "30215000004"
+PAD = tuple(k for k in PROFILE["ranges"] if k.startswith("seal"))
+
+
+def options(raw):
+    need(isinstance(raw, dict) and raw.keys()-{"pad"} == DEFAULT.keys(), "请检查基础结构设置。")
+    result = {}
+    for k, (lo, hi) in RULE["ranges"].items():
+        x = raw[k]
+        need(type(x) in (float, int) and (lo <= x <= hi or k in ("door", "mount") and x == 0)
+             and (k != "fold" or x in (0, 1, 2)), "板厚、折边或焊点尺寸超出范围。")
+        result[k] = round(x, 2)
+    if "pad" in raw:
+        pad = raw["pad"]
+        need(isinstance(pad, dict) and set(pad) == set(PAD), "请检查密封胶位置。")
+        for k, x in pad.items():
+            lo, hi = PROFILE["ranges"][k]
+            need(type(x) in (int, float) and lo <= x <= hi, "密封胶尺寸超出范围。")
+        result["pad"] = {k: round(pad[k], 2) for k in PAD}
+    return result
+
+
+def gauges(spec, cfg, stock):
+    w, h = spec["width"], spec["height"]
+    auto = dict(door=2 if w > 600 or h > 600 else 1.5, mount=2 if h < 600 else 2.5)
+    chosen = {k: stock.get(k, {}).get("thickness") or cfg[k] or auto[k] for k in auto}
+    return auto, chosen
+
+
+def studs(w, h, cfg):
+    # Keep the four historical IDs stable. The centre pair is always 4 and 5.
+    xs = [cfg["edge"], w-cfg["edge"]] + ([w/2] if w >= 600 else [])
+    return [[x, z] for x in xs for z in (cfg["end"], h-cfg["end"])]
+
+
+def seals(spec, pad, qty):
+    """The drawing defines the socket. The pad is a trial envelope, not a new punch."""
+    w, h = spec["width"], spec["height"]
+    x, y = pad["sealX"], SLOT["front"]
+    a, b, t = (pad[k] for k in ("sealWidth", "sealHeight", "sealThickness"))
+    gap = y-pad["sealDepth"]-t
+    for name, key in (("上", "sealTop"), ("下", "sealBottom")):
+        base = pad[key]
+        delta = base+b/2-SLOT["base"]
+        reason = ""
+        if qty != 2:
+            reason = "请核对上下密封件用量"
+        elif abs(x)+a/2 > w/2 or pad["sealDepth"]+t > spec["depth"] or pad["sealTop"]+pad["sealBottom"]+2*b > h:
+            reason = "密封件超界或重叠"
+        elif abs(x)+SLOT["width"]/2 > a/2 or abs(delta)+SLOT["height"]/2 > b/2:
+            reason = name+"胶未覆盖原槽"
+        elif abs(gap) > .05:
+            reason = name+"胶未贴合槽口" if gap > 0 else name+"胶穿入折边"
+        elif base+b > SLOT["step"] and pad["sealDepth"]+t > 19.5:
+            reason = name+"胶进入中缝台阶"
+        yield dict(side=key, x=w/2, y=y, z=h-SLOT["base"] if name=="上" else SLOT["base"],
+                   dx=x, dz=round(delta, 3), gap=round(gap, 3), issue=reason)
+
+
+def clearance(spec, config, gauge, groups, wrap):
+    """Formed sides project forward past the plate. Respect independently placed interior parts."""
+    w,h,d = (spec[k] for k in ("width","height","depth"))
+    folded = config["fold"] == 2 if config["fold"] else h > 800
+    t = gauge["mount"]
+    back = d-25
+    keep = [[27.5,back-t,17.5,w-27.5,back,h-17.5]]
+    if folded:
+        end = 27.5 if spec["model"]=="AE-202" else 30
+        for x in (27.5,w-28.5-t):
+            keep.append([x,back-config["lip"],end,x+t+1,back,h-end])
+    y, z = 20+config["earthFront"], config["earthBase"]
+    for key in ("interior","innerDoor","crossbars"):
+        for item in groups.get(key,{}).get("parts",[]):
+            a = item["bounds"]
+            if any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
+                yield (item.get("name") or item["code"])+"与安装板或折边重叠"
+            if ((a[0]<wrap+14 or a[3]>w-wrap-14) and a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5
+                    and "接地螺柱" not in item.get("issue","")):
+                yield (item.get("name") or item["code"])+"与接地螺柱重叠"
+
+
+def plan(sheet, config, manual=(), stock=None):
+    spec, stock = sheet["spec"], stock or {}
+    cfg = config.get("structure", DEFAULT)
+    w, h, d = (spec[k] for k in ("width", "height", "depth"))
+    wrap = stock.get("wrap", {}).get("thickness", spec["thickness"])
+    recommended, gauge = gauges(spec, cfg, stock)
+    folded = cfg["fold"] == 2 if cfg["fold"] else h > 800
+    positions = studs(w, h, cfg)
+    y, z = 20+cfg["earthFront"], cfg["earthBase"]
+    faults = []
+    if cfg["edge"]*2+(40 if w >= 600 else 20) > w or cfg["end"]*2+32 > h:
+        faults.append("安装板缺口间距不足")
+    if y > d-wrap-7 or z > h-8:
+        faults.append("接地螺柱超出侧板")
+    if d-25-(cfg["lip"] if folded else gauge["mount"]) < 24:
+        faults.append("安装板与前框间距不足")
+    for hole in manual:
+        face = hole["face"]
+
+        def near(u, v, r):
+            return ae_outfit.footprint(hole, u, v) <= r+.001
+        if face == "back" and any(near(a,b,6) for a,b in positions):
+            faults.append("安装板螺柱靠近孔位 "+hole["id"])
+        if face in ("left", "right") and near(d-y,z,5):
+            faults.append("接地螺柱靠近孔位 "+hole["id"])
+        if face == "mount":
+            u = hole["u"]
+            v = min(hole["v"], h-35-hole["v"])
+            rx = hole.get("width", hole.get("diameter", 0))/2
+            ry = hole.get("height", hole.get("diameter", 0))/2
+            if v-ry <= cfg["end"]-8 and any(abs(a-27.5-u) <= rx+7 for a,_ in positions):
+                faults.append("安装板缺口靠近孔位 "+hole["id"])
+            if folded and min(hole["u"], w-55-hole["u"]) <= 1+gauge["mount"]+hole.get("width", hole.get("diameter", 0))/2:
+                faults.append("安装板折边靠近孔位 "+hole["id"])
+    pad = cfg.get("pad") or {k: sheet["linkage"]["settings"].get(k, PROFILE["defaults"][k]) for k in PAD}
+    rows = [r for r in sheet["rows"] if not r["depth"] and r.get("code") == SEAL and r.get("seal")]
+    slots = list(seals(spec, pad, sum(r["perUnit"] for r in rows))) if spec["model"]=="AE-202" and rows else []
+    faults.extend(s["issue"] for s in slots if s["issue"])
+    return dict(version=1, config=cfg, width=w-55, height=h-35, wrap=wrap, gauge=gauge, recommended=recommended,
+                locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
+                pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
+                panel={k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")},
+                kits=[dict(name="安装板种焊螺柱 M8×32", perUnit=len(positions), unit="根"),
+                      dict(name="接地种焊螺柱 M6×14", perUnit=2, unit="根")])
+
+
+def attach(sheet, config, manual=(), stock=None):
+    result = plan(sheet, config, manual, stock)
+    sheet["structurePlan"] = result
+    for r in sheet["rows"]:
+        if r.get("seal") and result["slots"]:
+            r["seal"] = dict(issue=next((s["issue"] for s in result["slots"] if s["issue"]), ""),
+                             size=[result["pad"][k] for k in ("sealWidth","sealHeight","sealThickness")])
+    return result
+
+
+def apply(payload, sheet, config, initial):
+    params = payload["parameters"]
+    value = plan(sheet, config, params["holes"], payload.get("sheetStock"))
+    payload.update(structurePlan=value, fixingSettings=config)
+    if "materialBom" in payload:
+        payload["materialBom"] = dict(payload["materialBom"], structurePlan=value)
+    if value["issues"]:
+        need(initial, " · ".join(value["issues"]))
+        return
+    params.setdefault("thickness", {}).update(value["gauge"])
+    params["openingGeometry"] = openings.MATERIAL_INTERSECTION
+    params["structureMachining"] = dict(version=1, studs=value["studs"], earth=value["earth"],
+                                        lip=value["config"]["lip"] if value["folded"] else 0)
+
+
+def boards(rows, layout):
+    if not layout:
+        return rows
+    result = []
+    for row in rows:
+        key = row["key"]
+        if key in layout["gauge"] and key not in layout["locked"]:
+            row = dict(row, thickness=layout["gauge"][key],
+                       thicknessSource="结构指定" if layout["config"][key] else "结构推荐")
+        result.append(row)
+    return result
+
+
+def describe(plan):
+    if not plan:
+        return "原图模板"
+    c = plan["config"]
+    shape = f"双折边 {c['lip']:g}" if plan["folded"] else "平板"
+    pad = plan["pad"]
+    notes = (" · 胶 " + "/".join(f"{pad[k]:g}" for k in PAD)) if plan["slots"] else ""
+    return (f"{shape} · 板厚 {plan['gauge']['mount']:g} / 门厚 {plan['gauge']['door']:g} · "
+            f"{len(plan['studs'])} 点 {c['edge']:g} × {c['end']:g} · 接地 {c['earthFront']:g} × {c['earthBase']:g}"+notes)
+
+
+def verify_mesh(model, params):
+    plan = params.get("structureMachining")
+    if not plan:
+        return
+    parts = {p["id"]:p for p in model["parts"]}
+    ids = {k for k in parts if k.startswith(("stud_", "earth_"))}
+    wanted = {f"stud_{i}" for i in range(len(plan["studs"]))} | {"earth_0", "earth_1"}
+    if ids != wanted or "mount" not in parts:
+        raise ValueError("安装板或焊点数量不符。")
+    def bounds(key):
+        vertices = parts[key]["vertices"]
+        axes = zip(*vertices) if isinstance(vertices[0], list) else (vertices[i::3] for i in range(3))
+        return [(min(a),max(a)) for a in axes]
+    def check(v, target):
+        if not math.isclose(v,target,abs_tol=.09):
+            raise ValueError("安装板或焊点位置不符。")
+    for i, (x,z) in enumerate(plan["studs"]):
+        a, b, c = bounds(f"stud_{i}")
+        check(sum(a)/2,x)
+        check(sum(c)/2,z)
+        check(b[1]-b[0],32)
+    for key in ("earth_0","earth_1"):
+        a,b,c = bounds(key)
+        check(a[1]-a[0],14)
+        check(sum(b)/2,plan["earth"][0])
+        check(sum(c)/2,plan["earth"][1])
+    a,b,c = bounds("mount")
+    check(a[1]-a[0],params["width"]-55)
+    check(c[1]-c[0],params["height"]-35)
+    check(b[1]-b[0],plan["lip"] or params["thickness"]["mount"])
+    # A correct bounding box alone cannot prove an open slot, or its registration.
+    corners = {(x,z) for x,_,z in parts["mount"]["vertices"]}
+    for x,z in plan["studs"]:
+        lower = z < params["height"]/2
+        for u in (x-5,x+5):
+            for v in (17.5 if lower else params["height"]-17.5, z+(2.5 if lower else -2.5)):
+                if not any(abs(x0-u)<.01 and abs(z0-v)<.01 for x0,z0 in corners):
+                    raise ValueError("安装板缺口与螺柱未对正。")
+    if params["configuration"]["kind"] == "double":
+        for panel in ("top","bottom"):
+            center = params["height"]-SLOT["base"] if panel=="top" else SLOT["base"]
+            lip = [v for v in parts.get(panel, {}).get("vertices", []) if abs(v[1]-SLOT["front"])<.01]
+            for u in (-SLOT["width"]/2, SLOT["width"]/2):
+                for v in (-SLOT["height"]/2, SLOT["height"]/2):
+                    if not any(abs(x-params["width"]/2-u)<.01 and abs(z-center-v)<.01 for x,_,z in lip):
+                        raise ValueError("双门密封胶原槽位置待核对。")

@@ -1,0 +1,236 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {AlertTriangle,Check,ChevronRight,Crosshair,Layers3,LocateFixed,RotateCcw,ScanLine,Undo2} from "lucide-react";
+import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {materialRequest,type PriceRecord} from "./price-library-api";
+import {CabinetBar,Switch,Value} from "./fitting-controls";
+import {FittingStage} from "./fitting-stage";
+import {useAssemblyMeshes} from "./fitting-data";
+import {presets,type Spec,type Mount} from "./fitting-layout";
+import {mm,ranges,type LinkSettings} from "./ae-linkage";
+import {defaultFixing,type Fixing} from "./fixing-layout";
+import {planAssembly} from "./assembly-layout";
+import type {Sheet} from "./bom-data";
+import type {CabinetHole} from "./engineering-api";
+import {coreDefault,coreRanges,padOf,align,structure,type Core,type CoreView,type Detail,type Pad} from "./structure-layout";
+import {StructureStage} from "./structure-stage";
+import "./inner-door.css";
+import "./structure.css";
+
+export type ApplyStructure=(settings:LinkSettings)=>Promise<void>;
+type Props={initial:Spec;records:PriceRecord[];close:()=>void;sheet?:Sheet;assembly?:Mount[];
+  apply?:ApplyStructure;technical?:(f:Fixing)=>void;manual?:CabinetHole[];start?:CoreView};
+const title="基础结构";
+const views:[CoreView,string][]=[["cabinet","整柜"],["plate","安装板"],["stud","看焊点"],["slot","看槽口"]];
+const errorText=(e:unknown)=>e instanceof Error?e.message:"请重新读取基础结构";
+const same=(a:Core,b:Core)=>Object.keys(coreDefault).every(k=>a[k as keyof Core]===b[k as keyof Core])&&
+  JSON.stringify(padOf(a.pad!))===JSON.stringify(padOf(b.pad!));
+
+export function StructureStudio(props:Props){
+  const [spec,resize]=useState<Spec>(()=>props.sheet?props.initial:{...presets[props.initial.model],hinge:props.initial.hinge,frameGauge:1.5});
+  const [data,setData]=useState(props.sheet);
+  const [error,fail]=useState("");
+  const [attempt,retry]=useState(0);
+  const {model,width,height,depth,hinge}=spec;
+  useEffect(()=>{
+    if(props.sheet)return;
+    const ctrl=new AbortController();
+    fail("");
+    materialRequest<Sheet>("bom",{document:crypto.randomUUID(),revision:0,units:1,steps:[],
+      spec:{model,width,height,depth,hinge,door:model==="AE-101"?"single":"double",material:"steel",baseHeight:0,thickness:1.5}
+    },ctrl.signal).then(sheet=>{
+      if(!sheet.structurePlan)throw new Error("未找到基础结构规则");
+      if(!ctrl.signal.aborted)setData(sheet);
+    }).catch(e=>{if(!ctrl.signal.aborted)fail(errorText(e));});
+    return ()=>ctrl.abort();
+  },[model,width,height,depth,hinge,attempt]);
+  if(!data?.structurePlan||!data.linkage)return <Dialog open onOpenChange={v=>!v&&props.close()}>
+    <DialogContent className="arc-workbench-theme" title={title} closeLabel="返回">
+      <p role="status">{error||"正在读取结构…"}</p>
+      {error&&<button type="button" onClick={()=>retry(v=>v+1)}>重试</button>}
+    </DialogContent></Dialog>;
+  return <Editor {...props} key={model} source={data} spec={spec} requestError={error} resize={s=>{
+    if(model!==s.model)setData(undefined);
+    resize({...s,frameGauge:1.5});
+  }}/>;
+}
+
+function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly,manual,start,requestError}:
+  Props&{source:Sheet;spec:Spec;resize:(s:Spec)=>void;requestError:string}){
+  const stored=source.structurePlan!,link=source.linkage!;
+  const opener=useRef(document.activeElement);
+  const [mode,setMode]=useState<CoreView>(start??"cabinet");
+  const [top,upper]=useState(true),[ground,earth]=useState(false),[open,door]=useState(true);
+  const [spread,explode]=useState(0),[separation,lift]=useState(24);
+  const [version,revision]=useState(link.revision);
+  const [base,reset]=useState<Core>(()=>({...stored.config,pad:padOf(stored.pad)}));
+  const [values,update]=useState(base);
+  const [busy,pending]=useState(false),[error,fail]=useState(""),[message,say]=useState("");
+  const undo=useRef<Core[]>([]);
+  const canEdit=!sheet||!!apply||!!technical;
+  const dirty=!same(values,base);
+  const dual=spec.model==="AE-202";
+  const detail:Detail=mode==="slot"?(top?"top":"bottom"):mode==="stud"?(ground?"earth":"stud"):"plate";
+  const refreshing=!sheet&&(source.spec.width!==spec.width||source.spec.depth!==spec.depth||
+    source.spec.height!==spec.height||!dual&&source.spec.hinge!==spec.hinge);
+  const plan=useMemo(()=>structure(spec,values,stored,values.pad!,manual,
+    source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,manual,source.fixingPlan]);
+  const {gauge,pad,studs,folded}=plan;
+  const seat=plan.slots[top?0:1];
+  const scene:Spec={...spec,structure:plan,frameGauge:plan.wrap,gauge:gauge.door};
+  const mounts=useMemo(()=>{
+    const list=assembly??(refreshing?[]:planAssembly(source,records,[],false,gauge.door).mounts);
+    return list.map(m=>m.hardware!=="seal"?m:{...m,x:spec.width/2+pad.sealX,w:pad.sealWidth,h:pad.sealHeight,
+      size:[pad.sealWidth,pad.sealHeight,pad.sealThickness] as [number,number,number],
+      y:m.index?pad.sealBottom+pad.sealHeight/2:spec.height-pad.sealTop-pad.sealHeight/2,
+      sealDepth:pad.sealDepth+pad.sealThickness/2,issue:plan.slots[m.index]?.issue??""});
+  },[assembly,refreshing,source,records,gauge.door,spec,plan]);
+  const {assets,errors,reload}=useAssemblyMeshes(mounts);
+  const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
+  const fault=error||requestError||plan.issues[0];
+  const blocked=!!requestError||!!plan.issues.length||busy||refreshing||!dirty;
+  const leave=()=>!busy&&(!dirty||window.confirm("放弃本次基础结构调整？"));
+  const edit=(next:Core,merge=false)=>{
+    if(!canEdit||busy||same(next,values))return;
+    if(!merge)undo.current=[...undo.current.slice(-39),values];
+    update(next);fail("");say("");
+  };
+  function inspect(next:CoreView){
+    setMode(next);
+    if(next==="stud")earth(false);
+  }
+  function pick(id:string){
+    const selected=mounts.find(m=>m.id===id);
+    if(selected?.hardware==="seal"){upper(!selected.index);inspect("slot");}
+  }
+  async function save(){
+    if(blocked||!canEdit)return;
+    if(!sheet&&!window.confirm("保存 "+spec.model+" 基础结构默认值？仅用于新清单，不改已有工程或价格。"))return;
+    const {pad:_,...flat}=values;
+    const fixing={...(source.fixingPlan?.settings??link.settings.fixing??defaultFixing),structure:flat};
+    const settings={...link.settings,...pad,fixing};
+    pending(true);fail("");
+    try{
+      if(technical){technical({...fixing,structure:values});close();return;}
+      if(apply){await apply(settings);close();return;}
+      const saved=await materialRequest<{revision:number}>("linkage",{action:"linkage",model:spec.model,revision:version,settings});
+      revision(saved.revision);undo.current=[];reset(values);
+      say("已保存默认值 · V"+saved.revision);window.dispatchEvent(new Event("nodo-materials-changed"));
+    }catch(e){fail(errorText(e));}finally{pending(false);}
+  }
+  function field(k:keyof typeof coreDefault,label:string,actual?:number,locked=false){
+    const [min,max]=coreRanges[k];
+    return <label>{label}{locked?<b>{actual}</b>:<Value label={label} value={actual??values[k]} min={min} max={max}
+      change={n=>edit({...values,[k]:n})}/>}{locked?"工程":"mm"}</label>;
+  }
+  function size(k:keyof Pad,label:string){
+    return <label>{label}<Value label={label} value={pad[k]} min={ranges[k][0]} max={ranges[k][1]}
+      change={n=>edit({...values,pad:{...pad,[k]:n}})}/>mm</label>;
+  }
+  const plate=folded?"双侧折边":"平板";
+  const hint=mode==="slot"?"拖动胶块圆点微调":detail==="earth"?"拖动圆点调整两侧接地":"拖动左下圆点，对称联动";
+  const view=views.filter(([k])=>dual||k!=="slot");
+  return <Dialog open onOpenChange={v=>{if(!v&&leave())close();}}>
+    <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel={"关闭"+title}
+      onCloseAutoFocus={e=>{if(opener.current instanceof HTMLElement&&opener.current.isConnected){
+        e.preventDefault();opener.current.focus({preventScroll:true});
+      }}}>
+      <div className="fit-layout inner-layout core-layout">
+        <section className="fit-main" inert={busy}>
+          <CabinetBar spec={spec} update={sheet?undefined:s=>{
+            if(s.model!==spec.model&&!leave())return;
+            resize(s);fail("");say("");
+          }}/>
+          <div className="fit-work">
+            {mode==="cabinet"?<FittingStage spec={scene} mounts={mounts} assets={assets} compact automatic linked
+              open={open} setOpen={door} select={pick} linkage={{...link.settings,...pad}} manualHoles={manual} onFace={key=>{
+                if(key==="mount")inspect("plate");
+                if(key==="stud"||key==="earth"){inspect("stud");earth(key==="earth");}
+                if(key==="slot")inspect("slot");
+              }}/>:<StructureStage spec={scene} detail={detail} p={plan} edit={canEdit?edit:undefined}
+                pull={mode==="plate"?spread:mode==="slot"?separation:0}/>}
+            <Switch items={view} label="基础结构视图" active={mode} pick={inspect}/>
+            {mode==="cabinet"&&(loading||refreshing)&&!requestError&&<span className="fit-wait" role="status">正在装配…</span>}
+          </div>
+          <div className="inner-play">
+            {mode==="cabinet"?<>
+              <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>
+              <small>{open?"点选安装板看细节":"拖动旋转 · 滚轮缩放"}</small>
+            </>:mode==="plate"?<>
+              <button type="button" onClick={()=>explode(spread?0:80)}>{spread?"装回":"拉出"}</button>
+              <input type="range" aria-label="拉出安装板" value={spread} min={0} max={120} onChange={e=>explode(+e.target.value)}/>
+              <output>{spread} mm</output>
+            </>:mode==="slot"&&seat?<>
+              <button type="button" onClick={()=>lift(separation?0:24)}>{separation?"贴合查看":"移开胶块"}</button>
+              <input type="range" aria-label="移开密封胶" value={separation} min={0} max={40} onChange={e=>lift(+e.target.value)}/>
+              <output>{separation} mm</output>
+            </>:<small>{canEdit?hint:"拖动旋转 · 滚轮缩放"}</small>}
+          </div>
+        </section>
+        <aside className="fit-side">
+          <div className="fit-controls" inert={busy}>
+            <div className="inner-head"><strong>{mode==="cabinet"?"柜体结构":mode==="plate"?"安装板":mode==="stud"?"种焊螺柱":"中缝密封胶"}</strong>
+              {canEdit&&<button type="button" disabled={!undo.current.length} onClick={()=>{
+                const last=undo.current.pop();if(last){update(last);say("");fail("");}
+              }}><Undo2/>撤销</button>}</div>
+            {mode==="cabinet"&&<div className="core-index">
+              <button type="button" onClick={()=>inspect("plate")}><Layers3/><span>安装板<small>{plan.width} × {plan.height} · {plate}</small></span><ChevronRight/></button>
+              <button type="button" onClick={()=>inspect("stud")}><Crosshair/><span>种焊螺柱<small>安装 {studs.length} 根 · 接地 2 根</small></span><ChevronRight/></button>
+              {dual&&<button type="button" onClick={()=>inspect("slot")}><ScanLine/><span>密封胶槽口<small>{!seat?"仅保留原槽":plan.slots.some(s=>s.issue)?"检查位置":"上、下各 1 件"}</small></span><ChevronRight/></button>}
+            </div>}
+            {(mode==="cabinet"||mode==="plate")&&<fieldset disabled={!canEdit}>
+              {mode==="plate"&&<>
+                <p className="core-stat">{plan.width} × {plan.height} <small>mm</small></p>
+                <Switch label="安装板形式" active={String(values.fold)} pick={v=>edit({...values,fold:+v})}
+                  items={[["0","自动"],["1","平板"],["2","双折边"]]}/>
+                <small>当前{plate} · {studs.length} 处缺口</small>
+                {folded&&field("lip","折边深度")}
+              </>}
+              {mode==="cabinet"&&<legend>基础板厚</legend>}
+              {mode==="cabinet"&&<label>围板<b>{plan.wrap}</b>mm</label>}
+              {(["door","mount"] as const).map(k=>{
+                const lock=plan.locked.includes(k);
+                if(k==="door"&&mode==="plate")return null;
+                return <div key={k}>{field(k,k==="door"?"门板厚度":"安装板厚度",gauge[k],lock)}
+                  {!lock&&values[k]!==0&&<button className="core-auto" type="button" onClick={()=>edit({...values,[k]:0})}>
+                    <RotateCcw/>恢复自动 · {plan.recommended[k]} mm</button>}</div>;
+              })}
+              <small>{plan.locked.length?"指定板材在工程用料中调整":"板厚随柜体尺寸变化，手动输入后固定"}</small>
+              {mode==="plate"&&<button type="button" className="core-go" onClick={()=>inspect("stud")}>调整焊点与缺口<ChevronRight/></button>}
+            </fieldset>}
+            {mode==="stud"&&<>
+              <Switch label="螺柱类型" active={ground?"earth":"stud"} pick={v=>earth(v==="earth")}
+                items={[["stud","安装板 M8"],["earth","接地 M6"]]}/>
+              <fieldset disabled={!canEdit}>
+                {ground?<><p className="core-stat">M6 × 14 <small>左右各 1 根</small></p>
+                  {field("earthFront","距前折边")}{field("earthBase","距柜底")}</>:
+                <><p className="core-stat">M8 × 32 <small>每台 {studs.length} 根</small></p>
+                  {field("edge","左右边距")}{field("end","上下边距")}
+                  <div className="core-spacing">外排间距 <b>{mm(spec.width-2*values.edge)} × {mm(spec.height-2*values.end)}</b> mm</div></>}
+                <small>围板标焊点，不打穿孔</small>
+              </fieldset>
+            </>}
+            {mode==="slot"&&<>
+              <Switch label="槽口位置" active={top?"top":"bottom"} pick={v=>upper(v==="top")} items={[["top","顶板"],["bottom","底板"]]}/>
+              {!seat?<p>本清单未配密封胶，保留原槽</p>:<fieldset disabled={!canEdit}>
+                <div className="core-spacing">{separation?"已移开预览":"安装位置"}<b>{seat.issue?"待核对":"覆盖原槽"}</b></div>
+                {size("sealX","中缝偏移")}{top?size("sealTop","距柜顶"):size("sealBottom","距柜底")}{size("sealDepth","距柜前")}
+                <button type="button" className="core-go" onClick={()=>edit({...values,pad:align(pad)})}>
+                  <LocateFixed/>上下对齐原槽</button>
+                <details><summary>胶块尺寸</summary>{size("sealWidth","胶宽")}{size("sealHeight","胶高")}{size("sealThickness","胶厚")}</details>
+                <small>上下共用偏移和进深，原槽不变</small>
+              </fieldset>}
+            </>}
+          </div>
+          <div className="fit-actions">
+            {fault?<span role="alert" className="fit-warning"><AlertTriangle/>{fault}</span>:
+              Object.keys(errors).length?<span className="fit-warning">部分模型未载入<button onClick={reload} type="button">重试</button></span>:
+              <span className="fit-ok" role="status">{message||(dirty?"本次调整尚未应用":sheet?canEdit?"仅当前"+(technical?"工程":"清单"):"查看已存版本":"试装不改变工程和价格")}</span>}
+            <div><button type="button" onClick={()=>{if(leave())close();}} disabled={busy}>返回</button>
+              {canEdit&&<button type="button" className="fit-primary" disabled={blocked} onClick={save}>
+                <Check/>{busy?"正在应用…":technical?"应用到工程":sheet?"应用到清单":"保存默认值"}</button>}</div>
+          </div>
+        </aside>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

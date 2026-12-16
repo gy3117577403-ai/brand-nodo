@@ -63,12 +63,14 @@ def plan(sheet, override=None):
                 levels=levels, issue=problem)
 
 
-def review(layout, spec, stock, override=None):
+def review(layout, spec, stock, override=None, structure=None):
     if not layout or not layout["tubeCount"] or layout["issue"]:
         return layout
     # A different stock selection, door hand, set of stations or quantity needs a new review.
     key = [spec["model"], spec["hinge"], *[float(spec[k]) for k in ("width","height","depth")],
            stock, layout["levels"], int(layout["tubeCount"]), layout["version"]]
+    if structure and "door" not in stock and structure["gauge"]["door"] != 2:
+        key.append(float(structure["gauge"]["door"]))
     token = sha256(json.dumps(key, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return dict(layout, check=token, confirmed=token==(override or {}).get("confirmed"))
 
@@ -79,7 +81,7 @@ def apply(payload, sheet, override=None, *, initial=False):
         return
     if override:
         layout = plan(sheet, override)
-    layout = review(layout, sheet["spec"], payload.get("sheetStock", {}), override)
+    layout = review(layout, sheet["spec"], payload.get("sheetStock", {}), override, sheet.get("structurePlan"))
     payload["hingePlan"] = layout
     if "materialBom" in payload:
         payload["materialBom"] = dict(payload["materialBom"], hingePlan=layout)

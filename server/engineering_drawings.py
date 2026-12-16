@@ -149,7 +149,7 @@ def matches_standard(payload, spec, root):
     if (params["configuration"] != {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"}
             or payload.get("doorHinge") != ("left" if kind == "single" else "")
             or any(params.get(key) != value for key, value in spec["dimensions"].items())
-            or any(params.get(key) for key in ("holes", "holeArrays", "accessories", "process", "doorPreset", "lockMachining", "hingeMachining"))
+            or any(params.get(key) for key in ("holes", "holeArrays", "accessories", "process", "doorPreset", "lockMachining", "hingeMachining", "structureMachining"))
             or payload.get("assembly")):
         return False
     rules = root / ".nodo-draw/engineering/ae-cabinet"

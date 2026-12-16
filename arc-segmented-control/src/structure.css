@@ -1,0 +1,63 @@
+.fit-links .fit-create.core-entry {grid-column:1/-1;color:var(--fit-teal);border:1px solid var(--fit-line);background:var(--fit-bg)}
+.auto-shell .inner-links button.inside-launch:first-child:nth-last-child(4),
+.auto-shell .inner-links button.inside-launch:first-child:nth-last-child(4)~button {flex:1 0 calc(50% - 6px)}
+.core-layout .fit-stage .fit-door-btn {display:none}
+.core-layout .fit-controls {padding:16px 20px}
+.core-layout .fit-controls>.fit-switch {width:100%;margin-top:12px}
+.core-layout .fit-controls fieldset .fit-switch {width:100%;margin-bottom:6px}
+.core-layout .inner-head {margin-bottom:6px}
+.core-layout .core-index {display:grid;row-gap:7px;margin-bottom:20px}
+.core-layout .core-index button {width:100%;text-align:left;justify-content:flex-start;gap:12px;padding:13px 12px;
+  background:var(--fit-bg);border:1px solid transparent;font-weight:600}
+.core-layout .core-index button:enabled:hover {border-color:var(--fit-teal)}
+.core-layout .core-index svg.lucide {color:var(--fit-teal);width:19px;height:19px}
+.core-layout .core-index svg.lucide:last-child {margin-left:auto;color:var(--fit-soft);width:16px}
+.core-index small {display:block;margin-top:2px;font-weight:450}
+.core-layout legend {margin:0}
+.core-layout .fit-controls fieldset small {display:block;margin-top:10px}
+.core-layout .fit-controls fieldset .core-stat small {display:inline;margin-left:4px}
+.core-layout button.core-auto {margin-left:auto;padding:4px 8px;color:var(--fit-teal);font-size:12px}
+.core-layout .core-go {width:100%;margin:16px 0 3px;padding:10px 4px;background:var(--fit-tint);color:var(--fit-teal)}
+.core-layout .core-stat {color:var(--fit-teal);font-size:20px;font-weight:600;margin:20px 0 15px;font-variant-numeric:tabular-nums}
+.core-layout .core-spacing {display:flex;gap:7px;align-items:center;font-size:13px;padding:12px 0 2px;color:var(--fit-soft)}
+.core-layout .core-spacing b {width:auto;color:var(--fit-teal)}
+.core-layout .fit-controls label {color:var(--fit-soft)}
+.core-layout fieldset :is(b,input) {color:var(--fit-ink)}
+.core-layout .fit-controls fieldset input:disabled {background:var(--fit-bg);border-color:transparent}
+.core-layout .inner-play output {min-width:62px;text-align:right}
+.core-layout .inner-play input {max-width:380px}
+.core-stage {overflow:hidden}
+.core-stage canvas {width:100%;height:100%;touch-action:none;display:block;cursor:grab}
+.core-stage canvas:active {cursor:grabbing}
+.core-stage .core-pins {position:absolute;inset:0;pointer-events:none}
+.core-stage .core-pins button:not([hidden]) {display:grid;place-items:center;pointer-events:auto;height:34px;width:34px;
+  padding:0;position:absolute;transform:translate(-50%,-50%);cursor:move;touch-action:none;border-radius:50%;
+  background:#08696323;box-shadow:inset 0 0 0 1px #07595b80}
+.core-stage .core-pins button[hidden] {display:none}
+.core-pins i {display:block;width:13px;height:13px;border-radius:50%;border:2px solid white;background:#03756d;box-shadow:0 1px 6px #18384c55}
+.core-stage .core-pins button:hover i,.core-stage .core-pins button:active i {background:#cc672c}
+.core-stage .core-pins span {position:absolute;transform:translate(-50%,-140%);font-size:12px;padding:3px 9px;
+  border-radius:7px;background:#213d50ea;color:white;white-space:nowrap}
+.core-stage .core-zoom {position:absolute;display:flex;flex-direction:column;gap:3px;left:14px;top:50%;
+  transform:translateY(-50%);border-radius:12px;background:#fffe;box-shadow:0 2px 12px #1429411a;padding:4px}
+.core-stage .core-zoom button {display:grid;place-items:center;height:34px;width:34px;padding:5px;color:#30485a}
+.core-stage .core-zoom button[aria-pressed=true] {background:#d7efed;color:#005758}
+.core-layout .fit-work>.fit-switch {z-index:3;white-space:nowrap}
+@container fit-scene (max-width:560px){
+  .core-layout .fit-work>.fit-switch {top:7px}
+  .core-layout .fit-work>.fit-switch button {font-size:12px;padding:6px 9px}
+  .core-layout .fit-view-tools {top:54px;left:6px}
+  .core-stage .core-zoom {left:6px}
+}
+@media (max-width:720px) {
+  .core-layout .fit-controls {padding:10px 18px}
+  .core-layout .fit-main {min-height:390px;height:54dvh}
+  .core-layout .core-index {row-gap:4px;margin-bottom:10px}
+  .core-layout .core-index button {padding:8px 11px}
+  .core-layout .core-spacing {padding-top:8px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .core-layout .core-index button {transition:background .16s ease,border-color .16s ease}
+}
+.core-stage .core-pins[data-slot] span {bottom:14px;right:16px;transform:none}
+.core-layout .fit-view-tools button:disabled {display:none}

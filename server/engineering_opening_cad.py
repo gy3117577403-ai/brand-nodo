@@ -11,6 +11,7 @@ import math
 from cadgen import build123d as bd
 
 import engineering_hinge_cad as hinges
+import engineering_structure_cad as structure
 from engineering_openings import HOLE_ID, RESULT_LABELS, finite
 
 
@@ -188,6 +189,7 @@ def flat_pieces(cut, develop, parameters):
 
 
 def flats(module):
+    structure.flats(module)
     original = module.prepared_flat
 
     @lru_cache(maxsize=24)
@@ -240,6 +242,7 @@ def cut_shapes(module):
 
 def keepouts(module):
     hinges.keepouts(module)
+    structure.keepouts(module)
     original = module.preview_hole_issues
     module.preview_hole_issues = lambda p: original({**p, "holes": [h for h in p["holes"] if not project_hole(h)]})
 
@@ -292,6 +295,7 @@ def reference_models(module):
     # The factory single has a built-in square, the dual a fixed three-cut pattern.
     # Only new, managed requests start from unpierced blanks. Archive replay stays native.
     hinges.models(module)
+    structure.models(module)
     native = module.lock_profiles
     module.lock_profiles = lambda p: [] if p.get("lockMachining") == 1 else native(p)
 
@@ -310,6 +314,7 @@ def reference_drawing(module):
 
 
 def formed_drawing(module):
+    structure.drawing(module)
     from copy import deepcopy
     compose, document = module.compose, module.document
 
@@ -337,8 +342,14 @@ def formed_drawing(module):
     module.compose = draw
 
 
+def modular(module):
+    hinges.modular(module)
+    structure.modular(module)
+
+
 ADAPTERS = {
-    "modular": hinges.modular,
+    "modular": modular, "formed_template": structure.formed_template,
+    "assembly_template": structure.assembly_template, "source_design": structure.drawing,
     "reference_models": reference_models, "reference_drawing": reference_drawing, "formed_drawing": formed_drawing,
     "cut_shapes": cut_shapes, "features": features, "flats": flats, "structural_keepouts": keepouts,
     "hole_schedule": hole_schedule, "hole_delta": hole_delta,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {StructureStudio,type ApplyStructure} from "./structure-studio";
 import {CrossbarStudio,type ApplyCross} from "./crossbar-studio";
 import {crossAvailable} from "./crossbar-layout";
 import {InnerDoorStudio,type ApplyInner} from "./inner-door-studio";
@@ -30,7 +31,7 @@ import "./linkage.css";
 
 type Props = {
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
-  onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
+  onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
@@ -42,10 +43,11 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure}:
   Props & {records:PriceRecord[];status?:string}) {
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
+  const [core,showCore]=useState(false);
   const [cross,showCross]=useState(false);
   const [inner,showInner]=useState(false);
   const [interior,showInterior]=useState(false);
@@ -56,7 +58,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   const [fixTune,focusFix]=useState(false);
   const editingFix=!!tune?.value&&fixTune;
   const options=tune?.value??sheet.linkage?.settings;
-  const fixing=fixingSettings??(editingFix?tune?.value?.fixing:undefined)??sheet.fixingPlan?.settings;
+  const fixing=fixingSettings??(editingFix?tune?.value?.fixing:undefined)??sheet.fixingPlan?.settings??options?.fixing;
   const config=options&&{...options,fixing};
   const patchFix=onFixing??(tune&&config&&!tune.global&&(!tune.value||editingFix)
     ?(f:Fixing)=>{focusFix(true);tune.edit({...config,fixing:f});}:undefined);
@@ -66,7 +68,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   const [angles,turn]=useState<Angles>({left:82,right:82});
   const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
     hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
-  const thickness=gauge??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
+  const thickness=gauge??sheet.structurePlan?.gauge.door??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
   const plan=planAssembly(sheet,records,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
@@ -141,6 +143,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
   if ([spec.width,spec.height,spec.depth].some(v=>!Number.isFinite(v)||v<1||v>10000)) {
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
+  const canCore=sheet.structurePlan&&sheet.linkage&&!editing&&!editingFix;
   const canCross=sheet.linkage&&!editing&&!editingFix&&!!(onCross||sheet.fixingPlan?.crossbars)&&records.some(m=>crossAvailable(m,spec));
   const applyCross:ApplyCross|undefined=onCross??(onFixing?async(_entries,f,id)=>{
     onFixing(f);if(id)pick(id);
@@ -184,11 +187,12 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
           {!status&&!!review&&<span>待核对 {review} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
-          {!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
+          {!canCore&&!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
-          {(canInner||canCross)&&<div className="inner-links">
+          {(canCore||canInner||canCross)&&<div className="inner-links">
+            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
             {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
             {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
             {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
@@ -252,6 +256,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {core&&<StructureStudio initial={spec} records={records} sheet={sheet} assembly={mounts}
+      apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showCore(false)}/>}
     {cross&&<CrossbarStudio initial={spec} records={records} sheet={sheet} current={selected} assembly={mounts}
       apply={applyCross} positionOnly={!onCross} close={()=>showCross(false)}/>}
     {inner&&<InnerDoorStudio initial={spec} records={records} sheet={sheet} current={selected} assembly={mounts}

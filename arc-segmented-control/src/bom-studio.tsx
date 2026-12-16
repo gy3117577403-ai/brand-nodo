@@ -220,7 +220,17 @@ export function BomStudio({info,scope,initial,close,link}:Props) {
       apply:()=>tuning&&adjust({type:"linkage",id:preview.spec.model,settings:tuning})}:undefined;
     const onOutfit=!readonly&&!locked&&preview.linkage?(fixing:Fixing)=>adjust({type:"linkage",id:preview.spec.model,
       settings:{...preview.linkage!.settings,fixing}}):undefined;
-    const props={sheet:preview,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
+    const onStructure=readonly?undefined:async(settings:LinkSettings)=>{
+      if(locked||!sheet?.linkage)throw new Error("清单正在更新");
+      const step:Step={type:"linkage",id:sheet.spec.model,settings,reason:"调整基础结构",spec:draft.spec,
+        units:draft.units,performed:new Date().toISOString()};
+      const next={...draft,steps:[...draft.steps,step]};
+      const output=await compute(next);
+      const issue=output.structurePlan?.issues[0]||output.fixingPlan?.issues.find(v=>/螺柱|安装板或折边/.test(v));
+      if(issue||!output.structurePlan)throw new Error(issue||"请核对柜体规格");
+      setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已调整基础结构");
+    };
+    const props={sheet:preview,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;

@@ -72,7 +72,7 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     return bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "fixingPlan") if k in sheet}, False)
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan") if k in sheet}, False)
 
 
 def capture(db, company, qid, fields, prior):
@@ -247,15 +247,21 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         ae_linkage.attach(sheet, linkage, parts, lock_rules)
         sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
         fixing_edit = False
-        if "fixingPlan" in prior or fixing_settings:
+        if "fixingPlan" in prior or "structurePlan" in prior or fixing_settings:
             previous = prior.get("fixingPlan", {})
-            layout = ae_fixings.attach(sheet, fixing_settings or previous.get("settings"))
+            config = fixing_settings or previous.get("settings")
+            if not fixing_settings and prior.get("structurePlan") and (not config or "structure" in config):
+                config = dict(config or linkage["settings"].get("fixing", ae_fixings.DEFAULT),
+                              structure=prior["structurePlan"]["config"])
+            layout = ae_fixings.attach(sheet, config, structure="structurePlan" in prior or "structure" in (config or {}),
+                                      stock=fields.get("sheetStock"))
             fixing_edit = bool(layout) and layout["settings"] != previous.get("settings")
+        core_edit = sheet.get("structurePlan") != prior.get("structurePlan")
         hinge_edit = False
         if "hingePlan" in prior or hinge_settings:
             sheet["hingePlan"] = ae_hinges.plan(sheet, hinge_settings)
             hinge_edit = sheet["hingePlan"] != prior.get("hingePlan")
-        if not fixing_edit and not hinge_edit and sheet["linkage"]["drive"] == linkage["drive"] and sheet["lockPlan"] == prior.get("lockPlan", []):
+        if not core_edit and not fixing_edit and not hinge_edit and sheet["linkage"]["drive"] == linkage["drive"] and sheet["lockPlan"] == prior.get("lockPlan", []):
             return prior
         label = "铰链定位" if hinge_edit else "锁具安装位置"
         reason = "按工程定位更新装配与开孔" if hinge_edit or fixing_edit else "按工程定位更新锁孔与锁杆"
@@ -265,6 +271,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             if layout.get("crossbars") != previous.get("crossbars"):
                 label = "1U 面板与支架"
                 reason = "按工程定位更新柜内横装位置，固定支承待核"
+        if core_edit:
+            label, reason = "基础结构", "按工程定位更新安装板、焊点或槽口配合"
         sheet["events"] = [dict(type="linkage", label=label, reason=reason, changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)
@@ -274,12 +282,15 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         return sheet
     if prior and prior["spec"]["model"] == spec["model"] and fixing_settings is None:
         fixing_settings = prior.get("fixingPlan", {}).get("settings")
+        if prior.get("structurePlan"):
+            fixing_settings = dict(fixing_settings or prior.get("linkage", {}).get("settings", {}).get("fixing", ae_fixings.DEFAULT),
+                                   structure=prior["structurePlan"]["config"])
     revision = prior["revision"] if prior else 0
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
     def evaluate(steps):
         return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
                            project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings,
-                           fixing_settings=fixing_settings)
+                           fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"))
     sheet = evaluate([])
     moves = reconcile(roots(sheet), old, parts, "技术调整选配")
     if moves:
@@ -303,4 +314,5 @@ def engineering_fields(spec, previous=None):
                                     "galvanized": "镀锌板"}.get(body["category"], "")
     return {**(previous or {"quantity": "1", "unit": "台"}), "kind": "cabinet", "model": spec["model"],
             "doorHinge": spec["doorHinge"], "material": material, "thickness": body["thickness"],
+            "sheetStock":spec["sheetStock"],
             **spec["dimensions"]}

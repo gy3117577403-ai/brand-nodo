@@ -17,19 +17,20 @@ const groups = { body: "箱体", door: "门板", mount: "安装板" };
 const defaults = { body: "cold_rolled", door: "cold_rolled", mount: "galvanized" } as const;
 const categories = Object.entries(sheetCategories).map(([value, label]) => ({ value, label }));
 
-export function resolveDraftBoards(stock: CabinetStock, double: boolean): CabinetBoard[] {
+export function resolveDraftBoards(stock: CabinetStock, double: boolean, plan?:import("./structure-layout").Structure): CabinetBoard[] {
   return rules.map(([key, name, group, defaultGauge]) => {
     const override = key === group ? undefined : stock[key];
     const parent = stock[group];
     const value = override ?? parent;
     const category = value?.category ?? defaults[group];
+    const gauge=plan&&!parent&&(key==="door"||key==="mount")?plan.gauge[key]:undefined;
     return {
       key, group, name: name + (key === "door" && double ? "（双门共用）" : ""),
       category, material: sheetCategories[category],
-      thickness: override?.thickness ?? (key === "brace" ? defaultGauge : parent?.thickness ?? defaultGauge),
+      thickness: gauge ?? override?.thickness ?? (key === "brace" ? defaultGauge : parent?.thickness ?? defaultGauge),
       grade: value?.grade, condition: value?.condition, finish: value?.finish, note: value?.note,
       materialSource: override ? "独立板件" : parent ? "跟随" + groups[group] : "原图模板",
-      thicknessSource: override ? "独立板件" : parent && key !== "brace" ? "跟随" + groups[group] : "原图模板",
+      thicknessSource: gauge&&plan&&(key==="door"||key==="mount")?(plan.config[key]?"结构指定":"结构推荐"):override ? "独立板件" : parent && key !== "brace" ? "跟随" + groups[group] : "原图模板",
       override: Boolean(override),
     };
   });

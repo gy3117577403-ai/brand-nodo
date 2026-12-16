@@ -123,10 +123,17 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   const dual=spec.model==="AE-202",t=spec.gauge??2,g=spec.frameGauge??1.5;
   const locks=mounts.filter(m=>kindOf(m)||m.direction);
   const inside=cabinetParts(mounts);
+  const core=spec.structure,mount=core?.gauge.mount??2.5;
   const fixed:Part[]=[
     ...inside,
-    part("安装板",W/2,spec.depth-24,H/2,W-55,2.5,H-35),
+    part("安装板",W/2,spec.depth-25-mount/2,H/2,W-55,mount,H-35),
   ];
+  if(core){
+    if(core.folded)for(const x of [27.5+mount/2,W-27.5-mount/2])
+      fixed.push(part("安装板折边",x,spec.depth-25-core.config.lip/2,H/2,mount,core.config.lip,H-(dual?55:60)));
+    for(const [x,z] of core.studs)fixed.push(part("安装板螺柱",x,spec.depth-g-16,z,8,32,8));
+    for(const x of [g+7,W-g-7])fixed.push(part("接地螺柱",x,...core.earth,14,6,6));
+  }
   for(const s of [0,1]) {
     const side=s?"右框":"左框", end=s?"上框":"下框";
     fixed.push(part(side,s?W-11:11,20+g/2,H/2,22,g,H),
@@ -141,7 +148,8 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
   }
   const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
-  const active=!!locks.length||!!(inside.length&&neighbours.length);
+  const pads=core&&dual?fixed.filter(p=>p.item?.hardware==="seal"):[];
+  const active=!!locks.length||!!(inside.length&&neighbours.length)||!!pads.length;
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
   function at(pose:Pose):Contact|undefined {
     if(!active)return;
@@ -157,7 +165,12 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
           move(part("门折边",w/2,8,s?h-1:1,w,14,2)),
           move(part("加强件",s?w-d:d,t+8,h/2,12,16,h-54)));
       }
-      if(dual && hand==="left")obstacles.push(move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,h-52.55)));
+      if(dual && hand==="left"){
+        const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));
+        for(const pad of pads)if(seam.box.intersectsOBB(pad.box))
+          return {id:pad.item!.id,label:"中缝搭边与密封胶",pose};
+        obstacles.push(seam);
+      }
       for(const m of neighbours)if(m.hand===hand) {
         const moving=move(attachment(m,t));
         for(const q of inside)if(moving.box.intersectsOBB(q.box))

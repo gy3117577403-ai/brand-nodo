@@ -11,6 +11,7 @@ import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { splitReturns } from "./hinge-geometry";
 import { axisOf } from "./hinge-layout";
+import {mounting,posts,socket} from "./structure-geometry";
 import { axialPosition, foamPath, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
@@ -54,24 +55,30 @@ const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", 
 // Lightweight folded profiles for interactive dimensions when there is no matching archived CAD mesh.
 function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
-  plate(root, [w/2,d-1,h/2], [w,2,h], shell).userData.surface="back";
+  const t=spec.structure?.wrap??2, dual=spec.model==="AE-202"&&spec.structure;
+  plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
   for (const s of [0,1]) {
-    const x = s ? w-1 : 1, z = s ? h-1 : 1;
-    plate(root, [x, d/2+10, h/2], [2,d-20,h], shell).userData.surface=s?"right":"left";
-    plate(root, [w/2,d/2+10,z],[w-4,d-20,2], cover).userData.surface=s?"top":"bottom";
-    const gauge=spec.frameGauge??1.5;
+    const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??2;
+    const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
+    plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
+    plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
-    plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
+    if(dual)socket(root,spec,dual,!!s);
+    else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     plate(root, [s ? w-22 : 22,16,h/2],[2,11,h-39], cover);
-    plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
+    if(!dual)plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
     plate(root, [s ? w-26 : 26,11,h/2],[9,2,h-43], shell);
-    plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
+    if(!dual)plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
   }
-  plate(root, [w/2,d-24,h/2],[w-55,2.5,h-35], "#b8c7d5", .38);
-  for (const x of [47, w-47]) for (const z of [45, h-45]) {
-    pin(root, x,d-26,z,9,3,dark);
-    pin(root, x,d-30,z,6,6,cover);
-    pin(root, x,d-33,z,3.5,4,rail);
+  if(spec.structure){
+    mounting(root,spec,spec.structure);posts(root,spec,spec.structure);
+  }else{
+    plate(root, [w/2,d-24,h/2],[w-55,2.5,h-35], "#b8c7d5", .38);
+    for (const x of [47, w-47]) for (const z of [45, h-45]) {
+      pin(root, x,d-26,z,9,3,dark);
+      pin(root, x,d-30,z,6,6,cover);
+      pin(root, x,d-33,z,3.5,4,rail);
+    }
   }
   for (const z of [56, h-56]) for (const x of [58, w-58]) {
     pin(root,x,18,z,5,15,fold);

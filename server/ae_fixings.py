@@ -4,6 +4,7 @@ from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
+import ae_structure
 import ae_interior
 import ae_inner_door
 import ae_crossbars
@@ -24,13 +25,15 @@ def mm(x):
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor", "crossbars"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor", "crossbars", "structure"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
 
     def dimension(value, lo, hi):
         need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
         return mm(value)
 
     result = {}
+    if "structure" in raw:
+        result["structure"] = ae_structure.options(raw["structure"])
     if "crossbars" in raw:
         result["crossbars"] = ae_crossbars.options(raw["crossbars"])
     if "innerDoor" in raw:
@@ -118,8 +121,11 @@ def plan(sheet, manual=(), override=None, stock=None):
     used = {p["id"] for p in manual}
     available = (f"H{n}" for n in range(8001, 9000) if f"H{n}" not in used)
     native = [(a, b) for a in (20, w-20) for b in (20, h-20)]
-    studs = [(a, b) for a in ([50, w/2, w-50] if spec["model"] == "AE-202" else [50, w-50])
-             for b in (27.5, h-27.5)]
+    core = config.get("structure", ae_structure.DEFAULT)
+    studs = ae_structure.studs(w, h, core)
+    gauge = ae_structure.gauges(spec, core, stock)[1]
+    if "door" not in stock:
+        stock = dict(stock, door={"thickness":gauge["door"]})
     counts = {k: sum(r["perUnit"] for r in rows) for k, rows in groups.items()}
     if counts["plate"] and counts["plate"] != counts["ring"]:
         issues.append("吊环与加强板数量不一致")
@@ -150,7 +156,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                 if wall:
                     if min(u, v, w-u, h-v) < 4+dia/2:
                         fail("壁挂孔过于靠近板边")
-                    if any(hypot(u-a, v-b) <= 3+dia/2 for a, b in studs):
+                    if any(hypot(u-a, v-b) <= 6+dia/2 for a, b in studs):
                         fail("避开安装板螺柱")
                 elif min(u, w-2*t-u, v, d-22.6-t-v) < 27:
                     fail("吊装位置过于靠近折边")
@@ -188,10 +194,10 @@ def plan(sheet, manual=(), override=None, stock=None):
         issues.extend(faults)
     if groups["interior"]:
         extra["interior"], faults = ae_interior.arrange(
-            groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"))
+            groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"), core)
         issues.extend(faults)
     if groups["innerDoor"]:
-        blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"))
+        blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
         inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", ae_inner_door.DEFAULT),
                                       stock, t, blocks, extra.get("interior"))
         extra["innerDoor"] = inner
@@ -200,13 +206,17 @@ def plan(sheet, manual=(), override=None, stock=None):
         layout = ae_crossbars.arrange(groups["crossbars"], spec, config.get("crossbars", {}), stock, t, extra)
         extra["crossbars"] = layout
         issues.extend(layout["issues"])
+    issues.extend(ae_structure.clearance(spec, core, gauge, extra, t))
     # A conflicting group is never sent to the CAD worker as a partial set of holes.
     return dict(settings=config, wrap=t, top=top, stations=stations, **extra,
                 holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))
 
 
-def attach(sheet, override=None, manual=()):
-    layout = plan(sheet, manual, override)
+def attach(sheet, override=None, manual=(), *, structure=True, stock=None):
+    if sheet.get("linkage") and structure:
+        config = options(override or sheet["linkage"]["settings"].get("fixing", DEFAULT))
+        ae_structure.attach(sheet, config, manual, stock)
+    layout = plan(sheet, manual, override, stock)
     if layout:
         sheet["fixingPlan"] = layout
     else:
@@ -215,10 +225,19 @@ def attach(sheet, override=None, manual=()):
 
 
 def apply(payload, sheet, override=None, *, initial=False):
+    if sheet.get("structurePlan") and "configuration" in payload["parameters"]:
+        config = options(override or sheet.get("fixingPlan", {}).get("settings")
+                         or sheet["linkage"]["settings"].get("fixing", DEFAULT))
+        if not override:
+            config["structure"] = sheet["structurePlan"]["config"]
+        ae_structure.apply(payload, sheet, config, initial)
     if "fixingPlan" not in sheet:
         return
     params = payload["parameters"]
-    layout = plan(sheet, params["holes"], override or sheet["fixingPlan"]["settings"], payload.get("sheetStock"))
+    settings = override or sheet["fixingPlan"]["settings"]
+    if not override and "structurePlan" in payload and payload["structurePlan"]["config"] != ae_structure.DEFAULT:
+        settings = dict(settings, structure=payload["structurePlan"]["config"])
+    layout = plan(sheet, params["holes"], settings, payload.get("sheetStock"))
     if not layout:
         return
     if initial and layout.get("outfit", {}).get("approved"):
@@ -242,6 +261,10 @@ def apply(payload, sheet, override=None, *, initial=False):
 
 def read_archive(sheet, payload):
     """A local V01 preview may predate the kit. Never project today's new defaults onto it."""
+    if "structurePlan" in payload:
+        sheet["structurePlan"] = payload["structurePlan"]
+    else:
+        sheet.pop("structurePlan", None)
     if "fixingPlan" in payload:
         sheet["fixingPlan"] = payload["fixingPlan"]
     else:
