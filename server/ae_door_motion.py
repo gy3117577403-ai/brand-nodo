@@ -69,7 +69,24 @@ def swing(door, seats, gap=0):
     return ""
 
 
-def sequence(door, spec, thickness, q, limit, joint):
+def bands(spec, panels, boxes):
+    for item in boxes:
+        opt = item.get("option") or {}
+        if opt.get("rule", {}).get("side", "inside") == "inside":
+            u, v, U, V = item["bounds"]
+            yield u, U, v, V, item["size"][2], item["name"]
+    for vent in panels.get("config", {}).get("vents", ()):
+        if vent["face"] != "door" or vent["kit"] == "filter":
+            continue
+        x = (spec["width"]-5)*vent["x"]/100
+        z = (spec["height"]-6)*vent["z"]/100
+        row = AE_PROFILE["panels"]["vents"][vent["model"]]
+        r = (row["pitch"]+10)/2
+        d = min(32, row["size"]*.26) + (8 if vent["model"] == 5 and vent["kit"] == "pair" else 0)
+        yield x-r, x+r, z-r, z+r, d, "门板通风件"
+
+
+def sequence(door, spec, thickness, q, limit, joint, attachments=()):
     if spec["model"]!="AE-101" or not door.get("fits") or not door.get("complete"):
         return None
     part = next(p for p in door["parts"] if p["kind"]=="leaf")
@@ -87,6 +104,9 @@ def sequence(door, spec, thickness, q, limit, joint):
     if q["stop"]:
         u = axis+q["pivot"]
         body.append((u-19,thickness,u+27,thickness+31))
+    swept = [p for p in attachments if p[2]+3 < Z+GAP and p[3]+3 > z-GAP]
+    start = len(body) + int(q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP)
+
     def moving(angle):
         items = [box(*p,axis,8.5,-angle) for p in body]
         if q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP:
@@ -95,6 +115,8 @@ def sequence(door, spec, thickness, q, limit, joint):
             span = max(.00001,hypot(dx,dy))
             c,s = dx/span,dy/span
             items.append((axis+u+67*c,v+67*s,75,9,c,s))
+        for lo, hi, _, _, depth, _ in swept:
+            items.append(box(lo+2.5, thickness, hi+2.5, thickness+depth, axis, 8.5, -angle))
         return items
 
     output = dict(outer=end, minimum=None, inner=90, gap=GAP, issue="")
@@ -102,7 +124,7 @@ def sequence(door, spec, thickness, q, limit, joint):
         angle = min(end,i/2)
         for j, v in enumerate(moving(angle)):
             if overlaps(poses[0],v):
-                what = "限位臂" if j==3 else "外门组件"
+                what = swept[j-start][5] if j >= start else "限位臂" if j==3 else "外门组件"
                 output["issue"] = f"外门开至约 {angle:g}° 时{what}与内门间隙不足"
                 return output
     # Lowest safe half-degree stop continuously reachable from the target.
@@ -112,7 +134,8 @@ def sequence(door, spec, thickness, q, limit, joint):
         clash = next((n for n,p in enumerate(poses) if any(overlaps(p,u) for u in parts)),None)
         if clash is not None:
             if output["minimum"] is None:
-                output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻"
+                j = next(i for i,v in enumerate(parts) if overlaps(poses[clash],v))
+                output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻" + (" · "+swept[j-start][5] if j>=start else "")
             break
         output["minimum"] = angle
     return output

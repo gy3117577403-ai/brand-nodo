@@ -93,6 +93,20 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(len(work(s)["holes"]),5)
         self.assertEqual(work(s)["config"]["lock"]["kind"],"stock")
 
+    def test_trial_keepers_move_with_each_lock_and_revoke_the_old_check(self):
+        def order(width):
+            return self.sheet(choose("MS813",edge=40,count=2,top=75,keeper=width))
+        a,b=order(15),order(8)
+        self.assertEqual(a["warnings"],[])
+        self.assertEqual([k["overlap"] for k in a["lockPlan"]],[14,14])
+        self.assertEqual([k["overlap"] for k in b["lockPlan"]],[7,7])
+        self.assertTrue(all(x["check"]!=y["check"] for x,y in zip(a["lockPlan"],b["lockPlan"])))
+        self.assertTrue(any(k["perUnit"]==2 and "中缝锁扣" in k["name"] for k in work(a)["kits"]))
+        self.assertFalse(work(a)["holes"])
+        invalid=order(1)
+        self.assertTrue(any("搭接" in m for m in invalid["warnings"]))
+        self.assertTrue(all(not k["holes"] and "check" not in k for k in invalid["lockPlan"]))
+
     def test_independent_centres_and_each_keeper_requires_confirmation(self):
         s=self.sheet(choose("MS813",edge=35,count=2,top=80,bottom=28,sync=False))
         top,low=s["lockPlan"]
@@ -184,7 +198,11 @@ class PanelTests(unittest.TestCase):
 
     def test_manual_import_and_legacy_ids_are_never_owned_by_a_vent(self):
         hole,=openings.normalize([dict(id="H7001",type="circle",face="back",diameter=8,u=200,v=200)])
-        s=self.sheet(choose(vents=[vent(),vent(3,"right")],brace=dict(inset=32,end=34)))
+        both=choose(vents=[vent(),vent(3,"right")],brace=dict(inset=32,end=34))
+        shallow=work(self.sheet(both))
+        self.assertTrue(any("安装板或折边" in m for m in shallow["issues"]))
+        self.assertFalse(shallow["holes"])
+        s=self.sheet(both,spec=dict(fx.DOUBLE,depth=300))
         r=job(hole)
         r["holeSources"]={"H7001":"import-A"}
         locks.apply(r,s,managed=True)

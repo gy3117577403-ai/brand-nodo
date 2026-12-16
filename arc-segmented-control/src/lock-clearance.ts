@@ -1,4 +1,4 @@
-import {drawings,transmission} from "./panel-layout";
+import {drawings,transmission,keepers} from "./panel-layout";
 import { Matrix3, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import { axisOf } from "./hinge-layout";
@@ -7,7 +7,16 @@ import { kindOf } from "./lock-pattern";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
 type Part={box:OBB;name:string;item?:Mount;panel?:Hand};
-export type Contact={id:string;other?:string;label:string;pose:Pose};
+export type Contact={id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number]};
+// Alternate closest projections to obtain a camera target inside the overlap.
+function spot(a:Part,b:Part):[number,number,number]{
+  const p=a.box.center.clone();
+  for(let i=0;i<5;i++){
+    b.box.clampPoint(p.clone(),p);
+    a.box.clampPoint(p.clone(),p);
+  }
+  return [p.x,p.y,p.z];
+}
 const rad=Math.PI/180;
 const half=(n:number)=>Math.max(.001,n/2-.005); // touching faces are not penetrations
 function part(name:string,x:number,y:number,z:number,w:number,d:number,h:number,item?:Mount):Part {
@@ -178,14 +187,19 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));
         for(const pad of pads)if(seam.box.intersectsOBB(pad.box))
-          return {id:pad.item!.id,label:"中缝搭边与密封胶",pose};
+          return {id:pad.item!.id,label:"中缝搭边与密封胶",pose,spot:spot(seam,pad)};
         obstacles.push(seam);
+        if(panels)for(const k of keepers(spec,panels.lock)){
+          const plate=move(part("中缝锁扣",w+k.width/2,19.5+t+.15,k.z,k.width,.3,30));
+          for(const q of fixed)if(plate.box.intersectsOBB(q.box))return {id:"keeper",other:q.item?.id,label:"中缝锁扣与"+q.name,pose,spot:spot(plate,q)};
+          obstacles.push(plate);
+        }
       }
       for(const m of neighbours)if(m.hand===hand) {
         const moving=move(attachment(m,t));
         // A legacy mesh without a structural plan supplies no validated frame envelope.
         for(const q of core?fixed:inside)if(moving.box.intersectsOBB(q.box))
-          return {id:m.id,other:q.item?.id,label:moving.name+"与"+q.name,pose};
+          return {id:m.id,other:q.item?.id,label:moving.name+"与"+q.name,pose,spot:spot(moving,q)};
         obstacles.push(moving);
       }
       if(panels){
@@ -210,7 +224,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         for(const component of moving){
           move(component);
           for(const q of obstacles)if(q.panel!==hand&&component.box.intersectsOBB(q.box))
-            return {id:"panels",other:q.item?.id,label:component.name+"与"+q.name,pose};
+            return {id:"panels",other:q.item?.id,label:component.name+"与"+q.name,pose,spot:spot(component,q)};
         }
         obstacles.push(...moving);
       }
@@ -221,7 +235,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     for(const p of parts) {
       for(const q of obstacles) {
         if (q.panel===p.item!.hand || p.item===q.item) continue;
-        if (p.box.intersectsOBB(q.box)) return {id:p.item!.id,other:q.item?.id,label:p.name+"与"+q.name,pose};
+        if (p.box.intersectsOBB(q.box)) return {id:p.item!.id,other:q.item?.id,label:p.name+"与"+q.name,pose,spot:spot(p,q)};
       }
       obstacles.push(p);
     }
@@ -232,7 +246,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   function sweep(from:Pose,to:Pose):Contact|undefined {
     if(!active)return;
     const d=Math.max(Math.abs(to.left-from.left),Math.abs(to.right-from.right));
-    const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d));
+    const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d*2));
     for(let i=0;i<n;i++) {
       const near=hands.some(hand=>from[hand]!==to[hand] && from[hand]+(to[hand]-from[hand])*i/n<10);
       const steps=near?Math.max(1,Math.ceil(d*w*rad/n/.6)):1;

@@ -214,8 +214,8 @@ def plan(sheet,core,manual,layout,parts,locks):
                 return "与已有孔 "+hole["id"]+" 重叠"
         if d+core["gauge"]["door"]>spec["depth"]-27.5:
             return "与安装板重叠"
-        if ground and d+core["gauge"]["door"]>layout["innerDoor"]["config"]["recess"]:
-            return "与内门重叠，请增加内门进深"
+        if ground and d+core["gauge"]["door"]>layout["innerDoor"]["config"]["recess"]-fit.AE_PROFILE["controls"]["jointFit"]["clearance"]:
+            return "与内门间隙不足，请增加内门进深"
         return ""
 
     for b in all_boxes:

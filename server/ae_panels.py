@@ -30,7 +30,7 @@ def options(raw):
     need(isinstance(raw,dict) and raw.keys()-{"approved"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
-    need(isinstance(lock,dict) and lock.keys()-{"drive"}==RULE["lock"].keys(), MESSAGE)
+    need(isinstance(lock,dict) and lock.keys()-{"drive","keeper"}==RULE["lock"].keys(), MESSAGE)
     need(lock["kind"] in ("stock","none","MS813","MS821",*TEMPLATES)
          and type(lock["count"]) is int and lock["count"] in (1,2)
          and (lock["count"]==1 or lock["kind"]=="MS813")
@@ -38,6 +38,9 @@ def options(raw):
     out = dict(brace=dict(inset=number(b["inset"],26,500),end=number(b["end"],20,500)),
                lock=dict(lock,edge=number(lock["edge"],0,5000),top=number(lock["top"],0,100),
                          bottom=number(lock["bottom"],0,100)),vents=[])
+    if "keeper" in lock:
+        need(lock["kind"]=="MS813", MESSAGE)
+        out["lock"]["keeper"]=number(lock["keeper"],1,15)
     if "drive" in lock:
         drive = lock["drive"]
         need(lock["kind"]=="MS830" and isinstance(drive,dict) and drive.keys()==RULE["transmission"].keys(),MESSAGE)
@@ -152,6 +155,12 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     right=width-inset-(35 if dual else 0)
     issues,groups,holes,reviews=[],[],[],[]
     kits=Counter()
+    if "keeper" in lock:
+        if not dual:
+            issues.append("中缝锁扣仅适用于双门")
+        elif round(44+lock["keeper"]-5-lock["edge"],2)<=0:
+            issues.append("锁舌未搭接试装锁扣")
+        kits[f'MS813 中缝锁扣 {lock["keeper"]:g} mm（试装待核）']+=lock["count"]
     if count<1 or right-inset<30:
         issues.append("弯角件长度或左右间距不足")
     if lock["count"]==2 and lock["top"]<=lock["bottom"]:
@@ -287,6 +296,14 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         parts.extend(dict(type="circle",face=face,diameter=row["bore"],u=round(u+i*g,6),v=round(v+j*g,6))
                      for i in (-1,1) for j in (-1,1))
         r=g+max(5,row["bore"]/2)
+        if kit!="filter" and face in ("back","left","right"):
+            fan=core["wrap"]+min(32,a*.26)+(8 if idx==5 and kit=="pair" else 0)
+            radius=r if idx==5 and kit=="pair" else a/2
+            lip=core["config"]["lip"] if core.get("folded") else core["gauge"]["mount"]
+            if face=="back" and fan>25 and u+radius>27.5 and u-radius<w-27.5 and v+radius>17.5 and v-radius<h-17.5:
+                issues.append(f'通风件 {n+1} 风机与安装板重叠')
+            if face!="back" and fan>27.5 and u-radius<25+lip and u+radius>25:
+                issues.append(f'通风件 {n+1} 风机与安装板或折边重叠')
         if face in ("left","right"):
             for p in (fixture or {}).get("crossbars",{}).get("parts",[]):
                 if any(overlap((spec["depth"]-q[4],q[2],spec["depth"]-q[1],q[5]), (u-r,v-r,u+r,v+r),.5)
@@ -345,13 +362,14 @@ def describe(plan):
 def controls(sheet,core,manual,parts,locks):
     if "controls" not in core["config"]:
         return None
-    boxes=list(occupied_boxes(sheet,parts))
+    attached=list(ae_fastening.boxes(sheet,parts,core))
+    boxes=[(p["face"],p["bounds"],p["name"]) for p in attached]
     boxes.extend((g["face"],g["bounds"],g["name"]) for g in core["panels"]["groups"])
     drive=core["panels"].get("drive")
     if drive:
         u,r=drive["u"],RULE["gear"]["reach"]
         boxes.append((drive["face"],[u-r,drive["lower"]["end"],u+r,drive["upper"]["end"]],"MS830 传动"))
-    work=ae_controls.plan(sheet,core,manual,locks,boxes)
+    work=ae_controls.plan(sheet,core,manual,locks,boxes,attached)
     core["controls"]=work
     return work
 

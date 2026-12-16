@@ -67,6 +67,16 @@ class ControlsTests(unittest.TestCase):
             self.assertTrue(bad["issues"],patch)
             self.assertFalse(bad["check"])
 
+    def test_pocket_rotates_with_outer_leaf_and_blocks_starting_angle(self):
+        door=dict(fits=True,complete=True,pivot=[35,80],parts=[
+            dict(kind="leaf",hand="left",bounds=[30,80,30,770,95,1170])])
+        spec=dict(fx.SPEC,width=800,height=1200,depth=400,hinge="left")
+        q=dict(ctl.PROFILE["leaf"],stop=True,angle=110,low=True)
+        def trial(depth):
+            return ctl.motion.sequence(door,spec,2,q,110,ctl.joint,[(100,400,100,400,depth,"资料盒")])
+        self.assertIn("资料盒",trial(78)["issue"])
+        self.assertGreaterEqual(trial(30)["minimum"],93)
+
     def test_fixed_switch_stays_put_when_inner_recess_changes(self):
         def at(depth, pinned):
             part = dict(kind="leaf", hand="left", bounds=[30,depth,30,770,depth+15,1170])

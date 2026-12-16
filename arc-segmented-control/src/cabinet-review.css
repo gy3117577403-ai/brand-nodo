@@ -55,3 +55,10 @@
   .audit-layout .audit-bar {min-height:38px;padding:3px 8px}
   .audit-drawing {padding:4px;font-size:11px}
 }
+.audit-layout .fit-controls .audit-status[data-risk=true] {background:#fff0eb;color:#a23920}
+.audit-layout .audit-list button[aria-pressed=true] {background:#fff2e8;box-shadow:inset 3px 0 #bc461d}
+.audit-layout .audit-tools {display:flex;gap:8px}
+.audit-layout .audit-tools button,.audit-layout .fit-controls button.audit-only {display:flex;flex:1;align-items:center;justify-content:center;gap:6px;padding:8px 10px;color:#155f63;background:#edf6f6;font-weight:600}
+.audit-layout .audit-tools button:last-child,.audit-layout .fit-controls button.audit-only[aria-pressed=true] {background:#14686b;color:#fff}
+.audit-layout .fit-controls button.audit-only {flex:none;width:100%}
+.audit-layout .audit-tools svg,.audit-layout .fit-controls button.audit-only svg {width:16px;height:16px}

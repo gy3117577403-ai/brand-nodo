@@ -221,6 +221,12 @@ export function PanelEditor({spec:s,source,records,close,sheet,assembly,manual=[
                   {lock.kind==="MS813"&&<Switch label="门锁数量" items={[["one","单锁"],["two","上下双锁"]]} active={lock.count===2?"two":"one"}
                     pick={v=>{setLock({count:v==="two"?2:1,top:v==="two"?75:50,bottom:25,sync:true});pick("l0");}}/>}
                   {mmField("锁边距",lock.edge,edge=>setLock({edge}))}
+                  {dual&&lock.kind==="MS813"&&<>
+                    <label className="panels-toggle"><input type="checkbox" checked={!!lock.keeper}
+                      onChange={e=>setLock({keeper:e.target.checked?15:undefined})}/>试装中缝锁扣</label>
+                    {lock.keeper&&<>{mmField("锁扣伸出",lock.keeper,keeper=>setLock({keeper}),1,15)}
+                      <small>搭接 {mm(Math.min(lock.keeper,39+lock.keeper-lock.edge))} mm · 仅定位，待核价</small></>}
+                  </>}
                   {lock.count===2&&<label className="panels-toggle"><input type="checkbox" checked={lock.sync} onChange={e=>setLock({sync:e.target.checked,bottom:e.target.checked?100-lock.top:lock.bottom})}/>上下对称</label>}
                   {mmField(lock.count===2?"上锁距顶":"定位距底",shape.height*(lock.count===2?100-lock.top:lock.top)/100+plan.lift,y=>{
                     const top=lock.count===2?100-pct(y,shape.height):pct(y-plan.lift,shape.height);

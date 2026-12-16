@@ -74,6 +74,8 @@ def plan(sheet, core, manual, fixture):
             a,b,z,c,e,_ = item["bounds"]
             if z < core["panel"]["bottom"]+18:
                 obstacles.append((a,b,c,e,item.get("name") or item["code"]))
+    if core["panel"]["bottom"]+18>17.5:
+        obstacles.append((27.5,d-25-core["gauge"]["mount"],w-27.5,d-25,"安装板下沿"))
     if base:
         for point in base["points"]:
             x, y = point["x"],point["y"]

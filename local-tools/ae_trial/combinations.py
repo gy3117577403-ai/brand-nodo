@@ -55,7 +55,7 @@ def extras(key, name, actions):
 def make_steps(spec, state, token, ids):
     keys = {r["code"]:r["id"] for r in mx.by_id(state).values()}
     if token in CODES or token=="轨道":
-        code = CODES.get(token) or RAIL+str(max(v for v in (187,227,277,327) if v<=spec["depth"]-23))
+        code = CODES.get(token) or RAIL+str(max((v for v in (187,227,277,327) if v<=spec["depth"]-23),default=187))
         return dict(type="add",id=ids[code],qty={"壁挂":4,"吊环":2}.get(token,1))
     if token=="大锁":
         return dict(type="replace",id=keys[mx.LOCKS[0]],target=ids[mx.LOCKS[1]],qty=1)
@@ -125,7 +125,7 @@ def round_trip(tmp, spec, steps, sheet, name):
     assert opened==final and mx.digest(opened)==mx.digest(sheet)
 
 
-def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None,setup=None):
+def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None,setup=None,save_all=False):
     steps=[]
     stock=state=compose(db,spec,steps)
     trace=[]
@@ -142,8 +142,8 @@ def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None,setu
         state=compose(db,spec,steps)
         price_check(state,items)
         trace.append([name,len(state["rows"]),len(state["warnings"])])
-    if tag=="resize" and key.startswith("R"):
-        origin=base[0]+str(int(base[1])%5+1)
+    if tag in ("resize","reverse") and key.removeprefix("B").startswith("R"):
+        origin=base[0]+str(int(base[1])%5+1) if tag=="resize" else ("R" if base[0]=="L" else "L")+base[1]
         source=dict(sizes())[origin]
         alt=compose(db,source,[])
         steps=[]
@@ -179,7 +179,7 @@ def make_case(db,tmp,items,ids,base,spec,tag,name,actions,key,movement=None,setu
         assert not state["structurePlan"]["panels"]["groups"]
     reset=compose(db,spec,steps+[dict(type="reset")])
     assert mx.digest(reset)==mx.digest(stock),"重置不一致"
-    saved=key.startswith("O") and not state["warnings"]
+    saved=(save_all or key.startswith("O")) and not state["warnings"]
     if saved:
         round_trip(tmp,spec,steps,state,name)
     elif state["warnings"]:

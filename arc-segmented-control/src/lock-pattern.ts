@@ -20,6 +20,8 @@ export function lockPattern(m:Mount,spec:Spec):CabinetHole[] {
   const kind=kindOf(m), c=m.rule.allowance??0;
   if (!kind || m.rule.cut===false) return [];
   const right=m.hand==="right", width=panelSize(spec).width;
+  const reach=spec.structure?.panels?.config.lock.keeper;
+  if(kind==="MS813"&&spec.model==="AE-202"&&reach&&39+reach<=(right?m.x:width-m.x))return [];
   return stockCuts(kind,spec.model==="AE-202"&&right?"door_right":"door",right?width-m.x:m.x,m.y,m.id,c);
 }
 export function stockCuts(kind:"MS813"|"MS821",face:string,u:number,v:number,id:string,c=0):CabinetHole[]{
@@ -35,7 +37,8 @@ export function stockCuts(kind:"MS813"|"MS821",face:string,u:number,v:number,id:
 export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
   const dual=spec.model==="AE-202", big=kindOf(m)==="MS821";
   const {width,height}=panelSize(spec), edge=m.hand==="right"?m.x:width-m.x, c=m.rule.allowance??0;
-  const overlap=Math.min(dual?15:22,(dual?54:63.5)-edge);
+  const reach=dual?spec.structure?.panels?.config.lock.keeper??15:22;
+  const overlap=Math.min(reach,44+reach-(dual?5:2.5)-edge);
   const fit=(issue="")=>({edge,overlap,issue});
   if (m.rule.side!=="outside") return fit("锁面须在门外");
   if (dual && m.hand!=="right") return fit("请移至右侧主动门");

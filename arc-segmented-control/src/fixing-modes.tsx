@@ -1,4 +1,4 @@
-import {choice} from "./ae-choice";
+import {choice,selection} from "./ae-choice";
 import {candidate,type Sheet,type Step} from "./bom-data";
 import {outfitCodes,isRoof} from "./outfit-layout";
 import {eyeCode,wallCodes} from "./fixing-layout";
@@ -26,6 +26,7 @@ export function FixModes({sheet,items,info,change,disabled}:{
   function lift() {
     if(ring)return change({type:"remove",id:ring.id});
     if(!eye)return;
+    if(rain)return change({type:"add",id:eye.id,qty:2});
     const key="part:"+eye.id;
     const restore=edits[key]?.type==="remove"?key:edits["group:吊环"]?"group:吊环":"";
     change(restore?{type:"restore",id:restore}:{type:"add",id:eye.id});
@@ -45,9 +46,9 @@ export function FixModes({sheet,items,info,change,disabled}:{
       <option value="">无壁挂件</option>
       {options.map((m,i)=>m&&<option key={m.id} value={m.id}>{i?"蝴蝶型壁挂件 40":"蝴蝶型壁挂件"}</option>)}
     </select>
-    {spec.model==="AE-101"&&<label title={!ring&&rain?"请先移除防雨顶":undefined}>
-      <input type="checkbox" checked={!!ring} disabled={disabled||(!ring&&(!eye||!!rain))} onChange={lift}/>
-      M12 吊环{ring?" × "+ring.perUnit:""}
+    {spec.model==="AE-101"&&<label title={!ring&&rain?"预览将防雨顶换为吊环":undefined}>
+      <input type="checkbox" checked={!!ring} disabled={disabled||(!ring&&!eye)} onChange={lift}/>
+      M12 吊环{ring?" × "+ring.perUnit:rain?" · 预览换装":""}
     </label>}
     {spec.model==="AE-101"&&<>
       {(base||foot)&&<label title={footChoice?.reason}><input type="checkbox" disabled={disabled||footChoice?.state==="blocked"} checked={!!foot}
@@ -60,10 +61,10 @@ export function FixModes({sheet,items,info,change,disabled}:{
         onChange={e=>{const id=e.target.value;if(rain)change(id?{type:"replace",id:rain.id,target:id,qty:1}:{type:"remove",id:rain.id});else if(id)add(id);}}>
         <option value="">无防雨顶</option>
         {roofs.map(m=>{
-          const hint=choice(sheet,m.code,rain?.id);
+          const hint=selection(sheet,m.code,rain?.id);
           const blocked=hint?.state==="blocked"&&m.id!==rain?.id;
           return <option key={m.id} value={m.id} disabled={blocked} title={hint?.reason}>
-            {m.code===outfitCodes.weld?"焊接防雨顶":"FJD1 防雨顶"}{blocked?(ring?" · 先移除吊环":" · 尺寸不足"):""}
+            {m.code===outfitCodes.weld?"焊接防雨顶":"FJD1 防雨顶"}{blocked?" · 尺寸不足":ring?" · 预览换装":""}
           </option>;
         })}
       </select>}

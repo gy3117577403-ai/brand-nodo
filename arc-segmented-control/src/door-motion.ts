@@ -1,7 +1,7 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {InnerPlan} from "./inner-door-layout";
 import type {Leaf} from "./control-layout";
-import type {Spec} from "./fitting-layout";
+import type {Spec,Mount} from "./fitting-layout";
 
 export const fit=profile.controls.jointFit;
 export type Sequence={outer:number;minimum:number|null;inner:number;gap:number;issue:string};
@@ -11,6 +11,9 @@ const rad=Math.PI/180;
 
 export const drop=(l:Leaf)=>l.low?l.guideDrop??fit.guideDrop:l.down;
 
+// Z in the closed cabinet. The door's machining origin is 3 mm above the cabinet bottom.
+export const switchZ=(h:number,topThickness:number,l:Leaf)=>
+  h-(l.fit&&l.fit!=="jp"?fit.transferDrop:topThickness+40);
 export function bridge(door:InnerPlan|undefined,l:Leaf,t:number){
   const leaf=door?.parts.find(p=>p.kind==="leaf");
   let rear=95;
@@ -34,10 +37,27 @@ function overlaps([x,y,w,h,c,s]:Rect,[X,Y,W,H,C,S]:Rect){
     Math.abs(C*u+S*v)<W+r*w+t*h+gap-1e-7&&Math.abs(C*v-S*u)<H+r*h+t*w+gap-1e-7;
 }
 
+// Bounds in closed, hinge-relative coordinates. Only parts with overlapping Z
+// intervals participate. A right-hand door has already been reflected here.
+export type Band=[number,number,number,number,number,string];
+export function movingBands(s:Spec,mounts:Mount[]):Band[]{
+  const out:Band[]=[];
+  for(const m of mounts)if(m.profile==="box"&&m.rule.side==="inside"){
+    const x=m.hand==="right"?s.width-5-m.x:m.x;
+    out.push([x-m.w/2,x+m.w/2,m.y-m.h/2,m.y+m.h/2,m.size[2],m.material.name]);
+  }
+  for(const v of s.structure?.panels?.config.vents??[])if(v.face==="door"&&v.kit!=="filter"){
+    const {size,pitch}=profile.panels.vents[v.model],r=(pitch+10)/2;
+    const x=(s.width-5)*v.x/100,z=(s.height-6)*v.z/100;
+    out.push([x-r,x+r,z-r,z+r,Math.min(32,size*.26)+(v.model===5&&v.kit==="pair"?8:0),"门板通风件"]);
+  }
+  return out;
+}
+
 // Mirror into outer-hinge coordinates. Sample the closing path in reverse too:
 // every accepted start angle must be reachable without passing another collision.
 export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
-    joint:(s:Spec,l:Leaf,angle:number)=>{u:number;v:number;yaw:number}):Sequence|undefined{
+    joint:(s:Spec,l:Leaf,angle:number)=>{u:number;v:number;yaw:number},bands:Band[]=[]):Sequence|undefined{
   const part=door.parts.find(p=>p.kind==="leaf");
   if(s.model!=="AE-101"||!door.fits||!door.complete||!part)return;
   const w=s.width,t=s.gauge??2,left=s.hinge==="left";
@@ -45,6 +65,9 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
   const dir=part.hand===s.hinge?-1:1;
   const poses=Array.from({length:181},(_,i)=>box(left?x:w-X,y,left?X:w-x,Y,left?a:w-a,b,dir*i/2));
   const end=q.stop?Math.min(q.angle,limit):147.6,axis=7.1+t;
+  const swept=bands.filter(v=>v[2]+3<Z+gap&&v[3]+3>part.bounds[2]-gap);
+  const start=q.stop?(s.height-drop(q)-1.7<Z+gap?4:3):2;
+  const title=(i:number)=>i>=start?swept[i-start][5]:i===3?"限位臂":"外门组件";
   function moving(angle:number){
     const parts=[box(2.5,0,w-2.5,17,axis,8.5,-angle),box(w-100,0,w-18,44,axis,8.5,-angle)];
     if(q.stop){
@@ -55,13 +78,14 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
         parts.push([p.u+67*c,p.v+67*sn,75,9,c,sn]);
       }
     }
+    for(const [lo,hi,,,depth] of swept)parts.push(box(lo+2.5,t,hi+2.5,t+depth,axis,8.5,-angle));
     return parts;
   }
   const output:Sequence={outer:end,minimum:null,inner:90,gap,issue:""};
   for(let i=0;i<=Math.ceil(end*2);i++){
     const d=Math.min(end,i/2),j=moving(d).findIndex(v=>overlaps(poses[0],v));
     if(j>=0){
-      output.issue="外门开至约 "+d+"° 时"+(j===3?"限位臂":"外门组件")+"与内门间隙不足";
+      output.issue="外门开至约 "+d+"° 时"+title(j)+"与内门间隙不足";
       return output;
     }
   }
@@ -69,7 +93,10 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
     const d=Math.min(end,i/2),solids=moving(d);
     const hit=poses.findIndex(v=>solids.some(q=>overlaps(v,q)));
     if(hit>=0){
-      if(output.minimum===null)output.issue="外门开至 "+end+"°，内门约 "+hit/2+"° 时受阻";
+      if(output.minimum===null){
+        const obstacle=solids.findIndex(q=>overlaps(poses[hit],q));
+        output.issue="外门开至 "+end+"°，内门约 "+hit/2+"° 时受阻"+(obstacle>=start?" · "+title(obstacle):"");
+      }
       break;
     }
     output.minimum=d;

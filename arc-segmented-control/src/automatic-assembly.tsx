@@ -39,7 +39,7 @@ type Props = {
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; savedHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
-  focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
+  avoid?:()=>void;focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
 
 export function AutomaticAssembly({context,...props}:Props & {context?:ModelContext}) {
@@ -47,7 +47,7 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+export function AssemblyScene({avoid,sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];status?:string}) {
   const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
@@ -317,6 +317,19 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
       </div>}
     </div>
     {audit&&<ReviewStudio initial={spec} records={records} sheet={sheet} plan={plan} cabinet={cabinet} manual={manualHoles} savedHoles={savedHoles}
+      avoid={avoid} adjust={canCore&&(onStructure||onFixing)?key=>{
+        const m=mounts.find(m=>m.id===key);
+        if(["sensor","stop","lift","light"].includes(key))showControls("whole");
+        else if(key==="entry")showFloor(0);
+        else if(key==="panels"||key==="vent"||key==="keeper")showPanels(true);
+        else if(m){
+          pick(m.id);
+          if(m.inner&&canInner)showInner(true);
+          else if(m.profile==="box"&&(onPoints||fixingPoints))showPoints(true);
+          else if(m.interior&&canInspect)showInterior(true);
+          else if((m.profile==="lock"||m.direction)&&tune)go("rods");
+        }
+      }:undefined}
       selectPart={key=>{choose(key);setBrowse(false);}} close={()=>showAudit(false)}/>}
     {points&&<FasteningStudio initial={spec} records={records} sheet={sheet} manual={manualHoles}
       current={selected} apply={onPoints} technical={onFixing} close={()=>showPoints(false)}/>}

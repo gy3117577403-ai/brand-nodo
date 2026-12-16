@@ -1,7 +1,7 @@
 import * as T from "three";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
-import {transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
+import {keepers,transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec} from "./fitting-layout";
 
@@ -153,6 +153,10 @@ export function hardware(parent:T.Object3D,s:Spec,cfg:PanelSettings,face:Face,se
     const v=ventilation(item,key,t,selected===key?spread:0,selected===key);
     v.position.set(item.x*width/100,0,item.z*height/100);parent.add(v);
   });
+  if(face==="door")for(const {z,width:reach} of keepers(s,cfg.lock)){
+    const plate=block(parent,reach,.3,30,"#be8329",width+reach/2,19.5+(s.gauge??2)+.15,z);
+    plate.name="试装锁扣";plate.userData.pick="keeper";
+  }
   if(face===mainFace(s)&&cfg.lock.kind in drawings.templates){
     const lock=outlineLock(cfg.lock.kind);
     lock.position.set(width-cfg.lock.edge,0,height*cfg.lock.top/100);

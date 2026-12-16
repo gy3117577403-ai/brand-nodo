@@ -50,6 +50,12 @@ export function auditDoors(row,scene){
       o.geometry.computeBoundingBox();rigMeshes.push(o);
     }
   });
+  if(row.survey&&active)for(const part of pieces)if(part.m.profile==="box"){
+    part.obj.traverseVisible(o=>{
+      if(!o.isMesh||o.material.transparent)return;
+      o.geometry.computeBoundingBox();rigMeshes.push(o);
+    });
+  }
   const start=rigMeshes.map(o=>o.matrixWorld.clone());
   const local=new T.Matrix4(),relative=new T.Matrix4(),v=new T.Box3();
   const board=active?orig.m.inner.bounds:null;

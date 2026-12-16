@@ -2,7 +2,7 @@ import * as T from "three";
 import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
 import {axisOf,type Angles} from "./hinge-layout";
-import {fit,drop} from "./door-motion";
+import {fit,drop,switchZ} from "./door-motion";
 import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,type Plan,type Spot} from "./control-layout";
 
 export type Library=Partial<Record<keyof typeof refs | `rail${number}`,MeshData>>;
@@ -139,13 +139,13 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       const extended=!!q.fit&&q.fit!=="jp";
       const rear=plan.seats?.find(p=>p.name.endsWith("后置开关"));
       const y=extended&&rear?rear.bounds[4]-10:t+85.8-q.press;
-      const extra=y-(t+85.8-q.press),level=extended?h-fit.transferDrop+10-top:-28;
-      const blade=extended?mount(side,[q.sense,t-q.press,h-fit.transferDrop],spot):null;
+      const z=switchZ(h,h-top,q),extra=y-(t+85.8-q.press),level=extended?z+10-top:-28;
+      const blade=extended?mount(side,[q.sense,t-q.press,z],spot):null;
       if(detail){
         datum(side,[134,95+extra,2],[q.sense,62+extra/2,top+1]);
         datum(moving,[120,t,100],[q.sense-axis,t/2-rule.axisY,top-52]);
       }
-      if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-rule.axisY,extended?h-26:top-38],brass);
+      if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-rule.axisY,z],brass);
       const group=mount(side,[q.sense,y,top],spot);
       const bracket=mount(group,[-30.5,-61,-30]);
       if(blade){

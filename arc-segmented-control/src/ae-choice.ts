@@ -1,8 +1,8 @@
 import profile from "./ae-linkage.json" with {type:"json"};
-import type {Sheet} from "./bom-data";
+import type {Sheet,Step} from "./bom-data";
 import {rails,zone} from "./interior-layout";
 import {inner,innerCodes} from "./inner-door-layout";
-import {eyeCode} from "./fixing-layout";
+import {eyeCode,plateCode} from "./fixing-layout";
 import type {Spec} from "./fitting-layout";
 
 export type Choice={state:"ok"|"adjust"|"blocked";reason:string;alternative?:string};
@@ -18,6 +18,8 @@ export function choice(sheet:Sheet,code:string,replacing?:string):Choice|undefin
   const s:Spec={model,width,height,depth,hinge:hinge==="left"?"left":"right",frameGauge:wrap};
   const has=(k:string)=>sheet.rows.some(r=>!r.depth&&r.code===k&&r.id!==replacing);
   const {base,cover,slope,weld}=profile.outfitCodes;
+  if(model==="AE-202"&&[eyeCode,plateCode,weld,slope,base,cover].includes(code))
+    return no("这一款仅适用于 AE 单门");
   if(code in rails){
     const {clear,recommended}=zone(s,"left");
     const alt=Object.keys(rails).find(k=>rails[k]===recommended&&!has(k));
@@ -54,4 +56,38 @@ export function choice(sheet:Sheet,code:string,replacing?:string):Choice|undefin
     return tune("装入后检查门板通风位置");
   if(code==="30209000002")return tune("替代对应焊接管，出图前核对焊接凸点");
   return fits;
+}
+
+// Both the picker and the installation toolbar can preview a mutually exclusive change. The ordinary compatibility
+// test continues to reject both options together, including stale / imported builds.
+export function exchange(sheet:Sheet,code:string){
+  const {slope,weld}=profile.outfitCodes;
+  const remove=code===eyeCode?[slope,weld]:[slope,weld].includes(code)?[eyeCode,plateCode]:[];
+  const old=sheet.rows.filter(r=>!r.depth&&remove.includes(r.code));
+  if(!old.length||!old.some(r=>r.code!==plateCode))return;
+  const remaining=sheet.rows.filter(r=>!old.includes(r));
+  if(choice({...sheet,rows:remaining},code)?.state!=="ok")return;
+  return old;
+}
+export function exchangeSteps(sheet:Sheet,code:string,request:Step):Step[]|undefined{
+  const old=request.type==="add"?exchange(sheet,code):undefined;
+  if(!old)return;
+  const reason=("顶部换装 · "+(request.reason||"防雨顶与吊环互斥")).slice(0,180);
+  // Removing the lifting eye already removes the dependent plates. An extra
+  // removal either fails or leaves an unwanted override when the eye returns.
+  const steps:Step[]=old.filter(r=>r.code!==plateCode).map(r=>({type:"remove",id:r.id,reason}));
+  const slot="part:"+request.id;
+  const restore=sheet.edits[slot]?.type==="remove"?slot:code===eyeCode&&sheet.edits["group:吊环"]?"group:吊环":undefined;
+  if(restore){
+    steps.push({type:"restore",id:restore,reason});
+    if(request.qty!==undefined&&request.qty!==(code===eyeCode?2:1))
+      steps.push({type:"quantity",id:request.id,qty:request.qty,reason});
+  }else steps.push({...request,reason});
+  return steps;
+}
+
+export function selection(sheet:Sheet,code:string,replacing?:string){
+  const swap=!replacing&&exchange(sheet,code);
+  if(swap)return tune("换装将移除"+swap.map(r=>r.name+" × "+r.perUnit).join("、")+"。取消预览可保留原配置。");
+  return choice(sheet,code,replacing);
 }

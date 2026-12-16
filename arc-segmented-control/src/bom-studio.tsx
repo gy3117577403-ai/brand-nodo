@@ -22,6 +22,7 @@ import type { LinkSettings } from "./ae-linkage";
 import { isAE } from "./fitting-layout";
 import {planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
+import {exchange,exchangeSteps} from "./ae-choice";
 import {suggest} from "./ae-smart";
 import "./bom.css";
 
@@ -40,7 +41,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
   const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
-  const [proposal,compare]=useState<{next:Draft;result:Sheet;label:string;original:boolean}>();
+  const [proposal,compare]=useState<{next:Draft;result:Sheet;label:string;original:boolean;swap?:boolean}>();
   const [tuning,setTuning]=useState<LinkSettings>();
   const [focusItem,showItem]=useState<{id:string;index?:number}>();
   const [page,setPage]=useState<Page>(trial?"assembly":"actual");
@@ -99,12 +100,23 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
       const cover=rows.find(r=>r.code===outfitCodes.cover);
       if(step.type==="add"&&isRoof(code)&&roof)step={...step,type:"replace",target:step.id,id:roof.id,qty:1};
       const batch:Step[]=[];
+      const swap=sheet&&step.type==="add"?exchange(sheet,code):undefined;
+      const replacement=swap&&sheet?exchangeSteps(sheet,code,step):undefined;
       if(selected?.code===outfitCodes.base&&cover&&(step.type==="remove"||step.type==="replace"))
         batch.push({type:"remove",id:cover.id,reason:"随底座移除盖板"});
-      batch.push(step);
+      batch.push(...(replacement??[step]));
       const performed=new Date().toISOString();
       const next={...draft,steps:[...draft.steps,...batch.map(x=>({...x,spec:draft.spec,units:draft.units,performed}))]};
       const output=await compute(next);
+      if(swap){
+        const chosen=output.rows.find(r=>!r.depth&&r.id===step.id);
+        if(!chosen||output.rows.some(r=>!r.depth&&swap.some(v=>v.id===r.id)))throw new Error("请先核对顶部标配和调整记录");
+        const added=output.rows.filter(r=>!r.depth&&!rows.some(v=>v.id===r.id));
+        const list=(parts:typeof rows)=>parts.map(r=>r.name+" × "+r.perUnit).join("、");
+        const label=list(swap)+" → "+list(added);
+        compare({next,result:output,label,original:false,swap:true});
+        setPanel(undefined);show("assembly");return;
+      }
       if(step.type==="reset")showItem(undefined);
       if(["add","restore","replace","remove","quantity"].includes(step.type)){
         const target=step.target??(step.type==="restore"?sheet?.edits[step.id]?.id:step.id);
@@ -132,13 +144,16 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
     void run(async()=>{
       const rows=(v:Sheet)=>JSON.stringify(v.rows.map(r=>[r.id,r.quantity,r.price,r.priceVersion,r.basis,r.charged]));
       const labels:string[]=[];
+      const done=new Date().toISOString();
+      const latest=draft.steps.slice().reverse().find(v=>v.type==="add"||v.type==="replace");
+      const recent=items.find(m=>m.id===(latest?.target??latest?.id))?.code;
       let result=sheet,next=draft;
       for(let i=0;i<8;i++){
-        const advice=suggest(result,items,planAssembly(result,items));
+        const advice=suggest(result,items,planAssembly(result,items),[],recent);
         if(!advice||labels.includes(advice.label))break;
         labels.push(advice.label);
         const step:Step={type:"linkage",id:draft.spec.model,settings:advice.settings,spec:draft.spec,
-          units:draft.units,reason:"组合避让 · "+labels.join("，").slice(0,80),performed:new Date().toISOString()};
+          units:draft.units,reason:"组合避让 · "+labels.join("，").slice(0,80),performed:done};
         next={...draft,steps:[...draft.steps,step]};
         result=await compute(next);
         if(rows(result)!==rows(sheet))throw new Error("物料或价档已变化，请先刷新清单");
@@ -256,6 +271,9 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
     if(last?.reason?.startsWith("内门组件 · ")&&last.performed){
       while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason===last.reason)n--;
     }
+    for(const prefix of ["顶部换装 · ","组合避让 · "])if(last?.reason?.startsWith(prefix)&&last.performed){
+      while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith(prefix))n--;
+    }
     for(const label of ["柜内安装 · ","面板与支架 · "])if(last?.reason===label+"调整位置"&&last.performed){
       while(n>0&&draft.steps[n-1].performed===last.performed&&draft.steps[n-1].reason?.startsWith(label))n--;
     }
@@ -292,7 +310,7 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
       setSheet(output);setDraft(next);setDirty(true);setError("");setMessage("已更新门板与通风");
       showItem(undefined);
     };
-    const props={sheet:preview,onPoints:readonly?undefined:applyPoints,onPanels,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
+    const props={sheet:preview,avoid:!readonly&&!locked&&!tuning&&sheet?.linkage?previewMove:undefined,onPoints:readonly?undefined:applyPoints,onPanels,onStructure,change,refreshing:!sheet||busy,tune,focusItem,onOutfit,onCross:readonly?undefined:applyCross,onInner:readonly?undefined:applyInner,onInterior:readonly?undefined:applyInside};
     return link ? <AutomaticAssembly {...props} context={link.context}/> : <AssemblyScene {...props} records={items}/>;
   }
   const edits=Object.keys(sheet?.edits||{}).length;
@@ -318,8 +336,8 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
             {proposal?<div className="ae-advice" role="status">
               <strong>{proposal.label}</strong>
               <div className="ae-split">
-                <button type="button" aria-pressed={proposal.original} onClick={()=>compare({...proposal,original:true})}>原位置</button>
-                <button type="button" aria-pressed={!proposal.original} onClick={()=>compare({...proposal,original:false})}>避让后</button>
+                <button type="button" aria-pressed={proposal.original} onClick={()=>compare({...proposal,original:true})}>{proposal.swap?"原配置":"原位置"}</button>
+                <button type="button" aria-pressed={!proposal.original} onClick={()=>compare({...proposal,original:false})}>{proposal.swap?"换装后":"避让后"}</button>
               </div>
             </div>:sheet&&sheet.warnings.length>0&&<div role="alert" className="bom-issues">
               {canAssemble&&!readonly&&!tuning&&sheet.linkage&&
@@ -342,10 +360,10 @@ export function BomStudio({info,scope,initial,close,link,trial}:Props) {
           {!readonly&&!invalid&&!versions&&!loadError&&<Button type="button" size="sm" variant="secondary"
             disabled={locked} onClick={()=>patch({})}>重新预览</Button>}</div>}
         <div className="bom-line bom-footer">
-          {proposal?<><small className="bom-fill">预览中 · 物料数量与价档不变</small>
+          {proposal?<><small className="bom-fill">{proposal.swap?proposal.result.warnings[0]||"仅本清单 · 确认后按各自价档重算":"原库数量与价档不变 · 试装配套待核"}</small>
             <Button type="button" size="sm" variant="ghost" onClick={back}>取消</Button>
-            <Button type="button" size="sm" disabled={proposal.original} onClick={()=>{
-              setSheet(proposal.result);setDraft(proposal.next);setDirty(true);compare(undefined);setMessage("已应用避让 · 可撤销");
+            <Button type="button" size="sm" disabled={proposal.original||!!proposal.swap&&!!proposal.result.warnings.length} onClick={()=>{
+              setSheet(proposal.result);setDraft(proposal.next);setDirty(true);compare(undefined);setMessage(proposal.swap?"已换装 · 可撤销":"已应用避让 · 可撤销");
             }}>应用到清单</Button></>:tuning?<><small className="bom-fill" role="status">正在试调 · 仅本清单</small>
             {(!preview||!sheet)&&<Button size="sm" type="button" variant="ghost" onClick={back}>取消试调</Button>}</>
           :discard?<><span role="alert" className="bom-fill">放弃未保存的调整？</span>

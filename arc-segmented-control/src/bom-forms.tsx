@@ -1,4 +1,4 @@
-import {choice} from "./ae-choice";
+import {selection,exchange} from "./ae-choice";
 import {sizing} from "./structure-layout";
 import {initialCount} from "./fixing-layout";
 import { useState } from "react";
@@ -100,7 +100,8 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
       && (!assembly || !parts.some(c=>c.id===p.id)))
     .sort((a,b)=>family(b)-family(a));
   const filtered=pool.filter(p=>partText(p).toLowerCase().includes(search.trim().toLowerCase()));
-  const advice=picker&&chosen?choice(sheet,chosen.code,row?.id):undefined;
+  const swap=type==="add"&&chosen&&exchange(sheet,chosen.code);
+  const advice=picker&&chosen?selection(sheet,chosen.code,row?.id):undefined;
   const alternate=advice?.alternative?pool.find(p=>p.code===advice.alternative):undefined;
   function pick(p:PriceRecord){
     setTarget(p.id); setCustom(false); setQty(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model));
@@ -135,7 +136,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
           value={search} onChange={e=>{setSearch(e.target.value);setTarget("");}}/>
         <div className="bom-options bom-picker" role="group" aria-label="可用物料">
           {filtered.map(p=>{
-            const fit=choice(sheet,p.code,row?.id);
+            const fit=selection(sheet,p.code,row?.id);
             return <label key={p.id} data-picked={target===p.id}>
               <input type="radio" name="target" checked={target===p.id} onChange={()=>pick(p)}/>
               <span><strong>{p.name}</strong><small>{[p.kind==="accessory"?"自制":"采购",p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
@@ -185,7 +186,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
     <footer className="bom-line">
       <Button variant="secondary" type="button" size="sm" disabled={busy} onClick={cancel}>取消</Button>
       <Button variant={type==="remove"?"danger":"primary"} type="submit" size="sm"
-        disabled={busy||advice?.state==="blocked"||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>确认{cancelGroup?"取消整组":actions[type]}</Button>
+        disabled={busy||advice?.state==="blocked"||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>{swap?"预览换装":cancelGroup?"确认取消整组":"确认"+actions[type]}</Button>
     </footer>
   </form>;
 }

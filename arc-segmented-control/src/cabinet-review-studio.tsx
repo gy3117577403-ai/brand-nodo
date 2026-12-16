@@ -3,7 +3,8 @@ import {AlertTriangle,ArrowRight,Box,CheckCircle2,ChevronRight,Download,Focus,Ro
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {materialRequest,loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
 import {CabinetBar,Switch,Value} from "./fitting-controls";
-import {FittingStage} from "./fitting-stage";
+import {outline} from "./cut-audit";
+import {FittingStage,type Spotlight} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
 import {planAssembly,type Plan} from "./assembly-layout";
 import {presets,type Spec,type MeshData,type Size} from "./fitting-layout";
@@ -20,7 +21,7 @@ import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
 
 type Props={close:()=>void;initial:Spec;records:PriceRecord[];sheet?:Sheet;plan?:Plan;manual?:CabinetHole[];savedHoles?:CabinetHole[];cabinet?:MeshData;
-  toBom?:import("./panel-studio").OpenBom;selectPart?:(id:string)=>void};
+  avoid?:()=>void;adjust?:(id:string)=>void;toBom?:import("./panel-studio").OpenBom;selectPart?:(id:string)=>void};
 type Page="check"|"board"|"sample";
 const tabs:[Page,string][]=[["check","整柜检查"],["board","加工点"],["sample","候选试装"]];
 const zero:Size=[0,0,0],noManual:CabinetHole[]=[];
@@ -57,8 +58,10 @@ function FaceMap({board,points,selected,pick}:{board:Board;points:Operation[];se
           <title>{heading(q)+" · "+coords(q)}</title>
           {q.shape==="circle"?<circle r={Math.max(q.width/2,r*.42)} fill={stroke} strokeWidth={r*.2} stroke={stroke}/>:
           q.shape==="point"?<path d={"M-"+r+" 0 H"+r+" M0 -"+r+" V"+r} stroke={stroke} strokeWidth={.4*r}/>:
+          q.shape==="profile"?<polygon points={outline(q).map(p=>[p.x-q.u,q.v-p.y].join(",")).join(" ")}
+            fill={stroke} fillOpacity={.18} stroke={stroke} strokeWidth={r*.17}/>:
           <rect x={-q.width/2} y={-q.height/2} width={q.width} height={q.height} rx={q.shape==="slot"?Math.min(q.width,q.height)/2:0}
-            fill={stroke} fillOpacity={.12} stroke={stroke} strokeWidth={r*.25} strokeDasharray={q.shape==="profile"?r+" "+r*.4:""}/>}
+            fill={stroke} fillOpacity={.12} stroke={stroke} strokeWidth={r*.25}/>}
           <circle r={2*r} fill="transparent" stroke={active?"#d67024":"none"} strokeWidth={r*.4}/>
         </g>;
       })}
@@ -96,6 +99,10 @@ export function ReviewStudio(props:Props){
   const [tab,page]=useState<Page>("check");
   const [active,pick]=useState(""),[open,door]=useState(true);
   const [layer,filter]=useState("全部"),[face,board]=useState(""),[index,select]=useState<Operation>();
+  const [focus,highlight]=useState<Spotlight>();
+  const [issue,viewIssue]=useState<Note>();
+  function clear(){highlight(undefined);viewIssue(undefined);}
+  useEffect(()=>{clear();},[source,data,tab]);
   const [category,choose]=useState("全部");
   const [sample,change]=useState(0),[alt,swap]=useState(false),[closeup,zoom]=useState(true);
   const [shift,move]=useState<Size>(zero),[turn,rotate]=useState(0);
@@ -126,7 +133,9 @@ export function ReviewStudio(props:Props){
   const model=(code:string)=>files.assets[record(code)?.id??""];
   const code=row[alt?2:0],mesh=model(code);
   const ghost=tab==="sample"&&mesh&&sheet?samplePose(sample,alt,mesh,spec,sheet,shift,turn,closeup):undefined;
-  const all=report?.rows??[],layers=layer==="全部"?all:all.filter(q=>q.kind===layer);
+  const all=report?.rows??[];
+  const machining=all.filter(q=>q.kind==="开孔"||q.kind==="种焊");
+  const layers=layer==="全部"?all:layer==="只看加工"?machining:all.filter(q=>q.kind===layer);
   const boards=[...new Set(layers.map(q=>q.face))],key=boards.includes(face)?face:boards[0];
   const points=layers.filter(q=>q.face===key),selected=index&&points.includes(index)?index:points[0];
   const warnings=Object.entries(errors).map(([id,v])=>({level:"缺项" as const,text:(mounts.find(m=>m.material.id===id)?.material.name??id)+" · "+v}));
@@ -140,9 +149,20 @@ export function ReviewStudio(props:Props){
     select(q);
     requestAnimationFrame(()=>current.current?.scrollIntoView({block:"nearest"}));
   }
+  const unresolved=notes.some(n=>n.level==="缺项"||n.level==="待核"&&!/待核价|参考价或缺价/.test(n.text));
+  const targetOf=(n:Note)=>n.target??(
+    /行程开关|开关触点/.test(n.text)?"sensor":/限位|门销/.test(n.text)?"stop":/提升/.test(n.text)?"lift":
+    /照明|灯架|短灯|灯支架/.test(n.text)?"light":/进线|底盖|凸台/.test(n.text)?"entry":/通风|滤网|风机/.test(n.text)?"vent":
+    /资料盒/.test(n.text)?mounts.find(m=>m.profile==="box")?.id:/内门/.test(n.text)?mounts.find(m=>m.inner?.kind==="leaf")?.id:
+    /门锁|锁杆|锁轴/.test(n.text)?mounts.find(m=>m.profile==="lock")?.id:undefined);
   function chooseIssue(n:Note){
     if(n.face){page("board");filter("全部");board(n.face);select(all.find(r=>r.face===n.face&&r.id===n.point));}
-    if(n.target&&mounts.some(m=>m.id===n.target)){pick(n.target);door(true);}
+    else {
+      const key=targetOf(n);
+      if(!key)return;
+      pick(mounts.some(m=>m.id===key)?key:"");viewIssue(n);door(false);
+      highlight({key,other:n.contact?.other,contact:n.contact});
+    }
   }
   function download(){
     if(!report)return;
@@ -163,13 +183,15 @@ export function ReviewStudio(props:Props){
               tab==="board"?(report.faces[key]?<FaceMap board={report.faces[key]} points={points} selected={selected} pick={locate}/>:<div className="audit-center">本柜没有这类加工点</div>):
               <FittingStage spec={spec} assets={assets} mounts={mounts} cabinet={props.cabinet} linked automatic compact
                 open={tab==="sample"?sample>=3:open} setOpen={door} hideDoorButton manualHoles={props.cabinet?props.manual:manual}
-                selected={tab==="check"?selectedMount:undefined} select={pick} sample={ghost} linkage={sheet.linkage?.settings}/>}
+                spotlight={tab==="check"?focus:undefined}
+                selected={tab==="check"?selectedMount:undefined} select={id=>{clear();pick(id);}} sample={ghost} linkage={sheet.linkage?.settings}/>}
           </div>
           <div className="audit-bar">
             {tab==="check"?<>
-              <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>
-              <span>{loading?"正在加载模型…":selectedMount?.material.name||"拖动旋转 · 滚轮缩放"}</span>
-              {selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close();}}>回到该零件 <ArrowRight/></button>}
+              {focus?<button type="button" onClick={()=>{clear();pick("");door(true);}}><Focus/>查看整柜</button>:
+              <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>}
+              <span title={issue?.text}>{loading?"正在加载模型…":issue?.text||selectedMount?.material.name||"拖动旋转 · 滚轮缩放"}</span>
+              {focus&&props.adjust?<button type="button" onClick={()=>{props.adjust!(focus.key);close();}}>手动调整<ArrowRight/></button>:selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close();}}>回到该零件 <ArrowRight/></button>}
             </>:tab==="board"?<>{selected&&<span>{selected.id}　{coords(selected)} mm</span>}
               <button type="button" disabled={!all.length} onClick={download}><Download/>导出全部 CSV</button></>:
               <><button type="button" onClick={()=>zoom(!closeup)}><Focus/>{closeup?"查看整柜":"查看局部"}</button><span>橙色为静态试装 · 不参与整柜检查</span></>}
@@ -181,23 +203,29 @@ export function ReviewStudio(props:Props){
             {!source&&tab==="check"&&<Switch label="试装清单" items={[["demo","联动示例"],["standard","当前标配"]]}
               active={example?"demo":"standard"} pick={k=>{show(k==="demo");pick("");}}/>}
             {tab==="check"&&report&&<>
-              <div className="audit-status" data-warn={hit>0||notes.some(n=>n.level==="缺项")}>
-                {hit||notes.some(n=>n.level==="缺项")?<AlertTriangle/>:<CheckCircle2/>}<div>
-                  <strong>{hit?hit+" 项空间或加工风险":notes.some(n=>n.level==="缺项")||loading?"检查数据待补齐":"开合检查未见干涉"}</strong>
-                  <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 处开孔</small>
+              <div className="audit-status" data-warn={!!hit||unresolved} data-risk={!!hit} role="status">
+                {hit||unresolved?<AlertTriangle/>:<CheckCircle2/>}<div>
+                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":"装配通过"}</strong>
+                  <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 孔 · {all.filter(q=>q.kind==="种焊").length} 焊点</small>
                 </div>
               </div>
+              {!!hit&&<div className="audit-tools">
+                {notes.some(q=>q.level==="干涉"&&(q.face||targetOf(q)))&&<button type="button" onClick={()=>{
+                  const q=notes.find(n=>n.level==="干涉"&&(n.face||targetOf(n)));if(q)chooseIssue(q);
+                }}><Focus/>定位干涉</button>}
+                {props.avoid&&<button type="button" onClick={()=>{close();props.avoid!();}}>预览避让<ArrowRight/></button>}
+              </div>}
               <div className="audit-route">
                 <div><span>外门开合</span><b>{report.hit?"有干涉风险":spec.model==="AE-202"?"右 "+mm(report.end.right)+"° · 左 "+mm(report.end.left)+"°":mm(Math.max(report.end.left,report.end.right))+"°"}</b></div>
                 {report.swing&&<div><span>内门行程</span><b>{report.swing.limit}°</b></div>}
-                <button type="button" onClick={()=>page("board")}><ScanLine/>按板件查看加工点<ChevronRight/></button>
+                <button type="button" onClick={()=>{page("board");filter("只看加工");select(undefined);}}><ScanLine/>只看加工<ChevronRight/></button>
               </div>
               <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
                 <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
               <div className="audit-list">
                 {items.map((q,i)=><button key={i} type="button" data-level={q.level}
-                  disabled={!q.face&&!mounts.some(m=>m.id===q.target)} onClick={()=>chooseIssue(q)}>
-                  <i/>{q.text}{(q.face||mounts.some(m=>m.id===q.target))&&<ChevronRight/>}</button>)}
+                  aria-pressed={!!issue&&issue.text===q.text} disabled={!q.face&&!targetOf(q)} onClick={()=>chooseIssue(q)}>
+                  <i/>{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
                 {!items.length&&<small>本组暂无记录</small>}
                 {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
               </div>
@@ -208,12 +236,14 @@ export function ReviewStudio(props:Props){
               <small>按装配包络采样，检查解锁、开门、合门和回锁。试装尺寸待实物核对。</small>
             </>}
             {tab==="board"&&report&&<>
+              <button type="button" className="audit-only" aria-pressed={layer==="只看加工"}
+                onClick={()=>{filter(layer==="只看加工"?"全部":"只看加工");select(undefined);}}><ScanLine/>只看加工 · {machining.length} 处</button>
               <div className="audit-tags">{["全部",...kinds].map(k=>
                 <button key={k} type="button" aria-pressed={k===layer} onClick={()=>{filter(k);select(undefined);}}>{k} {k==="全部"?all.length:all.filter(q=>q.kind===k).length}</button>)}</div>
               <label className="audit-select">板件<select aria-label="检查板件" value={key??""} onChange={ev=>{board(ev.target.value);select(undefined);}}>
                 {boards.map(id=><option key={id} value={id}>{report.faces[id]?.name??id} · {layers.filter(q=>q.face===id).length} 处</option>)}
               </select></label>
-              <small>坐标单位 mm · 点图或选行定位。异形孔按外框示意，导出保留轮廓。仅供核对。</small>
+              <small>点选孔位查看坐标 · 蓝色开孔，棕色种焊。仅供核对。</small>
               <div className="audit-points">
                 {points.map((q,i)=><button type="button" key={i} aria-pressed={selected===q}
                   ref={selected===q?current:undefined} onClick={()=>select(q)}>

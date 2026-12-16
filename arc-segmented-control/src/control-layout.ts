@@ -1,6 +1,6 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
-import {sequence,bridge,fit,drop,type Sequence} from "./door-motion";
+import {sequence,bridge,fit,drop,switchZ,movingBands,type Sequence} from "./door-motion";
 import {innerTravel} from "./inner-door-geometry";
 import {transmission,mainFace} from "./panel-layout";
 import {axisOf,type Angles} from "./hinge-layout";
@@ -68,7 +68,7 @@ function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[strin
         const t0=(a-start)/delta,t1=(b-start)/delta;
         lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
       }
-      if(lo<=hi)return "限位臂摆动与"+title+"重叠";
+      if(lo<=hi)return "限位臂摆动与"+title+"重叠 · 外门 "+Math.min(end,i/2)+"°";
     }
   }
   return "";
@@ -213,7 +213,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     }
     if(l.sensor){
       const extended=!!l.fit&&l.fit!=="jp";
-      check(title+"开关触点",l.sense,extended?h-26:h-top-40,extended?8:6,extended?1:5);
+      const contactZ=switchZ(h,top,l);
+      check(title+"开关触点",l.sense,contactZ,extended?8:6,extended?1:5);
       if(l.press+(l.pad??0)<l.trip)warn(title+"行程开关未触发");
       if(l.press+(l.pad??0)>l.travel)warn(title+"开关压入过量");
       if(l.trip>l.travel)warn(title+"触发行程超过允许行程");
@@ -225,8 +226,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         reserve(title+"后置开关",x,y-38,61,96,50);
         seat(title+"后置开关",x,y-38,h-top,61,96,50);
         if(l.sense<54||l.sense>w-54)warn("传动触片靠近门框折边");
-        reserve(title+"传动片",x,(24+y-86)/2,16,Math.max(1,y-110),27-top);
-        seat(title+"传动片",x,(y-86)/2,h-25,16,y-86,2);
+        reserve(title+"传动片",x,(24+y-86)/2,16,Math.max(1,y-110),fit.transferDrop+1-top);
+        seat(title+"传动片",x,(y-86)/2,contactZ+1,16,y-86,2);
         if(l.fit==="side"){
           const span=l.sense-wrap,a=span-30.5;
           if(span>fit.sideReach)warn("侧装支架伸出过长");
@@ -283,6 +284,11 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       const g=q.low?fit.clearance:0;
       blocks.push([m.name,x-m.a/2-g,m.y-m.b/2-g,x+m.a/2+g,m.y+m.b/2+g]);
     }
+    for(const p of list){
+      if(!p.bounds)continue; // Older snapshots only include the support's two datums.
+      const [x,y,z,X,Y,Z]=p.bounds;
+      if(z-2<=h-drop(q)&&h-drop(q)<=Z+2)blocks.push([p.name,hand==="right"?w-X:x,y,hand==="right"?w-x:X,Y]);
+    }
     if(sheet?.hingePlan?.levels.some(z=>Math.abs(h-drop(q)-z)<26))blocks.push(["铰链",0,-3,23,34]);
     const fault=sweep(s,q,limit,leaf,wrap,blocks);
     if(fault)warn(title+fault);
@@ -301,7 +307,7 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     }
   }
   if(inner&&(!search||!issues.length)){
-    result.sequence=sequence(inner,s,cfg.leaves[0],leaves[0].limit,mechanism);
+    result.sequence=sequence(inner,s,cfg.leaves[0],leaves[0].limit,mechanism,movingBands({...s,structure:base},mounts));
     if(result.sequence?.issue)warn(result.sequence.issue);
   }
   result.pending&&=!issues.length;

@@ -65,6 +65,15 @@ dialog li{margin-bottom:5px}dialog ol{padding-left:22px}dialog td,dialog th{bord
 @media(max-width:1200px){.top{height:58px}.panels{gap:11px}.brand{font-size:16px}#metrics{gap:8px;margin:12px 0}#metrics button{padding:10px 12px;gap:8px}#metrics strong{font-size:26px}#metrics small{font-size:11px}#metrics b{font-size:13px}#matrix .part{width:146px}nav button{padding:6px 8px}.tools{padding:11px}.actions button{padding:6px 8px}input{width:126px}}
 @media(max-width:1040px){.panels{grid-template-columns:1fr}.grid{max-height:385px}.top small{display:none}.top h1{margin-right:auto}#metrics small{display:none}#stage{height:420px}.preview{scroll-margin:10px}}
 @media(max-width:680px){.brand{display:none}.top h1{font-size:16px}.top button{font-size:12px;padding:6px 8px}.top,main{padding:0 10px}.top{gap:6px}#metrics{grid-template-columns:1fr 1fr}#metrics button{padding:8px 12px}#metrics strong{font-size:22px}.tools input{width:100%}.tools nav{width:100%}.tools nav button{flex:1}#stage{height:320px}.grid{max-height:295px}#matrix tbody th,#matrix .part{position:sticky;left:0;background:white}#legend{gap:6px}}
+.pending{background:#fff0bd;color:#805615}
+#metrics.fit{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+#metrics.fit button{padding:11px;gap:9px}
+#metrics.fit small{font-size:12px}
+.fit~.panels nav{flex-wrap:wrap}
+.fit~.panels #matrix .part{width:182px}
+.fit~.panels #matrix tbody th{white-space:normal;line-height:1.32;padding:7px 9px;overflow-wrap:anywhere}
+@media(max-width:1330px){#metrics.fit{grid-template-columns:repeat(3,minmax(0,1fr))}#metrics.fit button{padding:6px 11px}#metrics.fit strong{font-size:23px}}
+@media(max-width:620px){#metrics.fit{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body>
 <header><div class="flex top"><span class="brand">NODO</span><h1>AE 箱 · 逐件装配实测</h1>

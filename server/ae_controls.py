@@ -84,7 +84,7 @@ def sweep(leaf, gauge, limit, width, depth, wrap, blocks):
                 t0,t1=(a-initial)/delta,(b-initial)/delta
                 lo,hi=max(lo,min(t0,t1)),min(hi,max(t0,t1))
             if lo<=hi:
-                return "限位臂摆动与"+title+"重叠"
+                return "限位臂摆动与"+title+f"重叠 · 外门 {min(end,i/2):g}°"
     return ""
 
 
@@ -112,7 +112,7 @@ def reach(leaf, gauge):
 def inner_sweep(door, seats):
     return motion.swing(door, seats)
 
-def plan(sheet, core, manual, locks, boxes):
+def plan(sheet, core, manual, locks, boxes, attachments=()):
     spec=sheet["spec"]
     dual=spec["model"]=="AE-202"
     cfg=core["config"]["controls"]
@@ -246,7 +246,8 @@ def plan(sheet, core, manual, locks, boxes):
         if q["sensor"]:
             fit=q.get("fit","jp")
             extended=fit!="jp"
-            check(title+"开关触点",q["sense"],h-26 if extended else h-top-40,8 if extended else 6,1 if extended else 5)
+            contact_z = h-motion.FIT["transferDrop"] if extended else h-top-40
+            check(title+"开关触点",q["sense"],contact_z,8 if extended else 6,1 if extended else 5)
             pad=q.get("pad",0)
             if pad:
                 mounts[f"行程开关触片 {pad:g} mm（试装）"]+=1
@@ -270,8 +271,8 @@ def plan(sheet, core, manual, locks, boxes):
                 # Only the flat transfer passes through the 8 mm header gap.
                 if q["sense"]<54 or q["sense"]>w-54:
                     issue("传动触片靠近门框折边")
-                reserve(title+"传动片",x,(24+y-86)/2,16,max(1,y-110),27-top)
-                seat(title+"传动片",x,(y-86)/2,h-25,16,y-86,2)
+                reserve(title+"传动片",x,(24+y-86)/2,16,max(1,y-110),motion.FIT["transferDrop"]+1-top)
+                seat(title+"传动片",x,(y-86)/2,contact_z+1,16,y-86,2)
                 if fit=="side":
                     span=q["sense"]-wrap
                     if span>motion.FIT["sideReach"]:
@@ -354,6 +355,12 @@ def plan(sheet, core, manual, locks, boxes):
             if z0-2<=z<=z1+2 and name!=title+"限位支座":
                 g=motion.GAP if q.get("low") else 0
                 swept.append((name,(w-x1 if right else x0)-g,y0-g,(w-x0 if right else x1)+g,y1+g))
+        for part in interior:
+            if not part.get("bounds"):
+                continue
+            x0,y0,z0,x1,y1,z1=part["bounds"]
+            if z0-2<=z<=z1+2:
+                swept.append((part["name"],w-x1 if right else x0,y0,w-x0 if right else x1,y1))
         if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
             swept.append(("铰链",0,-3,23,34))
         fault=sweep(q,t,side["limit"],width,d,wrap,swept)
@@ -369,7 +376,7 @@ def plan(sheet, core, manual, locks, boxes):
         issue(conflict)
     elif motion.swing(inner,seats,motion.GAP):
         issue("内门与门控运动间隙不足 3 mm")
-    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint)
+    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint, motion.bands(spec,panels,attachments))
     if seq and seq["issue"]:
         issue(seq["issue"])
     if marks and cfg["mark"]:

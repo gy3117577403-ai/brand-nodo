@@ -27,7 +27,9 @@ import { kindOf } from "./lock-pattern";
 import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
+export type Spotlight={key:string;other?:string;contact?:import("./lock-clearance").Contact};
 export type SceneProps = {
+  spotlight?:Spotlight;
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
   manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;
@@ -235,13 +237,37 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       tag.lastElementChild!.textContent=(left?"上杆 ↓ ":"下杆 ↑ ")+Number((release*props.trial.stroke).toFixed(1))+" mm";
     }
   }
+  const mist=new T.MeshBasicMaterial({color:0x839cac,opacity:.095,transparent:true,side:T.DoubleSide,depthWrite:false});
+  const red=new T.MeshStandardMaterial({color:0xdd4729,roughness:.62,side:T.DoubleSide});
+  const amber=new T.MeshStandardMaterial({color:0xffb121,roughness:.62,side:T.DoubleSide});
+  function highlighted(p:Spotlight){
+    const primary=new Set<T.Object3D>(),secondary=new Set<T.Object3D>();
+    const bounds=new T.Box3();
+    const match=(o:T.Object3D,key:string)=>{
+      const data=o.userData;
+      return data.item===key||pieces.get(key)?.object===o||data.pick===key||
+        (key==="panels"&&/^[lv]/.test(data.pick??""))||(key==="entry"&&data.entry!=null)||
+        (key==="vent"&&/^v/.test(data.pick??""))||data.control?.item===key;
+    };
+    base?.traverseVisible(o=>{
+      const group=match(o,p.key)?primary:p.other&&match(o,p.other)?secondary:undefined;
+      if(group){
+        bounds.expandByObject(o);
+        o.traverseVisible(q=>group.add(q));
+      }
+    });
+    const center=p.contact?.spot?new T.Vector3(...p.contact.spot):bounds.getCenter(new T.Vector3());
+    const radius=p.contact?.spot?92:Math.min(Math.max(85,bounds.getSize(new T.Vector3()).length()*.52),Math.max(props.spec.height,props.spec.width)*.58);
+    return !primary.size&&!secondary.size&&!p.contact?.spot?undefined:{primary,secondary,center,radius};
+  }
   function render(time: number) {
     frame = 0;
     if (disposed || !base) return;
     const { spec, selected } = props;
     const { width, height, depth } = spec;
     const instant=!last || matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const {pose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
+    const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
+    const pose=props.spotlight?.contact?.pose??currentPose;
     if(changed)renderer.shadowMap.needsUpdate=true;
     if(playing)draw();
     last=time;
@@ -276,7 +302,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     function include(p: T.Vector3) {
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
-    if(props.sample?.close){
+    const highlight=props.spotlight&&highlighted(props.spotlight);
+    if(highlight){
+      for(const sign of [-1,1])include(highlight.center.clone().addScaledVector(right,sign*highlight.radius).addScaledVector(up,sign*highlight.radius));
+    }else if(props.sample?.close){
       const v=new T.Vector3(...props.sample.at);
       for(const sign of [-1,1])include(v.clone().addScaledVector(right,props.sample.span*sign).addScaledVector(up,props.sample.span*sign));
     }else if(props.controls?.mode==="marks"){
@@ -366,7 +395,20 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    renderer.render(scene, camera);
+    if(highlight){
+      // Scope temporary materials to one frame so selecting, exporting and disposal see the originals.
+      const restore=new Map<T.Mesh,T.Mesh["material"]>(),lines:T.Object3D[]=[];
+      base.traverseVisible(o=>{
+        if(o instanceof T.Mesh){
+          restore.set(o,o.material);
+          o.material=highlight.primary.has(o)?red:highlight.secondary.has(o)?amber:mist;
+        }else if(o instanceof T.LineSegments&&!highlight.primary.has(o)&&!highlight.secondary.has(o)){
+          lines.push(o);o.visible=false;
+        }
+      });
+      try{renderer.render(scene,camera);}
+      finally{restore.forEach((m,o)=>{o.material=m;});for(const o of lines)o.visible=true;}
+    }else renderer.render(scene, camera);
     rodMarks(pose.release);
     guideLines();
   }
@@ -526,6 +568,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     if(sample&&ref){
       sample.position.set(...ref.at);sample.rotation.set(...ref.rotation);
+    }
+    if(old.spotlight!==props.spotlight){
+      home();
+      if(props.spotlight){
+        const {key,contact}=props.spotlight;
+        const up=["stop","light","sensor"].includes(key);
+        az=(contact?.spot?.[0]??spec.width/2)<spec.width/2?-.52:.52;
+        pitch=up?-.38:key==="entry"?-.84:.24;
+      }
     }
     if(old.sample?.key!==ref?.key||old.sample?.close!==ref?.close)home();
     const pivot=(doors.left??doors.right)?.parent?.position;
@@ -854,6 +905,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       canvas.removeEventListener("lostpointercapture",finish);
       canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("keydown",key);
+      mist.dispose();red.dispose();amber.dispose();
       disposeTree(scene);
       light.shadow.dispose();
       renderer.dispose();
@@ -868,7 +920,7 @@ export function FittingStage(props: SceneProps) {
   const section=useRef<HTMLCanvasElement>(null);
   const marks=useRef<HTMLDivElement>(null);
   const [inspect,setInspect]=useState<{id:string;side:LockView}>();
-  const lock=kindOf(props.selected);
+  const lock=props.spotlight?undefined:kindOf(props.selected);
   const view=lock && inspect?.id===props.selected?.id ? inspect?.side??"whole" : "whole";
   const [request,aim]=useState(0);
   const [trial,setTrial]=useState(defaultMotion);

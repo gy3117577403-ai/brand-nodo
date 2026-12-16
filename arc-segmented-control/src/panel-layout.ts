@@ -9,7 +9,16 @@ export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
 export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair"};
 export type LockKind="stock"|"none"|"MS813"|"MS821"|keyof typeof drawings.templates;
-export type Lock=typeof drawings.lock & {kind:LockKind;drive?:typeof drawings.transmission};
+export type Lock=typeof drawings.lock & {kind:LockKind;keeper?:number;drive?:typeof drawings.transmission};
+// Trial contact footprint on the passive 15 mm return, never a cutting template.
+export function keepers(s:Spec,lock:Lock){
+  const width=lock.keeper;
+  if(!width||s.model!=="AE-202"||lock.kind!=="MS813")return [];
+  const h=s.height-6;
+  return (lock.count===2?[lock.top,lock.bottom]:[lock.top]).map(level=>({
+    width,z:h*level/100,engagement:mm(Math.min(width,44+width-5-lock.edge))
+  }));
+}
 export function transmission(lock:Lock,height:number){
   const d=lock.drive;
   if(!d||lock.kind!=="MS830")return;
@@ -83,6 +92,8 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   const brace={...b,length,count:Math.max(0,Math.floor((length-65)/25)+1),endBore:6};
   const faults:string[]=[],groups:Group[]=[],cfg=sheet.linkage?.settings,core=sheet.structurePlan;
   const edge=cfg?.foam?Math.max(18,cfg.inset+cfg.radius):18;
+  if(lock.keeper&&s.model!=="AE-202")faults.push("中缝锁扣仅适用于双门");
+  if(keepers(s,lock).some(p=>p.engagement<=0))faults.push("锁舌未搭接试装锁扣");
   if(inside-inset<30||!brace.count)faults.push("请减小弯角件边距");
   if(lock.count===2&&lock.top<=lock.bottom)faults.push("上锁应高于下锁");
   const existing=[...manual,...sheet.fixingPlan?.holes??[]];
@@ -98,6 +109,17 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
       const side=sheet.fixingPlan?.interior?.parts.find(p=>p.position.face===physical(s,f)&&spans(p.bounds));
       if(side)return "与"+side.name+"重叠";
       if(sheet.fixingPlan?.innerDoor?.parts.some(p=>p.kind!=="leaf"&&p.hand===physical(s,f)&&spans(p.bounds)))return "与内门立柱重叠";
+    }
+    if(g.id.startsWith("v")&&!leaf){
+      const vent=vents[Number(g.id.slice(1))],wrap=core?.wrap??1.5;
+      const fan=vent?.kit==="filter"?0:Math.min(32,drawings.vents[vent.model].size*.26)+(vent.model===5&&vent.kit==="pair"?8:0);
+      if(fan){
+        const radius=vent.model===5&&vent.kit==="pair"?a:drawings.vents[vent.model].size/2;
+        const lip=core?.folded?core.config.lip:core?.gauge.mount??2.5;
+        if(f==="back"&&wrap+fan>25&&u+radius>27.5&&u-radius<s.width-27.5&&v+radius>17.5&&v-radius<s.height-17.5)
+          return "风机与安装板重叠";
+        if(f!=="back"&&wrap+fan>27.5&&u-radius<25+lip&&u+radius>25)return "风机与安装板或折边重叠";
+      }
     }
     if(leaf&&hitsBrace(u,v,a,b))return "与弯角件重叠";
     if(f==="back"&&(core?.studs.some(([x,y])=>near(x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";

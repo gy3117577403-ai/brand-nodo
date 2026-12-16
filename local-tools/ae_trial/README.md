@@ -98,3 +98,33 @@ if ($LASTEXITCODE) { throw '联动证据核验失败' }
 - 每个可用组合按 0.5° 采样，按实际三维部件的位置核查内门与门控包络、槽臂行程、开关压入、灯光及回程复位。目标开角和最低可开角分别验证。调整前对照以 B 开头，独立于主场景。保护性拦截只核对拒绝原因，不计为成功开合。
 - O004 使用内存数据库核对保存重开。低矮导向座和开关支架仅定位。不能用包络检查代替制造公差或实物试验。
 - 将核验过的 `$out/report.json.gz` 放入本机工作区同级的 `<工作区名>-ae-doors.json.gz`，开发预览管理员访问 `/ae-doors.html`。旧报告独立保留，所有导出物只留本机。
+
+## AE 整柜装配复核
+
+使用独立的本地输出目录，沿用上节的开发库备份、基柜复制和 `matrix.py ... catalog` 步骤。以下命令按主场景、避让前对照分别生成，保留原物料和价档。第二轮仅需重算同时涉及内门深度和开关、限位座的 O005。
+
+```powershell
+& $python -B -X utf8 "$trial/fit_trials.py" $backup $out
+if ($LASTEXITCODE) { throw '整柜试装生成失败' }
+node "$trial/solve.mjs" $out
+if ($LASTEXITCODE) { throw '避让建议生成失败' }
+& $python -B -X utf8 "$trial/fit_trials.py" $backup $out
+if ($LASTEXITCODE) { throw '避让重算失败' }
+node "$trial/solve.mjs" $out O005
+if ($LASTEXITCODE) { throw '联动建议生成失败' }
+& $python -B -X utf8 "$trial/fit_trials.py" $backup $out O005
+if ($LASTEXITCODE) { throw '联动重算失败' }
+foreach ($phase in 'combo','originals') {
+  node "$trial/run.mjs" $out $phase
+  if ($LASTEXITCODE) { throw '整柜三维检查失败' }
+}
+node "$trial/views.mjs" $out combo
+if ($LASTEXITCODE) { throw '视图绘制失败' }
+& $python -B -X utf8 "$trial/fit_report.py" $out $dest
+if ($LASTEXITCODE) { throw '整柜验收核对失败' }
+```
+
+- 组合包括内门与资料盒、双门大锁、吊装与门控照明、底座与进线、风机与扩展轨、双锁与提升器。主场景含改尺寸、镜像、移除、撤孔、换装与故意冲突。B 开头的原始场景不重复计入。
+- 轮廓检查使用三维板面穿透方向的射线，取轮廓内外样点，含两侧铰链折边孔。可开合场景验证解锁、外门主从顺序、复位与回锁，内门另按实际开角核对门控和资料盒网格包络。受阻只看两端试装快照。样点与包络核验仍需结合实物公差。
+- 装配通过和调整后通过仅针对三维试装。技术待核单列中缝锁扣、低矮导向座和替代灯支承的机械配合。图纸审批与待核价配套另列。
+- 离线报告、CSV、网格和证据包只留本机。核验后将 `$out/report.json.gz` 放到开发工作区同级的 `<工作区名>-ae-fit.json.gz`，本机预览管理员访问 `/ae-fit.html`。

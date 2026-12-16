@@ -145,7 +145,7 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
       g?"与"+g.name+"重叠":hole?"与已有孔 "+hole.id+" 重叠":
       sheet.lockPlan?.some(k=>k.hand===m.hand&&(hitsRodEnd(sheet,k,a,b,c,e)||hit(k.u,k.y,38,k.kind==="MS821"?124:38)||k.kind==="MS821"&&a<k.u+12&&c>k.u-12))?"与门锁或锁杆重叠":
       m.size[2]+(s.gauge??2)>s.depth-27.5?"与安装板重叠":
-      door&&m.size[2]+(s.gauge??2)>door.config.recess?"与内门重叠，请增加内门进深":"");
+      door&&m.size[2]+(s.gauge??2)>door.config.recess-profile.controls.jointFit.clearance?"与内门间隙不足，请增加内门进深":"");
     mounts.push(m);
     boxes.push({index,mount:m,option:o,issue,points:pattern(s,m,o)});
   });

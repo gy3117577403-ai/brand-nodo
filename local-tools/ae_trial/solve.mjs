@@ -11,7 +11,9 @@ for(const key of keys.length?keys:read(root+"/combo.json")){
   if(!row.warnings.length)continue;
   const scene=build(row,assets);
   try{
-    const change=smart.suggest(row.plan,assets.records,scene.plan);
+    const recent=row.note?.split(" ").reverse().find(t=>t==="A4"||t==="A3"||t==="轨道"||t==="安装条");
+    const code=recent==="A4"?"FJ.A4":recent==="A3"?"JN-ATT-010":"";
+    const change=smart.suggest(row.plan,assets.records,scene.plan,[],code);
     if(!change){pending.push(key);continue;}
     (moves[key]??=[]).push(change);
     console.log(key,change.label);

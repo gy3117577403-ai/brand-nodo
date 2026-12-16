@@ -2,10 +2,12 @@ import type {Sheet} from "./bom-data";
 import type {Plan} from "./assembly-layout";
 import type {Spec} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
+import {checkPatterns,crosses} from "./cut-audit";
 import {mm} from "./ae-linkage";
 import {sizing,slot} from "./structure-layout";
-import {transmission} from "./panel-layout";
+import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
+import {drop,switchZ} from "./door-motion";
 import {limitAngles} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
 import {createClearance,contactText} from "./lock-clearance";
@@ -16,7 +18,7 @@ type Kind=typeof kinds[number];
 export type Operation={kind:Kind;face:string;owner:string;id:string;u:number;v:number;width:number;height:number;
   shape:string;detail:string;state:string;contour?:number[][]};
 export type Board={name:string;width:number;height:number;origin:string};
-export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string};
+export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string;contact?:import("./lock-clearance").Contact};
 const seq=(prefix:string,index:number)=>prefix+String(index+1).padStart(2,"0");
 const dataOrigin="板面左下 · 向右、向上";
 export function boards(s:Spec){
@@ -83,9 +85,9 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const q of l?.marks??[])add(l!.config.mark&&!l!.issues.length?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
   for(const [i,q] of (l?.config.leaves??[]).entries()){
     const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
-    if(q.stop)add("定位",face,"限位门销",q.pivot+7.1+(s.gauge??2)-2.5,h-q.down-3,"门销中心");
+    if(q.stop)add("定位",face,"限位门销",q.pivot+7.1+(s.gauge??2)-2.5,mm(h-drop(q)-3),"门销中心");
     if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
-    if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,h-(c?.panel.top??1.5)-43,"关门触点");
+    if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,mm(switchZ(h,c?.panel.top??1.5,q)-3),"关门触点");
   }
   for(const seat of l?.seats??[]){
     const [x,y,z,X,Y,Z]=seat.bounds;
@@ -134,6 +136,8 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     add("定位","projection",q.name+" · 第 "+(i+1)+" 排",x,z,"距柜前 "+y+" mm");
   if(p){
     const lock=p.config.lock,[width,height]=sizing(s).leaf;
+    for(const k of keepers(s,lock))
+      add("定位","projection","中缝锁扣",width+2.5+k.width/2,k.z+3,"试装搭接 "+k.engagement+" mm");
     const drive=transmission(lock,height);
     if(drive)for(const r of [drive.upper,drive.lower])add("定位",dual?"door_right":"door","MS830 导向座",width-lock.edge,r.guide,"试装中心");
     for(const q of p.groups)if(!q.ids.length)add("定位",q.face,q.name,q.at[0],q.at[1],"未开孔");
@@ -141,8 +145,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   return rows;
 }
 
-// Round-ended slots are rectangles swept by a disk. Profiles use only their
-// envelope here, so a possible overlap is flagged for review, never approved.
+// Use a cheap rounded-envelope filter before testing signed profile geometry.
 function overlap(a:Operation,b:Operation){
   const radius=(r:Operation)=>r.shape==="circle"||r.shape==="slot"?Math.min(r.width,r.height)/2:0;
   const round=radius(a)+radius(b);
@@ -157,7 +160,10 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   const faces=boards(s),rows=operations(s,sheet,manual);
   const notes:Note[]=[];
   function report(level:Note["level"],text?:string,target?:string,face?:string,point?:string){
-    if(text&&!notes.some(n=>n.text===text&&n.target===target&&n.point===point))notes.push({level,text,target,face,point});
+    if(!text)return;
+    const previous=notes.find(n=>n.text===text&&n.level===level&&n.face===face&&n.point===point&&(!target||!n.target||n.target===target));
+    if(previous){previous.target??=target;return;}
+    notes.push({level,text,target,face,point});
   }
   for(const q of [c,p,l,a,e,f,inner,f?.crossbars])for(const msg of q?.issues??[])report("干涉",msg);
   for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
@@ -182,6 +188,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     if(!k.holes?.length)report("待核",k.kind+" 未开孔",k.id);
     if(k.kind==="MS821"&&mounts.filter(m=>m.direction).length!==2)report("缺项","MS821 上下锁杆未配齐",k.id);
   }
+  if(p?.config.lock.keeper)report("待核","中缝锁扣试装 · 核实搭接与固定方式，不加工","keeper");
   if(p?.config.lock.kind==="MS830")report(p.config.lock.drive?"待核":"缺项",p.config.lock.drive?"MS830 传动行程与导向座待实物核对":"MS830 未试装传动组件");
   for(const msg of p?.pending??[])report("待核",msg+" 图纸孔组");
   if(l?.pilots?.length)report("待核","门控试装支架与触片 · 仅定位");
@@ -203,6 +210,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     (q.price==null||q.basis?.includes("参考")));
   if(kits.length||prices.length)report("待核",[kits.length?"配套待核价 "+kits.length+" 项":"",
     prices.length?"参考价或缺价 "+prices.length+" 项":""].filter(Boolean).join(" · "));
+  for(const q of checkPatterns(sheet,rows,faces))report(q.level,q.text,q.target,q.face,q.point);
   const known=new Map<string,Operation[]>();
   for(const r of rows){
     const board=faces[r.face];
@@ -216,8 +224,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
       if(r.kind!=="开孔"&&prior.kind!=="开孔"&&r.kind!=="种焊"&&prior.kind!=="种焊")continue;
       if(!overlap(r,prior))continue;
       const profile=r.shape==="profile"||prior.shape==="profile";
-      report(profile?"待核":"干涉",tag+" 与 "+prior.owner+" "+prior.id+(profile?" 外框重叠，核对轮廓":" 重叠"),
-        undefined,r.face,r.id);
+      if(profile&&!crosses(r,prior))continue;
+      report("干涉",tag+" 与 "+prior.owner+" "+prior.id+" 重叠",undefined,r.face,r.id);
     }
     seen.push(r);
     known.set(r.face,seen);
@@ -229,10 +237,10 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   const trip=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
   let hit=scan.at(closed);
   for(let i=1;i<trip.length&&!hit;i++)hit=scan.sweep(trip[i-1],trip[i]);
-  if(hit)report("干涉",contactText(hit),hit.other||hit.id);
+  if(hit)notes.unshift({level:"干涉",text:contactText(hit),target:hit.id,contact:hit});
   for(let i=1;i<trip.length;i++){
     const a=trip[i-1],b=trip[i];
-    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(b.left-a.left),Math.abs(b.right-a.right))));
+    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(b.left-a.left),Math.abs(b.right-a.right))*2));
     for(let j=0;j<=steps;j++){
       const q={left:a.left+(b.left-a.left)*j/steps,right:a.right+(b.right-a.right)*j/steps};
       for(const [id,txt] of motionIssues(s,mounts,q))report("干涉",txt,id);

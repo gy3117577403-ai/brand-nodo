@@ -16,8 +16,9 @@ const {planAssembly,fixedToBody}=await src("assembly-layout");
 const {enclosure,accessory,locate,lockDoors,sealPaths,matchesCabinet,disposeTree}=await src("fitting-geometry");
 const {jointGeometry}=await src("hinge-geometry");
 const {inspectCabinet}=await src("cabinet-review");
+const {outline}=await src("cut-audit");
 const {drive}=await src("lock-rig");
-const {defaultMotion,closed}=await src("lock-motion");
+const {defaultMotion,closed,advance}=await src("lock-motion");
 const {buildRig}=await src("control-rig");
 const {refs,enabled}=await src("control-layout");
 const {panelSize}=await src("fitting-layout");
@@ -88,6 +89,101 @@ export function probe(scene){
     if(ray.intersectObject(mesh,false).length)faults.push(id+" "+face+" 孔心仍有板材");
   }
   return {checked,faults};
+}
+
+// For each cut, sample both sides of the declared boundary, through the actual
+// thickness of just the board. Test folded returns separately from the wrap.
+export function survey(scene){
+  const {base,doors,plan:{spec:s},review}=scene;
+  const mirrored=s.model==="AE-101"&&s.hinge==="right";
+  const ray=new T.Raycaster(),hits=[],faults=[],failures=[];
+  let checked=0,inside=0,outside=0,folds=0;
+  scene.close();
+  for(const row of review.rows){
+    if(row.kind!=="开孔")continue;
+    const {face,id}=row;
+    let mesh,at,dir=new T.Vector3(0,1,0),t=s.frameGauge;
+    if(face==="returns"){
+      mesh=base.getObjectByName("returns")?.children[row.u>s.width/2?1:0];
+      at=(u,v)=>new T.Vector3(u,20,v);
+      folds++;
+    }else if(face.startsWith("door")){
+      const right=face==="door_right"||mirrored,door=doors[right?"right":"left"];
+      mesh=door.userData.sketch??door.userData.sheet;
+      at=(u,v)=>door.localToWorld(new T.Vector3(right?panelSize(s).width-u:u,0,v));
+      t=s.gauge;
+    }else{
+      const cap=face==="top"||face==="bottom";
+      if(cap)t=s.structure.panel[face];
+      const plane=cabinetPlane(s,face,t);
+      dir.set(0,0,0).setComponent(plane.axis,Math.sign(plane.inside-plane.outside));
+      at=(u,v)=>new T.Vector3(...plane.at(u,v));
+      mesh=base.children.find(o=>o.isMesh&&o.userData.surface===(cap?face:"back"));
+    }
+    const ring=outline(row),n=ring.length;
+    if(!mesh||n<3){faults.push(id+" 缺少板面或轮廓");continue;}
+    checked++;
+    ray.far=t+1.5;
+    const inspect=(x,y,solid)=>{
+      if(solid)outside++;else inside++;
+      const start=at(x,y).sub(dir);
+      hits.length=0;
+      ray.set(start,dir);
+      ray.intersectObject(mesh,false,hits);
+      if(!!hits.length!==solid){
+        const msg=face+" "+id+(solid?" 孔外缺料":" 孔内未穿");
+        if(!faults.includes(msg)){
+          faults.push(msg);failures.push([id,face,x,y,solid]);
+        }
+      }
+    };
+    const sense=Math.sign(ring.reduce((area,p,i)=>area+p.cross(ring[(i+1)%n]),0));
+    const stride=Math.max(1,Math.floor(n/12));
+    if(row.shape!=="profile")inspect(row.u,row.v,false);
+    for(let i=0;i<n;i++){
+      const p=ring[i],q=ring[(i+1)%n],d=q.clone().sub(p);
+      if(i%stride&&d.length()<1)continue;
+      const eps=Math.min(.22,row.width*.05,row.height*.05)/d.length()*sense;
+      for(const f of d.length()>24?[.12,.5,.88]:[.5]){
+        const x=p.x+f*d.x,y=p.y+f*d.y;
+        inspect(x-eps*d.y,y+eps*d.x,false);
+        inspect(x+eps*d.y,y-eps*d.x,true);
+      }
+    }
+  }
+  return {checked,folds,inside,outside,faults,failures};
+}
+
+// Evaluate the actual articulated transforms, including the lead of the right
+// door and the release stroke. Do not force an invalid build through the stops.
+export function cycle(scene,row){
+  if(row.warnings.length)return {poses:0,restored:false};
+  const {base,doors,pieces,review}=scene;
+  const goal={...review.end,release:1},trace=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
+  scene.close();
+  const objects=[];
+  base.traverseVisible(o=>{if(o.isMesh)objects.push(o);});
+  const home=objects.map(o=>o.matrixWorld.clone());
+  const fixed=pieces.filter(p=>p.fixed&&!p.m.inner).map(p=>[p.obj,p.obj.matrixWorld.clone()]);
+  let poses=0,stroke=0;
+  for(let i=1;i<trace.length;i++){
+    const a=trace[i-1],b=trace[i],n=Math.max(1,Math.ceil(Math.max(Math.abs(b.left-a.left)*2,Math.abs(b.right-a.right)*2,Math.abs(b.release-a.release)*90)));
+    for(let j=1;j<=n;j++){
+      const mix=key=>j===n?b[key]:a[key]+(b[key]-a[key])*j/n;
+      const q={left:mix("left"),right:mix("right"),release:mix("release")};
+      scene.pose(q);
+      if(q.release!==1&&(q.left||q.right))throw Error("未解锁先开门");
+      if(q.release!==a.release)stroke++;
+      for(const [hand,door] of Object.entries(doors)){
+        if(Math.abs(Math.abs(door.parent.rotation.z)-q[hand]*Math.PI/180)>.00001)throw Error("外门转角不符");
+      }
+      if(fixed.some(([obj,world])=>!obj.matrixWorld.equals(world)))throw Error("固定件发生位移");
+      poses++;
+    }
+  }
+  const restored=objects.every((o,i)=>o.matrixWorld.elements.every((value,k)=>Math.abs(value-home[i].elements[k])<.00001));
+  if(!restored)scene.faults.push("回锁后未恢复初始姿态");
+  return {poses,stroke,restored,meshes:objects.length,trace};
 }
 
 function box(obj){

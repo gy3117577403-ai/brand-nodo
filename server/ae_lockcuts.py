@@ -184,7 +184,8 @@ def locate(sheet, key, kind, size, rule):
                x=round(x, 6), y=round(y, 6), u=round(u, 6), edge=round(edge, 6), holes=[])
     if not big:
         # The passive leaf returns 15 mm beyond its edge across the 5 mm seam.
-        overlap = min(15 if dual else 22, (44+15-5 if dual else 44+22-2.5)-edge)
+        reach = ae_panels.selected(sheet)["lock"].get("keeper",15) if dual else 22
+        overlap = min(reach, 44+reach-(5 if dual else 2.5)-edge)
         out["overlap"] = round(overlap, 3)
         if not dual and edge < 44-2.5:
             checks.append("锁舌伸出柜框")
@@ -192,7 +193,9 @@ def locate(sheet, key, kind, size, rule):
             checks.append("锁舌未搭接" + ("中缝折边" if dual else "柜框"))
     if dual and not right:
         checks.append("双门锁具须装在右侧主动门")
-    if rule.get("cut", True):
+    # A trial seam pad without overlap cannot produce even a provisional door cut.
+    if rule.get("cut", True) and not (dual and not big and overlap <= 0 and
+                                      "keeper" in ae_panels.selected(sheet)["lock"]):
         out["holes"] = pattern(kind, face, u, y, allowance)
     out["issue"] = " · ".join(checks)
     return out
@@ -269,6 +272,9 @@ def plan(sheet, parts=(), overrides=None, manual=()):
             # A JSON client sends e.g. 75.0 back as 75. Preserve old tokens outside panel edits.
             signed=group["rule"]
             if ae_panels.selected(sheet)["lock"]["kind"]=="MS813":
+                keeper=ae_panels.selected(sheet)["lock"].get("keeper")
+                if keeper is not None:
+                    key.append(float(keeper))
                 signed={k:float(v) if type(v) in (int,float) else v for k,v in signed.items()}
             token = sha256(encoded([key, group["id"], signed, holes]).encode()).hexdigest()
             group["check"] = token

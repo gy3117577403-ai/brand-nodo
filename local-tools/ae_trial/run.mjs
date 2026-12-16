@@ -2,7 +2,7 @@ import {auditDoors} from "./door-audit.mjs";
 import {writeFileSync,mkdirSync,existsSync} from "node:fs";
 import {gzipSync} from "node:zlib";
 import {join} from "node:path";
-import {read,resources,hash,build,probe} from "./scene.mjs";
+import {read,resources,hash,build,probe,survey,cycle} from "./scene.mjs";
 
 const [out,phase,...keys]=process.argv.slice(2);
 const assets=resources(out);
@@ -73,11 +73,14 @@ function run(key){
     const cuts=review.rows.filter(r=>r.kind==="开孔"||r.kind==="种焊").map(r=>[r.face,r.kind,r.owner,r.id,r.u,r.v,r.detail,r.state]);
     const audit=row.phase==="combo"?probe(scene):undefined;
     if(audit)faults.push(...audit.faults);
+    const pathCheck=row.survey?cycle(scene,row):undefined;
+    const physical=row.survey?survey(scene):undefined;
+    if(physical)faults.push(...physical.faults);
     const motion=row.motion?auditDoors(row,scene):undefined;
     const shapes=capture(scene);
     const allCount=plan.mounts.length;
     const byKind=sheet.rows.filter(r=>!r.depth).map(r=>[r.code,r.name,r.perUnit,row.targetIds?.includes(r.id)||r.id===row.item]);
-    const res={...data,motion,checked:audit?.checked,gross,planned,positions,counts,flags:[...flags],faults,notes,shapes,cuts,
+    const res={...data,motion,physical,pathCheck,checked:audit?.checked,gross,planned,positions,counts,flags:[...flags],faults,notes,shapes,cuts,
       byKind,expect:record?.perUnit,allCount,angles:review.end,swing:review.swing,open:scene.opened,
       holes:sheet.lockPlan?.map(q=>[q.kind,q.hand,q.x,q.y,q.holes?.length]),levels:sheet.hingePlan?.levels,
       kit:review.kits.map(r=>[r.name,r.perUnit]),guide:sheet.structurePlan?.panels?.drive,

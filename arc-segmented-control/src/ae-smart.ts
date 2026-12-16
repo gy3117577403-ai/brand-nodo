@@ -1,4 +1,6 @@
 import {balancedLift,mm,type LinkSettings} from "./ae-linkage";
+import {drag as slide,layout as bottom,type Config as EntrySettings} from "./entry-layout";
+import {isBox} from "./fastening-layout";
 import {defaultFixing} from "./fixing-layout";
 import {layout,pct,span,type PanelSettings} from "./panel-layout";
 import {moveBox,preview,replaceBox,startState,type DraftPoints} from "./fastening-layout";
@@ -113,10 +115,18 @@ export function avoidLight(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],
     if(at!==light.at)label.push("灯具移至柜深 "+at+"%");
     if(label.length)return {next,label:label.join(" · ")};
   };
-  for(let i=0;i<=100;i++){
-    const hit=check(light.at+i)??(i?check(light.at-i):undefined);
-    if(hit)return hit;
-  }
+  const search=()=>{
+    for(let i=0;i<=100;i++){
+      const hit=check(light.at+i)??(i?check(light.at-i):undefined);
+      if(hit)return hit;
+    }
+  };
+  const move=search();
+  if(move||light.mount!=="weld"||start.support?.reuse||!start.issues.some(t=>t.includes("吊环加强板")))return move;
+  // Shallower strip support is a separate, explicitly accepted trial kit.
+  light.mount="strip";
+  edits.push("灯支架换 477 mm 安装条 · 固定待核");
+  return search();
 }
 
 export const bracketName=(l:Leaf)=>l.fit==="side"?"AE 侧装支架":l.fit==="bridge"?"AE 紧凑支架":"JP 原支架";
@@ -204,26 +214,62 @@ export function avoidDoors(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],
 function deeper(s:Spec,door:InnerPlan,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[],mounts:Mount[]){
   if(!door.fits||!door.complete)return;
   const d=startState(sheet);
+  const boxFirst=sheet.structurePlan?.fastening?.issues.some(q=>q.includes("与内门间隙不足"));
   for(let n=5;door.config.recess+n<s.depth-27.5;n+=5){
     const next={...door.config,recess:mm(door.config.recess+n)};
     const t=preview(s,{...d,inner:next},sheet,records,manual);
     if(!t.inner?.complete||t.issues.length)continue;
     const controls=sheet.structurePlan?.controls?.config;
-    if(controls&&lighting(s,controls,{...sheet,fixingPlan:{...sheet.fixingPlan!,innerDoor:t.inner}},manual,[...mounts.filter(m=>!m.inner),...t.mounts.filter(m=>m.inner)]).issues.length)continue;
-    if(innerTravel(s,t.inner,sheet.fixingPlan?.interior,t.ground,sheet).warning)continue;
+    if(!boxFirst&&controls&&lighting(s,controls,{...sheet,fixingPlan:{...sheet.fixingPlan!,innerDoor:t.inner}},manual,[...mounts.filter(m=>!m.inner),...t.mounts.filter(m=>m.inner)]).issues.length)continue;
+    if(!boxFirst&&innerTravel(s,t.inner,sheet.fixingPlan?.interior,t.ground,sheet).warning)continue;
     return {next,label:"内门进深 "+door.config.recess+" → "+next.recess+" mm"};
   }
 }
 
+export function avoidEntry(s:Spec,cfg:EntrySettings,sheet:Sheet,manual:CabinetHole[]){
+  const check=(c:EntrySettings)=>bottom(s,c,manual,sheet.fixingPlan);
+  const start=check(cfg);
+  if(!start.issues.length||start.issues.some(t=>/净开口|凸台|密封带/.test(t)))return;
+  const i=cfg.sync?0:start.plates.reduce((last,p,j)=>p.issue?j:last,-1);
+  if(i<0||!cfg.plates.length)return;
+  return nearest((dx,dy)=>{
+    const next=slide(cfg,i,"move",dx,dy),after=check(next);
+    if(after.issues.length>=start.issues.length||after.plates[i].issue||
+      after.issues.some(t=>!start.issues.includes(t)))return;
+    // A constrained drag may clamp just one edge. Never resize the panel to make it fit.
+    if(after.plates.some((p,j)=>p.width!==start.plates[j].width||p.depth!==start.plates[j].depth))return;
+    const p=after.plates[i];
+    const motion=delta(mm(p.x-start.plates[i].x),mm(p.y-start.plates[i].y)).replace("上移","向后 ").replace("下移","向前 ");
+    return {next,label:(cfg.sync&&cfg.plates.length>1?"进线板对称移动 · ":"进线板 ")+motion};
+  });
+}
+
 // A proposal changes one component or linked pair only. The caller recomputes the
 // full server BOM and motion review before allowing a user to accept the change.
-export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:CabinetHole[]=[]):{settings:LinkSettings;label:string}|undefined{
+export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:CabinetHole[]=[],recent=""):{settings:LinkSettings;label:string}|undefined{
   const current=sheet.linkage?.settings,core=sheet.structurePlan;
   if(!current||!core)return;
   const {spec:s,mounts}=plan;
+  if(sheet.warnings?.some(t=>/净深 .*放不下|内门空间不足|底座试装需要|防雨顶遮挡吊环/.test(t)))return;
   const fixing=current.fixing??sheet.fixingPlan?.settings??defaultFixing;
   const settings=(patch:Partial<typeof core.config>):LinkSettings=>({...current,fixing:{...fixing,structure:{...core.config,...patch}}});
   const cfg=core.config;
+  if(cfg.entry&&core.entry?.issues.length){
+    const move=avoidEntry(s,cfg.entry,sheet,manual);
+    if(move)return {settings:settings({entry:move.next}),label:move.label};
+  }
+  function pockets(firstOnly:boolean){
+    const d=startState(sheet);
+    for(let i=d.cfg.boxes.length-1;i>=0;i--){
+      if(firstOnly&&records.find(m=>m.id===d.cfg.boxes[i].id)?.code!==recent)continue;
+      const move=avoidBox(s,d,sheet,records,manual,i);
+      if(move)return {settings:settings({fastening:move.next.cfg}),label:move.label};
+    }
+  }
+  if(isBox(recent)&&core.fastening?.issues.length){
+    const move=pockets(true);
+    if(move)return move;
+  }
   const lock=mounts.find(m=>m.profile==="lock"&&m.material.modelCode?.startsWith("JN-MS821-"));
   if(lock&&plan.hasRods){
     const lift=balancedLift(lock.y,lock.rotation,panelSize(s).height,current);
@@ -236,6 +282,10 @@ export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:Cabin
     }
   }
   const door=sheet.fixingPlan?.innerDoor;
+  if(door&&core.fastening?.issues.some(q=>q.includes("与内门间隙不足"))&&!cfg.controls?.leaves.some(q=>q.pinStop||q.pinSwitch)){
+    const move=deeper(s,door,sheet,records,manual,mounts);
+    if(move)return {settings:{...current,fixing:{...fixing,innerDoor:move.next}},label:move.label};
+  }
   if(door&&cfg.controls&&core.controls?.issues.length){
     const move=avoidDoors(s,cfg.controls,sheet,manual,mounts);
     if(move)return {settings:settings({controls:move.next}),label:move.label};
@@ -247,11 +297,8 @@ export function suggest(sheet:Sheet,records:PriceRecord[],plan:Plan,manual:Cabin
     if(move)return {settings:{...current,fixing:{...fixing,innerDoor:move.next}},label:move.label};
   }
   if(core.fastening?.issues.length){
-    const d=startState(sheet);
-    for(let i=d.cfg.boxes.length-1;i>=0;i--){
-      const move=avoidBox(s,d,sheet,records,manual,i);
-      if(move)return {settings:settings({fastening:move.next.cfg}),label:move.label};
-    }
+    const move=pockets(false);
+    if(move)return move;
   }
   if(cfg.controls&&core.controls?.issues.length){
     const move=avoidLight(s,cfg.controls,sheet,manual,mounts);
