@@ -30,7 +30,7 @@ def options(raw):
     need(isinstance(raw,dict) and raw.keys()-{"approved"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
-    need(isinstance(lock,dict) and lock.keys()==RULE["lock"].keys(), MESSAGE)
+    need(isinstance(lock,dict) and lock.keys()-{"drive"}==RULE["lock"].keys(), MESSAGE)
     need(lock["kind"] in ("stock","none","MS813","MS821",*TEMPLATES)
          and type(lock["count"]) is int and lock["count"] in (1,2)
          and (lock["count"]==1 or lock["kind"]=="MS813")
@@ -38,6 +38,11 @@ def options(raw):
     out = dict(brace=dict(inset=number(b["inset"],26,500),end=number(b["end"],20,500)),
                lock=dict(lock,edge=number(lock["edge"],0,5000),top=number(lock["top"],0,100),
                          bottom=number(lock["bottom"],0,100)),vents=[])
+    if "drive" in lock:
+        drive = lock["drive"]
+        need(lock["kind"]=="MS830" and isinstance(drive,dict) and drive.keys()==RULE["transmission"].keys(),MESSAGE)
+        out["lock"]["drive"] = {key:number(drive[key],lo,hi) for key,lo,hi in
+                                (("upper",10,400),("lower",10,400),("guide",24,400),("stroke",1,22))}
     if lock["sync"] and lock["count"]==2:
         out["lock"]["bottom"]=round(100-out["lock"]["top"],6)
     need(isinstance(vents,list) and len(vents)<=24,"每柜最多 24 组通风件。")
@@ -100,6 +105,19 @@ def overlap(a,b,space=0):
 def occupied_boxes(sheet,parts):
     for b in ae_fastening.boxes(sheet,parts,sheet.get("structurePlan",{})):
         yield b["face"],b["bounds"],b["name"]
+
+
+def transmission(lock, face, width, height):
+    d=lock.get("drive")
+    if not d or lock["kind"]!="MS830":
+        return None
+    g=RULE["gear"]
+    u,v=width-lock["edge"],height*lock["top"]/100
+    def rod(sign,end):
+        start=v+(g["rise"] if sign>0 else -g["fall"])
+        length=round(sign*(end-start),3)
+        return dict(start=round(start,3),end=round(end,3),length=length,guide=round(end-sign*d["guide"],3))
+    return dict(face=face,u=u,v=v,stroke=d["stroke"],upper=rod(1,height-d["upper"]),lower=rod(-1,d["lower"]))
 
 
 def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
@@ -196,6 +214,22 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         holes.extend(rows)
 
     kind=lock["kind"]
+    drive=transmission(lock,door,width,height)
+    if drive:
+        gear=RULE["gear"]
+        x=drive["u"]
+        rect=[x-gear["reach"],drive["lower"]["end"],x+gear["reach"],drive["upper"]["end"]]
+        fault=obstacle(door,rect)
+        if fault:
+            issues.append("MS830 传动 · "+fault)
+        for key,title in (("upper","上"),("lower","下")):
+            length_rod=drive[key]["length"]
+            if length_rod < lock["drive"]["guide"]+48 or lock["drive"]["guide"] < drive["stroke"]+8:
+                issues.append("MS830 "+title+"杆导向座行程不足")
+            if length_rod>0:
+                kits[f"MS830 {title}传动杆 {length_rod:g} mm（试装）"]+=1
+        kits["MS830 传动盒（试装）"]+=1
+        kits["MS830 导向座（试装）"]+=2
     if kind in TEMPLATES:
         u=width-lock["edge"]
         v=height*lock["top"]/100
@@ -219,6 +253,13 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         parts.extend(dict(type="circle",face=face,diameter=row["bore"],u=round(u+i*g,6),v=round(v+j*g,6))
                      for i in (-1,1) for j in (-1,1))
         r=g+max(5,row["bore"]/2)
+        if face in ("left","right"):
+            for p in (fixture or {}).get("crossbars",{}).get("parts",[]):
+                if any(overlap((spec["depth"]-q[4],q[2],spec["depth"]-q[1],q[5]), (u-r,v-r,u+r,v+r),.5)
+                       for q in p.get("supports",())):
+                    issues.append("通风件 "+str(n+1)+" 与横装侧支承重叠")
+        if drive and face==door and overlap(rect,(u-r,v-r,u+r,v+r),.5):
+            issues.append("通风件 "+str(n+1)+" 与 MS830 传动重叠")
         append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts if row["cut"] else [],idx in (2,5),True)
     if reviews:
         # Browser round trips can reorder properties and turn 1.0 into 1.
@@ -227,7 +268,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         token=sha256(json.dumps(canonical,sort_keys=True).encode()).hexdigest()
     else:
         token=""
-    return dict(config=cfg,double=dual,mirror=not dual and spec.get("hinge")=="right",
+    return dict(**({"drive":drive} if drive else {}),config=cfg,double=dual,mirror=not dual and spec.get("hinge")=="right",
                 brace=dict(length=length,count=max(0,count),inset=inset,end=b["end"],endBore=6),
                 groups=groups,holes=openings.normalize(holes),issues=list(dict.fromkeys(issues)),
                 kits=[dict(name=k,perUnit=v,unit="件") for k,v in kits.items()],
@@ -252,6 +293,10 @@ def describe(plan):
             vent=p["vents"][i-start]
             detail+=" "+kinds[vent["kit"]]+(f' Ø{vent["bore"]:g}' if vent["cut"] else "")
         data.append(f'{detail} {faces[g["face"]]} {g["at"][0]:g} × {g["at"][1]:g} · {len(g["ids"])} 孔')
+    if plan.get("drive"):
+        drive=plan["drive"]
+        data.append(f'MS830 试装上杆 {drive["upper"]["length"]:g} · 下杆 {drive["lower"]["length"]:g} mm'
+                    f' · 行程 {drive["stroke"]:g} · 导向距端 {p["lock"]["drive"]["guide"]:g} mm，导向点不钻孔')
     if plan["pending"]:
         data.append("待核孔")
     return "，".join(data)
@@ -262,6 +307,10 @@ def controls(sheet,core,manual,parts,locks):
         return None
     boxes=list(occupied_boxes(sheet,parts))
     boxes.extend((g["face"],g["bounds"],g["name"]) for g in core["panels"]["groups"])
+    drive=core["panels"].get("drive")
+    if drive:
+        u,r=drive["u"],RULE["gear"]["reach"]
+        boxes.append((drive["face"],[u-r,drive["lower"]["end"],u+r,drive["upper"]["end"]],"MS830 传动"))
     work=ae_controls.plan(sheet,core,manual,locks,boxes)
     core["controls"]=work
     return work

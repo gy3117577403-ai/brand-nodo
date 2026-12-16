@@ -61,3 +61,10 @@
 }
 .core-stage .core-pins[data-slot] span {bottom:14px;right:16px;transform:none}
 .core-layout .fit-view-tools button:disabled {display:none}
+
+.ae-size {padding:10px 12px;background:#f1f7f8;border:1px solid #d7e6e8;border-radius:12px;color:#365265;font-size:12px;font-variant-numeric:tabular-nums}
+.ae-size div {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;line-height:1.9}
+.ae-size summary {cursor:pointer;line-height:2;color:#106968}
+.ae-size button {background:white;border:1px solid #91bcbe;border-radius:8px;color:#126661;padding:5px 9px;cursor:pointer}
+.ae-size button:hover {background:#def1f0}
+.ae-size small {display:block;line-height:1.6;color:#8e531f}

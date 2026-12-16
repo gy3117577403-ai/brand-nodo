@@ -11,7 +11,7 @@ import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import type {Sheet} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
-import {coreDefault,coreRanges,padOf,align,structure,type Core,type CoreView,type Detail,type Pad} from "./structure-layout";
+import {sizing,coreDefault,coreRanges,padOf,align,structure,type Core,type CoreView,type Detail,type Pad} from "./structure-layout";
 import {EntryEditor} from "./entry-studio";
 import {ControlEditor} from "./control-studio";
 import {PanelEditor,type ApplyPanels,type OpenBom} from "./panel-studio";
@@ -91,6 +91,12 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
   const plan=useMemo(()=>structure(spec,values,stored,values.pad!,manual,
     source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,manual,source.fixingPlan]);
   const {gauge,pad,studs,folded}=plan;
+  const dim=sizing(spec),model=dim.suggested;
+  const dimensions=[
+    [dual?"每扇门":"门板",dim.leaf,gauge.door],["围板",dim.wrap,plan.wrap],
+    ["顶板",dim.board(plan.panel.top),plan.panel.top],["底板",dim.board(plan.panel.bottom),plan.panel.bottom],
+    ["安装板",[plan.width,plan.height],gauge.mount]
+  ] as const;
   const seat=plan.slots[top?0:1];
   const scene:Spec={...spec,structure:plan,frameGauge:plan.wrap,gauge:gauge.door};
   const mounts=useMemo(()=>{
@@ -188,6 +194,17 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
               {canEdit&&<button type="button" disabled={!undo.current.length} onClick={()=>{
                 const last=undo.current.pop();if(last){update(last);say("");fail("");}
               }}><Undo2/>撤销</button>}</div>
+            {mode==="cabinet"&&<div className="ae-size">
+              <div><strong>{model?model==="AE-101"?"推荐单门":"推荐双门":"单双门自选"}</strong>
+                {model&&model!==spec.model&&!sheet?<button type="button" onClick={()=>{
+                  if(leave())resize({...presets[model],width:spec.width,height:spec.height,depth:spec.depth,frameGauge:spec.frameGauge});
+                }}>试用 {model}</button>:<span>围板建议 {dim.range} mm</span>}</div>
+              <details><summary>查看板件尺寸{dual?" · 单扇宽差 1 mm":""}</summary>
+                {dimensions.map(([key,values,t])=><div key={key}><span>{key}</span><b>{values.map(mm).join(" × ")}</b><span>厚 {t}</span></div>)}
+                {dual&&<small>单扇比流程图窄 1 mm，沿用总装，待核。</small>}
+                {spec.height>500&&spec.height<600&&<small>安装板默认 2 mm，分界待核。</small>}
+              </details>
+            </div>}
             {mode==="cabinet"&&<div className="core-index">
               <button type="button" onClick={()=>inspect("plate")}><Layers3/><span>安装板<small>{plan.width} × {plan.height} · {plate}</small></span><ChevronRight/></button>
               <button type="button" onClick={()=>inspect("stud")}><Crosshair/><span>种焊螺柱<small>安装 {studs.length} 根 · 接地 2 根</small></span><ChevronRight/></button>

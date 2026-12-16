@@ -29,7 +29,7 @@ export function useFittingData(context?:ModelContext) {
 
 type Loaded = { key:string; mesh?: MeshData; error?:string };
 
-export function useAssemblyMeshes(mounts:Mount[]) {
+export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
   const [files,setFiles]=useState<Record<string,Loaded>>({});
   const [attempt,retry]=useState(0);
   const inputs=Array.from(new Map(mounts.map(({material:m})=>

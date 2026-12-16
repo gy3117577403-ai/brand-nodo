@@ -37,6 +37,8 @@ const devices=await import("../arc-segmented-control/src/control-layout.ts");
 const {buildRig,focusPoint}=await import("../arc-segmented-control/src/control-rig.ts");
 const entry=await import("../arc-segmented-control/src/entry-layout.ts");
 const bottom=await import("../arc-segmented-control/src/entry-geometry.ts");
+const audit=await import("../arc-segmented-control/src/cabinet-review.ts");
+const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -1458,4 +1460,128 @@ test("automatic assembly uses the reviewed box rule and the matching version onl
   assert.equal(planAssembly(data,[a4]).mounts[0].x,339.5);
   data.structurePlan.fastening.boxes[0].option.version=2;
   assert.equal(planAssembly(data,[a4]).mounts[0].x,297.5);
+});
+
+test("AE width recommendations keep the middle band manual, the actual leaf and existing gauge cutoffs",()=>{
+  for(const [width,expected] of [[800,"AE-101"],[801,""],[999,""],[1000,"AE-202"]])
+    assert.equal(core.sizing({...spec,width}).suggested,expected);
+  for(const [height,mount] of [[500,2],[501,2],[599,2],[600,2.5]])
+    assert.equal(core.sizing({...spec,height}).recommended.mount,mount);
+  assert.deepEqual(core.sizing(double).leaf,[495,1094]);
+  assert.equal(core.sizing({...spec,height:600,depth:249}).minimum,1.2);
+  assert.equal(core.sizing({...spec,height:600,depth:250}).minimum,1.5);
+});
+
+test("Seat adjustment changes switch engagement and lamp support spacing is bounded by available length",()=>{
+  const c=devices.defaultSettings(spec,true),l={...c.leaves[0],saddle:26,roller:8,pad:1};
+  assert.equal(devices.contact(spec,l,0).depth,3);
+  assert.equal(devices.contact(spec,l,60).pressed,false);
+  assert.equal(devices.contact(spec,{...l,pad:3},0).state,"压入过量");
+  assert.ok(devices.liftStroke(spec,l,0)>devices.liftStroke(spec,l,15));
+  const lamp=clip=>devices.plan(spec,{...c,leaves:[l],light:{...c.light,clip,drop:7}});
+  assert.ok(lamp(190).seats.some(q=>q.name.includes("限位支座")));
+  assert.ok(!lamp(190).issues.some(t=>t.includes("灯夹")));
+  assert.ok(lamp(360).issues.some(t=>t.includes("灯夹")));
+});
+
+test("Crossbar returns move with the row, clear the vent after raising it and never add a cut",()=>{
+  const a=barRow(bars[0]);a.position.support=38;
+  const s={...double,depth:300},p=bar.planCrossbars(s,[a]),part=p.parts[0];
+  const moved=bar.moveCrossbar(part,p,s,120,0,false).position;
+  const q=bar.planCrossbars(s,[{...a,position:moved}]);
+  assert.equal(moved.support,38);
+  for(const [i,box] of q.parts[0].supports.entries()){
+    assert.equal(box[4]-box[1],38);
+    assert.equal(box[2]-part.supports[i][2],120);
+  }
+  const check=crossbars=>panels.layout(s,{...panels.defaults,lock:panels.stock(s,"none"),
+    vents:[{model:0,kit:"pair",face:"right",x:50,z:50,bore:6,cut:true}]},
+    {fixingPlan:{holes:[],crossbars}});
+  assert.ok(check(p).groups.some(r=>r.issue.includes("横装侧支承")));
+  assert.equal(check(q).holes.length,5);
+  assert.ok(!check(q).groups.some(r=>r.issue));
+  const rows=audit.operations(s,{fixingPlan:{crossbars:q}});
+  assert.equal(rows.filter(r=>r.face==="projection"&&r.state==="不加工").length,4);
+  assert.equal(rows.filter(r=>r.kind==="开孔").length,0);
+});
+
+const transmissionConfig=()=>({...panels.defaults,lock:{...panels.stock(spec,"MS830"),drive:{...panels.drawings.transmission}}});
+test("MS830 drive releases in opposite directions, follows the four existing cuts and meets fixed obstructions",()=>{
+  const cfg=transmissionConfig(),g=panelMesh.frame(spec,"door");
+  panelMesh.hardware(g,spec,cfg,"door");
+  const group=g.getObjectByName("ms830-drive");
+  group.userData.slide(1);
+  assert.equal(group.getObjectByName("ms830-upper").position.z,-12);
+  assert.equal(group.getObjectByName("ms830-lower").position.z,12);
+  disposeTree(g);
+  const a=panels.layout(spec,cfg,sheet([])),b=panels.layout(spec,panels.move(spec,cfg,cfg.lock,"l0",0,40),sheet([]));
+  assert.equal(a.holes.length,4);
+  for(const [i,h] of b.holes.entries())assert.ok(Math.abs(h.v-a.holes[i].v-40)<1e-4);
+  assert.equal(b.drive.upper.length,a.drive.upper.length-40);
+  assert.equal(b.drive.lower.length,a.drive.lower.length+40);
+  const s={...spec,gauge:2,structure:{...structureOf(spec),panels:{config:cfg,groups:[],holes:[],kits:[],issues:[],pending:[]},
+    controls:{seats:[{name:"测试支承",bounds:[50,13,550,75,22,610]}]}}};
+  assert.match(createClearance(s,[],defaultMotion).at(closed).label,/MS830/);
+});
+
+test("Assembly review reports missing rows, retains both hinge sides, deduplicates and separates operations in CSV",()=>{
+  const cfg=transmissionConfig(),h={face:"door",id:"H1",u:120,v:110,type:"circle",diameter:6};
+  const structurePlan={...structureOf(spec),panels:{config:cfg,groups:[],holes:[h],kits:[],issues:[],pending:["MS830"]}};
+  const data={...sheet([[a4]]),structurePlan,hingePlan:{levels:[57.5,400,742.5]},warnings:[]};
+  const s={...spec,gauge:2,structure:structurePlan};
+  const report=audit.inspectCabinet(data,{spec:s,mounts:[],checks:[]},[h]);
+  const {rows,notes}=report;
+  assert.ok(notes.some(n=>n.level==="缺项"&&n.text.includes("已装 0 / 1")));
+  assert.equal(rows.filter(r=>r.face==="returns").length,12);
+  assert.equal(rows.filter(r=>r.owner==="换向预留").length,6);
+  assert.equal(rows.filter(r=>r.owner==="接地"&&r.kind==="种焊").length,2);
+  assert.equal(rows.filter(r=>r.id==="H1").length,1);
+  assert.equal(rows.find(r=>r.id==="H1").state,"待技术复核");
+  assert.equal(rows.filter(r=>r.owner==="MS830 导向座"&&r.kind==="定位").length,2);
+  const csv=audit.reviewCSV({...report,rows:[...rows,{...rows[0],owner:'=A"B'}]},spec);
+  assert.equal(csv.split("\r\n").length,rows.length+2);
+  assert.ok(csv.includes('"\'=A""B"')&&csv.includes("待技术复核")&&csv.includes("不加工"));
+});
+
+test("Five reference candidates compare real mesh extents with temporary offsets and no sheet mutation",()=>{
+  const mesh={parts:[{vertices:[[-2,-8,0],[10,10,11]]}]},data=sheet([[hinge]]);
+  const before=structuredClone(data);
+  assert.equal(refs14.choices.length,5);
+  assert.deepEqual(refs14.dimensionsOf(mesh),[12,18,11]);
+  for(const [i,pair] of refs14.choices.entries()){
+    const a=refs14.samplePose(i,false,mesh,spec,data,[0,0,0],0,true);
+    const b=refs14.samplePose(i,true,mesh,spec,data,[16,0,-6],1,true);
+    assert.equal(a.key,pair[0]);assert.equal(b.key,pair[2]);
+    assert.deepEqual(b.at,[a.at[0]+16,a.at[1],a.at[2]-6]);
+  }
+  assert.deepEqual(before,data);
+});
+
+test("Archived and imported cuts keep their origin and localise offset overlaps or edges without flagging circle corners",()=>{
+  const circle=(id,u,v,diameter=10)=>({face:"back",id,u,v,type:"circle",diameter});
+  const manual=[circle("H1",100,100),circle("H2",108,108),{...circle("H3",114,110),sourceId:"part"},
+    circle("H4",spec.width-2,400),{face:"mount",id:"H5",u:180,v:180,type:"slot",width:50,height:8},
+    {...circle("H6",205,180),face:"mount"}];
+  const out=audit.inspectCabinet(sheet([]),{spec,mounts:[],checks:[]},manual);
+  assert.match(out.notes.find(n=>n.point==="H4").text,/超出板面/);
+  assert.ok(out.notes.some(n=>n.face==="back"&&n.point==="H3"&&n.text.includes("H2")));
+  assert.ok(!out.notes.some(n=>n.point==="H2"));
+  assert.equal(out.rows.find(r=>r.id==="H3").owner,"导入孔");
+  assert.ok(out.notes.some(n=>n.face==="mount"&&n.point==="H6"&&n.text.includes("H5")));
+  assert.ok(out.notes.some(n=>n.text.includes("历史版本")));
+});
+
+test("The inner-door preview and assembly review stop at the same fixed switch or crossbar return",()=>{
+  const s={...spec,height:801,depth:300},innerDoor=doorPlan(s,{hand:"left",recess:110});
+  const seat={name:"门板行程开关",bounds:[413.5,39.8,735.5,474.5,93.8,799.5]};
+  const controls=devices.plan(s,devices.defaultSettings(s));
+  const source={...sheet([],s),structurePlan:{...structureOf(s),controls:{...controls,seats:[seat]}},fixingPlan:{innerDoor,stations:[]}};
+  const swing=innerTravel(s,innerDoor,undefined,undefined,source);
+  assert.match(swing.warning,/行程开关/);
+  assert.equal(swing.limit,2);
+  assert.deepEqual(audit.inspectCabinet(source,{spec:{...s,structure:source.structurePlan},mounts:[],checks:[]}).swing,swing);
+  const bar={name:"1U",bounds:[250,205,440,410,220,510],points:[],supports:[seat.bounds]};
+  const other={fixingPlan:{crossbars:{parts:[bar]}}};
+  assert.match(innerTravel(s,innerDoor,undefined,undefined,other).warning,/横装侧支承/);
+  assert.equal(innerTravel(s,innerDoor).limit,90);
 });

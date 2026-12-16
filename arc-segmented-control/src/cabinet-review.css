@@ -1,0 +1,57 @@
+.fit-layout .fit-links .audit-launch,.inner-links .audit-launch.inside-launch {
+  background:#126c70;color:#fff;grid-column:1/-1;border-color:#126c70
+}
+.fit-layout.audit-layout {grid-template-columns:minmax(0,1fr) 350px;min-height:0;color:#203d51}
+.audit-layout .fit-side>.fit-switch {margin:17px 16px 0;flex-shrink:0}
+.audit-layout .fit-switch button {flex:1}
+.audit-layout .fit-controls {padding:14px 16px}
+.audit-layout .fit-controls>.fit-switch {display:flex;width:100%}
+.audit-layout small {display:block;color:#52697c;font-size:12px;font-weight:400;line-height:1.6}
+.audit-layout .fit-actions {display:flex;gap:10px;padding:10px 16px}
+.audit-bar,.audit-route div,.audit-layout .audit-route button,.audit-tags {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.audit-bar {font-size:13px;color:#52697c;min-height:48px;padding:7px 14px;background:#fff;border-top:1px solid var(--fit-line)}
+.audit-bar span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.audit-layout .audit-bar button {background:#eaf5f4;color:#146569;font-weight:600}
+.audit-layout .fit-controls .audit-status {padding:13px 12px;border-radius:12px;background:#eaf6f3;color:#12685d;display:flex;align-items:center;gap:10px}
+.audit-layout .fit-controls .audit-status[data-warn=true] {background:#fff2e6;color:#975016}
+.audit-layout .audit-status svg.lucide {width:22px;height:22px}
+.audit-status small {margin-top:3px}
+.audit-route {padding:0 4px;color:#52697c;font-size:13px;line-height:1.9}
+.audit-route b {font-weight:550;color:#294659}
+.audit-layout .audit-route button {width:100%;padding:4px 0;color:#11696e;justify-content:flex-start}
+.audit-route button svg:last-child,.audit-list button svg {margin-left:auto}
+.audit-tags {flex-wrap:wrap;gap:5px;justify-content:flex-start}
+.audit-layout .audit-tags button {background:#f2f6f8;font-size:12px;min-height:32px;padding:4px 7px;flex:1}
+.audit-layout .audit-tags button[aria-pressed=true] {background:#195f67;color:white}
+.audit-layout :is(.audit-list,.audit-points) button {display:flex;text-align:left;width:100%;white-space:normal;justify-content:flex-start;
+  border-top:1px solid #e8eef2;border-radius:0;font-size:13px;line-height:1.55;padding:10px 5px;gap:9px;overflow-wrap:anywhere}
+.audit-layout .audit-list button:disabled {opacity:1}
+.audit-layout .audit-list i,.audit-layout .audit-points i {width:7px;height:7px;flex:none;border-radius:50%;background:#ba7824}
+.audit-layout .audit-list [data-level="干涉"] i {background:#ca4931}
+.audit-layout .audit-list [data-level="缺项"] i {background:#8463ba}
+.audit-layout .audit-points b {margin-left:auto;font-size:12px;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+.audit-layout .audit-points button[aria-pressed=true] {background:#e4f4f3;border-radius:8px;color:#146569}
+.audit-layout .audit-select,.audit-layout fieldset label {display:flex;justify-content:space-between;align-items:center;gap:9px;font-size:13px}
+.audit-layout :is(.audit-select select,fieldset input) {background:#f6f9fb;padding:8px;border:1px solid #d5e0e6;height:38px}
+.audit-layout .audit-select select {flex:1}
+.audit-layout fieldset {border:0;padding:0;display:grid;gap:9px}
+.audit-layout fieldset input {margin-left:auto;width:110px;text-align:right}
+.audit-layout fieldset .audit-bar {padding:8px 0}
+.audit-layout summary {cursor:pointer;color:#146569;margin:8px 0;font-weight:550}
+.audit-layout .audit-refs {display:grid;gap:8px}
+.audit-layout .audit-refs button {display:grid;text-align:left;padding:12px;grid-template-columns:1fr;gap:4px;white-space:normal;border:1px solid var(--fit-line)}
+.audit-layout .audit-refs [aria-pressed=true] {border-color:#bc792f;background:#fff6ec}
+.audit-layout .audit-refs b {font-size:13px;font-variant-numeric:tabular-nums}
+.audit-center,.audit-drawing {position:absolute;inset:0;display:grid;place-items:center;color:#506581;gap:12px}
+.audit-drawing {grid-template-rows:minmax(0,1fr) auto;padding:12px;gap:0;font-size:13px;text-align:center}
+.audit-drawing svg {width:100%;height:100%;min-height:0;overflow:visible}
+.audit-drawing div {background:#ffffffeb;padding:5px 12px;border-radius:10px}
+@media(max-width:830px){
+  .fit-layout.audit-layout {grid-template-columns:100%;grid-template-rows:minmax(250px,48%) minmax(0,1fr)}
+  .audit-layout .fit-side>.fit-switch {margin:8px 10px 0}
+  .audit-layout .fit-main {min-height:0}
+  .audit-layout .fit-controls {padding:8px 12px}
+  .audit-layout .fit-actions {padding:4px 10px}
+  .audit-layout .audit-bar {min-height:38px;padding:3px 8px}
+  .audit-drawing {padding:4px;font-size:11px}
+}

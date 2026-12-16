@@ -9,7 +9,17 @@ export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
 export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair"};
 export type LockKind="stock"|"none"|"MS813"|"MS821"|keyof typeof drawings.templates;
-export type Lock=typeof drawings.lock & {kind:LockKind};
+export type Lock=typeof drawings.lock & {kind:LockKind;drive?:typeof drawings.transmission};
+export function transmission(lock:Lock,height:number){
+  const d=lock.drive;
+  if(!d||lock.kind!=="MS830")return;
+  const v=height*lock.top/100;
+  function rod(sign:number,end:number){
+    const start=v+(sign>0?drawings.gear.rise:-drawings.gear.fall);
+    return {start,end,length:Math.round(sign*(end-start)*1e3)/1e3,guide:end-sign*d!.guide};
+  }
+  return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
+}
 export type PanelSettings={brace:typeof drawings.brace;lock:Lock;vents:Vent[];approved?:string};
 export type PanelPlan={config:PanelSettings;brace:{length:number;count:number;inset:number;end:number;endBore:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
@@ -81,6 +91,8 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     const {u,v,a,b,face:f}=g,leaf=f.startsWith("door"),{width,height}=span(s,f);
     const near=(x:number,y:number,l:number,t=l)=>Math.abs(u-x)<a+l+.5&&Math.abs(v-y)<b+t+.5;
     if(Math.min(u-a,width-u-a,v-b,height-v-b)<(leaf?edge:12)-1e-5)return "靠近折边或密封带";
+    if((f==="left"||f==="right")&&sheet.fixingPlan?.crossbars?.parts.some(p=>p.supports?.some(
+      ([,y,z,,Y,Z])=>s.depth-u+a>y&&s.depth-u-a<Y&&v+b>z&&v-b<Z)))return "与横装侧支承重叠";
     if(leaf&&hitsBrace(u,v,a,b))return "与弯角件重叠";
     if(f==="back"&&(core?.studs.some(([x,y])=>near(x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";
     if(core&&(f==="left"||f==="right")&&near(s.depth-core.earth[0],core.earth[1],5))return "与接地焊点重叠";
@@ -102,6 +114,15 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     groups.push(g);
   }
   const k=lock.kind;
+  const drive=transmission(lock,h);
+  if(drive){
+    const lo=drive.lower.end,hi=drive.upper.end;
+    const msg=check({id:"drive",name:"MS830",face:mainFace(s),u:w-lock.edge,v:(hi+lo)/2,
+      a:drawings.gear.reach,b:(hi-lo)/2,holes:[],issue:"",review:false});
+    if(msg)faults.push("MS830 传动 · "+msg);
+    for(const [title,rod] of [["上",drive.upper],["下",drive.lower]] as const)
+      if(rod.length<lock.drive!.guide+48||lock.drive!.guide<drive.stroke+8)faults.push("MS830 "+title+"杆导向座行程不足");
+  }
   if(k!=="none")for(let i=0;i<lock.count;i++){
     const face=mainFace(s),u=w-lock.edge,v=h*(i?lock.bottom:lock.top)/100+(k==="MS821"?lift:0),id="l"+i;
     const stockRow=p.lock.kind==="stock"?stockRows?.[i]:undefined;
@@ -115,6 +136,8 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   }
   vents.forEach((r,i)=>{
     const f=span(s,r.face),u=f.width*r.x/100,v=f.height*r.z/100,id="v"+i,t=drawings.vents[r.model],a=t.pitch/2+5;
+    if(drive&&r.face===mainFace(s)&&Math.abs(u-w+lock.edge)<a+drawings.gear.reach+.5&&v+a>drive.lower.end-.5&&v-a<drive.upper.end+.5)
+      faults.push("通风件 "+(i+1)+" 与 MS830 传动重叠");
     add({id,face:r.face,u,v,a,b:a,name:t.name+" · "+(i+1),issue:r.face==="door_right"&&s.model!=="AE-202"?"请重选门板":"",
       holes:r.cut?ventHoles(r,u,v,id):[],review:r.cut&&(r.model===2||r.model===5)});
   });
@@ -122,7 +145,7 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     const size=bounds(hole);
     if(hitsBrace(hole.u,hole.v,size.a,size.b))faults.push("弯角件与已有孔 "+hole.id+" 重叠");
   }
-  return {lock,groups,brace,faults,lift:k==="MS821"?lift:0,holes:groups.flatMap(g=>g.holes)};
+  return {lock,drive,groups,brace,faults,lift:k==="MS821"?lift:0,holes:groups.flatMap(g=>g.holes)};
 }
 export function move(s:Spec,p:PanelSettings,lock:Lock,id:string,dx:number,dz:number):PanelSettings{
   const i=Number(id.slice(1)),h=s.height-6;

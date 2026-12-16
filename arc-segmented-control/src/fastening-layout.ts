@@ -17,7 +17,7 @@ export type Ground={side:"auto"|Hand;edge:number;bottom:number;length:number};
 export type Option={id:string;index:number;version:number;mode:Mode;count:number;dx:number;dy:number;bore:number;rule:Rule};
 export type Config={mark:boolean;ground:Ground;boxes:Option[];approved?:string};
 export type Point={face:"door"|"door_right";u:number;v:number};
-export type Contact={x:number;y:number;length:number;issue:string};
+export type Contact={marks?:{face:Hand;depth:number;v:number}[];x:number;y:number;length:number;issue:string};
 export type Plan={config:Config;boxes:{code:Code;option:Option;issue:string;points:Point[]}[];ground:Contact|null;
   kits:{name:string;unit:string;perUnit:number}[];issues:string[];holes:CabinetHole[];marks:Point[];pending:boolean;check:string};
 export type DraftPoints={cfg:Config;inner?:InnerConfig;selected:number};

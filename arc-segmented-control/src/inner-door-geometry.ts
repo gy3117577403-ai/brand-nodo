@@ -113,13 +113,23 @@ function solid(b:Bounds){
   const [x,y,z,X,Y,Z]=b;
   return new OBB(new T.Vector3((x+X)/2,(y+Y)/2,(z+Z)/2),new T.Vector3((X-x)/2-.005,(Y-y)/2-.005,(Z-z)/2-.005));
 }
+export function transverseParts(sheet:import("./bom-data").Sheet){
+  return (sheet.fixingPlan?.crossbars?.parts??[]).flatMap(q=>[
+    {name:q.name,bounds:q.bounds},...(q.supports??[]).map(bounds=>({name:"横装侧支承",bounds}))]);
+}
+
 // Rectangular swept envelopes are conservative. They are not production clearances.
-export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:import("./fastening-layout").Contact){
+export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:import("./fastening-layout").Contact,
+  sheet?:import("./bom-data").Sheet){
   const leaf=plan.parts.find(p=>p.kind==="leaf");
   if(!leaf||!plan.fits||!plan.complete)return {limit:0,warning:""};
   const [a,b]=plan.pivot,dir=leaf.hand==="left"?-1:1;
   const fixed=plan.parts.filter(p=>p!==leaf).map(p=>({name:partName(p),box:solid(p.bounds)}));
   for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds)});
+  if(sheet){
+    for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds)});
+    for(const obj of sheet.structurePlan?.controls?.seats??[])fixed.push({name:obj.name,box:solid(obj.bounds)});
+  }
   for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
     {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});

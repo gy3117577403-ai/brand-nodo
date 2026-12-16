@@ -268,12 +268,12 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
         ae_panels.attach(sheet,parts=parts)
         def unpriced(s):
-            return any(s.get("structurePlan",{}).get(k,{}).get("kits") for k in ("panels","controls","entry","fastening"))
+            return s.get("fixingPlan",{}).get("crossbars",{}).get("kits") or any(s.get("structurePlan",{}).get(k,{}).get("kits") for k in ("panels","controls","entry","fastening"))
         if unpriced(sheet):
             sheet["total"] = sheet["cost"] = sheet["difference"] = None
         elif unpriced(prior) and sheet.get("known") is not None and not sheet.get("missing"):
             current=sheet.get("fixingPlan",{})
-            if not any(current.get(k,{}).get("kits") for k in ("outfit","innerDoor")):
+            if not any(current.get(k,{}).get("kits") for k in ("outfit","innerDoor","crossbars")):
                 sheet["total"]=sheet["known"]
                 sheet["cost"]=bom.amount(bom.decimal(sheet["known"])/units)
                 sheet["difference"]=bom.delta(sheet["standardCost"],sheet["cost"])

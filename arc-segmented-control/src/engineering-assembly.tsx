@@ -9,7 +9,7 @@ import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
   onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
-  project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; draft?:CabinetDraft; items:TrialItem[];
+  project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; savedHoles?:CabinetDraft['holes']; draft?:CabinetDraft; items:TrialItem[];
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
 
@@ -31,7 +31,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({project,onLock,onHinge,onFixing,revision,frozen,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({project,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -62,6 +62,6 @@ export function EngineeringAssembly({project,onLock,onHinge,onFixing,revision,fr
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
     fixingSettings={draft?.fixingSettings} onFixing={draft?onFixing:undefined}
     hingeSettings={draft?.hingeSettings} onHinge={draft?onHinge:undefined}
-    manualHoles={draft?.holes} lockRules={draft?.lockRules} onLock={draft?onLock:undefined}
+    manualHoles={draft?.holes} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={draft?onLock:undefined}
     selectedId={selectedId} onPick={onPick} onAdjust={draft?onAdjust:undefined}/>;
 }

@@ -1,7 +1,7 @@
 import * as T from "three";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
-import {drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
+import {transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec} from "./fitting-layout";
 
@@ -111,6 +111,40 @@ export function outlineLock(kind:string){
   cylinder(obj,7,6,"#72513a",0,-14,small?0:z+h*.22);
   return obj;
 }
+function transmissionModel(lock:T.Group,s:Spec,cfg:PanelSettings,h:number){
+  const motion=transmission(cfg.lock,h);
+  if(!motion)return;
+  const depth=drawings.gear.depth,t=s.gauge??2,origin=h*cfg.lock.top/100;
+  const dark="#344d64",metal="#86a5b2";
+  const body=new T.Group();body.name="ms830-drive";lock.add(body);
+  block(body,23,depth-6-t,122,dark,0,(depth-6+t)/2,-32,2);
+  cylinder(body,5,depth+2,metal,0,depth/2,-10);
+  const gear=cylinder(body,10,6,"#c9934b",0,depth,-32);
+  for(let i=0;i<10;i++){
+    const a=2*Math.PI*i/10;
+    block(gear,3,5,3,"#c9934b",10*Math.sin(a),0,10*Math.cos(a)).rotation.y=a;
+  }
+  const rods:T.Group[]=[];
+  for(const sign of [1,-1]){
+    const r=sign>0?motion.upper:motion.lower;
+    const rod=new T.Group();
+    rod.name=sign>0?"ms830-upper":"ms830-lower";body.add(rod);rods.push(rod);
+    if(r.length<=0)continue;
+    const mid=(r.start+r.end)/2-origin,seat=r.guide-origin;
+    block(rod,8,5,r.length,metal,0,depth,mid,1);
+    const rackZ=sign>0?-8:-56;
+    block(rod,4,5,80,"#ce9751",sign*12,depth,rackZ);
+    block(rod,16,5,6,"#ce9751",sign*6,depth,r.start-origin);
+    block(body,24,2,14,dark,0,t+1,seat,1);
+    block(body,16,2,14,dark,0,depth+4,seat,1);
+    for(const side of [-1,1])block(body,2,depth+1-t,14,dark,side*7,(depth+5+t)/2,seat);
+  }
+  body.userData.slide=(ratio:number)=>{
+    gear.rotation.y=ratio*motion.stroke/10;
+    rods[0].position.z=-motion.stroke*ratio;rods[1].position.z=motion.stroke*ratio;
+  };
+}
+
 export function hardware(parent:T.Object3D,s:Spec,cfg:PanelSettings,face:Face,selected="",spread=0){
   const {width,height}=span(s,face);
   cfg.vents.forEach((item,i)=>{
@@ -122,6 +156,7 @@ export function hardware(parent:T.Object3D,s:Spec,cfg:PanelSettings,face:Face,se
   if(face===mainFace(s)&&cfg.lock.kind in drawings.templates){
     const lock=outlineLock(cfg.lock.kind);
     lock.position.set(width-cfg.lock.edge,0,height*cfg.lock.top/100);
+    transmissionModel(lock,s,cfg,height);
     lock.userData.pick="l0";parent.add(lock);
   }
 }

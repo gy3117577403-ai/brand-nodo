@@ -39,6 +39,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const history=useRef<Settings[]>([]),opener=useRef(document.activeElement);
   const [active,select]=useState<Spot|undefined>(()=>asDevice(device??""));
   const [mode,view]=useState<CameraMode>(active?"detail":"whole");
+  const [refs,loaded]=useState<import("./control-rig").Library>({});
   const [draft,transfer]=useState<Draft>();
   const [busy,wait]=useState(false),[error,fail]=useState("");
   const [actual,observe]=useState<Angles>(closed);
@@ -126,8 +127,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   }
   if(draft&&toBom)return toBom(draft,()=>transfer(undefined));
   const field=(name:string,key:keyof typeof rule.limits,units="mm")=>{
-    const target=key==="length"||key==="at"||key==="offset"?light:leaf;
-    const value=(target as unknown as Record<string,number>)[key];
+    const target=key==="length"||key==="at"||key==="offset"||key==="drop"||key==="clip"?light:leaf;
+    const value=({...rule.fittings.light,...rule.fittings.leaf,...target} as Record<string,unknown>)[key] as number;
     return <label>{name}<span><Value label={name} value={value} min={rule.limits[key][0]} max={rule.limits[key][1]}
       change={n=>target===light?patchLight({[key]:n}):patch(index,{[key]:n})}/>{units}</span></label>;
   };
@@ -175,7 +176,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
             <FittingStage spec={spec} mounts={mounts} assets={assets} compact automatic linked open={anyOpen}
               setOpen={v=>{idle();if(v)openBoth();else pose(closed);}} angles={goals} select={()=>{}} onFace={show}
               linkage={link.settings} manualHoles={manual}
-              controls={{plan:scene,mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length?"whole":mode,
+              controls={{loaded,plan:scene,mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length?"whole":mode,
                 active,drag:editable?pan:undefined,motion:observe,forceLight:manualLight}}/>
             <Switch label="门控视图" items={options} active={mode} pick={go}/>
             {lights}
@@ -225,6 +226,9 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               <fieldset disabled={!editable} key={item+index}>
                 <label className="panels-toggle"><input type="checkbox" checked={!!applied}
                   onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
+                {applied&&<small className="panels-note">{item==="stop"?refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
+                  item==="sensor"?[refs.sensor?"开关原模型":"开关示意",refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
+                  item==="lift"?"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
                 {applied&&item==="stop"&&<>
                   <Switch label="限位角" items={[["90","90°"],["110","110°"],["120","120°"]]}
                     active={String(leaf.angle)} pick={a=>patch(index,{angle:+a})}/>
@@ -233,16 +237,17 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                     <small>按当前支座位置最多开到 {scene.leaves[index].limit}°</small></div>
                   {suggest&&editable&&<button className="device-try" type="button" onClick={()=>patch(index,{back:trialBack})}>试用支座进深 {trialBack} mm</button>}
                   {field("门销距轴","pivot")}{field("支座距轴","seat")}{field("支座进深","back")}{field("距柜顶","down")}
+                  {field("上支座宽","saddle")}
                 </>}
                 {applied&&item==="lift"&&<>
                   <div className="device-state">抬升 {fmt(liftStroke(spec,leaf,degree))} mm
                     <small>滚轮搭接示意 · 待核实物</small></div>
-                  {field("距锁边","liftX")}{field("距柜底","rise")}{field("配合间隙","gap")}
+                  {field("距锁边","liftX")}{field("距柜底","rise")}{field("配合间隙","gap")}{field("滚轮半径","roller")}
                 </>}
                 {applied&&item==="sensor"&&<>
                   <div className="device-state">{status.state} · 压入 {fmt(status.depth)} mm
                     <small>JP 支架用于 AE 待核</small></div>
-                  {field("距铰链侧","sense")}{field("关门压入","press")}{field("触发行程","trip")}{field("允许行程","travel")}
+                  {field("距铰链侧","sense")}{field("关门压入","press")}{field("触发行程","trip")}{field("允许行程","travel")}{field("触片厚度","pad")}
                 </>}
                 {applied&&item==="light"&&<>
                   <Switch label="灯具规格" items={[["short","可调短灯"],["long","原长 987"]]} active={light.original?"long":"short"}
@@ -250,6 +255,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   {!light.original&&field("灯长","length")}
                   <Switch label="灯具固定" items={[["weld","灯支架"],["strip","安装条"],["rail","扩展轨"]]}
                     active={light.mount} pick={mount=>patchLight({mount})}/>
+                  {light.mount!=="rail"&&field("灯夹间距","clip","mm · 0 自动")}
+                  {field("灯夹下伸","drop")}
                   {scene.support?.reuse?<small className="panels-note">跟随柜内安装的已有支承</small>:<>
                     {field("左右偏移","offset")}{field("距前占比","at","%")}
                   </>}

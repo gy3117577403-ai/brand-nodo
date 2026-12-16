@@ -83,7 +83,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
     }):[];
     const mounts=[...outside.filter(m=>!m.inner).map(m=>({...m})),...parts];
     checkDoorClearance(mounts,spec);
-    return {plan,mounts,parts,travel:innerTravel(spec,plan,interior,ground)};
+    return {plan,mounts,parts,travel:innerTravel(spec,plan,interior,ground,source)};
   },[spec,cfg,records,outside,interior,editable,positionOnly,previous,source,sheet]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const missing=plan.fits&&parts.length!==plan.parts.length;

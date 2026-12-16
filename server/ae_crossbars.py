@@ -24,10 +24,11 @@ def options(raw):
         need(isinstance(positions, list) and len(positions) <= P["limit"], "同款每台最多 12 件。")
         result[code] = []
         for pos in positions:
-            need(isinstance(pos, dict) and pos.keys() == {"lift", "offset"}
+            need(isinstance(pos, dict) and pos.keys()-{"support"} == {"lift", "offset"}
+                 and (not pos.get("support", 0) or type(pos["support"]) in (float,int) and 16 <= pos["support"] <= 120)
                  and all(type(n) in (float, int) and -10000 <= n <= 10000 for n in pos.values()),
                  "请核对面板与支架的排高和进深。")
-            result[code].append(dict(lift=mm(pos["lift"]), offset=mm(pos["offset"])))
+            result[code].append({k:mm(v) for k,v in pos.items()})
     return result
 
 
@@ -67,7 +68,7 @@ def free_lift(used, height):
     return 0
 
 
-def arrange(rows, spec, settings, stock, wrap, extra):
+def arrange(rows, spec, settings, stock, wrap, extra, manual=()):
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     env = dict(left=wrap, right=mm(w-wrap), front=P["front"], rear=mm(d-P["rear"]),
                bottom=stock.get("bottom", {}).get("thickness", spec["thickness"]),
@@ -99,6 +100,23 @@ def arrange(rows, spec, settings, stock, wrap, extra):
         part = dict(item=row["id"], code=code, name=name, index=index, position=pos, centre=[x, y, z],
                     bounds=box, points=points(x, y, z), gauge=profile["gauge"], issue=issue,
                     size=[P["width"], P["height"], mm(profile["max"]-profile["min"])])
+        depth = pos.get("support",0)
+        if depth:
+            # The drawn ear sits on the front flange, return terminates on the wrap.
+            part["supports"] = []
+            for a,b in ((wrap,x-P["pitchX"]/2+8),(x+P["pitchX"]/2-8,w-wrap)):
+                seat = [mm(n) for n in (a,y,z-24,b,y+depth,z+24)]
+                part["supports"].append(seat)
+                part["issue"] = part["issue"] or conflict(seat,env,extra)
+                for hole in manual:
+                    if hole["face"] not in ("left","right"):
+                        continue
+                    rx=hole.get("width",hole.get("diameter",0))/2
+                    rz=hole.get("height",hole.get("diameter",0))/2
+                    if y-rx<d-hole["u"]<y+depth+rx and abs(hole["v"]-z)<24+rz:
+                        part["issue"] = part["issue"] or "横装侧支承与孔 "+hole["id"]+" 重叠"
+            if x-P["width"]/2-wrap < 4:
+                part["issue"] = part["issue"] or "侧支承折边空间不足"
         for other in parts:
             if abs(other["centre"][2]-z) < P["height"]-.001:
                 msg = "同排只能安装一件，请拉开排距"
@@ -106,9 +124,19 @@ def arrange(rows, spec, settings, stock, wrap, extra):
                 other["issue"] = other["issue"] or msg
         parts.append(part)
     issues.extend(p["name"]+" · "+p["issue"] for p in parts if p["issue"])
-    return dict(version=1, limits=env, parts=parts, issues=list(dict.fromkeys(issues)))
+    result = dict(version=1, limits=env, parts=parts, issues=list(dict.fromkeys(issues)))
+    counts = {}
+    for part in parts:
+        if part.get("supports"):
+            key = part["position"]["support"]
+            counts[key] = counts.get(key,0)+2
+    if counts:
+        result["kits"] = [dict(name=f"横装侧支承 · 回边 {n:g} mm（试装）",perUnit=m,unit="件")
+                          for n,m in counts.items()]
+    return result
 
 
 def describe(layout):
     return "，".join(f'{p["name"]} · 中心高 {p["centre"][2]:g} mm · 安装面距柜前 {p["centre"][1]:g} mm'
+                     + (f' · 双侧支承回边 {p["position"]["support"]:g} mm' if p["position"].get("support") else "")
                      for p in layout["parts"])

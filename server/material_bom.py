@@ -502,7 +502,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor") or layout.get("crossbars")):
             result["warnings"].extend(x for x in layout["issues"] if x not in result["warnings"])
             # Unbound kits must stay visible without inventing prices, SKUs or a complete quote.
-            if layout.get("outfit", {}).get("kits") or layout.get("innerDoor", {}).get("kits"):
+            if any(layout.get(k, {}).get("kits") for k in ("outfit","innerDoor","crossbars")):
                 result["total"] = result["cost"] = result["difference"] = None
         if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings)

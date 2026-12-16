@@ -20,8 +20,8 @@ export function playback(report:(r:Reading)=>void) {
   function update({spec,mounts,angles,open,released,trial,sequence}:Inputs,axis:{x:number;y:number}) {
     const next=goalPose(spec,open,released,angles);
     independent=!!angles&&!sequence;
-    hasLocks=mounts.some(m=>kindOf(m));
-    const inspect=hasLocks||mounts.some(m=>m.interior||m.inner||m.crossbar)&&mounts.some(m=>!m.hardware);
+    hasLocks=!!spec.structure?.panels?.config.lock.drive||mounts.some(m=>kindOf(m));
+    const inspect=hasLocks||!!spec.structure?.panels?.config.vents.length||mounts.some(m=>!m.hardware);
     const key=inspect?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,
       m.h,m.w,m.size,m.direction,m.rule.side,m.sealDepth,m.material.modelCode,m.interior?.bounds??m.inner?.bounds??m.crossbar?.bounds])]):"";
     if(!samePose(next,goal)){

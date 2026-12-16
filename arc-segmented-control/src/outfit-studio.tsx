@@ -142,6 +142,7 @@ export function OutfitStudio({initial,start,records,close}:{
               {tile("焊接式",roof==="weld",()=>{setRoof("weld");select("weld");},"weld")}
               {tile("FJD1",roof==="slope",()=>{setRoof("slope");select("slope");},"slope")}
             </div>
+            {roof==="weld"&&<small>前后孔距沿用总装 {spec.depth-130} mm，比流程图小 25 mm，待核。</small>}
             {spec.height>=1000&&eye&&<label className="outfit-lift">
               <input type="checkbox" checked={lift} onChange={e=>showLift(e.target.checked)}/>试装顶部吊环</label>}
             {selected&&details&&<div inert={busy}>

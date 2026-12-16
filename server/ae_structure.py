@@ -12,6 +12,7 @@ from workspace_common import need
 
 PROFILE = material_fittings.AE_PROFILE
 RULE = PROFILE["structure"]
+SIZE = PROFILE["sizing"]
 DEFAULT = RULE["defaults"]
 SLOT = RULE["slot"]
 SEAL = "30215000004"
@@ -46,14 +47,34 @@ def options(raw):
 
 def gauges(spec, cfg, stock):
     w, h = spec["width"], spec["height"]
-    auto = dict(door=2 if w > 600 or h > 600 else 1.5, mount=2 if h < 600 else 2.5)
+    auto = dict(door=2 if max(w,h) > SIZE["small"] else 1.5, mount=2 if h < SIZE["small"] else 2.5)
     chosen = {k: stock.get(k, {}).get("thickness") or cfg[k] or auto[k] for k in auto}
     return auto, chosen
 
 
+def sizing(spec, wrap, panel):
+    w, h, d = (spec[k] for k in ("width","height","depth"))
+    model = "AE-101" if w <= SIZE["singleMax"] else "AE-202" if w >= SIZE["doubleMin"] else ""
+    dual = spec["model"] == "AE-202"
+    low = 1.2 if max(w,h) <= SIZE["small"] and d < SIZE["shallow"] else 1.5
+    notes = []
+    if model and model != spec["model"]:
+        notes.append("按柜宽推荐 "+model+"，保留当前柜型")
+    if dual:
+        notes.append("单扇沿用总装宽，较流程图窄 1 mm")
+    if 500 < h < SIZE["small"]:
+        notes.append("安装板默认 2 mm，分界待核")
+    if not all(low <= t <= 1.5 for t in (wrap,*panel.values())):
+        notes.append("围板或顶底板超出推荐厚度，保留指定值")
+    return dict(model=model, minimum=low, notes=notes,
+                leaf=[w/(2 if dual else 1)-SIZE["leafTrim"],h-SIZE["heightTrim"]],
+                wrap=[w,d-SIZE["front"],h],
+                **{k:[round(w-t,3),round(d-t-SIZE["front"],3)] for k,t in panel.items()})
+
+
 def studs(w, h, cfg):
     # Keep the four historical IDs stable. The centre pair is always 4 and 5.
-    xs = [cfg["edge"], w-cfg["edge"]] + ([w/2] if w >= 600 else [])
+    xs = [cfg["edge"], w-cfg["edge"]] + ([w/2] if w >= SIZE["extraStudAt"] else [])
     return [[x, z] for x in xs for z in (cfg["end"], h-cfg["end"])]
 
 
@@ -84,7 +105,7 @@ def seals(spec, pad, qty):
 def clearance(spec, config, gauge, groups, wrap):
     """Formed sides project forward past the plate. Respect independently placed interior parts."""
     w,h,d = (spec[k] for k in ("width","height","depth"))
-    folded = config["fold"] == 2 if config["fold"] else h > 800
+    folded = config["fold"] == 2 if config["fold"] else h > SIZE["foldAbove"]
     t = gauge["mount"]
     back = d-25
     keep = [[27.5,back-t,17.5,w-27.5,back,h-17.5]]
@@ -95,12 +116,13 @@ def clearance(spec, config, gauge, groups, wrap):
     y, z = 20+config["earthFront"], config["earthBase"]
     for key in ("interior","innerDoor","crossbars"):
         for item in groups.get(key,{}).get("parts",[]):
-            a = item["bounds"]
-            if any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
-                yield (item.get("name") or item["code"])+"与安装板或折边重叠"
-            if ((a[0]<wrap+14 or a[3]>w-wrap-14) and a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5
-                    and "接地螺柱" not in item.get("issue","")):
-                yield (item.get("name") or item["code"])+"与接地螺柱重叠"
+            for a in [item["bounds"],*item.get("supports",())]:
+                name = item.get("name") or item["code"]
+                if any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
+                    yield name+"与安装板或折边重叠"
+                if ((a[0]<wrap+14 or a[3]>w-wrap-14) and a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5
+                        and "接地螺柱" not in item.get("issue","")):
+                    yield name+"与接地螺柱重叠"
 
 
 def plan(sheet, config, manual=(), stock=None):
@@ -109,11 +131,11 @@ def plan(sheet, config, manual=(), stock=None):
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     wrap = stock.get("wrap", {}).get("thickness", spec["thickness"])
     recommended, gauge = gauges(spec, cfg, stock)
-    folded = cfg["fold"] == 2 if cfg["fold"] else h > 800
+    folded = cfg["fold"] == 2 if cfg["fold"] else h > SIZE["foldAbove"]
     positions = studs(w, h, cfg)
     y, z = 20+cfg["earthFront"], cfg["earthBase"]
     faults = []
-    if cfg["edge"]*2+(40 if w >= 600 else 20) > w or cfg["end"]*2+32 > h:
+    if cfg["edge"]*2+(40 if w >= SIZE["extraStudAt"] else 20) > w or cfg["end"]*2+32 > h:
         faults.append("安装板缺口间距不足")
     if y > d-wrap-7 or z > h-8:
         faults.append("接地螺柱超出侧板")
@@ -141,10 +163,12 @@ def plan(sheet, config, manual=(), stock=None):
     rows = [r for r in sheet["rows"] if not r["depth"] and r.get("code") == SEAL and r.get("seal")]
     slots = list(seals(spec, pad, sum(r["perUnit"] for r in rows))) if spec["model"]=="AE-202" and rows else []
     faults.extend(s["issue"] for s in slots if s["issue"])
-    return dict(version=1, config=cfg, width=w-55, height=h-35, wrap=wrap, gauge=gauge, recommended=recommended,
+    panel = {k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")}
+    return dict(version=1, config=cfg, width=w-SIZE["mountWidth"], height=h-SIZE["mountHeight"],
+                wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
-                panel={k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")},
+                panel=panel,
                 kits=[dict(name="安装板种焊螺柱 M8×32", perUnit=len(positions), unit="根"),
                       dict(name="接地种焊螺柱 M6×14", perUnit=2, unit="根")])
 

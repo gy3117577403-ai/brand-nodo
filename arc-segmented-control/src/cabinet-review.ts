@@ -1,0 +1,249 @@
+import type {Sheet} from "./bom-data";
+import type {Plan} from "./assembly-layout";
+import type {Spec} from "./fitting-layout";
+import type {CabinetHole} from "./engineering-api";
+import {mm} from "./ae-linkage";
+import {sizing,slot} from "./structure-layout";
+import {transmission} from "./panel-layout";
+import {innerTravel,transverseParts} from "./inner-door-geometry";
+import {limitAngles} from "./control-layout";
+import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
+import {createClearance,contactText} from "./lock-clearance";
+import {motionIssues} from "./hinge-layout";
+
+export const kinds=["开孔","种焊","原图","定位"] as const;
+type Kind=typeof kinds[number];
+export type Operation={kind:Kind;face:string;owner:string;id:string;u:number;v:number;width:number;height:number;
+  shape:string;detail:string;state:string;contour?:number[][]};
+export type Board={name:string;width:number;height:number;origin:string};
+export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string};
+const seq=(prefix:string,index:number)=>prefix+String(index+1).padStart(2,"0");
+const dataOrigin="板面左下 · 向右、向上";
+export function boards(s:Spec){
+  const {width:w,height:h,depth:d}=s,dual=s.model==="AE-202",mirror=!dual&&s.hinge==="right";
+  const [a,b]=sizing(s).leaf,t=s.structure?.wrap??s.frameGauge??1.5;
+  const board=(name:string,width:number,height:number,origin=dataOrigin)=>({name,width,height,origin});
+  const result:Record<string,Board>={
+    door:board(dual?"左门板":"门板",a,b,"铰链侧下角 · 向锁边、向上"),
+    door_right:board("右门板",a,b,"铰链侧下角 · 向锁边、向上"),
+    back:board("背板",w,h,mirror?"右下 · 向左、向上":dataOrigin),
+    left:board(mirror?"右侧板":"左侧板",d-20,h,"后下角 · 向前、向上"),
+    right:board(mirror?"左侧板":"右侧板",d-20,h,"后下角 · 向前、向上"),
+    top:board("顶板",w-2*t,d-t-24.1,mirror?"右后 · 向左、向前":"左后 · 向右、向前"),
+    bottom:board("底板",w-2*t,d-t-24.1,mirror?"右后 · 向左、向前":"左后 · 向右、向前"),
+    mount:board("安装板",w-55,h-35),inner:board("内门板",w-60,h-60),
+    projection:board("柜内正投影",w,h,"柜体左下 · 向右、向上"),returns:board("围板前折边",w,h),seam:board("上下前折边",w,h),
+  };
+  return result;
+}
+
+// Work from the resolved plans. Hardware and manual cuts sharing one ID are a single operation.
+export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
+  const {width:w,height:h,depth:d}=s,dual=s.model==="AE-202",mirror=!dual&&s.hinge==="right";
+  const c=sheet.structurePlan,f=sheet.fixingPlan,t=c?.wrap??s.frameGauge??1.5;
+  const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,hp=sheet.hingePlan;
+  const rows:Operation[]=[];
+  const add=(kind:Kind,face:string,owner:string,u:number,v:number,detail:string,pending=false,
+    id="",width=0,height=0,shape="point")=>{
+    const state=kind==="定位"?"不加工":kind==="原图"?"原图保留":pending?"待技术复核":"方案";
+    rows.push({kind,face,owner,u,v,id:id||seq("P",rows.length),detail,width,height,shape,state});
+  };
+  function hole(k:CabinetHole,name:string,review=false){
+    const [x,y]=k.type==="circle"?[k.diameter,k.diameter]:[k.width,k.height];
+    const old=rows.find(r=>r.kind==="开孔"&&r.id===k.id&&r.face===k.face&&r.u===k.u&&r.v===k.v&&
+      r.shape===k.type&&r.width===x&&r.height===y&&(k.type!=="profile"||JSON.stringify(k.contour)===JSON.stringify(r.contour)));
+    if(old){
+      if(!old.owner.includes(name))old.owner+=" / "+name;
+      if(review)old.state="待技术复核";
+      return;
+    }
+    const detail=k.type==="circle"?"Ø"+x:(k.type==="profile"?"异形 ":k.type==="slot"?"长孔 ":"矩形 ")+x+" × "+y;
+    add("开孔",k.face,name,k.u,k.v,detail,review,k.id,x,y,k.type);
+    if(k.type==="profile")rows[rows.length-1].contour=k.contour;
+  }
+  for(const k of sheet.lockPlan??[])for(const row of k.holes??[])hole(row,k.kind,!!k.check&&!k.confirmed);
+  for(const row of p?.holes??[]){
+    const group=p!.groups.find(g=>g.ids.includes(row.id));
+    hole(row,group?.name??"门板与通风",group?p!.pending.includes(group.name):!!p!.pending.length);
+  }
+  for(const row of a?.holes??[])hole(row,"资料盒",a!.pending);
+  for(const row of a?.marks??[])add("种焊",row.face,"资料盒",row.u,row.v,"螺柱",a!.pending);
+  for(const box of a?.boxes??[])if(box.option.mode==="locate"||a?.issues.length)
+    for(const q of box.points)add("定位",q.face,box.code,q.u,q.v,"固定点");
+  for(const row of e?.holes??[])hole(row,row.type==="rectangle"?"进线口":"进线板固定",e!.pending);
+  for(const q of e?.marks??[])add("种焊","bottom","进线板",q.u,q.v,"螺柱",e!.pending);
+  for(const q of e?.plates??[])if(!e!.config.cut||!e!.check){
+    add("定位","bottom","进线口",q.u,q.v,"试装",false,"",q.clearWidth,q.clearDepth,"rectangle");
+    for(const pt of q.points)add("定位","bottom","进线板",pt.u,pt.v,"固定点");
+  }
+  for(const q of l?.marks??[])add(l!.config.mark?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
+  for(const [i,q] of (l?.config.leaves??[]).entries()){
+    const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
+    if(q.stop)add("定位",face,"限位门销",q.pivot+7.1+(s.gauge??2)-2.5,h-q.down-3,"门销中心");
+    if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
+    if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,h-(c?.panel.top??1.5)-43,"关门触点");
+  }
+  for(const seat of l?.seats??[]){
+    const [x,y,z,X,Y,Z]=seat.bounds;
+    if(/限位支座|提升座/.test(seat.name))
+      add("定位","projection",seat.name,(x+X)/2,(z+Z)/2,"包络中心 · 距柜前 "+mm((y+Y)/2)+" mm");
+  }
+  for(const row of f?.holes??[]){
+    const station=f!.stations.find(v=>v.holeId===row.id);
+    hole(row,station?station.kind==="wall"?"壁挂件":"吊环":row.face==="top"?"防雨顶":"底座",!station&&!!f?.outfit?.pending);
+  }
+  for(const row of manual)hole(row,row.sourceId?"导入孔":"手工孔");
+  const owner=(face:string,u:number,v:number,label:string)=>{
+    const row=rows.find(r=>r.face===face&&Math.hypot(r.u-u,r.v-v)<.001);
+    if(row){if(!row.owner.includes(label))row.owner+=" / "+label;}
+    else add("定位",face,label,u,v,"固定点");
+  };
+  for(const x of [20,w-20])for(const z of [20,h-20])add("原图","back","背板压型",x,z,"Ø8.5",false,"",8.5,8.5,"circle");
+  for(const q of f?.stations??[])owner(q.face,q.u,q.v,q.kind==="wall"?"壁挂件":"吊环");
+  for(const q of f?.outfit?.parts??[])for(const pt of q.points)owner(q.face,pt.u,pt.v,q.face==="top"?"防雨顶":"底座");
+  for(const z of hp?.levels??[])for(const x of [10.5,w-10.5])for(const dz of [-8.75,8.75])
+    add("开孔","returns",dual||(x<w/2)===(s.hinge==="left")?"铰链":"换向预留",x,z+dz,"Ø5",false,"",5,5,"circle");
+  if(dual)for(const z of [slot.base,h-slot.base])add("原图","seam","密封胶槽",w/2,z,"槽口 "+slot.width+" × "+slot.height,false,"",slot.width,slot.height,"rectangle");
+  for(const [x,z] of c?.studs??[]){
+    add("种焊","back","安装板",x,z,"M8×32");
+    add("原图","mount","螺柱缺口",x-27.5,z-17.5,"开口槽 · 螺柱轴线");
+  }
+  if(c)for(const face of ["left","right"])add("种焊",face,"接地",d-c.earth[0],c.earth[1],"M6×14");
+  const g=a?.ground;
+  const side=(face:string)=>mirror?(face==="left"?"right":"left"):face;
+  if(g){
+    const k=a!.config.mark&&!!a!.check?"种焊":"定位";
+    add(k,"inner","内门接地",g.x,g.y,"M6×"+g.length,a!.pending);
+    for(const q of g.marks??[])add(k,side(q.face),"内门立柱",d-q.depth,q.v,"M6×16",a!.pending);
+  }
+  for(const q of f?.interior?.parts??[]){
+    const face=q.position.face;
+    for(const [x,y] of q.points)if(face==="left"||face==="right")owner(side(face),d-y,x,q.name);
+    else owner(face,(mirror?w-x:x)-t,d-t-.1-y,q.name);
+  }
+  for(const [i,q] of (f?.crossbars?.parts??[]).entries())for(const [x,y,z] of q.points)
+    add("定位","projection",q.name+" · 第 "+(i+1)+" 排",x,z,"距柜前 "+y+" mm");
+  if(p){
+    const lock=p.config.lock,[width,height]=sizing(s).leaf;
+    const drive=transmission(lock,height);
+    if(drive)for(const r of [drive.upper,drive.lower])add("定位",dual?"door_right":"door","MS830 导向座",width-lock.edge,r.guide,"试装中心");
+    for(const q of p.groups)if(!q.ids.length)add("定位",q.face,q.name,q.at[0],q.at[1],"未开孔");
+  }
+  return rows;
+}
+
+// Round-ended slots are rectangles swept by a disk. Profiles use only their
+// envelope here, so a possible overlap is flagged for review, never approved.
+function overlap(a:Operation,b:Operation){
+  const radius=(r:Operation)=>r.shape==="circle"||r.shape==="slot"?Math.min(r.width,r.height)/2:0;
+  const round=radius(a)+radius(b);
+  const x=Math.abs(a.u-b.u)-(a.width+b.width)/2+round;
+  const y=Math.abs(a.v-b.v)-(a.height+b.height)/2+round;
+  return round?Math.hypot(Math.max(0,x),Math.max(0,y))<=round+1e-6:x<=1e-6&&y<=1e-6;
+}
+
+export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
+  const {spec:s,mounts,checks}=plan,{structurePlan:c,fixingPlan:f,hingePlan:hp}=sheet;
+  const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
+  const faces=boards(s),rows=operations(s,sheet,manual);
+  const notes:Note[]=[];
+  function report(level:Note["level"],text?:string,target?:string,face?:string,point?:string){
+    if(text&&!notes.some(n=>n.text===text&&n.target===target&&n.point===point))notes.push({level,text,target,face,point});
+  }
+  for(const q of [c,p,l,a,e,f,inner,f?.crossbars])for(const msg of q?.issues??[])report("干涉",msg);
+  for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
+  for(const {row,reason} of checks)report(reason==="沿用原工程定位"||reason==="按长度计量"?"待核":"缺项",row.name+" · "+reason);
+  for(const row of sheet.rows){
+    if(row.depth||row.measure!=="piece"||checks.some(q=>q.row===row))continue;
+    const count=mounts.filter(m=>m.material.id===row.id).length;
+    if(count!==row.perUnit)report("缺项",row.name+" · 已装 "+count+" / "+row.perUnit);
+  }
+  for(const msg of sheet.warnings??[])if(!notes.some(n=>n.text===msg))report("待核",msg);
+  if(!c)report("缺项","历史版本未记录板件参数，不能完整复核");
+  if(!hp?.levels.length)report("缺项",hp?.issue||"未匹配铰链安装位");
+  if(hp?.tubeCount&&!hp.confirmed)report("待核","25 mm 铰链管焊后贴合");
+  if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
+  if(inner&&!inner.complete)report("缺项","内门板与左右立柱未配齐");
+  if(f?.stations.some(q=>q.kind==="ring")&&!mounts.some(m=>m.hardware==="plate"))report("待核","吊环加强板配套");
+  if(!sheet.lockPlan?.length&&(!p||p.config.lock.kind==="stock"))report("缺项","未匹配门锁，请核对非标选择");
+  if(p?.config.lock.kind==="none")report("待核","已选不装锁");
+  for(const k of sheet.lockPlan??[]){
+    report("干涉",k.issue,k.id);
+    if(k.check&&!k.confirmed)report("待核",k.kind+" 锁扣配合",k.id);
+    if(!k.holes?.length)report("待核",k.kind+" 未开孔",k.id);
+    if(k.kind==="MS821"&&mounts.filter(m=>m.direction).length!==2)report("缺项","MS821 上下锁杆未配齐",k.id);
+  }
+  if(p?.config.lock.kind==="MS830")report(p.config.lock.drive?"待核":"缺项",p.config.lock.drive?"MS830 传动行程与导向座待实物核对":"MS830 未试装传动组件");
+  for(const msg of p?.pending??[])report("待核",msg+" 图纸孔组");
+  if(l?.pending)report("待核","顶板种焊点",undefined,"top");
+  if(e?.pending)report("待核","底部进线口与紧固点",undefined,"bottom");
+  if(a?.pending)report("待核","内门或资料盒固定点");
+  if(f?.outfit?.pending)report("待核","外装件孔组");
+  if(f?.outfit?.parts.some(q=>q.kind==="weld"))report("待核","焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
+  for(const v of [...l?.notes??[],...f?.outfit?.notes??[]])report("待核",v);
+  for(const q of f?.crossbars?.parts??[])report("待核",q.name+(q.supports?" 侧支承试装":" 仅设安装点")+" · 高 "+q.centre[2]+" mm");
+  const {suggested,minimum}=sizing(s);
+  if(suggested&&suggested!==s.model)report("待核","按柜宽推荐 "+suggested+"，保留当前柜型");
+  if(dual)report("待核","单扇沿用总装宽，较流程图窄 1 mm");
+  if(s.height>500&&s.height<600)report("待核","安装板默认 2 mm，分界待核");
+  if(c&&[c.wrap,c.panel.top,c.panel.bottom].some(t=>t<minimum||t>1.5))report("待核","围板或顶底板厚度超出推荐范围");
+  const kits=[...c?.kits??[],...p?.kits??[],...l?.kits??[],...a?.kits??[],...e?.kits??[],...inner?.kits??[],
+    ...f?.crossbars?.kits??[],...f?.outfit?.kits??[]];
+  const prices=sheet.rows.filter(q=>q.charged&&q.mode!=="children"&&("price" in q||"basis" in q)&&
+    (q.price==null||q.basis?.includes("参考")));
+  if(kits.length||prices.length)report("待核",[kits.length?"配套待核价 "+kits.length+" 项":"",
+    prices.length?"参考价或缺价 "+prices.length+" 项":""].filter(Boolean).join(" · "));
+  const known=new Map<string,Operation[]>();
+  for(const r of rows){
+    const board=faces[r.face];
+    if(!board||![r.u,r.v].every(Number.isFinite)){report("缺项",r.owner+" 缺少板面基准");continue;}
+    if(r.kind==="定位")continue;
+    const tag=board.name+" · "+r.owner+" "+r.id;
+    if(Math.min(r.u-r.width/2,r.v-r.height/2,board.width-r.u-r.width/2,board.height-r.v-r.height/2)<-1e-5)
+      report("干涉",tag+" 超出板面",undefined,r.face,r.id);
+    const seen=known.get(r.face)??[];
+    for(const prior of seen){
+      if(r.kind!=="开孔"&&prior.kind!=="开孔"||!overlap(r,prior))continue;
+      const profile=r.shape==="profile"||prior.shape==="profile";
+      report(profile?"待核":"干涉",tag+" 与 "+prior.owner+" "+prior.id+(profile?" 外框重叠，核对轮廓":" 重叠"),
+        undefined,r.face,r.id);
+    }
+    seen.push(r);
+    known.set(r.face,seen);
+  }
+  // Use the same release, leading-leaf and relocking sequence as the live player.
+  const final=goalPose(s,true,false),end=l?limitAngles(s,l,final):final;
+  const goal={...end,release:1};
+  const scan=createClearance(s,mounts,defaultMotion);
+  const trip=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
+  let hit=scan.at(closed);
+  for(let i=1;i<trip.length&&!hit;i++)hit=scan.sweep(trip[i-1],trip[i]);
+  if(hit)report("干涉",contactText(hit),hit.other||hit.id);
+  for(let i=1;i<trip.length;i++){
+    const a=trip[i-1],b=trip[i];
+    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(b.left-a.left),Math.abs(b.right-a.right))));
+    for(let j=0;j<=steps;j++){
+      const q={left:a.left+(b.left-a.left)*j/steps,right:a.right+(b.right-a.right)*j/steps};
+      for(const [id,txt] of motionIssues(s,mounts,q))report("干涉",txt,id);
+    }
+  }
+  const extra=transverseParts(sheet);
+  for(const seat of l?.seats??[]){
+    for(const q of extra)if(q.bounds.slice(0,3).every((v,i)=>seat.bounds[i]<q.bounds[i+3]&&seat.bounds[i+3]>v))
+      report("干涉",q.name+" 与 "+seat.name+" 空间重叠");
+  }
+  const swing=inner&&innerTravel(s,inner,f?.interior,a?.ground??undefined,sheet);
+  if(swing?.warning)report("干涉",swing.warning);
+  return {faces,notes,rows,kits,prices,end,swing,hit};
+}
+
+function quote(value:string|number){
+  const s=String(value);
+  return '"'+(typeof value==="string"&&/^\s*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
+}
+export function reviewCSV(report:ReturnType<typeof inspectCabinet>,s:Spec){
+  const records=report.rows.map(r=>[s.model,[s.width,s.height,s.depth].join("×"),report.faces[r.face]?.name??r.face,r.kind,
+    r.owner,r.id,r.u,r.v,r.detail,r.state,report.faces[r.face]?.origin??"",r.contour?JSON.stringify(r.contour):""]);
+  return "\ufeff"+[["柜型","宽高深 mm","板件","工艺","来源","编号","U mm","V mm","规格","试装复核用","基准","轮廓 x y bulge"],...records]
+    .map(row=>row.map(quote).join(",")).join("\r\n");
+}

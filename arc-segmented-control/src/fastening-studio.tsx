@@ -97,7 +97,7 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
   const inner=i<0&&!!d.inner;
   const dirty=JSON.stringify([initial.cfg,initial.inner])!==JSON.stringify([cfg,d.inner]);
   const plan=useMemo(()=>preview(s,d,source,records,manual),[s,d,source,records,manual]);
-  const travel=useMemo(()=>inner&&plan.inner?innerTravel(s,plan.inner,source.fixingPlan?.interior,plan.ground):undefined,[s,inner,plan,source]);
+  const travel=useMemo(()=>inner&&plan.inner?innerTravel(s,plan.inner,source.fixingPlan?.interior,plan.ground,source):undefined,[s,inner,plan,source]);
   const actual=view==="detail"&&travel?Math.min(angle,travel.limit):0;
   useEffect(()=>{turn(0);return stopDoor;},[view,i,s.model,d.inner?.hand]);
   const other=useMemo(()=>planAssembly(source,records,[],false,s.gauge).mounts.filter(m=>!m.inner&&!isBox(m.material.code)),[source,records,s.gauge]);

@@ -231,6 +231,18 @@ export function PanelEditor({spec:s,source,records,close,sheet,assembly,manual=[
                     },0,shape.height)}
                     <Switch label="调整哪把锁" items={[["l0","选上锁"],["l1","选下锁"]]} active={active} pick={select}/>
                   </>}
+                  {lock.kind==="MS830"&&<>
+                    <label className="panels-toggle"><input type="checkbox" checked={!!lock.drive} onChange={e=>
+                      setLock({drive:e.target.checked?{...drawings.transmission}:undefined})}/>试装上下传动杆</label>
+                    {plan.drive&&lock.drive&&<>
+                      <div className="ae-size"><strong>上杆 {plan.drive.upper.length} · 下杆 {plan.drive.lower.length} mm</strong>
+                        <div>开门先收杆 · 导向座不开孔</div></div>
+                      {mmField("上端留量",lock.drive.upper,upper=>setLock({drive:{...lock.drive!,upper}}),10,400)}
+                      {mmField("下端留量",lock.drive.lower,lower=>setLock({drive:{...lock.drive!,lower}}),10,400)}
+                      {mmField("导向座距杆端",lock.drive.guide,guide=>setLock({drive:{...lock.drive!,guide}}),24,400)}
+                      {mmField("收杆行程",lock.drive.stroke,stroke=>setLock({drive:{...lock.drive!,stroke}}),1,22)}
+                    </>}
+                  </>}
                   {cutSwitch(lock.cut,cut=>setLock({cut}))}
                   {art&&<small>图纸孔型 · 锁体示意，待核孔和核价</small>}
                   {lock.kind==="MS813"&&dual&&lock.cut&&<small>出图前逐把核对中缝锁扣</small>}

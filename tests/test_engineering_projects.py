@@ -607,9 +607,13 @@ class ModelProjectTest(unittest.TestCase):
         library(self.server.db_path)
         with self.db:
             enable_models(self.db)
-        draft["fixingSettings"]=config("MS830",[vent(2,"left")],edge=38)
+        from ae_panels import RULE
+        draft["fixingSettings"]=config("MS830",[vent(2,"left")],edge=38,drive=RULE["transmission"])
         work=self.project(key,"/assembly",draft)["structurePlan"]["panels"]
         self.assertEqual(work["pending"],["MS830","9803 · 1"])
+        self.assertEqual(work["drive"]["stroke"],12)
+        self.assertEqual(work["drive"]["face"],"door_right")
+        self.assertNotIn("price",work["kits"][0])
         old=self.project(key,"/bom",{"revision":1})
         self.assertFalse(old.get("structurePlan",{}).get("panels"))
         saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
@@ -624,6 +628,7 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(out["revision"],2)
         self.assertEqual(out["holes"],[])
         self.assertEqual(len(out["structurePlan"]["panels"]["holes"]),9)
+        self.assertEqual(out["structurePlan"]["panels"]["drive"],work["drive"])
         self.assertEqual(self.project(key)["activeRevision"],1)
 
     def test_live_assembly_uses_unsaved_dimensions_without_writing_or_submitting(self):

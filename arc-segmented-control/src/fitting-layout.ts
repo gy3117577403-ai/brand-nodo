@@ -66,7 +66,7 @@ export function initialRule(profile: Profile, model:Model="AE-101", modelCode?:s
     vertical: lock ? "center" : "bottom", x: lock ? lockEdge(model,modelCode) : 0, y: lock ? 0 : 60, turn: 0 };
 }
 export const panelSize = (spec: Spec) => ({
-  width: spec.model === "AE-202" ? (spec.width - 10) / 2 : spec.width - 5, height: spec.height - 6,
+  width: spec.width/(spec.model === "AE-202" ? 2 : 1) - linkage.sizing.leafTrim, height: spec.height - linkage.sizing.heightTrim,
 });
 export function ruleKey(spec: Spec, map?: Rules | Adjustments) {
   const single = spec.model + ":" + spec.hinge;

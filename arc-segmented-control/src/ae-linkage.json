@@ -45,11 +45,14 @@
       "sensor":false,"sense":156,"press":2,"trip":1,"travel":4},
     "light":{"enabled":false,"original":false,"length":330,"offset":0,"at":60,"mount":"weld"},
     "slot":[24,120],"axisY":8.5,"pinY":25,"switchHoles":50,"lightSize":[987,116,50],
-    "limits":{"angle":[45,147.6],"pivot":[35,240],"seat":[24,220],"back":[32,250],"down":[52,1800],
+    "fittings":{"leaf":{"saddle":24,"roller":7,"pad":0},"light":{"clip":0,"drop":4}},
+    "limits":{"saddle":[20,60],"roller":[5,9],"pad":[0,6],"clip":[0,1800],"drop":[2,40],"angle":[45,147.6],"pivot":[35,240],"seat":[24,220],"back":[32,250],"down":[52,1800],
       "liftX":[35,1800],"rise":[26,800],"gap":[0,8],"sense":[42,2500],"press":[-5,10],"trip":[0.1,8],"travel":[0.5,10],
       "length":[100,2000],"offset":[-2500,2500],"at":[0,100]}
   },
   "panels": {
+    "transmission":{"upper":28,"lower":28,"guide":54,"stroke":12},
+    "gear":{"rise":24,"fall":88,"reach":12,"depth":16},
     "brace":{"inset":31,"end":30},
     "lock":{"kind":"stock","count":1,"edge":52.5,"top":50,"bottom":25,"sync":true,"cut":true},
     "templates": {
@@ -66,6 +69,8 @@
       {"name":"国产 9802","fan":"9225","size":92,"pitch":101.5,"bore":6}
     ]
   },
+  "sizing":{"singleMax":800,"doubleMin":1000,"small":600,"shallow":250,"foldAbove":800,
+    "extraStudAt":600,"mountWidth":55,"mountHeight":35,"front":20,"leafTrim":5,"heightTrim":6},
   "structure": {
     "defaults": {"edge":50,"end":27.5,"earthFront":42,"earthBase":30,"fold":0,"lip":15,"door":0,"mount":0},
     "ranges": {"edge":[46,5000],"end":[25,500],"earthFront":[8,5000],"earthBase":[8,5000],

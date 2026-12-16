@@ -1,5 +1,6 @@
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
 import {enabled,limitAngles,spin,type Spot} from "./control-layout";
+import {trialObject,type TrialOverlay} from "./reference-trial";
 import {useControlAssets} from "./control-assets";
 import {crossFrame,crossMarkers} from "./crossbar-geometry";
 import type {CrossMode} from "./crossbar-layout";
@@ -33,7 +34,7 @@ export type SceneProps = {
   hingeView?:HingeView; viewHinge?:(view:HingeView)=>void; linked?:boolean; angles?:Angles; onShiftHinge?:(m:Mount,z:number)=>void;
   fixView?:FixView; viewFix?:(v:FixView)=>void; onFix?:(item:Mount,x:number,y:number,snap:boolean)=>void;
   onFace?:(face:string)=>void;
-  controls?:ControlScene;
+  controls?:ControlScene;sample?:TrialOverlay;hideDoorButton?:boolean;
   crossView?:CrossMode;onCross?:(m:Mount,lift:number,offset:number,snap:boolean)=>void;
   innerView?:InnerView;onOuterReady?:(ready:boolean)=>void;
   insideView?:InsideView;onFlat?:(flat:boolean)=>void;onInside?:(m:Mount,across:number,along:number,snap:boolean)=>void;
@@ -71,7 +72,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const ray = new T.Raycaster();
   const center = new T.Vector3(), pan = new T.Vector3();
   let props = first;
-  let base: T.Group | undefined, doors: Doors = {};
+  let base: T.Group | undefined, doors: Doors = {},sample:T.Group|undefined;
   const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
   let rig:ReturnType<typeof buildRig>|undefined, rigKey="",wasPose="";
   let joints:T.Group[]=[], jointsKey="";
@@ -81,7 +82,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const canFix=(m?:Mount)=>!!m?.fix&&!!props.onFix||!!m?.interior&&!!props.onInside||
     !!m?.crossbar&&!!props.onCross&&props.crossView!=="points";
   let paths:T.Mesh[]=[], pathKey="";
-  const shape=(m:Mount)=>m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const shape=(m:Mount)=>m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
@@ -99,6 +100,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     magnification = 1;
     focus = undefined;
     pan.set(0,0,0);
+    if(props.sample){az=props.sample.rear?Math.PI-.3:.23;pitch=.12;}
     if(props.controls){
       const {mode,active,plan}=props.controls;
       if(mode==="marks"){az=0;pitch=-Math.PI/2+.00001;}
@@ -252,6 +254,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       drive(object,m,spec,pose.release,props.trial);
       flagContact(object,hit?.id===m.id||hit?.other===m.id);
     }
+    if(spec.structure?.panels?.config.lock.drive)base.getObjectByName("ms830-drive")?.userData.slide(pose.release);
     rig?.pose(pose,props.controls?.forceLight);
     if(props.controls?.motion){
       const k=pose.left+"/"+pose.right+"/"+pose.release;
@@ -273,7 +276,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     function include(p: T.Vector3) {
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
-    if(props.controls?.mode==="marks"){
+    if(props.sample?.close){
+      const v=new T.Vector3(...props.sample.at);
+      for(const sign of [-1,1])include(v.clone().addScaledVector(right,props.sample.span*sign).addScaledVector(up,props.sample.span*sign));
+    }else if(props.controls?.mode==="marks"){
       for(const x of [0,width])for(const y of [20,depth])include(new T.Vector3(x,y,height));
     }else if(props.controls?.mode==="detail"&&props.controls.active){
       const {point:spot,size:span}=focusPoint(spec,props.controls.plan,props.controls.active,pose);
@@ -511,6 +517,16 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const target=selected&&doors[selected.hand];
     if(target&&props.lockView==="inside")
       for(const obj of base.children)obj.visible=obj===target.parent;
+    const ref=props.sample;
+    if(ref?.mesh!==old.sample?.mesh||ref&&!sample){
+      if(sample)disposeTree(sample);
+      sample=ref?trialObject(ref.mesh):undefined;
+      if(sample)scene.add(sample);
+    }
+    if(sample&&ref){
+      sample.position.set(...ref.at);sample.rotation.set(...ref.rotation);
+    }
+    if(old.sample?.key!==ref?.key||old.sample?.close!==ref?.close)home();
     const pivot=(doors.left??doors.right)?.parent?.position;
     const max=props.open?swing:0;
     const angles=show?limitAngles(spec,plan,props.angles??{left:max,right:max}):props.angles;
@@ -859,6 +875,8 @@ export function FittingStage(props: SceneProps) {
   useLayoutEffect(()=>onOuterReady?.(reading.phase==="已开门"),[reading.phase,onOuterReady]);
   const controlPlan=props.controls?.plan??props.spec.structure?.controls;
   const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","));
+  const reportRefs=props.controls?.loaded;
+  useLayoutEffect(()=>{reportRefs?.(references);},[references,reportRefs]);
   const input:StageInput={...props,references,bare:view==="holes",trial,lockView:view,
     released:!!lock&&!!freeId&&props.selected?.id===freeId};
   const [error,setError] = useState(false);
@@ -934,7 +952,7 @@ export function FittingStage(props: SceneProps) {
     {view!=="holes"&&<Risk reading={reading}/>}
     {view==="holes"&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
-    {!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
+    {!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
       {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>}
   </div>;
 }

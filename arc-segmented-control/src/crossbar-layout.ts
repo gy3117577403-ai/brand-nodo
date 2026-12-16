@@ -19,15 +19,15 @@ export function crossPoints(x:number,y:number,z:number):Size[]{
   return [-1,1].flatMap(a=>[-1,1].map(b=>[mm(x+a*cross.pitchX/2),mm(y),mm(z+b*cross.pitchZ/2)] as Size));
 }
 
-export type CrossPosition={lift:number;offset:number};
+export type CrossPosition={lift:number;offset:number;support?:number};
 export type CrossSettings=Record<string,CrossPosition[]>;
 export type CrossEntry={id:string;code:string;position:CrossPosition};
 export type CrossPart={item:string;code:string;index:number;name:string;position:CrossPosition;centre:Size;
-  size:Size;bounds:Bounds;points:Size[];gauge:number;issue:string};
+  size:Size;bounds:Bounds;supports?:Bounds[];points:Size[];gauge:number;issue:string};
 export type CrossLimits={left:number;right:number;front:number;rear:number;bottom:number;top:number};
-export type CrossPlan={version:number;limits:CrossLimits;parts:CrossPart[];issues:string[]};
+export type CrossPlan={version:number;limits:CrossLimits;parts:CrossPart[];kits?:{name:string;perUnit:number;unit:string}[];issues:string[]};
 export type CrossMode="cabinet"|"front"|"side"|"points";
-export const crossLabel=(p:CrossPart)=>"高 "+p.centre[2]+" · 距前 "+p.centre[1]+" mm";
+export const crossLabel=(p:CrossPart)=>"高 "+p.centre[2]+" · 距前 "+p.centre[1]+" mm"+(p.position.support?" · 回边 "+p.position.support:"");
 export const depthCentre=(limits:CrossLimits)=>(limits.front+limits.rear)/2;
 export function crossMount(p:CrossPart,material:PriceRecord,id=trialId(p.item,p.index)):Mount{
   return {id,material,hardware:"crossbar",crossbar:p,index:p.index,profile:"panel",rule:initialRule("panel"),
@@ -58,12 +58,20 @@ export function planCrossbars(s:Spec,entries:CrossEntry[],other?:FixingPlan):Cro
     const x=mm(s.width/2),y=mm(depthCentre(limits)+position.offset),z=mm(s.height/2+position.lift);
     const bounds=[x-a,y+form.min-form.ear,z-b,x+a,y+form.max-form.ear,z+b].map(mm) as Bounds;
     let issue=i>=cross.limit?"同款每台最多 12 件":conflict(bounds,limits,other);
+    let supports:Bounds[]|undefined;
+    if(position.support){
+      const half=cross.pitchX/2-8;
+      supports=[[wrap,x-half],[x+half,s.width-wrap]].map(([u,v])=>
+        [u,y,z-24,v,y+position.support!,z+24].map(mm) as Bounds);
+      for(const seat of supports)issue||=conflict(seat,limits,other);
+      if(x-a-wrap<4)issue||="侧支承折边空间不足";
+    }
     for(const q of parts)if(Math.abs(q.centre[2]-z)<cross.height-.001){
       q.issue||="同排只能安装一件，请拉开排距";
       issue||="同排只能安装一件，请拉开排距";
     }
     parts.push({item:id,code,index:i,name:crossName(code),position,centre:[x,y,z],points:crossPoints(x,y,z),
-      bounds,size:[cross.width,cross.height,mm(form.max-form.min)],gauge:form.gauge,issue});
+      bounds,...(supports?{supports}:{}),size:[cross.width,cross.height,mm(form.max-form.min)],gauge:form.gauge,issue});
   }
   return {version:1,parts,limits,issues:parts.filter(p=>p.issue).map(p=>p.name+" · "+p.issue)};
 }
@@ -90,7 +98,7 @@ export function moveCrossbar(p:CrossPart,plan:CrossPlan,s:Spec,up:number,along:n
       }
     }
   }
-  return {position:{lift,offset},hint};
+  return {position:{...p.position,lift,offset},hint};
 }
 
 export function crossSettings(entries:CrossEntry[],prior:CrossSettings={},sample?:CrossEntry[]):CrossSettings{
@@ -135,7 +143,7 @@ export function newCrossPosition(s:Spec,plan:CrossPlan,code:string,seed:CrossPos
     plan.parts.every(p=>Math.abs(p.position.lift-v)>=cross.height-.001);
   const lift=lifts.find(valid);
   if(lift===undefined)return;
-  const pos={lift:mm(lift),offset:seed.offset};
+  const pos={...seed,lift:mm(lift),offset:seed.offset};
   if(copy)return pos;
   const form=crossShape(code),d=depthCentre(plan.limits),{front,rear}=plan.limits;
   const lo=front-d+form.ear-form.min,hi=rear-d+form.ear-form.max;

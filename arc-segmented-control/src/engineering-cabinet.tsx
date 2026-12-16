@@ -795,7 +795,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             }} onLock={lockRules=>{
               setError(""); setSaveNotice(""); edit({lockRules});
             }} revision={revision?.revision}
-            draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom}
+            draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
             selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
             cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
             fallback={trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}

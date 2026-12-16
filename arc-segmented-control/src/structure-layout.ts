@@ -4,6 +4,14 @@ import type {Spec} from "./fitting-layout";
 import type {FixingPlan} from "./fixing-layout";
 import type {CabinetHole} from "./engineering-api";
 
+const size=profile.sizing;
+export function sizing({width:w,height:h,depth:d,model}:{width:number;height:number;depth:number;model:string}){
+  const suggested:"AE-101"|"AE-202"|""=w<=size.singleMax?"AE-101":w>=size.doubleMin?"AE-202":"";
+  const small=Math.max(w,h)<=size.small,dual=model==="AE-202";
+  const minimum=small&&d<size.shallow?1.2:1.5;
+  return {suggested,minimum,range:minimum===1.5?"1.5":"1.2–1.5",leaf:[w/(dual?2:1)-size.leafTrim,h-size.heightTrim],
+    wrap:[w,d-size.front,h],board:(t:number)=>[mm(w-t),mm(d-size.front-t)],recommended:{door:small?1.5:2,mount:h<size.small?2:2.5}};
+}
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
 export type Pad=Pick<LinkSettings,"sealTop"|"sealBottom"|"sealX"|"sealDepth"|"sealWidth"|"sealHeight"|"sealThickness">;
 export type Core=typeof coreDefault & {pad?:Pad;fastening?:import("./fastening-layout").Config;entry?:import("./entry-layout").Config;controls?:import("./control-layout").Settings;panels?:import("./panel-layout").PanelSettings};
@@ -34,15 +42,15 @@ export function seats(s:Spec,pad:Pad){
   });
 }
 export function points(w:number,h:number,c=coreDefault):XY[]{
-  return [c.edge,w-c.edge,...w>=600?[w/2]:[]].flatMap(x=>[[x,c.end],[x,h-c.end]] as XY[]);
+  return [c.edge,w-c.edge,...w>=size.extraStudAt?[w/2]:[]].flatMap(x=>[[x,c.end],[x,h-c.end]] as XY[]);
 }
 export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetHole[]=[],wall:{x:number;z:number;diameter:number}[]=[],groups?:FixingPlan):Structure{
   const {width:w,height:h,depth:d}=s;
-  const recommended={door:w>600||h>600?2:1.5,mount:h<600?2:2.5};
+  const {recommended}=sizing(s);
   const gauge=(k:keyof Gauges)=>source.locked.includes(k)?source.gauge[k]:c[k]||recommended[k];
   const studs=points(w,h,c),y=20+c.earthFront,z=c.earthBase,wrap=source.wrap;
-  const folded=c.fold?c.fold===2:h>800,issues:string[]=[];
-  if(c.edge*2+(w>=600?40:20)>w||c.end*2+32>h)issues.push("安装板缺口间距不足");
+  const folded=c.fold?c.fold===2:h>size.foldAbove,issues:string[]=[];
+  if(c.edge*2+(w>=size.extraStudAt?40:20)>w||c.end*2+32>h)issues.push("安装板缺口间距不足");
   if(y>d-wrap-7||z>h-8)issues.push("接地螺柱超出侧板");
   if(d-25-(folded?c.lip:gauge("mount"))<24)issues.push("安装板与前框间距不足");
   for(const p of wall)if(studs.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<=6+p.diameter/2))issues.push("焊点与壁挂孔重叠");
@@ -70,14 +78,14 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   }
   const slots=s.model==="AE-202"&&source.slots.length?seats(s,pad):[];
   for(const slot of slots)if(slot.issue)issues.push(slot.issue);
-  return {...source,config:c,width:w-55,height:h-35,recommended,gauge:{door:gauge("door"),mount:gauge("mount")},
+  return {...source,config:c,width:w-size.mountWidth,height:h-size.mountHeight,recommended,gauge:{door:gauge("door"),mount:gauge("mount")},
     studs,earth:[y,z],folded,issues,slots,pad,kits:source.kits.map((k,i)=>i?k:{...k,perUnit:studs.length})};
 }
 export function dragCore(detail:Detail,s:Spec,p:Structure,dx:number,dz:number){
   const v=(n:number,min:number,max:number)=>mm(Math.max(min,Math.min(n,max)));
   const c=p.config;
   if(detail==="earth")return {...c,earthFront:v(c.earthFront+dx,8,s.depth-p.wrap-27),earthBase:v(c.earthBase+dz,8,s.height-8)};
-  if(detail==="stud"||detail==="plate")return {...c,edge:v(c.edge+dx,46,(s.width-(s.width>=600?40:20))/2),
+  if(detail==="stud"||detail==="plate")return {...c,edge:v(c.edge+dx,46,(s.width-(s.width>=size.extraStudAt?40:20))/2),
     end:v(c.end+dz,25,Math.min(500,s.height/2-16))};
   const key=detail==="top"?"sealTop":"sealBottom";
   return {...c,pad:{...p.pad,sealX:v(p.pad.sealX+dx,-s.width/2,s.width/2),

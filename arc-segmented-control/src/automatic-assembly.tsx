@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
+import {ReviewStudio} from "./cabinet-review-studio";
 import {StructureStudio,type ApplyStructure} from "./structure-studio";
 import {CrossbarStudio,type ApplyCross} from "./crossbar-studio";
 import {crossAvailable} from "./crossbar-layout";
@@ -37,7 +38,7 @@ type Props = {
   onPoints?:ApplyPoints;onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
-  lockRules?:LockRules; manualHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
+  lockRules?:LockRules; manualHoles?:CabinetHole[]; savedHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
   focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
 
@@ -46,8 +47,9 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];status?:string}) {
+  const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
@@ -187,7 +189,7 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?"围板双侧预留 · 2 × Ø5":inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
         {selected&&!showHinge&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
-            selected.crossbar?" · 固定支承待核":selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
+            selected.crossbar?(selected.crossbar.position.support?" · 侧支承回边 "+selected.crossbar.position.support+" mm · 试装":" · 仅定位"):selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
           {selected.crossbar&&canCross&&<button type="button" className="inside-launch" onClick={()=>showCross(true)}><Move/>{applyCross?"调整位置":"查看位置"}</button>}
           {canCore&&(isBox(selected.material.code)||selected.inner)&&<button type="button" className="inside-launch" onClick={()=>showPoints(true)}><Move/>固定点</button>}
           {selected.inner&&canInner&&<button type="button" className="inside-launch" onClick={()=>showInner(true)}><Move/>试开内门</button>}
@@ -208,7 +210,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
-          {(canCore||canInner||canCross)&&<div className="inner-links">
+          {(sheet.structurePlan||savedHoles||canCore||canInner||canCross)&&<div className="inner-links">
+            {(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
             {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
             {canCore&&(onPoints||fixingPoints)&&<button className="inside-launch mount-launch" type="button" disabled={refreshing} onClick={()=>showPoints(true)}>内门与资料盒</button>}
@@ -313,6 +316,8 @@ export function AssemblyScene({sheet,refreshing,records,status,items,cabinet,gau
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
+    {audit&&<ReviewStudio initial={spec} records={records} sheet={sheet} plan={plan} cabinet={cabinet} manual={manualHoles} savedHoles={savedHoles}
+      selectPart={key=>{choose(key);setBrowse(false);}} close={()=>showAudit(false)}/>}
     {points&&<FasteningStudio initial={spec} records={records} sheet={sheet} manual={manualHoles}
       current={selected} apply={onPoints} technical={onFixing} close={()=>showPoints(false)}/>}
     {floor!=null&&<StructureStudio entry={floor} initial={spec} records={records} sheet={sheet}

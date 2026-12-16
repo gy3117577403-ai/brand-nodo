@@ -1,5 +1,6 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
+import {transmission,mainFace} from "./panel-layout";
 import {axisOf,type Angles} from "./hinge-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
@@ -7,14 +8,14 @@ import type {Sheet} from "./bom-data";
 export const rule=profile.controls;
 export const refs={stop:"2519.000",sensor:"JN-ATT-009-LIMIT",bracket:"FJ.JP.XCZJ.30",
   lamp:"JN-ATT-009-LIGHT",holder:profile.interior.lamp,strip:profile.interior.strip};
-export type Leaf=typeof rule.leaf;
-export type Light=Omit<typeof rule.light,"mount">&{mount:"weld"|"strip"|"rail"};
+export type Leaf=typeof rule.leaf & Partial<typeof rule.fittings.leaf>;
+export type Light=Omit<typeof rule.light,"mount">&Partial<typeof rule.fittings.light>&{mount:"weld"|"strip"|"rail"};
 export type Settings={leaves:Leaf[];light:Light;mark:boolean;approved?:string};
 export type Item="stop"|"lift"|"sensor"|"light";
 export type Spot={item:Item;index:number};
 export type Mark={owner:string;x:number;y:number;u:number;v:number};
 export type Support={x:number;y:number;reuse:boolean;rails?:{x:number;y:number;length:number}[]};
-export type Plan={config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
+export type Plan={seats?:{name:string;bounds:import("./inner-door-layout").Bounds}[];config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
   pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string}[]};
 export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge];
 export const singles=(s:Spec)=>s.model==="AE-101";
@@ -72,7 +73,7 @@ function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[strin
 export function contact(s:Spec,l:Leaf,angle:number){
   const r=angle*Math.PI/180;
   const gap=angle>=89.99?Infinity:((l.sense-axisOf(s))*Math.sin(r)+(rule.axisY-(s.gauge??2))*(1-Math.cos(r)))/Math.cos(r);
-  const depth=Math.max(0,l.press-gap);
+  const depth=Math.max(0,l.press+(l.pad??0)-gap);
   const state=depth>l.travel?"压入过量":depth>=l.trip?"已触发":angle<.001?"未触发":"已释放";
   return {depth,pressed:depth>=l.trip,state};
 }
@@ -130,6 +131,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       if(m.interior&&ignore.some(p=>p.item===m.interior!.item&&p.index===m.interior!.index))continue;
       const q=m.interior??m.crossbar??m.inner;
       if(!q)continue;
+      for(const [u,v,,U,V,Z] of m.crossbar?.supports??[])if(Z>h-top-depth&&near((u+U)/2,(v+V)/2,U-u,V-v))
+        warn(name+"与横装侧支承重叠");
       const [u,v,,U,V,Z]=q.bounds;
       if(Z>h-top-depth&&near((u+U)/2,(v+V)/2,U-u,V-v))warn(name+"与"+m.material.name+"重叠");
     }
@@ -139,6 +142,13 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       if(near(X,d-wrap-.1-k.v,k.type==="circle"?k.diameter:k.width,k.type==="circle"?k.diameter:k.height))warn(name+"与顶板孔 "+k.id+" 重叠");
     }
     volumes.push({name,x,y,a,b,depth});
+  }
+  const seats:NonNullable<Plan["seats"]>=[];
+  function seat(name:string,x:number,y:number,z:number,a:number,b:number,c:number){
+    const bounds:import("./inner-door-layout").Bounds=[x-a/2,y-b/2,z-c,x+a/2,y+b/2,z];
+    seats.push({name,bounds:bounds.map(fixed) as typeof bounds});
+    for(const p of sheet?.fixingPlan?.crossbars?.parts??[])for(const area of p.supports??[])
+      if([0,1,2].every(i=>area[i]<bounds[i+3]&&area[i+3]>bounds[i]))warn("横装侧支承与"+name+"重叠");
   }
   const leaves=hands(s).map((hand,i)=>{
     const l=cfg.leaves[i],limit=reach(s,l),axis=axisOf(s),title=label(s,hand);
@@ -152,6 +162,10 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         const dx=Math.abs((hand==="right"?leaf-m.x:m.x)-u);
         if(dx<a+m.w/2&&(Math.abs(m.y+3-z)<b+m.h/2||m.material.modelCode?.startsWith("JN-MS821")))warn(name+"与"+m.material.name+"重叠");
       }
+      const lock=base?.panels?.config?.lock;
+      const drive=lock&&transmission(lock,h-6);
+      if(lock&&drive&&f===mainFace(s)&&Math.abs(u-leaf+lock.edge)<a+profile.panels.gear.reach&&
+         z+b-3>drive.lower.end&&z-b-3<drive.upper.end)warn(name+"与 MS830 传动重叠");
       for(const g of base?.panels?.groups??[]){
         const [A,B,C,D]=g.bounds;
         if(g.face===f&&u+a>A&&u-a<C&&z+b-3>B&&z-b-3<D)warn(name+"与"+g.name+"重叠");
@@ -163,19 +177,26 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       check(title+"限位座",axis+l.pivot,h-l.down,19,23);
       if(l.back>d-42||l.seat+axis>leaf-18)warn(title+"限位支座超出柜内");
       if(l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-l.down-z)<41))warn(title+"限位座靠近铰链");
-      reserve(title+"限位支座",X(axis+l.seat),l.back,25,24,l.down+12);
+      if(l.down<h-25){
+        reserve(title+"限位支座",X(axis+l.seat),l.back+4,l.saddle??24,24,l.down+12);
+        seat(title+"限位支座",X(axis+l.seat),l.back+4,h-top,l.saddle??24,24,l.down-top);
+      }
     }
     if(l.lift){
       check(title+"提升器",leaf+2.5-l.liftX,l.rise,16,18);
       if(l.gap>=5)warn(title+"提升器未搭接");
+      const bottom=base?.panel.bottom??1.5;
+      seat(title+"提升座",X(leaf+2.5-l.liftX),30,l.rise+5,32,16,l.rise+5-bottom);
+      if(l.rise-l.gap-(l.roller??7)<bottom+5)warn(title+"提升斜座高度不足");
     }
     if(l.sensor){
       check(title+"开关触点",l.sense,h-top-40,6,5);
-      if(l.press<l.trip)warn(title+"行程开关未触发");
-      if(l.press>l.travel)warn(title+"开关压入过量");
+      if(l.press+(l.pad??0)<l.trip)warn(title+"行程开关未触发");
+      if(l.press+(l.pad??0)>l.travel)warn(title+"开关压入过量");
       if(l.trip>l.travel)warn(title+"触发行程超过允许行程");
       const x=X(l.sense),y=t+85.8-l.press;
       reserve(title+"行程开关",x,y-19,61,54,64);
+      seat(title+"行程开关",x,y-19,h-top,61,54,64);
       for(const j of [-1,1])mark(title+"开关",x+j*rule.switchHoles/2,y);
     }
     return {hand,limit};
@@ -203,7 +224,10 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         for(const rail of support.rails)reserve("灯用扩展轨",rail.x,mid,35,long,25);
       }
     }
-    reserve("照明灯",x,y,Math.max(length,mode==="strip"?477:mode==="weld"?400:0),Math.max(mode==="weld"?44:32,depth),height+25,found);
+    seat("照明灯",x,y,h-top,length,depth,height+25+(lights.drop??4));
+    const span=mode==="strip"?477:400;
+    if(mode!=="rail"&&lights.clip&&(lights.clip<20||lights.clip>Math.min(length,span)-16))warn("灯夹间距超出灯具或支承");
+    reserve("照明灯",x,y,Math.max(length,mode==="strip"?477:mode==="weld"?400:0),Math.max(mode==="weld"?44:32,depth),height+25+(lights.drop??4),found);
   }
   leaves.forEach(({hand,limit},i)=>{
     const q=cfg.leaves[i];
@@ -219,5 +243,5 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const fault=sweep(s,q,limit,leaf,wrap,blocks);
     if(fault)warn(title+fault);
   });
-  return {config:cfg,leaves,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
+  return {config:cfg,leaves,seats,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
 }

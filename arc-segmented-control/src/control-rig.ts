@@ -7,7 +7,7 @@ import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,type Plan,type Spo
 export type Library=Partial<Record<keyof typeof refs | `rail${number}`,MeshData>>;
 export type CameraMode="whole"|"detail"|"marks";
 export type ControlScene={plan:Plan;active?:Spot;mode:CameraMode;drag?:(spot:Spot,dx:number,dy:number,first:boolean)=>void;
-  motion?:(pose:Angles)=>void;forceLight?:boolean};
+  loaded?:(assets:Library)=>void;motion?:(pose:Angles)=>void;forceLight?:boolean};
 const steel=0x8195a9,ink=0x31485f,brass=0xcc9039,teal=0x117574;
 type V=[number,number,number];
 function part(node:T.Object3D,geo:T.BufferGeometry,color:number,at:V=[0,0,0]){
@@ -83,9 +83,14 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         pin(support,4,11,[0,0,18.5],ink);
       }
       // Short return from the top attachment to the guide; no assumed holes.
-      box(support,[19,3,top-z-26],[0,13,(top-z+26)/2],steel);
-      box(support,[19,24,3],[0,4,25],steel);
-      box(support,[24,18,2],[0,9,top-z-1],ink);
+      const width=q.saddle??24;
+      for(const side of [-1,1]){
+        const x=side*(width/2-3);
+        box(support,[2,10,Math.min(15,top-z-26)],[x,7,top-z-8],ink);
+      }
+      box(support,[width-5,3,top-z-26],[0,13,(top-z+26)/2],steel);
+      box(support,[width-5,24,3],[0,4,25],steel);
+      box(support,[width,18,2],[0,9,top-z-1],ink);
       for(const x of [-13,21])pin(joint,2.2,3,[x,-22,-21],brass,"y");
       animate.push(a=>{
         const {u,v,yaw}=mechanism(s,q,a[hand]);
@@ -103,15 +108,17 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         box(cam,[3,12,21],[side*11,8,0],steel);
         pin(cam,2.2,4,[side*9,3,14],brass,"y");
       }
-      const roll=pin(wheel,7,17,[0,0,0],brass,"x");pin(wheel,2.7,28,[0,0,0],steel,"x");
+      const radius=q.roller??7;
+      const roll=pin(wheel,radius,17,[0,0,0],brass,"x");pin(wheel,2.7,28,[0,0,0],steel,"x");
       const floor=(s.structure?.panel.bottom??1.5)-q.rise;
-      const rampZ=5-q.gap-8.5*Math.hypot(1,1/3)+(3-t)/3;
+      const rampZ=5-q.gap-(radius+1.5)*Math.hypot(1,1/3)+(3-t)/3;
       const toe=floor+3,crest=rampZ+3;
       box(saddle,[32,16,3],[0,7,floor+1.5],ink).name=hand+"-foot";
       box(saddle,[32,3,crest-toe],[0,1.25,(toe+crest)/2],steel).name=hand+"-post";
+      for(const sign of [-1,1])box(saddle,[2,11,Math.max(1,crest-toe-4)],[sign*13,7,(toe+crest-4)/2],steel);
       const ramp=box(saddle,[24,19,3],[0,-9,rampZ],steel);
       ramp.name=hand+"-ramp";ramp.rotation.x=Math.atan(1/3);
-      animate.push(a=>{const z=liftStroke(s,q,a[hand]);wheel.position.z=z;roll.rotation.x=-z*3/7;});
+      animate.push(a=>{const z=liftStroke(s,q,a[hand]);wheel.position.z=z;roll.rotation.x=-z*3/radius;});
     }
     if(q.sensor&&(!detail||detail.item==="sensor")){
       const spot:Spot={item:"sensor",index};
@@ -120,6 +127,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         datum(side,[134,95,2],[q.sense,62,top+1]);
         datum(moving,[120,t,100],[q.sense-axis,t/2-rule.axisY,top-52]);
       }
+      if(q.pad)box(moving,[18,q.pad,16],[q.sense-axis,t+q.pad/2-rule.axisY,top-38],brass);
       const group=mount(side,[q.sense,y,top],spot);
       const bracket=mount(group,[-30.5,-61,-30]);
       if(assets.bracket)for(const p of assets.bracket.parts)solid(bracket,p,flag(spot)?teal:steel);
@@ -154,7 +162,8 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     const {x,y,reuse}=plan.support,spot:Spot={item:"light",index:0};
     const group=mount(root,[x,y,top],spot);
     group.name="light";
-    const depth=lamp.mount==="weld"?20:lamp.mount==="rail"?24.62:10;
+    const mountDepth=lamp.mount==="weld"?20:lamp.mount==="rail"?24.62:10;
+    const depth=mountDepth+(lamp.drop??4);
     if(!reuse||detail){
       if(lamp.mount==="weld"&&assets.holder){
         const holder=mount(group,[-200,-21.75,0]);holder.rotation.x=-Math.PI/2;
@@ -182,6 +191,15 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       }
     }
     const len=lamp.original?987:lamp.length;
+    const gap=lamp.clip||Math.min(240,len-36);
+    const xs=lamp.mount==="rail"?(plan.support.rails??[]).map(p=>p.x-x):[-gap/2,gap/2];
+    for(const u of xs){
+      const clip=mount(group,[u,lamp.mount==="weld"?-8:0,-mountDepth]);
+      clip.name="lamp-clip";
+      box(clip,[16,16,2],[0,0,-1],steel);
+      box(clip,[16,12,2],[0,0,2-depth+mountDepth-1],ink);
+      box(clip,[3,12,depth-mountDepth],[5,0,(mountDepth-depth)/2],brass);
+    }
     const materials:T.MeshStandardMaterial[]=[];
     if(lamp.original&&assets.lamp){
       const model=mount(group,[-10.5,-12,-25.5-depth]);

@@ -334,7 +334,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.crossbar)seatCrossbar(object,m.crossbar.code,m.crossbar.centre);
+  if(m.crossbar)seatCrossbar(object,m.crossbar.code,m.crossbar.centre,m.crossbar);
   else if(m.inner)placeInner(object,m.inner);
   else if(m.interior)positionInside(object,m.interior);
   else if(m.outfit)positionOutfit(object,m,false);

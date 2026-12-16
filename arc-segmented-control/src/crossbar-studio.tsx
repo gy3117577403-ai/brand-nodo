@@ -243,6 +243,10 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
               </div>
               <small>{part.size.join(" × ")} mm · 板厚 {part.gauge} mm</small>
               <fieldset disabled={!editable}>
+                <Switch label="横装侧支承" items={[["off","仅安装点"],["on","双侧支承"]]}
+                  active={part.position.support?"on":"off"} pick={key=>shift(active,{...part.position,support:key==="on"?32:0})}/>
+                {!!part.position.support&&<label>支承回边<Value label="支承回边" value={part.position.support} min={16} max={120}
+                  change={v=>shift(active,{...part.position,support:v})}/>mm</label>}
                 <label>中心距柜底<Value label="中心距柜底" value={part.centre[2]} min={0} max={spec.height}
                   change={v=>shift(active,{...part.position,lift:mm(v-spec.height/2)})}/>mm</label>
                 <input type="range" aria-label="滑动调整排高" min={bottom+cross.height/2} max={Math.max(bottom+cross.height/2,top-cross.height/2)}
@@ -257,7 +261,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
               </fieldset>
               {editable&&<div className="cross-actions">
                 {choose&&<button type="button" onClick={()=>add(part.code,true)}><Copy/>复制一排</button>}
-                <button type="button" onClick={()=>shift(active,{lift:0,offset:0})}>居中</button>
+                <button type="button" onClick={()=>shift(active,{...part.position,lift:0,offset:0})}>居中</button>
                 {choose&&<button type="button" className="inner-drop" onClick={remove}><Trash2/>移除</button>}
               </div>}
             </>}
@@ -265,7 +269,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
           <div className="fit-actions">
             {warning?<span className="fit-warning" role="alert">{warning}
               {(loadError||refreshError)&&<button type="button" onClick={refreshError?retry:reload}>重试</button>}</span>:
-              <span className="fix-note" role="status">{note||"固定支承待核 · 柜板不开孔"}</span>}
+              <span className="fix-note" role="status">{note||(part?.position.support?"左右各一件 · 待核价，不开孔":"固定支承待核 · 柜板不开孔")}</span>}
             <div><button type="button" disabled={busy} onClick={back}>{dirty?"取消":"返回"}</button>
               {editable&&<button type="button" className="fit-primary" disabled={blocked} onClick={save}>
                 <Check/>{busy?"正在应用…":!sheet?"保存默认位置":positionOnly?"应用到工程":"应用到清单"}</button>}</div>

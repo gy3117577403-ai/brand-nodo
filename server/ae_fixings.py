@@ -205,7 +205,7 @@ def plan(sheet, manual=(), override=None, stock=None):
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])
     if groups["crossbars"]:
-        layout = ae_crossbars.arrange(groups["crossbars"], spec, config.get("crossbars", {}), stock, t, extra)
+        layout = ae_crossbars.arrange(groups["crossbars"], spec, config.get("crossbars", {}), stock, t, extra, manual)
         extra["crossbars"] = layout
         issues.extend(layout["issues"])
     issues.extend(ae_structure.clearance(spec, core, gauge, extra, t))

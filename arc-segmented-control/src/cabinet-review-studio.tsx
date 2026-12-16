@@ -1,0 +1,257 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {AlertTriangle,ArrowRight,Box,CheckCircle2,ChevronRight,Download,Focus,RotateCcw,ScanLine} from "lucide-react";
+import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {materialRequest,loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
+import {CabinetBar,Switch,Value} from "./fitting-controls";
+import {FittingStage} from "./fitting-stage";
+import {useAssemblyMeshes} from "./fitting-data";
+import {planAssembly,type Plan} from "./assembly-layout";
+import {presets,type Spec,type MeshData,type Size} from "./fitting-layout";
+import type {Draft,Sheet,Step} from "./bom-data";
+import type {CabinetHole} from "./engineering-api";
+import {defaultLink,mm} from "./ae-linkage";
+import {defaultFixing} from "./fixing-layout";
+import {coreDefault} from "./structure-layout";
+import {cross} from "./crossbar-layout";
+import {defaultSettings} from "./control-layout";
+import {defaults,stock,drawings} from "./panel-layout";
+import {inspectCabinet,kinds,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
+import {choices,dimensionsOf,samplePose} from "./reference-trial";
+import "./cabinet-review.css";
+
+type Props={close:()=>void;initial:Spec;records:PriceRecord[];sheet?:Sheet;plan?:Plan;manual?:CabinetHole[];savedHoles?:CabinetHole[];cabinet?:MeshData;
+  toBom?:import("./panel-studio").OpenBom;selectPart?:(id:string)=>void};
+type Page="check"|"board"|"sample";
+const tabs:[Page,string][]=[["check","整柜检查"],["board","加工点"],["sample","候选试装"]];
+const zero:Size=[0,0,0],noManual:CabinetHole[]=[];
+const ink={"开孔":"#176da4","种焊":"#a45a18","原图":"#66748a","定位":"#13766c"};
+const heading=(q:Operation)=>q.owner+" · "+q.detail;
+const coords=(q:Operation)=>mm(q.u)+" × "+mm(q.v);
+const trialTitle="AE 联动试装";
+function trial(s:Spec,records:PriceRecord[],demo:boolean):Draft{
+  const {model,width,height,depth,hinge}=s,dual=model==="AE-202";
+  const spec={model,width,height,depth,hinge:dual?"both":hinge,door:dual?"double":"single",material:"steel",thickness:1.5,baseHeight:0};
+  const steps:Step[]=[];
+  if(demo){
+    const panel=records.find(m=>m.code===cross.panel&&m.version===1&&m.modelCode===cross.panel);
+    if(!panel)throw new Error("未匹配 1U 图纸模型，可切换到标配。");
+    const lock={...stock(s,"MS830"),drive:{...drawings.transmission}};
+    const fixing={...defaultFixing,crossbars:{[cross.panel]:[{lift:0,offset:0,support:32}]},
+      structure:{...coreDefault,controls:defaultSettings(s,true),panels:{...defaults,lock}}};
+    steps.push({type:"add",id:panel.id,qty:1,spec,units:1,reason:"试装 1U 面板"},
+      {type:"linkage",id:model,spec,units:1,settings:{...defaultLink,fixing},panelLock:true,reason:"试装门控与 MS830 传动"});
+  }
+  return {document:crypto.randomUUID(),revision:0,title:demo?trialTitle:"",spec,units:1,steps};
+}
+
+function FaceMap({board,points,selected,pick}:{board:Board;points:Operation[];selected?:Operation;pick:(q:Operation)=>void}){
+  const w=Math.max(board.width,1),h=Math.max(board.height,1),r=Math.max(w,h)/118;
+  const x=selected?.u,y=h-(selected?.v??0);
+  return <div className="audit-drawing">
+    <svg aria-label={board.name+"加工点示意"} viewBox={[-6*r,-6*r,w+12*r,h+12*r].join(" ")}>
+      <rect width={w} height={h} rx={.5*r} fill="#fafdff" stroke="#8ca4b5" strokeWidth={.22*r}/>
+      {selected&&<path d={"M0 "+y+" H"+x+" V"+h} stroke="#8ca4b5" strokeDasharray={r+" "+.5*r} strokeWidth={.23*r} fill="none"/>}
+      {points.map((q,i)=>{
+        const stroke=ink[q.kind],active=q===selected;
+        return <g key={i} transform={"translate("+q.u+" "+(h-q.v)+")"} onClick={()=>pick(q)} style={{cursor:"pointer"}}>
+          <title>{heading(q)+" · "+coords(q)}</title>
+          {q.shape==="circle"?<circle r={Math.max(q.width/2,r*.42)} fill={stroke} strokeWidth={r*.2} stroke={stroke}/>:
+          q.shape==="point"?<path d={"M-"+r+" 0 H"+r+" M0 -"+r+" V"+r} stroke={stroke} strokeWidth={.4*r}/>:
+          <rect x={-q.width/2} y={-q.height/2} width={q.width} height={q.height} rx={q.shape==="slot"?Math.min(q.width,q.height)/2:0}
+            fill={stroke} fillOpacity={.12} stroke={stroke} strokeWidth={r*.25} strokeDasharray={q.shape==="profile"?r+" "+r*.4:""}/>}
+          <circle r={2*r} fill="transparent" stroke={active?"#d67024":"none"} strokeWidth={r*.4}/>
+        </g>;
+      })}
+      <path d={"M0 "+(h-4*r)+" V"+h+" H"+4*r} fill="none" stroke="#1d716f" strokeWidth={r*.48}/>
+    </svg>
+    <div>{board.name}　{mm(w)} × {mm(h)} mm　{board.origin}</div>
+  </div>;
+}
+
+function useReferences(active:boolean){
+  const [records,set]=useState<PriceRecord[]>([]),[state,status]=useState("读取中…");
+  useEffect(()=>{
+    if(!active)return;
+    const controller=new AbortController();
+    const keys=new Set<string>(choices.flatMap(q=>[q[0],q[2]]));
+    Promise.all(modelKinds.map(k=>loadPrices(k,undefined,controller.signal))).then(data=>{
+      if(controller.signal.aborted)return;
+      const found=new Map<string,PriceRecord>();
+      for(const m of data.flatMap(q=>q.items))if(keys.has(m.code)&&m.version===1&&m.meshUrl&&
+        (m.modelCode===m.code||m.modelCode==="AE-PUR-"+m.code))found.set(m.code,m);
+      set([...found.values()]);status("");
+    }).catch(()=>{if(!controller.signal.aborted)status("请核对模型访问权限");});
+    return ()=>controller.abort();
+  },[active]);
+  return {records,state};
+}
+
+export function ReviewStudio(props:Props){
+  const {close,sheet:source,initial,records,toBom}=props;
+  const [s,resize]=useState(()=>source?initial:{...presets[initial.model],hinge:initial.hinge,width:initial.width,height:initial.height,depth:initial.depth});
+  const [example,show]=useState(!source);
+  const [data,load]=useState<{sheet:Sheet;draft?:Draft} | undefined>(source?{sheet:source}:undefined);
+  const [error,fail]=useState(""),[attempt,retry]=useState(0);
+  const [draft,transfer]=useState<Draft>();
+  const [tab,page]=useState<Page>("check");
+  const [active,pick]=useState(""),[open,door]=useState(true);
+  const [layer,filter]=useState("全部"),[face,board]=useState(""),[index,select]=useState<Operation>();
+  const [category,choose]=useState("全部");
+  const [sample,change]=useState(0),[alt,swap]=useState(false),[closeup,zoom]=useState(true);
+  const [shift,move]=useState<Size>(zero),[turn,rotate]=useState(0);
+  const current=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(source)return;
+    const ctrl=new AbortController();load(undefined);fail("");
+    try{
+      const preview=trial(s,records,example);
+      materialRequest<Sheet>("bom",preview,ctrl.signal).then(sheet=>{
+        if(!sheet.structurePlan)throw new Error("该版本缺少基础结构数据");
+        if(!ctrl.signal.aborted)load({draft:preview,sheet});
+      }).catch(e=>{if(!ctrl.signal.aborted)fail(e.message);});
+    }catch(e){fail(e instanceof Error?e.message:"清单预览失败");}
+    return ()=>ctrl.abort();
+  },[source,s,records,example,attempt]);
+  // The saved CAD mesh already contains its cuts. Only the report needs those coordinates.
+  const sheet=source??data?.sheet,manual=props.manual??props.savedHoles??noManual;
+  const plan=useMemo(()=>props.plan??(sheet?planAssembly(sheet,records):undefined),[props.plan,records,sheet]);
+  const report=useMemo(()=>sheet&&plan?inspectCabinet(sheet,plan,manual):undefined,[sheet,plan,manual]);
+  const spec=plan?.spec??s,mounts=plan?.mounts??[];
+  const {assets,errors,reload}=useAssemblyMeshes(mounts);
+  const refs=useReferences(tab==="sample");
+  const row=choices[sample];
+  const paired=useMemo(()=>refs.records.filter(m=>m.code===row[0]||m.code===row[2]).map(material=>({material})),[refs.records,row]);
+  const files=useAssemblyMeshes(paired);
+  const record=(code:string)=>paired.find(p=>p.material.code===code)?.material;
+  const model=(code:string)=>files.assets[record(code)?.id??""];
+  const code=row[alt?2:0],mesh=model(code);
+  const ghost=tab==="sample"&&mesh&&sheet?samplePose(sample,alt,mesh,spec,sheet,shift,turn,closeup):undefined;
+  const all=report?.rows??[],layers=layer==="全部"?all:all.filter(q=>q.kind===layer);
+  const boards=[...new Set(layers.map(q=>q.face))],key=boards.includes(face)?face:boards[0];
+  const points=layers.filter(q=>q.face===key),selected=index&&points.includes(index)?index:points[0];
+  const warnings=Object.entries(errors).map(([id,v])=>({level:"缺项" as const,text:(mounts.find(m=>m.material.id===id)?.material.name??id)+" · "+v}));
+  const notes:Note[]=[...warnings,...report?.notes??[]];
+  const items=category==="全部"?notes:notes.filter(q=>q.level===category);
+  const selectedMount=mounts.find(m=>m.id===active);
+  const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
+  const hit=notes.filter(q=>q.level==="干涉").length;
+  const reset=()=>{rotate(0);move(zero);};
+  function locate(q:Operation){
+    select(q);
+    requestAnimationFrame(()=>current.current?.scrollIntoView({block:"nearest"}));
+  }
+  function chooseIssue(n:Note){
+    if(n.face){page("board");filter("全部");board(n.face);select(all.find(r=>r.face===n.face&&r.id===n.point));}
+    if(n.target&&mounts.some(m=>m.id===n.target)){pick(n.target);door(true);}
+  }
+  function download(){
+    if(!report)return;
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([reviewCSV(report,spec)],{type:"text/csv;charset=utf-8"}));
+    link.download=[spec.model,spec.width,spec.height,spec.depth,"加工点复核.csv"].join("-");
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+  }
+  if(draft&&toBom)return toBom(draft,()=>transfer(undefined));
+  return <Dialog open onOpenChange={v=>{if(!v)close();}}>
+    <DialogContent className="arc-workbench-theme fit-dialog" title="整柜检查" closeLabel="关闭整柜检查">
+      <div className="fit-layout audit-layout">
+        <section className="fit-main">
+          <CabinetBar spec={source?spec:s} update={source?undefined:q=>{resize(q);pick("");select(undefined);}}/>
+          <div className="fit-work">
+            {!report||!sheet?<div className="audit-center" role="status">{error||"正在匹配清单和模型…"}
+              {error&&<button type="button" onClick={()=>retry(n=>n+1)}>重试</button>}</div>:
+              tab==="board"?(report.faces[key]?<FaceMap board={report.faces[key]} points={points} selected={selected} pick={locate}/>:<div className="audit-center">本柜没有这类加工点</div>):
+              <FittingStage spec={spec} assets={assets} mounts={mounts} cabinet={props.cabinet} linked automatic compact
+                open={tab==="sample"?sample>=3:open} setOpen={door} hideDoorButton manualHoles={props.cabinet?props.manual:manual}
+                selected={tab==="check"?selectedMount:undefined} select={pick} sample={ghost} linkage={sheet.linkage?.settings}/>}
+          </div>
+          <div className="audit-bar">
+            {tab==="check"?<>
+              <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>
+              <span>{loading?"正在加载模型…":selectedMount?.material.name||"拖动旋转 · 滚轮缩放"}</span>
+              {selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close();}}>回到该零件 <ArrowRight/></button>}
+            </>:tab==="board"?<>{selected&&<span>{selected.id}　{coords(selected)} mm</span>}
+              <button type="button" disabled={!all.length} onClick={download}><Download/>导出全部 CSV</button></>:
+              <><button type="button" onClick={()=>zoom(!closeup)}><Focus/>{closeup?"查看整柜":"查看局部"}</button><span>橙色为静态试装 · 不参与整柜检查</span></>}
+          </div>
+        </section>
+        <aside className="fit-side">
+          <Switch label="检查视图" items={tabs} active={tab} pick={v=>{page(v);if(v!=="sample"){reset();swap(false);}}}/>
+          <div className="fit-controls" key={tab}>
+            {!source&&tab==="check"&&<Switch label="试装清单" items={[["demo","联动示例"],["standard","当前标配"]]}
+              active={example?"demo":"standard"} pick={k=>{show(k==="demo");pick("");}}/>}
+            {tab==="check"&&report&&<>
+              <div className="audit-status" data-warn={hit>0||notes.some(n=>n.level==="缺项")}>
+                {hit||notes.some(n=>n.level==="缺项")?<AlertTriangle/>:<CheckCircle2/>}<div>
+                  <strong>{hit?hit+" 项空间或加工风险":notes.some(n=>n.level==="缺项")||loading?"检查数据待补齐":"开合检查未见干涉"}</strong>
+                  <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 处开孔</small>
+                </div>
+              </div>
+              <div className="audit-route">
+                <div><span>外门开合</span><b>{report.hit?"有干涉风险":spec.model==="AE-202"?"右 "+mm(report.end.right)+"° · 左 "+mm(report.end.left)+"°":mm(Math.max(report.end.left,report.end.right))+"°"}</b></div>
+                {report.swing&&<div><span>内门行程</span><b>{report.swing.limit}°</b></div>}
+                <button type="button" onClick={()=>page("board")}><ScanLine/>按板件查看加工点<ChevronRight/></button>
+              </div>
+              <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
+                <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
+              <div className="audit-list">
+                {items.map((q,i)=><button key={i} type="button" data-level={q.level}
+                  disabled={!q.face&&!mounts.some(m=>m.id===q.target)} onClick={()=>chooseIssue(q)}>
+                  <i/>{q.text}{(q.face||mounts.some(m=>m.id===q.target))&&<ChevronRight/>}</button>)}
+                {!items.length&&<small>本组暂无记录</small>}
+                {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
+              </div>
+              {!!(report.prices.length+report.kits.length)&&<details><summary>核对物料与配套</summary>
+                {report.prices.map(q=><small key={q.path}>{q.name} × {q.perUnit} · {q.price==null?"缺价":"参考价"}</small>)}
+                {report.kits.map((k,i)=><small key={i}>{k.name} × {k.perUnit} · 待核价</small>)}
+              </details>}
+              <small>按装配包络采样，检查解锁、开门、合门和回锁。试装尺寸待实物核对。</small>
+            </>}
+            {tab==="board"&&report&&<>
+              <div className="audit-tags">{["全部",...kinds].map(k=>
+                <button key={k} type="button" aria-pressed={k===layer} onClick={()=>{filter(k);select(undefined);}}>{k} {k==="全部"?all.length:all.filter(q=>q.kind===k).length}</button>)}</div>
+              <label className="audit-select">板件<select aria-label="检查板件" value={key??""} onChange={ev=>{board(ev.target.value);select(undefined);}}>
+                {boards.map(id=><option key={id} value={id}>{report.faces[id]?.name??id} · {layers.filter(q=>q.face===id).length} 处</option>)}
+              </select></label>
+              <small>坐标单位 mm · 点图或选行定位。异形孔按外框示意，导出保留轮廓。仅供核对。</small>
+              <div className="audit-points">
+                {points.map((q,i)=><button type="button" key={i} aria-pressed={selected===q}
+                  ref={selected===q?current:undefined} onClick={()=>select(q)}>
+                  <i style={{background:ink[q.kind]}}/>
+                  <span>{heading(q)}<small>{q.kind} · {q.state} · {q.id}</small></span><b>{coords(q)}</b>
+                </button>)}
+              </div>
+            </>}
+            {tab==="sample"&&<>
+              <label className="audit-select">选择候选件<select aria-label="选择候选件" value={sample} onChange={ev=>{
+                reset();swap(false);change(+ev.target.value);zoom(true);
+              }}>{choices.map((v,i)=><option value={i} key={v[0]}>{v[1]}</option>)}</select></label>
+              <div className="audit-refs">{[false,true].map(other=>{
+                const id=row[other?2:0],obj=model(id),size=dimensionsOf(obj);
+                return <button type="button" key={id} aria-pressed={alt===other} onClick={()=>{reset();swap(other);}}>
+                  <span>{other?"对照":"候选"} · {row[other?3:1]}</span><small>{id}</small>
+                  <b>{size?size.join(" × ")+" mm":refs.state||(!record(id)||files.errors[record(id)!.id]?"无可用模型":"读取中…")}</b>
+                </button>;
+              })}</div>
+              <div className="ae-size">核对{row[4]}<small>原模型外包尺寸 · 暂以外形中心定位</small></div>
+              {mesh&&<fieldset>
+                {["左右偏移","前后偏移","上下偏移"].map((label,i)=><label key={i}>{label}
+                  <Value label={label} value={shift[i]} min={-2000} max={2000} change={num=>move(shift.map((v,j)=>i===j?num:v) as Size)}/>mm</label>)}
+                <div className="audit-bar">
+                  <button type="button" onClick={()=>rotate((turn+1)%4)}>转 90°</button>
+                  <button type="button" onClick={reset}><RotateCcw/>复位</button>
+                </div>
+              </fieldset>}
+              {!!Object.keys(files.errors).length&&<button type="button" onClick={files.reload}>重试读取</button>}
+              <small>仅本次查看，退出即清除。保留柜型、标配、价格和加工方案。</small>
+            </>}
+          </div>
+          <div className="fit-actions"><button type="button" onClick={close}>返回</button>
+            {!source&&toBom&&tab==="check"&&<button type="button" className="fit-primary" disabled={!data?.draft||!!error}
+              onClick={()=>transfer(data?.draft)}><Box/>带入 BOM</button>}
+          </div>
+        </aside>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

@@ -22,7 +22,8 @@ def options(raw):
          and type(raw["mark"]) is bool, MESSAGE)
 
     def part(data, kind):
-        need(isinstance(data,dict) and data.keys()==PROFILE[kind].keys(),MESSAGE)
+        need(isinstance(data,dict) and PROFILE[kind].keys() <= data.keys()
+             <= PROFILE[kind].keys() | PROFILE["fittings"][kind].keys(),MESSAGE)
         out={}
         for k,v in data.items():
             if k=="mount":
@@ -154,6 +155,9 @@ def plan(sheet, core, manual, locks, boxes):
                 issue(name+"与"+title+"重叠")
         clearances.append((name,bounds))
 
+    seats=[]
+    def seat(part, x, y, z, a, b, c):
+        seats.append(dict(name=part, bounds=[round(v,4) for v in (x-a/2,y-b/2,z-c,x+a/2,y+b/2,z)]))
     for i,q in enumerate(cfg["leaves"]):
         hand=("left" if i else "right") if dual else spec.get("hinge","right")
         right=hand=="right"
@@ -190,23 +194,36 @@ def plan(sheet, core, manual, locks, boxes):
             if q["pivot"]<52 and any(abs(h-q["down"]-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
                 issue(title+"限位座靠近铰链")
             if q["down"]<h-25:
-                reserve(title+"限位支座",X(axis+q["seat"]),q["back"],25,24,q["down"]+12)
+                span=q.get("saddle",24)
+                reserve(title+"限位支座",X(axis+q["seat"]),q["back"]+4,span,24,q["down"]+12)
+                seat(title+"限位支座",X(axis+q["seat"]),q["back"]+4,h-top,span,24,q["down"]-top)
+                mounts[f"限位上支座 {span:g} mm（试装）"]+=1
             mounts["门限位器 2519.000（参考）"]+=1
         if q["lift"]:
             check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
             if q["gap"]>=5:
                 issue(title+"提升器未搭接")
-            mounts["门提升器（示意）"]+=1
+            radius=q.get("roller",7)
+            x=X(width+2.5-q["liftX"])
+            seat(title+"提升座",x,30,q["rise"]+5,32,16,q["rise"]+5-core["panel"]["bottom"])
+            if q["rise"]-q["gap"]-radius < core["panel"]["bottom"]+5:
+                issue(title+"提升斜座高度不足")
+            mounts[f"门提升器 Ø{2*radius:g} 滚轮（示意）"]+=1
+            mounts["提升斜座（试装）"]+=1
         if q["sensor"]:
             check(title+"开关触点",q["sense"],h-top-40,6,5)
-            if q["press"]<q["trip"]:
+            pad=q.get("pad",0)
+            if pad:
+                mounts[f"行程开关触片 {pad:g} mm（试装）"]+=1
+            if q["press"]+pad<q["trip"]:
                 issue(title+"行程开关未触发")
-            if q["press"]>q["travel"]:
+            if q["press"]+pad>q["travel"]:
                 issue(title+"开关压入过量")
             if q["trip"]>q["travel"]:
                 issue(title+"触发行程超过允许行程")
             x,y=X(q["sense"]),t+85.8-q["press"]
-            reserve(title+"行程开关",x,y-19,61,54,64)
+            reserve(title+"行程开关",x,y-19,61,54,64)  # Contact travel is checked on the moving leaf.
+            seat(title+"行程开关",x,y-19,h-top,61,54,64)
             for sign in (-1,1):
                 weld(title+"开关",x+sign*PROFILE["switchHoles"]/2,y)
             mounts["行程开关（参考）"]+=1
@@ -251,7 +268,13 @@ def plan(sheet, core, manual, locks, boxes):
                     reserve("灯用扩展轨",r["x"],mid,35,rail,25)
                 mounts[f"顶部扩展轨 L{rail:g}（推荐待核）"]+=2
         reserve("照明灯",x,y,max(length,477 if mode=="strip" else 400 if mode=="weld" else 0),
-                max(44 if mode=="weld" else 32,depth),height+25,reuse)
+                max(44 if mode=="weld" else 32,depth),height+25+lamp.get("drop",4),reuse)
+        span=400 if mode=="weld" else 477 if mode=="strip" else length
+        gap=lamp.get("clip") or min(240,min(length,span)-36)
+        if mode!="rail" and not 20<=gap<=min(span,length)-16:
+            issue("灯夹间距超出灯具或支承")
+        seat("照明灯",x,y,h-top,length,depth,height+25+lamp.get("drop",4))
+        mounts["灯具连接夹（试装）"]+=2
         mounts["照明灯（原长参考）" if lamp["original"] else f"短灯 {length:g} mm（示意）"]+=1
     for q,side in zip(cfg["leaves"],leaves):
         if not q["stop"]:
@@ -268,6 +291,11 @@ def plan(sheet, core, manual, locks, boxes):
         fault=sweep(q,t,side["limit"],width,d,wrap,swept)
         if fault:
             issue(title+fault)
+    for part in fixture.get("crossbars",{}).get("parts",[]):
+        for bounds in part.get("supports",()):
+            for seat_part in seats:
+                if ae_interior.overlap(bounds,seat_part["bounds"]):
+                    issue("横装侧支承与"+seat_part["name"]+"重叠")
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
         mounts["顶板配套紧固件（待核）"]+=len(marks)
@@ -277,7 +305,7 @@ def plan(sheet, core, manual, locks, boxes):
     if cfg["mark"] and marks:
         body=[spec,wrap,top,t,{k:v for k,v in cfg.items() if k!="approved"},marks]
         token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
-    return dict(leaves=leaves,support=support,marks=marks,notes=notes,issues=issues,check=token,
+    return dict(leaves=leaves,seats=seats,support=support,marks=marks,notes=notes,issues=issues,check=token,
                 pending=bool(token and token!=cfg.get("approved")),config=cfg,
                 kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k else "件") for k,n in mounts.items()])
 
@@ -295,6 +323,9 @@ def describe(data):
             actions.append("提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
         if leaf["sensor"]:
             actions.append("开关 {sense:g} 压入 {press:g} 触发 {trip:g} 行程 {travel:g}".format(**leaf))
+        for key,display,enabled in (("saddle","上座宽","stop"),("roller","滚轮半径","lift"),("pad","触片厚度","sensor")):
+            if leaf[enabled] and key in leaf:
+                actions.append(f"{display} {leaf[key]:g}")
         if actions:
             parts.append(("左门 " if geometry["hand"]=="left" else "右门 ")+"、".join(actions))
     lamp=cfg["light"]
@@ -302,6 +333,9 @@ def describe(data):
         label={"weld":"灯支架","strip":"安装条","rail":"扩展轨"}[lamp["mount"]]
         s=data["support"]
         parts.append(("原长灯" if lamp["original"] else f'短灯 {lamp["length"]:g}')+f' · {label} {s["x"]:g}/{s["y"]:g}')
+        if "drop" in lamp or "clip" in lamp:
+            gap=lamp.get("clip") if lamp["mount"]!="rail" else 0
+            parts.append("灯夹间距 "+(f"{gap:g}" if gap else "自动")+f' · 下伸 {lamp.get("drop",4):g}')
     if data["marks"]:
         parts.append(str(len(data["marks"]))+" 处顶板种焊"+("待核" if data["pending"] else "已核" if data["check"] else "仅定位"))
     return "，".join(parts) or "未选"

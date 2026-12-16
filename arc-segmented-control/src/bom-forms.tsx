@@ -1,3 +1,4 @@
+import {sizing} from "./structure-layout";
 import {initialCount} from "./fixing-layout";
 import { useState } from "react";
 import { Check, ChevronLeft, Minus, Plus, X } from "lucide-react";
@@ -33,6 +34,8 @@ export function Params({draft,info,snapshot,disabled,patch,freezeModel}:{
   const spec=draft.spec;
   const set=(v:Partial<Cabinet>)=>patch({spec:{...spec,...v}});
   const door=doors[spec.model]||spec.door;
+  const dims=/^AE-(101|202)$/.test(spec.model)&&[spec.width,spec.height,spec.depth].every(v=>v>0)?sizing(spec):null;
+  const recommended=dims?.suggested;
   function input(k:"width"|"height"|"depth"|"thickness"|"baseHeight",label:string) {
     return <label>{label}<input type="number" step="any" min={k==="baseHeight"?0:.01} max={100000}
       value={Number.isFinite(spec[k])?spec[k]:""} onChange={e=>set({[k]:e.target.valueAsNumber})}/></label>;
@@ -45,6 +48,11 @@ export function Params({draft,info,snapshot,disabled,patch,freezeModel}:{
     <div><span>柜体尺寸 <small>mm</small></span>
       <div className="bom-dims">{input("width","宽 W")}{input("height","高 H")}{input("depth","深 D")}</div>
     </div>
+    {dims&&<div className="ae-size"><div>
+      <strong>{recommended?recommended==="AE-101"?"推荐单门":"推荐双门":"单双门自选"}</strong>
+      {recommended&&recommended!==spec.model&&!freezeModel&&models(info).some(m=>m.code===recommended)&&!snapshot?
+        <button type="button" onClick={()=>set({model:recommended})}>切换 {recommended}</button>:<span>围板建议 {dims.range} mm</span>}
+    </div>{(spec.thickness<dims.minimum||spec.thickness>1.5)&&!snapshot&&<button type="button" onClick={()=>set({thickness:1.5})}>围板、顶底板改用 1.5 mm</button>}</div>}
     <label>柜体材质<select value={spec.material} onChange={e=>set({material:e.target.value})}>
       <Choices values={options.material}/></select></label>
     <div><span>柜体台数</span><Counter label="柜体台数" unit="台" value={draft.units} update={units=>patch({units})}/></div>

@@ -1,3 +1,4 @@
+import {drawings,transmission} from "./panel-layout";
 import { Matrix3, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import { axisOf } from "./hinge-layout";
@@ -68,6 +69,8 @@ function cabinetParts(mounts:Mount[]){
   const fixed:Part[]=[];
   for(const m of mounts)if(m.interior||m.inner||m.crossbar){
     const [x,y,z,X,Y,Z]=(m.interior??m.inner??m.crossbar!).bounds;
+    for(const [a,b,c,A,B,C] of m.crossbar?.supports??[])
+      fixed.push(part("横装侧支承",(a+A)/2,(b+B)/2,(c+C)/2,A-a,B-b,C-c,m));
     fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
   }
   return fixed;
@@ -147,9 +150,15 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(m.hardware==="seal")fixed.push(part("中缝密封件",m.x,m.sealDepth!,m.y,m.w,m.size[2],m.h,m));
     if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
   }
+  const panels=core?.panels?.config;
+  const drive=panels&&transmission(panels.lock,h);
+  for(const q of core?.controls?.seats??[]){
+    const [x,y,z,X,Y,Z]=q.bounds;
+    fixed.push(part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z));
+  }
   const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
   const pads=core&&dual?fixed.filter(p=>p.item?.hardware==="seal"):[];
-  const active=!!locks.length||!!(inside.length&&neighbours.length)||!!pads.length;
+  const active=!!locks.length||!!neighbours.length||!!pads.length||!!drive||!!panels?.vents.length;
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
   function at(pose:Pose):Contact|undefined {
     if(!active)return;
@@ -174,9 +183,36 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       }
       for(const m of neighbours)if(m.hand===hand) {
         const moving=move(attachment(m,t));
-        for(const q of inside)if(moving.box.intersectsOBB(q.box))
+        // A legacy mesh without a structural plan supplies no validated frame envelope.
+        for(const q of core?fixed:inside)if(moving.box.intersectsOBB(q.box))
           return {id:m.id,other:q.item?.id,label:moving.name+"与"+q.name,pose};
         obstacles.push(moving);
+      }
+      if(panels){
+        const moving:Part[]=[];
+        const right=hand==="right",face=dual&&right?"door_right":"door";
+        const main=dual?right:true;
+        if(main&&drive){
+          const x=right?panels.lock.edge:w-panels.lock.edge;
+          moving.push(part("MS830 传动盒",x,(t+22)/2,h*panels.lock.top/100-32,24,22-t,122));
+          for(const sign of [1,-1]){
+            const r=sign>0?drive.upper:drive.lower;
+            moving.push(part("MS830 传动杆",x,drawings.gear.depth,(r.start+r.end)/2-sign*pose.release*drive.stroke,8,5,r.length),
+              part("MS830 导向座",x,(t+21)/2,r.guide,24,21-t,14));
+          }
+        }
+        for(const v of panels.vents)if(v.face===face){
+          const row=drawings.vents[v.model],a=row.pitch+10;
+          const d=v.kit==="filter"?0:Math.min(32,row.size*.26)+(v.model===5&&v.kit==="pair"?8:0);
+          const out=v.kit==="fan"?0:8;
+          moving.push(part("门板通风件",w*(right?100-v.x:v.x)/100,(t+d-out)/2,h*v.z/100,a,t+d+out,a));
+        }
+        for(const component of moving){
+          move(component);
+          for(const q of obstacles)if(q.panel!==hand&&component.box.intersectsOBB(q.box))
+            return {id:"panels",other:q.item?.id,label:component.name+"与"+q.name,pose};
+        }
+        obstacles.push(...moving);
       }
       for(const m of locks)if(m.hand===hand) {
         for(const p of hardware(spec,m,pose.release,cfg))parts.push(move(p));
