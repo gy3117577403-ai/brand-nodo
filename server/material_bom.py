@@ -509,7 +509,9 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             ae_panels.attach(result,parts=project_parts)
             work = result["structurePlan"]["panels"]
             result["warnings"].extend(x for x in work["issues"] if x not in result["warnings"])
-            if work["kits"]:
+            controls=result["structurePlan"].get("controls",{})
+            result["warnings"].extend(x for x in controls.get("issues",[]) if x not in result["warnings"])
+            if work["kits"] or controls.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

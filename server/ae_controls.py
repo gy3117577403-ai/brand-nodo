@@ -1,0 +1,307 @@
+"""AE door hardware. Only signed top weld marks may leave the preview.
+The mechanism uses a fixed pin and a pivot on the moving leaf, never a scaled arm.
+"""
+from collections import Counter
+from hashlib import sha256
+import json
+from math import sin, cos, hypot, radians, ceil
+
+import ae_interior
+from material_fittings import AE_PROFILE
+from workspace_common import encoded, need
+
+PROFILE = AE_PROFILE["controls"]
+LAMP = AE_PROFILE["interior"]["lamp"]
+STRIP = AE_PROFILE["interior"]["strip"]
+MESSAGE = "请核对门控与照明设置。"
+
+
+def options(raw):
+    need(isinstance(raw, dict) and raw.keys()-{"approved"} == {"leaves","light","mark"}
+         and isinstance(raw["leaves"],list) and 1 <= len(raw["leaves"]) <= 2
+         and type(raw["mark"]) is bool, MESSAGE)
+
+    def part(data, kind):
+        need(isinstance(data,dict) and data.keys()==PROFILE[kind].keys(),MESSAGE)
+        out={}
+        for k,v in data.items():
+            if k=="mount":
+                need(v in ("weld","strip","rail"),MESSAGE)
+            elif k in PROFILE["limits"]:
+                low,high=PROFILE["limits"][k]
+                need(type(v) in (int,float) and low<=v<=high,MESSAGE)
+                v=round(float(v),4)
+            else:
+                need(type(v) is bool,MESSAGE)
+            out[k]=v
+        return out
+    result=dict(mark=raw["mark"], leaves=[part(d,"leaf") for d in raw["leaves"]],light=part(raw["light"],"light"))
+    if "approved" in raw:
+        need(isinstance(raw["approved"],str) and len(raw["approved"])==64,MESSAGE)
+        result["approved"]=raw["approved"]
+    return result
+
+
+def joint(leaf, gauge, angle):
+    a=radians(angle)
+    x, y=leaf["pivot"],gauge+PROFILE["pinY"]-PROFILE["axisY"]
+    u,v=x*cos(a)+y*sin(a), y*cos(a)-x*sin(a)
+    return u, v+PROFILE["axisY"]
+
+
+def arm(leaf, gauge, angle):
+    u,v=joint(leaf,gauge,angle)
+    return hypot(u-leaf["seat"],v-leaf["back"])
+
+
+def sweep(leaf, gauge, limit, width, depth, wrap, blocks):
+    # Sweep the unscaled 150 x 18 link through intermediate door poses. Bounds
+    # here are clearance envelopes, never a source of drilling coordinates.
+    axis=7.1+gauge
+    end=min(leaf["angle"],limit)
+    for i in range(ceil(end)+1):
+        u,v=joint(leaf,gauge,min(end,i))
+        dx,dy=leaf["seat"]-u,leaf["back"]-v
+        length=hypot(dx,dy)
+        if length<1e-6:
+            return "滑槽与门销重合"
+        dx,dy=dx/length,dy/length
+        x=axis+u
+        tail=x+142*dx
+        if tail<wrap+9 or tail>width-4 or v+142*dy>depth-wrap-9:
+            return "限位臂摆动超出柜内"
+        for title,left,front,right,rear in blocks:
+            lo,hi=-8,142
+            for initial,delta,a,b in ((x,dx,left-9,right+9),(v,dy,front-9,rear+9)):
+                if abs(delta)<1e-8:
+                    if initial<a or initial>b:
+                        hi=lo-1
+                    continue
+                t0,t1=(a-initial)/delta,(b-initial)/delta
+                lo,hi=max(lo,min(t0,t1)),min(hi,max(t0,t1))
+            if lo<=hi:
+                return "限位臂摆动与"+title+"重叠"
+    return ""
+
+
+def reach(leaf, gauge):
+    lo,hi=PROFILE["slot"]
+    # Check both ends of the guide and the sweep between them, including intermediate extrema.
+    def fits(a):
+        return lo-1e-6 <= arm(leaf,gauge,a) <= hi+1e-6
+    if not fits(0):
+        return 0
+    for i in range(1,ceil(147.6*4)+1):
+        a=min(147.6,i/4)
+        if not fits(a):
+            low,high=(i-1)/4,a
+            for _ in range(18):
+                mid=(low+high)/2
+                if fits(mid):
+                    low=mid
+                else:
+                    high=mid
+            return int(low*10)/10
+    return 147.6
+
+
+def plan(sheet, core, manual, locks, boxes):
+    spec=sheet["spec"]
+    dual=spec["model"]=="AE-202"
+    cfg=core["config"]["controls"]
+    need(len(cfg["leaves"])==(2 if dual else 1),"请按当前柜型重新选择门控。")
+    w,h,d=(spec[k] for k in ("width","height","depth"))
+    width=w/(2 if dual else 1)-5
+    t,top,wrap=core["gauge"]["door"],core["panel"]["top"],core["wrap"]
+    axis=7.1+t
+    fixture=sheet.get("fixingPlan") or {}
+    interior=fixture.get("interior",{}).get("parts",[])
+    lamp=cfg["light"]
+    panels=core.get("panels",{})
+    brace=panels.get("brace",{"inset":31})
+    mounts=Counter()
+    leaves,marks,issues,notes,clearances=[],[],[],[],[]
+    def issue(msg):
+        if msg not in issues:
+            issues.append(msg)
+
+    def weld(owner,x,y):
+        u=round((w-x if not dual and spec.get("hinge")=="right" else x)-wrap,4)
+        v=round(d-wrap-.1-y,4)
+        if min(u,w-2*wrap-u,v,d-wrap-24.1-v)<8:
+            issue(owner+"种焊点靠近顶板折边")
+        if any(hypot(s["u"]-u,s["v"]-v)<12 for s in marks):
+            issue(owner+"种焊点重叠")
+        marks.append(dict(owner=owner,x=round(x,4),y=round(y,4),u=u,v=v))
+
+    # All top obstacles and welds share the physical (outside left, front) frame.
+    blocks=ae_interior.obstacles(spec,manual,wrap,fixture.get("stations",()),fixture.get("outfit"))
+    def reserve(name,x,y,a,b,height,ignore=()):
+        bounds=[x-a/2,y-b/2,h-top-height,x+a/2,y+b/2,h-top]
+        if bounds[0]<wrap or bounds[3]>w-wrap or bounds[1]<20 or bounds[4]>d-26:
+            issue(name+"超出顶部净空")
+        for k in blocks:
+            if k["face"]=="top" and abs(k["u"]-x)<(a+k["a"])/2 and abs(k["y"]-y)<(b+k["b"])/2:
+                issue(name+"与"+k["title"]+"重叠")
+        for key in ("interior","innerDoor","crossbars"):
+            for p in fixture.get(key,{}).get("parts",[]):
+                if p not in ignore and ae_interior.overlap(bounds,p["bounds"]):
+                    issue(name+"与"+p.get("name","柜内件")+"重叠")
+        for title,area in clearances:
+            if name=="照明灯" and title=="灯用扩展轨":
+                continue
+            if ae_interior.overlap(bounds,area):
+                issue(name+"与"+title+"重叠")
+        clearances.append((name,bounds))
+
+    for i,q in enumerate(cfg["leaves"]):
+        hand=("left" if i else "right") if dual else spec.get("hinge","right")
+        right=hand=="right"
+        face="door_right" if dual and right else "door"
+        title="右门" if dual and right else "左门" if dual else "门板"
+        def X(x):
+            return w-x if right else x
+        def check(name,x,z,a,b):
+            u=x-2.5
+            rect=(u-a,z-b-3,u+a,z+b-3)
+            if min(u-a,width-u-a,z-b,h-z-b)<20:
+                issue(name+"靠近门折边")
+            for side,area,label in boxes:
+                if side==face and min(rect[2],area[2])>max(rect[0],area[0]) and min(rect[3],area[3])>max(rect[1],area[1]):
+                    issue(name+"与"+label+"重叠")
+            for m in locks:
+                if m.get("face")==face and "u" in m and abs(m["u"]-u)<a+19 and (
+                        m["kind"]=="MS821" or abs(m["y"]+3-z)<b+19):
+                    issue(name+"与锁具或锁杆重叠")
+            for hole in manual:
+                if hole["face"]==face and abs(hole["u"]-u)<a+hole.get("width",hole.get("diameter",0))/2 and abs(hole["v"]+3-z)<b+hole.get("height",hole.get("diameter",0))/2:
+                    issue(name+"与已有孔 "+hole["id"]+" 重叠")
+            if min(abs(u-brace["inset"]),abs(width-u-brace["inset"]-(35 if dual else 0)))<a+7:
+                issue(name+"与门内弯角件重叠")
+        limit=147.6
+        if q["stop"]:
+            limit=reach(q,t)
+            if q["angle"]>limit:
+                issue(title+f"限位槽行程不足，最多 {limit:g}°")
+            check(title+"限位座",axis+q["pivot"],h-q["down"],19,23)
+            # The stationary slider is held by a reference support, not drilled.
+            if q["back"]>d-42 or q["seat"]+axis>width-18:
+                issue(title+"限位支座超出柜内")
+            if q["pivot"]<52 and any(abs(h-q["down"]-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
+                issue(title+"限位座靠近铰链")
+            if q["down"]<h-25:
+                reserve(title+"限位支座",X(axis+q["seat"]),q["back"],25,24,q["down"]+12)
+            mounts["门限位器 2519.000（参考）"]+=1
+        if q["lift"]:
+            check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
+            if q["gap"]>=5:
+                issue(title+"提升器未搭接")
+            mounts["门提升器（示意）"]+=1
+        if q["sensor"]:
+            check(title+"开关触点",q["sense"],h-top-40,6,5)
+            if q["press"]<q["trip"]:
+                issue(title+"行程开关未触发")
+            if q["press"]>q["travel"]:
+                issue(title+"开关压入过量")
+            if q["trip"]>q["travel"]:
+                issue(title+"触发行程超过允许行程")
+            x,y=X(q["sense"]),t+85.8-q["press"]
+            reserve(title+"行程开关",x,y-19,61,54,64)
+            for sign in (-1,1):
+                weld(title+"开关",x+sign*PROFILE["switchHoles"]/2,y)
+            mounts["行程开关（参考）"]+=1
+            mounts["开关支架 FJ.JP.XCZJ.30（AE 待核）"]+=1
+        leaves.append(dict(hand=hand,limit=limit))
+    support=None
+    if lamp["enabled"]:
+        mode=lamp["mount"]
+        name={"weld":"灯支架","strip":"安装条","rail":"扩展轨"}[mode]
+        codes=[LAMP] if mode=="weld" else [STRIP] if mode=="strip" else ae_interior.RAILS
+        found=[v for v in interior if v["code"] in codes and v["position"]["face"]=="top"]
+        x,y=w/2+lamp["offset"],d*lamp["at"]/100
+        reuse=found[:2 if mode=="rail" else 1]
+        if mode=="rail" and len(reuse)==1:
+            issue("顶部扩展轨需成对支承")
+        if reuse:
+            x=sum(v["u"] for v in reuse)/len(reuse)
+            y=sum(v["y"] for v in reuse)/len(reuse)
+        elif mode!="rail":
+            mounts["灯支架 "+LAMP if mode=="weld" else "安装条 "+STRIP]+=1
+        support=dict(x=round(x,4),y=round(y,4),reuse=bool(reuse))
+        if mode=="weld":
+            for sign in (-1,1):
+                weld("灯支架",x+sign*AE_PROFILE["interior"]["lampPitch"]/2,y+13.75)
+        else:
+            notes.append(name+"固定配合待核，不另焊顶板")
+        length,depth,height=PROFILE["lightSize"] if lamp["original"] else (lamp["length"],32,24)
+        if mode=="rail":
+            rail=ae_interior.limits(spec,{},wrap)["top"]["recommended"]
+            if reuse:
+                support["rails"]=[dict(x=p["u"],y=p["y"],length=p["size"][1]) for p in reuse]
+                if any(abs(p["u"]-x)+12>length/2 or abs(p["y"]-y)+16>p["size"][1]/2 for p in reuse):
+                    issue("灯具未搭接两根扩展轨")
+            elif not rail:
+                issue("柜内净深不足，放不下顶部扩展轨")
+            else:
+                span,mid=min(90,(length-36)/2),(d-5)/2
+                support["rails"]=[dict(x=round(x+i*span,4),y=mid,length=rail) for i in (-1,1)]
+                if abs(mid-y)+16>rail/2:
+                    issue("照明灯超出扩展轨支承范围")
+                for r in support["rails"]:
+                    reserve("灯用扩展轨",r["x"],mid,35,rail,25)
+                mounts[f"顶部扩展轨 L{rail:g}（推荐待核）"]+=2
+        reserve("照明灯",x,y,max(length,477 if mode=="strip" else 400 if mode=="weld" else 0),
+                max(44 if mode=="weld" else 32,depth),height+25,reuse)
+        mounts["照明灯（原长参考）" if lamp["original"] else f"短灯 {length:g} mm（示意）"]+=1
+    for q,side in zip(cfg["leaves"],leaves):
+        if not q["stop"]:
+            continue
+        right=side["hand"]=="right"
+        title=("右门" if right else "左门") if dual else "门板"
+        z=h-q["down"]
+        swept=[]
+        for name,(x0,y0,z0,x1,y1,z1) in clearances:
+            if z0-2<=z<=z1+2 and name!=title+"限位支座":
+                swept.append((name,w-x1 if right else x0,y0,w-x0 if right else x1,y1))
+        if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
+            swept.append(("铰链",0,-3,23,34))
+        fault=sweep(q,t,side["limit"],width,d,wrap,swept)
+        if fault:
+            issue(title+fault)
+    if marks and cfg["mark"]:
+        mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
+        mounts["顶板配套紧固件（待核）"]+=len(marks)
+    if any(q["stop"] or q["lift"] for q in cfg["leaves"]):
+        notes.append("限位及提升器只定位，不在门板和柜框开孔")
+    token=""
+    if cfg["mark"] and marks:
+        body=[spec,wrap,top,t,{k:v for k,v in cfg.items() if k!="approved"},marks]
+        token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
+    return dict(leaves=leaves,support=support,marks=marks,notes=notes,issues=issues,check=token,
+                pending=bool(token and token!=cfg.get("approved")),config=cfg,
+                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k else "件") for k,n in mounts.items()])
+
+
+def describe(data):
+    if not data:
+        return "未选"
+    cfg=data["config"]
+    parts=[]
+    for leaf,geometry in zip(cfg["leaves"],data["leaves"]):
+        actions=[]
+        if leaf["stop"]:
+            actions.append("限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**leaf))
+        if leaf["lift"]:
+            actions.append("提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
+        if leaf["sensor"]:
+            actions.append("开关 {sense:g} 压入 {press:g} 触发 {trip:g} 行程 {travel:g}".format(**leaf))
+        if actions:
+            parts.append(("左门 " if geometry["hand"]=="left" else "右门 ")+"、".join(actions))
+    lamp=cfg["light"]
+    if lamp["enabled"]:
+        label={"weld":"灯支架","strip":"安装条","rail":"扩展轨"}[lamp["mount"]]
+        s=data["support"]
+        parts.append(("原长灯" if lamp["original"] else f'短灯 {lamp["length"]:g}')+f' · {label} {s["x"]:g}/{s["y"]:g}')
+    if data["marks"]:
+        parts.append(str(len(data["marks"]))+" 处顶板种焊"+("待核" if data["pending"] else "已核" if data["check"] else "仅定位"))
+    return "，".join(parts) or "未选"

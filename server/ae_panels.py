@@ -7,6 +7,7 @@ import json
 from math import floor
 
 import engineering_openings as openings
+import ae_controls
 import material_fittings
 from workspace_common import encoded, need
 
@@ -273,22 +274,38 @@ def describe(plan):
     return "，".join(data)
 
 
+def controls(sheet,core,manual,parts,locks):
+    if "controls" not in core["config"]:
+        return None
+    boxes=list(occupied_boxes(sheet,parts))
+    boxes.extend((g["face"],g["bounds"],g["name"]) for g in core["panels"]["groups"])
+    work=ae_controls.plan(sheet,core,manual,locks,boxes)
+    core["controls"]=work
+    return work
+
+
 def attach(sheet, manual=(), parts=()):
     core=sheet.get("structurePlan")
     if not core:
         return
     data=plan(sheet,core,manual,sheet.get("lockPlan",()),sheet.get("fixingPlan"),parts)
     sheet["structurePlan"]=dict(core,panels=data)
+    controls(sheet,sheet["structurePlan"],manual,parts,sheet.get("lockPlan",()))
 
 
 def apply(payload, sheet, value, initial):
     params=payload["parameters"]
-    if "panels" not in sheet.get("structurePlan",{}) and "panels" not in value["config"]:
+    if "panels" not in sheet.get("structurePlan",{}) and "panels" not in value["config"] and "controls" not in value["config"]:
         return
     linked=set(params.get("lockHoleIds",()))
     manual=[h for h in params["holes"] if h["id"] not in linked]
     data=plan(sheet,value,manual,payload.get("lockPlan",sheet.get("lockPlan",())),sheet.get("fixingPlan"),payload.get("assembly",()))
     value["panels"]=data
+    work=controls(sheet,value,manual,payload.get("assembly",()),payload.get("lockPlan",sheet.get("lockPlan",())))
+    if work and (work["issues"] or work["pending"]):
+        need(initial," · ".join(work["issues"]) or "请技术岗核对顶板种焊位置，或改为仅定位。")
+    elif work and work["check"] and "structureMachining" in params:
+        params["structureMachining"]["topMarks"]=[[p["u"],p["v"]] for p in work["marks"]]
     if data["issues"] or data["pending"]:
         need(initial," · ".join(data["issues"]) or "请技术岗核对图纸孔组后再生成。")
         data["holes"]=[]

@@ -4,7 +4,7 @@ import { kindOf, recommended } from "./lock-pattern";
 import { advance, closed, goalPose, motionLabel, samePose, type Pose, type TrialMotion } from "./lock-motion";
 import { createClearance, contactText, type Contact } from "./lock-clearance";
 
-type Inputs={spec:Spec;mounts:Mount[];angles?:Angles;open:boolean;released:boolean;trial:TrialMotion};
+type Inputs={sequence?:boolean;spec:Spec;mounts:Mount[];angles?:Angles;open:boolean;released:boolean;trial:TrialMotion};
 export type Reading={phase:string;warning?:string;tip?:string};
 
 export function playback(report:(r:Reading)=>void) {
@@ -17,9 +17,9 @@ export function playback(report:(r:Reading)=>void) {
       pose=stop;
     }
   }
-  function update({spec,mounts,angles,open,released,trial}:Inputs,axis:{x:number;y:number}) {
+  function update({spec,mounts,angles,open,released,trial,sequence}:Inputs,axis:{x:number;y:number}) {
     const next=goalPose(spec,open,released,angles);
-    independent=!!angles;
+    independent=!!angles&&!sequence;
     hasLocks=mounts.some(m=>kindOf(m));
     const inspect=hasLocks||mounts.some(m=>m.interior||m.inner||m.crossbar)&&mounts.some(m=>!m.hardware);
     const key=inspect?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,

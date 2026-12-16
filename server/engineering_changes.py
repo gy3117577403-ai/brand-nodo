@@ -17,6 +17,7 @@ import ae_fixings
 import ae_crossbars
 import ae_structure
 import ae_panels
+import ae_controls
 from workspace_common import encoded, need, string
 
 
@@ -238,6 +239,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
                 f" · {rule['turn']*90}° · {mode}{status}")
 
     append("基础结构", *(ae_structure.describe(p.get("structurePlan")) for p in (previous, proposal)))
+    append("门控与照明", *(ae_controls.describe(p.get("structurePlan",{}).get("controls")) for p in (previous,proposal)))
     append("门板与通风", *(ae_panels.describe(p.get("structurePlan",{}).get("panels")) for p in (previous,proposal)))
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
     if any(p.get("crossbars") for p in plans):

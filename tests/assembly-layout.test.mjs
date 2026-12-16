@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(["./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -32,6 +32,8 @@ const core=await import("../arc-segmented-control/src/structure-layout.ts");
 const {detailModel}=await import("../arc-segmented-control/src/structure-geometry.ts");
 const panels=await import("../arc-segmented-control/src/panel-layout.ts");
 const panelMesh=await import("../arc-segmented-control/src/panel-geometry.ts");
+const devices=await import("../arc-segmented-control/src/control-layout.ts");
+const {buildRig,focusPoint}=await import("../arc-segmented-control/src/control-rig.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -114,6 +116,123 @@ test("Optional sleeves replace welds and stay concentric through rotation",()=>{
       assert.ok(count>12);
     }
     disposeTree(base);
+  }
+});
+
+test("AE limit linkage respects slot travel throughout either hand and alternating leaves",()=>{
+  for(const hand of ["left","right"]){
+    const s={...spec,hinge:hand}, c=devices.defaultSettings(s,true);
+    const p=devices.plan(s,c);
+    assert.deepEqual(p.issues,[]);
+    const limit=p.leaves[0].limit;
+    assert.ok(110<limit&&limit<120);
+    for(let a=0;a<=limit;a+=.5){
+      const {span}=devices.mechanism(s,c.leaves[0],a);
+      assert.ok(span>=24&&span<=120);
+    }
+    const result=devices.limitAngles(s,p,{left:140,right:140});
+    assert.equal(result[hand],110);
+    c.leaves[0].angle=120;
+    assert.match(devices.plan(s,c).issues[0],/行程不足/);
+    assert.equal(devices.limitAngles(s,p,{left:140,right:140})[hand],limit);
+    c.leaves[0].angle=90;
+    c.leaves[0].down=60;
+    assert.match(devices.plan(s,c).issues.join(),/摆动/);
+  }
+});
+test("AE rig keeps each fixed slider on its moving arm, rotates the lift and moves the plunger",()=>{
+  const s={...spec,model:"AE-202",width:1000};
+  const cfg=devices.defaultSettings(s,true);
+  const plan=devices.plan(s,cfg);
+  assert.deepEqual(plan.issues,[]);
+  const rig=buildRig(s,plan,{}),root=rig.root;
+  const get=key=>root.getObjectByName(key);
+  const lamp=get("light").children.find(v=>v.isSpotLight);
+  root.updateMatrixWorld(true);
+  for(const hand of ["left","right"]){
+    const bounds=name=>{
+      const m=get(hand+"-"+name);
+      m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld);
+    };
+    const foot=bounds("foot"),post=bounds("post"),ramp=bounds("ramp");
+    assert.equal(foot.min.z,1.5);
+    assert.ok(Math.abs(foot.max.z-post.min.z)<1e-5 && post.intersectsBox(ramp));
+  }
+  assert.equal(lamp.intensity,0);
+  assert.equal(get("right-plunger").position.x,-2);
+  assert.equal(get("right-follower").position.z,4);
+  for(const hand of ["left","right"]){
+    for(const angle of [0,.2,25,90,110]){
+      const angles={...closed,[hand]:angle};
+      rig.pose(angles);
+      root.updateMatrixWorld(true);
+      const slider=get(hand+"-slider"),arm=get(hand+"-arm");
+      const v=arm.worldToLocal(slider.getWorldPosition(slider.position.clone()));
+      assert.ok(Math.abs(v.y)<1e-6&&v.x<-24&&v.x>=-120);
+      assert.equal(lamp.intensity>0,devices.lit(s,cfg,angles));
+      assert.ok(Number.isFinite(focusPoint(s,plan,{item:"lift",index:0},angles).point.x));
+    }
+    assert.ok(lamp.intensity>0);
+    assert.ok(Math.abs(get(hand+"-plunger").position.x)<.001);
+    assert.equal(get(hand+"-follower").position.z,0);
+    assert.equal(get((hand==="left"?"right":"left")+"-plunger").position.x,-2);
+  }
+  rig.pose(closed);
+  assert.equal(lamp.intensity,0);
+  rig.pose(closed,true);
+  assert.ok(lamp.intensity>0);
+  disposeTree(root);
+});
+test("AE sensor release, excess movement and lift gap stay independent of quote state",()=>{
+  const c=devices.defaultSettings(spec,true),l=c.leaves[0];
+  assert.equal(devices.contact(spec,l,0).state,"已触发");
+  assert.equal(devices.contact(spec,l,10).state,"已释放");
+  assert.equal(devices.contact(spec,{...l,press:6},0).state,"压入过量");
+  l.press=.4;l.gap=5;
+  const p=devices.plan(spec,c);
+  assert.match(p.issues.join(),/未搭接/);
+  assert.match(p.issues.join(),/未触发/);
+  assert.equal(devices.lit(spec,c,closed),true);
+  assert.equal(devices.recommends(spec),false);
+  assert.equal(devices.recommends({...spec,height:801}),true);
+  assert.equal(devices.enabled(devices.defaultSettings(spec)),false);
+});
+test("AE supports use the same top marks, mirror only in the drawing, and never stretch long lamps",()=>{
+  const c=devices.defaultSettings(spec,true),s={...spec,hinge:"left"};
+  const left=devices.plan(s,c),right=devices.plan(spec,c);
+  assert.equal(left.marks.length,4);
+  assert.equal(left.marks[0].u,right.marks[1].u);
+  assert.equal(right.marks[0].x+left.marks[1].x,s.width);
+  const rig=buildRig(s,left,{},"marks");
+  assert.equal(rig.root.getObjectsByProperty("name","weld").length,4);
+  disposeTree(rig.root);
+  const m=left.marks[0];
+  assert.match(devices.plan(s,c,undefined,[{id:"H7",face:"top",u:m.u,v:m.v,type:"circle",diameter:6}]).issues.join(),/H7/);
+  const moved=devices.moved(c,s,{item:"light",index:0},30,20);
+  const lamp=devices.plan(s,moved);
+  assert.equal(lamp.marks[3].x-left.marks[3].x,30);
+  assert.equal(lamp.marks[2].y-left.marks[2].y,20);
+  assert.equal(c.light.offset,0);
+  const custom=devices.moved(moved,s,{item:"sensor",index:0},10,0);
+  assert.equal(devices.plan(s,custom).marks[0].x-m.x,10);
+  c.light.original=true;
+  assert.match(devices.plan(s,c).issues.join(),/净空/);
+  c.light.original=false;
+  const support={code:devices.refs.holder,position:{face:"top"},u:315,y:152};
+  const reuse=devices.plan(s,c,{fixingPlan:{interior:{parts:[support]}}});
+  assert.deepEqual(reuse.support,{x:315,y:152,reuse:true});
+  for(const mount of ["strip","rail"]){
+    c.light.mount=mount;
+    const support=devices.plan(s,c);
+    assert.equal(support.marks.length,2);
+    assert.deepEqual(support.issues,[]);
+    if(mount==="rail"){
+      assert.deepEqual(support.support.rails.map(q=>q.length),[187,187]);
+      assert.match(devices.plan({...s,depth:220},c).issues.join(),/净深不足/);
+      const shifted=devices.moved(c,s,{item:"light",index:0},-55,0);
+      assert.match(devices.plan(s,shifted).issues.join(),/扩展轨与门板行程开关重叠/);
+    }
   }
 });
 

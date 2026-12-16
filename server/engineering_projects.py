@@ -399,6 +399,8 @@ def start_plate_review(db, row, task, version, exchange):
         if "panels" in core:
             bare = dict(ae_panels.DEFAULT,brace=core["panels"]["brace"])
             settings["structure"]=dict(core,panels=bare)
+        if "controls" in core:
+            settings["structure"]={k:v for k,v in settings["structure"].items() if k!="controls"}
         plate = dict(spec=dict(model=draft["model"], thickness=proposal["thickness"], **dims),
                      linkage={"settings":{}}, rows=[])
         ae_structure.apply(payload, plate, settings, False)

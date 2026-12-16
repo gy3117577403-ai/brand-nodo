@@ -1,0 +1,223 @@
+import profile from "./ae-linkage.json" with {type:"json"};
+import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
+import {axisOf,type Angles} from "./hinge-layout";
+import type {CabinetHole} from "./engineering-api";
+import type {Sheet} from "./bom-data";
+
+export const rule=profile.controls;
+export const refs={stop:"2519.000",sensor:"JN-ATT-009-LIMIT",bracket:"FJ.JP.XCZJ.30",
+  lamp:"JN-ATT-009-LIGHT",holder:profile.interior.lamp,strip:profile.interior.strip};
+export type Leaf=typeof rule.leaf;
+export type Light=Omit<typeof rule.light,"mount">&{mount:"weld"|"strip"|"rail"};
+export type Settings={leaves:Leaf[];light:Light;mark:boolean;approved?:string};
+export type Item="stop"|"lift"|"sensor"|"light";
+export type Spot={item:Item;index:number};
+export type Mark={owner:string;x:number;y:number;u:number;v:number};
+export type Support={x:number;y:number;reuse:boolean;rails?:{x:number;y:number;length:number}[]};
+export type Plan={config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
+  pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string}[]};
+export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge];
+export const singles=(s:Spec)=>s.model==="AE-101";
+export const recommends=(s:Spec)=>s.width>600||s.height>800;
+export const fixed=(n:number)=>Math.round(n*1e4)/1e4;
+export const enabled=(q:Settings)=>q.light.enabled||q.leaves.some(l=>l.stop||l.lift||l.sensor);
+export const spin=(side:Hand)=>side==="left"?1:-1;
+export const outer=(s:Spec,hand:Hand,n:number)=>hand==="right"?s.width-n:n;
+export const label=(s:Spec,h:Hand)=>singles(s)?"门板":h==="right"?"右门":"左门";
+export const defaultSettings=(s:Spec,demo=false):Settings=>({
+  leaves:hands(s).map(()=>({...rule.leaf,stop:demo,lift:demo,sensor:demo})),
+  light:{...rule.light,enabled:demo,mount:"weld"},mark:true
+});
+export function mechanism(s:Spec,l:Leaf,a:number){
+  const angle=a*Math.PI/180,x=l.pivot,y=(s.gauge??2)+rule.pinY-rule.axisY;
+  const u=x*Math.cos(angle)+y*Math.sin(angle),v=rule.axisY+y*Math.cos(angle)-x*Math.sin(angle);
+  const span=Math.hypot(u-l.seat,v-l.back);
+  return {span,u:u+axisOf(s),v,yaw:Math.atan2(v-l.back,u-l.seat)};
+}
+export function reach(s:Spec,l:Leaf){
+  const [lo,hi]=rule.slot;
+  const ok=(n:number)=>{const {span}=mechanism(s,l,n);return span>=lo-1e-6&&span<=hi+1e-6};
+  if(!l.stop)return 147.6;
+  if(!ok(0))return 0;
+  for(let i=1;i<=591;i++){
+    const a=Math.min(147.6,i/4);
+    if(ok(a))continue;
+    let low=(i-1)/4,high=a;
+    for(let n=0;n<18;n++){const mid=(low+high)/2;if(ok(mid))low=mid;else high=mid;}
+    return Math.floor(low*10)/10;
+  }
+  return 147.6;
+}
+function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[string,number,number,number,number][]){
+  const end=Math.min(q.angle,limit);
+  for(let i=0;i<=Math.ceil(end);i++){
+    const {u,v,yaw}=mechanism(s,q,Math.min(end,i));
+    const dx=-Math.cos(yaw),dy=-Math.sin(yaw),tail=u+142*dx;
+    if(tail<wrap+9||tail>width-4||v+142*dy>s.depth-wrap-9)return "限位臂摆动超出柜内";
+    for(const [title,left,front,right,rear] of blocks){
+      let lo=-8,hi=142;
+      for(const [start,delta,a,b] of [[u,dx,left-9,right+9],[v,dy,front-9,rear+9]]){
+        if(Math.abs(delta)<1e-8){
+          if(start<a||start>b)hi=lo-1;
+          continue;
+        }
+        const t0=(a-start)/delta,t1=(b-start)/delta;
+        lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
+      }
+      if(lo<=hi)return "限位臂摆动与"+title+"重叠";
+    }
+  }
+  return "";
+}
+export function contact(s:Spec,l:Leaf,angle:number){
+  const r=angle*Math.PI/180;
+  const gap=angle>=89.99?Infinity:((l.sense-axisOf(s))*Math.sin(r)+(rule.axisY-(s.gauge??2))*(1-Math.cos(r)))/Math.cos(r);
+  const depth=Math.max(0,l.press-gap);
+  const state=depth>l.travel?"压入过量":depth>=l.trip?"已触发":angle<.001?"未触发":"已释放";
+  return {depth,pressed:depth>=l.trip,state};
+}
+export function lit(s:Spec,c:Settings,angles:Angles){
+  const linked=c.leaves.some(l=>l.sensor);
+  return c.light.enabled&&(!linked||hands(s).some((hand,i)=>{
+    const l=c.leaves[i];
+    return l?.sensor&&!contact(s,l,angles[hand]).pressed;
+  }));
+}
+export function liftStroke(s:Spec,l:Leaf,a:number){
+  const distance=(panelSize(s).width+2.5-l.liftX-axisOf(s))*Math.sin(a*Math.PI/180);
+  return Math.max(0,5-l.gap-Math.max(0,distance)/3);
+}
+export function limitAngles(s:Spec,p:Plan,goal:Angles){
+  const out={...goal};
+  p.config.leaves.forEach((l,i)=>{
+    const leaf=p.leaves[i];
+    if(leaf&&l.stop)out[leaf.hand]=Math.min(goal[leaf.hand],leaf.limit,l.angle);
+  });
+  return out;
+}
+export function moved(cfg:Settings,s:Spec,spot:Spot,dx:number,dy:number):Settings{
+  const {item,index}=spot,light=cfg.light;
+  const bound=(key:keyof typeof rule.limits,v:number)=>{
+    const [lo,hi]=rule.limits[key];return Math.min(hi,Math.max(lo,Math.round(v*10)/10));
+  };
+  if(item==="light")return {...cfg,light:{...light,offset:bound("offset",light.offset+dx),at:fixed(Math.min(100,Math.max(0,light.at+dy*100/s.depth)))}};
+  const side=hands(s)[index],x=dx*spin(side);
+  return {...cfg,leaves:cfg.leaves.map((q,i)=>i!==index?q:item==="stop"?
+    {...q,pivot:bound("pivot",q.pivot+x),down:bound("down",q.down-dy)}:
+    item==="sensor"?{...q,sense:bound("sense",q.sense+x)}:
+    {...q,liftX:bound("liftX",q.liftX-x),rise:bound("rise",q.rise+dy)})};
+}
+
+export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mounts:Mount[]=[]):Plan{
+  const {width:w,height:h,depth:d}=s,{width:leaf}=panelSize(s);
+  const base=sheet?.structurePlan,wrap=base?.wrap??1.5,t=s.gauge??2,top=base?.panel.top??1.5;
+  const issues:string[]=[],marks:Mark[]=[],notes:string[]=[];
+  const lights=cfg.light,list=sheet?.fixingPlan?.interior?.parts??[];
+  const volumes:{x:number;y:number;a:number;b:number;depth:number;name:string}[]=[];
+  const warn=(m:string)=>{if(!issues.includes(m))issues.push(m);};
+  function mark(owner:string,x:number,y:number){
+    const u=fixed((singles(s)&&s.hinge==="right"?w-x:x)-wrap),v=fixed(d-wrap-.1-y);
+    if(Math.min(u,w-2*wrap-u,v,d-wrap-24.1-v)<8)warn(owner+"种焊点靠近顶板折边");
+    if(marks.some(m=>Math.hypot(u-m.u,v-m.v)<12))warn(owner+"种焊点重叠");
+    marks.push({owner,x:fixed(x),y:fixed(y),u,v});
+  }
+  function reserve(name:string,x:number,y:number,a:number,b:number,depth:number,ignore:typeof list=[]){
+    const near=(u:number,v:number,dx:number,dy:number)=>Math.abs(x-u)*2<a+dx&&Math.abs(y-v)*2<b+dy;
+    if(x-a/2<wrap||x+a/2>w-wrap||y-b/2<20||y+b/2>d-26)warn(name+"超出顶部净空");
+    for(const block of volumes)if(!(name==="照明灯"&&block.name==="灯用扩展轨")&&near(block.x,block.y,block.a,block.b))warn(name+"与"+block.name+"重叠");
+    for(const m of mounts){
+      if(m.fix?.kind==="ring"&&near(m.x,m.fix.y,50,50))warn(name+"与吊环加强板重叠");
+      if(m.interior&&ignore.some(p=>p.item===m.interior!.item&&p.index===m.interior!.index))continue;
+      const q=m.interior??m.crossbar??m.inner;
+      if(!q)continue;
+      const [u,v,,U,V,Z]=q.bounds;
+      if(Z>h-top-depth&&near((u+U)/2,(v+V)/2,U-u,V-v))warn(name+"与"+m.material.name+"重叠");
+    }
+    for(const k of [...manual,...sheet?.fixingPlan?.holes??[]]){
+      if(k.face!=="top")continue;
+      const X=singles(s)&&s.hinge==="right"?w-wrap-k.u:wrap+k.u;
+      if(near(X,d-wrap-.1-k.v,k.type==="circle"?k.diameter:k.width,k.type==="circle"?k.diameter:k.height))warn(name+"与顶板孔 "+k.id+" 重叠");
+    }
+    volumes.push({name,x,y,a,b,depth});
+  }
+  const leaves=hands(s).map((hand,i)=>{
+    const l=cfg.leaves[i],limit=reach(s,l),axis=axisOf(s),title=label(s,hand);
+    const X=(x:number)=>outer(s,hand,x);
+    function check(name:string,x:number,z:number,a:number,b:number){
+      const u=x-2.5,brace=base?.panels?.brace.inset??31,f=singles(s)||hand==="left"?"door":"door_right";
+      if(Math.min(u-a,leaf-u-a,z-b,h-z-b)<20)warn(name+"靠近门折边");
+      if(Math.min(Math.abs(u-brace),Math.abs(leaf-u-brace-(singles(s)?0:35)))<a+7)warn(name+"与门内弯角件重叠");
+      for(const m of mounts){
+        if(m.hand!==hand||m.hardware||m.profile==="panel")continue;
+        const dx=Math.abs((hand==="right"?leaf-m.x:m.x)-u);
+        if(dx<a+m.w/2&&(Math.abs(m.y+3-z)<b+m.h/2||m.material.modelCode?.startsWith("JN-MS821")))warn(name+"与"+m.material.name+"重叠");
+      }
+      for(const g of base?.panels?.groups??[]){
+        const [A,B,C,D]=g.bounds;
+        if(g.face===f&&u+a>A&&u-a<C&&z+b-3>B&&z-b-3<D)warn(name+"与"+g.name+"重叠");
+      }
+      for(const p of manual)if(p.face===f&&Math.abs(p.u-u)<a+(p.type==="circle"?p.diameter:p.width)/2&&Math.abs(p.v+3-z)<b+(p.type==="circle"?p.diameter:p.height)/2)warn(name+"与已有孔 "+p.id+" 重叠");
+    }
+    if(l.stop){
+      if(l.angle>limit)warn(title+"限位槽行程不足，最多 "+limit+"°");
+      check(title+"限位座",axis+l.pivot,h-l.down,19,23);
+      if(l.back>d-42||l.seat+axis>leaf-18)warn(title+"限位支座超出柜内");
+      if(l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-l.down-z)<41))warn(title+"限位座靠近铰链");
+      reserve(title+"限位支座",X(axis+l.seat),l.back,25,24,l.down+12);
+    }
+    if(l.lift){
+      check(title+"提升器",leaf+2.5-l.liftX,l.rise,16,18);
+      if(l.gap>=5)warn(title+"提升器未搭接");
+    }
+    if(l.sensor){
+      check(title+"开关触点",l.sense,h-top-40,6,5);
+      if(l.press<l.trip)warn(title+"行程开关未触发");
+      if(l.press>l.travel)warn(title+"开关压入过量");
+      if(l.trip>l.travel)warn(title+"触发行程超过允许行程");
+      const x=X(l.sense),y=t+85.8-l.press;
+      reserve(title+"行程开关",x,y-19,61,54,64);
+      for(const j of [-1,1])mark(title+"开关",x+j*rule.switchHoles/2,y);
+    }
+    return {hand,limit};
+  });
+  let support:Support|null=null;
+  if(lights.enabled){
+    const mode=lights.mount;
+    const found=list.filter(p=>p.position.face==="top"&&(mode==="rail"?p.code in profile.interior.rails:p.code===(mode==="strip"?refs.strip:refs.holder))).slice(0,mode==="rail"?2:1);
+    const average=(k:"u"|"y")=>found.reduce((sum,t)=>sum+t[k],0)/found.length;
+    const x=found.length?average("u"):w/2+lights.offset,y=found.length?average("y"):lights.at*d/100;
+    support={x:fixed(x),y:fixed(y),reuse:!!found.length};
+    if(mode==="rail"&&found.length===1)warn("顶部扩展轨需成对支承");
+    if(mode==="weld")for(const j of [-1,1])mark("灯支架",x+j*profile.interior.lampPitch/2,y+13.75);
+    const [length,depth,height]=lights.original?rule.lightSize:[lights.length,32,24];
+    if(mode==="rail"){
+      const long=Math.max(0,...Object.values(profile.interior.rails).filter(v=>v<=d-50));
+      const span=Math.min(90,(length-36)/2),mid=(d-5)/2;
+      if(found.length){
+        support.rails=found.map(p=>({x:p.u,y:p.y,length:p.size[1]}));
+        if(found.some(p=>Math.abs(p.u-x)+12>length/2||Math.abs(p.y-y)+16>p.size[1]/2))warn("灯具未搭接两根扩展轨");
+      }else if(!long)warn("柜内净深不足，放不下顶部扩展轨");
+      else{
+        support.rails=[-1,1].map(i=>({x:fixed(x+span*i),y:mid,length:long}));
+        if(Math.abs(mid-y)+16>long/2)warn("照明灯超出扩展轨支承范围");
+        for(const rail of support.rails)reserve("灯用扩展轨",rail.x,mid,35,long,25);
+      }
+    }
+    reserve("照明灯",x,y,Math.max(length,mode==="strip"?477:mode==="weld"?400:0),Math.max(mode==="weld"?44:32,depth),height+25,found);
+  }
+  leaves.forEach(({hand,limit},i)=>{
+    const q=cfg.leaves[i];
+    if(!q.stop)return;
+    const title=label(s,hand);
+    const blocks:[string,number,number,number,number][]=[];
+    for(const m of volumes){
+      if(q.down>m.depth+top+2||m.name===title+"限位支座")continue;
+      const x=outer(s,hand,m.x);
+      blocks.push([m.name,x-m.a/2,m.y-m.b/2,x+m.a/2,m.y+m.b/2]);
+    }
+    if(sheet?.hingePlan?.levels.some(z=>Math.abs(h-q.down-z)<26))blocks.push(["铰链",0,-3,23,34]);
+    const fault=sweep(s,q,limit,leaf,wrap,blocks);
+    if(fault)warn(title+fault);
+  });
+  return {config:cfg,leaves,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
+}

@@ -28,6 +28,16 @@
     "stripPitch":461, "lampPitch":366.98, "pitch":25, "railFirst":29.38,
     "railColumns":{"187":6,"227":7,"277":9,"327":11}
   },
+  "controls": {
+    "leaf":{"stop":false,"angle":110,"pivot":54,"seat":78,"back":38,"down":86,
+      "lift":false,"liftX":118,"rise":48,"gap":1,
+      "sensor":false,"sense":156,"press":2,"trip":1,"travel":4},
+    "light":{"enabled":false,"original":false,"length":330,"offset":0,"at":60,"mount":"weld"},
+    "slot":[24,120],"axisY":8.5,"pinY":25,"switchHoles":50,"lightSize":[987,116,50],
+    "limits":{"angle":[45,147.6],"pivot":[35,240],"seat":[24,220],"back":[32,250],"down":[52,1800],
+      "liftX":[35,1800],"rise":[26,800],"gap":[0,8],"sense":[42,2500],"press":[-5,10],"trip":[0.1,8],"travel":[0.5,10],
+      "length":[100,2000],"offset":[-2500,2500],"at":[0,100]}
+  },
   "panels": {
     "brace":{"inset":31,"end":30},
     "lock":{"kind":"stock","count":1,"edge":52.5,"top":50,"bottom":25,"sync":true,"cut":true},

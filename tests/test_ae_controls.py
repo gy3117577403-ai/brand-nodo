@@ -1,0 +1,158 @@
+"""AE door control examples use temporary catalogs, never real drawing requests."""
+from copy import deepcopy
+import json
+import unittest
+
+import ae_controls as ctl
+import ae_fixings as fixing
+import ae_structure as structure
+import quote_bom
+import test_ae_linkage as fx
+import test_ae_lockcuts as examples
+from test_ae_panels import job
+from workspace_common import Problem
+
+
+def config(single=False,mark=True,light=None,**extra):
+    leaf={**ctl.PROFILE["leaf"],"stop":True,"lift":True,"sensor":True,**extra}
+    lights={**ctl.PROFILE["light"],"enabled":True,**(light or {})}
+    devices=dict(leaves=[dict(leaf) for _ in range(1 if single else 2)],light=lights,mark=mark)
+    return dict(fixing.DEFAULT,structure=dict(structure.DEFAULT,controls=devices))
+
+
+def work(sheet):
+    return sheet["structurePlan"]["controls"]
+
+
+class ControlsTests(unittest.TestCase):
+    def setUp(self):
+        self.lib=fx.LinkageTests()
+        self.addCleanup(self.lib.doCleanups)
+        self.lib.setUp()
+        self.sheet=self.lib.sheet
+        with self.lib.db:
+            examples.enable_models(self.lib.db)
+
+    def sample(self,spec=fx.DOUBLE,**kwargs):
+        c=config(single=spec["model"]=="AE-101",**kwargs)
+        return self.sheet(dict(fx.step(fixing=c),id=spec["model"]),spec=spec)
+
+    def test_kits_do_not_borrow_prices_or_mutate_the_catalog(self):
+        before=self.sheet(units=3)
+        cmd=fx.step(fixing=config())
+        s=self.sheet(cmd,units=3)
+        self.assertEqual(s["warnings"],[])
+        self.assertEqual([(x["code"],x["price"],x["total"]) for x in s["rows"]],
+                         [(x["code"],x["price"],x["total"]) for x in before["rows"]])
+        self.assertIsNone(s["total"])
+        kits=work(s)["kits"]
+        self.assertTrue(all(set(x)=={"name","perUnit","unit"} for x in kits))
+        self.assertEqual(next(v["perUnit"] for v in kits if "种焊" in v["name"]),6)
+        self.assertEqual(next(v["perUnit"] for v in kits if "短灯" in v["name"]),1)
+        self.assertEqual(next(v["perUnit"] for v in kits if "2519" in v["name"]),2)
+        self.assertNotIn("controls",before["structurePlan"])
+        again=self.sheet(cmd,fx.step(fixing=fixing.DEFAULT),units=3)
+        self.assertNotIn("controls",again["structurePlan"])
+        self.assertEqual(again["total"],before["total"])
+        self.assertEqual(again["lockPlan"],before["lockPlan"])
+
+    def test_single_mirror_double_independence_and_resize(self):
+        L,R=[work(self.sample(dict(fx.SPEC,hinge=h))) for h in ("left","right")]
+        self.assertEqual([L["issues"],R["issues"]],[[],[]])
+        self.assertEqual([m["u"] for m in L["marks"][:2]],list(reversed([m["u"] for m in R["marks"][:2]])))
+        self.assertEqual(len(R["marks"]),4)
+        cfg=config()
+        cfg["structure"]["controls"]["leaves"][1].update(sensor=False,angle=90)
+        step=fx.step(fixing=cfg)
+        a,b=(work(self.sheet(step,spec=dict(fx.DOUBLE,width=w,depth=d))) for w,d in ((1000,250),(1200,350)))
+        self.assertEqual((len(a["marks"]),len(b["marks"])),(4,4))
+        self.assertEqual(b["marks"][0]["x"]-a["marks"][0]["x"],200)
+        self.assertEqual(b["support"],dict(x=600,y=210,reuse=False))
+        self.assertEqual([v["angle"] for v in b["config"]["leaves"]],[110,90])
+        self.assertNotEqual(b["check"],a["check"])
+
+    def test_travel_sweep_and_contact_guard(self):
+        for args,msg in ((dict(angle=120),"行程不足"),(dict(down=60),"摆动"),(dict(gap=5),"未搭接"),
+                         (dict(press=.5),"未触发"),(dict(press=5),"压入过量"),(dict(liftX=38),"锁"),(dict(liftX=66),"弯角件"),
+                         (dict(sense=86),"支座"),(dict(seat=34),"超出柜内")):
+            with self.subTest(args):
+                s=self.sample(**args)
+                self.assertIn(msg," ".join(work(s)["issues"]))
+                with self.assertRaises(Problem):
+                    fixing.apply(job(),s)
+        for leaf in work(self.sample())["leaves"]:
+            self.assertTrue(110<leaf["limit"]<120)
+
+    def test_support_and_reference_length(self):
+        raw=work(self.sample(fx.SPEC,light=dict(original=True)))
+        self.assertIn("净空"," ".join(raw["issues"]))
+        for mode in ("rail","strip"):
+            p=work(self.sample(light=dict(mount=mode),sensor=False))
+            self.assertFalse(p["marks"] or p["pending"] or p["issues"])
+            self.assertFalse(any("种焊" in x["name"] for x in p["kits"]))
+        pair=work(self.sample(fx.SPEC,light=dict(mount="rail")))
+        self.assertEqual([v["length"] for v in pair["support"]["rails"]],[187,187])
+        self.assertEqual(pair["issues"],[])
+        shifted=work(self.sample(fx.SPEC,light=dict(mount="rail",offset=-55)))
+        self.assertIn("扩展轨与门板行程开关重叠"," ".join(shifted["issues"]))
+        shallow=work(self.sample(dict(fx.SPEC,depth=220),light=dict(mount="rail")))
+        self.assertIn("净深不足"," ".join(shallow["issues"]))
+        p=work(self.sample(light=dict(offset=25,length=428)))
+        self.assertEqual(p["support"]["x"],525)
+        self.assertIn("428"," ".join(x["name"] for x in p["kits"]))
+
+    def test_weld_review_is_bound_to_current_geometry_and_never_drills(self):
+        s=self.sample()
+        cfg=config()
+        p=cfg["structure"]["controls"]
+        first=job()
+        fixing.apply(first,s,initial=True)
+        self.assertNotIn("topMarks",first["parameters"]["structureMachining"])
+        with self.assertRaises(Problem):
+            fixing.apply(job(),s)
+        p["approved"]=work(s)["check"]
+        self.assertNotIn("approved",work(self.sheet(fx.step(fixing=cfg)))["config"])
+        r=job()
+        fixing.apply(r,s,deepcopy(cfg))
+        self.assertEqual(r["parameters"]["holes"],[])
+        self.assertEqual(r["parameters"]["structureMachining"]["topMarks"],[[m["u"],m["v"]] for m in work(s)["marks"]])
+        for key in ("stock","move","tamper","top"):
+            with self.subTest(key=key),self.assertRaises(Problem):
+                task=job()
+                payload=deepcopy(cfg)
+                local=payload["structure"]["controls"]
+                if key=="stock":
+                    task["sheetStock"]={"door":{"thickness":2.5}}
+                elif key=="move":
+                    local["leaves"][1]["sense"]+=10
+                elif key=="tamper":
+                    local["approved"]="f"*64
+                else:
+                    m=work(s)["marks"][0]
+                    task=job(dict(face="top",id="H1001",u=m["u"],v=m["v"],type="circle",diameter=6))
+                fixing.apply(task,s,payload)
+        off=job()
+        fixing.apply(off,s,config(mark=False))
+        self.assertNotIn("topMarks",off["parameters"]["structureMachining"])
+        self.assertFalse(any("种焊" in k["name"] for k in off["structurePlan"]["controls"]["kits"]))
+
+    def test_forged_prices_and_invalid_payloads_rejected(self):
+        c=config()["structure"]["controls"]
+        for bad in (dict(c,price=9),dict(c,light=dict(c["light"],mount="floor")),
+                    dict(c,mark=1),dict(c,leaves=[]),dict(c,approved=True),
+                    dict(c,leaves=[dict(c["leaves"][0],pivot=float("nan"))])):
+            with self.assertRaises(Problem):
+                ctl.options(bad)
+        with self.assertRaises(Problem):
+            self.sheet(fx.step(fixing=config(single=True)))
+
+    def test_technical_revision_preserves_existing_lines(self):
+        fields=dict(fx.DOUBLE,kind="cabinet",unit="台",quantity="1",material="SECC",doorHinge="")
+        before=self.sheet()
+        old=deepcopy(before)
+        result=quote_bom.engineering_revision(self.lib.db,fx.COMPANY,"draft",fields,{"materialBom":before},
+                                              [],"tech",None,fixing_settings=config())
+        self.assertEqual(before,old)
+        self.assertIsNone(result["total"])
+        self.assertNotIn('"price":',json.dumps(quote_bom.for_technical(result)))
+        self.assertEqual(len(work(result)["marks"]),6)

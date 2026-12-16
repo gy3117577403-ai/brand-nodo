@@ -21,7 +21,8 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
     const ac=new AbortController();
     const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal)
       .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[]],
-        issue:s.structurePlan?.panels?.issues[0]||(s.structurePlan?.panels?.pending.length?"请先在三维装配中核对图纸孔组。":"")||s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
+        issue:s.structurePlan?.controls?.issues[0]||(s.structurePlan?.controls?.pending?"请先在三维装配中核对顶板种焊。":"")||
+          s.structurePlan?.panels?.issues[0]||(s.structurePlan?.panels?.pending.length?"请先在三维装配中核对图纸孔组。":"")||s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
       .catch(()=>{if(!ac.signal.aborted)update({key,groups:[],error:"联动孔预览不可用，请在三维装配核对。"});}),160);
     return ()=>{ac.abort();window.clearTimeout(timer);};
   },[key]);

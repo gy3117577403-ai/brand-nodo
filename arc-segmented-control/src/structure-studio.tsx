@@ -12,14 +12,15 @@ import {planAssembly} from "./assembly-layout";
 import type {Sheet} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import {coreDefault,coreRanges,padOf,align,structure,type Core,type CoreView,type Detail,type Pad} from "./structure-layout";
+import {ControlEditor} from "./control-studio";
 import {PanelEditor,type ApplyPanels,type OpenBom} from "./panel-studio";
 import {StructureStage} from "./structure-stage";
 import "./inner-door.css";
 import "./structure.css";
 
-export type ApplyStructure=(settings:LinkSettings)=>Promise<void>;
+export type ApplyStructure=(settings:LinkSettings,controls?:boolean)=>Promise<void>;
 type Props={initial:Spec;records:PriceRecord[];close:()=>void;sheet?:Sheet;assembly?:Mount[];
-  panels?:boolean;toBom?:OpenBom;onPanels?:ApplyPanels;apply?:ApplyStructure;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[];start?:CoreView};
+  device?:string;controls?:boolean;panels?:boolean;toBom?:OpenBom;onPanels?:ApplyPanels;apply?:ApplyStructure;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[];start?:CoreView};
 const title="基础结构";
 const views:[CoreView,string][]=[["cabinet","整柜"],["plate","安装板"],["stud","看焊点"],["slot","看槽口"]];
 const errorText=(e:unknown)=>e instanceof Error?e.message:"请重新读取基础结构";
@@ -45,10 +46,14 @@ export function StructureStudio(props:Props){
     return ()=>ctrl.abort();
   },[model,width,height,depth,hinge,attempt]);
   if(!data?.structurePlan||!data.linkage)return <Dialog open onOpenChange={v=>!v&&props.close()}>
-    <DialogContent className="arc-workbench-theme" title={props.panels?"门板与通风":title} closeLabel="返回">
+    <DialogContent className="arc-workbench-theme" title={props.controls?"门控与照明":props.panels?"门板与通风":title} closeLabel="返回">
       <p role="status">{error||(props.panels?"正在匹配门板和锁具…":"正在读取结构…")}</p>
       {error&&<button type="button" onClick={()=>retry(v=>v+1)}>重试</button>}
     </DialogContent></Dialog>;
+  if(props.controls)return <ControlEditor {...props} key={model} source={data} spec={spec} requestError={error} resize={s=>{
+    if(model!==s.model)setData(undefined);
+    resize({...s,frameGauge:1.5});
+  }}/>;
   if(props.panels)return <PanelEditor {...props} key={model} source={data} spec={spec} requestError={error} resize={s=>{
     if(model!==s.model)setData(undefined);
     resize({...s,frameGauge:1.5});

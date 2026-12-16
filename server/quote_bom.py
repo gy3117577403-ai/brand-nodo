@@ -267,9 +267,11 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             fixing_edit = bool(layout) and layout["settings"] != previous.get("settings")
         sheet["lockPlan"] = ae_lockcuts.plan(sheet, parts, lock_rules)
         ae_panels.attach(sheet,parts=parts)
-        if sheet.get("structurePlan",{}).get("panels",{}).get("kits"):
+        def unpriced(s):
+            return any(s.get("structurePlan",{}).get(k,{}).get("kits") for k in ("panels","controls"))
+        if unpriced(sheet):
             sheet["total"] = sheet["cost"] = sheet["difference"] = None
-        elif prior.get("structurePlan",{}).get("panels",{}).get("kits") and sheet.get("known") is not None and not sheet.get("missing"):
+        elif unpriced(prior) and sheet.get("known") is not None and not sheet.get("missing"):
             current=sheet.get("fixingPlan",{})
             if not any(current.get(k,{}).get("kits") for k in ("outfit","innerDoor")):
                 sheet["total"]=sheet["known"]
@@ -294,6 +296,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             label, reason = "基础结构", "按工程定位更新安装板、焊点或槽口配合"
         if sheet.get("structurePlan",{}).get("panels",{}).get("config") != prior.get("structurePlan",{}).get("panels",{}).get("config"):
             label, reason = "门板与通风", "按工程定位更新弯角件、门锁及通风孔组"
+        if sheet.get("structurePlan",{}).get("controls") != prior.get("structurePlan",{}).get("controls"):
+            label, reason = "门控与照明", "更新门控组件及顶板种焊位置"
         sheet["events"] = [dict(type="linkage", label=label, reason=reason, changes=[], spec=prior["spec"], units=units)]
         sheet.pop("created", None)
         sheet.pop("check", None)

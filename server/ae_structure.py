@@ -3,6 +3,7 @@ import math
 
 import ae_outfit
 import ae_panels
+import ae_controls
 import engineering_openings as openings
 import material_fittings
 from workspace_common import need
@@ -16,13 +17,15 @@ PAD = tuple(k for k in PROFILE["ranges"] if k.startswith("seal"))
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"pad","panels"} == DEFAULT.keys(), "请检查基础结构设置。")
+    need(isinstance(raw, dict) and raw.keys()-{"pad","panels","controls"} == DEFAULT.keys(), "请检查基础结构设置。")
     result = {}
     for k, (lo, hi) in RULE["ranges"].items():
         x = raw[k]
         need(type(x) in (float, int) and (lo <= x <= hi or k in ("door", "mount") and x == 0)
              and (k != "fold" or x in (0, 1, 2)), "板厚、折边或焊点尺寸超出范围。")
         result[k] = round(x, 2)
+    if "controls" in raw:
+        result["controls"] = ae_controls.options(raw["controls"])
     if "panels" in raw:
         result["panels"] = ae_panels.options(raw["panels"])
     if "pad" in raw:

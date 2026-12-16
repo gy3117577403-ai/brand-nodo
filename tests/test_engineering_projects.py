@@ -489,6 +489,41 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def test_top_weld_review_does_not_drill_or_modify_v01(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_controls import config
+        key,view,draft=self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+        draft["fixingSettings"]=config()
+        preview=self.project(key,"/assembly",draft)
+        # This independent 700 mm fixture also requires the existing MS813 keeper review.
+        draft["lockRules"]={g["id"]:dict(rule=g["rule"]) for g in preview["lockPlan"] if g.get("check")}
+        adjusted=self.project(key,"/assembly",draft)
+        for g in adjusted["lockPlan"]:
+            if g.get("check"):
+                draft["lockRules"][g["id"]]["confirmed"]=g["check"]
+        work=adjusted["structurePlan"]["controls"]
+        self.assertTrue(work["pending"])
+        self.assertEqual(work["issues"],[])
+        old=self.project(key,"/bom",{"revision":1})
+        self.assertNotIn("controls",old.get("structurePlan",{}))
+        saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
+        self.denied(422,lambda:self.project(key,"/generate",{"version":saved["version"]}))
+        draft["fixingSettings"]["structure"]["controls"]["approved"]=work["check"]
+        saved=self.project(key,"/draft",{**saved,"value":draft})
+        checked=self.project(key,"/assembly",saved["value"])["structurePlan"]["controls"]
+        self.assertFalse(checked["pending"])
+        review=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        result=self.project(key,"/generate",{"version":saved["version"],"confirmation":review["confirmation"]})
+        out=result["workingPreview"]
+        self.assertEqual(out["revision"],2)
+        self.assertEqual(out["holes"],[])
+        self.assertEqual(len(out["structurePlan"]["controls"]["marks"]),6)
+        self.assertEqual(self.project(key)["activeRevision"],1)
+
     def test_panel_drawings_require_technical_review_and_preserve_unedited_revision(self):
         from test_quote_bom import library
         from test_ae_lockcuts import enable_models

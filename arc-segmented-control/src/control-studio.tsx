@@ -1,0 +1,295 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {AlertTriangle,ArrowUpFromLine,Check,ChevronLeft,ChevronRight,DoorOpen,Lightbulb,MapPin,Play,Plus,Square,ToggleRight,Undo2} from "lucide-react";
+import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {CabinetBar,Switch,Value} from "./fitting-controls";
+import {FittingStage} from "./fitting-stage";
+import {planAssembly} from "./assembly-layout";
+import {useAssemblyMeshes} from "./fitting-data";
+import {defaultFixing,type Fixing} from "./fixing-layout";
+import type {OpenBom} from "./panel-studio";
+import type {Draft,Sheet} from "./bom-data";
+import type {Spec,Mount} from "./fitting-layout";
+import type {PriceRecord} from "./price-library-api";
+import type {LinkSettings} from "./ae-linkage";
+import type {CabinetHole} from "./engineering-api";
+import type {Angles} from "./hinge-layout";
+import type {CameraMode} from "./control-rig";
+import {defaultSettings,plan,enabled,moved,lit,contact,recommends,rule,label,mechanism,liftStroke,reach,
+  type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
+import "./control.css";
+
+type Props={device?:string;spec:Spec;source:Sheet;records:PriceRecord[];assembly?:Mount[];sheet?:Sheet;resize:(s:Spec)=>void;
+  close:()=>void;requestError:string;apply?:(settings:LinkSettings,controls?:boolean)=>Promise<void>;
+  toBom?:OpenBom;technical?:(f:Fixing)=>void;manual?:CabinetHole[]};
+const info={stop:["门限位器",DoorOpen],lift:["门提升器",ArrowUpFromLine],sensor:["行程开关",ToggleRight],light:["照明灯",Lightbulb]} as const;
+const devices=Object.keys(info) as Item[];
+const options:[CameraMode,string][]=[["whole","整柜"],["detail","看局部"],["marks","固定点"]];
+const empty:CabinetHole[]=[];
+const closed={left:0,right:0};
+const fmt=(x:number)=>Math.round(x*10)/10;
+const asDevice=(id:string)=>{
+  const [kind,item,index]=id.split("/");
+  return kind==="control"&&devices.includes(item as Item)?{item:item as Item,index:+index}:undefined;
+};
+export function ControlEditor({device,spec:input,source,records,assembly,sheet,resize,close,requestError,apply,toBom,technical,manual=empty}:Props){
+  const core=source.structurePlan!,link=source.linkage!,dual=input.model==="AE-202";
+  const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door}),[input,core]);
+  const original=core.config.controls??defaultSettings(spec);
+  const [cfg,set]=useState<Settings>(original),state=useRef(cfg);
+  const history=useRef<Settings[]>([]),opener=useRef(document.activeElement);
+  const [active,select]=useState<Spot|undefined>(()=>asDevice(device??""));
+  const [mode,view]=useState<CameraMode>(active?"detail":"whole");
+  const [draft,transfer]=useState<Draft>();
+  const [busy,wait]=useState(false),[error,fail]=useState("");
+  const [actual,observe]=useState<Angles>(closed);
+  const [target,pose]=useState<Angles>(closed);
+  const [demo,play]=useState<"idle"|"start"|"open"|"close">("idle");
+  const [manualLight,force]=useState<boolean>();
+  const mounts=useMemo(()=>assembly??planAssembly(source,records).mounts,[assembly,source,records]);
+  const {assets,errors,reload}=useAssemblyMeshes(mounts);
+  const scene=useMemo(()=>plan(spec,cfg,source,manual,mounts),[spec,cfg,source,manual,mounts]);
+  const {leaves,light}=cfg,index=active?.index??0,leaf=leaves[index],hand=scene.leaves[index].hand;
+  const degree=actual[hand],status=contact(spec,leaf,degree);
+  const dirty=JSON.stringify(cfg)!==JSON.stringify(original);
+  const editable=!sheet||!!technical||!!apply;
+  const ready=sheet||source.spec.width===spec.width&&source.spec.height===spec.height&&source.spec.depth===spec.depth&&
+    (dual||source.spec.hinge===spec.hinge);
+  const issue=error||requestError||scene.issues[0];
+  const on=light.enabled&&(manualLight??lit(spec,cfg,actual));
+  const max=(i:number)=>leaves[i].stop?Math.min(leaves[i].angle,scene.leaves[i].limit):147.6;
+  const opened=(angle=147.6)=>Object.fromEntries(scene.leaves.map((side,i)=>[side.hand,Math.min(angle,max(i))]));
+  const goals:Angles={...closed};
+  scene.leaves.forEach(({hand:h},i)=>goals[h]=Math.min(max(i),target[h]));
+  const anyOpen=goals.left>0||goals.right>0;
+  const openBoth=(angle?:number)=>pose({...closed,...opened(angle)});
+  const idle=()=>{play("idle");force(undefined);};
+  const done=actual.left===goals.left&&actual.right===goals.right;
+  useEffect(()=>{
+    if(demo==="idle"||!done)return;
+    const timer=window.setTimeout(()=>{
+      if(demo==="start"){play("open");openBoth();}
+      else if(demo==="open"){play("close");pose(closed);}
+      else play("idle");
+    },demo==="open"?1550:650);
+    return ()=>window.clearTimeout(timer);
+  },[demo,done]);
+  useEffect(()=>{if(requestError)play("idle");},[requestError]);
+  const choose=(spot?:Spot,next:CameraMode=spot?"detail":"whole")=>{
+    idle();select(spot);view(next);
+  };
+  function go(next:CameraMode){
+    if(next!=="detail"){choose(undefined,next);return;}
+    const item=devices.find(k=>k==="light"?light.enabled:leaves.some(l=>l[k]))??"stop";
+    choose(active??{item,index:item==="light"?0:Math.max(0,leaves.findIndex(q=>q[item]))});
+  }
+  const change=(next:Settings,first=true)=>{
+    if(!editable||busy)return;
+    const {approved:_,...value}=next;
+    if(first){history.current.push(state.current);if(history.current.length>64)history.current.shift();}
+    idle();state.current=value;set(value);fail("");
+  };
+  const patch=(i:number,v:Partial<Leaf>)=>change({...cfg,leaves:leaves.map((l,k)=>i===k?{...l,...v}:l)});
+  const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...light,...v}});
+  const setup=()=>{
+    const next=defaultSettings(spec,true);
+    change(next);choose();pose({left:147.6,right:147.6});
+  };
+  const pan=(spot:Spot,dx:number,dy:number,first:boolean)=>{
+    if(spot.item==="light"&&scene.support?.reuse||spot.item!=="light"&&!leaves[spot.index]?.[spot.item])return;
+    if(mode==="detail")select(spot);
+    change(moved(state.current,spec,spot,dx,dy),first);
+  };
+  const show=(id:string)=>{
+    const target=asDevice(id);
+    if(target)choose(target);
+  };
+  function leave(){
+    if(!busy&&(!sheet||!dirty||window.confirm("放弃这次门控与照明调整？")))close();
+  }
+  async function save(){
+    if(!dirty||!ready||busy||requestError||scene.issues.length)return;
+    const structure={...core.config};
+    if(enabled(cfg))structure.controls=cfg;else delete structure.controls;
+    const fixing={...(source.fixingPlan?.settings??link.settings.fixing??defaultFixing),structure};
+    const settings={...link.settings,fixing};
+    idle();
+    if(toBom&&!sheet){
+      const s=source.spec;
+      transfer({document:crypto.randomUUID(),revision:0,title:"",spec:s,units:1,steps:[{
+        type:"linkage",id:s.model,settings,spec:s,units:1,reason:"从门控与照明带入",performed:new Date().toISOString()}]});
+      return;
+    }
+    wait(true);
+    try{if(technical)technical(fixing);else if(apply)await apply(settings,true);close();}
+    catch(e){fail(e instanceof Error?e.message:"请核对安装尺寸");}
+    finally{wait(false);}
+  }
+  if(draft&&toBom)return toBom(draft,()=>transfer(undefined));
+  const field=(name:string,key:keyof typeof rule.limits,units="mm")=>{
+    const target=key==="length"||key==="at"||key==="offset"?light:leaf;
+    const value=(target as unknown as Record<string,number>)[key];
+    return <label>{name}<span><Value label={name} value={value} min={rule.limits[key][0]} max={rule.limits[key][1]}
+      change={n=>target===light?patchLight({[key]:n}):patch(index,{[key]:n})}/>{units}</span></label>;
+  };
+  const item=active?.item,applied=item&&(item==="light"?light.enabled:leaf[item]);
+  const title=item?info[item][0]:"门控与照明";
+  const toggle=(item:Item,i:number,v:boolean)=>item==="light"?patchLight({enabled:v}):patch(i,{[item]:v});
+  const reason=scene.issues[0];
+  const linkLight=leaves.some(v=>v.sensor);
+  const trialBack=rule.limits.back[0];
+  const suggest=item==="stop"&&leaf.stop&&leaf.angle>scene.leaves[index].limit&&leaf.back!==trialBack&&
+    reach(spec,{...leaf,back:trialBack})>=leaf.angle;
+  const hint=(k:Item)=>{
+    if(k==="light")return light.enabled?(light.original?"原长 987 mm":"短灯 "+light.length+" mm"):"短灯 / 原长灯";
+    const names=leaves.flatMap((l,i)=>l[k]?[label(spec,scene.leaves[i].hand)]:[]);
+    if(!names.length)return k==="lift"&&recommends(spec)?"按柜体尺寸推荐":k==="stop"?"2519.000":k==="sensor"?"含开关支架":"选配";
+    if(k==="stop")return (names.length===2?"双门":names[0])+" · "+[...new Set(leaves.filter(l=>l.stop).map(q=>q.angle+"°"))].join(" / ");
+    const states=leaves.flatMap((l,i)=>{
+      const side=scene.leaves[i].hand;
+      if(!l[k])return [];
+      const status=k==="sensor"?contact(spec,l,actual[side]).state:liftStroke(spec,l,actual[side])>0?"已搭接":"已脱开";
+      return [{name:label(spec,side),status}];
+    });
+    if(states.length===2&&states[0].status===states[1].status)return "双门 · "+states[0].status;
+    return states.reverse().map(q=>q.name+q.status).join(" · ");
+  };
+
+  const back=()=>choose();
+  const showItem=(k:Item,add=false)=>{
+    const i=k==="light"?0:Math.max(0,leaves.findIndex(l=>l[k]));
+    if(add&&editable){toggle(k,i,true);if(k!=="light")pose(closed);}
+    choose({item:k,index:i});
+  };
+  const lights=light.enabled&&<button type="button" className="device-lamp" aria-pressed={on}
+    title="切换试灯或联动" onClick={()=>{play("idle");force(manualLight==null?!on:undefined);}}>
+    <Lightbulb/>{on?"灯亮":"灯灭"} · {manualLight!=null?"回到自动":linkLight?"开关联动":"试灯"}</button>;
+  return <Dialog open onOpenChange={v=>{if(!v)leave();}}>
+    <DialogContent className="arc-workbench-theme fit-dialog" title="门控与照明" closeLabel="关闭门控与照明"
+      onCloseAutoFocus={e=>{if(opener.current instanceof HTMLElement&&opener.current.isConnected){
+        e.preventDefault();opener.current.focus({preventScroll:true});
+      }}}>
+      <div className="fit-layout inner-layout core-layout panels-layout controls-layout">
+        <section className="fit-main" inert={busy}>
+          <CabinetBar spec={spec} update={sheet?undefined:resize}/>
+          <div className="fit-work">
+            <FittingStage spec={spec} mounts={mounts} assets={assets} compact automatic linked open={anyOpen}
+              setOpen={v=>{idle();if(v)openBoth();else pose(closed);}} angles={goals} select={()=>{}} onFace={show}
+              linkage={link.settings} manualHoles={manual}
+              controls={{plan:scene,mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length?"whole":mode,
+                active,drag:editable?pan:undefined,motion:observe,forceLight:manualLight}}/>
+            <Switch label="门控视图" items={options} active={mode} pick={go}/>
+            {lights}
+          </div>
+          <div className="inner-play device-play">
+            <button type="button" disabled={!enabled(cfg)} onClick={()=>{
+              if(demo==="idle"){force(undefined);pose(closed);play("start");}else{idle();pose({left:actual.left,right:actual.right});}
+            }}>{demo==="idle"?<><Play/>演示</>:<><Square/>暂停</>}</button>
+            <button type="button" onClick={()=>{idle();if(anyOpen)pose(closed);else openBoth();}}>{anyOpen?"关闭柜门":"打开柜门"}</button>
+            {[...scene.leaves].reverse().map(({hand:h},j)=>{
+              const name=dual?label(spec,h):"开门",i=leaves.length-1-j;
+              return <label key={h}>{name}
+                <input type="range" min={0} max={max(i)} step={.1} value={goals[h]} aria-label={name+"角度"}
+                  onChange={e=>{idle();pose({...goals,[h]:Number(e.target.value)});}}/>
+                <output>{fmt(actual[h])}°</output></label>;
+            })}
+          </div>
+        </section>
+        <aside className="fit-side">
+          <div className="fit-controls" inert={busy}>
+            <div className="inner-head">
+              {mode==="whole"&&!item?<strong>门控与照明</strong>:<button type="button" onClick={back}><ChevronLeft/>{mode==="marks"?"顶板固定点":title}</button>}
+              {editable&&<button type="button" disabled={!history.current.length} onClick={()=>{
+                const last=history.current.pop();
+                if(last){idle();state.current=last;set(last);fail("");}
+              }}><Undo2/>撤销</button>}
+            </div>
+            {!item&&mode==="whole"&&<>
+              {!sheet&& !enabled(cfg)&&<button type="button" aria-label="试装门控与照明示例" className="device-sample" onClick={setup}>
+                <Play/>一键试装示例</button>}
+              <div className="device-parts">
+                {devices.map(k=>{
+                  const [name,Icon]=info[k];
+                  const used=k==="light"?light.enabled:leaves.some(l=>l[k]);
+                  return <button type="button" key={k} aria-label={(used?"调整":editable?"添加":"查看")+name}
+                    data-used={used} onClick={()=>showItem(k,!used)}>
+                    <Icon/><span>{name}<small>{hint(k)}</small></span>{used||!editable?<ChevronRight/>:<Plus/>}</button>;
+                })}
+              </div>
+              <button type="button" className="device-marks" onClick={()=>go("marks")}>
+                <MapPin/>顶板固定点<span>{scene.marks.length} 点</span><ChevronRight/></button>
+              <small className="panels-note">{enabled(cfg)?"点选部件看局部，拖动定位":"点 + 单独添加部件"}</small>
+            </>}
+            {item&&active&&<>
+              {dual&&item!=="light"&&<Switch label="安装门扇" items={[["1","左门"],["0","右门"]]} active={String(index)}
+                pick={i=>choose({item,index:Number(i)})}/>}
+              <fieldset disabled={!editable} key={item+index}>
+                <label className="panels-toggle"><input type="checkbox" checked={!!applied}
+                  onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
+                {applied&&item==="stop"&&<>
+                  <Switch label="限位角" items={[["90","90°"],["110","110°"],["120","120°"]]}
+                    active={String(leaf.angle)} pick={a=>patch(index,{angle:+a})}/>
+                  {field("目标开角","angle","°")}
+                  <div className="device-state">槽内行程 {fmt(mechanism(spec,leaf,degree).span-24)} / 96 mm
+                    <small>按当前支座位置最多开到 {scene.leaves[index].limit}°</small></div>
+                  {suggest&&editable&&<button className="device-try" type="button" onClick={()=>patch(index,{back:trialBack})}>试用支座进深 {trialBack} mm</button>}
+                  {field("门销距轴","pivot")}{field("支座距轴","seat")}{field("支座进深","back")}{field("距柜顶","down")}
+                </>}
+                {applied&&item==="lift"&&<>
+                  <div className="device-state">抬升 {fmt(liftStroke(spec,leaf,degree))} mm
+                    <small>滚轮搭接示意 · 待核实物</small></div>
+                  {field("距锁边","liftX")}{field("距柜底","rise")}{field("配合间隙","gap")}
+                </>}
+                {applied&&item==="sensor"&&<>
+                  <div className="device-state">{status.state} · 压入 {fmt(status.depth)} mm
+                    <small>JP 支架用于 AE 待核</small></div>
+                  {field("距铰链侧","sense")}{field("关门压入","press")}{field("触发行程","trip")}{field("允许行程","travel")}
+                </>}
+                {applied&&item==="light"&&<>
+                  <Switch label="灯具规格" items={[["short","可调短灯"],["long","原长 987"]]} active={light.original?"long":"short"}
+                    pick={v=>patchLight({original:v==="long"})}/>
+                  {!light.original&&field("灯长","length")}
+                  <Switch label="灯具固定" items={[["weld","灯支架"],["strip","安装条"],["rail","扩展轨"]]}
+                    active={light.mount} pick={mount=>patchLight({mount})}/>
+                  {scene.support?.reuse?<small className="panels-note">跟随柜内安装的已有支承</small>:<>
+                    {field("左右偏移","offset")}{field("距前占比","at","%")}
+                  </>}
+                  {light.mount==="rail"&&scene.support?.rails?.length&&!scene.support.reuse?
+                    <small className="panels-note">试用 L{scene.support.rails[0].length} 双轨 · 规格待核</small>:null}
+                  <div className="device-state">{linkLight?"任一开关释放即亮灯":"常亮 · 添加行程开关可联动"}
+                    <small>{light.original?"原长仅核对空间":"短灯为可调示意"} · 单列待核价</small></div>
+                </>}
+                {dual&&item!=="light"&&editable&&<button type="button" className="core-go" onClick={()=>{
+                  const keys=item==="stop"?["stop","pivot","back","down","seat","angle"] as const:
+                    item==="lift"?["lift","liftX","gap","rise"] as const:["sensor","sense","press","trip","travel"] as const;
+                  patch(1-index,Object.fromEntries(keys.map(k=>[k,leaf[k]])));
+                }}>同步到{index===1?"右门":"左门"}</button>}
+              </fieldset>
+              <button type="button" className="core-go" onClick={back}>返回整柜</button>
+            </>}
+            {mode==="marks"&&<>
+              {scene.marks.length>0?<fieldset disabled={!editable}>
+                <label className="panels-toggle"><input type="checkbox" checked={cfg.mark} onChange={e=>change({...cfg,mark:e.target.checked})}/>
+                  M6×16 种焊</label>
+                <small>{cfg.mark?"技术核对后出中心标记 · 不开孔":"仅定位 · 不出标记"}</small>
+                <div className="device-points"><small>距左 × 距前 · mm</small>
+                  {scene.marks.map((p,n)=><button type="button" key={n} onClick={()=>choose({item:p.owner==="灯支架"?"light":"sensor",index:p.owner.startsWith("左门")?1:0})}>
+                    <i data-lamp={p.owner==="灯支架"}/>{p.owner}<span>{fmt(p.x)} × {fmt(p.y)}</span></button>)}
+                </div>
+              </fieldset>:<p>安装行程开关或灯支架后显示固定点</p>}
+              <button type="button" className="core-go" onClick={back}>返回整柜</button>
+            </>}
+          </div>
+          <div className="fit-actions">
+            {issue?<span role="alert" className="fit-warning"><AlertTriangle/>{issue}</span>:
+              Object.keys(errors).length?<span className="fit-warning">部分模型未载入<button onClick={reload} type="button">重试</button></span>:
+              <span role="status" className="fit-ok">{!ready?"正在匹配规格…":!sheet?"仅试装 · 不改已有清单":!editable?"查看已存版本":
+                scene.pending&&(dirty||core.controls?.pending)?"种焊标记须在技术岗核对":core.controls?.check&&!dirty?"本版种焊标记已核对":"选配件单列待核价"}</span>}
+            <div><button type="button" disabled={busy} onClick={leave}>返回</button>
+              {(sheet||toBom)&&editable&&<button type="button" className="fit-primary" disabled={busy||!dirty||!ready||!!reason||!!requestError} onClick={save}>
+                <Check/>{busy?"正在应用…":!sheet?"带到非标 BOM":technical?"应用到工程":"应用到清单"}</button>}</div>
+          </div>
+        </aside>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

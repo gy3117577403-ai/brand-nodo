@@ -79,6 +79,8 @@ def explicit(db, company, payload):
 
 def ensure_resolved(payload):
     need(not payload.get("structurePlan", {}).get("issues"), "请核对基础结构与槽口位置。", 409)
+    controls=payload.get("structurePlan",{}).get("controls",{})
+    need(not controls.get("issues") and not controls.get("pending"),"请核对门控与顶板种焊。",409)
     work = payload.get("structurePlan",{}).get("panels",{})
     need(not work.get("issues") and not work.get("pending"),"请先核对门板与通风孔组。",409)
     fixture = payload.get("fixingPlan", {})

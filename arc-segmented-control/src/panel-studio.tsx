@@ -285,7 +285,7 @@ export function PanelEditor({spec:s,source,records,close,sheet,assembly,manual=[
               <details className="panels-source"><summary>其他孔位与焊点</summary>
                 <small>原图保留 · 铰链预留孔{dual?"、中缝槽口":""}</small>
                 <small>手工 {manual.filter(v=>!v.sourceId).length} · 导入 {manual.filter(v=>v.sourceId).length} · 安装件 {source.fixingPlan?.holes.length??0}</small>
-                <small>焊接 · 弯角件 {dual?4:2} 根，螺柱 {base.studs.length+2} 点</small>
+                <small>焊接 · 弯角件 {dual?4:2} 根，螺柱 {base.studs.length+2} 点{base.controls?.config.mark?" · 门控与照明 "+base.controls.marks.length+" 点":""}</small>
                 {manual.map(row=><small key={row.id}>{row.id} · {faces.includes(row.face as Face)?faceName(s,row.face as Face):row.face} · {mm(row.u)} × {mm(row.v)}</small>)}
               </details>
               {!groups.length&&<small className="panels-note">暂未安装门锁或通风件</small>}

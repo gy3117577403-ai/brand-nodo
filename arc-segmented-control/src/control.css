@@ -1,0 +1,34 @@
+.fit-links .fit-create.controls-entry {color:var(--fit-teal);background:var(--fit-tint)}
+.auto-shell .inner-links:has(.controls-launch) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.controls-layout button.device-try {width:100%;border:1px solid var(--fit-teal);background:var(--fit-tint);color:var(--fit-teal);padding:9px}
+.controls-layout .device-parts {display:grid;gap:8px;margin:12px 0}
+.controls-layout .device-parts button,.controls-layout .device-marks,.controls-layout .device-points button {
+  display:flex;align-items:center;justify-content:flex-start;width:100%;gap:12px;padding:13px 14px;
+  text-align:left;background:var(--fit-bg);border:1px solid transparent;font-weight:560}
+.controls-layout .device-parts button:enabled:hover,.controls-layout .device-marks:enabled:hover,
+.controls-layout .device-points button:enabled:hover {border-color:var(--fit-teal)}
+.controls-layout .device-parts button[data-used=true] {background:var(--fit-tint)}
+.controls-layout .device-parts button[data-used=true] svg:first-child,.controls-layout .device-marks svg {color:var(--fit-teal)}
+.controls-layout .device-parts small {display:block;margin-top:3px;font-weight:400}
+.controls-layout .device-parts svg:last-child,.controls-layout :is(.device-points,.device-marks) span {margin-left:auto;color:var(--fit-soft)}
+.controls-layout .device-marks {background:transparent;border-color:var(--fit-line)}
+.controls-layout .device-points button {margin-top:5px;padding:10px;font-size:13px;font-variant-numeric:tabular-nums}
+.controls-layout .device-points i {width:9px;height:9px;border-radius:50%;background:#ba7623}
+.controls-layout .device-points [data-lamp=true] {background:var(--fit-teal)}
+.controls-layout button.device-sample {margin-top:8px;min-height:40px;width:100%;background:var(--fit-teal);color:white}
+.controls-layout .fit-work button.device-lamp {position:absolute;bottom:14px;left:14px;background:#f8fcff;color:#445366;
+  border:1px solid #cbd9e4;border-radius:20px;font-size:13px;box-shadow:0 3px 12px #09213815}
+.controls-layout .fit-work button.device-lamp[aria-pressed=true] {background:#fff6da;color:#835009;border-color:#edcd7c}
+.controls-layout .device-state {color:var(--fit-teal);font-variant-numeric:tabular-nums;background:var(--fit-tint);padding:10px 12px;
+  border-radius:10px;margin:12px 0}
+.controls-layout .fit-controls fieldset .device-state small {margin-top:4px}
+.controls-layout .fit-controls .panels-note {margin-top:14px}
+.controls-layout .device-play label {display:flex;align-items:center;gap:5px;min-width:105px;max-width:270px;flex:1;
+  font-size:13px;color:var(--fit-soft);white-space:nowrap}
+.controls-layout .device-play input {min-width:22px}
+.controls-layout .device-play output {color:var(--fit-ink);min-width:46px}
+.controls-layout .device-play button {white-space:nowrap}
+@container fit-main (max-width:560px) {
+  .controls-layout .device-play:has(label+label) {display:grid;grid-template-columns:1fr 1fr}
+  .controls-layout .fit-work button.device-lamp {left:8px;bottom:8px;font-size:12px;padding:5px 8px}
+}
