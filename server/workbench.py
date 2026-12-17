@@ -2150,6 +2150,7 @@ class Handler(BaseHTTPRequestHandler):
             if not asset and (payload.get("materialBom") or {}).get("spec", {}).get("model") in ("AE-101","AE-202"):
                 # All identifiers and paths come from the saved revision and this workspace.
                 engineering_drawings.prepare_delivery(payload, self.catalog_assets, revision, versions)
+                payload["previewToken"] = selected["token"]
             if not read:
                 engineering_drawings.start(db, subject, revision, workspace, exchange, root, payload, allowed)
 
@@ -2427,6 +2428,28 @@ class Handler(BaseHTTPRequestHandler):
         steps = tail.split("/") if tail else []
         db = self.connect_workspace()
         try:
+            if steps == ["jobs"]:
+                import engineering_jobs
+                if role not in {"engineering", "admin"}:
+                    need(self.command in ("GET", "HEAD"), "当前岗位无法管理工程任务。", 403)
+                    return self.reply(200, b'{"items":[]}')
+                exchange = getattr(self.server, "cad_exchange", None)
+                cancel_id = None
+                if self.command == "POST":
+                    need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                         "请求来源无效。", 403)
+                    length = int(self.headers.get("Content-Length", 0))
+                    need(0 < length <= 128, "任务编号无效。")
+                    data = json.loads(self.rfile.read(length))
+                    cancel_id = data.get("cancel") if isinstance(data, dict) else None
+                    need(type(cancel_id) is str and re.fullmatch("[a-f0-9]{32}", cancel_id), "任务编号无效。")
+                else:
+                    need(self.command in ("GET", "HEAD"), "任务操作无效。", 405)
+                items = engineering_jobs.list_jobs(db, COMPANY, member, exchange, cancel_id)
+                result = {"items": items, "engineering": True}
+                if self.command == "GET" and route.query == "batch=1":
+                    result["candidates"] = engineering_jobs.candidates(db, COMPANY, member, exchange)
+                return self.reply(200, encoded(result).encode(), extra={"Cache-Control": "no-store"})
             if steps and steps[0] == engineering_projects.PATH.lstrip("/"):
                 return self.serve_model_projects(db, steps, origin, role, member)
             if len(steps) >= 2 and steps[1] == "cabinet":

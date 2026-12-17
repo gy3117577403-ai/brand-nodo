@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import threading
+import engineering_jobs as jobs
 import time
 import uuid
 import xml.etree.ElementTree as xml
@@ -64,6 +64,7 @@ FAILURES = {
     "preview": "图纸预览生成失败，本版图包尚未归档。请管理员检查预览服务。",
     "archive": "图包整理或归档校验失败，请核对本版三维、图纸和孔位表。",
     "timeout": "CAD 出图超时，请在计算进程可用后重试。",
+    "cancelled": jobs.CANCELLED,
     "startup": "CAD 出图进程未正常启动，请核对计算环境后重试。",
 }
 
@@ -283,7 +284,7 @@ def launch(folder, root, payload, source_hash):
         temporary.write_text(encoded({"state": "failed", "failure": failure}), encoding="utf-8")
         os.replace(temporary, folder / "status.json")
 
-    threading.Thread(target=run, daemon=True, name="engineering-drawing").start()
+    jobs.schedule(folder, "drawing", run)
 
 
 def verify_model(archived, built, payload):
@@ -424,14 +425,25 @@ def settle(db, task_id, revision, workspace, job, exchange, root, payload):
         if not engine_ready(root, exchange):
             return "queued", "完整 CAD 出图资源尚未配置。", 0
         try:
+            if not (folder / "launched").is_file():
+                prior = db.execute("""SELECT token FROM engineering_drawing_jobs WHERE task_id=? AND
+                    workspace=? AND revision<? AND state='ready' ORDER BY revision DESC LIMIT 1""",
+                    (task_id, int(workspace), revision)).fetchone()
+                if prior:
+                    payload = {**payload, "previousToken": prior["token"]}
             launch(folder, root, payload, job["model_hash"])
+            jobs.observe(db, folder, "drawing", task_id, revision, "engineering_drawing_jobs",
+                         exchange, payload["parameters"],
+                         lambda conn: settle(conn, task_id, revision, workspace, job, exchange, root, payload),
+                         workspace=workspace)
         except OSError:
             return "queued", "图纸目录暂不可写。", 0
-        progress = cabinet.worker_json(folder / "output/progress.json")
         if state == "running" and time.time() - (folder / "status.json").stat().st_mtime < 3660:
-            return "running", progress.get("stage", "准备工程参数"), progress.get("progress", 0)
-        if not state and time.time() - (folder / "launched").stat().st_mtime < 90:
+            return "running", *jobs.progress(folder, "drawing", status)
+        if not state and (jobs.queued(folder) or jobs.elapsed(folder) < 90):
             return "queued", "正在等待 CAD 出图。", 0
+    if state == "done" and jobs.archiving(folder):
+        return "running", "核验文件并归档", 98
     manifest, files = None, {}
     message = FAILURES.get(str(status.get("failure")), FAILURES["build"])
     if state == "done":
@@ -490,7 +502,9 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
             downloads[2]["name"] = "加工零件清单"
     if state == "failed":
         message = job["message"] or FAILURES["build"]
-    return {"revision": revision, "state": state, "progress": progress, "message": message, "base": base,
+    return {"revision": revision, "state": state, "progress": 100 if state == "ready" else progress,
+            **({"jobId": jobs.public_id(job["token"])} if job else {}), "message": message, "base": base,
+            **({"cancelled": True} if state == "failed" and message == FAILURES["cancelled"] else {}),
             "canGenerate": allowed and not matched and engine_ready(root, exchange),
             "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads,
             **({"delivery":delivery} if delivery else {})}

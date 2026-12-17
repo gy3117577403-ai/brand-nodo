@@ -1,3 +1,4 @@
+import { WorkProgress } from "./task-center";
 import { Calculator, Maximize2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./arc/button/button";
@@ -135,7 +136,8 @@ export function CabinetTakeoff({ task, revision, label, draft, workspace = false
       <Calculator size={22} aria-hidden="true" />
       <h3>{busy ? "正在取量" : view?.state === "failed" ? "本版取量未完成"
         : view ? "本版尚无取量" : notice ? "暂时无法读取取量" : "正在读取取量"}</h3>
-      {(view?.message || busy) && <p role={view?.state === "failed" ? "alert" : "status"}>
+      {busy && <WorkProgress label={view?.message || "计算板料展开和喷涂面积"} />}
+      {view?.message && !busy && <p role={view?.state === "failed" ? "alert" : "status"}>
         {view?.message || "CAD 正在计算本版的板料展开和喷涂面积。"}
       </p>}
       {view?.state === "idle" && !busy && <p>{view.canGenerate ? "按本版三维生成展开图、板料用量和喷涂几何面积。" : "历史修订可查阅已归档的取量。"}</p>}

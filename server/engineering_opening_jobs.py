@@ -7,8 +7,6 @@ import runpy
 import shutil
 import subprocess
 import sys
-import threading
-import time
 
 
 def job_folder(exchange, token):
@@ -20,6 +18,7 @@ def legacy_root(exchange, override=None):
 
 
 def launch(folder, root, exchange, request):
+    import engineering_jobs as jobs
     uv = shutil.which("uv")
     if not root or not uv or not (root / "scripts/draw/worker.py").is_file():
         raise ValueError("实体开孔计算资源尚未配置。")
@@ -30,7 +29,7 @@ def launch(folder, root, exchange, request):
         with marker.open("x", encoding="utf-8"):
             pass
     except FileExistsError:
-        if time.time() - marker.stat().st_mtime > 3700:
+        if not jobs.queued(folder) and jobs.elapsed(folder) > 3700:
             fail(folder, status, "实体开孔计算超时。")
         return
 
@@ -52,7 +51,7 @@ def launch(folder, root, exchange, request):
             pass
         fail(folder, status, "实体开孔计算未能启动。")
 
-    threading.Thread(target=run, daemon=True, name="engineering-opening").start()
+    jobs.schedule(folder, "model", run)
 
 
 def fail(folder, status, message):
@@ -78,8 +77,12 @@ def main(mode, root, *args):
     else:
         from engineering_opening_cad import ADAPTERS, sheet_usage
 
-        install_adapters(engine / "src", ADAPTERS)
         script, *arguments = args
+        adapters = [ADAPTERS]
+        if "--preview" in arguments:
+            from engineering_native import preview_adapter
+            adapters.append(preview_adapter(Path(arguments[0]).parent, engine, publish))
+        install_adapters(engine / "src", *adapters)
         if Path(script).name == "sheet_usage.py":
             sheet_usage(*map(Path, arguments))
         else:

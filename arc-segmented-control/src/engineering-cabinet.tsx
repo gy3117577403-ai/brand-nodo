@@ -1,3 +1,5 @@
+import { followTask } from "./work-progress";
+import { WorkProgress } from "./task-center";
 import {planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
 import {loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
@@ -167,7 +169,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [submitting, setSubmitting] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [selectedRevision, selectRevision] = useState<number | null>(null);
+  const [selectedRevision, selectRevision] = useState<number | null>(() => {
+    const link = new URLSearchParams(location.search);
+    return (link.get("cabinetTask") === taskId || link.get("cabinetProject") === taskId)
+      ? Number(link.get("jobRevision")) || null : null;
+  });
   const draftSync = useCabinetDraft(taskId, configuration?.workingDraft);
   const { draft, setDraft } = draftSync;
   const [showDraftModel, setShowDraftModel] = useState(true);
@@ -244,7 +250,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if (followed.state === "ready" && (mainPreview === followed ||
         (local && mainPreview?.revision === followed.revision && mainPreview.state === "ready"))) {
       setModelMode(pendingView.target);
-    } else if (followed.state === "failed") {
+    } else if (followed.state === "failed" && !followed.cancelled) {
       setGenerationError(followed.message || "三维生成失败，请核对配置后重试。");
       setGenerateFor(pendingView.target);
     }
@@ -347,11 +353,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         if (request.signal.aborted) return;
         setConfiguration(view);
         setError("");
-        if (inProgress(view.workingPreview ?? undefined) || inProgress(view.plateReview ?? undefined) || inProgress(view.previews[0]) ||
-            view.task?.change?.state === "applying") timer = window.setTimeout(read, 1400);
+        const calculation = [view.workingPreview, view.plateReview, view.previews[0]].find(v => inProgress(v ?? undefined));
+        if (calculation) followTask(calculation.jobId, request.signal, read);
+        else if (view.task?.change?.state === "applying") timer = window.setTimeout(read, 1400);
         else if (view.task?.change?.state === "pending") timer = window.setTimeout(read, 4000);
       } catch (cause) {
-        if (!request.signal.aborted) setError(explain(cause));
+        if (!request.signal.aborted) {
+          setError(explain(cause));
+          if (cause instanceof TypeError) timer = window.setTimeout(read, 4200);
+        }
       }
     }
     void read();
@@ -752,8 +762,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     return ()=>clearTimeout(timer);
   },[editing,moving,locks,sign,revealed,repairing,pendingManual,submitting,stale,holeImport,revisionReview]);
   const sourceError=error||generationError||draftSync.error||locks?.error||modelMesh.error||
-    (working?.state==="failed"&&working.draftVersion===draftSync.version?working.message:"")||
-    (holeMode&&needsPlateReview&&plateReview?.state==="failed"?plateReview.message:"")||"";
+    (working?.state==="failed"&&!working.cancelled&&working.draftVersion===draftSync.version?working.message:"")||
+    (holeMode&&needsPlateReview&&plateReview?.state==="failed"&&!plateReview.cancelled?plateReview.message:"")||"";
   const [showIgnored,setShowIgnored]=useState(false);
   function beginProblems(reason?:Origin["action"],archived=false){
     setShowIgnored(archived);
@@ -1150,6 +1160,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           <CabinetViews active={requestedMode === "audit" ? "audit" : modelMode}
             pending={pendingView?.target} onSelect={selectView} />
         </header>
+        {running ? <WorkProgress key={running.jobId || running.revision} id={running.jobId}
+          title="生成三维" label={running.stage || previewStates[running.state]} value={running.progress} />
+          : plateReview && inProgress(plateReview) ? <WorkProgress key={plateReview.jobId} id={plateReview.jobId}
+            title="更新板面" label={plateReview.stage || "生成开孔基准"} value={plateReview.progress} />
+          : modelMesh.loading ? <WorkProgress label="读取三维网格和板面" delayed /> : null}
         {requestedMode === "audit" && !available && <div className="eng-cabinet-message" role="status">
           <span>{running ? "三维生成中，请稍后再检查。" : incomplete ? "请先补全柜体尺寸和开门方向。"
             : "当前工程没有可检查的装配清单，请先打开可用的装配配置。"}</span>

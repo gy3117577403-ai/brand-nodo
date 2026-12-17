@@ -1,3 +1,4 @@
+import { TaskCenter } from "./task-center";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
@@ -278,6 +279,7 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
           <a className="workspace-brand" href={dashboardHref} aria-label="NODO，返回工作台" onClick={onModuleClick}>
             <span className="workspace-brand-name">NODO</span>
           </a>
+          <TaskCenter />
           <button ref={toggle} type="button" className="workspace-rail-toggle"
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"} title={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed} aria-controls="workspace-navigation"

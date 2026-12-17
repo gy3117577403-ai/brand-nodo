@@ -1,3 +1,4 @@
+import { upload } from "./work-progress";
 import { workspaceApiOrigin, type Original, type Point, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
 import type { ModelKind, PriceRecord } from "./price-library-api";
 
@@ -122,6 +123,7 @@ export interface CabinetPart extends CabinetPartInput {
 }
 
 export interface CabinetPreview extends CabinetSpec {
+  progress?: number; jobId?: string; stage?: string; cancelled?: boolean;
   suspendedHoles?:CabinetHole[];
   holeFindings?:import("./hole-policy").Finding[];
   revision: number;
@@ -351,6 +353,8 @@ export interface CabinetDrawingVersion {
 }
 
 export interface CabinetDrawingStatus {
+  jobId?: string;
+  cancelled?: boolean;
   delivery?:import("./engineering-delivery").Delivery;
   revision: number;
   state: "idle" | "queued" | "running" | "failed" | "ready" | "reference";
@@ -413,15 +417,14 @@ export const engineeringFileUrl = (task: string, file: string) =>
 async function request<T>(path: string, body?: object | FormData, signal?: AbortSignal): Promise<T> {
   let result: Response;
   try {
-    result = await fetch(base + path, body ? {
+    result = body instanceof FormData ? await upload(base + path, body, { "X-NODO-Request": "engineering" }, signal)
+      : await fetch(base + path, body ? {
       method: "POST", cache: "no-store",
-      headers: body instanceof FormData
-        ? { "X-NODO-Request": "engineering" }
-        : { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
-      body: body instanceof FormData ? body : JSON.stringify(body), signal,
+      headers: { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal,
     } : { cache: "no-store", signal });
   } catch {
-    throw new Error("暂时无法连接技术交接服务，请重试。");
+    throw new TypeError("暂时无法连接技术交接服务，请重试。");
   }
   const data = await result.json().catch(() => ({}));
   if (!result.ok) throw new Error(data.error || "技术交接暂时不可用。");

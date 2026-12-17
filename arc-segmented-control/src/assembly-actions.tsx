@@ -1,3 +1,4 @@
+import { WorkProgress } from "./task-center";
 import {useEffect,useState} from "react";
 import {Check,ChevronRight,CircleOff,RefreshCw,Minus,Plus} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -131,7 +132,7 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
         {(type==="lock"||removal||type==="stock")&&Object.keys(d.lockRules??{}).length>0&&<p>换型会按新锁重算位置和自动孔。请重新核对原来的手动定位。</p>}
         <div className="asm-impact" role="status">
           {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":"选择后预览本柜变化":
-            !after?"正在核对装配与开孔…":<>
+            !after?<WorkProgress label="正在核对装配与开孔…" delayed />:<>
             <strong>本柜变化</strong>
             {type==="vent"&&<span>移除 {target} × 1 组</span>}
             {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}

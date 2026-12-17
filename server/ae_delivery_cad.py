@@ -94,7 +94,8 @@ def changes(bill,request):
         result.append(f'板面孔位  {len(prior["openings"])} → {len(opened)} 处')
 
 
-def generate(work,request,engine,converter):
+def generate(work,request,engine,converter,progress=lambda *_: None):
+    progress("装配配件并生成整柜 STEP", 87)
     import ezdxf
     import numpy as np
     scene=scene_for(work,request)
@@ -150,6 +151,7 @@ def generate(work,request,engine,converter):
         if not any(x[2] for x in originals):
             bill["issues"].append(dict(no=r["no"],text="未匹配本规格的展开图，需核对生产图",action="drawing"))
 
+    progress("整理安装定位和自制件图", 90)
     fresh=[]
     for paper,title,code,nums,category in documents(bill,mesh,scene,schema):
         page=register(title,code,nums,category,paper.hits)
@@ -161,6 +163,7 @@ def generate(work,request,engine,converter):
         dst.mkdir()
         run([converter,src,dst,"ACAD2018",kind,"0","1","*.dxf" if kind=="DWG" else "*.dwg"],engine)
     converted,again=work/"layout-dwg",work/"layout-check"
+    progress("转换并回读配件图", 93)
     convert(folder,converted,"DWG")
     convert(converted,again,"DXF")
     for page in fresh:
@@ -185,6 +188,7 @@ def generate(work,request,engine,converter):
     bill["pages"].sort(key=lambda p:p["category"]!="installation")
     names={"engineering":"工程BOM","production":"自制件清单","purchase":"采购及配套清单",
            "positions":"安装定位","review":"工程复核"}
+    progress("核对生产 BOM、采购清单并打包", 96)
     with ZipFile(work/"cabinet-drawings.zip","a",ZIP_DEFLATED) as package:
         def download(key,path,data):
             package.writestr(path,data)

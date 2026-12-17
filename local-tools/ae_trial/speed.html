@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AE 箱 · 任务进度和出图实测 | NODO</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#203341;--muted:#657485;--line:#dce4ea;--accent:#0d6f70;--warm:#9b531d;--wash:#eff7f6;--paper:#fff}
+body{margin:0;background:#f5f7fa;color:var(--ink);font:14px/1.6 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1320px;margin:auto;padding:0 clamp(16px,4vw,60px)}
+header{background:var(--paper);border-bottom:1px solid var(--line)}
+header>div,.row,.legend,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div{height:58px;color:var(--muted);font-size:13px}
+header b{letter-spacing:-1px;font-size:20px;color:#584c8d}
+header span{margin-left:auto}
+h1,h2,p,dl,dd{margin:0} h1{font-size:clamp(24px,2.3vw,32px);font-weight:660;letter-spacing:-.6px} h2{font-size:17px}
+main{padding-top:28px;padding-bottom:50px}
+.row{justify-content:space-between}
+#date,#intro,.legend,small,footer,dt{color:var(--muted);font-size:13px}
+#intro{margin-top:6px}
+section,dl,details{background:var(--paper);border-radius:16px;border:1px solid var(--line);margin-top:18px;overflow:hidden}
+dl{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 0}
+dl>div{padding:0 24px;border-left:1px solid var(--line)}dl>div:first-child{border:none}
+dd{font-size:27px;color:var(--accent);font-weight:600;line-height:1.5}
+small{display:block;font-weight:400;font-size:12px}
+.legend{gap:7px;margin:2px 0 13px}
+.legend i{display:inline-block;width:18px;height:6px;border-radius:4px;background:#bfcbd5;margin-left:6px}
+.legend i:last-of-type{background:var(--accent)}
+.top{padding:17px 21px 0}
+.top .row{margin-bottom:9px}
+nav{padding:3px;background:#f0f3f6;border-radius:10px;gap:3px}
+button{appearance:none;background:none;color:inherit;font:inherit;font-size:13px;border-radius:7px;border:0;padding:5px 12px;cursor:pointer}
+button:hover{background:var(--wash);color:var(--accent)}button:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
+button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #24364c14;color:var(--accent);font-weight:600}
+.table{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}
+th,td{text-align:right;padding:11px 13px;border-top:1px solid #e7edf1}
+th{background:#f8fafc;color:var(--muted);font-weight:500}
+td:first-child,th:first-child{text-align:left;padding-left:21px}
+td:first-child{font-weight:600}td:last-child,th:last-child{padding-right:21px}
+td:nth-child(2),th:nth-child(2){text-align:left}
+tr:hover{background:#f9fbfc}
+td:nth-child(5){width:19%}
+.plot{display:grid;gap:5px;min-width:156px}
+.plot i{height:5px;border-radius:5px;background:#bfcbd5}
+.plot i:last-child{background:var(--accent)}
+.up{color:var(--accent);font-weight:550}
+.down{color:var(--warm)}
+.note,details{padding:15px 21px}
+.note{background:#f5fafa;border-top:1px solid var(--line);font-size:13px;color:#3a5b64}
+summary{cursor:pointer;font-weight:580}
+details p{margin-top:10px;max-width:90ch}
+#tests{display:grid;grid-template-columns:1fr 1fr;gap:0 30px;padding:3px 21px 20px}
+#tests p{line-height:1.7;padding:12px 0;border-bottom:1px solid #edf1f3}
+#tests strong{display:block;color:var(--accent);margin-bottom:3px}
+footer{padding-top:18px}
+@media(max-width:880px){dl{grid-template-columns:1fr 1fr;row-gap:16px}dl>div{padding:0 15px}#tests{grid-template-columns:1fr}dd{font-size:22px}}
+@media print{header,nav{display:none}body{background:white}main{max-width:none;padding:0}th,td{padding:4px}section,details{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div><b>NODO</b> 技术工作台　/　AE 箱实测报告 <span id="date"></span></div></header>
+<main>
+<div class="row"><h1>从发起报价到工程出图</h1><strong id="total"></strong></div>
+<p id="intro" role="status">正在加载本机实测记录…</p>
+<dl id="metrics"></dl>
+<section>
+<div class="top"><div class="row"><h2>逐柜耗时</h2><nav aria-label="选择柜型"></nav></div>
+<div class="legend">单位为秒　<i></i>上一版出图至归档<i></i>本轮出图至归档　<span id="summary"></span></div></div>
+<div class="table"><table>
+<thead><tr><th>样柜</th><th>宽 × 高 × 深 mm</th><th>草稿三维</th><th>排队</th><th>出图至归档</th><th>上轮</th><th>本轮</th><th>变化</th><th>本轮含排队</th><th>交付文件</th></tr></thead>
+<tbody></tbody></table></div>
+<div class="note" id="limits"></div>
+</section>
+<section><div class="top"><h2>功能验证与复测</h2></div><div id="tests"></div></section>
+<details open><summary>计时口径与适用范围</summary><div id="methods"></div></details>
+<footer>仅限本机管理员查看 · 测试使用隔离数据 · 本报告不作为加工放行依据</footer>
+</main>
+<script type="application/octet-stream" id="payload">__AE_PAYLOAD__</script>
+<script>__AE_SCRIPT__</script>
+</body></html>

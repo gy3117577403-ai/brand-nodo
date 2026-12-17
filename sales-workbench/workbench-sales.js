@@ -2062,11 +2062,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     exportingOutput = true;
     outputExport.disabled = true;
     outputSaveStatus.textContent = "正在导出 Excel…";
+    const task = window.WorkbenchArcScope?.beginTask?.("导出报价 Excel", "加载工作簿");
     const date = recordPage.querySelector("#sales-output-date")?.textContent;
     const snapshot = { ...sheet, date };
     try {
       const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=quote-contract-20261216");
       if (outputSheet !== sheet) return;
+      task?.update(0, "整理报价与成本明细");
       const data = await buildQuoteExcel(snapshot);
       if (outputSheet !== sheet) return;
       downloadQuoteFile(data, quoteExcelMime, quoteExcelFilename(snapshot));
@@ -2075,6 +2077,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (outputSheet === sheet) outputSaveStatus.textContent = "无法导出 Excel，请重试。";
       console.error("Quote Excel export failed", error);
     } finally {
+      task?.end();
       exportingOutput = false;
       outputExport.disabled = false;
     }

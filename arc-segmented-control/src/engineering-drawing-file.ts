@@ -1,3 +1,5 @@
+import { downloadBlob } from "./work-progress";
+
 /** A drawing response must be an actual attachment, never a sign-in page or an API error. */
 export type DrawingFormat = "DWG" | "ZIP";
 
@@ -18,7 +20,7 @@ export async function readDrawingFile(url: string, format: DrawingFormat, signal
   if (response.status === 404) throw new Error("此修订的图纸暂不可用，请重新读取。");
   if (response.status !== 200) throw new Error("未能取得文件，请重试。");
   const name = attachmentName(response.headers.get("Content-Disposition") ?? "", format);
-  const file = await response.blob();
+  const file = await downloadBlob(response, "下载 " + format);
   const length = response.headers.get("Content-Length");
   if (!file.size || (length && !response.headers.has("Content-Encoding") && Number(length) !== file.size)) {
     throw new Error("文件接收不完整，请重试。");

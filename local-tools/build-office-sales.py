@@ -33,7 +33,7 @@ def build_sales(root, staging, reuse):
     sales = root / "sales-workbench" / ARC
     arc = staging / "work-source" / ARC
     arc.mkdir(parents=True)
-    for pattern in ("package*.json", "*.ts"):
+    for pattern in ("package*.json", "*.ts", "ae-scene.mjs"):
         for item in common.glob(pattern):
             shutil.copyfile(item, arc / item.name)
     for folder in ("public", "src"):

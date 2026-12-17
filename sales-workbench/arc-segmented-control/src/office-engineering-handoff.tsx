@@ -1,3 +1,4 @@
+import { upload } from "./work-progress";
 import { useState, type FormEvent } from "react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -13,11 +14,11 @@ type Mode = "send" | "supplement" | "change";
 
 async function updateEngineering(path: string, data: object | FormData): Promise<SelectionDoc> {
   const multipart = data instanceof FormData;
-  const reply = await fetch(workspaceApiOrigin + "/api/engineering" + path, {
+  const endpoint = workspaceApiOrigin + "/api/engineering" + path;
+  const reply = multipart ? await upload(endpoint, data, { "X-NODO-Request": "engineering" }) : await fetch(endpoint, {
     method: "POST",
-    headers: multipart ? { "X-NODO-Request": "engineering" } :
-      { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
-    body: multipart ? data : JSON.stringify(data),
+    headers: { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
+    body: JSON.stringify(data),
   });
   const doc = await reply.json().catch(() => null);
   if (!reply.ok || !Array.isArray(doc?.lines)) throw new Error(doc?.error || "暂时无法保存技术交接。");

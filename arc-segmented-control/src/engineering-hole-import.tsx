@@ -1,3 +1,4 @@
+import { WorkProgress } from "./task-center";
 import { ArrowLeft, ArrowRight, Clipboard, FileUp, FlipHorizontal2, LockKeyhole, RotateCcw, Scan, ScanLine, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Button } from "./arc/button/button";
@@ -469,7 +470,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
           {datum.state === "fixed" ? "继续使用固定基准" : "重新核对原图"} · {datum.sourceName}
         </Button>}
       </div>
-      {busy && <p className="eng-import-feedback" role="status">{applying ? "正在应用全部孔组" : pending}…</p>}
+      {busy && <WorkProgress delayed label={applying ? "应用并核对全部孔组" : pending || "解析孔位"} />}
       {source && !datum && !datumError && !busy && <p className="eng-import-feedback" role="status">正在读取固定基准…</p>}
       {datumError && <div className="eng-import-feedback eng-import-error" role="alert">{datumError}
         <Button size="sm" variant="ghost" onClick={() => {

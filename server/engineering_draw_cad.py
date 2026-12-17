@@ -228,7 +228,7 @@ class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
-                       "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
+                       "engineering_native", "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 
     def find_spec(self, fullname, path=None, target=None):
@@ -316,7 +316,8 @@ def run(legacy, folder):
         parameters = request["parameters"]
         failure = "model"
         from engineering_assembly_layers import adapt_assembly, render_hidden_preview
-        adapters = [adapt_assembly(request.get("doorHinge") == "right")]
+        import engineering_native
+        adapters = [adapt_assembly(request.get("doorHinge") == "right"), {"incremental": engineering_native.install}]
         if uses_material_intersection(parameters):
             from engineering_opening_cad import ADAPTERS
             adapters.append(ADAPTERS)
@@ -331,19 +332,26 @@ def run(legacy, folder):
         input_file = work / "input.json"
         publish(input_file, parameters)
         sys.argv = [build_cabinet.__file__, str(input_file), str(work), "--component-root", str(component_root)]
+        base = engineering_native.checked_base(folder, request)
+        if base:
+            sys.argv.extend(["--base", str(base)])
         failure = "build"
         build_cabinet.main()
         failure = "archive"
+        def progress(stage, percent):
+            publish(folder / "progress.json", {"stage": stage, "progress": percent})
+        progress("核对图纸清单和模型", 81)
         result = worker.make_outputs(work, request)
         if parameters.get("structureMachining",{}).get("innerGround"):
             from engineering_structure_cad import add_inner_reference
             add_inner_reference(work,result["files"],parameters)
         failure = "preview"
+        progress("生成工程图预览", 84)
         render_hidden_preview(work, result["files"])
         if request.get("delivery"):
             failure = "delivery"
             from ae_delivery_cad import generate
-            generate(work, request, engine, worker.oda_converter_path())
+            generate(work, request, engine, worker.oda_converter_path(), progress)
             result["delivery"] = True
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception as error:

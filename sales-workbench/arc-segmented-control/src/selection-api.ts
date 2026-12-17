@@ -1,3 +1,4 @@
+import { upload } from "./work-progress";
 import type { SalesDraft } from "./quote-intake-store";
 import type { QuoteParts } from "./price-library-api";
 
@@ -199,7 +200,8 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
     }
   }
   try {
-    res = await fetch(base + path, { method, headers, body: payload, cache: "no-store" });
+    res = payload instanceof FormData && method === "POST" ? await upload(base + path, payload, headers)
+      : await fetch(base + path, { method, headers, body: payload, cache: "no-store" });
   } catch {
     throw new Error("未连接到选型服务。请恢复连接后重试。");
   }

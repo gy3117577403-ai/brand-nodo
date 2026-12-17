@@ -1,3 +1,5 @@
+import { followTask } from "./work-progress";
+import { WorkProgress } from "./task-center";
 import * as Popover from "@radix-ui/react-popover";
 import {IndexRail,MaterialTable,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
 import { ListTree, Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
@@ -295,9 +297,12 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
         if (controller.signal.aborted) return;
         setView(next);
         setError("");
-        if (next.state === "queued" || next.state === "running") timer = window.setTimeout(read, 1500);
+        if (next.state === "queued" || next.state === "running") followTask(next.jobId, controller.signal, read);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(explain(cause));
+        if (!controller.signal.aborted) {
+          setError(explain(cause));
+          if (cause instanceof TypeError) timer = window.setTimeout(read, 4200);
+        }
       }
     }
     void read();
@@ -345,7 +350,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     section(sectionName);setTab("bill");
   }
   const running = view?.state === "running" || view?.state === "queued" || requesting;
-  const reason=error||(view?.state==="failed"?view.message:"");
+  const reason = error || (view?.state === "failed" && !view.cancelled ? view.message : "");
   useEffect(()=>{if(reason)work?.error(reason);},[reason]);
   const reuse = view?.state === "reference";
   const base = view?.base;
@@ -378,7 +383,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />
         {pendingDraft&&!reference&&!view?.sheets.length&&<small className="eng-draw-note">保存修订后可生成新图纸</small>}
         {canGenerate && <Button type="button" size="sm" className="eng-primary-action" onClick={() => void generate()}>
-          <FileText size={14} aria-hidden="true" />{view.state === "failed" ? "重试出图" : "生成本版图纸"}
+          <FileText size={14} aria-hidden="true" />{view.cancelled ? "重新排队" : view.state === "failed" ? "重试出图" : "生成本版图纸"}
         </Button>}
       </div>
     </div>
@@ -418,11 +423,10 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
       </div> : showingPaper && <div className="eng-draw-empty">
         <FileText size={28} aria-hidden="true" />
         <h3>{draftGeometry ? "草稿三维" : reference && view ? "基础原图暂不可用" : running ? "正在生成本版图纸"
-          : view?.state === "failed" ? "本版出图未完成" : view ? "本版未归档图包" : "正在读取图纸"}</h3>
-        {running && !reference && <>
-          <progress value={view?.progress || undefined} max={100} aria-label="出图进度" />
-          <p role="status">{view?.progress===100?"正在核对装配图与物料清单…":view?.message || "准备 CAD 出图参数。"}</p>
-        </>}
+          : view?.cancelled ? "已取消排队" : view?.state === "failed" ? "本版出图未完成" : view ? "本版未归档图包" : "正在读取图纸"}</h3>
+        {running && !reference && <WorkProgress title="出图进度" id={view?.jobId}
+          label={view?.message || "准备 CAD 出图参数"} value={view?.progress} />}
+        {!view && !running && !reference && !error && <WorkProgress label="读取工程图和清单" delayed />}
         {draftGeometry && <p>草稿可查看取量。保存本地配置或完成销售审批后，按生效修订出图。</p>}
         {!reference && view?.state === "failed" && <p role="alert">{view.message}</p>}
         {!reference && view?.state === "idle" && <p>{version?.hasTakeoff ? "可查看本版已归档的展开与取量。"

@@ -105,3 +105,5 @@ export { newRecordId } from "./record-id";
 import "./nodo-interface.css";
 export { workspaceMotion } from "./workspace-motion";
 import "./workspace-motion.css";
+
+export { beginTask } from "./work-progress";

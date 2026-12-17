@@ -15,6 +15,7 @@ import engineering_assembly as assembly
 import material_catalog
 import engineering_handedness as handedness
 import engineering_handoff as engineering
+import engineering_jobs as jobs
 import engineering_opening_jobs as opening_jobs
 import engineering_openings as openings
 import engineering_stock as stock
@@ -169,36 +170,50 @@ def synchronize(db, preview, exchange, worker, *, workspace=False, plate_review=
     parameters = json.loads(preview["payload"])["parameters"]
     material = openings.uses_material_intersection(parameters)
     folder = opening_jobs.job_folder(exchange, preview["token"]) if material else exchange / preview["token"]
+    if material and not workspace and not plate_review and worker == "online" and not folder.exists():
+        from cabinet_reuse import promote
+        promote(db, preview, folder, opening_jobs.legacy_root(exchange, cad_root), read_mesh)
     status = worker_json(folder / "status.json")
     state = status.get("state")
     if state in ("done", "failed"):
-        mesh = None
-        message = openings.failure_message(status) if parameters.get("holes") else "模型生成失败，请核对规格后重试。"
-        if state == "done" and not status.get("issues"):
-            try:
-                mesh = read_mesh(folder, status, preview["payload"])
-                message = ""
-            except (OSError, ValueError):
-                message = "计算产物不完整或规格不符，请重新生成。"
-        with db:
-            table = preview_table(workspace, plate_review)
-            db.execute(
-                f"""UPDATE {table} SET state=?,message=?,mesh=?
-                    WHERE task_id=? AND revision=? AND state='queued'""",
-                ("ready" if mesh else "failed", message, mesh, preview["task_id"], preview["revision"]),
-            )
-        return {}, ""
+        with jobs.claim_model(folder) as acquired:
+            if not acquired:
+                return {"state": "running", "stage": "核验并保存三维模型", "progress": 98}, ""
+            mesh = None
+            message = openings.failure_message(status) if parameters.get("holes") else "模型生成失败，请核对规格后重试。"
+            if status.get("failure") == "cancelled":
+                message = jobs.CANCELLED
+            if state == "done" and not status.get("issues"):
+                try:
+                    mesh = read_mesh(folder, status, preview["payload"])
+                    message = ""
+                except (OSError, ValueError):
+                    message = "计算产物不完整或规格不符，请重新生成。"
+            with db:
+                table = preview_table(workspace, plate_review)
+                db.execute(
+                    f"""UPDATE {table} SET state=?,message=?,mesh=?
+                        WHERE task_id=? AND revision=? AND token=? AND state='queued'""",
+                    ("ready" if mesh else "failed", message, mesh, preview["task_id"], preview["revision"], preview["token"]),
+                )
+            return {}, ""
     if worker == "online":
         try:
             if material:
                 opening_jobs.launch(folder, opening_jobs.legacy_root(exchange, cad_root), exchange, preview["payload"])
             else:
                 queue_file(folder, preview["payload"])
+            jobs.observe(db, folder, "model", preview["task_id"], preview["revision"],
+                         preview_table(workspace, plate_review), exchange, parameters,
+                         lambda conn: synchronize(conn, preview, exchange, "offline", workspace=workspace,
+                                                  plate_review=plate_review, cad_root=cad_root),
+                         workspace=workspace)
         except OSError:
             return status, "计算目录暂不可写，等待连接恢复。"
         except ValueError as error:
             return status, str(error)
-    return status, ""
+    label, percent = jobs.progress(folder, "model", status)
+    return {**status, "stage": label, "progress": percent}, ""
 
 
 def preview_summary(row, status=None, message="", *, mesh_root=None):
@@ -225,6 +240,10 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
     }
+    if row["state"] == "failed" and row["message"] == jobs.CANCELLED:
+        result["cancelled"] = True
+    if row["state"] == "queued" and status and "token" in row.keys():
+        result.update(jobId=jobs.public_id(row["token"]), progress=status.get("progress", 0), stage=status.get("stage"))
     if row["state"] == "queued" and status and status.get("state") == "running":
         result["state"] = "running"
     return result

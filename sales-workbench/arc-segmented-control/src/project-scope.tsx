@@ -120,3 +120,5 @@ import "./nodo-interface.css";
 export * as orderDesk from "./order-ledger";
 export { workspaceMotion } from "./workspace-motion";
 import "./workspace-motion.css";
+
+export { beginTask } from "./work-progress";
