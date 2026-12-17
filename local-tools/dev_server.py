@@ -59,6 +59,8 @@ def initialize(folder):
 
 
 class LocalOffice(wb.ThreadingHTTPServer):
+    # Concurrent workbench loads can open more than the default five pending connections.
+    request_queue_size = 64
     allow_reuse_address = os.name != "nt"
 
     def handle_error(self, request, client_address):

@@ -146,7 +146,8 @@ def compute(db, company, qid, line, fields, plan):
     actor = actor_name(db)
     data = dict(spec=spec, units=units, title=line["name"][:80])
     def build(steps):
-        return bom.compose(db, company, actor, line["key"], revision, dict(data, steps=steps), base, prices_visible(db))
+        return bom.compose(db, company, actor, line["key"], revision, dict(data, steps=steps), base, prices_visible(db),
+                           sales_trial=not prior or prior.get("hingePlan", {}).get("version") == 2)
     commands = plan.get("steps", [])
     need(isinstance(commands, list), "请核对物料调整。")
     if not base and selected(fields):
@@ -239,6 +240,15 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     """Build a candidate, never write the linked line until approval and CAD success."""
     options = choices.options(assembly_options)
     prior = choices.previous(original.get("materialBom"), options)
+    # A technician can edit the handoff before the first CAD revision exists.
+    plan = (prior or {}).get("hingePlan", {})
+    if plan.get("version") == 2:
+        if hinge_settings is None:
+            hinge_settings = dict(hingeTop=plan["top"], hingeBottom=plan["bottom"], sides=plan["sides"],
+                                  **({"middle": plan["middle"]} if plan.get("middle") else {}))
+        if fixing_settings is None:
+            fixing_settings = (prior.get("fixingPlan", {}).get("settings")
+                               or prior.get("linkage", {}).get("settings", {}).get("fixing"))
     spec, units = dimensions(fields)
     old = [] if options.get("reset") else selected(original)
     previous = {p["id"]: p["perUnit"] for p in old}

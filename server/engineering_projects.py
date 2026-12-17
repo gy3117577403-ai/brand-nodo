@@ -162,21 +162,13 @@ def hinge(model, side, *, required=False):
     return side
 
 
-def trial_fixings():
-    # Never mutate the catalogue defaults used to reopen previous revisions.
-    cfg = {k: dict(v, drill=False) for k, v in ae_fixings.DEFAULT.items()}
-    outfit = ae_fixings.ae_outfit.DEFAULT
-    cfg["outfit"] = {k: (dict(v, drill=False) if isinstance(v, dict) and "drill" in v else v) for k,v in outfit.items()}
-    return cfg
-
-
 def initial_draft(spec):
     return {
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
         "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
-        "fixingSettings": trial_fixings(),
+        "fixingSettings": ae_fixings.trial_settings(),
     }
 
 

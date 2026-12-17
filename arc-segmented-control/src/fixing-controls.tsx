@@ -39,7 +39,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem}:{
       </div>
       <div className="fix-row"><button type="button" onClick={()=>shift({turn:(p.turn+1)%4})}>
         <RotateCw/>{wall?"转动挂耳":"转动吊环"} · {p.turn*90}°</button>
-        {edit&&<button type="button" onClick={()=>set(defaultFixing[kind])}>恢复示例</button>}</div>
+        {edit&&<button type="button" onClick={()=>set({...defaultFixing[kind],drill:group.drill})}>恢复示例</button>}</div>
       <details>
         <summary>开孔设置</summary>
         <label className="fix-row"><span>移动时自动开孔</span>

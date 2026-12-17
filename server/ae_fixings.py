@@ -21,6 +21,17 @@ PLATE = "FJ.AE.DHJQB.50"
 DEFAULT = material_fittings.AE_PROFILE["fixing"]
 
 
+def trial_settings(saved=None):
+    """Position new assemblies without machining, preserving the catalogue's locations."""
+    cfg = dict(saved or DEFAULT)
+    for key in DEFAULT:
+        cfg[key] = dict(cfg[key], drill=False)
+    outfit = cfg.get("outfit", ae_outfit.DEFAULT)
+    cfg["outfit"] = {k: dict(v, drill=False) if isinstance(v, dict) and "drill" in v else v
+                     for k, v in outfit.items()}
+    return cfg
+
+
 def mm(x):
     return float(Decimal(str(x)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 

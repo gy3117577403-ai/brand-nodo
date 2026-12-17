@@ -30,6 +30,39 @@ class HingeTests(unittest.TestCase):
         with self.assertRaises(Problem):
             hinges.plan(sheet, dict(option, sides="unknown"))
 
+    def test_sales_trial_preserves_spacing_and_survives_edit_before_first_model(self):
+        fields = dict(fx.SPEC, kind="cabinet", material="SECC", quantity=1, unit="台", doorHinge="right",
+                      height=1100)
+        line = dict(fields={}, key=self.library.key, name="AE-101")
+        with self.library.db:
+            self.library.db.execute("BEGIN")
+            sheet = fx.quotes.compute(self.library.db, fx.COMPANY, "test", line, fields,
+                                      {"steps": [fx.step(hingeTop=75, hingeBottom=65)]})
+        snapshot = copy.deepcopy(sheet)
+        fields["materialBom"] = sheet
+        draft = fx.quotes.engineering_revision(self.library.db, fx.COMPANY, self.library.key,
+                                              fields, fields, [], "a", None)
+        for doc in (sheet, draft):
+            plan = doc["hingePlan"]
+            self.assertEqual((plan["version"], plan["sides"], plan["top"], plan["bottom"]),
+                             (2, "installed", 75, 65))
+            self.assertEqual(doc["lockPlan"][0]["holes"], [])
+            self.assertFalse(doc["fixingPlan"]["settings"]["ring"]["drill"])
+            self.assertEqual(doc["fixingPlan"]["holes"], [])
+        self.assertEqual(sheet, snapshot)
+
+    def test_unselected_mounting_kits_keep_trial_settings_for_later_additions(self):
+        fields = dict(fx.SPEC, kind="cabinet", material="SECC", quantity=1, unit="台", doorHinge="left")
+        line = dict(fields={}, key=self.library.key, name="AE-101")
+        with self.library.db:
+            self.library.db.execute("BEGIN")
+            sheet = fx.quotes.compute(self.library.db, fx.COMPANY, "test", line, fields, {})
+        self.assertNotIn("fixingPlan", sheet)
+        settings = sheet["linkage"]["settings"]["fixing"]
+        self.assertFalse(settings["wall"]["drill"])
+        self.assertFalse(settings["ring"]["drill"])
+        self.assertFalse(settings["outfit"]["base"]["drill"])
+
     def test_each_leaf_at_thresholds_and_old_sales_selection(self):
         for model, multiplier in ((fx.SPEC, 1), (fx.DOUBLE, 2)):
             for height, per_door in ((599, 2), (600, 3), (1000, 3), (1001, 4)):

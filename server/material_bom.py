@@ -437,7 +437,8 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
         edit.update(fixedLock=True,group=fitted[0]["group"],target=key)
 
 
-def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None):
+def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
+            sales_trial=False):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -494,8 +495,15 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     if rules is not None:
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
-        configured = fixing_settings or result["linkage"]["settings"].get("fixing", {})
         modeled = any(r.get("modelCode") for r in items.values())
+        settings = result["linkage"]["settings"]
+        if sales_trial and modeled:
+            hinge_settings = dict(hingeTop=settings["hingeTop"], hingeBottom=settings["hingeBottom"], sides="installed")
+            fixing_settings = ae_fixings.trial_settings(settings.get("fixing"))
+            # No fixing plan is emitted until a wall mount or lifting kit is selected.
+            # Carry the drilling preference with this sheet for later additions.
+            settings["fixing"] = fixing_settings
+        configured = fixing_settings or settings.get("fixing", {})
         if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
         layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)

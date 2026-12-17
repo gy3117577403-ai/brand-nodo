@@ -306,8 +306,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     const form = manualForms[manualFormKey(selected?.meshUrl, face.id)];
     return form && hasManualPoint(form) ? [face.id] : [];
   });
-  const reviewFaces = (verifiedPlate ? reviewMesh.mesh : archiveMesh.mesh)?.faces ?? noFaces;
-  const pendingReviews = visibleDraft ? machining.filter(hole => {
+  const reviewGeometry = verifiedPlate ? reviewMesh : archiveMesh;
+  // While replacing the preview mesh, an empty face list isn't evidence of a changed board.
+  const awaitingFaces = reviewGeometry.loading || (!verifiedPlate && inProgress(mainPreview));
+  const reviewFaces = reviewGeometry.mesh?.faces ?? noFaces;
+  const pendingReviews = visibleDraft && !awaitingFaces ? machining.filter(hole => {
     if (!hole.manualPlacement) return false;
     const face = reviewFaces.find(item => item.id === hole.face);
     return !face || !sameManualBoard(hole.manualPlacement.board, manualHoleBoard(face, visibleDraft.model, visibleDraft.doorHinge));
@@ -511,6 +514,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       beginProblems("save");setModelMode("holes");
       if (pendingFaces[0]) plate.selectFace(pendingFaces[0]);
       setSaveNotice("请先添加或退出尚在预览的手动孔位。");
+      return false;
+    }
+    if (awaitingFaces && machining.some(hole => hole.manualPlacement)) {
+      setSaveNotice("正在读取板面，完成后可继续核对孔位。");
       return false;
     }
     if (pendingReviews.length || (needsPlateReview && machining.some(hole => hole.manualPlacement||hole.sourceId) && !verifiedPlate)) {
