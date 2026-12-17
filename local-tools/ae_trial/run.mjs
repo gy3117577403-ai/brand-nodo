@@ -60,6 +60,9 @@ function capture(scene){
 
 function run(key){
   const row=read(join(out,"cases",key+".json"));
+  if(phase==="layout"){
+    row.targetIds=row.plan.rows.filter(r=>/^(FJ\.AE\.(KZG|DZJ)|FJ\.A4|JN-ATT-010)/.test(r.code)).map(r=>r.id);
+  }
   const {plan:sheet,...data}=row;
   let scene;
   try{
@@ -71,14 +74,20 @@ function run(key){
     const notes=review.notes.filter(q=>q.level==="待核").map(q=>q.text);
     // The matrix gallery captures projection data only. Its measurements
     // come from the independently verified pair-check and campaign records.
-    if(phase!=="gallery"&&!data.restored)faults.push("未验证移除和恢复");
+    if(phase!=="gallery"&&phase!=="layout"&&!data.restored)faults.push("未验证移除和恢复");
     const cuts=review.rows.filter(r=>r.kind==="开孔"||r.kind==="种焊").map(r=>[r.face,r.kind,r.owner,r.id,r.u,r.v,r.detail,r.state]);
     const audit=row.phase==="combo"?probe(scene):undefined;
     if(audit)faults.push(...audit.faults);
     const pathCheck=row.survey?cycle(scene,row):undefined;
     const physical=row.survey?survey(scene):undefined;
     if(physical)faults.push(...physical.faults);
-    const motion=row.motion?auditDoors(row,scene):undefined;
+    const motion=row.motion&&scene.rig?auditDoors(row,scene):undefined;
+    if(phase==="layout"&&sheet.fixingPlan?.innerDoor?.complete){
+      // Only show inner poses for a swept solution, never open through a known clash.
+      const clear=row.warnings.length===0;
+      scene.opened={...review.end,release:1,inner:clear?90:0};
+      if(!clear&&scene.rig)scene.opened={left:0,right:0,release:0,inner:0};
+    }
     const shapes=capture(scene);
     const allCount=plan.mounts.length;
     const byKind=sheet.rows.filter(r=>!r.depth).map(r=>[r.code,r.name,r.perUnit,row.targetIds?.includes(r.id)||r.id===row.item]);

@@ -230,7 +230,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     }});
   const display=fit.previewPlan;
   const trialMounts=display?.mounts??renderMounts;
-  const trialSelection=display?.mounts.find(m=>m.id===(currentHinge??selected)?.id)??currentHinge??selected;
+  const trialSelection=display?.mounts.find(m=>m.id===fit.previewKey)??currentHinge??selected;
   function pickReview(id:string,multiple=false){
     if(!fit.active||position.active){pick(id,multiple);return;}
     if(!id){fit.exit();return;}
@@ -396,7 +396,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     <div className="auto-split" data-placing={position.active||undefined} inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
         <FittingStage inspection={inspection} spotlight={fit.spotlight} hiddenTrial={fit.paused} innerView={fit.inner}
-          hideDoorButton={fit.active} spec={display?.spec??spec} cabinet={onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={assets} mounts={fit.paused.length?trialMounts.filter(m=>!fit.paused.includes(m.id)):trialMounts} selected={trialSelection}
+          hideDoorButton={fit.active} spec={display?.spec??spec} cabinet={display||onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={display?{...assets,...fit.extra}:assets} mounts={fit.paused.length?trialMounts.filter(m=>!fit.paused.includes(m.id)):trialMounts} selected={trialSelection}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
           onFix={!fit.comparing&&fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
           onFace={face=>{

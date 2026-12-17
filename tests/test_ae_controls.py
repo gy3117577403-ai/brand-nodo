@@ -44,6 +44,20 @@ class ControlsTests(unittest.TestCase):
         self.assertIn("2.5°",ctl.inner_sweep(door,[switch]))
         self.assertFalse(ctl.inner_sweep(door,[dict(name="灯",bounds=[235,224,1145,565,256,1198])]))
 
+    def test_compact_trial_shoe_does_not_copy_original_kit_or_add_bores(self):
+        old = work(self.sample(fx.SPEC))
+        trial = work(self.sample(fx.SPEC,compact=True))
+        def height(w):
+            return next(s["bounds"][5] for s in w["seats"] if "提升座" in s["name"])
+        self.assertEqual((height(old),height(trial)),(53,27))
+        self.assertEqual(trial["marks"],old["marks"])
+        self.assertEqual(trial["pilots"],old["pilots"])
+        names = [v["name"] for v in trial["kits"]]
+        self.assertIn("低矮提升座（试装待核价）",names)
+        self.assertNotIn("提升斜座（试装）",names)
+        with self.assertRaises(Problem):
+            ctl.options(config(single=True,compact="yes")["structure"]["controls"])
+
     def test_inner_guides_keep_original_angle_and_separate_weld_points(self):
         spec=dict(fx.SPEC,width=800,height=1200,depth=400,hinge="left")
         sheet=self.sample(spec,low=True,fit="bridge",sense=234,lift=False)

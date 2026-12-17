@@ -124,7 +124,7 @@ class PreviewHomeHandler(wb.Handler):
         return True
 
     def serve_office(self, path):
-        if path in ("/ae-trial.html", "/ae-combo.html", "/ae-doors.html", "/ae-fit.html", "/ae-matrix.html"):
+        if path in ("/ae-trial.html", "/ae-combo.html", "/ae-doors.html", "/ae-fit.html", "/ae-matrix.html", "/ae-layout.html"):
             return self.show_ae_trial(path[4:-5])
         if path != PICK:
             return super().serve_office(path)

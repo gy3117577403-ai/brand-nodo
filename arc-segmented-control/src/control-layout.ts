@@ -87,6 +87,8 @@ export function lit(s:Spec,c:Settings,angles:Angles){
     return l?.sensor&&!contact(s,l,angles[hand]).pressed;
   }));
 }
+// The low shoe has its own follower. Keep the door mounting datum and the original cam travel.
+export const followerZ=(l:Leaf)=>l.compact?rule.compactLift.axis:l.rise;
 export function liftStroke(s:Spec,l:Leaf,a:number){
   const distance=(panelSize(s).width+2.5-l.liftX-axisOf(s))*Math.sin(a*Math.PI/180);
   return Math.max(0,5-l.gap-Math.max(0,distance)/3);
@@ -208,8 +210,13 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
       check(title+"提升器",leaf+2.5-l.liftX,l.rise,16,18);
       if(l.gap>=5)warn(title+"提升器未搭接");
       const bottom=base?.panel.bottom??1.5;
-      seat(title+"提升座",X(leaf+2.5-l.liftX),30,l.rise+5,32,16,l.rise+5-bottom);
-      if(l.rise-l.gap-(l.roller??7)<bottom+5)warn(title+"提升斜座高度不足");
+      const z=followerZ(l),cap=z+rule.compactLift.seatHead;
+      seat(title+"提升座",X(leaf+2.5-l.liftX),30,cap,32,16,cap-bottom);
+      if(z-l.gap-(l.roller??7)<bottom+5)warn(title+"提升斜座高度不足");
+      if(l.compact){
+        if(!singles(s)||l.rise-z<16||l.rise-z>42)warn(title+"低矮提升座需单门，挂板落差 16～42 mm");
+        notes.push("低矮提升座与下置滚轮为独立试装，待核尺寸和承载，不加工");
+      }
     }
     if(l.sensor){
       const extended=!!l.fit&&l.fit!=="jp";

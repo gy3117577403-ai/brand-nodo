@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AE 装配复测 · NODO</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#fff;--ink:#19263d;--sub:#586984;--line:#dce4eb;--soft:#f4f7fa;--teal:#106b6e;--mist:#e7f4f2;--purple:#6441ad;--tint:#f1edfc;--amber:#8e4f0a;--sand:#fff6e6}
+body{margin:0;background:var(--soft);color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:7px 12px;min-width:0}
+button,select{cursor:pointer;touch-action:manipulation}
+button:hover{background:var(--soft);border-color:var(--sub)}
+:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+button:disabled{opacity:.48;cursor:default}
+button[aria-pressed=true],button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+header,.row,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:var(--paper);border-bottom:1px solid var(--line);padding:13px clamp(14px,3vw,48px)}
+header strong{color:var(--purple);font-weight:750;font-size:19px;letter-spacing:-.6px;border-right:1px solid var(--line);padding-right:18px;margin-right:6px}
+h1,h2,h3,p{margin:0}h1{font-size:18px}h2{font-size:20px;line-height:1.45}h3{font-size:15px}small,.sub,#state{color:var(--sub);font-size:13px}
+main{margin:auto;max-width:1880px;padding:18px clamp(14px,3vw,48px)}
+.right{margin-left:auto}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:0 0 14px}
+nav button{text-align:left;padding:12px 16px;display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:5px;border-radius:12px}
+nav b{font-size:23px;grid-row:1/3;grid-column:2}nav strong{font-size:15px}nav button[aria-pressed=true] small{color:#dbf7f2}
+.grid{display:grid;grid-template-columns:minmax(266px,21%) minmax(320px,1fr) minmax(280px,24%);height:clamp(565px,calc(100dvh - 244px),992px);border:1px solid var(--line);border-radius:14px;background:var(--paper);overflow:hidden}
+aside,article,.viewer{min-height:0;min-width:0}
+aside,.viewer{display:flex;flex-direction:column}
+aside{border-right:1px solid var(--line)}article{padding:20px;overflow:auto;border-left:1px solid var(--line)}
+.filter{padding:13px;display:grid;grid-template-columns:1fr auto;gap:9px;border-bottom:1px solid var(--line)}
+.filter input{width:100%}.filter select{padding:5px 6px}
+#list{flex:1;min-height:0;overflow:auto}
+#list button{display:block;text-align:left;border-width:0 0 1px;padding:12px 15px;width:100%;border-radius:0}
+#list span{display:block;color:var(--sub);font-size:12px;margin-top:4px}
+#list button[aria-pressed=true]{background:var(--tint);color:var(--purple);border-color:var(--line);box-shadow:inset 3px 0 var(--purple)}
+aside .row{padding:10px 13px;border-top:1px solid var(--line);justify-content:space-between}
+.viewer{position:relative;background:radial-gradient(#cfdde6 .85px,transparent .95px) center/20px 20px,#f6f9fb}
+.tool{padding:15px;justify-content:center;gap:5px}
+.tool button{font-size:13px;box-shadow:0 1px 2px #37445a09}
+#stage{position:relative;flex:1;overflow:hidden;min-height:0}
+#stage canvas,#stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;touch-action:none}
+#stage canvas{cursor:grab}#stage canvas:active{cursor:grabbing}
+#caption{position:absolute;top:10px;left:16px;background:var(--paper);font-size:12px;padding:5px 9px;border-radius:7px;pointer-events:none;color:var(--teal)}
+#caption.old{color:var(--amber)}
+#gesture{text-align:center;color:#546580;font-size:12px;padding-bottom:12px}
+#choices{display:grid;gap:6px;margin:14px 0 10px}
+#choices button{text-align:left;border-color:transparent;background:var(--soft);padding:9px 11px}
+#choices button[aria-pressed=true]{background:var(--tint);border-color:#c7b5f3;color:var(--purple);font-weight:600}
+#tag{color:var(--teal);font-weight:600;margin-bottom:6px;font-size:13px}
+#action{font-weight:550}
+.note{color:var(--amber);background:var(--sand);padding:10px 12px;border-radius:8px;margin:12px 0;font-size:13px}
+#facts>div{display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);padding:8px 0;font-size:13px}
+#facts b{font-weight:550;text-align:right}
+details{padding-top:12px}summary{cursor:pointer;font-weight:550}details p{color:var(--sub);margin:7px 0;overflow-wrap:anywhere}
+#basis{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:18px;margin:14px 0 0}
+footer{margin-top:14px;color:var(--sub);font-size:13px}
+#problem{margin-top:12px;color:var(--sub);font-size:13px}
+#list p{padding:14px;color:var(--sub)}.no-result .viewer,.no-result article{visibility:hidden}#state{padding:8px}
+[hidden]{display:none!important}
+@media(max-width:1180px){nav button{padding:10px}nav small{display:none}nav strong{font-size:13px}nav b{font-size:19px}article{padding:14px}.tool{padding:10px 6px}.tool button{padding:6px 9px}}
+@media(max-width:970px){.grid{grid-template-columns:240px 1fr;height:auto}.viewer,aside{height:530px}article{grid-column:1/-1;border:0;border-top:1px solid var(--line)}nav{display:flex;overflow:auto;flex-wrap:nowrap;gap:5px}nav button{flex:none;gap:8px}header strong{font-size:16px}header .right{margin-left:0}h1{flex:1;min-width:170px}}
+@media(max-width:640px){main{padding:10px}.grid{display:flex;flex-direction:column}aside{height:auto;border-right:0}#list{display:flex;overflow:auto;flex:auto}#list button{min-width:204px;font-size:13px;padding:10px}#list span{font-size:11px}.viewer{height:430px}#state{display:none}header{gap:6px;padding:11px}.tool{gap:4px}button{padding:6px 8px}h2{font-size:17px}h1{font-size:16px}.filter{padding:8px}aside .row{padding:6px 10px}.tool button{font-size:12px}footer{align-items:start}}
+@media(prefers-color-scheme:dark){:root{--ink:#e2ebf8;--sub:#adbed0;--paper:#1d2738;--line:#354356;--soft:#131e2c;--teal:#188080;--mist:#1d4649;--purple:#c9b4ff;--tint:#342e50;--amber:#f5c588;--sand:#453828}#tag,#caption:not(.old){color:#7ddfd2}.tool button:not([aria-pressed=true]){color:#19263d;background:#fff}}
+</style>
+<header><strong>NODO</strong><h1>AE 箱装配复测</h1><span id="state">正在核对本机记录…</span>
+<button id="method" class="right">测试说明</button><button id="export" class="primary" disabled>下载明细</button></header>
+<main>
+<nav id="tabs" aria-label="复测分类"></nav>
+<div class="grid" id="main" hidden>
+<aside><div class="filter"><input id="search" type="search" placeholder="查编号或配件" aria-label="查编号或配件"><select id="base" aria-label="原柜筛选"><option value="">全部柜体</option></select></div>
+<div id="list" aria-label="场景列表"></div>
+<div class="row"><button id="prev">上一项</button><small id="count"></small><button id="next">下一项</button></div></aside>
+<section class="viewer" aria-label="三维对照">
+<div class="row tool"><button id="before">原装配</button><button id="after">推荐方案</button>
+<button id="fade">透视</button><button id="focus">定位配件</button><button id="reset">复位</button></div>
+<div id="stage"><img id="fallback" alt="实测模型投影" hidden><span id="caption"></span></div>
+<div class="row tool" id="pose"><button>关门</button><button>开外门</button><button>开内门</button></div>
+<div id="gesture">旋转模型查看安装位置</div></section>
+<article aria-live="polite"><div id="tag"></div><h2 id="name"></h2><p id="problem"></p>
+<div id="choices"></div><p id="action"></p><p id="note" class="note"></p>
+<div id="facts"></div><details id="more"><summary>原问题、BOM 与待核项</summary><div id="detail"></div></details></article>
+</div>
+<footer><b>本机隔离验证</b><span id="status"></span><span class="right">试装结果仅供选型，待核结构不直接加工。</span></footer>
+<details id="basis"><summary>复测范围与判定依据</summary>
+<p id="metrics"></p>
+<p>上轮 48 条原例来自 AE-101 左右开各五种规格，包含不同添加顺序与内门总成的关联项。另加 25 条对照，含 AE-202 双门五种规格。数量按场景统计，同一柜体可以有多个方案。</p>
+<p>先核对原规格和固定面，再比较调位、换轨或更改柜体尺寸。只在同柜位置可行时保留原规格。原例的 30 条扩展轨需确认换型，12 条双盒需换柜，6 条门控需验证试制件。没有将原冲突标为原位通过。</p>
+<p>资料盒保持开口朝上。20 mm 为本轮可调取放预留，只衡量上方空间，取放手感仍需样件验证。控制件以 0.5° 步长复核，并检查开关释放、灯光、长槽行程、复位和设计间隙。3 mm 为模拟包络间隙，未包含制造公差和受力变形。</p>
+<p>仅在隔离副本确认固定点并生成实际 CAD，包含 15 次资料盒、6 次门控、6 次扩展轨出图验证。资料盒改柜后有重复规格。锁孔保持试装未加工，未单独加工的方案只展示网格、运动和联动数据。切换姿态展示采样位姿，连续调位和试装请到三维装配页。</p>
+</details>
+</main>
+<script>window.THREE=(()=>{const exports={};/*THREE*/
+return exports;})();</script>
+<script>const encoded="@@DATA@@";
+/*APP*/
+</script>
+</html>

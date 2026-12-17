@@ -8,6 +8,8 @@ import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
 import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
 import type {BomRow,Sheet} from "./bom-data";
 import {getSpec,type Mount} from "./fitting-layout";
+import {specPin} from "./ae-layout-advice";
+import {rails} from "./interior-layout";
 import {drawings,faceName,mirrored,span,type Vent} from "./panel-layout";
 import type {PriceRecord} from "./price-library-api";
 import {assemblySide} from "./assembly-layout";
@@ -241,6 +243,10 @@ export function AssemblyList(p:Props){
     const r=e.row;
     if(!d||!r)return result;
     const explicit=d.parts.some(p=>p.id===r.id);
+    if(rails[r.code]&&mayEdit){
+      const key=specPin(r.id),pins=d.positionPins??[],locked=pins.includes(key);
+      add(locked?"解除规格锁定":"锁定规格",()=>editor.apply({positionPins:locked?pins.filter(p=>p!==key):[...pins,key]}));
+    }
     const edited=rowEdit(sheet,r);
     const available=r.group&&!e.lock&&!e.related&&!explicit?records.filter(m=>m.id!==r.id&&m.standard?.rules.some(rule=>
       rule.group===r.group&&(rule.target===sheet.spec.model||rule.target==="AE")&&(!rule.variant||rule.variant===sheet.spec.material))&&

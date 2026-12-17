@@ -1,6 +1,8 @@
 import {planAssembly,type Plan} from "./assembly-layout";
 import {avoidBox,avoidDoors,avoidLight,avoidVent,crossMoves,insideMoves,railWithDoor,stackBoxes,stripWithEntry} from "./ae-smart";
 import {settingsFor} from "./interior-layout";
+import {railAdvice,boxAdvice,controlAdvice,oneBox,advicePatch,type Advice} from "./ae-layout-advice";
+import {difference} from "./assembly-choices";
 import {moveStation,moveMiddle} from "./hinge-layout";
 import {startState} from "./fastening-layout";
 import {suggestions} from "./ae-repairs";
@@ -14,7 +16,8 @@ import type {PriceRecord} from "./price-library-api";
 import type {HoleFlow} from "./hole-flow";
 
 type Move={label:string;patch:Partial<CabinetDraft>};
-type Option={steps:Move[];plan:Plan;remaining:string[];left:number;solved:number;patch:Partial<CabinetDraft>};
+type Option={steps:Move[];plan:Plan;remaining:string[];left:number;solved:number;patch:Partial<CabinetDraft>;
+  advice?:Advice;effects?:string[];innerPivot?:[number,number]};
 const alive=(issues:Problem[])=>issues.filter(p=>p.fit&&!ignored(p));
 const signature=(p:Problem)=>p.fit?[p.fit.a,p.fit.b,p.fit.code,p.fit.kind].join("|"):p.finding?.key??p.title;
 const lineage=(d:CabinetDraft,s:Sheet,records:PriceRecord[])=>planAssembly(s,records,d.parts,false,d.sheetStock.door?.thickness,
@@ -101,10 +104,94 @@ function* moves(id:string,q:Problem,d:CabinetDraft,s:Sheet,plan:Plan,records:Pri
   }
 }
 
+function effects(before:Sheet,after:Sheet,advice:Advice){
+  const lines=difference(before,after);
+  const price=(s:Sheet,id:string)=>{
+    const r=s.rows.find(v=>v.id===id);
+    return r?.price==null||r.price===""?"待核价":(r.basis==="业务价"||r.basis==="business"?"业务价 ":"参考价 ")+r.price+" 元/"+r.unit;
+  };
+  if(advice.swap){
+    const a=price(before,advice.swap.from),b=price(after,advice.swap.to);
+    lines.push(a===b?"单价 "+a+" · 按新物料独立计价":a+" → "+b);
+  }
+  if(advice.size)lines.unshift("保留两盒需调整柜体规格");
+  if(after.structurePlan?.fastening?.pending)lines.push("固定点待重新确认");
+  if(after.structurePlan?.controls?.pending)lines.push("顶板种焊点待重新确认");
+  if(advice.trial)lines.push(advice.trial);
+  return lines;
+}
+
 export async function arrange(project:string,draft:CabinetDraft,sheet:Sheet,records:PriceRecord[],
-  inspect:HoleFlow["inspect"],single:string|undefined,signal:AbortSignal){
+  inspect:HoleFlow["inspect"],single:string|undefined,signal:AbortSignal,access?:number,focus?:Problem,keepCabinet=false){
   let d=draft,s=sheet,plan=lineage(d,s,records),issues=inspect(d,s);
   const initial=alive(issues).length,steps:Move[]=[],options:Option[]=[];
+  // Test complete alternatives on the real project before exposing any changes.
+  // A previously ignored risk must not grant approval to a moved or replaced part.
+  const candidates=(state:CabinetDraft,source:Sheet,layout:Plan)=>{
+    const ctx={sheet:source,records,plan:layout,manual:activeHoles(state),pins:state.positionPins??[],
+      access,fixing:state.fixingSettings};
+    const selected=focus?.fit;
+    if(keepCabinet)return oneBox(ctx);
+    const covers=(id:string)=>!selected||id===selected.a||id===selected.b;
+    const weight=(a:Advice)=>a.size?3:a.swap?2:a.trial?1:0;
+    const families=[
+      {match:layout.mounts.some(m=>m.fastening&&covers(m.id)),rows:layout.mounts.some(m=>m.fastening&&
+        (m.issue||m.id===selected?.a||m.id===selected?.b))?boxAdvice(ctx):[]},
+      {match:layout.mounts.some(m=>m.interior&&covers(m.id)),rows:railAdvice(ctx)},
+      {match:[selected?.a,selected?.b].some(t=>t?.startsWith("control/")),rows:controlAdvice(ctx)}
+    ];
+    return families.sort((a,b)=>Number(b.match)-Number(a.match)).flatMap(g=>g.rows.sort((a,b)=>weight(a)-weight(b)));
+  };
+  const check=async(a:Advice,prior:Problem[],state:CabinetDraft,source:Sheet)=>{
+    signal.throwIfAborted();
+    const patch=advicePatch(state,records,a);
+    if(!patch)return;
+    const next={...state,...patch};
+    const preview=await previewAssembly(project,next,signal);
+    signal.throwIfAborted();
+    // Only the selected SKU and the size-dependent standard rows can change.
+    const expected=source.rows.filter(r=>!r.depth&&!(a.size&&r.standard)&&r.id!==a.omit);
+    if(a.omit&&preview.rows.some(r=>r.id===a.omit))return;
+    if(expected.some(r=>!preview.rows.some(t=>!t.depth&&t.id===(a.swap?.from===r.id?a.swap.to:r.id)&&t.perUnit===r.perUnit)))return;
+    if(a.swap&&preview.rows.some(r=>r.id===a.swap!.from))return;
+    const result=inspect(next,preview);
+    const previous=new Set(prior.filter(p=>!ignored(p)&&(blocks(p)||p.fit||p.finding)).map(signature));
+    if(alive(result).length>=alive(prior).length||result.some(p=>!ignored(p)&&(blocks(p)||p.fit||p.finding)&&!previous.has(signature(p))))return;
+    return {patch,next,preview,result,plan:lineage(next,preview,records)};
+  };
+  if(!single&&initial){
+    for(const a of candidates(d,s,plan)){
+      if(options.length===3)break;
+      const result=await check(a,issues,d,s);
+      if(!result)continue;
+      let current=result,description=a;
+      const parts:Move[]=[{label:a.label,patch:result.patch}];
+      // Solve independent groups in sequence, recomputing geometry after each edit.
+      for(let round=0;!keepCabinet&&round<3&&alive(current.result).length;round++){
+        let extra=false;
+        for(const other of candidates(current.next,current.preview,current.plan)){
+          if(other.size||other.swap&&description.swap)continue;
+          const checked=await check(other,current.result,current.next,current.preview);
+          if(!checked)continue;
+          current=checked;
+          description={...description,trial:other.trial??description.trial,swap:other.swap??description.swap};
+          parts.push({label:other.label,patch:checked.patch});
+          extra=true;break;
+        }
+        if(!extra)break;
+      }
+      const remaining=alive(current.result).map(signature);
+      if(focus&&remaining.includes(signature(focus)))continue;
+      const patch=Object.assign({},...parts.map(t=>t.patch)) as Partial<CabinetDraft>;
+      if(!options.some(t=>JSON.stringify(t.patch)===JSON.stringify(patch)))
+        options.push({steps:parts,advice:description,plan:current.plan,remaining,left:remaining.length,solved:initial-remaining.length,
+          patch,effects:effects(sheet,current.preview,description),innerPivot:current.preview.fixingPlan?.innerDoor?.pivot});
+    }
+    if(options.length)return options.sort((a,b)=>b.solved-a.solved);
+    // Never fall back to a stack that used a different retrieval allowance.
+    const pair=plan.mounts.filter(m=>m.fastening&&(m.id===focus?.fit?.a||m.id===focus?.fit?.b));
+    if(keepCabinet||pair.length===2||focus?.fit?.code==="box-access"||focus?.fit?.code==="rail-post")return [];
+  }
   const recent=(id:string)=>{
     const m=plan.mounts.find(m=>m.id===id);
     if(!m)return 0;
@@ -127,6 +214,10 @@ export async function arrange(project:string,draft:CabinetDraft,sheet:Sheet,reco
         for(const option of moves(id,q,d,s,plan,records,!single)){
           signal.throwIfAborted();
           const patch=preserveCuts(d,s,option.patch);
+          const fix=patch.fixingSettings,core=fix?.structure,fastening=core?.fastening;
+          if(access!=null&&fix&&core&&fastening&&plan.mounts.some(m=>m.id===id&&m.fastening)){
+            patch.fixingSettings={...fix,structure:{...core,fastening:{...fastening,access,approved:undefined}}};
+          }
           const next={...d,...patch};
           const preview=await previewAssembly(project,next,signal);
           if(preview.rows.some(r=>!sheet.rows.some(b=>b.id===r.id&&b.perUnit===r.perUnit))||sheet.rows.length!==preview.rows.length)continue;

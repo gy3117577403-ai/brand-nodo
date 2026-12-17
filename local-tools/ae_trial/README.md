@@ -158,3 +158,22 @@ node "$trial/views.mjs" $out @images
 - 装配与运动检查使用工作台实际三维模块、真实网格和服务端 BOM。位姿采样和包络重叠不能替代实体加工及实物公差验证。仅对没有阻断项的场景统计完整开合。图集中的原位问题图用于对比，不计作通过。低矮导向座和短灯保留试装标识。
 - 新柜单门只加工铰链侧。密集柜和移位对照使用隔离 CAD 任务，测试确认仅在合成计划中有效。比较孔坐标、归属板面、贯穿状态、切除体积，另检查 A4 位移前后的网格和 H71。禁止将测试凭据或样本写回业务库。
 - 核对 CSV、证据包及浏览器筛选后，仅向本机开发工作区同级放置 `<工作区名>-ae-matrix.json.gz`，内容取自 `$out/matrix.json.gz`。管理员访问 `/ae-matrix.html`。离线版和 CAD 证据仍保留在仓库外。
+
+## AE 组合推荐复测
+
+用 `$previous` 指向完整的上一轮组合结果目录，含原始 cases 和 matrix.json.gz。为这轮分配独立的 `$out` 和 `$dest`。沿用只读备份、专用 CAD 解释器及前面的 catalog、support 和 bases --installed 步骤。此轮脚本核对上一轮 48 条复核场景及 25 条回归，任何条数或来源变化应先检查输入。
+
+```powershell
+& $python -B -X utf8 "$trial/layout_trials.py" $backup $out prepare $previous
+node "$trial/layout_solve.mjs" $out
+& $python -B -X utf8 "$trial/layout_trials.py" $backup $out apply
+& $python -B -X utf8 "$trial/layout_trials.py" $backup $out scan layout-input
+& $python -B -X utf8 "$trial/layout_trials.py" $backup $out scan layout-output
+& $python -B -X utf8 "$trial/layout_cad.py" $backup $out $cadSource --cad
+node "$trial/run.mjs" $out layout
+$ids = Get-Content "$out/layout.json" -Raw -Encoding utf8 | ConvertFrom-Json
+node "$trial/views.mjs" $out @ids
+& $python -B -X utf8 "$trial/layout_report.py" $out $dest
+```
+
+核实方案、备选、锁定、取消、撤销重做和刷新后的草稿。逐个比对原位置和试装姿态，门控需另核对动态采样与模拟包络。仅在独立目录确认 27 例 CAD，并核对固定点、贯穿与顶板标记。离线报告、明细、模型及复测证据只留本机。管理员看板路径为 `/ae-layout.html`，读取本机开发工作区同级的 `<工作区名>-ae-layout.json.gz`，来自本次 `$out/layout.json.gz`。

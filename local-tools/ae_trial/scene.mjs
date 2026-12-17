@@ -27,6 +27,7 @@ export const controls=await src("control-layout");
 export const interior=await src("interior-layout");
 export const reference=await src("reference-trial");
 export const smart=await src("ae-smart");
+export const advice=await src("ae-layout-advice");
 export const {choice}=await src("ae-choice");
 hook.deregister();
 

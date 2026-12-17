@@ -16,7 +16,7 @@ mm = inner.mm
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"approved"} == DEFAULT.keys()
+    need(isinstance(raw, dict) and raw.keys()-{"approved","access"} == DEFAULT.keys()
          and type(raw["mark"]) is bool and isinstance(raw["boxes"], list)
          and len(raw["boxes"]) <= 2*fit.MAX_COPIES, ERROR)
     g = raw["ground"]
@@ -38,6 +38,8 @@ def options(raw):
         rows.append(dict(b, rule=rule, dx=fit.number(b["dx"],10,1000),
                          dy=fit.number(b["dy"],10,1000), bore=fit.number(b["bore"],2,16)))
     value = dict(mark=raw["mark"],ground=ground,boxes=rows)
+    if "access" in raw:
+        value["access"] = fit.number(raw["access"], 0, 300)
     if "approved" in raw:
         need(isinstance(raw["approved"],str) and len(raw["approved"])==64, ERROR)
         value["approved"] = raw["approved"]
@@ -57,6 +59,8 @@ def retained(fixing, rows):
     if keep==cfg["boxes"] and (has_inner or not cfg["mark"]):
         return fixing
     fresh = dict(cfg if has_inner else DEFAULT,boxes=keep)
+    if keep and "access" in cfg:
+        fresh["access"] = cfg["access"]
     fresh.pop("approved",None)
     return dict(fixing, structure=dict(core,fastening=fresh))
 

@@ -1,7 +1,10 @@
 import type {Plan} from "./assembly-layout";
 import type {Note} from "./cabinet-review";
 import type {Sheet} from "./bom-data";
-import {overlaps,type Mount} from "./fitting-layout";
+import {overlaps,panelSize,type Mount} from "./fitting-layout";
+import {accessDefault,topSpace} from "./ae-layout-advice";
+import {overlapsBounds} from "./inner-door-layout";
+import {rails} from "./interior-layout";
 import {controlRef} from "./lock-clearance";
 
 export type Decisions=Record<string,"ignore"|"contact">;
@@ -51,6 +54,33 @@ export function classifyContacts(notes:Note[],plan:Plan,sheet:Sheet){
   const candidates=(text:string)=>mounts.filter(m=>text.includes(m.material.name)||
     !!m.interior?.name&&text.includes(m.interior.name));
   const paired=new Set<string>();
+  // The assembly can fan one post warning out to all three members. Rebuild
+  // exact pairs from the envelopes so the camera lands on the physical rail.
+  for(const post of mounts.filter(m=>m.inner&&m.inner.kind!=="leaf")){
+    for(const rail of mounts.filter(m=>m.interior&&rails[m.interior.code])){
+      if(!overlapsBounds(post.inner!.bounds,rail.interior!.bounds))continue;
+      const title=post.material.name+"与"+rail.material.name+"重叠";
+      const reverse=rail.material.name+" · 与"+post.material.name+"重叠";
+      if(!notes.some(n=>n.text===title||n.text===reverse))continue;
+      for(let i=notes.length-1;i>=0;i--){
+        const n=notes[i];
+        if(!n.contact&&!n.fit&&(n.text===title||n.text.endsWith(" · "+title)||n.text===reverse))notes.splice(i,1);
+      }
+      notes.push({level:"干涉",text:title,target:rail.id,fit:{a:rail.id,b:post.id,label:title,code:"rail-post",kind:"process",
+        key:key([scope,geometry(rail.id),geometry(post.id),"rail-post"])}});
+    }
+  }
+  const boxes=mounts.filter(m=>m.fastening);
+  const target=c?.fastening?.config.access??accessDefault;
+  for(const box of boxes){
+    if(box.issue||box.rotation||boxes.length<2)continue;
+    const clear=topSpace(box,boxes,panelSize(s).height);
+    if(clear<0||clear>=target)continue;
+    const other=boxes.find(m=>m.hand===box.hand&&m.y>box.y&&Math.abs(m.y-m.h/2-box.h/2-box.y-clear)<.01&&Math.abs(box.x-m.x)<(box.w+m.w)/2);
+    const text=partLabel(box.id,mounts)+" · 上方净空 "+clear+" mm，取放预留 "+target+" mm";
+    notes.push({level:"待核",text,target:box.id,fit:{a:box.id,b:other?.id,label:text,code:"box-access",kind:"review",
+      key:key([scope,geometry(box.id),geometry(other?.id),target,"access"])}});
+  }
   // Enumerate every door pair. The per-part warning used by the renderer only names its first partner.
   const door=mounts.filter(m=>!m.hardware||m.direction);
   for(let i=0;i<door.length;i++)for(const b of door.slice(i+1)){

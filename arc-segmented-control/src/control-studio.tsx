@@ -317,6 +317,9 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   {field("上支座宽","saddle")}
                 </>}
                 {applied&&item==="lift"&&<>
+                  {!dual&&<Switch label="提升座" items={[["standard","原斜座"],["compact","低矮座 · 试装"]]}
+                    active={leaf.compact?"compact":"standard"} pick={v=>patch(index,{compact:v==="compact"})}/>}
+                  {leaf.compact&&<small>下置滚轮轴高 {rule.compactLift.axis} mm · 待核价 · 不开孔</small>}
                   <div className="device-state">抬升 {fmt(liftStroke(spec,leaf,degree))} mm
                     <small>滚轮搭接示意 · 待核实物</small></div>
                   {field("距锁边","liftX")}{field("距柜底","rise")}{field("配合间隙","gap")}{field("滚轮半径","roller")}

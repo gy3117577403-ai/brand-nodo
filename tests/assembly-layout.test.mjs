@@ -41,6 +41,7 @@ const audit=await import("../arc-segmented-control/src/cabinet-review.ts");
 const {classifyContacts}=await import("../arc-segmented-control/src/fit-check.ts");
 const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
 const smart=await import("../arc-segmented-control/src/ae-smart.ts");
+const layoutAdvice=await import("../arc-segmented-control/src/ae-layout-advice.ts");
 const {choice,exchange,selection,exchangeSteps}=await import("../arc-segmented-control/src/ae-choice.ts");
 hook.deregister();
 
@@ -1869,6 +1870,48 @@ test("Light proposal does not mutate the original or carry a prior approval",()=
   assert.equal(cfg.approved,"historical");
 });
 
+test("AE full kit retains travel and uses a separate trial shoe, with no mutation of the original",()=>{
+  for(const hinge of ["left","right"]){
+    const s={...spec,width:800,height:1000,depth:350,hinge,gauge:2};
+    const c=devices.defaultSettings(s,true),door=doorPlan(s,{hand:"left"});
+    const source={...sheet([],s),structurePlan:{config:{controls:c},wrap:1.5,panel:{top:1.5,bottom:1.5}},
+      fixingPlan:{innerDoor:door}};
+    source.structurePlan.controls=devices.plan(s,c,source);
+    const ctx={sheet:source,records:[],manual:[],plan:{spec:s,mounts:[]},pins:[]};
+    const old=structuredClone(c);
+    const [move]=layoutAdvice.controlAdvice(ctx);
+    assert.ok(move?.trial);
+    const next=move.fixing.structure.controls,leaf=next.leaves[0];
+    assert.ok(leaf.lift&&leaf.sensor&&leaf.stop&&leaf.low&&leaf.compact&&next.light.enabled);
+    assert.equal(leaf.angle,110);
+    const test=devices.plan(s,next,source);
+    assert.deepEqual(test.issues,[]);
+    assert.equal(test.sequence.inner,90);
+    assert.equal(test.seats.find(k=>k.name.includes("提升座")).bounds[5],27);
+    assert.deepEqual(layoutAdvice.controlAdvice({...ctx,pins:["control/lift/0"]}),[]);
+    assert.deepEqual(c,old);
+  }
+});
+test("AE replacement keeps quantity and manual features, refuses pinned or duplicate tiers",()=>{
+  const part={id:"a",origin:"engineering",perUnit:2};
+  const old={parts:[part],holes:[{id:"H71"}]};
+  const records=[{id:"b",kind:"accessory",code:"FJ.AE.KZG.187",version:1}];
+  const move={swap:{from:"a",to:"b"},fixing:{}};
+  const patch=layoutAdvice.advicePatch(old,records,move);
+  assert.equal(patch.parts[0].perUnit,2);
+  assert.equal(patch.parts[0].id,"b");
+  assert.equal(patch.holes,undefined);
+  assert.equal(old.parts[0].id,"a");
+  assert.equal(layoutAdvice.advicePatch({...old,positionPins:["spec/a"]},records,move),undefined);
+  assert.equal(layoutAdvice.advicePatch({...old,parts:[part,records[0]]},records,move),undefined);
+});
+test("Box retrieval clearance is independent of overlap and door hand",()=>{
+  const b={hand:"left",w:100,h:60,x:90,y:50};
+  const top={...b,y:110.5};
+  assert.equal(layoutAdvice.topSpace(b,[b,top],400),.5);
+  assert.equal(layoutAdvice.topSpace(b,[b,{...top,hand:"right"}],400),320);
+  assert.equal(layoutAdvice.topSpace(b,[b,{...top,x:220}],400),320);
+});
 test("AE-101 keeps the original door set, guides both hinges and rejects insufficient opening",()=>{
   for(const hinge of ["left","right"]){
     const s={...spec,width:800,height:1200,depth:400,hinge,gauge:2};

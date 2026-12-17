@@ -3,7 +3,7 @@ import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
 import {axisOf,type Angles} from "./hinge-layout";
 import {fit,drop,switchZ} from "./door-motion";
-import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,type Plan,type Spot} from "./control-layout";
+import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,followerZ,type Plan,type Spot} from "./control-layout";
 
 export type Library=Partial<Record<keyof typeof refs | `rail${number}`,MeshData>>;
 export type CameraMode="whole"|"detail"|"marks";
@@ -115,16 +115,18 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       const spot:Spot={item:"lift",index};
       const x=leaf+2.5-q.liftX;
       if(detail)datum(moving,[102,t,102],[x-axis,t/2-rule.axisY,q.rise+8]);
-      const saddle=mount(side,[x,23,q.rise],spot),cam=mount(moving,[x-axis,t-rule.axisY,q.rise],spot);
+      const z0=followerZ(q),extension=q.rise-z0;
+      const saddle=mount(side,[x,23,z0],spot),cam=mount(moving,[x-axis,t-rule.axisY,z0],spot);
       const wheel=mount(cam,[0,11,0]);wheel.name=hand+"-follower";
-      box(cam,[30,3,36],[0,1.5,1],flag(spot)?teal:ink);
+      box(cam,[30,3,36],[0,1.5,1+extension],flag(spot)?teal:ink);
       for(const side of [-1,1]){
         box(cam,[3,12,21],[side*11,8,0],steel);
-        pin(cam,2.2,4,[side*9,3,14],brass,"y");
+        if(extension>0)box(cam,[3,3,extension],[side*11,4.5,10.5+extension/2],steel);
+        pin(cam,2.2,4,[side*9,3,14+extension],brass,"y");
       }
       const radius=q.roller??7;
       const roll=pin(wheel,radius,17,[0,0,0],brass,"x");pin(wheel,2.7,28,[0,0,0],steel,"x");
-      const floor=(s.structure?.panel.bottom??1.5)-q.rise;
+      const floor=(s.structure?.panel.bottom??1.5)-z0;
       const rampZ=5-q.gap-(radius+1.5)*Math.hypot(1,1/3)+(3-t)/3;
       const toe=floor+3,crest=rampZ+3;
       box(saddle,[32,16,3],[0,7,floor+1.5],ink).name=hand+"-foot";

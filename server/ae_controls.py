@@ -240,11 +240,21 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 issue(title+"提升器未搭接")
             radius=q.get("roller",7)
             x=X(width+2.5-q["liftX"])
-            seat(title+"提升座",x,30,q["rise"]+5,32,16,q["rise"]+5-core["panel"]["bottom"])
-            if q["rise"]-q["gap"]-radius < core["panel"]["bottom"]+5:
+            compact = q.get("compact", False)
+            z = PROFILE["compactLift"]["axis"] if compact else q["rise"]
+            cap = z + PROFILE["compactLift"]["seatHead"]
+            seat(title+"提升座",x,30,cap,32,16,cap-core["panel"]["bottom"])
+            if z-q["gap"]-radius < core["panel"]["bottom"]+5:
                 issue(title+"提升斜座高度不足")
-            mounts[f"门提升器 Ø{2*radius:g} 滚轮（示意）"]+=1
-            mounts["提升斜座（试装）"]+=1
+            if compact:
+                if spec["model"] != "AE-101" or not 16 <= q["rise"]-z <= 42:
+                    issue(title+"低矮提升座需单门，挂板落差 16～42 mm")
+                notes.append("低矮提升座与下置滚轮为独立试装，待核尺寸和承载，不加工")
+                mounts[f"下置挂板及 Ø{2*radius:g} 滚轮（试装待核价）"]+=1
+                mounts["低矮提升座（试装待核价）"]+=1
+            else:
+                mounts[f"门提升器 Ø{2*radius:g} 滚轮（示意）"]+=1
+                mounts["提升斜座（试装）"]+=1
         if q["sensor"]:
             fit=q.get("fit","jp")
             extended=fit!="jp"
@@ -406,7 +416,7 @@ def describe(data):
             actions.append(("低矮导向座 " if leaf.get("low") else "")+
                            "限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**dict(leaf,down=motion.drop(leaf))))
         if leaf["lift"]:
-            actions.append("提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
+            actions.append(("低矮提升座试装 · " if leaf.get("compact") else "")+"提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
         if leaf["sensor"]:
             if leaf.get("fit","jp")!="jp":
                 actions.append(("侧装" if leaf["fit"]=="side" else "紧凑")+"支架 后移余量 "+str(leaf.get("offsetY",0)))

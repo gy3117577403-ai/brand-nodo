@@ -44,6 +44,13 @@ def points(s):
 
 
 class FasteningTests(unittest.TestCase):
+    def test_box_access_is_optional_and_bounded(self):
+        self.assertNotIn("access",fixing.options(fixing.DEFAULT))
+        self.assertEqual(fixing.options(dict(fixing.DEFAULT,access=25.5))["access"],25.5)
+        for n in [-1,301]:
+            with self.assertRaises(Problem):
+                fixing.options(dict(fixing.DEFAULT,access=n))
+
     def setUp(self):
         import test_ae_inner_door
         fixture=test_ae_inner_door.InnerDoorTests()

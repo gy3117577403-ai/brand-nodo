@@ -29,7 +29,8 @@ import { kindOf } from "./lock-pattern";
 import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
-export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;contact?:import("./lock-clearance").Contact};
+export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;
+  contact?:import("./lock-clearance").Contact;previewPose?:import("./lock-motion").Pose;wide?:boolean};
 export type SceneProps = {
   spotlight?:Spotlight;
   inspection?:Inspection;
@@ -258,6 +259,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   target.className="fit-contact-target";target.hidden=true;target.setAttribute("aria-hidden","true");
   canvas.parentElement!.appendChild(target);
   let before:T.Group|undefined,ghostSource:T.Group|undefined;
+  // A replacement uses a different asset. Never stretch its mesh to suggest
+  // the original length. Own and release this one preview independently.
+  let oldModel:T.Group|undefined;
   let frameFrom:{at:T.Vector3;unit:number;start:number}|undefined,priorUnit=0;
   function highlighted(p:Spotlight){
     const primary=new Set<T.Object3D>(),secondary=new Set<T.Object3D>();
@@ -292,8 +296,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const { width, height, depth } = spec;
     const instant=!last || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
-    const pose=props.spotlight?.contact?.pose??currentPose;
-    if(changed)renderer.shadowMap.needsUpdate=true;
+    const pose=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
+    if(changed||props.spotlight?.previewPose)renderer.shadowMap.needsUpdate=true;
     if(playing)draw();
     last=time;
     door=Math.max(pose.left,pose.right)/swing;
@@ -325,7 +329,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     const spot=props.controls?.mode==="detail"?props.controls.active:undefined;
     const follow=spot?.item==="lift"?props.controls!.plan.leaves[spot.index].hand:undefined;
-    const onDoor=props.spotlight?.review&&!props.spotlight.contact&&selected&&!fixedToBody(selected)&&props.spotlight.key===selected.id;
+    const wide=props.spotlight?.wide;
+    const onDoor=!wide&&props.spotlight?.review&&!props.spotlight.contact&&selected&&!fixedToBody(selected)&&props.spotlight.key===selected.id;
     const yaw=az+(onDoor?doors[selected.hand]?.parent?.rotation.z??0:follow?doors[follow]?.parent?.rotation.z??0:props.lockView==="whole"?0:doors[hand()]?.parent?.rotation.z??0);
     const dir = new T.Vector3(Math.sin(yaw)*Math.cos(pitch), -Math.cos(yaw)*Math.cos(pitch), Math.sin(pitch));
     const right = new T.Vector3().crossVectors(camera.up,dir).normalize();
@@ -340,7 +345,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(!highlight&&closeUp&&box&&!box.isEmpty()){
       const at=box.getCenter(new T.Vector3()),radius=Math.max(55,box.getSize(new T.Vector3()).length()*.58);
       for(const sign of [-1,1])include(at.clone().addScaledVector(right,sign*radius).addScaledVector(up,sign*radius));
-    }else if(highlight){
+    }else if(highlight&&!wide){
       for(const sign of [-1,1])include(highlight.center.clone().addScaledVector(right,sign*highlight.radius).addScaledVector(up,sign*highlight.radius));
     }else if(props.sample?.close){
       const v=new T.Vector3(...props.sample.at);
@@ -405,7 +410,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         }
       }
     }
-    if(!highlight&&props.innerView&&props.innerView.mode!=="studs"){
+    if((!highlight||wide)&&props.innerView&&props.innerView.mode!=="studs"){
       const panel=props.mounts.find(m=>m.inner?.kind==="leaf");
       const obj=panel&&pieces.get(panel.id)?.object;
       if(obj&&panel?.inner){
@@ -675,11 +680,14 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         x.pick&&paused.has(x.pick==="l0"?"diagram":"panel/"+x.pick))o.visible=false;
     });
     const previous=props.spotlight?.ghost;
-    const source=previous&&pieces.get(previous.id)?.object;
+    const source=previous&&(pieces.get(previous.id)??pieces.get(props.spotlight!.key))?.object;
     if(source!==ghostSource||previous!==old.spotlight?.ghost){
       before?.removeFromParent();before=undefined;ghostSource=source;
+      if(oldModel){disposeTree(oldModel);oldModel=undefined;}
       if(source&&previous){
-        before=source.clone();
+        if(!pieces.has(previous.id)&&props.assets[previous.material.id])
+          oldModel=accessory(props.assets[previous.material.id],previous,spec);
+        before=(oldModel??source).clone();
         before.traverse(o=>{
           if(o instanceof T.Mesh)o.material=ghostInk;
           else if(o instanceof T.Line)o.visible=false;
@@ -696,7 +704,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(props.spotlight){
         const {key,contact}=props.spotlight;
         const up=/^(control\/)?(stop|light|sensor)(\/|$)/.test(key);
-        if(props.spotlight.review&&!contact&&selected&&!fixedToBody(selected)){
+        if(props.spotlight.wide){
+          az=spec.hinge==="right"?-.42:.42;
+          pitch=.22;
+        }else if(props.spotlight.review&&!contact&&selected&&!fixedToBody(selected)){
           az=(selected.rule.side==="inside"?Math.PI:0)+(selected.hand==="right"?.28:-.28);
           pitch=.12;
         }else{
@@ -1064,6 +1075,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       canvas.removeEventListener("lostpointercapture",finish);
       canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("keydown",key);
+      if(oldModel)disposeTree(oldModel);
       mist.dispose();red.dispose();amber.dispose();secondaryInk.dispose();violet.dispose();passed.dispose();frameInk.dispose();ghostInk.dispose();before?.removeFromParent();target.remove();
       disposeTree(scene);
       light.shadow.dispose();

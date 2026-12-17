@@ -111,7 +111,8 @@ for(const id of ids){
     writeFileSync(join(dir,id+"-"+side+".png"),bytes);
     stats.push({...info,sha256:hash(bytes)});
   }
-  if(stats[0].sha256===stats[1].sha256)throw Error(id+" 门角不变");
+  if(stats[0].sha256===stats[1].sha256&&!(q.warnings?.length&&q.open?.left===0&&q.open?.right===0&&q.open?.release===0))
+    throw Error(id+" 门角不变");
   writeFileSync(join(dir,id+".json"),JSON.stringify(stats));
   if(++done%50===0||done===ids.length)console.log(new Date().toISOString(),done,id);
 }
