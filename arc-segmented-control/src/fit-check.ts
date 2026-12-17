@@ -48,7 +48,8 @@ export function classifyContacts(notes:Note[],plan:Plan,sheet:Sheet){
       id.startsWith("control/")?c?.controls?.config:id==="foam"?sheet.linkage?.settings.radius:p?.config.lock;
   };
   const scope=[s.model,s.hinge,s.width,s.height,s.depth,s.gauge,s.frameGauge,c?.gauge];
-  const candidates=(text:string)=>mounts.filter(m=>text.includes(m.material.name));
+  const candidates=(text:string)=>mounts.filter(m=>text.includes(m.material.name)||
+    !!m.interior?.name&&text.includes(m.interior.name));
   const paired=new Set<string>();
   // Enumerate every door pair. The per-part warning used by the renderer only names its first partner.
   const door=mounts.filter(m=>!m.hardware||m.direction);

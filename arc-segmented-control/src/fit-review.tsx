@@ -29,7 +29,9 @@ export function useFitReview({editor,sheet,records,plan,active,position,busy,pic
   const [paused,pause]=useState<string[]>([]);
   const [base,settle]=useState<Sheet>();
   const [notice,hint]=useState("");
-  const [proposal,offer]=useState<Awaited<ReturnType<typeof arrange>>>();
+  const [proposals,offer]=useState<Awaited<ReturnType<typeof arrange>>>();
+  const [choice,chooseMove]=useState(0);
+  const proposal=proposals?.[choice];
   const [compare,original]=useState(false);
   const [running,run]=useState(false);
   const [origin,saveOrigin]=useState<Mount>();
@@ -151,8 +153,8 @@ export function useFitReview({editor,sheet,records,plan,active,position,busy,pic
     try{
       const next=await arrange(editor.project,d,sheet,records,flow.inspect,all?undefined:active,ac.signal);
       if(ac.signal.aborted)return;
-      if(!next.steps.length)hint("未找到更合适的位置，可换另一件调整");
-      else offer(next);
+      if(!next.length)hint("未找到更合适的位置，可换另一件调整");
+      else {chooseMove(0);offer(next);}
     }catch(e){if(!ac.signal.aborted)hint(e instanceof Error?e.message:"暂时无法复查位置");}
     finally{if(!ac.signal.aborted)run(false);}
   }
@@ -191,10 +193,19 @@ export function useFitReview({editor,sheet,records,plan,active,position,busy,pic
       <button type="button" aria-label="下一项干涉" disabled={rest||pending.length<=1} onClick={()=>step(1)}><ChevronRight size={16}/></button>
     </div>
     {other&&exists(other)&&<div className="fr-pair">{choose(f.a,"调整对象")}{f.b&&choose(f.b,"关联对象")}</div>}
-    <p>{q.title.replaceAll("（图纸版）","")}{q.contact&&<small> · 包络估算</small>}</p>
+    <p>{q.title.replaceAll("（图纸版）","")}{q.contact&&<small>{q.contact.peak?
+      " · 最大包络重叠约 "+q.contact.peak.mm+" mm":" · 包络估算"}</small>}</p>
     {replay?.ui}
     {running?<div className="fr-nav"><span role="status">正在试算位置…</span><button type="button" onClick={stop}>取消</button></div>:
       proposal?<div className="fr-proposal">
+        {proposals&&proposals.length>1&&<div className="fr-nav" aria-label="可用位置">
+          <strong>可用位置</strong><span/>
+          <button type="button" aria-label="上个位置" disabled={choice===0}
+            onClick={()=>{original(false);chooseMove(choice-1);}}><ChevronLeft size={16}/></button>
+          <span aria-live="polite">{choice+1} / {proposals.length}</span>
+          <button type="button" aria-label="下个位置" disabled={choice===proposals.length-1}
+            onClick={()=>{original(false);chooseMove(choice+1);}}><ChevronRight size={16}/></button>
+        </div>}
         <strong>预计解决 {proposal.solved} 项 · 剩余 {proposal.left} 项</strong>
         <button type="button" aria-pressed={compare} onClick={()=>original(!compare)}>{compare?"预览新位置":"对比原位置"}</button>
         {proposal.steps.map((v,i)=><p key={i}>{v.label}</p>)}
@@ -210,7 +221,7 @@ export function useFitReview({editor,sheet,records,plan,active,position,busy,pic
           onClick={()=>editor?.apply({positionPins:pinned?d.positionPins!.filter(k=>k!==pin):[...d.positionPins??[],pin]})}>
           {pinned?<LockKeyhole size={14}/>:<LockKeyholeOpen size={14}/>}{pinned?"已锁定":"锁定位置"}</button>
         {exists(active)&&<button type="button" disabled={rest} onClick={()=>toggle(active)}><EyeOff size={14}/>试装停用</button>}
-        {pending.length>1&&!paused.length&&<button type="button" disabled={rest} onClick={()=>void avoid(true)}>整柜避让</button>}
+        {pending.length>0&&!paused.length&&<button type="button" disabled={rest} onClick={()=>void avoid(true)}>整柜避让</button>}
         {!ignored(q)&&f.kind==="review"&&<button type="button" disabled={rest} onClick={()=>flow.accept([q],true,true)}><ShieldCheck size={14}/>合理接触</button>}
       </div></>}
       {notice&&<small role="status">{notice}</small>}

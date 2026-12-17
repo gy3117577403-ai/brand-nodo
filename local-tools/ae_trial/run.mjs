@@ -69,7 +69,9 @@ function run(key){
     const flags=new Set();
     for(const q of review.notes)if(q.level!=="待核")flags.add(q.text);
     const notes=review.notes.filter(q=>q.level==="待核").map(q=>q.text);
-    if(!data.restored)faults.push("未验证移除和恢复");
+    // The matrix gallery captures projection data only. Its measurements
+    // come from the independently verified pair-check and campaign records.
+    if(phase!=="gallery"&&!data.restored)faults.push("未验证移除和恢复");
     const cuts=review.rows.filter(r=>r.kind==="开孔"||r.kind==="种焊").map(r=>[r.face,r.kind,r.owner,r.id,r.u,r.v,r.detail,r.state]);
     const audit=row.phase==="combo"?probe(scene):undefined;
     if(audit)faults.push(...audit.faults);

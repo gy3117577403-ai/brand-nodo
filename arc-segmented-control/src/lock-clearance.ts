@@ -7,7 +7,24 @@ import { kindOf } from "./lock-pattern";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
 type Part={ref?:string;box:OBB;name:string;item?:Mount;panel?:Hand};
-export type Contact={inner?:number;id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number]};
+export type Contact={inner?:number;id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number];
+  peak?:{mm:number;pose:Pose}};
+
+// Minimum separating translation for two intersecting oriented boxes.
+// This estimates the overlap of the test envelopes, not machined metal.
+export function envelopeDepth(a:OBB,b:OBB){
+  const axes=(box:OBB)=>[0,1,2].map(i=>new Vector3().setFromMatrix3Column(box.rotation,i));
+  const first=axes(a),second=axes(b),distance=b.center.clone().sub(a.center);
+  const radius=(box:OBB,basis:Vector3[],v:Vector3)=>basis.reduce((sum,u,i)=>
+    sum+Math.abs(v.dot(u))*box.halfSize.getComponent(i),0);
+  let min=Infinity;
+  for(const v of [...first,...second,...first.flatMap(x=>second.map(y=>x.clone().cross(y)))]){
+    if(v.lengthSq()<1e-16)continue;
+    v.normalize();
+    min=Math.min(min,radius(a,first,v)+radius(b,second,v)-Math.abs(distance.dot(v)));
+  }
+  return Math.max(0,Math.round(min*100)/100);
+}
 // Alternate closest projections to obtain a camera target inside the overlap.
 function spot(a:Part,b:Part){return overlapPoint(a.box,b.box)}
 export function overlapPoint(a:OBB,b:OBB):[number,number,number]{
@@ -180,11 +197,15 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   function at(pose:Pose,hits?:Hits):Contact|undefined {
     const record=(id:string,a:Part,b:Part,other=b.item?.id??b.ref)=>{
       const label=a.name+"与"+b.name,key=JSON.stringify([id,other,label]);
-      if(!hits?.has(key)){
-        const hit={id,other,label,pose,spot:spot(a,b)};
+      let hit=hits?.get(key);
+      if(!hit){
+        hit={id,other,label,pose,spot:spot(a,b)};
         if(!hits)return hit;
         hits.set(key,hit);
       }
+      // Keep the first pose for playback and independently track the deepest sample.
+      const mm=envelopeDepth(a.box,b.box);
+      if(!hit.peak||mm>hit.peak.mm)hit.peak={mm,pose};
     };
     if(!active)return;
     const obstacles=fixed.slice(), parts:Part[]=[];

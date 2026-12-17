@@ -128,3 +128,33 @@ if ($LASTEXITCODE) { throw '整柜验收核对失败' }
 - 轮廓检查使用三维板面穿透方向的射线，取轮廓内外样点，含两侧铰链折边孔。可开合场景验证解锁、外门主从顺序、复位与回锁，内门另按实际开角核对门控和资料盒网格包络。受阻只看两端试装快照。样点与包络核验仍需结合实物公差。
 - 装配通过和调整后通过仅针对三维试装。技术待核单列中缝锁扣、低矮导向座和替代灯支承的机械配合。图纸审批与待核价配套另列。
 - 离线报告、CSV、网格和证据包只留本机。核验后将 `$out/report.json.gz` 放到开发工作区同级的 `<工作区名>-ae-fit.json.gz`，本机预览管理员访问 `/ae-fit.html`。
+
+## AE 多物料组合与干涉
+
+沿用上文的独立备份、空输出目录和 CAD 解释器。每次复跑使用新的输出目录，避免混入以前的分片。以下命令假定工作树已经装好前端依赖。两两组合阶段的两个数字分别表示分片编号和总分片数，同一阶段可以按需切分并行执行。任何命令失败先核查日志，不能用缺少分片的结果交付。
+
+```powershell
+$trial = 'local-tools/ae_trial'
+& $python -B -X utf8 "$trial/matrix.py" $backup $out catalog
+& $python -B -X utf8 "$trial/support.py" $backup $out
+& $python -B -X utf8 "$trial/bases.py" $backup $out $cadSource --installed
+& $python -B -X utf8 "$trial/pairs.py" $backup $out
+& $python -B -X utf8 "$trial/campaign.py" $backup $out
+node "$trial/pair-check.mjs" $out pairs 0 1
+node "$trial/pair-check.mjs" $out campaign 0 1
+& $python -B -X utf8 "$trial/retest.py" $backup $out 3
+node "$trial/candidate.mjs" $out
+& $python -B -X utf8 "$trial/linked_cuts.py" $backup $out $cadSource --cad
+& $python -B -X utf8 "$trial/check_linked.py" $out
+& $python -B -X utf8 "$trial/dense.py" $backup $out $cadSource --cad
+& $python -B -X utf8 "$trial/investigate.py" $backup $out
+node "$trial/run.mjs" $out gallery
+$images = Get-Content "$out/gallery.json" -Raw -Encoding utf8 | ConvertFrom-Json
+node "$trial/views.mjs" $out @images
+& $python -B -X utf8 "$trial/matrix_report.py" $out $dest
+```
+
+- 独立选料按柜型和价档穷举两两组合，内门总成、锁杆和加强板按依赖带入。互斥及材质不匹配分列。总成子件比对几何组成，门控检查原模型和联动，候选铰链只叠装比对。十二类额外工况包含密集整柜、先后顺序、换向和调整尺寸。
+- 装配与运动检查使用工作台实际三维模块、真实网格和服务端 BOM。位姿采样和包络重叠不能替代实体加工及实物公差验证。仅对没有阻断项的场景统计完整开合。图集中的原位问题图用于对比，不计作通过。低矮导向座和短灯保留试装标识。
+- 新柜单门只加工铰链侧。密集柜和移位对照使用隔离 CAD 任务，测试确认仅在合成计划中有效。比较孔坐标、归属板面、贯穿状态、切除体积，另检查 A4 位移前后的网格和 H71。禁止将测试凭据或样本写回业务库。
+- 核对 CSV、证据包及浏览器筛选后，仅向本机开发工作区同级放置 `<工作区名>-ae-matrix.json.gz`，内容取自 `$out/matrix.json.gz`。管理员访问 `/ae-matrix.html`。离线版和 CAD 证据仍保留在仓库外。

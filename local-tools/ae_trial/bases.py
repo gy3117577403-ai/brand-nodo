@@ -47,6 +47,8 @@ if __name__=="__main__":
     jobs = []
     for code,spec in sizes():
         s=compose(db,spec,[])
+        if "--installed" in sys.argv[4:]:
+            s["hingePlan"]=ae_hinges.plan(s,dict(sides="installed",hingeTop=57.5,hingeBottom=57.5))
         dual=code[0]=="D"
         params=dict(width=spec["width"],height=spec["height"],depth=spec["depth"],revision="V01",
                     configuration=dict(kind=spec["door"],version=2,seam=5,

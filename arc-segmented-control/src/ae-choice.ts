@@ -21,7 +21,18 @@ export function choice(sheet:Sheet,code:string,replacing?:string):Choice|undefin
   if(model==="AE-202"&&[eyeCode,plateCode,weld,slope,base,cover].includes(code))
     return no("这一款仅适用于 AE 单门");
   if(code in rails){
-    const {clear,recommended}=zone(s,"left");
+    const {clear,last,recommended}=zone(s,"left");
+    // A full-height post leaves a shorter continuous run than the bare side
+    // panel. Reserve the 1 mm separation used by the coordinated preview.
+    if(sheet.fixingPlan?.innerDoor?.complete){
+      const seat=inner.fold+inner.gap+inner.postDepth;
+      const max=last-24-seat-1;
+      const shorter=Object.keys(rails).filter(k=>rails[k]<=max&&!has(k)).sort((a,b)=>rails[b]-rails[a])[0];
+      const reason="内门立柱占用轨道空间"+(shorter?"，建议试装 "+rails[shorter]+" mm":"，请核对内门进深");
+      if(rails[code]>clear)return no("侧板净深 "+clear+" mm，"+reason,shorter);
+      if(rails[code]>max)return tune(reason,shorter);
+      if(rails[code]>last-sheet.fixingPlan.innerDoor.config.recess-seat-1)return tune("装入后预览扩展轨与内门联动调位");
+    }
     const alt=Object.keys(rails).find(k=>rails[k]===recommended&&!has(k));
     if(rails[code]>clear)return no("侧板净深 "+clear+" mm"+(recommended?"，最长可装 "+recommended+" mm":"，最短轨为 187 mm"),alt);
     return fits;

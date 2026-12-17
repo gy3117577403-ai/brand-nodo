@@ -77,6 +77,27 @@ class PreviewHomeTest(unittest.TestCase):
             self.assertEqual(headers["Cache-Control"],"no-store")
         client.request("/logout", form={})
 
+    def test_ae_matrix_is_private_and_separate_from_the_older_report(self):
+        client = Client(self.origin)
+        url = "/ae-matrix.html"
+        self.assertEqual(client.request(url)[1]["Location"], "/login")
+        client.request(home.PICK, form={"identity": "sales"})
+        self.assertEqual(client.request(url)[0], 403)
+        client.request("/logout", form={})
+        client.request(home.PICK, form={"identity": "admin"})
+        self.assertEqual(client.request(url)[0], 404)
+        path = self.server.db_path.parent.parent / "test-ae-matrix.json.gz"
+        path.write_bytes(b"matrix")
+        self.addCleanup(path.unlink)
+        with patch("ae_trial.report.render", return_value=b"<script>matrix</script>") as render:
+            status, headers, body = client.request(url)
+            self.assertEqual(status, 200)
+            self.assertIn(b"<script nonce=", body)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            render.assert_called_once_with(b"matrix", matrix=True)
+        self.assertEqual(client.request(url, form={})[0], 405)
+        client.request("/logout", form={})
+
     def test_six_choices_land_in_correct_workspaces_and_logout(self):
         client = Client(self.origin)
         self.assertEqual(client.request("/")[1]["Location"], "/login")

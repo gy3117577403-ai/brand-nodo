@@ -15,7 +15,7 @@ const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import(
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
 const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-control/src/lock-motion.ts");
-const {createClearance,checkDoorClearance}=await import("../arc-segmented-control/src/lock-clearance.ts");
+const {createClearance,checkDoorClearance,envelopeDepth}=await import("../arc-segmented-control/src/lock-clearance.ts");
 const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
 const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
@@ -1516,6 +1516,82 @@ test("Inner swing and exterior sweep report actual obstructions while leaving ro
 const bigBox=make("JN-ATT-010","JN-ATT-010","box",[342.1,430.8,90]);
 const fixtureRecords=[...innerRecords,a4,bigBox];
 const tryPoints=(s,d,manual=[])=>points.preview(s,d,sheet([],s),fixtureRecords,manual);
+test("An installed inner door changes advisory rail length without substituting the part",()=>{
+  for(const [depth,long,accepted] of [[300,227,187],[350,277,227],[400,327,277]]){
+    const s={...spec,depth};
+    const source={...sheet([],s),fixingPlan:{innerDoor:doorPlan(s,{hand:"left",recess:80})}};
+    const advice=choice(source,"FJ.AE.KZG."+long);
+    assert.equal(advice.alternative,"FJ.AE.KZG."+accepted);
+    assert.equal(advice.state,"adjust");
+    assert.equal(source.rows.length,0);
+    assert.equal(source.fixingPlan.innerDoor.config.recess,80);
+  }
+});
+test("The entry moves with the strip on a shallow cabinet but the lift seat and manual cuts remain fixed",()=>{
+  const s={...spec,width:500,height:550,depth:200,thickness:1.5,frameGauge:1.5,hinge:"left"};
+  const e={id:"strip",code:inside.kit.strip,position:inside.defaultPosition(inside.kit.strip,0,s)};
+  const interior=inside.planInside(s,[e]);
+  const f={stations:[],interior,settings:{}};
+  const cfg={...entry.preset(s,1,true),cut:true,approved:"old"};
+  const bottom=entry.layout(s,cfg,[],f);
+  const source={...sheet([],s),fixingPlan:f,structurePlan:{entry:{...bottom,issues:["进线板与安装条重叠"]},
+    controls:{seats:[{name:"提升座",bounds:[363.5,22,1.5,395.5,38,53]}]}}};
+  const pins=["strip/0","entry"];
+  for(const pin of pins)assert.equal(smart.stripWithEntry(s,source,[],[],[pin]),undefined);
+  const move=smart.stripWithEntry(s,source,[],[]);
+  assert.equal(move.entry.approved,undefined);
+  assert.equal(move.entry.plates[0].front,67);
+  const revised=inside.planInside(s,[{...e,position:move.interior[e.code][0]}]);
+  assert.equal(revised.parts[0].bounds[1],40);
+  const next=entry.layout(s,move.entry,[],{...f,interior:revised});
+  assert.equal(next.plates[0].depth,bottom.plates[0].depth);
+  assert.deepEqual(next.issues,[]);
+  assert.equal(cfg.approved,"old");
+  assert.equal(smart.stripWithEntry(s,source,[{id:"H71",face:"bottom",u:200,v:60,type:"circle",diameter:10}],[]),undefined);
+});
+test("The short AE door offers a joint stack only if neither box is pinned",()=>{
+  for(const hinge of ["left","right"]){
+    const s={...spec,width:500,height:550,depth:200,hinge};
+    const first=points.addBox(points.startState(),s,a4);
+    const d=points.addBox(first,s,a4,first.cfg.boxes[0]);
+    const source={...sheet([[a4,2]],s),structurePlan:{fastening:tryPoints(s,d)}};
+    const before=structuredClone(source);
+    for(const pin of ["FJ.A4/0","FJ.A4/1"])assert.equal(smart.stackBoxes(s,source,fixtureRecords,[],[pin]),undefined);
+    const proposal=smart.stackBoxes(s,source,fixtureRecords,[]);
+    const plan=tryPoints(s,proposal.next);
+    assert.deepEqual(plan.issues,[]);
+    assert.equal(plan.boxes[1].mount.y-plan.boxes[0].mount.y,234);
+    assert.equal(plan.holes.length,0);
+    assert.deepEqual(before,source);
+  }
+});
+test("The double door lift affects the box on the same leaf only",()=>{
+  for(const hand of ["right","left"]){
+    const s={...double,height:800,width:1200};
+    const d=points.addBox(points.startState(),s,a4);
+    d.cfg.boxes[0].rule.face=hand;
+    const box=tryPoints(s,d).boxes[0].mount;
+    const controls=devices.defaultSettings(s);
+    const index=devices.hands(s).indexOf(hand);
+    const source={...sheet([[a4]],s),structurePlan:{controls:{config:controls}}};
+    for(const l of controls.leaves)Object.assign(l,{lift:true,rise:box.y+3,liftX:296});
+    controls.leaves[index].lift=false;
+    assert.equal(smart.avoidBox(s,d,source,fixtureRecords,[],0),undefined);
+    controls.leaves[index].lift=true;
+    assert.ok(smart.avoidBox(s,d,source,fixtureRecords,[],0));
+  }
+});
+test("Envelope overlap depth is symmetric for angled boxes, touching and clear faces give zero",async()=>{
+  const {OBB}=await import("three/addons/math/OBB.js");
+  const a=new OBB(),b=new OBB();
+  for(const q of [a,b])q.halfSize.set(2,2,2);
+  for(const x of [4,5]){b.center.x=x;assert.equal(envelopeDepth(a,b),0);}
+  b.center.x=3;
+  assert.equal(envelopeDepth(a,b),1);
+  b.rotation.makeRotation(Math.PI/4);
+  assert.equal(envelopeDepth(a,b),1.83);
+  assert.equal(envelopeDepth(b,a),1.83);
+});
 test("AE A4 drawing centres follow the door and the hinge side without projecting to both panels",()=>{
   const d=points.addBox(points.startState(),spec,a4);
   assert.equal(tryPoints(spec,d).holes.length,0);

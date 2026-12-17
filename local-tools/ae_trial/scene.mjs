@@ -12,7 +12,7 @@ const hook=registerHooks({resolve(id,context,next){
 }});
 const src=file=>import(new URL(file+".ts",basePath));
 const {cabinetPlane}=await src("body-cuts");
-const {planAssembly,fixedToBody}=await src("assembly-layout");
+export const {planAssembly,fixedToBody}=await src("assembly-layout");
 const {enclosure,accessory,locate,lockDoors,sealPaths,matchesCabinet,disposeTree}=await src("fitting-geometry");
 const {jointGeometry}=await src("hinge-geometry");
 const {inspectCabinet}=await src("cabinet-review");
@@ -24,6 +24,8 @@ const {refs,enabled}=await src("control-layout");
 const {panelSize}=await src("fitting-layout");
 const {placeInner}=await src("inner-door-geometry");
 export const controls=await src("control-layout");
+export const interior=await src("interior-layout");
+export const reference=await src("reference-trial");
 export const smart=await src("ae-smart");
 export const {choice}=await src("ae-choice");
 hook.deregister();

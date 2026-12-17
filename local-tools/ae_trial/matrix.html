@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AE 箱组合装配实测 · NODO</title>
+<style>
+:root{--ink:#202f44;--muted:#586b80;--line:#dce4ec;--teal:#086966;--mint:#e1f3ef;--lav:#f1edff;--purple:#6244aa;--orange:#a9490e;--warm:#fff1e2;--panel:white;--bg:#f4f6fa;font-family:Inter,"Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:var(--bg);font-size:14px;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,h3,p{margin:0}
+body{line-height:1.55}
+button,select,input{font:inherit;color:inherit;min-width:0;background:white;border:1px solid var(--line);border-radius:8px;padding:8px 12px;line-height:1.45}
+button,select{cursor:pointer}
+button{display:inline-flex;justify-content:center;align-items:center;gap:7px;font-weight:550;white-space:nowrap;transition:background .14s,color .14s}
+button:hover:not(:disabled),select:hover{border-color:#99b3c4;background:#f2f7fa}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #4077cd;outline-offset:2px}
+button,span,label,td,th{vertical-align:middle}
+svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+[hidden]{display:none!important}
+header{background:white;border-bottom:1px solid var(--line)}
+.bar,main{max-width:1680px;margin:auto;padding:0 clamp(18px,3vw,52px)}
+main{padding-bottom:45px}
+.bar,.row,.between,.tabs,.chips,.tools,.paging,.numline{display:flex;align-items:center;gap:10px}
+.between,.bar,.paging,.numline{justify-content:space-between}
+.bar{height:60px}
+.brand{font-size:22px;font-weight:800;letter-spacing:-.9px;color:#5f4b9c}
+.divider{height:19px;width:1px;background:var(--line);margin:0 6px}
+.muted,small{color:var(--muted);font-size:13px}
+.local{display:inline-flex;align-items:center;gap:7px;color:var(--teal);font-weight:600;font-size:13px}
+.local:before{content:"";display:inline-block;width:7px;height:7px;background:#159687;border-radius:50%}
+.hero{margin:25px 0 19px}
+h1{font-size:clamp(22px,2vw,30px);font-weight:700;line-height:1.35;letter-spacing:-.4px;margin-bottom:5px}
+h2{font-size:17px}h3{font-size:15px}
+.btn{background:var(--teal);color:white;border-color:var(--teal);padding:10px 16px}
+.btn:hover:not(:disabled){background:#075653}
+.link{padding:4px 5px;border-color:transparent;background:none;color:var(--teal)}
+.metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.stat{display:block;text-align:left;border-radius:13px;padding:15px 19px 14px;box-shadow:0 2px 4px #27385403;white-space:normal}
+.stat[aria-pressed=true]{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal)}
+.stat b{font-size:clamp(22px,2vw,29px);font-weight:650;line-height:1.35}
+.stat .numline{color:#4a5e70;margin-bottom:5px}
+.stat .numline svg{color:var(--accent)}
+.stat b{color:var(--accent)}
+.stat small{font-weight:400;display:block;margin-top:3px;font-size:12px}
+.stat i{display:inline-block;font-style:normal;font-size:12px}
+.tabs{gap:26px;border-bottom:1px solid var(--line);margin:15px 0 18px;overflow:auto}
+.tabs button{padding:13px 0 12px;font-size:15px;border:0;background:none;color:var(--muted);border-bottom:3px solid transparent;border-radius:0}
+.tabs button[aria-pressed=true]{color:var(--teal);border-bottom-color:var(--teal)}
+.tabs small{font-size:12px;background:#e6ebf3;border-radius:5px;color:#3f556d;padding:1px 6px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(344px,30vw,460px);align-items:start;gap:18px}
+.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 5px #192e4a03}
+.panel>h2,.block{padding:18px 20px}
+.tools{display:grid;grid-template-columns:minmax(160px,1.75fr) repeat(3,minmax(80px,1fr)) auto;padding:16px;gap:8px}
+.tools select,.tools input{height:39px;max-width:100%;width:100%;font-size:13px}
+.search{position:relative;min-width:0}
+.search svg{position:absolute;left:11px;top:11px;color:var(--muted);width:16px}
+.search input{padding-left:34px}
+.chips{padding:0 16px 14px;flex-wrap:wrap;gap:7px}
+.chips button{font-size:13px;border-radius:7px;background:#f4f7fa;padding:5px 10px;border-color:transparent;color:#405770}
+.chips button[aria-pressed=true]{background:var(--mint);color:var(--teal)}
+.chips button.alert{color:var(--orange);background:var(--warm)}
+.scroll{overflow:auto;border-block:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+th{font-weight:550;background:#f7f9fc;color:var(--muted);white-space:nowrap}
+th,td{padding:12px 14px}
+tbody tr+tr{border-top:1px solid #ecf0f4}
+tbody tr:hover{background:#f7fafb}
+#cases tr{cursor:pointer}
+#cases tr.selected{background:#ebf7f5;box-shadow:inset 3px 0 var(--teal)}
+td.code{width:90px;color:#526981}td.title{min-width:152px;font-size:14px;font-weight:600}
+td.title button{text-align:left;display:inline;padding:0;border:none;background:none;white-space:normal;font-weight:600}
+td.title small{display:block;font-weight:400;margin-top:2px;font-size:12px}
+.nw{white-space:nowrap}
+.tag{display:inline-block;font-size:12px;line-height:1.4;white-space:nowrap;font-weight:600;border-radius:5px;padding:4px 8px;background:#edf1f6;color:#536379}
+.tag.direct{background:var(--mint);color:var(--teal)}
+.tag.moved,.tag.lamp{background:var(--lav);color:var(--purple)}
+.tag.review{background:var(--warm);color:var(--orange)}
+.paging{padding:14px 17px;font-size:13px}
+.paging button{padding:6px 10px}
+#detail{overflow:hidden}
+.caption{padding:17px 18px 14px}
+.caption h2{font-size:18px;margin-top:9px}
+.caption p{font-size:13px;color:var(--muted);margin-top:4px}
+.shot{background:#f5f8fa;padding:10px 15px;border-block:1px solid #e5ebf0}
+.shot img{display:block;max-height:230px;max-width:100%;margin:0 auto}
+.shot p{text-align:center;font-size:12px;color:var(--muted)}
+.pills{display:flex;background:#e8eef3;border-radius:7px;padding:3px}
+.pills button{font-size:12px;border:0;padding:4px 9px;background:transparent;border-radius:5px;font-weight:500}
+.pills button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #162f4d18;color:var(--teal);font-weight:650}
+.facts{display:flex;border-bottom:1px solid var(--line);padding:14px 0}
+.facts div{text-align:center;flex:1}
+.facts div+div{border-left:1px solid var(--line)}
+.facts strong,.facts small{display:block}
+.facts small{font-size:12px}
+.facts strong{font-size:16px;font-weight:650}
+.section{padding:14px 18px;font-size:13px;line-height:1.65}
+.section+.section,.section+details,details+details{border-top:1px solid #e5ebf0}
+.section h3{margin-bottom:6px}
+.section ol,.section ul{padding-left:20px;margin:5px 0}
+li+li{margin-top:5px}
+.section ol li::marker{color:var(--teal);font-weight:700}
+.notice{padding:12px 14px;margin:0 15px 14px;border-radius:8px;background:#fff6e9;color:#83451b;font-size:13px;line-height:1.7}
+.notice button{margin:9px 0 0;display:flex;font-size:13px}
+.notice p+p{margin-top:7px}
+details{padding:12px 18px;font-size:13px;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:600}
+details p{margin:7px 0}
+.empty{text-align:center;padding:52px 14px;color:var(--muted)}
+#coverage th,#coverage td{text-align:center;padding:10px 4px}
+#coverage th:first-child,#coverage td:first-child{position:sticky;left:0;z-index:1;background:white;min-width:178px;text-align:left;padding-left:15px;box-shadow:2px 0 0 #e4eaf0}
+#coverage td small{font-size:12px;display:block}
+.cell{font-size:12px;border:0;padding:6px;min-width:39px;background:var(--mint);color:var(--teal)}
+.cell.zero{background:#eef1f6;color:#53667c}
+.cell.ref{background:var(--lav);color:var(--purple)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.block p{color:var(--muted);margin-top:6px;line-height:1.8}
+#methods .block{padding:23px 25px}
+footer{font-size:12px;text-align:center;color:var(--muted);margin:20px auto}
+@media(max-width:1180px){.workspace{grid-template-columns:minmax(0,1fr) 330px;gap:12px}.tools{grid-template-columns:2fr 1fr 1fr 1fr}.tools .link{display:none}.metrics{gap:8px}.stat{padding:12px}.stat small{font-size:11px}th,td{padding:12px 9px}#cases .optional{display:none}main,.bar{padding-inline:18px}.chips{gap:5px}.chips button{padding:5px 7px}}
+@media(max-width:940px){.workspace{display:flex;flex-direction:column}.workspace>div,.workspace>aside{width:100%}.tools .link{display:inline-flex}.tools{grid-template-columns:2fr 1fr 1fr 1fr auto}.stat small{display:none}.stat svg{display:none}.grid{grid-template-columns:1fr}.bar{height:52px}.tabs{gap:17px}.hero{margin:18px 0}.shot img{max-height:260px}}
+@media(max-width:700px){.metrics{grid-template-columns:1fr 1fr 1fr}.stat .numline{font-size:12px}.stat:nth-child(4),.stat:nth-child(5){grid-column:span 1}.tabs button{font-size:13px}.tabs{gap:14px}.hero .muted,.bar .muted,.hide-xs,.opt{display:none}.hero h1{margin-bottom:0}.tools{grid-template-columns:1fr 1fr}.tools .search{grid-column:1/-1}.stat{padding:9px}.stat b{font-size:21px}main,.bar{padding-inline:12px}.paging{padding:10px;flex-wrap:wrap}.btn{font-size:12px;padding:9px}.title small{font-size:11px}.chips button{font-size:12px}#cases td.title{min-width:120px}.bar .row{gap:7px}}
+@media(max-width:940px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+ <div class="row"><span class="brand">NODO</span><span class="divider"></span><b>工程验证</b><span class="muted">/　AE 系列</span></div>
+ <div class="row"><span class="local">本机 61200</span><span class="divider"></span><span class="muted" id="stamp"></span><button class="link" id="back" hidden>返回三维装配</button></div>
+</div></header>
+<main>
+ <div class="hero between"><div><h1>AE 箱组合装配实测</h1><p class="muted" id="subtitle">正在读取本机验证记录…</p></div>
+  <button class="btn" id="export" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出明细</button>
+ </div>
+ <div class="metrics" id="stats" aria-label="按测试结果筛选"></div>
+ <nav class="tabs" id="tabs" aria-label="报告章节"></nav>
+ <div id="ledger" class="workspace" hidden>
+  <div class="panel">
+   <div class="tools">
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" aria-label="搜索用例、物料或问题" placeholder="编号、物料或问题"></label>
+    <select id="base" aria-label="柜体规格"></select><select id="group" aria-label="组合类别"></select><select id="status" aria-label="验证结果"></select>
+    <button class="link" id="clear">重置</button>
+   </div>
+   <div class="chips" id="shortcuts"></div>
+   <div class="scroll"><table id="cases" aria-label="组合测试明细">
+    <thead><tr><th class="opt">编号</th><th>柜体</th><th>组合 / 工况</th><th class="optional">开合采样</th><th>结果</th></tr></thead>
+    <tbody id="body"></tbody>
+   </table><p id="empty" class="empty" hidden>没有匹配记录，请调整筛选条件。</p></div>
+   <div class="paging"><span id="count" class="muted" aria-live="polite"></span><div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
+  </div>
+  <aside class="panel" id="detail" aria-label="当前用例"></aside>
+ </div>
+ <section id="coverage" class="panel" hidden></section>
+ <section id="cuts" class="panel" hidden></section>
+ <section id="methods" class="grid" hidden></section>
+ <footer>装配通过仅表示试装动作与几何检查通过。试装件、工艺和价格仍以技术核对为准。</footer>
+</main>
+<script>const payload="__AE_PAYLOAD__";</script>
+<script>__AE_SCRIPT__</script>
+</body>
+</html>
