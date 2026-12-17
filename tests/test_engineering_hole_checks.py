@@ -20,6 +20,38 @@ class TestHoleReview(unittest.TestCase):
     def stud(self, x=50, code="stud"):
         return checks.allow(self.hole, code, "靠近螺柱", [6, 1.5], gap=5, limit=6, at=(x, 27.5))
 
+    def test_assembly_decision_cannot_silence_other_instances_or_holes(self):
+        box = dict(option=dict(id="A4", index=0, version=1), face="door", bounds=[100, 12, 370, 242])
+
+        def check():
+            return checks.fit_gap(box, "靠近折边或密封带", [595, 794, 26])
+
+        with checks.checking(self.cabinet, self.draft, preview=True) as preview:
+            self.assertTrue(check())
+            key, = preview.gaps
+        self.assertFalse(check())
+        with self.assertRaises(Problem):
+            checks.assembly_review({key: "auto"})
+        with self.assertRaises(Problem):
+            checks.assembly_review({"*": "ignore"})
+        self.draft.update(checks.assembly_review({key: "ignore"}))
+        with checks.checking(self.cabinet, self.draft) as audit:
+            self.assertTrue(check())
+            self.assertFalse(self.stud())
+            payload = {'parameters': {'holes': []}}
+            audit.archive(payload, self.draft)
+            self.assertEqual(payload["fitReview"], {key: "ignore"})
+            self.assertEqual(payload["fitFindings"][0]["target"], "A4/0")
+            box["option"]["index"] = 1
+            self.assertFalse(check())
+            box["option"]["index"] = 0
+            box["bounds"][1] += 1
+            self.assertFalse(check())
+        with checks.checking(self.cabinet, self.draft) as changed:
+            self.assertFalse(check())
+            changed.archive(payload, self.draft)
+            self.assertEqual(payload["fitReview"], {})
+
     def test_explicit_and_scoped(self):
         self.assertFalse(self.stud())
         with checks.checking(self.cabinet, self.draft, preview=True) as audit:

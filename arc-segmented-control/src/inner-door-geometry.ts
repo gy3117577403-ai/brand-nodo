@@ -120,15 +120,15 @@ export function transverseParts(sheet:import("./bom-data").Sheet){
 
 // Rectangular swept envelopes are conservative. They are not production clearances.
 export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:import("./fastening-layout").Contact,
-  sheet?:import("./bom-data").Sheet){
+  sheet?:import("./bom-data").Sheet,visit?:(name:string,angle:number,part:OBB,other:OBB,bounds?:Bounds)=>void){
   const leaf=plan.parts.find(p=>p.kind==="leaf");
   if(!leaf||!plan.fits||!plan.complete)return {limit:0,warning:""};
   const [a,b]=plan.pivot,dir=leaf.hand==="left"?-1:1;
-  const fixed=plan.parts.filter(p=>p!==leaf).map(p=>({name:partName(p),box:solid(p.bounds)}));
-  for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds)});
+  const fixed:{name:string;box:OBB;bounds?:Bounds}[]=plan.parts.filter(p=>p!==leaf).map(p=>({name:partName(p),box:solid(p.bounds),bounds:p.bounds}));
+  for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds),bounds:p.bounds});
   if(sheet){
-    for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds)});
-    for(const obj of sheet.structurePlan?.controls?.seats??[])fixed.push({name:obj.name,box:solid(obj.bounds)});
+    for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});
+    for(const obj of sheet.structurePlan?.controls?.seats??[])fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});
   }
   for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
@@ -139,14 +139,21 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
     moving.push({name:"接地螺柱",box:solid([x-5,y,z-5,x+5,y+ground.length,z+5])});
   }
   const sweep=moving.map(m=>({...m,dx:m.box.center.x-a,dy:m.box.center.y-b}));
+  let first:{limit:number;warning:string}|undefined;
+  const seen=new Set<OBB>();
   for(let i=0;i<=180;i++){
     const theta=dir*i/2*rad,c=Math.cos(theta),t=Math.sin(theta);
     for(const {name,box,dx,dy} of sweep){
       box.center.x=a+c*dx-t*dy;box.center.y=b+t*dx+c*dy;
       box.rotation.set(c,-t,0,t,c,0,0,0,1);
-      const hit=fixed.find(v=>box.intersectsOBB(v.box));
-      if(hit)return {limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+      for(const hit of fixed){
+        if(seen.has(hit.box)||!box.intersectsOBB(hit.box))continue;
+        first??={limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+        if(!visit)return first;
+        seen.add(hit.box);
+        visit(hit.name,i/2,box,hit.box,hit.bounds);
+      }
     }
   }
-  return {limit:90,warning:""};
+  return first??{limit:90,warning:""};
 }

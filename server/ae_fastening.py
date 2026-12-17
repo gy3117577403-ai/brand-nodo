@@ -185,7 +185,8 @@ def plan(sheet,core,manual,layout,parts,locks):
         w,h,d = b["size"]
         if not fit.applicable(opt["rule"],spec) or opt["rule"]["side"]!="inside":
             return "请核对门板内侧安装规则"
-        if min(x,y,width-X,height-Y)<edge:
+        margin = min(x,y,width-X,height-Y)
+        if margin < edge and (margin < 0 or not hole_checks.fit_gap(b, "靠近折边或密封带", [width,height,edge])):
             return "靠近折边或密封带"
         inset = brace["inset"]
         if y<height-brace["end"] and Y>brace["end"] and any(
@@ -218,7 +219,9 @@ def plan(sheet,core,manual,layout,parts,locks):
         if d+core["gauge"]["door"]>spec["depth"]-27.5:
             return "与安装板重叠"
         if ground and d+core["gauge"]["door"]>layout["innerDoor"]["config"]["recess"]-fit.AE_PROFILE["controls"]["jointFit"]["clearance"]:
-            return "与内门间隙不足，请增加内门进深"
+            gap = layout["innerDoor"]["config"]["recess"]-d-core["gauge"]["door"]
+            if gap < 0 or not hole_checks.fit_gap(b, "与内门间隙不足", [gap,layout["innerDoor"]["config"]], "inner"):
+                return "与内门间隙不足，请增加内门进深"
         return ""
 
     for b in all_boxes:
@@ -289,7 +292,8 @@ def apply(payload,sheet,initial):
     core["fastening"] = data
     cfg = data["config"]
     for part in parts:
-        instances = [b["option"]["rule"] for b in data["boxes"] if b["option"]["id"]==part["id"]]
+        instances = [dict(b["option"]["rule"], face="right" if b["right"] else "left")
+                     for b in data["boxes"] if b["option"]["id"]==part["id"]]
         if not instances or not any(b["id"]==part["id"] for b in cfg["boxes"]):
             continue
         row = next(r for r in sheet["rows"] if r["id"]==part["id"])

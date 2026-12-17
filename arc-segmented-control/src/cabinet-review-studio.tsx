@@ -17,7 +17,7 @@ import {coreDefault} from "./structure-layout";
 import {cross} from "./crossbar-layout";
 import {defaultSettings} from "./control-layout";
 import {defaults,stock,drawings} from "./panel-layout";
-import {inspectCabinet,kinds,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
+import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
 import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
 
@@ -146,10 +146,13 @@ export function ReviewStudio(props:Props){
   const pending=findings.filter(q=>!q.finding?.ignored);
   const notes:Note[]=[...warnings,...(report?.notes??[]).filter(n=>!((n.seal||n.edge==="partial"||/重叠|相交/.test(n.text))&&
     findings.some(q=>q.title===n.text||n.text.match(/\bH\d+\b/g)?.includes(q.point!))))];
+  const conflicts=flow?.issues.filter(p=>p.fit)??[];
+  const handled=conflicts.filter(p=>p.fit?.decision);
+  const resolved=(n:Note)=>!!n.fit&&handled.some(p=>p.fit?.key===n.fit?.key);
   const items=category==="全部"?notes:notes.filter(q=>q.level===category);
   const selectedMount=mounts.find(m=>m.id===active);
   const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
-  const hit=notes.filter(q=>q.level==="干涉").length;
+  const hit=notes.filter(q=>q.level==="干涉"&&!resolved(q)).length;
   const reset=()=>{rotate(0);move(zero);};
   function locate(q:Operation){
     select(q);
@@ -162,6 +165,8 @@ export function ReviewStudio(props:Props){
     /资料盒/.test(n.text)?mounts.find(m=>m.profile==="box")?.id:/内门/.test(n.text)?mounts.find(m=>m.inner?.kind==="leaf")?.id:
     /门锁|锁杆|锁轴/.test(n.text)?mounts.find(m=>m.profile==="lock")?.id:undefined);
   function chooseIssue(n:Note){
+    const row=n.fit&&conflicts.find(q=>q.fit?.key===n.fit?.key);
+    if(row&&flow){close(true);flow.visit(row);return;}
     if(n.face){page("board");filter("全部");board(n.face);select(all.find(r=>r.face===n.face&&r.id===n.point));}
     else {
       const key=targetOf(n);
@@ -176,11 +181,11 @@ export function ReviewStudio(props:Props){
     if(item)chooseIssue(item);
     flow?.ready();
   },[flow?.next]);
-  function download(){
+  function download(assembly=false){
     if(!report)return;
     const link=document.createElement("a");
-    link.href=URL.createObjectURL(new Blob([reviewCSV(report,spec,findings)],{type:"text/csv;charset=utf-8"}));
-    link.download=[spec.model,spec.width,spec.height,spec.depth,"加工点复核.csv"].join("-");
+    link.href=URL.createObjectURL(new Blob([assembly?assemblyReviewCSV(spec,conflicts):reviewCSV(report,spec,findings)],{type:"text/csv;charset=utf-8"}));
+    link.download=[spec.model,spec.width,spec.height,spec.depth,assembly?"装配复核.csv":"加工点复核.csv"].join("-");
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
   }
   if(draft&&toBom)return toBom(draft,()=>transfer(undefined));
@@ -205,7 +210,7 @@ export function ReviewStudio(props:Props){
               <span title={issue?.text}>{loading?"正在加载模型…":issue?.text||selectedMount?.material.name||"拖动旋转 · 滚轮缩放"}</span>
               {focus&&props.adjust?<button type="button" onClick={()=>{props.adjust!(focus.key);close(true);}}>手动调整<ArrowRight/></button>:selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close(true);}}>回到该零件 <ArrowRight/></button>}
             </>:tab==="board"?<>{selected&&<span>{selected.id}　{coords(selected)} mm</span>}
-              <button type="button" disabled={!all.length} onClick={download}><Download/>导出全部 CSV</button></>:
+              <button type="button" disabled={!all.length} onClick={()=>download()}><Download/>导出全部 CSV</button></>:
               <><button type="button" onClick={()=>zoom(!closeup)}><Focus/>{closeup?"查看整柜":"查看局部"}</button><span>橙色为静态试装 · 不参与整柜检查</span></>}
           </div>
         </section>
@@ -217,10 +222,16 @@ export function ReviewStudio(props:Props){
             {tab==="check"&&report&&<>
               <div className="audit-status" data-warn={!!hit||unresolved} data-risk={!!hit} role="status">
                 {hit||unresolved?<AlertTriangle/>:<CheckCircle2/>}<div>
-                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":"装配通过"}</strong>
+                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":handled.length?"已复核 · 有忽略项":"装配通过"}</strong>
                   <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 孔 · {all.filter(q=>q.kind==="种焊").length} 焊点</small>
                 </div>
               </div>
+              {flow&&conflicts.length>0&&<div className="hr-audit">
+                <div><strong>装配复核</strong><span>待处理 {conflicts.length-handled.length} · 已忽略 {handled.length}</span></div>
+                <button type="button" onClick={()=>{const row=conflicts.find(q=>!q.fit?.decision);close(!!row);if(row)flow.visit(row);else flow.showIgnored();}}>
+                  {handled.length===conflicts.length?"查看忽略记录":"定位首个待处理配件"}<ChevronRight size={14}/></button>
+                <button type="button" onClick={()=>download(true)}>导出装配复核 CSV<Download size={14}/></button>
+              </div>}
               {flow&&findings.length>0&&<div className="hr-audit">
                 <div><strong>孔位复核</strong><span>待处理 {pending.length} · 已忽略 {accepted.length}</span></div>
                 {pending.slice(0,2).map(q=><button type="button" key={q.finding!.key} onClick={()=>{close();flow.flow.visit(q);}}>
@@ -229,7 +240,7 @@ export function ReviewStudio(props:Props){
               </div>}
               {!!hit&&<div className="audit-tools">
                 {notes.some(q=>q.level==="干涉"&&(q.face||targetOf(q)))&&<button type="button" onClick={()=>{
-                  const q=notes.find(n=>n.level==="干涉"&&(n.face||targetOf(n)));if(q)chooseIssue(q);
+                  const q=notes.find(n=>n.level==="干涉"&&!resolved(n)&&(n.face||targetOf(n)));if(q)chooseIssue(q);
                 }}><Focus/>定位干涉</button>}
                 {props.avoid&&<button type="button" onClick={()=>{close();props.avoid!();}}>预览避让<ArrowRight/></button>}
               </div>}
@@ -241,9 +252,9 @@ export function ReviewStudio(props:Props){
               <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
                 <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
               <div className="audit-list">
-                {items.map((q,i)=><button key={i} type="button" data-level={q.level}
+                {items.map((q,i)=><button key={i} type="button" data-level={resolved(q)?"待核":q.level}
                   aria-pressed={!!issue&&issue.text===q.text} disabled={!q.face&&!targetOf(q)} onClick={()=>chooseIssue(q)}>
-                  <i/>{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
+                  <i/>{resolved(q)?"已忽略 · ":""}{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
                 {!items.length&&<small>本组暂无记录</small>}
                 {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
               </div>

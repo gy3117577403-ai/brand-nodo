@@ -15,6 +15,28 @@ DRAFT_LIMIT = 500
 CAD_LIMIT = 300
 
 
+def assembly_review(value):
+    """Per-draft decisions. Only server-recomputed distances can affect processing."""
+    if value is None:
+        return {}
+    need(isinstance(value, dict) and len(value) <= 3000 and
+         all(isinstance(k, str) and re.fullmatch(r"fit-[a-f0-9]{16}|gap-[a-f0-9]{64}", k)
+             and v in ("ignore", "contact") for k, v in value.items()), "请核对装配干涉处理记录。")
+    return {"fitReview": value}
+
+
+def fit_gap(box, title, basis, other=None):
+    audit = _current.get()
+    if audit is None:
+        return False
+    option = box["option"]
+    target = option["id"]+"/"+str(option["index"])
+    key = "gap-"+sha256(canonical([audit.spec, target, option, box["bounds"], box["face"],
+                                  title, basis, other])).hexdigest()
+    audit.gaps[key] = dict(key=key, target=target, title=title, other=other)
+    return audit.preview or key in audit.fit
+
+
 def settings(value, rows):
     if value is None:
         return {}
@@ -54,6 +76,8 @@ class Session:
         self.accepted = set(policy.get("accepted", ()))
         self.preview = preview
         self.rows = {}
+        self.fit = {}
+        self.gaps = {}
 
     def note(self, h, code, name, relation, *, title=None, gap=None, limit=None, at=None, other=None,
              advice=False, target=None):
@@ -109,6 +133,9 @@ class Session:
     def archive(self, payload, draft):
         need(len(payload["parameters"]["holes"]) <= CAD_LIMIT,
              "本次加工超过 300 孔。请先停用部分孔位，草稿中的孔将保留。")
+        if self.fit or self.gaps:
+            payload["fitReview"] = {k: v for k,v in self.fit.items() if k in self.gaps or k.startswith("fit-")}
+            payload["fitFindings"] = list(self.gaps.values())
         if "holeReview" not in draft and not self.rows:
             return
         config = dict(draft.get("holeReview", dict(mode="smart", accepted=[], disabled=[])))
@@ -128,6 +155,7 @@ class Session:
 @contextmanager
 def checking(spec, draft, *, preview=False):
     audit = Session(spec, active(draft), draft.get("holeReview", {}), preview)
+    audit.fit = draft.get("fitReview", {})
     marker = _current.set(audit)
     try:
         audit.pairs()

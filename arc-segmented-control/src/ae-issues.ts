@@ -4,9 +4,9 @@ import type {Note} from "./cabinet-review";
 import type {CabinetHole} from "./engineering-api";
 
 export type Destination="dimensions"|"hinge"|"panels"|"entry"|"points"|"core"|"controls"|"inner"|"interior"|"cross"|"assembly"|"board"|"audit"|"retry";
-export type Problem={title:string;detail:string;level:"阻断"|"冲突"|"待核"|"提醒"|"风险"|"建议";finding?:Finding;required?:boolean;go:Destination;
+export type Problem={fit?:import("./fit-check").Clash;title:string;detail:string;level:"阻断"|"冲突"|"待核"|"提醒"|"风险"|"建议";finding?:Finding;required?:boolean;go:Destination;
   target?:string;face?:string;point?:string;contact?:Note["contact"];action?:string};
-export const ignored=(p:Problem)=>!!p.finding?.ignored;
+export const ignored=(p:Problem)=>!!p.finding?.ignored||!!p.fit?.decision;
 export const blocks=(p:Problem)=>!ignored(p)&&(p.level==="阻断"||p.level==="冲突"||p.level==="风险"||!!p.required);
 export const pendingHole=(q:Problem)=>!!q.point&&q.go==="board"&&!ignored(q);
 export const boardNames:Record<string,string>={door:"门板",door_right:"右门板",left:"左侧板",right:"右侧板",top:"顶板",bottom:"底板",mount:"安装板",back:"背板",returns:"围板前折边"};
@@ -29,7 +29,7 @@ export function destination(text:string):Destination{
 }
 export const actions:Record<Destination,string>={dimensions:"修改规格",hinge:"调整铰链",panels:"调整门板",entry:"调整进线",points:"核对固定点",core:"检查结构",controls:"调整门控",inner:"调整内门",interior:"柜内安装",cross:"调整支承",assembly:"调整位置",board:"核对孔位",audit:"定位问题",retry:"重新检查"};
 
-export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],failure:string,invalid:string,policy:HoleReview=defaultReview,findings=sheet?.holeFindings){
+export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],failure:string,invalid:string,policy:HoleReview=defaultReview,findings=sheet?.holeFindings,decisions:import("./fit-check").Decisions={}){
   const byId=new Map(holes.map(h=>[h.id,h]));
   const accepted=new Set(policy.accepted);
   const all:Problem[]=[];
@@ -108,6 +108,16 @@ export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],
   if(f?.outfit?.pending)group("外装件孔组","assembly","核对底座或防雨顶","待核");
   for(const title of c?.panels?.pending??[])group(title+" 图纸孔组","panels","核对后可加工","待核");
   for(const n of notes){
+    if(n.level==="待核"&&notes.some(v=>v.fit&&v.text!==n.text&&v.text.endsWith(" · "+n.text.split(" · ").at(-1))&&v.text.replaceAll("（图纸版）","").startsWith(n.text.split(" · ")[0].replace("（图纸版）",""))))continue;
+    if(n.fit){
+      const f=n.fit,decision=f.kind!=="process"?decisions[f.key]:undefined;
+      const level=f.kind==="process"?"冲突":f.kind==="clearance"?"风险":"建议";
+      const earlier=all.findIndex(p=>!p.finding&&!p.fit&&(p.title===n.text||p.title.includes("与其他资料盒重叠")&&n.fit?.label.includes("资料盒")&&n.text.endsWith("重叠")&&n.fit.kind==="process"));
+      if(earlier>=0)all.splice(earlier,1);
+      all.push({title:n.text,level,required:policy.mode==="release",go:"assembly",target:f.a,contact:n.contact,fit:{...f,decision},
+        action:"定位配件",detail:decision==="contact"?"合理接触":f.kind==="process"?"加工前复核":n.contact?"开合包络 · 估算":f.kind==="clearance"?"安装净距":"试装包络 · 估算"});
+      continue;
+    }
     const info=/参考价|待核价|缺价|较流程图|按柜宽推荐|板厚|仅设安装点|不装锁|仅定位/.test(n.text);
     if(/未开孔$/.test(n.text))continue;
     if(n.target&&!n.contact&&all.some(p=>p.target===n.target&&p.title.split(" · ").some(part=>part&&n.text.endsWith(" · "+part))))continue;

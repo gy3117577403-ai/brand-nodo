@@ -133,7 +133,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored) + stored.get("suspendedHoles", []),
-            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview") if k in stored},
+            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview", "fitReview", "fitFindings") if k in stored},
             **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
             "reason": change["reason"],
         }
@@ -157,7 +157,7 @@ def describe_board(board):
     )))
 
 
-def describe_part(part):
+def describe_part(part, spec=None):
     if not part:
         return "未选用"
     version = f' · V{part["version"]:02}' if part["version"] else ""
@@ -169,8 +169,9 @@ def describe_part(part):
                   "hinge": "铰链边", "latch": "锁边", "ratio": "比例", "top": "上", "bottom": "下"}
         def axis(anchor, value):
             return labels[anchor] + number_text(value) + ("%" if anchor == "ratio" else "mm")
+        hand = spec.get("doorHinge") if spec and spec.get("model") == "AE-101" else None
         position = " · 试装 " + "、".join(
-            labels[r["face"]] + "门" + labels[r["side"]] + " " + axis(r["across"], r["x"]) + " / "
+            labels[hand or r["face"]] + "门" + labels[r["side"]] + " " + axis(r["across"], r["x"]) + " / "
             + axis(r["vertical"], r["y"]) + f' · {r["turn"] * 90}°' for r in fit["instances"])
     return f'{part["code"] or part["name"]} · {number_text(part["perUnit"])} {part["unit"]}/台' + version + position
 
@@ -236,7 +237,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     for key in dict.fromkeys([*old_parts, *new_parts]):
         old, new = old_parts.get(key), new_parts.get(key)
         append(price_library.MODEL_LABELS[key[0]] + " · " + (new or old)["name"],
-               describe_part(old), describe_part(new))
+               describe_part(old, before), describe_part(new, after))
     def lock_text(item):
         if not item or not item.get("rule"):
             return "—"
@@ -270,6 +271,12 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             previous.get("holeReview", {}).get("accepted") != proposal.get("holeReview", {}).get("accepted")):
             after_state += "（已调整）"
         append("孔位复核", before_state, after_state)
+    before_fit, after_fit = (p.get("fitReview", {}) for p in (previous, proposal))
+    if before_fit != after_fit:
+        def decisions(value):
+            return f"已忽略 {list(value.values()).count('ignore')} 项 · 合理接触 {list(value.values()).count('contact')} 项"
+        old, new = decisions(before_fit), decisions(after_fit)
+        append("装配干涉复核", old, new + ("（已调整）" if old == new else ""))
     append("位置锁定", "、".join(previous.get("positionPins", [])) or "无", "、".join(proposal.get("positionPins", [])) or "无")
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
@@ -359,6 +366,7 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     }
     review_draft = dict(holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
                                                   keep_source=from_draft, limit=review.DRAFT_LIMIT))
+    review_draft.update(review.assembly_review(data.get("fitReview")))
     review_draft.update(review.settings(data.get("holeReview"), review_draft["holes"]))
     candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested, "holes":review.active(review_draft)}, after, 0, prior,
                                         verify_stock=True, keep_sources=from_draft)

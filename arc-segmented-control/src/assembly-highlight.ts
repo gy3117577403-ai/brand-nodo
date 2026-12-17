@@ -45,8 +45,14 @@ export function selectionPass(){
     }
     const foam=state.ids.includes("foam");
     if(foam||!state.isolate&&state.hover==="foam")for(const o of paths)add(o,foam?violet:hover,foam);
-    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v"));
+    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/"));
     if(panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
+      const c=o.userData.control;
+      if(c){
+        const id="control/"+c.item+"/"+c.index;
+        if(id===panel||!state.isolate&&state.hover===id)add(o,id===panel?violet:hover,id===panel);
+        return;
+      }
       const key=o.userData.pick;
       if(!key)return;
       const id=key==="l0"?"diagram":"panel/"+key;

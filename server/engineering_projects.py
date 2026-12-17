@@ -297,6 +297,7 @@ def clean_draft(value):
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
             **hole_checks.settings(value.get("holeReview"), holes),
+            **hole_checks.assembly_review(value.get("fitReview")),
             **({"assemblyOptions": options} if options else {}),
             **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
@@ -587,6 +588,7 @@ def preview_assembly(db, company, member, reference, data):
     overrides = ae_lockcuts.options(data.get("lockRules"))
     draft["holes"] = openings.normalize(data.get("holes", []), limit=hole_checks.DRAFT_LIMIT)
     draft.update(hole_checks.settings(data.get("holeReview"), draft["holes"]))
+    draft.update(hole_checks.assembly_review(data.get("fitReview")))
     manual = hole_checks.active(draft)
     active = active_model(db, row, task)
     _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
@@ -618,6 +620,8 @@ def preview_assembly(db, company, member, reference, data):
         sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
         ae_panels.attach(sheet,manual,parts)
     answer = quote_bom.for_technical(sheet)
+    if audit.gaps:
+        answer["fitFindings"] = list(audit.gaps.values())
     if audit.rows:
         answer["holeFindings"] = list(audit.rows.values())
     return answer
@@ -638,7 +642,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
 
     draft = json.loads(row["draft"])
     baseline, orig, dims, proposal, selected = draft_inputs(db, row, task, active, draft)
-    parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db)
+    parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db,
+                               boxes=(draft.get("fixingSettings") or {}).get("structure", {}).get("fastening", {}).get("boxes", ()))
     material_catalog.validate_parts(db, row["company"], proposal, parts)
     holes = hole_checks.active(draft)
     need(len(holes) <= hole_checks.CAD_LIMIT, "本次加工超过 300 孔，请停用部分孔位后继续。")
@@ -737,7 +742,8 @@ def local_bom(db, company, member, reference, revision):
         sheet["hingePlan"] = payload["hingePlan"]
     else:
         sheet.pop("hingePlan", None)
-    return {**quote_bom.for_technical(sheet), "holeFindings": payload.get("holeFindings", [])}
+    return {**quote_bom.for_technical(sheet), "holeFindings": payload.get("holeFindings", []),
+            "fitFindings": payload.get("fitFindings", [])}
 
 
 def view(db, row, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):

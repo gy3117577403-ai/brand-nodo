@@ -384,6 +384,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
+      fitReview:(returned??current)?.fitReview,
       holeReview:(returned??current)?.holeReview,
       positionPins:returned?returned.positionPins:current?.positionPins,
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
@@ -526,8 +527,24 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     finally { setSubmitting(false); }
   }
 
+  function currentAssemblyBlocked(){
+    if(!visibleDraft||!locks?.sheet||!library.current.length)return problemRows.some(q=>q.fit&&blocks(q));
+    // A fast Save can arrive before the debounced viewer report. Use the
+    // geometry that will be submitted, never the last rendered frame.
+    const latest=inspectDraft(visibleDraft,locks.sheet);
+    const rows=problems(locks.sheet,latest,activeHoles(visibleDraft),"","",visibleDraft.holeReview,locks.sheet.holeFindings,visibleDraft.fitReview);
+    const keys=new Set(rows.flatMap(row=>row.fit?.decision?[row.fit.key]:[]));
+    const decisions=visibleDraft.fitReview;
+    if(decisions&&Object.keys(decisions).some(key=>!keys.has(key))){
+      const fitReview=Object.fromEntries(Object.entries(decisions).filter(([key])=>keys.has(key)));
+      setDraft(prev=>prev===visibleDraft?{...prev,fitReview}:prev,undefined,true);
+    }
+    report(latest);
+    return rows.some(q=>q.fit&&blocks(q));
+  }
+
   function requestReview() {
-    if(problemRows.some(blocks)){beginProblems("change");return;}
+    if(currentAssemblyBlocked()||problemRows.some(q=>!q.fit&&blocks(q))){beginProblems("change");return;}
     if (!checkManualWork()) return;
     setActionError("");
     setAction("change");
@@ -560,7 +577,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   async function generate(confirmed?: RevisionReview, target = confirmed?.target) {
     const startLocal = target && local && !draft && canRequest && !switching;
     if (submitting || (!confirmed && !editing && !startLocal)) return;
-    if(!confirmed&&visibleDraft&&(!incomplete&&!locks||problemRows.some(p=>blocks(p)&&p.title!==fault))){
+    if(!confirmed&&visibleDraft&&(!incomplete&&!locks||currentAssemblyBlocked()||problemRows.some(p=>!p.fit&&blocks(p)&&p.title!==fault))){
       setGenerateFor(undefined);beginProblems(target??"save");return;
     }
     if (!confirmed && !checkManualWork()) { setGenerateFor(undefined); return; }
@@ -673,7 +690,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
 
-  const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
+  const originalBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
+  const frozenBom=useMemo(()=>originalBom&&selected?.fitFindings?{...originalBom,fitFindings:selected.fitFindings}:originalBom,[originalBom,selected?.fitFindings]);
   const library=useRef<PriceRecord[]>([]);
   useEffect(()=>{library.current=[];},[taskId,visibleDraft?.model??selected?.model]);
   function inspectDraft(d:Pick<CabinetDraft,"parts"|"holes"|"sheetStock"|"lockRules"|"hingeSettings"|"holeReview">,s:Sheet){
@@ -692,7 +710,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const invalid=field?field[1]+"度应在 1–10000 mm 之间":incomplete?"请选择开门方向":"";
   const reviewSheet=visibleDraft?locks?.sheet:frozenBom;
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
-    visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings);
+    visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview);
   const quantity=machining.length+owned.length;
   if(quantity>300)problemRows.unshift({title:"本次加工 "+quantity+" 孔，超过 300 孔",detail:"可分批停用，原孔保留",go:"board",level:"阻断",face:machining[0]?.face,action:"选择孔位"});
   if(visibleDraft){
@@ -700,7 +718,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       detail:"柜型、尺寸或基准已变化",go:"board",face:hole.face,point:hole.id});
     for(const face of pendingFaces)problemRows.push({title:"有尚未添加的手动孔位",level:"阻断",detail:face,go:"board",face});
   }
-  const sign=policy.mode==="free"?"":problemRows.filter(q=>blocks(q)&&q.detail!=="本次操作未完成").map(q=>q.finding?.key??q.title).join("\n");
+  const sign=policy.mode==="free"?"":problemRows.filter(q=>blocks(q)&&q.detail!=="本次操作未完成").map(q=>q.fit?.key??q.finding?.key??q.title).join("\n");
   const announced=useRef("");
   useEffect(()=>{
     if(!editing||moving||!locks?.sheet||revealed||repairing||pendingManual||!sign||submitting||stale||holeImport||revisionReview){
@@ -719,7 +737,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const sourceError=error||generationError||draftSync.error||locks?.error||modelMesh.error||
     (working?.state==="failed"&&working.draftVersion===draftSync.version?working.message:"")||
     (holeMode&&needsPlateReview&&plateReview?.state==="failed"?plateReview.message:"")||"";
-  function beginProblems(reason?:Origin["action"]){
+  const [showIgnored,setShowIgnored]=useState(false);
+  function beginProblems(reason?:Origin["action"],archived=false){
+    setShowIgnored(archived);
     announced.current=sign;
     if(!sourceView.current||reason)sourceView.current={camera:camera.capture?.(),point:holeMode?document.querySelector<SVGGElement>('.hr-marks [data-mark="selected"]')?.dataset.point:undefined,list:document.querySelector(".asm-scroll")?.scrollTop,view:requestedMode,face:plate.face?.id,part:trialSelection,action:reason,spec:specTab,
       scroll:document.querySelector(".eng-cabinet-side")?.scrollTop??0};
@@ -731,7 +751,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     beginProblems(generateFor);
   }
   useEffect(()=>{if(sourceError&&configuration&&!action&&!revisionReview&&!holeImport)failWork(sourceError);},[sourceError,action,!!revisionReview,!!holeImport]);
-  useEffect(()=>{report([]);setFault("");},[draft,selectedRevision]);
+  useEffect(()=>{setFault("");},[draft,selectedRevision]);
+  useEffect(()=>{report([]);},[taskId,selectedRevision]);
   useEffect(()=>{
     if(!holeMode||!visibleDraft||library.current.length)return;
     const ctl=new AbortController();
@@ -764,10 +785,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
   function handleIssue(q:Problem){
     if(q.go==="retry"){recheck();return;}
+    if(q.fit&&!sourceView.current)sourceView.current={camera:camera.capture?.(),list:document.querySelector(".asm-scroll")?.scrollTop,
+      view:requestedMode,face:plate.face?.id,part:trialSelection,spec:specTab,scroll:document.querySelector(".eng-cabinet-side")?.scrollTop??0};
     if(holeMode&&q.go!=="board"&&q.point&&q.finding)returnHole.current={...q,go:"board"};
     else if(q.go==="board")returnHole.current=undefined;
     reveal(false);setRepairing(q);setAutomatic(true);
-    if(!draft&&canRequest&&q.go!=="audit"&&q.go!=="board")startChange();
+    if(!draft&&canRequest&&!historical&&q.go!=="audit"&&q.go!=="board")startChange();
     if(q.go==="board"&&q.point&&!q.face){
       const h=[...holes,...owned].find(row=>row.id===q.point);
       if(h)q={...q,face:h.face};
@@ -827,12 +850,22 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if(!draft)startChange();
     setError("");setSaveNotice("");edit(patch);
   }
-  const inspectOptions=(d:CabinetDraft,s:Sheet)=>problems(s,inspectDraft(d,s),activeHoles(d),"","",d.holeReview);
-  const flow=useHoleFlow({policy,sheet:reviewSheet,inspect:inspectOptions,manual:holes,linked:owned,draft:visibleDraft??undefined,issues:problemRows,current:repairing,
-    canEdit:Boolean(canRequest&&!stale&&!submitting&&!switching),busy:!!visibleDraft&&!incomplete&&!locks||submitting,
+  const inspectOptions=(d:CabinetDraft,s:Sheet)=>problems(s,inspectDraft(d,s),activeHoles(d),"","",d.holeReview,s.holeFindings,d.fitReview);
+  const flow=useHoleFlow({policy,sheet:reviewSheet,inspect:inspectOptions,manual:holes,linked:owned,draft:visibleDraft??undefined,decisions:(visibleDraft??selected)?.fitReview,issues:problemRows,current:repairing,
+    canEdit:Boolean(canRequest&&!historical&&!stale&&!submitting&&!switching),busy:!!visibleDraft&&!incomplete&&!locks||submitting,
     opened:revealed,active:holeMode,save:revise,visit:handleIssue,
     exit:()=>{returnHole.current=undefined;setRepairing(undefined);focusProblem(undefined);sourceView.current=undefined;}});
-  const context={flow,camera,track:(q?:Problem)=>{focusProblem(undefined);setRepairing(q);},openPlate:()=>selectView("holes"),moving:isMoving,show:()=>beginProblems(),issues:problemRows,fixing:repairing,next:focusIssue,
+  const context={flow,camera,visit:handleIssue,finish:()=>{
+    const origin=sourceView.current;
+    setRepairing(undefined);focusProblem(undefined);
+    if(origin){
+      camera.restore=origin.camera;selectTrial(origin.part);onSpecTab(origin.spec);
+      setModelMode(origin.view==="drawings"&&mainPreview?.state!=="ready"?"cabinet":origin.view);
+      if(origin.face)plate.selectFace(origin.face);
+      requestAnimationFrame(()=>document.querySelector(".asm-scroll")?.scrollTo(0,origin.list??0));
+      if(origin.action)reveal(true);else sourceView.current=undefined;
+    }
+  },track:(q?:Problem)=>{focusProblem(undefined);setRepairing(q);},openPlate:()=>selectView("holes"),moving:isMoving,show:()=>beginProblems(),showIgnored:()=>beginProblems(undefined,true),issues:problemRows,fixing:repairing,next:focusIssue,
     report:(rows:Note[],records:PriceRecord[])=>{library.current=records;report(rows);},error:failWork,ready:()=>focusProblem(undefined),back:returnToIssues};
 
   const previewOnly = local && !historical && !stale && (inProgress(working) || submitting);
@@ -1017,7 +1050,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             {specTab === "spec" ? <div className="eng-config-basics">
               {editing && draft ? <>
                 <Select label="柜型" value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
-                  model: value as CabinetModel, lockRules:undefined, positionPins:[], hingeSettings:{sides:"installed",hingeTop:57.5,hingeBottom:57.5}, fixingSettings:trialFixings(), doorHinge: value === "AE-101" ? draft.doorHinge : "",
+                  model: value as CabinetModel, lockRules:undefined, fitReview:{}, positionPins:[], hingeSettings:{sides:"installed",hingeTop:57.5,hingeBottom:57.5}, fixingSettings:trialFixings(), doorHinge: value === "AE-101" ? draft.doorHinge : "",
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
                   placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
@@ -1148,7 +1181,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         setCutting(false);setError("");edit(patch);
         if(review)beginProblems();
       }}/>}
-    <IssueList rows={problemRows} open={revealed} busy={!!visibleDraft&&!incomplete&&!locks||submitting}
+    <IssueList rows={problemRows} open={revealed} showIgnored={showIgnored} busy={!!visibleDraft&&!incomplete&&!locks||submitting}
       repair={editing&&visibleDraft&&locks?.sheet&&library.current.length?{sheet:locks.sheet,draft:visibleDraft,project:taskId,
         apply:patch=>{edit(patch);recheck();},inspect:inspectOptions}:undefined}
       dismiss={()=>{announced.current=sign;reveal(false);if(!repairing)sourceView.current=undefined;}} resolve={handleIssue} again={recheck}

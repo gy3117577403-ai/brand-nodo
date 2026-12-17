@@ -3,7 +3,7 @@ import {pendingHole,type Problem} from "./ae-issues";
 import type {CabinetDraft,CabinetHole} from "./engineering-api";
 import {focusText,type HoleReview} from "./hole-policy";
 
-type Input={
+type Input={decisions?:import("./fit-check").Decisions;
   policy:HoleReview;sheet?:import("./bom-data").Sheet;issues:Problem[];manual:CabinetHole[];linked:CabinetHole[];current?:Problem;
   draft?:CabinetDraft;canEdit:boolean;busy:boolean;opened:boolean;active:boolean;
   inspect:(d:CabinetDraft,s:import("./bom-data").Sheet)=>Problem[];
@@ -12,7 +12,7 @@ type Input={
 
 const same=(a:Problem,b:Problem)=>a.finding?a.finding.key===b.finding?.key:a.point===b.point&&a.title===b.title;
 
-export function useHoleFlow({policy,sheet,issues,manual,linked,current,draft,canEdit,save,inspect,visit,busy,opened,active,exit}:Input){
+export function useHoleFlow({policy,decisions,sheet,issues,manual,linked,current,draft,canEdit,save,inspect,visit,busy,opened,active,exit}:Input){
   const [layer,setLayer]=useState("pending");
   const paused=new Set(policy.disabled);
   const shown=issues.filter(pendingHole);
@@ -31,14 +31,19 @@ export function useHoleFlow({policy,sheet,issues,manual,linked,current,draft,can
       announce("正在复查…");
     }
   }
-  function accept(rows:Problem[],on=true){
+  function accept(rows:Problem[],on=true,contact=false){
     if(!canEdit||busy)return;
     const keys=new Set(policy.accepted);
     for(const p of rows)if(p.finding){
       if(on)keys.add(p.finding.key);else keys.delete(p.finding.key);
     }
     if(on&&current&&rows.some(p=>same(p,current)))changed(current);
-    save({holeReview:{...policy,accepted:[...keys]}});
+    const next={...decisions};
+    for(const p of rows)if(p.fit&&p.fit.kind!=="process"){
+      if(on)next[p.fit.key]=contact?"contact":"ignore";else delete next[p.fit.key];
+    }
+    save({...(rows.some(q=>q.finding)?{holeReview:{...policy,accepted:[...keys]}}:{}),
+      ...(rows.some(q=>q.fit)?{fitReview:next}:{})});
   }
   function pause(ids:string[],on=true){
     if(!canEdit)return;
@@ -88,7 +93,7 @@ export function useHoleFlow({policy,sheet,issues,manual,linked,current,draft,can
     window.addEventListener("keydown",handle);
     return ()=>window.removeEventListener("keydown",handle);
   });
-  return {policy,sheet,issues,linked,inspect,manual,draft,paused,canEdit,busy,opened,all,layer,setLayer,move,moving,step,changed,message,index,shown,
+  return {policy,decisions,sheet,issues,linked,inspect,manual,draft,paused,canEdit,busy,opened,all,layer,setLayer,move,moving,step,changed,message,index,shown,
     search,visit,exit,accept,pause,save,mode:(mode:HoleReview["mode"])=>save({holeReview:{...policy,mode}})};
 }
 export type HoleFlow=ReturnType<typeof useHoleFlow>;

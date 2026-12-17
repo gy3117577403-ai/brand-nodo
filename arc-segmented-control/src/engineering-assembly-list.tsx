@@ -17,6 +17,7 @@ import "./engineering-assembly-list.css";
 
 export type Editor=CabinetEditor & {notice?:string[];dismiss:()=>void};
 type Props={
+  fit:import("./fit-review").FitReview;
   panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
   editor:Editor;sheet:Sheet;records:PriceRecord[];mounts:Mount[];
   active:string;group:boolean;select:(id:string,group?:boolean)=>void;hover:(id?:string)=>void;
@@ -26,6 +27,7 @@ type Props={
   settings:ReactNode;retry:ReactNode;alignLock?:()=>void;
 };
 import {useWork} from "./ae-workflow";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
 type Entry={
   id:string;name:string;source:string;qty:string;risk?:string;row?:BomRow;parts:Mount[];
   related?:boolean;lock?:boolean;custom?:boolean;target:string;vent?:Vent;ventIndex?:number;
@@ -46,7 +48,8 @@ function ConfigMenu({children}:{children:ReactNode}){
   </Popover.Root>;
 }
 
-function Line({entry,selected,choose,hover,actions,parent}:{
+function Line({entry,selected,choose,hover,actions,parent,review,paused,secondary}:{
+  review?:()=>void;paused?:boolean;secondary?:boolean;
   entry:Entry;selected:boolean;choose:()=>void;hover:Props["hover"];actions:Action[];parent?:Action;
 }){
   const {name,source,qty,risk,row,related}=entry;
@@ -56,7 +59,7 @@ function Line({entry,selected,choose,hover,actions,parent}:{
   const menuClass="arc-workbench-theme eng-theme asm-menu";
   return <ContextMenu.Root onOpenChange={open}>
     <ContextMenu.Trigger className="asm-row" data-selected={selected||undefined} data-risk={!!risk||undefined}
-      data-child={related||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
+      data-peer={secondary||undefined} data-paused={paused||undefined} data-child={related||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
       <button type="button" className="asm-pick" aria-pressed={selected}
         aria-keyshortcuts={del?"Delete Shift+F10":"Shift+F10"}
         title={[name,row?.specification,risk].filter(Boolean).join(" · ")} onClick={choose}
@@ -68,7 +71,7 @@ function Line({entry,selected,choose,hover,actions,parent}:{
           e.currentTarget.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,
             clientX:rect.left+rect.width/2,clientY:rect.bottom}));
         }}>
-        <span><b>{name}</b>{risk&&<small onClick={e=>{if(flow){e.stopPropagation();choose();flow.show();}}} title={risk}>待核对</small>}</span><span>{source}</span><span>{qty}</span>
+        <span><b>{name}</b>{paused?<small>已停用</small>:review?<small onClick={e=>{e.stopPropagation();review();}} title="定位干涉">干涉</small>:risk&&<small onClick={e=>{if(flow){e.stopPropagation();choose();flow.show();}}} title={risk}>待核对</small>}</span><span>{source}</span><span>{qty}</span>
       </button>
       <div className="asm-row-tools">
         {del?<button type="button" className="asm-delete" aria-label={"删除"+name} title={"从本柜删除"+name}
@@ -180,6 +183,18 @@ export function AssemblyList(p:Props){
   });
   if(foam)entries.push({id:"foam",target:"foam",name:"发泡条 R"+sheet.linkage?.settings.radius,source:"随门",
     qty:loops+" 圈",risk:foam.issue,parts:[]});
+  const fit=p.fit;
+  const control=sheet.structurePlan?.controls?.config;
+  const controls=new Set<string>();
+  control?.leaves.forEach((leaf,i)=>{
+    for(const kind of ["stop","sensor","lift"] as const)if(leaf[kind])controls.add("control/"+kind+"/"+i);
+  });
+  if(control?.light.enabled)controls.add("control/light/0");
+  for(const id of controls){
+    const [,device,index]=id.split("/");
+    const label=({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
+    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:"试装",qty:"1",parts:[]});
+  }
   const entry=entries.find(e=>e.target===active||e.parts.some(m=>m.id===active));
   const current=entry?.parts.find(m=>m.id===active);
   const row=entry?.row;
@@ -206,11 +221,12 @@ export function AssemblyList(p:Props){
     {label:mode==="solo"?"还原":"隔离",run:()=>modeTo(mode==="solo"?"normal":"solo")}
   ];
   function viewActions(e:Entry){
-    return e.parts.length||e.vent||e.id==="diagram"||e.id==="foam"&&!e.risk?tools:[];
+    return fit.active||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam"&&!e.risk?tools:[];
   }
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
     const add=(label:string,run:()=>void,danger?:boolean)=>result.push({label,run,danger});
+    if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
     if(e.ventIndex!=null){
       add(mayEdit?"更换与定位":"查看通风件",panels);
@@ -249,7 +265,7 @@ export function AssemblyList(p:Props){
   const parent=entry&&owner(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
   useEffect(()=>{
-    if(!remove||disabled||action||!entry)return;
+    if(!remove||disabled||action||!entry||fit.active)return;
     const keydown=(e:KeyboardEvent)=>{
       if(e.key!=="Delete"||e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
         document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]'))return;
@@ -274,8 +290,11 @@ export function AssemblyList(p:Props){
   const list=<>
     <div className="asm-title"><strong>装配清单</strong>
       <div className="asm-count" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
-      {p.links&&<ConfigMenu>{p.links}</ConfigMenu>}
+      {p.links&&<ConfigMenu>{d&&fit.mode&&<div className="fr-switch"><span>装配与开孔检查</span>
+        <SegmentedControl label="装配检查模式" fullWidth value={fit.mode} onValueChange={v=>fit.changeMode?.(v as NonNullable<typeof fit.mode>)}
+          options={[{value:"free",label:"自由设计"},{value:"smart",label:"智能检查"},{value:"release",label:"加工复核"}]}/></div>}{p.links}</ConfigMenu>}
     </div>
+    {fit.top}
     <div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>
     <div className="asm-scroll" ref={table} inert={disabled} onClick={e=>{if(e.target===e.currentTarget)select("");}}>
       {summary&&<div className="asm-summary" role="status">
@@ -284,7 +303,7 @@ export function AssemblyList(p:Props){
         {summary.slice(0,expanded?undefined:3).map((v,i)=><small key={i}>{v}</small>)}
         {summary.length>3&&<button type="button" onClick={()=>expand(!expanded)}>{expanded?"收起明细":"全部 "+summary.length+" 项"}</button>}
       </div>}
-      {firstIssue&&<div className="asm-risk" role="alert">{firstIssue}</div>}
+      {firstIssue&&!fit.choices.some(q=>q.title.endsWith(firstIssue.split(" · ").at(-1)!)||firstIssue.includes("与其他资料盒重叠")&&q.title.includes("资料盒")&&q.title.endsWith("重叠"))&&<div className="asm-risk" role="alert">{firstIssue}</div>}
       {p.notices}
       {showLock&&!diagram&&<div className="asm-no-lock"><span>本柜未装锁</span>
         {mayEdit&&<button type="button" onClick={()=>ask({type:"lock"})}>选择门锁</button>}</div>}
@@ -297,7 +316,13 @@ export function AssemblyList(p:Props){
         const parent=master?{label:"查看"+master.name,run:()=>select(master.target,master.parts.length>1)}:undefined;
         if(parent)actions.push(parent);
         if(!actions.length)actions.push({label:"查看属性",run:()=>select(e.target,e.parts.length>1)});
-        return <Line key={e.id} entry={e} selected={selected} hover={hover} actions={actions} parent={parent}
+        const ids=e.parts.length?e.parts.map(m=>m.id):[e.target];
+        const hit=fit.pending.find(q=>ids.some(id=>q.fit.a===id||q.fit.b===id));
+        const asleep=ids.find(id=>fit.paused.includes(id));
+        if(hit)actions.unshift({label:"定位干涉",run:()=>fit.show(hit)});
+        if(e.parts.length||e.vent||e.id==="diagram"||e.target.startsWith("control/"))
+          actions.push({label:asleep?"恢复试装":"仅试装停用",run:()=>fit.toggle(asleep??(selected&&current?current.id:e.target))});
+        return <Line key={e.id} review={hit?()=>fit.show(hit):undefined} paused={!!asleep} secondary={fit.active&&!selected&&ids.some(fit.related)} entry={e} selected={selected} hover={hover} actions={actions} parent={parent}
           choose={()=>select(e.target,e.parts.length>1)}/>;
       })}
       {!entries.length&&<p>当前柜体没有装配件</p>}
@@ -320,11 +345,12 @@ export function AssemblyList(p:Props){
       {editor.undo&&<button type="button" disabled={disabled} onClick={()=>{notify("");editor.undo?.();}}>撤销删除</button>}
     </div>}
   </>;
-  const views=entry&&<div className="asm-views">{viewActions(entry).map((a,i)=>
+  const views=(entry||fit.active)&&<div className="asm-views">{(entry?viewActions(entry):tools).map((a,i)=>
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
+      {entry.target.startsWith("control/")&&<div className="asm-pair"><span>安装设置</span><span>门控与照明</span></div>}
       {entry.vent&&entry.ventIndex!=null&&<VentFields v={entry.vent} index={entry.ventIndex} sheet={sheet}/>}
       {parent&&<div className="asm-pair"><span>随主件联动</span>
         <button type="button" onClick={()=>select(parent.target,parent.parts.length>1)}>{parent.name}</button>
@@ -358,7 +384,7 @@ export function AssemblyList(p:Props){
   const actions=!p.positioning&&edits.length>0&&<div className="asm-actions" inert={disabled}>{edits.map(a=>
     <button type="button" key={a.label} data-danger={a.danger} onClick={a.run}>{a.label}</button>)}</div>;
   return <div className="asm-list" aria-label="本柜装配清单">
-    <InspectorSplit list={p.positioning?<div inert className="ae-paused">{list}</div>:list} name={entry?.name} views={views} fields={fields} actions={actions}
+    <InspectorSplit list={p.positioning?<div inert className="ae-paused">{list}</div>:list} name={fit.active?fit.activeName:entry?.name} views={views} fields={fit.active?<>{fit.fields}{p.positioning&&p.settings}</>:fields} actions={fit.active?fit.actions:actions}
       minimized={p.minimized} toggle={p.toggle} clear={()=>select("")}/>
     {action&&d&&<AssemblyActions editor={editor} action={action} sheet={sheet} select={select}
       onDeleted={name=>{pending.current={sheet,name};}}

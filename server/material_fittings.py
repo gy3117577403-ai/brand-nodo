@@ -235,13 +235,15 @@ def pose(template, size, rule, right, width, height, upright=False):
     return x, y, w, h, turn
 
 
-def bind(db, company, spec, dims, rows, *, strict=True):
+def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
     """Resolve rules on the server. Persist an immutable copy in each new engineering preview."""
     saved = latest(db, company)
     model, hinge = spec["model"], spec.get("doorHinge") or ""
     double = model == "AE-202"
     width = (dims["width"]-10)/2 if double else dims["width"]-5
     height = dims["height"]-6
+    # The fastening inspector overrides the per-copy trial rule, just as in ae_fastening.boxes.
+    positions = {(box["id"], box["version"], box["index"]): box["rule"] for box in boxes}
     occupied = []
     for part in rows:
         raw = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
@@ -270,6 +272,9 @@ def bind(db, company, spec, dims, rows, *, strict=True):
         instances = []
         for i in range(int(count)):
             custom = specific[i] if i < len(specific) else None
+            if (template == "box" and meta.get("modelCode") == part["code"]
+                    and part["code"] in AE_PROFILE["fastening"]["patterns"]):
+                custom = positions.get((part["id"], part["version"], i), custom)
             setting = dict(custom or base)
             if i % 2 and double and not custom:
                 setting["face"] = "right" if setting["face"] == "left" else "left"

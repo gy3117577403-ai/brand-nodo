@@ -101,7 +101,7 @@ def selections(db, task, initial, saved, raw, *, saved_draft=False):
     return result
 
 
-def placement(task, source, dimensions, parts, *, local=False, db=None, strict=True):
+def placement(task, source, dimensions, parts, *, local=False, db=None, strict=True, boxes=()):
     base_height = None if local else configuration_packet(task)["specs"].get("baseHeight")
     supported = (source.get("model", "AE-202") == "AE-202"
                  and dimensions["width"] == 1000 and dimensions["depth"] == 300
@@ -131,7 +131,7 @@ def placement(task, source, dimensions, parts, *, local=False, db=None, strict=T
         rows.append({**part, "state": state, "note": note,
                      "partId": A3_INSTANCE + "_model" if state == "placeable" else None})
     if db is not None and rows:
-        material_fittings.bind(db, task["company"], source, dimensions, rows, strict=strict)
+        material_fittings.bind(db, task["company"], source, dimensions, rows, strict=strict, boxes=boxes)
     return rows
 
 

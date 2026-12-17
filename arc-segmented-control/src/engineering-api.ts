@@ -134,6 +134,8 @@ export interface CabinetPreview extends CabinetSpec {
   holes: CabinetHole[];
   fixingSettings?:import("./fixing-layout").Fixing;
   assemblyOptions?:AssemblyOptions;
+  fitReview?:import("./fit-check").Decisions;
+  fitFindings?:import("./fit-check").Gap[];
   holeReview?:import("./hole-policy").HoleReview;
   positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
@@ -211,6 +213,8 @@ export interface CabinetConfiguration {
 export interface CabinetChangeInput {
   assemblyOptions?:AssemblyOptions;
   fixingSettings?:import("./fixing-layout").Fixing;
+  fitReview?:import("./fit-check").Decisions;
+  fitFindings?:import("./fit-check").Gap[];
   holeReview?:import("./hole-policy").HoleReview;
   positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
@@ -246,6 +250,8 @@ export interface CabinetDraft {
   parts: CabinetPart[];
   holes: CabinetHole[];
   fixingSettings?:import("./fixing-layout").Fixing;
+  fitReview?:import("./fit-check").Decisions;
+  fitFindings?:import("./fit-check").Gap[];
   holeReview?:import("./hole-policy").HoleReview;
   positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
@@ -430,7 +436,7 @@ export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
 export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision }, signal);
-export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"holeReview"|"lockRules"|"hingeSettings"|"fixingSettings"|"assemblyOptions">, signal?:AbortSignal) =>
+export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"fitReview"|"holeReview"|"lockRules"|"hingeSettings"|"fixingSettings"|"assemblyOptions">, signal?:AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/assembly", draft, signal);
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);

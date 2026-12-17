@@ -78,13 +78,20 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
       mesh.userData.surface=face;
     }else if(!s&&spec.structure?.entry)floorSkin(root,spec,spec.structure.entry);
     else plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
+    const edgeStart=root.children.length;
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
+    const capStart=root.children.length;
     if(dual)socket(root,spec,dual,!!s);
     else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     plate(root, [s ? w-22 : 22,16,h/2],[2,11,h-39], cover);
     if(!dual)plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
     plate(root, [s ? w-26 : 26,11,h/2],[9,2,h-43], shell);
     if(!dual)plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
+    for(let i=edgeStart;i<root.children.length;i++){
+      const obj=root.children[i];
+      const horizontal=i>=capStart&&Math.abs(obj.position.z-h/2)>1;
+      obj.userData.frame="frame/"+(horizontal?(s?"上框":"下框"):(s?"右框":"左框"));
+    }
   }
   if(spec.structure){
     mounting(root,spec,spec.structure);posts(root,spec,spec.structure);

@@ -6,14 +6,15 @@ import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
-type Part={box:OBB;name:string;item?:Mount;panel?:Hand};
-export type Contact={id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number]};
+type Part={ref?:string;box:OBB;name:string;item?:Mount;panel?:Hand};
+export type Contact={inner?:number;id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number]};
 // Alternate closest projections to obtain a camera target inside the overlap.
-function spot(a:Part,b:Part):[number,number,number]{
-  const p=a.box.center.clone();
+function spot(a:Part,b:Part){return overlapPoint(a.box,b.box)}
+export function overlapPoint(a:OBB,b:OBB):[number,number,number]{
+  const p=a.center.clone();
   for(let i=0;i<5;i++){
-    b.box.clampPoint(p.clone(),p);
-    a.box.clampPoint(p.clone(),p);
+    b.clampPoint(p.clone(),p);
+    a.clampPoint(p.clone(),p);
   }
   return [p.x,p.y,p.z];
 }
@@ -129,6 +130,11 @@ export function checkDoorClearance(mounts:Mount[],spec:Spec) {
   }
 }
 
+export function controlRef(spec:Spec,name:string){
+  const item=/开关|触片|传动片|侧装横座/.test(name)?"sensor":/限位|导向座/.test(name)?"stop":/提升/.test(name)?"lift":/灯/.test(name)?"light":"";
+  return item?"control/"+item+"/"+Number(spec.model==="AE-202"&&name.startsWith("左门")):undefined;
+}
+
 export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
                                 axis:Axes={x:axisOf(spec),y:8.5}) {
   const {width:W,height:H}=spec, {width:w,height:h}=panelSize(spec);
@@ -163,13 +169,23 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   const drive=panels&&transmission(panels.lock,h);
   for(const q of core?.controls?.seats??[]){
     const [x,y,z,X,Y,Z]=q.bounds;
-    fixed.push(part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z));
+    fixed.push({...part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z),ref:controlRef(spec,q.name)});
   }
   const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
   const pads=core&&dual?fixed.filter(p=>p.item?.hardware==="seal"):[];
   const active=!!locks.length||!!neighbours.length||!!pads.length||!!drive||!!panels?.vents.length;
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
-  function at(pose:Pose):Contact|undefined {
+  // During live playback stop at first contact. Review records each pair once.
+  type Hits=Map<string,Contact>;
+  function at(pose:Pose,hits?:Hits):Contact|undefined {
+    const record=(id:string,a:Part,b:Part,other=b.item?.id??b.ref)=>{
+      const label=a.name+"与"+b.name,key=JSON.stringify([id,other,label]);
+      if(!hits?.has(key)){
+        const hit={id,other,label,pose,spot:spot(a,b)};
+        if(!hits)return hit;
+        hits.set(key,hit);
+      }
+    };
     if(!active)return;
     const obstacles=fixed.slice(), parts:Part[]=[];
     for(const hand of hands) {
@@ -187,11 +203,11 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));
         for(const pad of pads)if(seam.box.intersectsOBB(pad.box))
-          return {id:pad.item!.id,label:"中缝搭边与密封胶",pose,spot:spot(seam,pad)};
+          {const hit=record(pad.item!.id,seam,pad,"seam");if(hit)return hit;}
         obstacles.push(seam);
         if(panels)for(const k of keepers(spec,panels.lock)){
           const plate=move(part("中缝锁扣",w+k.width/2,19.5+t+.15,k.z,k.width,.3,30));
-          for(const q of fixed)if(plate.box.intersectsOBB(q.box))return {id:"keeper",other:q.item?.id,label:"中缝锁扣与"+q.name,pose,spot:spot(plate,q)};
+          for(const q of fixed)if(plate.box.intersectsOBB(q.box)){const hit=record("keeper",plate,q);if(hit)return hit;}
           obstacles.push(plate);
         }
       }
@@ -199,7 +215,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         const moving=move(attachment(m,t));
         // A legacy mesh without a structural plan supplies no validated frame envelope.
         for(const q of core?fixed:inside)if(moving.box.intersectsOBB(q.box))
-          return {id:m.id,other:q.item?.id,label:moving.name+"与"+q.name,pose,spot:spot(moving,q)};
+          {const hit=record(m.id,moving,q);if(hit)return hit;}
         obstacles.push(moving);
       }
       if(panels){
@@ -219,12 +235,12 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
           const row=drawings.vents[v.model],a=row.pitch+10;
           const d=v.kit==="filter"?0:Math.min(32,row.size*.26)+(v.model===5&&v.kit==="pair"?8:0);
           const out=v.kit==="fan"?0:8;
-          moving.push(part("门板通风件",w*(right?100-v.x:v.x)/100,(t+d-out)/2,h*v.z/100,a,t+d+out,a));
+          moving.push({...part("门板通风件",w*(right?100-v.x:v.x)/100,(t+d-out)/2,h*v.z/100,a,t+d+out,a),ref:"panel/v"+panels.vents.indexOf(v)});
         }
         for(const component of moving){
           move(component);
           for(const q of obstacles)if(q.panel!==hand&&component.box.intersectsOBB(q.box))
-            return {id:"panels",other:q.item?.id,label:component.name+"与"+q.name,pose,spot:spot(component,q)};
+            {const hit=record(component.ref??"diagram",component,q);if(hit)return hit;}
         }
         obstacles.push(...moving);
       }
@@ -235,7 +251,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     for(const p of parts) {
       for(const q of obstacles) {
         if (q.panel===p.item!.hand || p.item===q.item) continue;
-        if (p.box.intersectsOBB(q.box)) return {id:p.item!.id,other:q.item?.id,label:p.name+"与"+q.name,pose,spot:spot(p,q)};
+        if (p.box.intersectsOBB(q.box)) {const hit=record(p.item!.id,p,q);if(hit)return hit;}
       }
       obstacles.push(p);
     }
@@ -243,7 +259,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
 
   // The flange is only 1–2 mm thick. Bound the travel at the free edge near
   // closure, and include the end point even on a dropped animation frame.
-  function sweep(from:Pose,to:Pose):Contact|undefined {
+  function sweep(from:Pose,to:Pose,hits?:Hits):Contact|undefined {
     if(!active)return;
     const d=Math.max(Math.abs(to.left-from.left),Math.abs(to.right-from.right));
     const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d*2));
@@ -253,12 +269,18 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       for(let j=1;j<=steps;j++) {
         const t=(i+j/steps)/n;
         const hit=at({left:from.left+(to.left-from.left)*t,right:from.right+(to.right-from.right)*t,
-          release:from.release+(to.release-from.release)*t});
+          release:from.release+(to.release-from.release)*t},hits);
         if(hit)return hit;
       }
     }
   }
-  return {at,sweep};
+  function path(trip:Pose[]){
+    const hits:Hits=new Map();
+    if(trip.length)at(trip[0],hits);
+    for(let i=1;i<trip.length;i++)sweep(trip[i-1],trip[i],hits);
+    return [...hits.values()];
+  }
+  return {at,sweep,path};
 }
 
 export function contactText(hit:Contact) {

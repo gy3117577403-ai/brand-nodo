@@ -12,7 +12,7 @@ import {trialFixings} from "./fixing-layout";
 type Patch=Partial<CabinetDraft>;
 export type RepairInput={project:string;draft:CabinetDraft;sheet:Sheet;apply:(patch:Patch)=>void;inspect:(d:CabinetDraft,s:Sheet)=>Problem[]};
 type Candidate={label:string;patch:Patch;match?:string};
-function* suggestions(q:Problem,d:CabinetDraft,s:Sheet):Generator<Candidate>{
+export function* suggestions(q:Problem,d:CabinetDraft,s:Sheet):Generator<Candidate>{
   const spec=getSpec(d),pins=d.positionPins??[],l=s.lockPlan?.find(g=>g.id===q.target&&g.rule);
   const p=s.structurePlan?.panels;
   if(q.go==="hinge"&&s.hingePlan?.issue&&!pins.includes("hinge")){

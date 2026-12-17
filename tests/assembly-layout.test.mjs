@@ -5,7 +5,7 @@ import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
-  return next(["./cut-audit","./door-motion","./body-cuts","./fastening-layout","./entry-layout","./entry-geometry","./control-layout","./control-rig","./panel-layout","./panel-geometry","./structure-layout","./structure-geometry","./crossbar-layout","./crossbar-geometry","./inner-door-layout","./inner-door-geometry","./interior-layout","./interior-geometry","./outfit-layout","./outfit-geometry","./fitting-layout","./fixing-layout","./ae-linkage","./lock-pattern","./fitting-panel","./hinge-layout","./hinge-geometry","./lock-motion","./lock-rig","./lock-clearance"].includes(name) ? name+".ts" : name,context);
+  return next(context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath,balancedLift}=await import("../arc-segmented-control/src/ae-linkage.ts");
@@ -38,6 +38,7 @@ const {buildRig,focusPoint}=await import("../arc-segmented-control/src/control-r
 const entry=await import("../arc-segmented-control/src/entry-layout.ts");
 const bottom=await import("../arc-segmented-control/src/entry-geometry.ts");
 const audit=await import("../arc-segmented-control/src/cabinet-review.ts");
+const {classifyContacts}=await import("../arc-segmented-control/src/fit-check.ts");
 const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
 const smart=await import("../arc-segmented-control/src/ae-smart.ts");
 const {choice,exchange,selection,exchangeSteps}=await import("../arc-segmented-control/src/ae-choice.ts");
@@ -61,6 +62,55 @@ function sheet(items,params={}) {
 
 const tube=make("30209000002");
 const double={...spec,model:"AE-202",width:1000,height:1100,hinge:"both"};
+test("AE assembly decisions are per instance and depend on the two poses and the cabinet",()=>{
+  const review=sheet([[a4,2]]);
+  const pair=planAssembly(review,[a4]);
+  const [one,two]=pair.mounts;
+  assert.ok(one&&two);
+  const keys=()=>{
+    const notes=[];
+    classifyContacts(notes,pair,review);
+    return notes.map(n=>n.fit.key);
+  };
+  const original=keys();
+  assert.equal(original.length,1);
+  assert.deepEqual(keys(),original);
+  one.y+=.5;
+  assert.notDeepEqual(keys(),original);
+  one.y-=.5;
+  pair.spec.depth+=1;
+  assert.notDeepEqual(keys(),original);
+  two.y+=240;
+  assert.deepEqual(keys(),[]);
+});
+test("Overlapping fan instances only link to the matching group on the same sheet",()=>{
+  const review=sheet([]),plan=planAssembly(review,[]);
+  const issue="与其他孔组重叠",note="9801A · 3 · "+issue;
+  const groups=["left","door","door"].map((face,i)=>({face,bounds:[100,110,202,212],
+    name:"9801A · "+(i+1),issue:i===2?issue:""}));
+  const panels={groups,config:{vents:groups},issues:[note]};
+  const notes=[{text:note,level:"干涉"}];
+  classifyContacts(notes,plan,{...review,structurePlan:{panels}});
+  assert.equal(notes.length,1);
+  assert.deepEqual([notes[0].fit.a,notes[0].fit.b],["panel/v2","panel/v1"]);
+});
+
+test("Exact inner door replay enriches the process issue, a second travel event stays separate",()=>{
+  const review=sheet([]);
+  const plan=planAssembly(review,[]);
+  const event="内门开至约 0° 时与门板行程开关干涉";
+  const replay=(angle)=>({level:"干涉",target:"leaf",text:"内门与门板行程开关 · 开至约 "+angle+"°",
+    contact:{id:"leaf",label:"内门与门板行程开关",other:"control/sensor/0",inner:angle}});
+  const notes=[{level:"干涉",text:event},replay(0),replay(22.5)];
+  const inner=planAssembly(sheet([[a4]]),[a4]).mounts[0];
+  inner.id="leaf";inner.inner={kind:"leaf"};
+  plan.mounts=[inner];
+  classifyContacts(notes,plan,{...review,structurePlan:{issues:[event]}});
+  assert.equal(notes.length,2);
+  assert.equal(notes[0].fit.kind,"process");
+  assert.equal(notes[0].contact.inner,0);
+  assert.equal(notes[1].contact.inner,22.5);
+});
 const offsets={hingeBottom:65,hingeTop:80};
 function rig(s,count,purchased=0,gauge=2){
   const rows=sheet(purchased?[[hinge,count],[tube,purchased]]:[[hinge,count]],s);
@@ -137,8 +187,14 @@ test("Contour review distinguishes empty corners, intersections, seal crossings 
   for(const [id,t] of [["H3","重叠"],["H4","发泡"],["H4","同一孔号"],["H5","孔轮廓"]])
     assert.ok(notes.some(n=>n.point===id&&n.text.includes(t)),t);
 });
+test("Trial mounting does not implicitly enable plate machining",()=>{
+  assert.equal(entry.preset(spec).cut,false);
+  assert.equal(panels.stock(spec,"MS813",2).cut,false);
+  assert.equal(panels.makeVent("door",0).cut,false);
+});
+
 test("A moved hole must still coincide with its fitting, the boss opening and every fastener",()=>{
-  const cfg=entry.preset(spec),plates=entry.layout(spec,cfg).plates;
+  const cfg={...entry.preset(spec),cut:true},plates=entry.layout(spec,cfg).plates;
   const q=plates[0],h={type:"rectangle",id:"H6",face:"bottom",width:q.clearWidth,height:q.clearDepth,u:q.u+2,v:q.v};
   const data={...sheet([]),structurePlan:{...structureOf(spec),entry:{config:cfg,plates,holes:[h],marks:[],issues:[],kits:[],check:"test"}}};
   const notes=audit.inspectCabinet(data,{spec,mounts:[],checks:[]}).notes;
@@ -201,7 +257,7 @@ test("dragging and resizing in physical coordinates preserve sync or independent
 test("explosion is reversible and the cover holes stay concentric with the drilled floor",()=>{
   const s={model:"AE-202",width:1000,height:900,depth:300};
   s.structure=structureOf(s);
-  const cfg=entry.update({...entry.preset(s,2,true),sync:false},1,{stud:true,front:100});
+  const cfg=entry.update({...entry.preset(s,2,true),cut:true,sync:false},1,{stud:true,front:100});
   const plan=entry.layout(s,cfg);
   const {root,pose}=bottom.underside(s,plan,0,false);
   const floor=root.children.find(m=>m.userData.surface==="bottom");
@@ -427,7 +483,7 @@ test("fold and earth adjustments detect collisions with existing internal equipm
 
 test("Double MS813 keeps one active leaf, symmetric centres and two true cuts after handing and resizing",()=>{
   for(const s of [spec,{...spec,hinge:"left"},{...spec,model:"AE-202",width:1000,height:1100}]){
-    const c={...panels.defaults,lock:panels.stock(s,"MS813",2)};
+    const c={...panels.defaults,lock:{...panels.stock(s,"MS813",2),cut:true}};
     const start=panels.layout(s,c,sheet([]));
     assert.equal(start.groups.length,2);
     assert.deepEqual(start.faults,[]);
@@ -443,7 +499,7 @@ test("Double MS813 keeps one active leaf, symmetric centres and two true cuts af
 });
 test("Drawing locks are independent contours and never punch twice",()=>{
   for(const [kind,n] of [["MS705",1],["MS713-C",1],["MS830",4],["MS821",3],["MS813",1]]){
-    const p={...panels.defaults,lock:panels.stock(spec,kind)};
+    const p={...panels.defaults,lock:{...panels.stock(spec,kind),cut:true}};
     const plan=panels.layout(spec,p,sheet([]));
     assert.equal(plan.holes.length,n);
     assert.deepEqual(plan.faults,[]);
@@ -454,7 +510,7 @@ test("Drawing locks are independent contours and never punch twice",()=>{
 });
 test("Vent footprints stay in drawing coordinates on both hands and reserve welds and manual holes",()=>{
   for(let i=0;i<6;i++){
-    const v=panels.makeVent("door",i);
+    const v={...panels.makeVent("door",i),cut:true};
     const p={...panels.defaults,vents:[v]};
     const plan=panels.layout(spec,p,{...sheet([]),lockPlan:[]});
     assert.equal(plan.holes.length,5);
@@ -486,7 +542,7 @@ test("Vent footprints stay in drawing coordinates on both hands and reserve weld
 });
 test("A single vent cut is shared by two parts and travels with its leaf, not the body",()=>{
   const s={...spec,model:"AE-202",width:1000,height:1100};
-  const cfg={...panels.defaults,vents:[panels.makeVent("door_right"),panels.makeVent("left")],brace:{inset:34,end:35}};
+  const cfg={...panels.defaults,vents:[panels.makeVent("door_right"),panels.makeVent("left")].map(v=>({...v,cut:true})),brace:{inset:34,end:35}};
   const p=panels.layout(s,cfg,{...sheet([]),lockPlan:[]});
   const plan=structureOf(s,{panels:cfg});
   const scene={...s,structure:{...plan,panels:{config:cfg,holes:p.holes}}};
@@ -1573,6 +1629,7 @@ test("Crossbar returns move with the row, clear the vent after raising it and ne
 const transmissionConfig=()=>({...panels.defaults,lock:{...panels.stock(spec,"MS830"),drive:{...panels.drawings.transmission}}});
 test("MS830 drive releases in opposite directions, follows the four existing cuts and meets fixed obstructions",()=>{
   const cfg=transmissionConfig(),g=panelMesh.frame(spec,"door");
+  cfg.lock.cut=true;
   panelMesh.hardware(g,spec,cfg,"door");
   const group=g.getObjectByName("ms830-drive");
   group.userData.slide(1);
@@ -1694,7 +1751,7 @@ test("Entry avoidance keeps size, boss, seal and manual datum intact and expires
 });
 
 test("Vent avoidance moves only the chosen group and respects independent manual holes",()=>{
-  const a=panels.makeVent("door",0,50,50),b={...a};
+  const a={...panels.makeVent("door",0,50,50),cut:true},b={...a};
   const cfg={...panels.defaults,vents:[a,b],approved:"stale"};
   const data={...sheet([]),lockPlan:[]};
   const plan=panels.layout(spec,cfg,data);

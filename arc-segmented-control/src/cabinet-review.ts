@@ -10,7 +10,8 @@ import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {drop,switchZ} from "./door-motion";
 import {limitAngles} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
-import {createClearance,contactText} from "./lock-clearance";
+import {classifyContacts} from "./fit-check";
+import {createClearance,contactText,overlapPoint,controlRef} from "./lock-clearance";
 import {motionIssues} from "./hinge-layout";
 
 export const kinds=["开孔","种焊","原图","定位"] as const;
@@ -18,7 +19,7 @@ type Kind=typeof kinds[number];
 export type Operation={kind:Kind;face:string;owner:string;id:string;u:number;v:number;width:number;height:number;
   shape:string;detail:string;state:string;contour?:number[][]};
 export type Board={name:string;width:number;height:number;origin:string};
-export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string;edge?:"partial"|"outside";other?:Operation;basis?:unknown;seal?:boolean;at?:[number,number];contact?:import("./lock-clearance").Contact};
+export type Note={fit?:import("./fit-check").Clash;level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string;edge?:"partial"|"outside";other?:Operation;basis?:unknown;seal?:boolean;at?:[number,number];contact?:import("./lock-clearance").Contact};
 const seq=(prefix:string,index:number)=>prefix+String(index+1).padStart(2,"0");
 const dataOrigin="板面左下 · 向右、向上";
 export function boards(s:Spec){
@@ -243,9 +244,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   const goal={...end,release:1};
   const scan=createClearance(s,mounts,defaultMotion);
   const trip=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
-  let hit=scan.at(closed);
-  for(let i=1;i<trip.length&&!hit;i++)hit=scan.sweep(trip[i-1],trip[i]);
-  if(hit)notes.unshift({level:"干涉",text:contactText(hit),target:hit.id,contact:hit});
+  const contacts=scan.path(trip),hit=contacts[0];
+  for(const contact of contacts)notes.push({level:"干涉",text:contactText(contact),target:contact.id,contact});
   for(let i=1;i<trip.length;i++){
     const a=trip[i-1],b=trip[i];
     const steps=Math.max(1,Math.ceil(Math.max(Math.abs(b.left-a.left),Math.abs(b.right-a.right))*2));
@@ -259,8 +259,15 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     for(const q of extra)if(q.bounds.slice(0,3).every((v,i)=>seat.bounds[i]<q.bounds[i+3]&&seat.bounds[i+3]>v))
       report("干涉",q.name+" 与 "+seat.name+" 空间重叠");
   }
-  const swing=inner&&innerTravel(s,inner,f?.interior,a?.ground??undefined,sheet);
-  if(swing?.warning)report("干涉",swing.warning);
+  const leaf=mounts.find(m=>m.inner?.kind==="leaf");
+  const swing=inner&&innerTravel(s,inner,f?.interior,a?.ground??undefined,sheet,(name,angle,moving,obstacle,bounds)=>{
+    const other=controlRef(s,name)??(bounds&&mounts.find(m=>[m.inner?.bounds,m.interior?.bounds,m.crossbar?.bounds,...m.crossbar?.supports??[]]
+      .some(b=>b?.every((v,i)=>v===bounds[i])))?.id);
+    const label="内门与"+name,id=leaf?.id??"inner";
+    notes.push({level:"干涉",text:label+" · 开至约 "+angle+"°",target:id,
+      contact:{id,other,label,pose:goal,inner:angle,spot:overlapPoint(moving,obstacle)}});
+  });
+  classifyContacts(notes,plan,sheet);
   return {faces,notes,rows,kits,prices,end,swing,hit};
 }
 
@@ -268,6 +275,17 @@ function quote(value:string|number){
   const s=String(value);
   return '"'+(typeof value==="string"&&/^\s*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
 }
+export function assemblyReviewCSV(s:Spec,issues:import("./ae-issues").Problem[]){
+  const lines=issues.filter(q=>q.fit).map(q=>{
+    const {fit,contact:c}=q,p=c?.pose;
+    return [s.model,[s.width,s.height,s.depth].join("×"),q.title,q.detail,fit!.a,fit!.b??"",
+      p?.left??"",p?.right??"",c?.inner??"",p?Math.round(p.release*100):"",
+      fit!.decision==="contact"?"合理接触":fit!.decision?"已忽略":"待处理"];
+  });
+  return "\ufeff"+[["柜型","宽高深 mm","问题","复核依据","配件编号","关联编号","左门 °","右门 °","内门 °","解锁 %","处理结果"],...lines]
+    .map(row=>row.map(quote).join(",")).join("\r\n");
+}
+
 export function reviewCSV(report:ReturnType<typeof inspectCabinet>,s:Spec,issues:import("./ae-issues").Problem[]=[]){
   const findings=issues.filter(q=>q.finding);
   const remarks=(id:string)=>findings.filter(p=>id&&p.point===id).map(p=>(p.finding?.ignored?"已忽略 ":"待处理 ")+p.title).join(" / ");

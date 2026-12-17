@@ -36,6 +36,7 @@ export type Audit = {type: Action; reason: string; label: string; performed?: st
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
 export type Sheet = Omit<Draft, "steps"> & {
+  fitFindings?:import("./fit-check").Gap[];
   holeFindings?:import("./hole-policy").Finding[];
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];
   structurePlan?:import("./structure-layout").Structure;

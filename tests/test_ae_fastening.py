@@ -50,6 +50,7 @@ class FasteningTests(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         self.sheet=fixture.sheet
+        self.db=fixture.db
         with fixture.db:
             enable_models(fixture.db)
             library(fixture.db)
@@ -171,6 +172,26 @@ class FasteningTests(unittest.TestCase):
         ae_panels.attach(s,[dict(h,v=120)])
         self.assertIn("H5001",str(points(s)["issues"]))
         self.assertFalse(points(s)["holes"] or points(s)["check"])
+
+    def test_resolved_copy_positions_are_used_before_overlap_validation(self):
+        import engineering_assembly as assembly
+        from workspace_common import Problem
+        task = dict(company=COMPANY)
+        spec = dict(model="AE-101", doorHinge="left", material="SECC", thickness=1.5)
+        dims = dict(width=600, height=800, depth=300)
+        part = dict(id=A4, version=1, kind="accessory", perUnit=2)
+        def resolve(options):
+            rows = assembly.selections(self.db, task, [], None, [part])
+            return assembly.placement(task, spec, dims, rows, db=self.db, local=True, boxes=options)
+        upper = box(index=1, y=430, mode="locate")
+        pair = [box(y=38, mode="locate"), upper]
+        resolved, = resolve(pair)
+        self.assertEqual([(p["face"], p["y"]) for p in resolved["trialFit"]["instances"]],
+                         [("left", 38), ("left", 430)])
+        with self.assertRaises(Problem):
+            resolve([pair[0], box(index=1, y=90)])
+        with self.assertRaises(Problem):
+            resolve([pair[0], dict(upper, version=2)])
 
     def test_reject_duplicates_invalid_patterns_and_bypass(self):
         o=box()

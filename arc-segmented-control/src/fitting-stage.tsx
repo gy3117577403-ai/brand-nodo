@@ -29,10 +29,11 @@ import { kindOf } from "./lock-pattern";
 import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
-export type Spotlight={key:string;other?:string;contact?:import("./lock-clearance").Contact};
+export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;contact?:import("./lock-clearance").Contact};
 export type SceneProps = {
   spotlight?:Spotlight;
   inspection?:Inspection;
+  hiddenTrial?:string[];
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
   manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;allowBox?:boolean;
@@ -246,25 +247,43 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const mist=new T.MeshBasicMaterial({color:0x839cac,opacity:.095,transparent:true,side:T.DoubleSide,depthWrite:false});
   const red=new T.MeshStandardMaterial({color:0xdd4729,roughness:.62,side:T.DoubleSide});
   const amber=new T.MeshStandardMaterial({color:0xffb121,roughness:.62,side:T.DoubleSide});
+  const secondaryInk=new T.MeshStandardMaterial({color:0xffb121,roughness:.62,side:T.DoubleSide,transparent:true,opacity:.67,depthWrite:false});
+  const violet=new T.MeshStandardMaterial({color:0x753ae8,emissive:0x4214a0,polygonOffset:true,polygonOffsetUnits:-3,polygonOffsetFactor:-1,roughness:.55,side:T.DoubleSide});
+  const passed=new T.MeshStandardMaterial({color:0x13966e,roughness:.62,side:T.DoubleSide});
+  // Archived CAD combines several folds in one mesh. Tint only the front return
+  // near the recorded frame contact, leaving the original CAD geometry untouched.
+  const frameInk=new T.MeshBasicMaterial({color:0xffad19,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const ghostInk=new T.MeshBasicMaterial({color:0x8266b3,transparent:true,opacity:.19,depthWrite:false});
+  const target=document.createElement("span");
+  target.className="fit-contact-target";target.hidden=true;target.setAttribute("aria-hidden","true");
+  canvas.parentElement!.appendChild(target);
+  let before:T.Group|undefined,ghostSource:T.Group|undefined;
+  let frameFrom:{at:T.Vector3;unit:number;start:number}|undefined,priorUnit=0;
   function highlighted(p:Spotlight){
     const primary=new Set<T.Object3D>(),secondary=new Set<T.Object3D>();
-    const bounds=new T.Box3();
+    const bounds=new T.Box3(),partner=new T.Box3();
+    const both=p.review&&!p.contact&&p.other&&pieces.has(p.key)&&pieces.has(p.other);
     const match=(o:T.Object3D,key:string)=>{
       const data=o.userData;
-      return data.item===key||pieces.get(key)?.object===o||data.pick===key||
+      return (key==="foam"&&o.name==="foam")||data.frame===key||data.item===key||pieces.get(key)?.object===o||data.pick===key||
+        (data.control&&"control/"+data.control.item+"/"+data.control.index===key)||
+        (key==="diagram"&&data.pick==="l0")||(data.pick&&key==="panel/"+data.pick)||
         (key==="panels"&&/^[lv]/.test(data.pick??""))||(key==="entry"&&data.entry!=null)||
         (key==="vent"&&/^v/.test(data.pick??""))||data.control?.item===key;
     };
     base?.traverseVisible(o=>{
       const group=match(o,p.key)?primary:p.other&&match(o,p.other)?secondary:undefined;
       if(group){
-        bounds.expandByObject(o);
+        if(!p.review||group===primary)bounds.expandByObject(o);
+        else if(both)partner.expandByObject(o);
         o.traverseVisible(q=>group.add(q));
       }
     });
+    const overlap=bounds.clone().intersect(partner);
+    if(both&&!partner.isEmpty())bounds.union(partner);
     const center=p.contact?.spot?new T.Vector3(...p.contact.spot):bounds.getCenter(new T.Vector3());
-    const radius=p.contact?.spot?92:Math.min(Math.max(85,bounds.getSize(new T.Vector3()).length()*.52),Math.max(props.spec.height,props.spec.width)*.58);
-    return !primary.size&&!secondary.size&&!p.contact?.spot?undefined:{primary,secondary,center,radius};
+    const radius=p.contact?.spot?(p.review?Math.min(245,Math.max(125,bounds.getSize(new T.Vector3()).length()*.57)):92):Math.min(Math.max(85,bounds.getSize(new T.Vector3()).length()*.52),Math.max(props.spec.height,props.spec.width)*.58);
+    return !primary.size&&!secondary.size&&!p.contact?.spot?undefined:{primary,secondary,center,radius,pin:overlap.isEmpty()?center:overlap.getCenter(new T.Vector3())};
   }
   function render(time: number) {
     frame = 0;
@@ -288,6 +307,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     if(spec.structure?.panels?.config.lock.drive)base.getObjectByName("ms830-drive")?.userData.slide(pose.release);
     rig?.pose(pose,props.controls?.forceLight);
+    if(before&&ghostSource?.parent){
+      ghostSource.parent.updateWorldMatrix(true,false);
+      before.updateMatrix();
+      before.matrix.premultiply(ghostSource.parent.matrixWorld);
+      before.matrixAutoUpdate=false;before.matrixWorldNeedsUpdate=true;
+    }
     if(props.controls?.motion){
       const k=pose.left+"/"+pose.right+"/"+pose.release;
       if(k!==wasPose){wasPose=k;props.controls.motion({...pose});}
@@ -300,7 +325,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     const spot=props.controls?.mode==="detail"?props.controls.active:undefined;
     const follow=spot?.item==="lift"?props.controls!.plan.leaves[spot.index].hand:undefined;
-    const yaw=az+(follow?doors[follow]?.parent?.rotation.z??0:props.lockView==="whole"?0:doors[hand()]?.parent?.rotation.z??0);
+    const onDoor=props.spotlight?.review&&!props.spotlight.contact&&selected&&!fixedToBody(selected)&&props.spotlight.key===selected.id;
+    const yaw=az+(onDoor?doors[selected.hand]?.parent?.rotation.z??0:follow?doors[follow]?.parent?.rotation.z??0:props.lockView==="whole"?0:doors[hand()]?.parent?.rotation.z??0);
     const dir = new T.Vector3(Math.sin(yaw)*Math.cos(pitch), -Math.cos(yaw)*Math.cos(pitch), Math.sin(pitch));
     const right = new T.Vector3().crossVectors(camera.up,dir).normalize();
     const up = new T.Vector3().crossVectors(dir,right);
@@ -311,7 +337,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const highlight=props.spotlight&&highlighted(props.spotlight);
     const selection=props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
     const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
-    if(closeUp&&box&&!box.isEmpty()){
+    if(!highlight&&closeUp&&box&&!box.isEmpty()){
       const at=box.getCenter(new T.Vector3()),radius=Math.max(55,box.getSize(new T.Vector3()).length()*.58);
       for(const sign of [-1,1])include(at.clone().addScaledVector(right,sign*radius).addScaledVector(up,sign*radius));
     }else if(highlight){
@@ -379,7 +405,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         }
       }
     }
-    if(props.innerView&&props.innerView.mode!=="studs"){
+    if(!highlight&&props.innerView&&props.innerView.mode!=="studs"){
       const panel=props.mounts.find(m=>m.inner?.kind==="leaf");
       const obj=panel&&pieces.get(panel.id)?.object;
       if(obj&&panel?.inner){
@@ -394,8 +420,16 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const gutter=lockTools && !focus && w<880 ? 47 : 0;
     const freeWidth = props.crossView==="points"&&w>730 ? w-145 : bottomDock ? Math.max(w*.65,w*.93-gutter*1.6) : Math.min(w*.87,Math.max(w*.72,w-122));
     const freeHeight = bottomDock ? Math.max(80,h-140) : h*.83;
-    const unit = Math.max(size.x / freeWidth, size.y / freeHeight, .02) / magnification;
+    let unit = Math.max(size.x / freeWidth, size.y / freeHeight, .02) / magnification;
     center.copy(pan).addScaledVector(right, mid.x-gutter*.5*unit).addScaledVector(up,mid.y).addScaledVector(dir,mid.z);
+    if(frameFrom){
+      const progress=Math.max(0,Math.min(1,(time-frameFrom.start)/245));
+      const ease=(1-progress)**3;
+      center.lerp(frameFrom.at,ease);
+      unit+=(frameFrom.unit-unit)*ease;
+      if(progress<1)draw();else frameFrom=undefined;
+    }
+    priorUnit=unit;
     camera.position.copy(center).addScaledVector(dir,35000);
     camera.left = -w*unit/2;
     camera.right = -camera.left;
@@ -406,19 +440,61 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    const mark=highlight&&props.spotlight?.review&&!props.spotlight.clear&&props.spotlight.showMark!==false;
+    target.hidden=!mark;
+    if(mark&&highlight){
+      const centerPoint=highlight.pin.clone();
+      if(!props.spotlight?.contact?.spot&&props.spotlight?.other==="foam"){
+        const m=props.mounts.find(o=>o.id===props.spotlight?.key);
+        if(m){
+          const [x,y]=[m.x,m.y],panel=panelSize(props.spec);
+          const edges=[x-m.w/2,panel.width-x-m.w/2,y-m.h/2,panel.height-y-m.h/2];
+          const edge=edges.indexOf(Math.min(...edges));
+          const face=doors[m.hand];
+          if(face)centerPoint.copy(face.localToWorld(new T.Vector3(x+(edge===0?-m.w/2:edge===1?m.w/2:0),props.spec.gauge??2,
+            y+(edge===2?-m.h/2:edge===3?m.h/2:0))));
+        }
+      }
+      const p=centerPoint.project(camera);
+      target.hidden=Math.abs(p.x)>1||Math.abs(p.y)>1;
+      target.style.left=((p.x+1)*w/2)+"px";target.style.top=((1-p.y)*h/2)+"px";
+      target.dataset.approx=props.spotlight?.contact?.spot?"no":"yes";
+    }
     if(highlight){
       // Scope temporary materials to one frame so selecting, exporting and disposal see the originals.
       const restore=new Map<T.Mesh,T.Mesh["material"]>(),lines:T.Object3D[]=[];
       base.traverseVisible(o=>{
         if(o instanceof T.Mesh){
           restore.set(o,o.material);
-          o.material=highlight.primary.has(o)?red:highlight.secondary.has(o)?amber:mist;
-        }else if(o instanceof T.LineSegments&&!highlight.primary.has(o)&&!highlight.secondary.has(o)){
+          if(highlight.primary.has(o))o.material=props.spotlight?.clear?passed:props.spotlight?.review?violet:red;
+          else if(highlight.secondary.has(o))o.material=props.inspection?.through?secondaryInk:amber;
+          else if(props.inspection?.isolate){lines.push(o);o.visible=false;}
+          else if(!props.spotlight?.review||props.inspection?.through)o.material=mist;
+        }else if(o instanceof T.LineSegments&&(!props.spotlight?.review||props.inspection?.through||props.inspection?.isolate)&&!highlight.primary.has(o)&&!highlight.secondary.has(o)){
           lines.push(o);o.visible=false;
         }
       });
+      const overlay:T.Mesh[]=[];
+      if(props.spotlight?.other?.startsWith("frame/")&&!highlight.secondary.size){
+        const edge=props.spotlight.other.slice(-2);
+        const edgePlane=edge==="下框"?new T.Plane(new T.Vector3(0,0,-1),32):
+          edge==="上框"?new T.Plane(new T.Vector3(0,0,1),32-height):
+          edge==="左框"?new T.Plane(new T.Vector3(-1,0,0),32):new T.Plane(new T.Vector3(1,0,0),32-width);
+        frameInk.clippingPlanes=[edgePlane,new T.Plane(new T.Vector3(0,-1,0),26)];
+        renderer.localClippingEnabled=true;
+        restore.forEach((_,o)=>{
+          if(!["back","top","bottom","left","right"].includes(o.userData.surface))return;
+          const mesh=new T.Mesh(o.geometry,frameInk);
+          mesh.matrixAutoUpdate=false;mesh.matrix.copy(o.matrixWorld);
+          scene.add(mesh);overlay.push(mesh);
+        });
+      }
       try{renderer.render(scene,camera);}
-      finally{restore.forEach((m,o)=>{o.material=m;});for(const o of lines)o.visible=true;}
+      finally{
+        for(const mesh of overlay)mesh.removeFromParent();
+        renderer.localClippingEnabled=false;
+        restore.forEach((m,o)=>{o.material=m;});for(const o of lines)o.visible=true;
+      }
     }else if(selection)colors.draw(renderer,scene,camera,base,doors,spec,props.mounts,selection);
     else renderer.render(scene, camera);
     rodMarks(pose.release);
@@ -432,6 +508,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const old = props;
     props = next;
     const { spec, cabinet, mounts, selected } = props;
+    if(old.hiddenTrial?.length&&base){
+      const last=new Set(old.hiddenTrial);
+      base.traverse(o=>{
+        const x=o.userData;
+        if(o.name==="foam"&&last.has("foam")||last.has(x.item)||x.control&&last.has("control/"+x.control.item+"/"+x.control.index)||
+          x.pick&&last.has(x.pick==="l0"?"diagram":"panel/"+x.pick))o.visible=true;
+      });
+      for(const id of last){const piece=pieces.get(id);if(piece)piece.object.visible=true;}
+    }
     const reframe=!!props.hingeView && (!base || old.cabinet!==cabinet || old.spec.height!==spec.height ||
       old.spec.width!==spec.width || old.spec.depth!==spec.depth);
     const inspectChanged=old.insideView?.flat!==props.insideView?.flat||old.insideView?.face!==props.insideView?.face;
@@ -582,13 +667,42 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(sample&&ref){
       sample.position.set(...ref.at);sample.rotation.set(...ref.rotation);
     }
-    if(old.spotlight!==props.spotlight){
+    const paused=new Set(props.hiddenTrial);
+    for(const [id,item] of pieces)if(paused.has(id))item.object.visible=false;
+    if(paused.size)base.traverse(o=>{
+      const x=o.userData;
+      if(o.name==="foam"&&paused.has("foam")||(x.control&&paused.has("control/"+x.control.item+"/"+x.control.index))||
+        x.pick&&paused.has(x.pick==="l0"?"diagram":"panel/"+x.pick))o.visible=false;
+    });
+    const previous=props.spotlight?.ghost;
+    const source=previous&&pieces.get(previous.id)?.object;
+    if(source!==ghostSource||previous!==old.spotlight?.ghost){
+      before?.removeFromParent();before=undefined;ghostSource=source;
+      if(source&&previous){
+        before=source.clone();
+        before.traverse(o=>{
+          if(o instanceof T.Mesh)o.material=ghostInk;
+          else if(o instanceof T.Line)o.visible=false;
+          o.raycast=()=>{};
+        });
+        locate(before,previous,spec,false);
+        scene.add(before);
+      }
+    }
+    if(props.spotlight?.review!==old.spotlight?.review||(!props.spotlight?.review&&old.spotlight!==props.spotlight)){
+      frameFrom=props.spotlight?.review&&priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches?
+        {at:center.clone(),unit:priorUnit,start:performance.now()}:undefined;
       home();
       if(props.spotlight){
         const {key,contact}=props.spotlight;
-        const up=["stop","light","sensor"].includes(key);
-        az=(contact?.spot?.[0]??spec.width/2)<spec.width/2?-.52:.52;
-        pitch=up?-.38:key==="entry"?-.84:.24;
+        const up=/^(control\/)?(stop|light|sensor)(\/|$)/.test(key);
+        if(props.spotlight.review&&!contact&&selected&&!fixedToBody(selected)){
+          az=(selected.rule.side==="inside"?Math.PI:0)+(selected.hand==="right"?.28:-.28);
+          pitch=.12;
+        }else{
+          az=(contact?.spot?.[0]??spec.width/2)<spec.width/2?-.52:.52;
+          pitch=up?-.38:key==="entry"?-.84:.24;
+        }
       }
     }
     if(old.sample?.key!==ref?.key||old.sample?.close!==ref?.close)home();
@@ -950,7 +1064,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       canvas.removeEventListener("lostpointercapture",finish);
       canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("keydown",key);
-      mist.dispose();red.dispose();amber.dispose();
+      mist.dispose();red.dispose();amber.dispose();secondaryInk.dispose();violet.dispose();passed.dispose();frameInk.dispose();ghostInk.dispose();before?.removeFromParent();target.remove();
       disposeTree(scene);
       light.shadow.dispose();
       renderer.dispose();
@@ -1060,7 +1174,7 @@ export function FittingStage(props: SceneProps) {
         release(free?props.selected!.id:undefined);
         props.setOpen(open);
       }}/>}
-    {view!=="holes"&&<Risk reading={reading}/>}
+    {view!=="holes"&&!props.spotlight?.review&&<Risk reading={reading}/>}
     {view==="holes"&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
     {!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
