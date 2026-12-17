@@ -1,0 +1,229 @@
+"""AE revision bill. One quantity owner per item; render geometry never determines demand."""
+from collections import defaultdict
+import hashlib
+import json
+from pathlib import Path
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def fingerprint(data):
+    return digest(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode())[:10].upper()
+
+
+def number(n):
+    return round(float(n), 4)
+
+
+def group_key(key):
+    if key.startswith("brace"):
+        return "brace"
+    if key.startswith(("stud_", "earth_")):
+        return "stud"
+    if key.startswith("hinge_"):
+        return "tube"
+    return key
+
+
+def collect_kits(sheet):
+    for name in ("structurePlan", "fixingPlan"):
+        plan = sheet.get(name) or {}
+        yield name, plan
+        for key, sub in plan.items():
+            if isinstance(sub, dict) and key != "config" and ("kits" in sub or "issues" in sub or sub.get("pending")):
+                yield key, sub
+
+
+def equipment_mode(sheet, p):
+    ident = p["item"]
+    if p["type"] == "lock":
+        group = next((g for g in sheet.get("lockPlan", []) if g["id"] == p["id"]), {})
+        if group.get("holes"):
+            return "开孔 " + "、".join(h["id"] for h in group["holes"])
+        return "仅定位 · 核对锁扣" if group.get("check") and not group.get("confirmed") else "仅定位 · 未开锁孔"
+    if p["type"] in ("ring", "wall", "plate"):
+        seat = p.get("seat") or {}
+        return ("关联 " + seat["holeId"]) if seat.get("holeId") else (
+            "沿用原孔" if seat.get("source") == "native" else "仅定位")
+    if p["type"] == "hinge":
+        sides = sheet.get("hingePlan", {}).get("sides")
+        return {"installed": "安装侧结构孔", "both": "双侧预留", "none": "仅定位"}.get(sides, "按本版结构图")
+    if p["type"] == "box":
+        cfg = sheet.get("structurePlan", {}).get("fastening", {})
+        option = next((r["option"] for r in cfg.get("boxes", []) if r["option"]["id"] == ident
+                       and r["option"]["index"] == p["index"]), {})
+        return "固定待核" if cfg.get("pending") else (
+            "仅定位" if option.get("mode", "locate") == "locate" else "种焊" if option.get("mode") == "weld" else "螺钉固定")
+    return ""
+
+
+def build_bill(request, mesh, scene):
+    sheet = request["materialBom"]
+    qty = request.get("quantity", sheet["units"])
+    if qty <= 0 or qty != sheet["units"]:
+        raise ValueError("工程台数与物料版次不符")
+    rows, issues, links, parts = [], [], {}, {}
+    spec, core = sheet["spec"], sheet.get("structurePlan") or {}
+    revision = request["parameters"]["revision"]
+    def add(key, kind, name, code, size, mat, per, unit, source, area, note="", **fields):
+        no = f"{len(rows)+1:02}"
+        row = dict(key=key, no=no, kind=kind, name=name, code=code, spec=size, material=mat or "",
+                   per=number(per), total=number(per*qty), unit=unit, source=source, area=area,
+                   note=note, points=[], docs=[], **fields)
+        rows.append(row)
+        return row
+
+    def warn(row, reason, action="assembly"):
+        msg = dict(no=row["no"] if row else "", text=reason, action=action)
+        if msg not in issues:
+            issues.append(msg)
+
+    def place(row, p, point, side, mode=""):
+        code = row["code"] or "KIT"
+        index = len(row["points"])+1
+        row["points"].append(dict(id=p["id"], side=side, mode=mode, xyz=[round(v,3) for v in point]))
+        p.update(no=row["no"], label=f'AE-{row["no"]}-{code}-{index}')
+        links[p["id"]] = row["no"]
+
+    # A machining instance and its kit describe the same stud. Group equivalent
+    # parts by local shape, independent of origin. Never collapse different hole layouts.
+    groups = {}
+    for p in mesh["parts"]:
+        ident, name = p["id"], p["name"]
+        if p.get("accessoryId"):
+            parts[p["accessoryId"]] = p
+            continue
+        group = group_key(ident)
+        lo, hi = p["bounds"]
+        center = [(a+b)/2 for a,b in zip(lo,hi)]
+        material = p.get("material") or {}
+        mat = " · ".join(filter(None, (material.get("name"),material.get("grade"))))
+        size = " × ".join(f"{round(b-a,2):g}" for a,b in zip(lo,hi))+" mm"
+        code = p.get("code") or ""
+        bought_tube = group == "tube" and "25" in name
+        if bought_tube and any(r["code"] == "30209000002" for r in sheet["rows"]):
+            parts[ident] = p
+            continue
+        if group == "stud":
+            size = code
+        elif group == "mount" and core:
+            size = f'{core["width"]:g} × {core["height"]:g} × {p["thickness"]:g} mm'
+        elif p.get("thickness"):
+            size += f' · t{p["thickness"]:g}'
+        ref = None
+        if group == "mount":
+            # Origin is not a fabrication dimension. Slots and through cuts are.
+            x,z = core.get("origin", [lo[0],lo[2]])
+            ref = [core.get("folded"),sorted((round(px-x,3),round(pz-z,3)) for px,pz in core.get("studs",[]))]
+        if group not in ("stud","tube") and (group!="brace" or p.get("holes")):
+            shape = sorted(tuple(round(x-o,3) for x,o in zip(v,lo)) for v in p["vertices"])
+            ref = [ref,shape]
+        mark = fingerprint([code,mat,size,ref])
+        if mark not in groups:
+            group_name = "门板" if group in ("brace","door","door_right","tube") else "箱体"
+            kind = "采购" if group=="stud" else "自制"
+            display = "门板加强件" if group=="brace" else name.lstrip("左右") if group=="tube" else name
+            row = add("cad/"+ident, kind, display,
+                      code, size, mat, 0, "根" if group=="stud" else "件",
+                      "结构",group_name,"配套待核价" if group=="stud" else "按本版加工图核对",
+                      mark=mark, part=group)
+            groups[mark] = row
+        row = groups[mark]
+        row["per"] += 1
+        row["total"] = number(row["per"]*qty)
+        place(row,p,center,{"door":"左门" if spec["doors"]==2 or spec["hinge"]=="left" else "右门",
+                            "door_right":"右门"}.get(p.get("group"),"箱体"),
+              "种焊" if group=="stud" else "实体中心")
+    placements = defaultdict(list)
+    for p in scene["placements"]:
+        placements[p["item"]].append(p)
+    reasons = {c["item"]:c["reason"] for c in scene["issues"]}
+    for r in sheet["rows"]:
+        item, code = r["id"], r["code"]
+        kind = "自制" if r["kind"]=="accessory" else "采购"
+        instances = [] if r["depth"] else placements.pop(item,[])
+        note = []
+        size = r.get("specification") or ""
+        if r.get("modelStatus") == "pending":
+            note.append("模型待核")
+        if r.get("rod"):
+            rod = r["rod"]
+            if rod.get("length"):
+                size += f' · 原长 {rod["stock"]:g} / 装配 {rod["length"]:g} mm'
+                if rod["length"] < rod["stock"]:
+                    note.append("截短工艺待核")
+        if r["depth"]:
+            note.append("总成子件")
+        area = "门板" if instances and instances[0]["type"] in ("box","lock","short","long","hinge") else "箱体"
+        row = add("item/"+r["path"],kind,r["name"],code,size,r.get("material"),r["perUnit"],r["unit"],
+                  r["source"],area," · ".join(note),item=item,depth=r["depth"],model=r.get("modelVersion"),
+                  charge=r.get("charged", True),asset=r.get("modelAsset"),drawing=r.get("drawing") or "")
+        if abs(row["total"] - r["quantity"]) > .0001:
+            warn(row,"选料总量与工程台数不一致")
+        if (r.get("rod") or {}).get("extension"):
+            warn(row, f'超出采购原长 {r["rod"]["extension"]:g} mm，需另核规格',"stock")
+        if code=="30209000002":
+            for key,part in list(parts.items()):
+                if key.startswith("hinge_"):
+                    place(row,part,[(a+b)/2 for a,b in zip(*part["bounds"])],"门板","焊接")
+                    parts.pop(key)
+        for p in instances:
+            mode = equipment_mode(sheet,p)
+            place(row,p,p["point"],p["side"],mode)
+            if p.get("issue"):
+                warn(row,str(p["issue"]))
+            if mode.startswith("仅定位") or "待核" in mode:
+                warn(row, mode+"，请核对固定方式","holes")
+            if p.get("length") and abs(p["length"]-(r.get("rod") or {}).get("length",0))>.01:
+                warn(row,"锁杆长度与本版清单不符")
+        for key,part in list(parts.items()):
+            if key==item or key.startswith(item+"/"):
+                place(row,part,[(a+b)/2 for a,b in zip(*part["bounds"])],"原定位","实体中心")
+                parts.pop(key)
+        if not r["depth"] and r.get("measure")=="piece" and len(row["points"])!=r["perUnit"]:
+            warn(row,reasons.get(item,"装配实例数与选料不一致"))
+    for part in parts.values():
+        warn(None,part["name"]+" · 加工实体未匹配物料")
+    for key,group in collect_kits(sheet):
+        for issue in group.get("issues",[]):
+            warn(None,str(issue))
+        if group.get("pending"):
+            warn(None,"待技术确认固定点或板面加工","holes")
+        for kit in group.get("kits",[]):
+            name,n = kit["name"],kit["perUnit"]
+            if key=="structurePlan" and name.startswith(("安装板种焊螺柱","接地种焊螺柱")):
+                owner = next((r for r in rows if r.get("part")=="stud" and name.startswith(r["name"])),None)
+                if not owner or owner["per"]!=n:
+                    warn(owner,name+" · 结构与螺柱数量不符")
+                continue
+            unit=kit.get("unit","套")
+            join="kit/"+key+"/"+name
+            same=next((r for r in rows if r["key"]==join),None)
+            if same:
+                same["per"]+=n
+                same["total"]=number(same["per"]*qty)
+            else:
+                add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
+    foam = placements.pop("@foam",[])
+    if foam:
+        row = add("foam","工艺","门板发泡条","","每扇 "+str(round(foam[0]["length"],2))+" mm","",
+                  len(foam),"圈","随门","门板","工艺用量 · 不计价",charge=False)
+        for p in foam:
+            place(row,p,p["point"],p["side"],"路径基点")
+    extras=placements.pop("@reference",[])
+    if extras:
+        row=add("extras","工艺","结构配套定位","","按工艺清单核对","",1,"组","随柜","箱体","试装示意 · 不重复计量",charge=False)
+        for p in extras:
+            place(row,p,p["point"],p["side"],"试装中心")
+    for p in scene["placements"]:
+        if "no" not in p:
+            raise ValueError("未归属的试装模型")
+    if placements:
+        raise ValueError("重复的物料归属")
+    for reason in sheet.get("warnings",[]):
+        warn(None,str(reason))
+    return dict(version=1,revision=revision,bomRevision=sheet["revision"],cabinet=spec["model"],
+                size=[spec[k] for k in ("width","height","depth")],qty=qty,rows=rows,
+                issues=issues,changes=[],links=links)

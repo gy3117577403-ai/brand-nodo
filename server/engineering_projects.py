@@ -684,6 +684,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
         ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
         audit.archive(payload, draft)
+    if task is None and sheet.get("spec", {}).get("model") in ("AE-101", "AE-202"):
+        payload["materialBom"] = quote_bom.for_technical(sheet)
     if task is None and "fixingPlan" in sheet:
         payload["fixingRows"] = [r for r in quote_bom.for_technical(sheet)["rows"]
                                  if not r["depth"] and ae_fixings.kind(r)]
@@ -715,7 +717,7 @@ def revision_view(row, status, message, root):
 
 
 def local_bom(db, company, member, reference, revision):
-    """Current rules, applied to one saved model. Never substitute draft input or write a snapshot."""
+    """Use the archived technical BOM. Older revisions retain their original preview behavior."""
     row, task = find(db, company, member, reference)
     need(task is None and type(revision) is int, "请选择本地工程的已生成版本。")
     source = next((v for v in cabinet.previews(db, row["id"], workspace=True)
@@ -725,6 +727,9 @@ def local_bom(db, company, member, reference, revision):
     need("body" in spec["sheetStock"], "该工程版本没有箱体用料记录，无法预览。")
     fields = quote_bom.engineering_fields(spec)
     payload = json.loads(source["payload"])
+    if payload.get("materialBom"):
+        return {**payload["materialBom"], "holeFindings": payload.get("holeFindings", []),
+                "fitFindings": payload.get("fitFindings", [])}
     parts = payload.get("assembly", [])
     sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None,
                                            assembly_options=payload.get("assemblyOptions"), hinge_settings=payload.get("hingeSettings"),

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NODO · AE 箱工程交付联测</title>
+<style>
+:root{--ink:#203044;--muted:#65788c;--edge:#dee5ed;--green:#106968;--light:#e4f4f2;--purple:#6845bb;--lavender:#f0ebfc;--warn:#955211}
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:var(--ink);font:14px/1.55 "Microsoft YaHei UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1770px;margin:auto;padding:0 clamp(14px,2.4vw,44px) 28px}
+button,a,select{border:0;color:inherit;cursor:pointer;border-radius:8px;font:inherit;background:transparent;text-decoration:none;transition:background-color .14s}button,select{padding:7px 12px}select{max-width:100%;background:white;border:1px solid var(--edge)}
+button:hover,a:hover{background:#edf2f7}button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--purple)}[hidden]{display:none!important}
+header,.bar,.inline,nav,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header,.bar,footer{justify-content:space-between}header{padding:16px 0}header strong{font:bold 21px/1.4 system-ui;letter-spacing:-1.6px;color:#6048a5}
+h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:.02em}h2{font-size:17px}h3{font-size:15px}small,.sub,footer{color:var(--muted);font-size:13px}
+nav{background:#e9eef5;padding:4px;gap:4px;border-radius:10px}nav button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #16335616;font-weight:600}
+.status{color:var(--green);background:var(--light);padding:5px 10px;border-radius:6px;font-size:13px;font-weight:600}
+article,section.panel{background:#fff;border:1px solid var(--edge);border-radius:16px;overflow:hidden}
+.bar{padding:14px 18px;border-bottom:1px solid var(--edge)}
+#sizes button{padding:6px 14px}#sizes [aria-pressed=true]{background:var(--green);color:white}
+#sizes{gap:5px}.seg{padding:0 6px;gap:6px}#kind button{padding:6px 10px}
+#view{height:clamp(600px,calc(100dvh - 214px),1050px);display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,25%)}#stage{display:flex;flex-direction:column;min-height:0;background:#f8fafc}
+#stage .bar{background:white;padding-block:11px}#stage select{max-width:250px}
+#canvas{min-height:0;flex:1;position:relative;display:grid;place-items:center;padding:18px;overflow:auto;background:radial-gradient(#dfe7ef .6px,transparent .8px) 0 0 / 17px 17px}
+#paper{position:relative;box-shadow:0 3px 14px #192f451a;background:white}
+#paper img{display:block;width:100%;height:100%;object-fit:contain}
+#paper button{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;background:white;padding:0;border:1px solid #8468ce;border-radius:50%;width:clamp(18px,2vw,27px);aspect-ratio:1;color:var(--purple);font-size:12px}
+#paper button:hover,#paper button[aria-pressed=true]{background:var(--purple);color:white;box-shadow:0 0 0 4px #7545d820}
+#paper i{position:absolute;width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid var(--purple);background:#7140cb35;box-shadow:0 0 0 6px #7140cb16;pointer-events:none}
+#aside{border-left:1px solid var(--edge);min-width:0;display:flex;flex-direction:column;min-height:0}
+#aside .bar{padding:12px 14px}#rows{flex:1;overflow:auto;padding:6px}#rows button{display:grid;width:100%;gap:10px;grid-template-columns:24px 1fr auto;text-align:left;font-size:13px;align-items:center;padding:9px}
+#rows [aria-pressed=true]{background:var(--lavender);color:var(--purple);font-weight:600}
+#rows .flag{color:var(--warn)}#detail{padding:13px 16px;border-top:1px solid var(--edge);max-height:44%;overflow:auto;font-size:13px}
+#detail p{margin-top:6px}#detail .issue{color:var(--warn)}.pills{margin-top:9px;display:flex;gap:6px;flex-wrap:wrap}
+.pills button,#downloads a{background:#f0f6f6;color:var(--green);padding:5px 9px;font-size:13px}.pills button:hover,#downloads a:hover{background:#d7eeec}
+#downloads{gap:8px}footer{padding:12px 0}.stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--edge)}.stats>div{padding:20px}.stats b{display:block;font-size:25px;color:var(--green)}
+.content{padding:21px 24px;line-height:1.85}.content p{margin:7px 0 12px;max-width:95ch}.content h2{margin-top:22px}.content h2:first-child{margin-top:0}
+.overflow{overflow:auto}table{border-collapse:collapse;text-align:left;width:100%;font-size:13px;white-space:nowrap}td,th{border-bottom:1px solid var(--edge);padding:8px}th{background:#f5f7fa;color:var(--muted)}td button{color:var(--purple);font-weight:600;padding:3px 6px}tr:hover{background:#f7f9fe}
+#details .intro{border-left:3px solid var(--green);padding:8px 15px;background:#f2f9f8;border-radius:4px}
+@media(max-width:1080px){#view{grid-template-columns:minmax(0,1fr) 300px}#sizes button{padding-inline:9px}.seg{padding:0}.bar{padding:11px}.stats>div{padding:14px}}
+@media(max-width:805px){#view{display:block;height:auto}#canvas{height:58vw;padding:6px}#aside{height:520px;border-left:none}h1{font-size:16px}.stats{grid-template-columns:repeat(2,1fr)}#sizes .sub{display:none}.inline,.bar{gap:7px}.content{padding:14px}}
+@media print{header nav,#viewer,footer{display:none!important}#details[hidden]{display:block!important}.overflow{overflow:visible}td,th{font-size:10px;padding:3px}tr{break-inside:avoid}main{padding:0}.stats>div{padding:8px}}
+</style>
+<main>
+<header><div class="inline"><strong>NODO</strong><h1>AE 箱工程交付联测</h1><span id="pass" class="status"></span></div>
+<nav><button id="look" aria-pressed="true">逐柜查看</button><button id="all" aria-pressed="false">完整报告</button></nav></header>
+<article id="viewer" hidden>
+<div class="bar"><div class="inline"><nav id="hands"></nav><div class="inline" id="sizes"></div></div><div id="size"></div></div>
+<div id="view">
+<div id="stage"><div class="bar"><div class="inline"><select id="drawing" aria-label="切换图纸"></select><span class="sub" id="legend"></span></div><div class="inline seg"><button id="less" aria-label="缩小">－</button><button id="fit">适应窗口</button><button id="more" aria-label="放大">＋</button></div></div>
+<div id="canvas"><div id="paper"><img alt="本版工程实测" id="sheet"></div></div></div>
+<div id="aside"><div class="bar"><h3>装配明细</h3><nav id="kind"></nav></div><div id="rows"></div><div id="detail" hidden></div></div>
+</div>
+<div class="bar"><div class="inline" id="downloads"></div><small>本机隔离样柜 · 仅供工程核对</small></div>
+</article>
+<section class="panel" id="details" hidden><div id="stats" class="stats"></div><div class="content" id="content"></div></section>
+<footer><span id="date">正在载入本机记录…</span><span id="note"></span></footer>
+</main>
+<script>__AE_SCRIPT__</script>
+</html>

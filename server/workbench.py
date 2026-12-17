@@ -2147,6 +2147,9 @@ class Handler(BaseHTTPRequestHandler):
                 if positive(quantity):
                     value = float(quantity)
                     payload["quantity"] = int(value) if value.is_integer() else value
+            if not asset and (payload.get("materialBom") or {}).get("spec", {}).get("model") in ("AE-101","AE-202"):
+                # All identifiers and paths come from the saved revision and this workspace.
+                engineering_drawings.prepare_delivery(payload, self.catalog_assets, revision, versions)
             if not read:
                 engineering_drawings.start(db, subject, revision, workspace, exchange, root, payload, allowed)
 

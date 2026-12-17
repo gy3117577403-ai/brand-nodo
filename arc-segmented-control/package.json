@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build:ui": "tsc --noEmit && vite build",
-    "build": "tsc --noEmit && vite build && vite build --config vite.quote-excel.config.ts"
+    "build:ui": "tsc --noEmit && vite build && vite build --config vite.scene.config.ts",
+    "build": "npm run build:ui && vite build --config vite.quote-excel.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

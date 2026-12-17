@@ -1,0 +1,114 @@
+"""Versioned AE production handoff: geometry, quantities, private data and exports."""
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from ae_delivery import build_bill
+from ae_delivery_excel import costing, exports
+import engineering_drawings as drawings
+
+
+def fixture():
+    spec = dict(width=600, height=800, depth=250, model="AE-101", doors=1, hinge="right")
+    row = dict(id="sample", code="A4", name="=test", kind="accessory", perUnit=2, quantity=6,
+               path="root", unit="件", source="选配", depth=0, measure="piece", price=12345678)
+    structure = dict(width=520, height=715, origin=[30, 42], studs=[[50, 62], [530, 62]],
+                     kits=[dict(name="安装板种焊螺柱", perUnit=2)])
+    material = dict(spec=spec, revision=1, units=3, rows=[row], structurePlan=structure)
+    request = dict(quantity=3, parameters=dict(revision="V03"), materialBom=material)
+    mount = dict(id="mount", name="安装板", code="M", bounds=[[30, 10, 42], [550, 12, 757]],
+                 vertices=[[31, 10, 42]], thickness=2)
+    studs = [dict(id="stud_"+str(i), name="安装板种焊螺柱", code="M8", bounds=[[x, 10, 62], [x+8, 42, 70]])
+             for i, x in enumerate([50, 530])]
+    scene = dict(issues=[], placements=[
+        dict(id=f"sample/{i}", item="sample", index=i, type="box", point=[30, 15, 50+i*300], side="右门")
+        for i in range(2)])
+    return request, dict(parts=[mount, *studs]), scene
+
+
+def cells(data):
+    with ZipFile(BytesIO(data)) as book:
+        assert not book.testzip()
+        doc = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+        assert not doc.findall(".//{*}f")
+        return [[("".join(c.itertext())) for c in row] for row in doc.findall(".//{*}row")]
+
+
+class DeliveryTest(unittest.TestCase):
+    def test_studs_are_counted_once_and_quantity_follows_project(self):
+        bill = build_bill(*fixture())
+        self.assertEqual([(r["name"], r["total"]) for r in bill["rows"]],
+                         [("安装板", 3), ("安装板种焊螺柱", 6), ("=test", 6)])
+        self.assertEqual(len(bill["rows"][2]["points"]), 2)
+        self.assertEqual(len(bill["issues"]), 1)
+        self.assertEqual(bill["issues"][0]["action"], "holes")
+        self.assertNotIn("12345678", json.dumps(bill))
+        files = dict(exports(bill))
+        self.assertEqual(len(cells(files["engineering"])), 4)
+        self.assertEqual(len(cells(files["positions"])), 6)
+        self.assertEqual(cells(files["production"])[2][1], "=test")
+        self.assertEqual(cells(files["purchase"])[1][1], "安装板种焊螺柱")
+        self.assertEqual(len(cells(files["review"])), 2)
+        self.assertEqual(cells(costing(bill))[3][9], "核对原单业务价")
+        self.assertNotIn("12345678", str(cells(costing(bill))))
+
+    def test_moved_panel_and_recut_panel(self):
+        def mark(request, mesh, scene):
+            return build_bill(request, mesh, scene)["rows"][0]["mark"]
+        original = mark(*fixture())
+        req, model, scene = fixture()
+        core = req["materialBom"]["structurePlan"]
+        core["origin"][0] += 5
+        for stud in core["studs"]:
+            stud[0] += 5
+        for point in model["parts"][0]["bounds"] + model["parts"][0]["vertices"]:
+            point[0] += 5
+        self.assertEqual(original, mark(req, model, scene))
+        model["parts"][0]["vertices"][0][0] += 1.5
+        self.assertNotEqual(original, mark(req, model, scene))
+
+    def test_unavailable_geometry_retains_demand_and_no_made_up_positions(self):
+        req, mesh, scene = fixture()
+        scene.update(placements=[], issues=[dict(item="sample", reason="模型不可用")])
+        bill = build_bill(req, mesh, scene)
+        self.assertEqual(bill["rows"][2]["total"], 6)
+        self.assertEqual(bill["rows"][2]["points"], [])
+        self.assertEqual(bill["issues"][0]["text"], "模型不可用")
+        req["quantity"] = 1
+        self.assertRaises(ValueError, build_bill, req, mesh, scene)
+
+    def test_orphan_and_stock_shortage(self):
+        req, mesh, scene = fixture()
+        req["materialBom"]["rows"][0].update(rod=dict(length=570.5, stock=520.6, extension=49.9))
+        bill = build_bill(req, mesh, scene)
+        self.assertTrue(any(i["action"] == "stock" and "49.9" in i["text"] for i in bill["issues"]))
+        scene["placements"].append(dict(item="unknown", id="other"))
+        self.assertRaises(ValueError, build_bill, req, mesh, scene)
+
+    def test_only_saved_models_and_previous_ready_revision(self):
+        req, _, _ = fixture()
+        req["materialBom"]["rows"][0]["modelAsset"] = "sample-v1"
+        with TemporaryDirectory() as name:
+            root = Path(name) / "draft.models"
+            (root / "meshes").mkdir(parents=True)
+            mesh = root / "meshes/sample-v1.json"
+            mesh.write_bytes(b"{}")
+            saved = json.dumps(req)
+            versions = [dict(revision=i, state="failed" if i == 2 else "ready", payload=saved) for i in (1,2,3)]
+            drawings.prepare_delivery(req, (None, root), 3, versions)
+            self.assertEqual(req["previous"]["revision"], 1)
+            self.assertEqual(Path(req["assets"]["sample"]), mesh)
+            self.assertEqual(Path(req["referenceLibrary"]), root.with_suffix(".ae-library"))
+            self.assertEqual(json.loads(saved), fixture_request_with_asset())
+
+
+def fixture_request_with_asset():
+    req = fixture()[0]
+    req["materialBom"]["rows"][0]["modelAsset"] = "sample-v1"
+    return req

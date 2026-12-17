@@ -331,7 +331,7 @@ export interface CabinetTakeoffStatus {
 export interface CabinetDrawingSheet {
   key: string;
   name: string;
-  category: "assembly" | "formed" | "flat" | "weld" | "schedule" | "bom";
+  category: "assembly" | "formed" | "flat" | "weld" | "schedule" | "bom" | "installation" | "component";
   code: string;
   preview: string;
   hiddenPreview?: string;
@@ -351,6 +351,7 @@ export interface CabinetDrawingVersion {
 }
 
 export interface CabinetDrawingStatus {
+  delivery?:import("./engineering-delivery").Delivery;
   revision: number;
   state: "idle" | "queued" | "running" | "failed" | "ready" | "reference";
   progress: number;

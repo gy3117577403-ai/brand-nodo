@@ -227,7 +227,8 @@ def right_hand(width):
 class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
-    names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common"})
+    names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
+                       "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 
     def find_spec(self, fullname, path=None, target=None):
@@ -339,6 +340,11 @@ def run(legacy, folder):
             add_inner_reference(work,result["files"],parameters)
         failure = "preview"
         render_hidden_preview(work, result["files"])
+        if request.get("delivery"):
+            failure = "delivery"
+            from ae_delivery_cad import generate
+            generate(work, request, engine, worker.oda_converter_path())
+            result["delivery"] = True
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception as error:
         if failure == "build":

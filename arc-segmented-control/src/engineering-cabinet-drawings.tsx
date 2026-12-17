@@ -1,5 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
+import {IndexRail,MaterialTable,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
+import { ListTree, Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -19,7 +20,9 @@ const modes = [
   { value: "model", label: "本版三维" },
 ];
 const categories = [
-  { name: "总装图", includes: ["assembly"] },
+  { name: "装配与定位", includes: ["installation"] },
+  { name: "自制件图", includes: ["component"] },
+  { name: "柜体总装", includes: ["assembly"] },
   { name: "零件图", includes: ["formed", "weld"] },
   { name: "展开图", includes: ["flat"] },
   { name: "附表", includes: ["bom", "schedule"] },
@@ -37,7 +40,7 @@ function zoomed(view: typeof fit, multiplier: number, x = 0, y = 0) {
   return { scale, x: x - (x - view.x) * ratio, y: y - (y - view.y) * ratio };
 }
 
-function DrawingSurface({ sheet, children }: { sheet: CabinetDrawingSheet; children: ReactNode }) {
+function DrawingSurface({ sheet, children, page, actions }: { sheet: CabinetDrawingSheet; children: ReactNode; page?:Projection; actions?:DeliveryActions }) {
   const [view, setView] = useState(fit);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
@@ -102,6 +105,7 @@ function DrawingSurface({ sheet, children }: { sheet: CabinetDrawingSheet; child
         <img key={preview} src={preview} alt={sheet.name} draggable={false} hidden={!loaded || lines === "on"}
           onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setError(true); }}
           style={{ transform }} />
+        {page && actions && loaded && <MarkerLayer actions={actions} page={page} transform={transform}/>}
         {sheet.hiddenPreview && lines !== "off" && lines !== "failed" &&
           <img src={assetUrl(sheet.hiddenPreview)} alt={sheet.name + "（含隐藏线）"} draggable={false}
             hidden={lines !== "on"} style={{ transform }} onLoad={() => setLines("on")} onError={() => setLines("failed")} />}
@@ -256,13 +260,18 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
 }
 
 export function CabinetDrawings({ project, revision, workspace, label, historical, draftGeometry, pendingDraft,
-  model, disabled, onRevision, onViewArchive }: {
+  model, disabled, onRevision, onViewArchive, go, restore, onRestore, snapshot }: {
+  snapshot?:import('./bom-data').Sheet;
+  go:DeliveryActions["go"]; restore?:{no:string;key:string};onRestore:(no:string,key:string)=>void;
   project: ModelProject; revision: number; workspace: boolean; label: string;
   historical: boolean; draftGeometry: boolean; pendingDraft: boolean; model: ReactNode; disabled: boolean;
   onRevision: (value: string) => void;
   onViewArchive?: () => void;
 }) {
   const [tab, setTab] = useState("drawings");
+  const [active,pick]=useState(restore?.no??"");
+  const [initial,section]=useState("engineering");
+  const [listOpen,display]=useState(true);
   const [paperTab, setPaperTab] = useState("drawings");
   const [loadedView, setView] = useState<CabinetDrawingStatus | null>(null);
   const work=useWork();
@@ -317,11 +326,24 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
 
   const measuring = tab === "takeoff";
   const modeling = tab === "model" && !draftGeometry;
-  const showingPaper = !measuring && !modeling;
+  const billing = tab==="bill" && !!view?.delivery;
+  const showingPaper = !measuring && !modeling && !billing;
   const reference = paperTab === "reference" && !draftGeometry;
   const sheets = reference ? view?.base?.sheets : view?.sheets;
   const paperKey = revision + ":" + paperTab;
-  const current = sheets?.find(sheet => sheet.key === chosen[paperKey]) ?? sheets?.[0];
+  const data=view?.delivery;
+  const chosenKey=chosen[paperKey]??(!reference?restore?.key??data?.pages[0]?.key:undefined);
+  const current = sheets?.find(sheet => sheet.key === chosenKey) ?? sheets?.[0];
+  const page=reference?undefined:data?.pages.find(p=>p.key===current?.key);
+  const actions:DeliveryActions|undefined=data&&view?{data,active,sheets:view.sheets,pick:no=>{pick(no);display(true);},
+    go:(mode,id,face)=>{onRestore(active,current?.key??"");go(mode,id,face);},
+    open:(key,no)=>{setTab("drawings");setPaperTab("drawings");display(true);
+      choose(before=>({...before,[revision+":drawings"]:key}));pick(no);}
+  }:undefined;
+  function openBill(sectionName:string){
+    if(billing){pickTab("drawings");return;}
+    section(sectionName);setTab("bill");
+  }
   const running = view?.state === "running" || view?.state === "queued" || requesting;
   const reason=error||(view?.state==="failed"?view.message:"");
   useEffect(()=>{if(reason)work?.error(reason);},[reason]);
@@ -336,15 +358,17 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     if (value === "drawings" || value === "reference") setPaperTab(value);
   }
 
-  return <section className="eng-drawings" aria-label="本版出图">
+  return <section className="eng-drawings" aria-label="本版出图" onKeyDown={e=>{if(e.key==="Escape"&&active){pick("");e.stopPropagation();}}}>
     <div className="eng-draw-toolbar">
       <div className="eng-draw-tabs">
         {!draftGeometry && <DrawingVersions project={project} label={label} revision={revision}
           versions={loadedView?.versions ?? []} disabled={disabled} onRevision={onRevision} />}
-        <SegmentedControl options={draftGeometry ? modes.slice(0, 1) : modes} value={measuring ? "" : tab}
+        <SegmentedControl options={draftGeometry ? modes.slice(0, 1) : modes} value={measuring || billing ? "" : tab}
           onValueChange={pickTab} label="出图视图" />
         {reuse && showingPaper && !reference && <span className="eng-draw-origin">复用基础原图</span>}
-        {!reference && showingPaper && view?.state === "ready" && <span className="eng-draw-origin">工程核对版</span>}
+        {data&&<Button type="button" variant={billing?"secondary":"ghost"} size="sm" aria-pressed={billing} onClick={()=>openBill("engineering")}><ListTree size={15}/>BOM 清单</Button>}
+        {data&&!billing&&data.issues.length>0&&<button type="button" className="ae-review-link" onClick={()=>openBill("review")}>待核 {data.issues.length}</button>}
+        {!data&&!reference && showingPaper && view?.state === "ready" && <span className="eng-draw-origin">工程核对版</span>}
       </div>
       <div className="eng-draw-actions">
         {onViewArchive && <Button type="button" size="sm" variant="secondary" onClick={onViewArchive}>查看已归档图纸</Button>}
@@ -362,40 +386,47 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
       <span>{error}</span>
       <Button type="button" size="sm" variant="secondary" onClick={() => reload(value => value + 1)}>重新读取</Button>
     </div>}
+    {actions&&billing&&<MaterialTable actions={actions} initial={initial} downloads={view?.downloads??[]}/>}
     {measuring && <CabinetTakeoff key={revision + ":" + draftGeometry} task={task} workspace={workspace || draftGeometry}
       revision={revision} label={label} draft={pendingDraft} />}
     {modeling && <section className="eng-draw-model" aria-label="本版三维">{model}</section>}
-    {current && sheets ? <div className="eng-draw-layout" hidden={!showingPaper}>
+    {current && sheets ? <div className="eng-draw-layout" data-rail={!!page&&listOpen} hidden={!showingPaper}>
         <nav className="eng-draw-directory" aria-label="图纸目录">
           {categories.map(group => {
             const rows = sheets.filter(sheet => group.includes.includes(sheet.category));
             return rows.length > 0 && <div key={group.name} role="group" aria-label={group.name}>
               <h3>{group.name}<small>{rows.length}</small></h3>
               {rows.map(sheet => <button type="button" key={sheet.key} title={sheet.name}
-                aria-pressed={sheet.key === current.key} onClick={() => choose(before => ({ ...before, [paperKey]: sheet.key }))}>
-                <FileText size={14} aria-hidden="true" /><span>{sheet.name}</span>
+                aria-pressed={sheet.key === current.key} onClick={() => {
+                  pick("");choose(before => ({ ...before, [paperKey]: sheet.key }));
+                }}>
+                <FileText size={14} aria-hidden="true" /><span>{sheet.name.replace('（图纸版）','')}</span>
               </button>)}
             </div>;
           })}
         </nav>
         <div className="eng-draw-workspace">
-          <DrawingSurface key={current.preview} sheet={current}>
+          <DrawingSurface key={current.preview} sheet={current} actions={actions} page={page}>
             <div><h3>{current.name}</h3><p>{[current.code, label, (reference || reuse) && base?.label].filter(Boolean).join(" · ")}</p></div>
+            {page&&<Button type="button" size="sm" variant="ghost" aria-pressed={listOpen} onClick={()=>display(!listOpen)}><ListTree size={14}/>{listOpen?"收起明细":"装配明细"}</Button>}
+            {!page&&active&&!reference&&actions&&<Button type="button" size="sm" variant="ghost" onClick={()=>actions.open(actions.data.pages[0].key,active)}>返回装配图</Button>}
             {(reference || reuse) && base && <small>{[base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ")} mm</small>}
           </DrawingSurface>
           {pendingDraft && !reference && <small className="eng-draw-note">图纸对应已保存的 {label}。</small>}
         </div>
+        {actions&&page&&showingPaper&&listOpen&&<IndexRail actions={actions} page={page}/>}
       </div> : showingPaper && <div className="eng-draw-empty">
         <FileText size={28} aria-hidden="true" />
         <h3>{draftGeometry ? "草稿三维" : reference && view ? "基础原图暂不可用" : running ? "正在生成本版图纸"
           : view?.state === "failed" ? "本版出图未完成" : view ? "本版未归档图包" : "正在读取图纸"}</h3>
         {running && !reference && <>
           <progress value={view?.progress || undefined} max={100} aria-label="出图进度" />
-          <p role="status">{view?.message || "准备 CAD 出图参数。"}</p>
+          <p role="status">{view?.progress===100?"正在核对装配图与物料清单…":view?.message || "准备 CAD 出图参数。"}</p>
         </>}
         {draftGeometry && <p>草稿可查看取量。保存本地配置或完成销售审批后，按生效修订出图。</p>}
         {!reference && view?.state === "failed" && <p role="alert">{view.message}</p>}
         {!reference && view?.state === "idle" && <p>{version?.hasTakeoff ? "可查看本版已归档的展开与取量。"
+          : view.canGenerate && snapshot ? label+" · "+snapshot.rows.filter(row=>!row.depth).length+" 项选料，同步生成装配图、加工图和物料清单。"
           : view.canGenerate ? "将从已归档的 " + label + " 生成总装、零件和展开图。"
             : "可查看本版三维和基础原图。"}</p>}
         {!reference && view?.state === "idle" && version?.hasTakeoff && <Button type="button" size="sm" variant="secondary"

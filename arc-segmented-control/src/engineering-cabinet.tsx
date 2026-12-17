@@ -182,6 +182,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [trial,setTrial] = useState<string>();
   const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
+  const [paperPosition,rememberPaper]=useState<{ref:string;no:string;key:string}>();
   useEffect(()=>selectTrial(""),[taskId]);
   const replaceRef=useRef<(id:string)=>void>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
@@ -1154,11 +1155,23 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             : "当前工程没有可检查的装配清单，请先打开可用的装配配置。"}</span>
           <Button variant="secondary" size="sm" onClick={() => selectView("cabinet")}>返回装配</Button>
         </div>}
-        {drawingMode && selected?.state === "ready" ? <CabinetDrawings project={project} workspace={local}
+        {drawingMode && selected?.state === "ready" ? <CabinetDrawings key={taskId+":"+selected.revision+":"+showingDraft} project={project} workspace={local}
+          restore={paperPosition?.ref===taskId+":"+selected.revision?paperPosition:undefined}
+          onRestore={(no,key)=>rememberPaper({ref:taskId+":"+selected.revision,no,key})}
+          go={(mode,id,face)=>{
+            selectView(mode);
+            if(id)selectTrial(id);
+            if(mode==="holes"&&face&&visibleFaces.some(f=>f.id===face))plate.selectFace(face);
+          }}
+          snapshot={frozenBom}
           revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
           historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
           onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
-          model={model} disabled={submitting || switching} onRevision={openRevision} />
+          model={frozenBom?<EngineeringAssembly project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
+            items={selected.parts??[]} frozen={frozenBom} cabinet={modelMesh.mesh} revision={selected.revision}
+            savedHoles={selected.holes} fallback={model} selectedId={trialSelection} onPick={selectTrial}
+            onAdjust={()=>{}} onApply={()=>{}} replace={()=>{}} onHinge={()=>{}} onLock={()=>{}} onFixing={()=>{}}/>:model}
+          disabled={submitting || switching} onRevision={openRevision} />
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face && currentBoard && selected ? <CabinetPlateView key={formKey}
           project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}
           revision={usingPlateReview ? "新规格预览" : showingDraft ? "草稿三维" : revisionLabel(selected.revision)}

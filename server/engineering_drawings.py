@@ -17,6 +17,7 @@ import xml.etree.ElementTree as xml
 import zipfile
 
 import ae_lockcuts
+import price_library
 import engineering_cabinet as cabinet
 import engineering_handoff as engineering
 import engineering_openings as openings
@@ -49,7 +50,11 @@ LIMIT = 96 * 1024 * 1024
 CATEGORIES = {"assembly", "formed", "flat", "weld", "schedule", "bom"}
 DOWNLOADS = {"bundle": ("图纸包", "cabinet-drawings.zip"), "step": ("整柜三维", "model.step"),
              "bom": ("零件清单", "bom.csv"), "holes": ("孔位表", "hole-coordinates.csv")}
+EXTRA = {"assembly.step":"装配三维 · 核对版", "engineering.xlsx":"工程 BOM",
+         "production.xlsx":"自制件清单", "purchase.xlsx":"采购清单", "positions.xlsx":"安装定位表",
+         "review.xlsx":"工程复核表"}
 FAILURES = {
+    "delivery": "装配出图或明细校验失败，原修订已保留。请核对模型库、Node 和 CAD 日志后重试。",
     "resources": "完整 CAD 出图资源或 DWG 转换器尚未配置，连接后可重试。",
     "model": "CAD 重建柜体失败，请核对本版板件、装配和孔位。",
     "build": "CAD 未能完成出图，请管理员查看本次出图日志。",
@@ -146,6 +151,8 @@ def base_index(root, exchange, payload):
 def matches_standard(payload, spec, root):
     params = payload["parameters"]
     kind = params["configuration"]["kind"]
+    if (payload.get("materialBom") or {}).get("rows"):
+        return False
     if (params["configuration"] != {"kind": kind, "version": 2, "seam": 5, "templateId": f"AE-{kind.upper()}-02"}
             or payload.get("doorHinge") != ("left" if kind == "single" else "")
             or any(params.get(key) != value for key, value in spec["dimensions"].items())
@@ -203,6 +210,24 @@ def lookup(db, task_id, revision, workspace):
         "SELECT * FROM engineering_drawing_jobs WHERE workspace=? AND task_id=? AND revision=?",
         (int(workspace), task_id, revision),
     ).fetchone()
+
+
+def prepare_delivery(payload, roots, revision, versions):
+    bill = payload["materialBom"]
+    payload["delivery"] = True
+    payload["assets"] = {}
+    for row in bill["rows"]:
+        path = price_library.asset_path(roots, row.get("modelAsset"), "mesh")
+        if path:
+            payload["assets"][row["id"]] = str(path)
+    local = roots[1] if isinstance(roots, tuple) else roots
+    payload["referenceLibrary"] = str(local.with_suffix(".ae-library")) if local else ""
+    previous = max((v for v in versions if v["revision"]<revision and v["state"]=="ready"),
+                   key=lambda v:v["revision"],default=None)
+    if previous:
+        old = json.loads(previous["payload"])
+        payload["previous"] = dict(revision=previous["revision"],sheet=old.get("materialBom"),
+                                   openings=old["parameters"].get("holes",[]))
 
 
 def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
@@ -359,6 +384,33 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
     with zipfile.ZipFile(io.BytesIO(files["bundle.zip"][1])) as bundle:
         if bundle.testzip() is not None:
             raise ValueError("图包文件校验失败")
+        if status.get("delivery"):
+            delivery = json.loads(bundle.read("09-review/revision.json"))
+            if (delivery["hash"] != job["model_hash"] or delivery["revision"] != payload["parameters"]["revision"]
+                    or delivery["bomRevision"] != payload["materialBom"]["revision"]
+                    or delivery["qty"] != payload.get("quantity", payload["materialBom"]["units"])):
+                raise ValueError("装配清单与模型不符")
+            files["revision.json"] = ("revision.json",encoded(delivery).encode())
+            for key,label in EXTRA.items():
+                ext = key.split(".")[1]
+                content = bundle.read(delivery["downloads"][key])
+                if len(content)>LIMIT or not content.startswith(b"PK" if ext=="xlsx" else b"ISO-10303-21;"):
+                    raise ValueError("附加成果格式错误")
+                if key == "assembly.step" and digest(content) != delivery["model"]["sha256"]:
+                    raise ValueError("装配参考模型校验不符")
+                files[key] = (label+"."+ext,content)
+            for page in delivery["pages"]:
+                key = page["key"]
+                if not re.fullmatch(r"e[1-9]\d{0,3}",key):
+                    raise ValueError("装配图键无效")
+                for ext in ("dwg","svg"):
+                    content = bundle.read(page[ext])
+                    if ext=="svg":
+                        check_svg(content)
+                    elif not content.startswith(b"AC10"):
+                        raise ValueError("装配图未转换")
+                    files[key+"."+ext] = (page["name"]+"."+ext,content)
+                sheets.append({k:page[k] for k in ("key","name","code","category")})
     return sheets, files
 
 
@@ -425,11 +477,23 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
                 sheets[-1]["hiddenPreview"] = f"{url}/{key}-hidden.svg"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
+    delivery = None
+    if job and job["state"]=="ready":
+        info = db.execute("SELECT content FROM engineering_drawing_files WHERE token=? AND asset='revision.json'",
+                          (job["token"],)).fetchone()
+        if info:
+            delivery = json.loads(info[0])
+            downloads += [dict(name=name,url=f"{url}/{asset}") for asset,name in EXTRA.items()
+                          if asset in delivery["downloads"]]
+            downloads.append(dict(name="核算交接清单", url=f"{url}/cost.xlsx"))
+            downloads[1]["name"] = "加工三维"
+            downloads[2]["name"] = "加工零件清单"
     if state == "failed":
         message = job["message"] or FAILURES["build"]
     return {"revision": revision, "state": state, "progress": progress, "message": message, "base": base,
             "canGenerate": allowed and not matched and engine_ready(root, exchange),
-            "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads}
+            "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads,
+            **({"delivery":delivery} if delivery else {})}
 
 
 def archive_versions(db, task_id, workspace, previews, active, exchange, root, selected):
@@ -480,7 +544,7 @@ def download_name(project, revision, asset, stored_name):
 
 
 def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):
-    need(re.fullmatch(r"(?:basis_\d{2}|d[1-9]\d{0,3})\.(?:svg|dwg)|d[1-9]\d{0,3}(?:-hidden\.svg|\.dxf)"
+    need(asset == "cost.xlsx" or asset in EXTRA or re.fullmatch(r"(?:e[1-9]\d{0,3}|basis_\d{2}|d[1-9]\d{0,3})\.(?:svg|dwg)|d[1-9]\d{0,3}(?:-hidden\.svg|\.dxf)"
                       r"|bundle\.zip|step\.step|(?:bom|holes)\.csv", asset),
          "图纸地址无效。", 404)
     if asset.startswith("basis_"):
@@ -488,7 +552,10 @@ def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):
     file = db.execute(
         """SELECT f.filename,f.content FROM engineering_drawing_jobs j JOIN engineering_drawing_files f USING(token)
            WHERE j.workspace=? AND j.task_id=? AND j.revision=? AND j.state='ready' AND f.asset=?""",
-        (int(workspace), task_id, revision, asset),
+        (int(workspace), task_id, revision, "revision.json" if asset == "cost.xlsx" else asset),
     ).fetchone()
     need(file, "此修订尚未归档该图纸。", 404)
+    if asset == "cost.xlsx":
+        from ae_delivery_excel import costing
+        return "核算交接清单.xlsx", costing(json.loads(file["content"]))
     return file["filename"], file["content"]

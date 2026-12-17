@@ -165,11 +165,12 @@ async page=>{
       [20,20+wrap.thickness].every(y=>wrap.vertices.filter(([u,v,w])=>Math.abs(v-y)<.01&&Math.abs(Math.hypot(u-x,w-z)-2.5)<.01).length>=4)).length);
     check(sides[0]===(side==="R"?0:levels.length*2)&&sides[1]===(side==="L"?0:levels.length*2),"铰链围板实孔错误 "+sides);
     check(mesh.parts.filter(p=>p.id==="door"||p.id==="door_right").every(p=>!p.holes?.length),"装配后存在额外门孔");
-    const loaded=page.waitForResponse(r=>r.url()===base+"/bom");
+    const loaded=page.waitForResponse(r=>r.url()===base&&r.request().method()==="GET");
     await page.reload();
     const archived=await loaded;
     check(archived.ok(),"读取修订 BOM 失败");
-    const bom=await archived.json();
+    const bom=(await archived.json()).previews.find(item=>item.revision===1)?.materialBom;
+    check(bom,"修订未归档装配物料");
     verify(bom,"保存后");
     const rows=s=>s.rows.map(r=>[r.id,r.perUnit]).sort();
     check(JSON.stringify(rows(sheet))===JSON.stringify(rows(bom)),"归档 BOM 与试装不一致");

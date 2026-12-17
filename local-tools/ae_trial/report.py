@@ -17,11 +17,12 @@ PHASE = dict(accessory="自制件", auxiliary="采购件", extra="AE专项")
 HANDS = dict(L="左开", R="右开", D="双门")
 
 
-def render(data, combo=False, doors=False, fit=False, matrix=False, layout=False):
+def render(data, combo=False, doors=False, fit=False, matrix=False, layout=False, delivery=False):
     # Only trusted checkout files are executable. Inject the private payload as base64, never HTML.
-    if matrix:
-        template = (HERE/"matrix.html").read_text(encoding="utf8")
-        template = template.replace("__AE_SCRIPT__", (HERE/"matrix.js").read_text(encoding="utf8"))
+    if matrix or delivery:
+        name = "delivery" if delivery else "matrix"
+        template = (HERE/(name+".html")).read_text(encoding="utf8")
+        template = template.replace("__AE_SCRIPT__", (HERE/(name+".js")).read_text(encoding="utf8"))
         return template.replace("__AE_PAYLOAD__", b64encode(data).decode("ascii")).encode("utf8")
     template = (HERE/("layout.html" if layout else "report.html")).read_text(encoding="utf8")
     if combo or doors or fit:

@@ -77,6 +77,25 @@ class PreviewHomeTest(unittest.TestCase):
             self.assertEqual(headers["Cache-Control"],"no-store")
         client.request("/logout", form={})
 
+    def test_delivery_report_is_admin_only_and_never_executes_case_data(self):
+        client = Client(self.origin)
+        url = "/ae-delivery.html"
+        self.assertEqual(client.request(url)[1]["Location"], "/login")
+        client.request(home.PICK, form={"identity": "engineering"})
+        self.assertEqual(client.request(url)[0], 403)
+        client.request("/logout", form={})
+        client.request(home.PICK, form={"identity": "admin"})
+        self.assertEqual(client.request(url)[0], 404)
+        path = self.server.db_path.parent.parent / "test-ae-delivery.json.gz"
+        path.write_bytes(b"</script><script>untrusted_test</script>")
+        self.addCleanup(path.unlink)
+        status, headers, body = client.request(url)
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"untrusted_test", body)
+        self.assertNotIn(b"__AE_PAYLOAD__", body)
+        self.assertEqual(body.count(b"<script nonce="), 1)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+
     def test_layout_report_requires_preview_admin_and_its_own_data(self):
         client = Client(self.origin)
         url = "/ae-layout.html"
