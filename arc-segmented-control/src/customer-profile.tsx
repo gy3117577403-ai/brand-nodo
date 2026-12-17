@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, MapPin, Pencil, Plus } from "lucide-react";
-import Button from "./arc/button/button";
-import { Combobox } from "./arc/combobox/combobox";
+import { ChevronRight, MapPin } from "lucide-react";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { CustomerMore } from "./customer-recycle";
+import { CustomerAction } from "./customer-recycle";
 import { CustomerActions } from "./customer-tools";
-import { addressTypes, assignedStatus, available, businessFields, defaultContact, memberLabel, ownership, readCustomer, searchTerms, type BusinessKey, type Customer, type DirectoryOptions } from "./customers-api";
+import { addressTypes, assignedStatus, businessFields, defaultContact, memberLabel, ownership, readCustomer, type BusinessKey, type Customer, type DirectoryOptions } from "./customers-api";
 
 export type WorkDocument = {
   key: string; customerId?: string; customerName: string; ownerId?: string; code: string; kind: string; subject: string; href: string;
@@ -65,13 +63,13 @@ const historyColumns: DataColumn<HistoryRow>[] = [
 const masked=(v:string|undefined,revealed:boolean)=>!v||revealed?v:"•••• "+(v.length>4?v.slice(-4):"");
 
 export function CustomerProfile({ entry, customers, documents, allDocuments, orders, allOrders,
-  owner, openInquiry, openQuote, select, edit, desk, complete, refresh, tab, onTabChange, remove }: {
+  owner, select, desk, complete, refresh, tab, onTabChange, remove }: {
   remove?:()=>void;
   tab: string; onTabChange: (tab: string) => void;
   desk?:DirectoryOptions; complete:(message:string)=>void; refresh:()=>void;
   entry: CustomerEntry; customers: CustomerEntry[]; documents: WorkDocument[]; allDocuments: WorkDocument[];
   orders: WorkOrder[] | null; allOrders: WorkOrder[] | null;
-  owner: string; openInquiry?: () => void; openQuote: () => void; select: (id: string) => void; edit: () => void;
+  owner: string; select: (id: string) => void;
 }) {
   const [revealed,setRevealed]=useState(false);
   const [detail, setDetail] = useState<Customer>();
@@ -116,9 +114,11 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
     metrics(allDocuments.filter(document => document.customerId === item.id), allOrders?.filter(order => order.customerId === item.id) ?? null) }));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    const scrollArea=heading.current?.closest(".customer-profile")?.parentElement;
+    const scrollArea=heading.current?.closest(".customer-page");
     if(scrollArea)scrollArea.scrollTop=0;
-    heading.current?.focus({preventScroll:true});
+    if(!document.activeElement?.closest("#customer-record-bar") || document.activeElement.matches(":disabled")){
+      heading.current?.focus({preventScroll:true});
+    }
   }, [c.id]);
   const average = (key: "total" | "conversion" | "average" | "changes") => {
     const values = peers.flatMap(item => item.summary[key] ?? []);
@@ -149,6 +149,7 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
     if (key && byMonth.has(key) && Number.isFinite(order.amount)) byMonth.set(key, byMonth.get(key)! + order.amount!);
   }
   const credit = c.credit;
+  const invoiceOnly = document.documentElement.dataset.invoiceOnly === "true";
   const actions=desk && !entry.unfiled && <CustomerActions customer={c} desk={desk} complete={complete} refresh={refresh}/>;
   return <section className="customer-card customer-profile" aria-label="客户档案">
     <header className="customer-profile-header">
@@ -157,25 +158,15 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
           <div className="customer-profile-meta"><span>{assignedStatus(c)}</span>{c.priority && <strong className="customer-priority">重点客户</strong>}
             {credit?.grade && <span>信用 {credit.grade}</span>}{c.code && <span>{c.code}</span>}
             {c.region && <span><MapPin size={13}/>{c.region}</span>}{!c.poolTeam && owner && <span>负责人 {owner}</span>}</div></div>
-        <div className="crm-profile-tools">
-        {customers.length>1 && <div className="customer-switch"><Combobox label="切换客户"
-          value="" onValueChange={value=>{if(value)select(value);}} placeholder="名称、编号或联系人" emptyMessage="没有匹配的客户"
-          options={customers.filter(item=>item.id!==c.id).map(item=>({value:item.id,keywords:searchTerms(item),
-            label:[item.name,item.code || (item.unfiled?"待建档":"")].filter(Boolean).join(" · ")}))}/></div>}
-        {remove&&<CustomerMore remove choose={remove}/>}
-        </div>
+        {remove&&<CustomerAction remove choose={remove}/>}
       </div>
-      {!c.poolTeam&&<div className="customer-profile-actions">
-        {!c.paused && <>
-        <Button type="button" className="customer-primary" size="sm" onClick={openQuote}><Plus size={15}/>新建报价</Button>
-        {available(c) && openInquiry && <Button type="button" variant="secondary" size="sm" onClick={openInquiry}>新建询价</Button>}</>}
-        {(entry.unfiled || c.canEdit !== false) && <Button type="button" variant="secondary" size="sm" onClick={edit}><Pencil size={14}/>{entry.unfiled ? "建立档案" : "编辑资料"}</Button>}
+      {!c.poolTeam&&(c.pendingOwner||c.paused)&&<div className="customer-profile-actions">
         {c.pendingOwner&&!c.paused&&<span className="customer-muted">可建报价草稿，提交前请先分配负责人</span>}
         {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
       </div>}
     </header>
     {c.poolTeam ? actions : <Tabs value={tab} onValueChange={onTabChange} className="customer-tabs">
-      <TabsList aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
+      <TabsList variant="workbench" aria-label="客户档案内容"><TabsTrigger value="overview">客户信息</TabsTrigger>
         <TabsTrigger value="contacts">联系人与地址</TabsTrigger><TabsTrigger value="credit">商务与开票</TabsTrigger><TabsTrigger value="business">业务往来</TabsTrigger>
         <TabsTrigger value="compare">对比</TabsTrigger><TabsTrigger value="changes">变更历史</TabsTrigger></TabsList>
       <TabsContent value="overview">
@@ -256,17 +247,17 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         </section>
         {credit&&<>
         <dl className="customer-profile-metrics customer-metrics"><ReadField label="信用等级" value={credit?.grade}/>
-          <ReadField label="授信额度" value={amountText(credit?.limit)}/><ReadField label="应收余额" value={amountText(credit?.receivable)}/>
-          <ReadField label="逾期金额" value={amountText(credit?.overdue)}/></dl>
+          <ReadField label="授信额度" value={amountText(credit?.limit)}/>{!invoiceOnly && <><ReadField label="应收余额" value={amountText(credit?.receivable)}/>
+          <ReadField label="逾期金额" value={amountText(credit?.overdue)}/></>}</dl>
         <div className="customer-profile-grid">
           <section className="customer-info-panel"><h3>结算条款</h3><dl className="customer-facts">
             <ReadField label="账期" value={credit?.terms}/><ReadField label="付款方式" value={credit?.paymentMethod}/>
             <ReadField label="开票约定" value={credit?.invoiceTerms}/></dl></section>
-          <section className="customer-info-panel"><h3>最近回款记录</h3>
+          {!invoiceOnly && <section className="customer-info-panel"><h3>最近回款记录</h3>
             {credit?.payments?.length ? <ul className="customer-entries">{credit.payments.slice(0, 3).map((item, index) =>
               <li key={index}><strong>{amountText(item.amount)}</strong><p>{[displayDate(item.date), item.reference].filter(Boolean).join(" · ")}</p></li>)}</ul> :
               <p className="customer-muted">{credit ? "暂无回款记录" : "信用、应收及回款数据待接入。"}</p>}
-          </section>
+          </section>}
         </div>
         </>}
       </TabsContent>

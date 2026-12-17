@@ -19,7 +19,7 @@ def order_access(case, kind, task):
         if kind != "order":
             params["orderTask"] = "execution.production" if kind == "exception" else task["id"]
         return PAGE + urlencode(params)
-    if (kind != "handoff" and case.data.get("production") and not case.data.get("delivered")
+    if (kind != "handoff" and case.data.get("production") and not fulfillment.shipping_complete(case)
             and fulfillment.member(case)):
         view = "dashboard" if actor.role == "engineering" else "order-delivery"
         return PAGE + urlencode({"view": view, "workItem": case.id, "workQueue": "production"})
@@ -66,10 +66,7 @@ def quote_topics(db, company, roster, actor, ref):
             continue
         params = dict(role="sales", quote=row["code"], rid=row["id"], task="current")
         if row["owner"] != actor.id or row["state"] == "archived":
-            # The sales editor resolves only the current user's active documents.
-            params = dict(role="sales", scope="all" if actor.can_review_quotes else "mine", ledgerQuote=row["id"])
-            if row["state"] == "archived":
-                params["quoteView"] = "archived"
+            params = dict(view="dashboard", quoteDetail=row["id"])
         elif row["version"]:
             params["version"] = "V" + str(row["version"])
         yield dict(kind="quote", ref=row["id"], task="", number=row["code"], label=TYPES["quote"],

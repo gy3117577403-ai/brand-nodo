@@ -1,1 +1,157 @@
-{"items":[]}
+{
+  "items": [
+    {
+      "models": [],
+      "product_code": "JA_SINGLE",
+      "product_name": "JA单门",
+      "product_method": "formula",
+      "default_depth_mm": null,
+      "default_width_mm": null,
+      "default_height_mm": null,
+      "modelDetails": []
+    },
+    {
+      "models": [],
+      "product_code": "JE_DOUBLE",
+      "product_name": "JE双门",
+      "product_method": "formula",
+      "default_depth_mm": null,
+      "default_width_mm": null,
+      "default_height_mm": null,
+      "modelDetails": []
+    },
+    {
+      "models": [],
+      "product_code": "JE_SINGLE",
+      "product_name": "JE单门",
+      "product_method": "formula",
+      "default_depth_mm": null,
+      "default_width_mm": null,
+      "default_height_mm": null,
+      "modelDetails": []
+    },
+    {
+      "product_code": "JK",
+      "product_name": "JK",
+      "models": []
+    },
+    {
+      "product_code": "JM",
+      "product_name": "JM",
+      "models": []
+    },
+    {
+      "product_code": "JP_DOUBLE",
+      "product_name": "JP双门",
+      "models": []
+    },
+    {
+      "product_code": "JP_SINGLE",
+      "product_name": "JP单门",
+      "models": []
+    },
+    {
+      "product_code": "JS_DOUBLE",
+      "product_name": "JS双门",
+      "models": []
+    },
+    {
+      "product_code": "JS_SINGLE",
+      "product_name": "JS单门",
+      "models": []
+    },
+    {
+      "product_code": "JC_EXP",
+      "product_name": "JC",
+      "models": [
+        "JC601660-1",
+        "JC601660-2",
+        "JC601680-1",
+        "JC601680-2"
+      ]
+    },
+    {
+      "product_code": "JP_WIDE_EXP",
+      "product_name": "JP_WIDE",
+      "models": [
+        "JP131860",
+        "JP132050",
+        "JP132060",
+        "JP141860",
+        "JP142050",
+        "JP142060",
+        "JP151860",
+        "JP152050",
+        "JP152060",
+        "JP161860",
+        "JP162050",
+        "JP162060"
+      ]
+    },
+    {
+      "product_code": "JQ_EXP",
+      "product_name": "JQ",
+      "models": [
+        "JQ109648",
+        "JQ129648",
+        "JQ609648",
+        "JQ809648"
+      ]
+    },
+    {
+      "product_code": "JS_WIDE_EXP",
+      "product_name": "JS_WIDE",
+      "models": [
+        "JS131860",
+        "JS132050",
+        "JS132060",
+        "JS141860",
+        "JS142050",
+        "JS142060",
+        "JS151860",
+        "JS152050",
+        "JS152060",
+        "JS161860",
+        "JS162050",
+        "JS162060"
+      ]
+    },
+    {
+      "product_code": "OP_TABLE_EXP",
+      "product_name": "操作台",
+      "models": [
+        "JM101210",
+        "JM121210",
+        "JM151210",
+        "JM601210",
+        "JM801210"
+      ]
+    }
+  ],
+  "source": "AI 双报价系统 JA / JE 产品目录",
+  "coatings": [
+    "平光",
+    "无",
+    "橘纹"
+  ],
+  "materials": [
+    {
+      "code": "SECC",
+      "name": "碳钢板"
+    },
+    {
+      "code": "SGCC",
+      "name": "镀锌板"
+    },
+    {
+      "code": "SUS304",
+      "name": "不锈钢304"
+    },
+    {
+      "code": "SUS316",
+      "name": "不锈钢316"
+    }
+  ],
+  "sourceHash": "a33ada3b46db6f31580163b1bd9933621983a5fabce366138ef280404b521604",
+  "exportDate": "2026-12-11"
+}

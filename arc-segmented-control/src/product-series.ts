@@ -45,11 +45,17 @@ export function loadSeries() {
   return pending;
 }
 
+export function usesCombinedDoorField(series?: string) {
+  return series === "JA" || series === "JE";
+}
+
 export function selectedSeries(fields: Pick<Specs, "series" | "model">, options = currentSeries) {
   const explicit = fields.series;
   if (explicit) return options.find(item => item.value === explicit && (!fields.model ||
+    (explicit === "JA" && fields.model === "JA_DOUBLE") ||
     item.products.some(product => product.product_code === fields.model)));
   const code = fields.model.trim().toUpperCase();
+  if (code === "JA_DOUBLE") return options.find(option => option.value === "JA");
   return code && options.find(option => option.products.some(product => {
     if (product.product_code === "JC_EXP") {
       const variant = /-2$/.test(code) ? "STANDARD" : /-1$/.test(code) ? "LUXURY" : "";
@@ -67,6 +73,10 @@ export function seriesLabel(fields: Specs, options = currentSeries) {
 }
 
 export function catalogModel(option: SeriesOption, frontDoor: string) {
+  if (usesCombinedDoorField(option.value)) {
+    if (frontDoor === "DOUBLE") return option.value + "_DOUBLE";
+    if (["SINGLE", "LEFT_SINGLE", "RIGHT_SINGLE"].includes(frontDoor)) return option.value + "_SINGLE";
+  }
   const match = frontDoor && option.products.find(product => product.product_code.endsWith("_" + frontDoor));
   if (match) return match.product_code;
   if (option.products.length !== 1) return "";

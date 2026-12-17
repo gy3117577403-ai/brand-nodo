@@ -91,5 +91,5 @@ test("nodo · 列设置去重、限宽，忽略失效字段并保留后续新增
 test("nodo · 混合计量单位分别统计发齐和签齐的明细", () => {
   const info = deliveryInfo({ ...order, lines:[{unit:"台",quantity:2},{unit:"件",quantity:3}],
     delivery:{batches:[{}],items:[{ordered:2,sent:2,accepted:1},{ordered:3,sent:3,accepted:3}]} });
-  assert.deepEqual(info,{label:"发齐 2 / 2 项",signed:"签齐 1 / 2 项",percent:null});
+  assert.deepEqual(info,{label:"发齐 2 / 2 项",signed:"签齐 1 / 2 项",detail:"",percent:null});
 });

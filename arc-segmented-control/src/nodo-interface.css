@@ -1,7 +1,7 @@
 /* NODO screen UI shared by the pinned sales build, engineering and costing.
    The quote print stylesheet and Arc sources remain independent. */
 @media screen {
-  :root:has(#sales-workbench, #costing) {
+  :root:has(#sales-record, #costing) {
     --workspace-font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
     --workspace-page-title-size: 20px;
     --workspace-page-title-leading: 28px;
@@ -40,7 +40,7 @@
     --avatar-ink: var(--accent);
   }
 
-  :root:has(#sales-workbench, #costing):not([data-theme="dark"]) {
+  :root:has(#sales-record, #costing):not([data-theme="dark"]) {
     --canvas: #f4f6fa;
     --canvas-glow: var(--canvas);
     --eng-card-surface: #fff;
@@ -76,7 +76,7 @@
     --rose-ink: var(--overdue);
     --rose-surface: #ffebed;
   }
-  :root:has(#sales-workbench, #costing)[data-theme="dark"] {
+  :root:has(#sales-record, #costing)[data-theme="dark"] {
     --canvas: #19181f;
     --canvas-glow: var(--canvas);
     --surface: #23232e;
@@ -112,7 +112,7 @@
     --rose-surface: #4b303e;
   }
 
-  :root:has(#sales-workbench) body .workspace-sidebar {
+  :root:has(#sales-record) body .workspace-sidebar {
     --rail-hover: var(--hover);
     --rail-current: var(--selected);
     --rail-item-font-size: 14px;
@@ -137,7 +137,7 @@
       }
     }
   }
-  :root:has(#sales-workbench, #costing) body {
+  :root:has(#sales-record, #costing) body {
     font-family: var(--workspace-font-body);
     color: var(--text);
   }
@@ -154,22 +154,31 @@
     & :is(.engineering-card-heading h2, .order-detail-section h3, .form-heading h2, .customer-editor-label h2) {
       font: 600 var(--workspace-section-size)/var(--workspace-section-leading) var(--workspace-font-body);
     }
-    & :is(.sales-record-path, .order-ledger-tools, .customer-list-tools, .price-toolbar) {
+    & :is(.order-ledger-tools, .customer-list-tools, .price-toolbar) {
       gap: var(--nodo-control-gap);
       row-gap: var(--nodo-control-gap);
       flex-wrap: wrap;
       font-size: var(--workspace-control-size);
     }
-    & .sales-record-path { color: var(--secondary); }
-    & .sales-record-path :is(button, a) { min-height: 32px; color: var(--accent); border-radius: 6px; }
-    & .sales-record-path :is(button, a):hover { background: var(--selected); }
+    & .sales-record-path {
+      gap: var(--nodo-control-gap);
+      flex-wrap: wrap;
+      color: var(--secondary);
+      font-size: var(--breadcrumb-size, var(--workspace-control-size));
+    }
+    & .sales-record-path :is(button, a) {
+      min-height: 32px;
+      color: var(--breadcrumb-link-ink, var(--accent));
+      border-radius: 6px;
+    }
+    & .sales-record-path :is(button, a):hover { background: var(--breadcrumb-hover, var(--selected)); }
     & :is(.button:not(.primary), .field input, .field select, .field textarea):not(:disabled):hover {
       border-color: var(--selected-outline);
     }
     & :is(.button, .field input, .field select, .field textarea):disabled { cursor: not-allowed; }
     & :is(.button, .field input, .field select, .field textarea, .sales-record-path a, .sales-record-path button,
       .customer-row-name, .project-trigger, .eng-task-row, .cost-record summary):focus-visible {
-      outline: 2px solid var(--focus);
+      outline: 2px solid var(--breadcrumb-link-ink, var(--focus));
       outline-offset: 2px;
     }
     & :is(.field, .form-body) :is(input, select, textarea)[aria-invalid="true"] {

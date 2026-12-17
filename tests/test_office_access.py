@@ -401,17 +401,24 @@ class OfficeAccessTests(unittest.TestCase):
         url = "/api/workspace/reviews/"
         decision = {"round": 1, "decision": "approve"}
         self.assertEqual(seller.request(queue)[0], 403)
+        self.assertEqual(seller.request(queue + "?queue=approval")[0], 403)
         self.assertEqual(seller.request(url + seller_id, data=decision, route="sales-workspace")[0], 403)
         self.assertIn(b'"canReviewQuotes":true', reviewer.request("/")[2])
+        own_reviews = BASE + "/quotes?review=status"
+        self.assertEqual(self.json(seller, own_reviews), {"reviews": [{"id": seller_id, "round": 1, "status": "approval"}]})
+        self.assertEqual(self.json(reviewer, own_reviews), {"reviews": [{"id": reviewer_id, "round": 1, "status": "approval"}]})
         visible = self.json(reviewer, queue)
         self.assertEqual({item["id"] for item in visible["reviews"]}, {seller_id})
         self.assertEqual({item["key"] for item in visible["quotes"]} & {seller_id, reviewer_id, other_team_id},
                          {seller_id, reviewer_id})
+        self.assertEqual(self.json(reviewer, queue + "?queue=approval"), {"reviews": visible["reviews"]})
         self.assertEqual(reviewer.request(url + reviewer_id, data=decision, route="sales-workspace")[0], 404)
         self.assertEqual(reviewer.request(url + other_team_id, data=decision, route="sales-workspace")[0], 404)
         self.assertEqual(self.json(reviewer, url + seller_id, data=decision, route="sales-workspace"),
                          {"status": "approved"})
         self.assertEqual(self.json(seller, "/api/quote-flow/versions")[0]["quoteId"], seller_id)
+        self.assertEqual(self.json(reviewer, queue + "?queue=approval"), {"reviews": []})
+        self.assertEqual(self.json(seller, own_reviews), {"reviews": [{"id": seller_id, "round": 1, "status": "approved"}]})
         with closing(wb.connect(self.path)) as db, db:
             db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
         self.assertEqual(reviewer.request(queue)[0], 403)

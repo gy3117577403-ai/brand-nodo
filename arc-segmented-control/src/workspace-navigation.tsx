@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  BookUser, BriefcaseBusiness, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
   FolderKanban, House, Hourglass, Inbox, Layers3, Package, PanelLeft, Search, Truck, UserRound, Wrench
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
@@ -18,7 +18,7 @@ const icons = {
 };
 
 const moduleIcons: Record<string, typeof House> = {
-  dashboard: House, all: FolderKanban, sales: FileText, orders: ClipboardList,
+  dashboard: House, reports: ChartColumn, all: FolderKanban, sales: FileText, orders: ClipboardList,
   models: DraftingCompass, prices: Package, buy: Truck,
 };
 
@@ -49,6 +49,7 @@ interface WorkspaceNavigationProps {
   dashboardHref: string;
   views: WorkspaceNavigationViews;
   tools?: WorkspaceToolsOptions;
+  flat?: boolean;
 }
 
 const narrowQuery = "(max-width: 780px)";
@@ -72,7 +73,7 @@ function plainNavigation(event: MouseEvent<HTMLAnchorElement>) {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function WorkspaceNavigation({ host, items, current, currentChildHref, dashboardHref, views, tools }: WorkspaceNavigationProps) {
+export function WorkspaceNavigation({ host, items, current, currentChildHref, dashboardHref, views, tools, flat }: WorkspaceNavigationProps) {
   const id = useId();
   const compact = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(narrowQuery).matches);
   const explicitChild = views[current]?.find(link => link.href === currentChildHref)?.href;
@@ -197,9 +198,14 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     links[Math.min(links.length - 1, Math.max(0, next))]?.focus();
   }
 
-  const entries = Array.from(new Map(items.flatMap(item =>
-    (views[item.value] ?? []).map(link => [link.href, { ...link, group: item.label, icon: icons[link.icon] }] as const)
-  )).values());
+  const entries = Array.from(new Map(items.flatMap(item => {
+    const children = views[item.value];
+    if (!children?.length) {
+      const { label, href } = item;
+      return [[href, { label, href, group: "", icon: moduleIcons[item.value] ?? ClipboardList }] as const];
+    }
+    return children.map(link => [link.href, { ...link, group: item.label, icon: icons[link.icon] }] as const);
+  })).values());
 
   function onRouteClick(event: MouseEvent<HTMLAnchorElement>) {
     if (plainNavigation(event) && compactSheet) dismissCompact(true);
@@ -296,13 +302,15 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
       </div>
 
       <nav id="workspace-navigation" className="workspace-nav" aria-label="工作台模块" onKeyDown={onNavigationKeys}>
-        {workbench && <ul className="workspace-rail-list">{renderModule(workbench)}</ul>}
-        {businessModules.length > 0 && (
-          <div className="workspace-rail-business" role="group" aria-label="业务模块">
-            <p className="workspace-rail-section-label" aria-hidden="true">业务模块</p>
-            <ul className="workspace-rail-list">{businessModules.map(renderModule)}</ul>
-          </div>
-        )}
+        {flat ? <ul className="workspace-rail-list">{items.map(renderModule)}</ul> : <>
+          {workbench && <ul className="workspace-rail-list">{renderModule(workbench)}</ul>}
+          {businessModules.length > 0 && (
+            <div className="workspace-rail-business" role="group" aria-label="业务模块">
+              <p className="workspace-rail-section-label" aria-hidden="true">业务模块</p>
+              <ul className="workspace-rail-list">{businessModules.map(renderModule)}</ul>
+            </div>
+          )}
+        </>}
         {workspaceLogin()?.role === "admin" && (
           <ul className="workspace-rail-list workspace-rail-switches" aria-label="切换工作台">
             {workspaces.map(({ key, label, href, Icon }) => (

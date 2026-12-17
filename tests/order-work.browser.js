@@ -18,10 +18,6 @@ async page => {
     await page.mouse.move(2,2);
     await page.screenshot({path:"order-work-"+name+".jpg", quality:90, animations:"disabled"});
   };
-  const menu = async key => {
-    await action("more").click();
-    await page.locator(".ow-menu [data-ow="+key+"]").click();
-  };
   async function switchAccount(from,to) {
     await button("账号菜单，"+from).click();
     await page.getByRole("menuitem",exact("切换账号")).click();
@@ -53,7 +49,7 @@ async page => {
     await save();
     await page.evaluate(()=>workbenchAppearance.select("light"));
     await page.setViewportSize({width:1440,height:900});
-    await menu("change");
+    await action("change").click();
     await field("value",day(14));
     await field("note","客户调整接货时间，顺延四天。");
     await save();
@@ -76,7 +72,7 @@ async page => {
     await details();
     await page.locator("#order-record .detail-header").click();
     await shot("overview");
-    await menu("upload");
+    await action("upload").click();
     await input("file").setInputFiles({name:"底板标注.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64")});
     await save();
     await page.locator("#tab-updates").click();
@@ -88,11 +84,12 @@ async page => {
   }
   if (part==="edit") {
     await details();
-    await menu("edit");
+    await action("edit").click();
     await field("shipping","送货到厂");
     await field("contact","沈宁");
     await field("technicalNotes","核对柜门方向及底板开孔，以 B1 版图纸为准。");
     await field("deadline",day(3));
+    await field("due",day(12));
     const saveButton = await form.locator("[type=submit]").boundingBox();
     expect(saveButton && saveButton.y+saveButton.height<900,"固定保存栏");
     await form.locator(".ow-fields").evaluate(node=>node.scrollTop=0);
@@ -101,11 +98,8 @@ async page => {
     await form.waitFor({state:"hidden"});
     await page.goto(origin+"/project-workbench.html?scope=mine");
     await page.locator(".ol-preview").first().click();
-    await page.locator(".ow-preview").getByText("确认交期").click();
-    await page.locator(".ow-preview [name=value]").fill(day(12));
+    expect(await page.locator(".ow-preview").getByText("确认交期").count()===0,"预览没有单独的确认交期动作");
     await shot("preview");
-    await page.locator(".ow-preview [type=submit]").click();
-    await page.locator(".ow-preview [role=status]").getByText("已确认交期").waitFor();
     await page.keyboard.press("Escape");
     await details();
     await action("submit").click();
@@ -137,7 +131,7 @@ async page => {
       await save("reject");
       await switchAccount("销售主管","销售二");
       await details();
-      await menu("edit");
+      await action("edit").click();
       await field("packaging","防潮包装，送货前一天联系收货人。");
       await save();
       await action("submit").click();
@@ -156,7 +150,7 @@ async page => {
   }
   if (part==="handoff") {
     await details();
-    await menu("upload");
+    await action("upload").click();
     await input("file").setInputFiles({name:"底板孔位.txt",mimeType:"text/plain",buffer:Buffer.from("B1")});
     await save();
     await action("handoff").click();
@@ -164,7 +158,7 @@ async page => {
     await input("files").first().check();
     await shot("handoff");
     await save();
-    await menu("issue");
+    await action("issue").click();
     await field("issue","柜门标识位置");
     await input("source").selectOption("客户新要求");
     await input("person").selectOption({label:"工程一"});
@@ -199,7 +193,7 @@ async page => {
     await action("verify").click();
     await field("note","已核对标识位置。");
     await save();
-    await menu("comment");
+    await action("comment").click();
     await input("mention").selectOption({label:"销售主管"});
     await field("note","柜门标识已核对，请查收。");
     await save();

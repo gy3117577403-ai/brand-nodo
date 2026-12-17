@@ -73,8 +73,13 @@
 }
 .price-sort { margin-left: auto; }
 .price-sort select {
+  box-sizing: border-box;
   height: 37px;
-  padding: 0 7px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--workspace-control-size);
+  text-align: center;
+  text-align-last: center;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -100,22 +105,11 @@
   margin: 0 0 0 auto;
 }
 .price-experience-toolbar .price-sort { margin-left: 0; }
-.price-experience-toolbar select,
 .price-experience-toolbar input { font: inherit; font-size: var(--workspace-control-size); text-align: center; }
 .price-experience-toolbar select { min-inline-size: 104px; }
 .price-experience-toolbar .price-search { position: relative; inline-size: 100%; padding-inline: 36px; height: 37px; }
 .price-experience-toolbar .price-search svg { position: absolute; inset-inline-start: 11px; pointer-events: none; }
 .price-experience-toolbar .price-search input { height: 100%; }
-@supports (appearance: base-select) {
-  .price-experience-toolbar select {
-    position: relative;
-    align-items: center;
-    justify-content: center;
-    padding-inline: 24px;
-  }
-  .price-experience-toolbar select::picker-icon { position: absolute; inset-inline-end: 8px; }
-  .price-experience-toolbar option { text-align: start; }
-}
 .price-experience-footer {
   display: flex;
   flex-wrap: wrap;
@@ -239,8 +233,10 @@
 .price-remove { color: var(--rose-ink); }
 .price-table-link:hover, .price-quantity-link:hover { text-decoration: underline; }
 
-.price-drawer[data-side="right"] {
-  --drawer-size: min(940px, 96vw);
+.arc-workbench-theme.price-drawer-picker {
+  width: min(940px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  border-radius: 14px;
   --space-6: 20px;
   --text-lg: 19px;
 }
@@ -505,7 +501,7 @@
 @media (max-width: 760px) {
   .price-grid, .price-pick-results .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
   .price-detail-columns, .price-modal .price-detail-columns { grid-template-columns: minmax(0, 1fr); }
-  .price-drawer[data-side="right"] { --space-6: 12px; }
+  .arc-workbench-theme.price-drawer-picker { --space-6: 12px; }
   .price-viewport { height: clamp(220px, 44vh, 420px); }
   .price-modal.price-modal-model { --price-model-height: clamp(220px, 40dvh, 385px); }
   .price-modal .price-detail-info { max-height: none; }

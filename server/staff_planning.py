@@ -71,7 +71,7 @@ DESIGN = [step("技术分配", "技术交接", "分配"), step("图纸设计", "
           step("技术审核", "技术交接", "审核", avoid="图纸设计")]
 DELIVERY = [step("生产安排", "生产管理", "排产"), step("生产执行", "生产管理", "生产", True),
             step("质量检验", "质量管理", "检验"), step("备货", "发货管理", "备货", True),
-            step("发货", "发货管理", "发货"), step("签收跟进", "订单管理", "登记签收")]
+            step("发货", "发货管理", "发货")]
 FINANCE = [step("回款登记", "回款与开票", "登记回款"), step("开票登记", "回款与开票", "登记开票")]
 FLOWS = {
     "客户管理": ("customer", [step("客户负责人", "客户管理", "负责"), step("协作跟进", "客户管理", "协作", True)]),
@@ -109,10 +109,9 @@ def catalog(database, company):
             title = meta.get("subject") or meta.get("project") or meta.get("customer")
             name = str(code or qid) + (" · " + title if isinstance(title, str) and title else "")
             targets["quote"].append(dict(id=qid, name=name, team=team, code=code))
-        for oid, raw, team in db.execute("""SELECT o.id,o.snapshot,coalesce(g.team,a.team)
-                FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
-                JOIN quotes q ON q.id=v.quote_id AND q.company=o.company
-                LEFT JOIN office_quote_teams g ON g.quote_id=q.id LEFT JOIN office_accounts a ON a.id=q.owner
+        from quote_flow import ORDER_JOINS, ORDER_OWNER, ORDER_TEAM
+        for oid, raw, team in db.execute(f"""SELECT o.id,o.snapshot,coalesce({ORDER_TEAM},a.team)
+                {ORDER_JOINS} LEFT JOIN office_accounts a ON a.id={ORDER_OWNER}
                 WHERE o.company=? ORDER BY o.confirmed_at DESC""", (company,)):
             order = json.loads(raw)
             if not order.get("cancelled") and order.get("stage") != "closed":

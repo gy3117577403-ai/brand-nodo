@@ -22,7 +22,7 @@ type QueueItem = {
   reason: string; status: "approval" | "revision"; amountCents: number | null;
 };
 type Review = {
-  code: string; customer: string; subject: string; version: string; round: number; reason: string; amountCents: number;
+  code: string; customer: string; subject: string; version: string; round: number; reason: string; amountCents: number; freightCents?: number;
   lines: { key: string; name: string; fields: Specs; unitPriceCents: number;
     files: { id: string; name: string }[] }[];
 };
@@ -259,6 +259,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
             {line.fields.quoteRemark && <p>{line.fields.quoteRemark}</p>}
             {line.files.map(file => <a key={file.id} href={endpoint + "/reviews/" + panel?.id + "/drawings/" + file.id} download={file.name}>{file.name}</a>)}
           </section>)}
+          {Boolean(review.freightCents) && <p className="supervisor-total">运费 <strong>{cents(review.freightCents ?? 0)}</strong></p>}
           <p className="supervisor-total">报价总额 <strong>{cents(review.amountCents)}</strong></p>
           {returning && <label className="supervisor-reason">退回意见<textarea required autoFocus maxLength={2000} rows={4}
             value={reason} onChange={event => setReason(event.target.value)} placeholder="填写需要销售修改的内容" /></label>}
@@ -275,6 +276,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
             <h3>{line.name}</h3><p>{line.specification}</p><p>{line.quantity} {line.unit} × {cents(line.unitPriceCents)}</p>
             {line.note && <p>{line.note}</p>}
           </section>)}
+          {Boolean(version.freightCents) && <p className="supervisor-total">运费 <strong>{cents(version.freightCents ?? 0)}</strong></p>}
           <p className="supervisor-total">报价总额 <strong>{cents(version.amountCents)}</strong></p>
         </div>}
         {displayedOrder && <p>{[displayedOrder.id, displayedOrder.customer, displayedOrder.currentNode, displayedOrder.due, amount(displayedOrder.amount ?? null)].filter(Boolean).join(" · ")}</p>}

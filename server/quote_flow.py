@@ -7,6 +7,7 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+import contracts
 import customers
 
 from quote_remarks import MAX_REMARK_LENGTH
@@ -43,6 +44,26 @@ ORDER_DETAIL_SECTIONS = {
 }
 ORDER_RECORD_FIELDS = {"createdBy": 100, "createdAt": "time", "submittedBy": 100, "submittedAt": "time",
                        "updated": "time", "flowState": 100, "currentOwner": 100}
+ORDER_TABLE = """
+CREATE TABLE IF NOT EXISTS quote_sales_orders(
+    company TEXT NOT NULL, id TEXT NOT NULL, version_id TEXT REFERENCES quote_dispatches(version_id),
+    confirmed_at TEXT NOT NULL, snapshot TEXT NOT NULL, direct_contract TEXT,
+    direct_owner TEXT, direct_team TEXT, direct_customer TEXT,
+    PRIMARY KEY(company,id), UNIQUE(company,direct_contract),
+    FOREIGN KEY(company,direct_contract) REFERENCES contract_documents(company,id),
+    CHECK ((version_id IS NOT NULL AND direct_contract IS NULL) OR
+           (version_id IS NULL AND direct_contract IS NOT NULL AND direct_owner IS NOT NULL AND direct_team IS NOT NULL))
+);
+"""
+ORDER_VERSION_INDEX = "CREATE INDEX IF NOT EXISTS quote_sales_orders_by_version ON quote_sales_orders(version_id)"
+ORDER_JOINS = """FROM quote_sales_orders o
+    LEFT JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
+    LEFT JOIN quotes q ON q.id=v.quote_id AND q.company=o.company
+    LEFT JOIN office_quote_teams g ON g.quote_id=q.id"""
+ORDER_OWNER = "coalesce(q.owner,o.direct_owner)"
+ORDER_TEAM = "coalesce(g.team,o.direct_team)"
+ORDER_HEADER = "coalesce(q.header,json_object('customerId',o.direct_customer))"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quote_versions(
     id TEXT PRIMARY KEY, company TEXT NOT NULL, quote_id TEXT NOT NULL REFERENCES quotes(id),
@@ -61,12 +82,28 @@ CREATE TABLE IF NOT EXISTS quote_followups(
 );
 CREATE INDEX IF NOT EXISTS quote_followups_by_version ON quote_followups(version_id);
 CREATE TABLE IF NOT EXISTS quote_order_sources(company TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS quote_sales_orders(
-    company TEXT NOT NULL, id TEXT NOT NULL, version_id TEXT NOT NULL REFERENCES quote_dispatches(version_id),
-    confirmed_at TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY(company,id)
-);
-CREATE INDEX IF NOT EXISTS quote_sales_orders_by_version ON quote_sales_orders(version_id);
-"""
+""" + ORDER_TABLE + ORDER_VERSION_INDEX + ";"
+
+
+def ensure_order_sources(db):
+    if "direct_contract" in {row[1] for row in db.execute("PRAGMA table_info(quote_sales_orders)")}:
+        return
+    db.execute("PRAGMA foreign_keys=OFF")
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if "direct_contract" in {row[1] for row in db.execute("PRAGMA table_info(quote_sales_orders)")}:
+                return
+            db.execute(ORDER_TABLE.replace("quote_sales_orders(", "quote_sales_orders_migrating(", 1))
+            db.execute("""INSERT INTO quote_sales_orders_migrating(company,id,version_id,confirmed_at,snapshot)
+                          SELECT company,id,version_id,confirmed_at,snapshot FROM quote_sales_orders""")
+            db.execute("DROP TABLE quote_sales_orders")
+            db.execute("ALTER TABLE quote_sales_orders_migrating RENAME TO quote_sales_orders")
+            db.execute(ORDER_VERSION_INDEX)
+            for table in ("quote_sales_orders", "order_work", "order_files"):
+                need(not db.execute(f"PRAGMA foreign_key_check({table})").fetchone(), "订单来源迁移校验失败。")
+    finally:
+        db.execute("PRAGMA foreign_keys=ON")
 
 
 def require_role(role):
@@ -115,8 +152,29 @@ def cabinet_quantity(fields):
     return float(total)
 
 
-def review_total(lines):
-    total = 0
+def checked_freight_cents(value):
+    need(type(value) is int and 0 <= value <= 100_000_000_000, "运费须为有效的非负金额。")
+    return value
+
+
+def checked_product_freight(value, line_ids):
+    need(isinstance(value, dict) and set(value).issubset(line_ids), "运费对应的产品已变化，请刷新。", 409)
+    return {key: cents for key, amount in value.items() if (cents := checked_freight_cents(amount))}
+
+
+def checked_product_discounts(value, line_ids):
+    need(isinstance(value, dict) and set(value).issubset(line_ids), "折扣对应的产品已变化，请刷新。", 409)
+    need(all(type(factor) in (int, float) and 0 <= factor <= 1 for factor in value.values()),
+         "产品折扣系数须在 0 到 1 之间。")
+    return value
+
+
+def draft_freight_total(settings):
+    return settings.get("freightCents", 0) + sum(settings.get("productFreightCents", {}).values())
+
+
+def review_total(lines, freight_cents=0):
+    total = freight_cents
     for line in lines:
         price = line.get("unitPriceCents")
         qty = line["fields"]["quantity"]
@@ -213,7 +271,14 @@ def import_approved_versions(db, company, owner, data):
                 if line["lineId"] not in notes and line.get("note") == "":
                     line.pop("note")
         need(len({line["lineId"] for line in lines}) == len(lines), "批准版明细重复。")
-        amount = sum(line["amountCents"] for line in lines)
+        freight = checked_freight_cents(entry.get("freightCents", 0))
+        line_ids = {line["lineId"] for line in lines}
+        product_freight = checked_product_freight(entry.get("productFreightCents", {}), line_ids)
+        product_discounts = checked_product_discounts(entry.get("productDiscountFactors", {}), line_ids)
+        need(sum(product_freight.values()) <= freight, "产品运费大于已批准的运费合计。")
+        factor = entry.get("discountFactor")
+        need(factor is None or type(factor) in (int, float) and 0 <= factor <= 1, "整单折扣系数无效。")
+        amount = sum(line["amountCents"] for line in lines) + freight
         need(amount <= 9_007_199_254_740_991, "批准版金额超出范围。")
         snapshot = encoded({
             "customer": required_text(entry.get("customer"), 200, "批准版客户"),
@@ -221,6 +286,10 @@ def import_approved_versions(db, company, owner, data):
             "material": string(entry.get("material"), 200), "process": string(entry.get("process"), 200),
             "validUntil": iso_time(entry["validUntil"], "报价截止时间") if entry.get("validUntil") else None,
             "lines": lines, "amountCents": amount,
+            **({"freightCents": freight} if freight else {}),
+            **({"productFreightCents": product_freight} if product_freight else {}),
+            **({"productDiscountFactors": product_discounts} if product_discounts else {}),
+            **({"discountFactor": factor} if factor is not None else {}),
         })
         values = (snapshot, approved_at, approver, approval_ref)
         if prior:
@@ -280,6 +349,13 @@ def version_view(db, row, detail=False):
         (row["company"], row["quote_id"]),
     ).fetchone()[0]
     version_decision = latest_version_decision(db, row)
+    sales_order = db.execute(
+        """SELECT o.id FROM quote_sales_orders o JOIN quote_versions v
+           ON v.id=o.version_id AND v.company=o.company WHERE o.company=? AND v.quote_id=?
+           AND NOT coalesce(json_extract(o.snapshot,'$.cancelled'),0)
+           ORDER BY (v.id=?) DESC,o.confirmed_at DESC,o.id LIMIT 1""",
+        (row["company"], row["quote_id"], row["id"]),
+    ).fetchone()
     contract = generated_contract(db, row)
     review = approved_review(db, row["quote_id"], row["number"], row["approved_at"])
     selection = snapshot.get("selection")
@@ -292,6 +368,7 @@ def version_view(db, row, detail=False):
     alias = customers.report_profile(db, row["company"], header.get("customerId"))["alias"]
     summary = {
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
+        **({"salesOrderId": sales_order["id"]} if sales_order else {}),
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
         "customerAlias": alias, "cabinetQuantity": cabinet_count,
@@ -299,6 +376,7 @@ def version_view(db, row, detail=False):
         "submittedAt": review["submitted_at"] if review else None,
         "material": snapshot["material"], "process": snapshot["process"], "validUntil": snapshot["validUntil"],
         "amountCents": snapshot["amountCents"], "lineCount": len(snapshot["lines"]), "firstLine": first,
+        **({"freightCents": snapshot["freightCents"]} if snapshot.get("freightCents") else {}),
         "approvedAt": row["approved_at"], "approvedBy": row["approved_by"], "approvalRef": row["approval_ref"],
         "approvalRequired": not row["approval_ref"].startswith("DIRECT-"),
         "dispatch": None if not sent else {
@@ -315,6 +393,9 @@ def version_view(db, row, detail=False):
     if detail:
         summary.update({
             "lines": snapshot["lines"], "followups": followups,
+            **({"productFreightCents": snapshot["productFreightCents"]} if snapshot.get("productFreightCents") else {}),
+            **({"productDiscountFactors": snapshot["productDiscountFactors"]} if snapshot.get("productDiscountFactors") else {}),
+            **({"discountFactor": snapshot["discountFactor"]} if "discountFactor" in snapshot else {}),
             "quoteOutput": header.get("versionQuoteOutputs", {}).get(row["id"]),
         })
         if "selection" in snapshot:
@@ -333,23 +414,21 @@ def get_version(db, company, owner, version_id):
 def sales_orders(db, company, owner=None, *, team=None):
     if not db.execute("SELECT 1 FROM quote_order_sources WHERE company=?", (company,)).fetchone():
         return None
-    sql = """SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,q.owner,
-                    json_extract(q.header,'$.customerId') AS customer_id
-             FROM quote_sales_orders o JOIN quote_versions v ON v.id=o.version_id AND v.company=o.company
-             JOIN quotes q ON q.id=v.quote_id AND q.company=v.company WHERE o.company=?"""
+    sql = f"""SELECT o.id,o.snapshot,o.confirmed_at,v.id AS version_id,v.number,q.id AS quote_id,q.code,
+                     {ORDER_OWNER} AS owner, json_extract({ORDER_HEADER},'$.customerId') AS customer_id
+              {ORDER_JOINS} WHERE o.company=?"""
     params = (company,) if owner is None else (company, owner)
     if owner is not None:
         actor = getattr(db, "principal", None)
         if actor and actor.role == "sales" and actor.id == owner:
-            sql += """ AND (q.owner=? OR EXISTS(
-                SELECT 1 FROM order_work w JOIN office_quote_teams g ON g.quote_id=q.id
-                WHERE w.company=o.company AND w.number=o.id AND g.team=?
+            sql += f""" AND ({ORDER_OWNER}=? OR EXISTS(
+                SELECT 1 FROM order_work w WHERE w.company=o.company AND w.number=o.id AND {ORDER_TEAM}=?
                 AND json_extract(w.document,'$.assignee')=? AND json_extract(o.snapshot,'$.stage')!='closed'))"""
             params += (actor.team, owner)
         else:
-            sql += " AND q.owner=?"
+            sql += f" AND {ORDER_OWNER}=?"
     if team is not None:
-        sql += " AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?)"
+        sql += f" AND {ORDER_TEAM}=?"
         params += (team,)
     result = []
     for row in db.execute(sql + " ORDER BY o.confirmed_at DESC,o.id", params):
@@ -360,7 +439,7 @@ def sales_orders(db, company, owner=None, *, team=None):
             **snapshot, "id": row["id"], "owner": row["owner"], "confirmedOn": row["confirmed_at"],
             **({"customerId": row["customer_id"]} if row["customer_id"] else {}),
             "sourceQuote": {"quoteId": row["quote_id"], "code": row["code"], "version": f'V{row["number"]}',
-                            "versionId": row["version_id"]},
+                            "versionId": row["version_id"]} if row["version_id"] else {},
         })
     if getattr(db, "principal", None):
         import order_work
@@ -509,12 +588,14 @@ def import_sales_orders(db, company, manifest):
     need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
          and isinstance(manifest.get("orders"), list), "实际销售订单清单格式无效。")
     numbers = set()
+    versions = set()
     for item in manifest["orders"]:
         need(isinstance(item, dict), "销售订单格式无效。")
         order_id = required_text(item.get("id"), 100, "销售订单编号")
         need(order_id not in numbers, "销售订单编号重复。")
         numbers.add(order_id)
         version_id = uid(item.get("versionId"))
+        versions.add(version_id)
         sent = db.execute(
             """SELECT d.occurred_at,v.snapshot,q.header FROM quote_dispatches d
                JOIN quote_versions v ON v.id=d.version_id AND v.company=d.company
@@ -539,6 +620,8 @@ def import_sales_orders(db, company, manifest):
         snapshot = {"name": string(item.get("name"), 200) or quote["subject"], "customer": quote["customer"],
                     "stage": stage, "amount": amount / 100 if amount is not None else None, "due": due,
                     "currentNode": string(item.get("currentNode"), 100), "cancelled": cancelled}
+        if "freightCents" in item:
+            snapshot["freightCents"] = checked_freight_cents(item["freightCents"])
         for field in ("type", "contractNumber"):
             if field in item:
                 snapshot[field] = string(item[field], 100)
@@ -552,6 +635,11 @@ def import_sales_orders(db, company, manifest):
         if not previous:
             customers.check_business(db, company, json.loads(sent["header"]))
         old_snapshot = json.loads(previous["snapshot"]) if previous else {}
+        if "contractNumber" not in item and old_snapshot.get("contractNumber"):
+            snapshot["contractNumber"] = old_snapshot["contractNumber"]
+        reserved = contracts.reserved_contract(db, company, order_id)
+        if reserved and old_snapshot.get("contractNumber") == reserved:
+            need(snapshot.get("contractNumber") == reserved, f"{order_id} 已关联审核通过的合同 {reserved}。", 409)
         saved_details = {key: old_snapshot[key] for key in ORDER_RECORD_FIELDS if key in old_snapshot}
         snapshot.update(order_detail_fields(saved_details, item, ORDER_RECORD_FIELDS))
         for key, fields in ORDER_DETAIL_SECTIONS.items():
@@ -578,6 +666,12 @@ def import_sales_orders(db, company, manifest):
                ON CONFLICT(company,id) DO UPDATE SET confirmed_at=excluded.confirmed_at,snapshot=excluded.snapshot""",
             (company, order_id, version_id, confirmed, encoded(snapshot)),
         )
+    for version_id in versions:
+        contract = generated_contract(db, {"company": company, "id": version_id})
+        if contract:
+            document = json.loads(contract["snapshot"])
+            if contracts.approval_state(document) == "approved":
+                contracts.attach_order(db, company, contract["id"], document)
     db.execute("INSERT OR IGNORE INTO quote_order_sources(company) VALUES(?)", (company,))
 
 
@@ -628,12 +722,17 @@ def latest_version_decision(db, row):
 
 def generated_contract(db, row):
     return db.execute(
-        "SELECT id FROM contract_documents WHERE company=? AND json_extract(snapshot,'$.sourceQuote.versionId')=? LIMIT 1",
-        (row["company"], row["id"]),
+        """SELECT d.id,d.snapshot FROM contract_documents d
+           WHERE d.company=? AND (json_extract(d.snapshot,'$.sourceQuote.versionId')=?
+           OR EXISTS (SELECT 1 FROM contract_order_links l
+                      JOIN quote_sales_orders o ON o.company=l.company AND o.id=l.order_id
+                      WHERE l.company=d.company AND l.contract_id=d.id AND o.version_id=?))
+           ORDER BY d.id LIMIT 1""",
+        (row["company"], row["id"], row["id"]),
     ).fetchone()
 
 
-def generate_contract(db, company, owner, version_id, _data):
+def generate_contract(db, company, owner, version_id, data):
     row = version_rows(db, company, owner, version_id)
     need(not is_demo_quote(json.loads(row["header"])), "演示报价不能生成合同。", 409)
     if generated_contract(db, row):
@@ -641,54 +740,107 @@ def generate_contract(db, company, owner, version_id, _data):
     outcome = latest_version_decision(db, row)
     need(dispatch_row(db, row) and outcome and outcome["outcome"] == "won",
          "请先登记客户确认本版报价。", 409)
+    template, upload = contracts.template_input(data)
     version = version_view(db, row, detail=True)
+    order = contracts.related_order(db, company, {"sourceQuote": {"versionId": row["id"]}})
+    need(not order or not order[1].get("contractNumber"), "已有生效的关联合同，请从销售订单查看。", 409)
+    create_quote_contract(db, company, owner, row, version, order, template=template, upload=upload)
+    return version_view(db, row, detail=True)
+
+
+def from_sales_order(db, company, owner, order_id, order_ids=None, *, contract_id=None, revision=None, project=None):
+    if not contract_id:
+        order_id = required_text(order_id, 100, "订单编号")
+    if order_ids is None and not contract_id:
+        order_ids = [order_id]
+    return contracts.save_order_contract(db, company, owner, order_id, order_ids, contract_id, revision, project)
+
+
+def create_quote_contract(db, company, owner, row, version, order=None, *, template="company", upload=None):
     contract_id = "HT-" + row["id"].upper()
+    lines = version["lines"]
+    total = version["amountCents"]
+    freight = version.get("freightCents", 0)
+    order_fields = {}
+    if order:
+        order_id, snapshot = order
+        need(snapshot.get("amount") is not None and snapshot.get("lines"), "请先核对订单金额与订货明细。", 409)
+        total = round(snapshot["amount"] * 100)
+        freight = snapshot.get("freightCents", 0)
+        lines = []
+        for line in snapshot["lines"]:
+            need(line.get("unit") and line.get("quantity", 0) > 0 and
+                 line.get("unitPrice") is not None and line.get("amount") is not None,
+                 "请先补齐订单明细的单位、数量、单价和金额。", 409)
+            lines.append({**line, "specification": line.get("specification", ""),
+                          "unitPriceCents": round(line["unitPrice"] * 100), "amountCents": round(line["amount"] * 100)})
+        need(sum(line["amountCents"] for line in lines) + freight == total,
+             "订单明细与合同总价待核对。", 409)
+        order_fields = {"sourceOrderId": order_id}
     document = {
-        "customer": version["customer"], "project": version["subject"], "status": "待核对",
-        "amount": version["amountCents"] / 100, "ownerName": version["owner"],
+        "customer": version["customer"], "project": version["subject"], "status": "待提交审核",
+        "review": {"state": "draft", "revision": 0},
+        "amount": total / 100, "ownerName": version["owner"],
+        **order_fields, **({"freightCents": freight} if freight else {}),
         "sourceQuoteNumber": version["code"],
         "sourceQuote": {"quoteId": version["quoteId"], "versionId": version["id"], "version": version["version"]},
         "generatedOn": current_time(),
-        "lines": [{key: line[key] for key in
-                   ("name", "specification", "quantity", "unit", "unitPriceCents", "amountCents")}
-                  for line in version["lines"]],
+        "template": template,
+        **({"customerTemplate": {"name": upload[0], "size": len(upload[2])}} if upload else {}),
+        "lines": [{**{key: line[key] for key in
+                    ("name", "specification", "quantity", "unit", "unitPriceCents", "amountCents")},
+                   **({"note": line["note"]} if line.get("note") else {})}
+                  for line in lines],
         "reviewIssues": [],
     }
     digest = hashlib.sha256(row["snapshot"].encode()).hexdigest()
     db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
                (company, contract_id, owner, digest, encoded(document)))
-    db.execute(
-        """UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.contractNumber',?)
-           WHERE company=? AND version_id=? AND NOT json_extract(snapshot,'$.cancelled')
-           AND coalesce(json_extract(snapshot,'$.contractNumber'),'')=''""",
-        (contract_id, company, row["id"]),
-    )
-    return version_view(db, row, detail=True)
+    if upload:
+        db.execute("INSERT INTO contract_template_files(company,contract_id,name,mime,content) VALUES(?,?,?,?,?)",
+                   (company, contract_id, *upload))
+    return contract_id
+
+
+def next_sales_order_id(db, company):
+    # The caller holds the write transaction while allocating and inserting the order.
+    highest = db.execute(
+        """SELECT COALESCE(MAX(CAST(substr(id,4) AS INTEGER)),0) FROM quote_sales_orders
+           WHERE company=? AND id GLOB 'PO-[0-9]*' AND substr(id,4) NOT GLOB '*[^0-9]*'""", (company,),
+    ).fetchone()[0]
+    return f"PO-{highest + 1:05d}"
 
 
 def convert_to_sales_order(db, company, owner, version_id, data):
-    """Register a confirmed source order against the exact approved version."""
+    """Convert the exact approved quote version, or link an explicitly supplied legacy number."""
     row = version_rows(db, company, owner, version_id)
     need(not is_demo_quote(json.loads(row["header"])), "演示报价不能转为销售订单。", 409)
     outcome = latest_version_decision(db, row)
     need(dispatch_row(db, row) and outcome and outcome["outcome"] == "won",
          "请先登记实际发出和客户对本版报价的确认。", 409)
-    order_id = required_text(data.get("id"), 100, "来源订单编号")
-    order = db.execute(
+    supplied_id = "id" in data
+    order_id = required_text(data.get("id"), 100, "来源订单编号") if supplied_id else None
+    existing_orders = db.execute(
         """SELECT id,version_id,snapshot FROM quote_sales_orders
            WHERE company=? AND (id=? OR version_id=?) ORDER BY (id=?) DESC""",
         (company, order_id, row["id"], order_id),
-    ).fetchall()
-    for existing in order:
-        snapshot = json.loads(existing["snapshot"])
+    )
+    for existing in existing_orders:
+        cancelled = json.loads(existing["snapshot"])["cancelled"]
         if existing["id"] == order_id:
-            need(existing["version_id"] == row["id"] and not snapshot["cancelled"],
+            need(existing["version_id"] == row["id"] and not cancelled,
                  "该来源订单编号已被使用或已撤销，请核对原单。", 409)
             return {"id": order_id}
-        need(snapshot["cancelled"], "本版报价已关联销售订单，请更新后查看原订单。", 409)
+        if not cancelled:
+            need(not supplied_id, "本版报价已关联销售订单，请更新后查看原订单。", 409)
+            return {"id": existing["id"]}
 
     customers.check_business(db, company, json.loads(row["header"]))
-    approved = {line["lineId"]: line for line in json.loads(row["snapshot"])["lines"]}
+    due = order_detail_fields({}, {"due": required_text(data.get("due"), 10, "承诺交期")}, {"due": "date"})["due"]
+    approved_snapshot = json.loads(row["snapshot"])
+    product_freight = approved_snapshot.get("productFreightCents", {})
+    freight = approved_snapshot.get("freightCents", 0) - sum(product_freight.values())
+    approved = {line["lineId"]: line for line in approved_snapshot["lines"]}
     quantities = data.get("quantities")
     need(isinstance(quantities, dict) and 0 < len(quantities) <= len(approved), "请填写实际订货数量。")
     lines = []
@@ -697,16 +849,17 @@ def convert_to_sales_order(db, company, owner, version_id, data):
         need(line and type(quantity) in (int, float) and 0 < quantity <= line["quantity"],
              "订货数量须大于零，且不得超过该版报价的可转数量。")
         amount = (Decimal(str(quantity)) * line["unitPriceCents"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        freight += product_freight.get(line_id, 0)
         lines.append({
             **{key: line[key] for key in ("name", "specification", "unit", "unitPriceCents")},
             "quantity": quantity, "amountCents": int(amount),
             **({"drawingVersion": line["revision"]} if line.get("revision") else {}),
         })
-    contract = generated_contract(db, row)
-    source_order = {"id": order_id, "versionId": row["id"], "confirmedOn": data.get("confirmedOn"),
-                    "lines": lines, "amountCents": sum(line["amountCents"] for line in lines)}
-    if contract:
-        source_order["contractNumber"] = contract["id"]
+    if order_id is None:
+        order_id = next_sales_order_id(db, company)
+    source_order = {"id": order_id, "versionId": row["id"], "confirmedOn": data.get("confirmedOn"), "due": due,
+                    "lines": lines, "amountCents": sum(line["amountCents"] for line in lines) + freight,
+                    **({"freightCents": freight} if freight else {})}
     import_sales_orders(db, company, {"schemaVersion": 1, "orders": [source_order]})
     return {"id": order_id}
 

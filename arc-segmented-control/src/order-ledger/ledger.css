@@ -1,13 +1,4 @@
 /* Order-specific density and states, using the workspace's light and dark tokens. */
-#project-workbench .order-summary:has(#order-ledger-metrics:not([hidden])) {
-  gap: 12px 16px;
-  padding: 14px 18px;
-  & .sales-filters { min-width: 0; max-width: 100%; }
-  & .sales-rate { min-width: 86px; padding-inline: 16px 0; }
-  & .sales-rate dt { font-size: 12px; line-height: 18px; }
-  & .sales-rate dd strong { font-size: 21px; line-height: 28px; letter-spacing: -.015em; }
-  & .sales-rate:has(#order-ledger-amount) { min-width: 138px; }
-}
 #project-workbench #order-ledger-tools { align-items: center; flex-wrap: nowrap; }
 #project-workbench #order-ledger-tools .ol-tool { gap: 6px; padding: 0 10px; color: var(--secondary); white-space: nowrap; }
 #project-workbench #order-ledger-tools .ol-tool:is([aria-expanded=true], :hover, :has(b)) {
@@ -149,7 +140,7 @@
   & .ol-columns span { font-size: 12px; color: var(--muted); margin-inline-end: 6px; }
 }
 @keyframes ol-appear { from { transform: translateY(-3px); opacity: 0; } }
-.arc-workbench-theme.ol-drawer[data-side=right] {
+.arc-workbench-theme.ol-drawer:is([data-side=right], .ol-preview-dialog) {
   --drawer-size: min(490px, 100vw);
   --space-6: clamp(16px, 2vw, 24px);
   --surface: var(--raised);
@@ -227,11 +218,6 @@
   & .sales-output-actions { flex-wrap: wrap; }
 }
 @media (max-width: 1230px) {
-  #project-workbench .order-summary:has(#order-ledger-metrics:not([hidden])) {
-    & .sales-rate { min-width: 0; padding-inline-start: 10px; }
-    & .sales-rate dd strong { font-size: 17px; line-height: 23px; }
-    & .sales-rate:has(#order-ledger-amount) { min-width: 0; }
-  }
   #project-workbench #order-ledger-tools .ol-tool { padding: 0 9px; }
   #workarea .queue-header:has(.order-field-picker:not([hidden])) .order-list-tools { gap: 6px; }
 }
@@ -243,12 +229,6 @@
     grid-template-columns: minmax(0,1fr) auto;
     & .order-list-tools { grid-area: 2 / 1 / 3 / -1; justify-content: start; }
     & .search { flex: 1; max-width: none; }
-  }
-  #project-workbench .order-summary:has(#order-ledger-metrics:not([hidden])) {
-    align-items: center;
-    & #order-ledger-metrics { order: -1; margin: 0; gap: 16px; width: 100%; }
-    & .sales-rate { padding-inline-start: 16px; display: flex; align-items: baseline; gap: 9px; }
-    & .sales-rate:first-child { padding-inline-start: 0; border: 0; }
   }
 }
 @media (max-width: 825px) {
@@ -262,4 +242,19 @@
 @media (prefers-reduced-motion: reduce) {
   .ol-panel, .ol-loading::before { animation: none; }
   .ol-preview { transition: none; }
+}
+
+.arc-workbench-theme.ol-drawer.ol-preview-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(780px, calc(100dvh - 32px));
+  height: auto;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
 }

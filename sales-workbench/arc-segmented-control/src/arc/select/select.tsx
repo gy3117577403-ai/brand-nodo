@@ -17,6 +17,7 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<typeof Select
   placeholder?: string;
   id?: string;
   className?: string;
+  popupClassName?: string;
   options: { value: string; label: string; disabled?: boolean; icon?: ReactNode }[];
 }
 
@@ -30,7 +31,7 @@ const valueRoll: Variants = {
 const valueFade: Variants = { enter: { opacity: 0 }, center: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, exit: { opacity: 0, transition: { duration: motionTokens.duration.instant } } };
 
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
-  { label, hideLabel, align = "start", description, placeholder = "Select an option", options, id, className, disabled, onValueChange, ...rootProps },
+  { label, hideLabel, align = "start", description, placeholder = "Select an option", options, id, className, popupClassName, disabled, onValueChange, ...rootProps },
   ref,
 ) {
   const generatedId = useId();
@@ -68,7 +69,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
           </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
         <SelectPrimitive.Portal>
-          <SelectPrimitive.Content className={`arc-workbench-theme nodo-option-panel ${styles.content}`} position="popper" sideOffset={8} align={align} collisionPadding={12}>
+          <SelectPrimitive.Content className={["arc-workbench-theme nodo-option-panel", styles.content, popupClassName].filter(Boolean).join(" ")} position="popper" sideOffset={8} align={align} collisionPadding={12}>
             <SelectPrimitive.Viewport className="nodo-option-scroll">
               {options.map((option) => (
                 <SelectPrimitive.Item key={option.value} value={option.value} disabled={option.disabled} className="nodo-option-item">

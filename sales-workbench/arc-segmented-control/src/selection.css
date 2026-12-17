@@ -344,7 +344,6 @@
   color: var(--blue-ink);
   background: var(--well);
 }
-.sel-quantity-source { margin: 0 0 10px !important; font-size: 13px; color: var(--secondary); }
 .sel-reason {
   font-size: 13px;
   margin: 0 0 12px !important;
@@ -415,6 +414,8 @@
   display: flex;
   gap: 3px;
 }
+.sel-dimension-tools > .sel-field-tools { position: static; }
+.sel-dimension-tools > .sel-field-tools:empty { display: none; }
 .sel-field-tools button {
   padding: 1px 3px;
   color: var(--muted);

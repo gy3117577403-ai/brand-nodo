@@ -125,9 +125,12 @@ export function SpecForm({
     }).catch(() => { /* The local material list is available offline. */ });
     return () => { active = false; };
   }, []);
-  const materialOptions = f.material && !materials.some(item => item.value === f.material)
-    ? [...materials, { value: f.material, label: f.material + "（原记录）", disabled: true }]
-    : materials;
+  const ae = cabinet && (f.model === "AE-101" || f.model === "AE-202");
+  // An uncoded price catalog cannot supply grade options. AE only uses the grade to select a BOM family.
+  const grades = ae && !materials.length ? localMaterials : materials;
+  const materialOptions = f.material && !grades.some(item => item.value === f.material)
+    ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
+    : grades;
   const doorTitleId = useId();
   const changed = (key: "material" | "finish" | "color") => f[key] !== savedFields[key];
   const finishOptions = f.finish && !finishes.some(item => item.value === f.finish)

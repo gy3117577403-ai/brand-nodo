@@ -19,7 +19,11 @@ async page => {
     const search = tab.locator("#project-search");
     const scroll = tab.locator("#table-scroll");
     const sort = key => tab.locator('[data-ol-sort="' + key + '"]');
-    const quick = text => tab.locator("#order-status-scope button").filter({ hasText: text }).click();
+    const quick = async text => {
+      await click("筛选");
+      await tab.locator(".ol-panel fieldset button").filter({ hasText: text }).click();
+      await click("应用筛选");
+    };
     const ids = () => rows.evaluateAll(items => items.map(item => item.dataset.project));
     const count = async n => assert(await rows.count() === n, "订单行数应为 " + n + "，实际 " + await rows.count());
     const visit = async (query, n) => {
@@ -73,18 +77,37 @@ async page => {
       assert((await rows.locator(".ol-money").first().textContent()) === amounts.at(-1), "降序");
       await sort("amount").click();
       assert((await ids())[0] === "PO-2612-118", "还原原始顺序");
-      await tab.getByRole("link", { name: "我的订单" }).click();
+      await visit("view=dashboard#home-pipeline", 11);
+      const section = tab.locator("#home-pipeline");
+      const view = section.getByRole("group", { name: "订单流转视图" });
+      const cards = section.locator(".order-flow-card");
+      const expected = (await ids()).sort();
+      assert(!await section.locator(".order-summary").count(), "工作台无统计行");
+      await view.getByRole("button", { name: "看板" }).click();
+      await cards.first().waitFor();
+      const actual = await cards.evaluateAll(list => list.map(card => card.dataset.orderId).sort());
+      assert(JSON.stringify(actual) === JSON.stringify(expected), "表格与看板订单一致");
+      await search.fill(expected[0]);
+      await cards.nth(1).waitFor({ state: "detached" });
+      assert(await cards.first().getAttribute("data-order-id") === expected[0], "看板搜索");
+      await cards.first().click();
+      await tab.locator("#order-record-list").click();
+      await section.locator(".order-flow-card:focus").waitFor();
+      await view.getByRole("button", { name: "表格" }).click();
+      await count(1);
+      assert(await search.inputValue() === expected[0], "看板返回后保留查询");
+      await click("清除筛选");
       await count(11);
       await search.fill("没有匹配项");
       await count(0);
       await click("清除筛选");
       await count(11);
-      assert(await tab.locator("#order-list-title").innerText() === "我的订单" && tab.url().includes("scope=mine"), "清除不越界");
-      checks.push("三态金额排序，主管清除筛选留在我的订单");
+      assert(await tab.locator("#order-list-title").innerText() === "订单列表" && tab.url().includes("view=dashboard"), "清除不越界");
+      checks.push("三态金额排序，主管切换看板后保留个人订单范围");
     }
     if (start === "all" || start === "navigation") {
       await visit("scope=all", 33);
-      await rows.first().locator("td").nth(1).click();
+      await rows.first().locator(".ol-preview").click();
       const drawer = tab.locator(".ol-drawer");
       await drawer.waitFor();
       assert(await button("上一张订单").isDisabled(), "第一张禁止向前");
@@ -99,26 +122,30 @@ async page => {
       await click("打开订单详情");
       await tab.locator("#order-record-code").getByText("PO-2612-116", { exact: true }).waitFor();
       await drawer.waitFor({ state: "hidden" });
-      assert(await tab.locator("#order-record .detail-tabs [role=tab]:visible").count() === 6, "六个页签");
-      await click("查看合同与评审");
-      await tab.locator("#detail-body").getByText("合同校对").waitFor();
-      for (const [label, content] of [["产品明细","订货明细"],["生产与交付","设计任务分配"],["回款与开票","财务登记"],
-        ["动态与附件","随单附件"],["概览","来源报价"]]) {
-        await tab.getByRole("tab", { name: label, exact: true }).click();
-        await tab.locator("#detail-body").getByText(content, { exact: true }).first().waitFor();
+      const detail = tab.locator("#detail-body");
+      await click("查看订单审核");
+      await detail.getByText("是否通过", { exact: true }).or(detail.getByText("订单审核", { exact: true })).first().waitFor();
+      for (const [id, label, content] of [
+        ["agreement","合同履约","合同信息"], ["products","流程明细","订货明细"],
+        ["design","设计任务分配","设计任务分配"], ["execution","生产与交付","交付进度"],
+        ["finance","财务登记","财务登记"], ["updates","动态与附件","随单附件"], ["overview","概览","来源报价"]
+      ]) {
+        const action = tab.locator("#tab-" + id);
+        assert(await action.innerText() === label, label + "入口");
+        await action.click();
+        await detail.getByText(content, { exact: true }).first().waitFor();
       }
-      await click("显示全部字段");
-      assert(await tab.locator("#order-lines-scroll [data-field=code]").first().isVisible(), "展开产品字段");
-      await click("收起扩展字段");
+      assert(await tab.locator("#order-lines-scroll [data-field=code]").first().isVisible(), "默认显示全部订货字段");
+      assert(await tab.locator("#detail-body [data-order-line-fields]").count() === 0, "已去掉订货明细展开按钮");
       await click("下一张");
       assert(await tab.locator("#order-record-code").innerText() === "PO-2612-115", "详情翻页");
       await tab.locator("#order-record-list").click();
       await rows.nth(2).locator(".ol-preview:focus").waitFor();
-      checks.push("行预览、键盘切单、Esc 回焦、空格、六个详情页签、展开及切单、面包屑返回");
+      checks.push("行预览、键盘切单、Esc 回焦、空格、订单详情和专项视图、完整字段及切单、面包屑返回");
       await field.selectOption("lines");
       await sort("id").click();
       await count(66);
-      assert(await tab.locator("#order-ledger-count").innerText() === "33", "统计不重复");
+      assert(await tab.locator("#result-count").innerText() === "33 张订单", "统计不重复");
       const entry = rows.nth(35);
       await entry.scrollIntoViewIfNeeded();
       const pos = await scroll.evaluate(el => { el.scrollLeft = 348; return [el.scrollTop, el.scrollLeft]; });
@@ -134,6 +161,8 @@ async page => {
       await drawer.getByText("19 / 33").waitFor();
       await drawer.getByRole("button", { name: "关闭详情" }).click();
       await drawer.waitFor({ state: "hidden" });
+      await field.selectOption("overview");
+      await count(33);
       checks.push("多产品每单只统计一次、按订单切换、浏览器后退恢复明细行和双向滚动");
     }
 
@@ -204,11 +233,11 @@ async page => {
       await tab.route("**/api/quote-flow/orders", route => route.fulfill({ json: { orders: null } }));
       await tab.reload();
       await tab.getByText("订单记录尚未接入").waitFor();
-      assert(await tab.locator("#order-ledger-count").innerText() === "—", "未接入");
+      assert(await tab.locator("#result-count").innerText() === "", "未接入");
       await tab.route("**/api/quote-flow/orders", route => route.fulfill({ json: { orders: [] } }));
       await click("更新");
       await tab.getByText("暂无已转单的销售订单").waitFor();
-      assert(await tab.locator("#order-ledger-count").innerText() === "0", "已接入无记录");
+      assert(await tab.locator("#result-count").innerText() === "0 张订单", "已接入无记录");
       await tab.route("**/api/quote-flow/orders", route => route.fulfill({ status: 503, json: {} }));
       await click("更新");
       await button("重新读取").waitFor();
@@ -231,11 +260,12 @@ async page => {
       await tab.locator(".ol-copy").getByText("已复制").waitFor();
       assert(await tab.evaluate(() => window.copiedOrder === "PO-2612-118"), "仅复制编号");
       await click("下一张订单");
+      await tab.locator(".ol-drawer").getByText("PO-2612-117", { exact: true }).waitFor();
       await click("打开订单详情");
       await tab.locator(".ol-drawer").waitFor({ state: "hidden" });
-      await click("复制编号");
-      await tab.getByText("请选中订单编号手动复制").waitFor();
-      checks.push("模拟剪贴板成功和拒绝，拒绝时保留手动复制提示");
+      await tab.locator("#order-record-code").getByText("PO-2612-117", { exact: true }).waitFor();
+      assert(await tab.locator("#order-record .sales-output-actions").getByRole("button", { name: "复制编号", exact: true }).count() === 0, "订单详情无复制编号");
+      checks.push("订单快览复制订单号，订单详情操作栏无复制入口");
     }
     if (start === "all" || start === "wide") {
       await visit("scope=all", 33);
@@ -270,8 +300,11 @@ async page => {
         for (const field of ["due", "actor", "amount"]) assert(await sort(field).isVisible(), field + " 可见");
       }
       await rows.nth(3).locator(".ol-preview").click();
-      await tab.locator(".ol-drawer").waitFor();
-      await tab.mouse.click(120, 250);
+      const overlayDialog = tab.locator(".ol-drawer");
+      await overlayDialog.waitFor();
+      const bounds = await overlayDialog.boundingBox();
+      assert(bounds && bounds.x > 0, "预览左侧应能点击遮罩");
+      await tab.mouse.click(bounds.x / 2, bounds.y + bounds.height / 2);
       await tab.locator(".ol-drawer").waitFor({ state: "hidden" });
       await rows.nth(3).locator(".ol-preview:focus").waitFor();
       checks.push("1366、1172、896 宽度概览无需横向滚动，遮罩关闭并回焦");

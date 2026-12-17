@@ -3,6 +3,7 @@
 import json
 import math
 import os
+from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -51,7 +52,9 @@ def calculate(payload):
 
 def product_catalog():
     url = os.environ.get("NODO_PRODUCT_CATALOG_URL", "").strip()
-    need(url, "尚未连接产品目录。", 503)
+    if not url:
+        path = Path(__file__).resolve().parents[1] / "arc-segmented-control" / "src" / "quote-product-catalog.json"
+        return json.loads(path.read_text(encoding="utf-8"))
     address = urlsplit(url)
     need(address.hostname and not address.username and not address.password and not address.fragment
          and (address.scheme == "https"

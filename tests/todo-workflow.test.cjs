@@ -93,3 +93,120 @@ test("三条待办各自保留原单地址，并能直接打开同一原单的�
     assert.equal(stage.href, source.href);
   }
 });
+
+
+test("待发货切到下一批，发货排期只列未发的产品和数量", () => {
+  const api = vm.createContext({
+    URLSearchParams, location: { search: "" }, window: {}, document: { addEventListener() {} },
+    formatQueueDate: value => value.slice(0, 10)
+  });
+  for (const file of ["sales-workbench/workbench-home.js", "order-fulfillment.js"]) {
+    vm.runInContext(readFileSync(path.join(__dirname, "..", file), "utf8"), api);
+  }
+  const date = "2026-12-17";
+  const unit = 1_000_000;
+  const order = {
+    id: "PO-VERIFY", name: "设备配套", owner: "seller", stage: "quality", due: date,
+    work: { production: { state: "quality" } },
+    lines: [{ name: "控制柜", unit: "台" }, { name: "安装板", unit: "件" }],
+    delivery: { batches: [], items: [{ ordered: 2 * unit, planned: 0 }, { ordered: 4 * unit, planned: 0 }] }
+  };
+  const todo = () => api.salesOrderTodos({
+    orders: [order], orderTasks: [], complaints: [], deliveryRisks: [], complaintVerifications: [],
+    now: Date.parse(date + "T12:00:00+08:00")
+  }).find(task => task.activity === "shipment");
+  assert.equal(todo(), undefined);
+  order.stage = "delivery";
+  order.work.production.state = "qualified";
+  assert.match(todo().href, /execution\.promise/);
+
+  order.delivery.batches = [
+    { id: "PC-01", due: date, complete: true, parts: { 0: unit }, items: { 0: { planned: unit, sent: unit } } },
+    { id: "PC-02", due: date, complete: false, parts: { 0: unit, 1: 4 * unit },
+      items: { 0: { planned: unit, sent: unit }, 1: { planned: 4 * unit, sent: 2 * unit } } }
+  ];
+  order.delivery.items[0].planned = 2 * unit;
+  order.delivery.items[1].planned = 4 * unit;
+  const task = todo();
+  assert.match(task.href, /execution\.PC-02/);
+  assert.match(task.context, /1 批待发货/);
+
+  const host = { innerHTML: "" };
+  const calendar = api.window.NodoFulfillment({ today: () => date, esc: String });
+  calendar.shipmentSchedule(host, [order], "ready", api.shipmentTaskHref);
+  assert.doesNotMatch(host.innerHTML, /PC-01|控制柜|安装板 4 件/);
+  assert.match(host.innerHTML, /PC-02 · 安装板 2 件/);
+
+  order.shipmentAssignment = true;
+  assert.match(todo().href, /view=order-delivery&workQueue=shipment&workItem=PO-VERIFY/);
+
+  order.stage = "closed";
+  order.delivery.complete = true;
+  assert.equal(todo(), undefined);
+  calendar.shipmentSchedule(host, [], "ready", api.shipmentTaskHref);
+  assert.match(host.innerHTML, /暂无待发货订单/);
+});
+
+
+test("承诺交期改期后继续提示逾期发货批次，并定位到待发批次", () => {
+  const api = vm.createContext({ URLSearchParams, formatQueueDate: value => value.slice(0, 10) });
+  vm.runInContext(readFileSync(path.join(__dirname, "..", "sales-workbench/workbench-home.js"), "utf8"), api);
+  const now = Date.parse("2026-12-17T12:00:00+08:00");
+  const order = {
+    id: "PO-LATE-BATCH", name: "分批发货单", owner: "seller", stage: "delivery", due: "2026-12-31",
+    work: { production: { state: "qualified" } },
+    delivery: {
+      batches: [
+        { id: "PC-01", due: "2026-12-10", complete: true, items: {0: {planned: 1, sent: 1}} },
+        { id: "PC-02", due: "2026-12-15", complete: false, items: {0: {planned: 2, sent: 1}} },
+        { id: "PC-03", due: "2026-12-16", complete: false, items: {0: {planned: 1, sent: 0}} },
+        { id: "PC-04", due: "2026-12-20", complete: false, items: {0: {planned: 1, sent: 0}} }
+      ],
+      items: [{ ordered: 5, planned: 5, sent: 2 }]
+    }
+  };
+  const getRow = () => api.salesOrderTodos({
+    orders: [order], orderTasks: [], complaints: [], deliveryRisks: [], complaintVerifications: [], now
+  }).find(task => task.id === "order:PO-LATE-BATCH:execution.promise");
+  let row = getRow();
+  assert.equal(row.alert.bucket, "overdue");
+  assert.match(row.context, /逾期批次 PC-02、PC-03/);
+  assert.doesNotMatch(row.context, /PC-01|PC-04/);
+  assert.match(row.href, /execution\.PC-02$/);
+  order.delivery.batches[1].complete = true;
+  order.delivery.batches[2].complete = true;
+  row = getRow();
+  assert.notEqual(row.alert?.bucket, "overdue");
+  assert.doesNotMatch(row.context, /逾期批次/);
+  assert.match(row.href, /execution\.PC-04$/);
+});
+
+test("整单发完且还有开票余额时生成待办，开清后移除", () => {
+  const api = vm.createContext({ URLSearchParams, formatQueueDate: value => value.slice(0, 10) });
+  vm.runInContext(readFileSync(path.join(__dirname, "..", "sales-workbench/workbench-home.js"), "utf8"), api);
+  const now = Date.parse("2026-12-17T12:00:00+08:00");
+  const partial = {
+    id: "PO-INVOICE", name: "分批发货单", owner: "owner", stage: "delivery",
+    work: { active: true, ops: ["ship", "invoice"], assignee: "sales" },
+    delivery: { complete: false, shipped: 1, shipments: [{ id: "FH-01" }] },
+    finance: { total: 200_000, billed: 50_000 }
+  };
+  const todo = order => api.salesOrderTodos({
+    orders: [order], orderTasks: [], complaints: [], deliveryRisks: [], complaintVerifications: [], now
+  }).find(task => task.activity === "invoice");
+  assert.equal(todo(partial), undefined);
+
+  const shipped = { ...partial, delivery: { ...partial.delivery, complete: true } };
+  assert.match(todo(shipped).href, /view=order-finance&order=PO-INVOICE$/);
+  assert.equal(todo(shipped).assignee, "sales");
+  const invoiced = { ...shipped, finance: { ...shipped.finance, billed: 200_000 } };
+  assert.equal(todo(invoiced), undefined);
+  assert.equal(todo({ ...shipped, work: { ...shipped.work, ops: [] } }), undefined);
+  assert.equal(todo({ ...shipped, cancelled: true }), undefined);
+
+  const archived = {
+    ...partial, stage: "closed", delivery: { complete: false, shipments: [] },
+    work: { active: false, ops: ["invoice"], assignee: "historical-sales" }
+  };
+  assert.equal(todo(archived).assignee, "owner");
+});

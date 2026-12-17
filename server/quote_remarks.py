@@ -10,7 +10,8 @@ from workspace_common import need, string
 MAX_REMARK_LENGTH = 2_000_000
 MATERIALS = {"SECC": "碳钢板", "SPCC": "冷轧钢板", "SGCC": "镀锌板"}
 RAL_COLORS = {"RAL7035": "浅灰", "RAL7032": "灰", "RAL9005": "黑", "RAL9016": "白", "RAL5015": "蓝"}
-DOORS = {"SINGLE": "单开门", "DOUBLE": "双开门", "PANEL": "背板"}
+DOORS = {"SINGLE": "单开门", "DOUBLE": "双开门", "PANEL": "背板",
+         "LEFT_SINGLE": "左单门", "RIGHT_SINGLE": "右单门"}
 
 
 def configuration_remark(fields):

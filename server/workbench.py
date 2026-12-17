@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 import accounts
 import preview_accounts
 import contracts
+import contract_sheet
+import opportunities
 import customers
 import customer_desk
 import customer_recycle
@@ -90,6 +92,7 @@ STATIC = {
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
+    "/workbench-toolbar.css", "/workbench-toolbar.js",
     "/workbench-home.js",
     "/workbench-sales.js",
     "/workbench-sales-orders.js",
@@ -119,7 +122,7 @@ MIMES = {
     ".css": "text/css; charset=utf-8",
     ".woff2": "font/woff2",
 }
-MODES = {"draft", "missing", "confirmed"}
+MODES = {"draft", "confirmed"}
 FIELD_NAMES = (
     "kind",
     "model",
@@ -178,7 +181,8 @@ def init(path):
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
-                         + order_work.SCHEMA + messages.SCHEMA)
+                         + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA)
+        quote_flow.ensure_order_sources(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
             messages.initialize(db, COMPANY)
@@ -197,6 +201,11 @@ def record(db, qid):
     ).fetchone()
     need(row, "未找到此工作区的报价。", 404)
     return row
+
+
+def display_product_name(name):
+    # Legacy copies used a repeated suffix. Keep saved versions and stored line seeds intact.
+    return re.sub(r"(?:\s*（副本）)+$", "", name).rstrip() or name
 
 
 def documents(db, qid):
@@ -230,6 +239,8 @@ def documents(db, qid):
             "receipt": row["receipt"],
             "files": files.get(row["id"], []),
         }
+        if not has_official_version:
+            line["name"] = display_product_name(line["name"])
         if ("quoteRemark" not in fields and row["status"] in ("draft", "missing")
                 and not (review and review["submitted_at"])):
             line["suggestedQuoteRemark"] = quote_remarks.configuration_remark(fields)
@@ -248,6 +259,9 @@ def documents(db, qid):
         "draftDrawings": list_draft_drawings(db, qid),
         "previousDraftDrawings": list_draft_drawings(db, qid, historical=True),
     }
+    generated = doc.get("draftQuoteGenerated")
+    if generated and generated.get("lines") != [{"key": item["key"], "revision": item["revision"]} for item in lines]:
+        doc.pop("draftQuoteGenerated")
     doc["ownerId"] = quote["owner"]
     doc["hasOfficialVersion"] = has_official_version
     customer_profile = customers.report_profile(db, quote["company"], doc.get("customerId"))
@@ -257,7 +271,7 @@ def documents(db, qid):
     if review:
         snapshot = review_snapshot(doc)
         changed = snapshot != json.loads(review["previous_snapshot"])
-        amount = quote_flow.review_total(lines)
+        amount = quote_flow.review_total(lines, snapshot.get("freightCents", 0))
         doc["review"] = {
             "round": review["round"],
             "version": review["version"],
@@ -269,7 +283,7 @@ def documents(db, qid):
             "submittedAt": review["submitted_at"],
             "totalCents": amount,
             "changed": changed,
-            "ready": changed and amount is not None and all(line["status"] in ("confirmed", "submitted") for line in lines),
+            "ready": bool(lines) and changed and amount is not None and all(line["status"] in ("confirmed", "submitted") for line in lines),
         }
     return doc
 
@@ -393,7 +407,9 @@ def checked_fields(data, files, confirm):
         fields.update(series=series, variantCode=variant)
         if confirm:
             need(fields["model"], "请选择该系列支持的门型。")
-    need(fields["frontDoor"] in ("", "SINGLE", "DOUBLE"), "前门选项无效。")
+    series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", fields["model"])
+    doors = ("", "SINGLE", "DOUBLE", "LEFT_SINGLE", "RIGHT_SINGLE") if series in ("JA", "JE") else ("", "SINGLE", "DOUBLE")
+    need(fields["frontDoor"] in doors, "门型选项无效。")
     need(fields["rearDoor"] in ("", "PANEL", "SINGLE", "DOUBLE"), "后门选项无效。")
     extras = data.get("extras", [])
     need(isinstance(extras, list) and len(extras) <= 300, "自制件清单无效。")
@@ -447,7 +463,7 @@ def checked_fields(data, files, confirm):
                 "请核对材质、板厚和工艺要求。",
             )
         else:
-            need(fields["model"] or fields["requirements"], "请填写产品型号或需求说明。")
+            need(fields["model"] or fields["requirements"], "请填写需求说明。")
     return fields
 
 
@@ -466,9 +482,6 @@ def save_line(db, qid, lid, data):
     )
     status = data.get("status")
     need(status in MODES, "选型状态无效。")
-    reason = string(data.get("reason"))
-    if status == "missing":
-        need(reason, "请填写待补资料。")
     quick_review = bool(review and review["quick"])
     fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review)
     if status == "confirmed" and quick_review:
@@ -480,9 +493,10 @@ def save_line(db, qid, lid, data):
         fields["reviewUnitPriceCents"] = price
     engineering.before_selection_change(db, qid, lid, doc["owner"])
     quote_bom.capture(db, COMPANY, qid, fields, line["fields"].get("materialBom"))
+    legacy_missing = status == "draft" and line["status"] == "missing"
     db.execute(
         "UPDATE lines SET fields=?,status=?,revision=revision+1,reason=?,updated=? WHERE quote_id=? AND id=?",
-        (encoded(fields), status, reason if status == "missing" else "", now(), qid, lid),
+        (encoded(fields), "missing" if legacy_missing else status, line["reason"] if legacy_missing else "", now(), qid, lid),
     )
     return documents(db, qid)
 
@@ -737,15 +751,70 @@ def delete_draft(db, qid, data):
     return {"id": qid}
 
 
+def clear_draft_contents(db, qid, data):
+    quote = quote_ledger.record(db, COMPANY, qid, False)
+    need(quote["state"] == "active", "只有日常报价中的草稿可以清空。", 409)
+    check = draft_deletion(db, qid)
+    need(data.get("token") == check["token"], "报价已更新，请刷新后重新确认清空。", 409)
+
+    header = json.loads(quote["header"])
+    settings = header.get("draftQuoteOutput", {})
+    header["draftQuoteOutput"] = {"revision": settings.get("revision", 0) + 1, "edits": {}}
+    header.pop("draftQuoteGenerated", None)
+    db.execute("DELETE FROM files WHERE quote_id=?", (qid,))
+    db.execute("DELETE FROM lines WHERE quote_id=?", (qid,))
+    db.execute("DELETE FROM draft_drawings WHERE quote_id=? AND company=? AND owner=?", (qid, COMPANY, db.owner))
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    quote_ledger.log(db, qid, "清空报价内容", str(len(check["lines"])), "0")
+    return documents(db, qid)
+
+
 def latest_review(db, qid):
     return db.execute(
         "SELECT * FROM quote_review_rounds WHERE quote_id=? ORDER BY round DESC LIMIT 1", (qid,)
     ).fetchone()
 
 
+def own_quote_review_states(db):
+    rows = db.execute(
+        """SELECT q.id, r.round,
+                  CASE WHEN EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id) THEN 'approved'
+                       WHEN r.submitted_at IS NOT NULL THEN 'approval'
+                       ELSE 'revision' END AS status
+           FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
+           WHERE q.company=? AND q.owner=?
+             AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
+             AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')""",
+        (COMPANY, db.owner),
+    )
+    return [dict(row) for row in rows]
+
+
+def pricing_series(fields):
+    code = fields.get("series") or (fields.get("model") if fields.get("kind") == "cabinet" else "")
+    return re.sub(r"_(?:SINGLE|DOUBLE)$", "", string(code, 100).upper())
+
+
+def saved_product_discount(pricing, key, series):
+    legacy = pricing.get("productDiscountFactors", {}).get(key, pricing.get("discountFactor"))
+    return pricing.get("seriesDiscountFactors", {}).get(series, legacy)
+
+
 def review_snapshot(doc):
+    pricing = doc.get("draftQuoteOutput", {})
+    freight = quote_flow.draft_freight_total(pricing)
+    discounts = dict(pricing.get("productDiscountFactors", {}))
+    series_factors = pricing.get("seriesDiscountFactors", {})
+    for line in doc["lines"]:
+        series = pricing_series(line["fields"])
+        if series in series_factors:
+            discounts[line["key"]] = series_factors[series]
     return {
         "code": doc["code"], "customer": doc["customer"],
+        **({"freightCents": freight} if freight else {}),
+        **({"productFreightCents": pricing["productFreightCents"]} if pricing.get("productFreightCents") else {}),
+        **({"productDiscountFactors": discounts} if discounts else {}),
+        **({"discountFactor": pricing["discountFactor"]} if "discountFactor" in pricing else {}),
         "lines": [
             {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
             for line in doc["lines"]
@@ -817,6 +886,24 @@ def check_sales_review_fields(fields):
     need(quantity == int(quantity) and fields.get("unit") == "台", "柜体数量须按台填写正整数。")
 
 
+def prepared_sales_lines(db, doc, submitted, *, confirm=False):
+    for line, item in calculation_rows(doc, submitted):
+        configuration = line["fields"] if line["status"] == "submitted" else item.get("configuration")
+        need(isinstance(configuration, dict), "报价配置无效。请刷新后重试。", 409)
+        quote_bom.guard_price(line["fields"])
+        fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted")
+        quote_remarks.set_remark(fields, configuration, line["fields"])
+        fields["unit"] = "台"
+        check_sales_review_fields(fields)
+        priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", []),
+                         "purchased": fields["catalogParts"].get("auxiliary", [])}
+        yield line, {"fields": priced_fields, "factor": item["factor"]}
+
+
+def sales_result_unit_cents(row):
+    return int((Decimal(str(row["amount"])) * 100 / row["quantity"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def submit_sales_review(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
@@ -832,29 +919,16 @@ def submit_sales_review(db, qid, data):
              and generated.get("lines") == [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
              and generated.get("outputRevision", 0) == settings.get("revision", 0),
              "请按当前明细重新生成报价单后再提交。", 409)
-    checked = []
-    for line, item in calculation_rows(doc, data.get("lines")):
-        quote_bom.guard_price(line["fields"])
+    checked = list(prepared_sales_lines(db, doc, data.get("lines")))
+    for line, _ in checked:
         if line.get("engineering"):
             engineering.costing_review(db, qid, line)
-        configuration = item.get("configuration")
-        if line["status"] == "submitted":
-            configuration = line["fields"]
-        need(isinstance(configuration, dict), "报价配置无效。")
-        fields = selection_fields(db, qid, line, configuration)
-        quote_remarks.set_remark(fields, configuration, line["fields"])
-        fields["unit"] = "台"
-        check_sales_review_fields(fields)
-        # Verify the exact saved catalogue selections, using the sales price path only.
-        priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", []),
-                         "purchased": fields["catalogParts"].get("auxiliary", [])}
-        checked.append((line, {"fields": priced_fields, "factor": item["factor"]}))
     result = quick_quote.calculate_sales(db, COMPANY, checked)
     at = now()
     for (line, item), row in zip(checked, result["lines"]):
         fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
         edits = settings.get("edits", {}).get(line["key"], {})
-        unit = int((Decimal(str(row["amount"])) * 100 / row["quantity"]).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        unit = sales_result_unit_cents(row)
         fields["reviewUnitPriceCents"] = edits.get("unitPriceCents", unit)
         if "note" in edits:
             fields["quoteRemark"] = edits["note"]
@@ -875,9 +949,11 @@ def submit_sales_review(db, qid, data):
             db.execute("UPDATE lines SET fields=?,status='confirmed',revision=revision+1,reason='',updated=? WHERE quote_id=? AND id=?",
                        (encoded(fields), at, qid, line["key"]))
     updated = documents(db, qid)
-    need(quote_flow.review_total(updated["lines"]) is not None, "整单报价金额无效。")
-    snapshot = review_snapshot(updated)
+    need(quote_flow.review_total(updated["lines"], quote_flow.draft_freight_total(settings)) is not None, "整单报价金额无效。")
     header = json.loads(quote["header"])
+    product_discounts = {line["key"]: item["factor"] for line, item in checked}
+    header["draftQuoteOutput"] = {"revision": 0, "edits": {}, **settings, "productDiscountFactors": product_discounts}
+    snapshot = review_snapshot({**updated, "draftQuoteOutput": header["draftQuoteOutput"]})
     header["salesApprovalFlow"] = True
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     encoded_snapshot = encoded(snapshot)
@@ -889,6 +965,48 @@ def submit_sales_review(db, qid, data):
     return documents(db, qid)
 
 
+def save_confirmed_configurations(db, doc, checked, at):
+    revisions = []
+    for line, item in checked:
+        revision = line["revision"]
+        fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
+        original = line["fields"]
+        before_parts = {kind: parts for kind, parts in original.get("catalogParts", {}).items() if parts}
+        after_parts = {kind: parts for kind, parts in fields["catalogParts"].items() if parts}
+        changed = {**fields, "catalogParts": after_parts} != {**original, "catalogParts": before_parts}
+        if line["status"] != "submitted" and (line["status"] != "confirmed" or changed):
+            if line.get("engineering"):
+                engineering.before_selection_change(db, doc["id"], line["key"], doc["owner"])
+            db.execute("UPDATE lines SET fields=?,status='confirmed',revision=revision+1,reason='',updated=? "
+                       "WHERE quote_id=? AND id=?", (encoded(fields), at, doc["id"], line["key"]))
+            revision += 1
+        revisions.append({"key": line["key"], "revision": revision})
+    return revisions
+
+
+def confirm_sales_calculation(db, qid, data):
+    doc = documents(db, qid)
+    need(doc["ownerId"] == db.owner, "只能确认本人负责的报价。", 403)
+    need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
+    checked = list(prepared_sales_lines(db, doc, data.get("lines"), confirm=True))
+    pricing_update = data.get("pricing")
+    if pricing_update is None:
+        result = quick_quote.calculate_sales(db, COMPANY, checked)
+        save_confirmed_configurations(db, doc, checked, now())
+        return {"selection": documents(db, qid), "result": result}
+
+    need(isinstance(pricing_update, dict), "报价设置格式无效。")
+    # The quote transaction also covers newly confirmed series and the final calculation.
+    save_confirmed_configurations(db, doc, checked, now())
+    selection = save_quote_pricing(db, qid, pricing_update)
+    pricing = selection.get("draftQuoteOutput", {})
+    for line, item in checked:
+        factor = saved_product_discount(pricing, line["key"], pricing_series(item["fields"]))
+        if factor is not None:
+            item["factor"] = factor
+    return {"selection": selection, "result": quick_quote.calculate_sales(db, COMPANY, checked)}
+
+
 def mark_quote_generated(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
@@ -898,13 +1016,20 @@ def mark_quote_generated(db, qid, data):
         quote_bom.require_business(quote_bom.selected(line["fields"]))
     revisions = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
     output_revision = doc.get("draftQuoteOutput", {}).get("revision", 0)
-    need(revisions and data.get("lines") == revisions and data.get("outputRevision") == output_revision,
-         "报价明细已变化，请重新生成。", 409)
+    rows = data.get("lines")
+    need(revisions and isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+         and [{"key": row.get("key"), "revision": row.get("revision")} for row in rows] == revisions
+         and data.get("outputRevision") == output_revision, "报价明细已变化，请重新生成。", 409)
     signature = data.get("signature")
     need(isinstance(signature, str) and 0 < len(signature) <= 512 * 1024, "报价单核算信息无效。")
+    at = now()
+    if rows != revisions:
+        checked = list(prepared_sales_lines(db, doc, rows))
+        quick_quote.calculate_sales(db, COMPANY, checked)
+        revisions = save_confirmed_configurations(db, doc, checked, at)
     header = json.loads(quote["header"])
-    header["draftQuoteGenerated"] = {"at": now(), "signature": signature, "lines": revisions,
-                                    "outputRevision": output_revision}
+    header["draftQuoteGenerated"] = {"at": at, "signature": signature, "lines": revisions,
+                                     "outputRevision": output_revision}
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     return documents(db, qid)
 
@@ -1007,6 +1132,83 @@ def insert_draft_line(db, qid, key, seed, configuration=None):
     )
 
 
+def invalidate_generated_sheet(db, qid, removed=None):
+    header = json.loads(record(db, qid)["header"])
+    header.pop("draftQuoteGenerated", None)
+    output = header.get("draftQuoteOutput")
+    if output and removed:
+        changed = False
+        for field in ("edits", "productFreightCents", "productDiscountFactors"):
+            if removed in output.get(field, {}):
+                del output[field][removed]
+                changed = True
+        if changed:
+            output["revision"] += 1
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+
+
+def copy_product(db, qid, line, data):
+    key = str(uuid.uuid4())
+    seed = line_seed({**line, "originLineKey": None}, line["number"] + 1)
+    source = data.get("fields", line["fields"])
+    fields = selection_fields(db, qid, line, source)
+    # Fork the server-validated snapshot. A copied line owns its own revision history.
+    if sheet := fields.get("materialBom"):
+        fields["materialBom"] = dict(sheet, document=key, revision=1, actor=quote_bom.actor_name(db), created=now())
+        quote_bom.capture(db, COMPANY, qid, fields, None)
+    quote_remarks.set_remark(fields, source, line["fields"])
+    # Only the active drawings belong to the new selection. Its evidence must use its own IDs.
+    file_ids = {file["id"]: str(uuid.uuid4()) for file in line["files"]}
+    for point in fields.get("evidence", {}).values():
+        point["file"] = file_ids[point["file"]]
+    db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
+               (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", now()))
+    for file in line["files"]:
+        fid = file_ids[file["id"]]
+        db.execute("INSERT INTO files SELECT ?,quote_id,?,?,content FROM files WHERE quote_id=? AND line_id=? AND id=?",
+                   (fid, key, encoded({**file, "id": fid}), qid, line["key"], file["id"]))
+    return key
+
+
+def change_product(db, qid, data):
+    doc = documents(db, qid)
+    need(doc["ownerId"] == db.owner, "只能修改本人负责的报价。", 403)
+    need(not doc["hasOfficialVersion"], "此报价已有正式版本。", 409)
+    require_review_editable(doc.get("review"))
+    lines = doc["lines"]
+    need(all(not item["receipt"] and (item["status"] != "submitted" or doc.get("review")) for item in lines),
+         "已交核算，不能更改产品列表。", 409)
+    keys = [line["key"] for line in lines]
+    need(data.get("lines") == [{"key": line["key"], "revision": line["revision"]} for line in lines],
+         "产品列表已变化，请刷新后再操作。", 409)
+    key = uid(data.get("key"))
+    need(key in keys, "这张报价中没有该产品。", 404)
+    index = keys.index(key)
+    line = lines[index]
+    action = data.get("action")
+    if action == "copy":
+        need(len(keys) < 1000, "本报价最多支持 1000 项产品。")
+        keys.insert(index + 1, copy_product(db, qid, line, data))
+    elif action == "delete":
+        need(not line.get("engineering"), "该产品已有技术交接记录，不能删除。", 409)
+        db.execute("DELETE FROM files WHERE quote_id=? AND line_id=?", (qid, key))
+        db.execute("DELETE FROM lines WHERE quote_id=? AND id=?", (qid, key))
+        keys.pop(index)
+    elif action == "move":
+        target = data.get("index")
+        need(type(target) is int and 0 <= target < len(keys), "目标位置无效。")
+        if index == target:
+            return doc
+        keys.insert(target, keys.pop(index))
+    else:
+        raise Problem(400, "产品操作无效。")
+    for number, lid in enumerate(keys, 1):
+        db.execute("UPDATE lines SET ordinal=?,seed=json_set(seed,'$.number',?) "
+                   "WHERE quote_id=? AND id=? AND ordinal<>?", (number, number, qid, lid, number))
+    invalidate_generated_sheet(db, qid, key if action == "delete" else None)
+    return documents(db, qid)
+
+
 def append_product(db, qid, data):
     record(db, qid)
     review = latest_review(db, qid)
@@ -1030,6 +1232,7 @@ def append_product(db, qid, data):
     ).fetchone()
     need(count < 1000, "本报价最多支持 1000 项产品。")
     insert_draft_line(db, qid, key, line_seed(data, last + 1))
+    invalidate_generated_sheet(db, qid)
     return documents(db, qid)
 
 
@@ -1075,6 +1278,92 @@ def preview_remark(db, qid, lid, data):
     need(line, "此报价没有这项明细。", 404)
     need(line["revision"] == data.get("revision"), "此明细已更新，请重新载入。", 409)
     return {"remark": quote_remarks.configuration_remark(selection_fields(db, qid, line, data.get("fields")))}
+
+
+def save_quote_pricing(db, qid, data, *, legacy=False):
+    quote = record(db, qid)
+    need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
+    doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
+    need(not doc["hasOfficialVersion"], "报价已有批准版本，报价设置只读。", 409)
+    header = json.loads(quote["header"])
+    previous = header.get("draftQuoteOutput", {"revision": 0, "edits": {}})
+    need(type(data.get("revision")) is int and data["revision"] == previous["revision"],
+         "报价单已被更新，请刷新后再保存报价设置。", 409)
+    pricing = dict(previous)
+    discount_changes = {}
+    if legacy:
+        need(not previous.get("productFreightCents"), "请按产品保存运费。", 409)
+        cents = quote_flow.checked_freight_cents(data.get("freightCents"))
+        if cents != previous.get("freightCents", 0):
+            pricing["freightCents"] = cents
+    else:
+        if "productFreightCents" in data:
+            line_ids = {line["key"] for line in doc["lines"]}
+            product_freight = quote_flow.checked_product_freight(data["productFreightCents"], line_ids)
+            if product_freight or "productFreightCents" in previous:
+                pricing["productFreightCents"] = product_freight
+        replace_legacy_freight = data.get("replaceLegacyFreight", False)
+        need(type(replace_legacy_freight) is bool, "运费设置无效。")
+        if replace_legacy_freight:
+            need("productFreightCents" in data and previous.get("freightCents", 0) > 0,
+                 "运费已更新，请刷新后再保存。", 409)
+            pricing.pop("freightCents", None)
+        need(not {"discountFactor", "productDiscountFactors"} & data.keys(), "请刷新页面后按系列保存折扣。", 409)
+        series_by_line = {line["key"]: pricing_series(line["fields"]) for line in doc["lines"]}
+        series_changes = data.get("seriesDiscountFactors", {})
+        need(isinstance(series_changes, dict) and set(series_changes) <= (set(series_by_line.values()) - {""}),
+             "报价单的产品系列已变化，请核对选型后再保存。", 409)
+        need(all(type(factor) in (int, float) and 0 <= factor <= 1 for factor in series_changes.values()),
+             "系列折扣系数须在 0 到 1 之间。")
+        if series_changes:
+            pricing["seriesDiscountFactors"] = {**previous.get("seriesDiscountFactors", {}), **series_changes}
+            discount_changes = {key: series_changes[series] for key, series in series_by_line.items()
+                                if series in series_changes
+                                and series_changes[series] != saved_product_discount(previous, key, series)}
+    quote_flow.checked_freight_cents(quote_flow.draft_freight_total(pricing))
+    if pricing == previous:
+        return doc
+    changed_lines = [line for line in doc["lines"] if line["key"] in discount_changes]
+    if changed_lines:
+        overrides = dict(pricing.get("edits", {}))
+        recalculate = [line for line in changed_lines
+                       if doc.get("review") or overrides.get(line["key"], {}).get("componentPrices")]
+        prices = {}
+        audits = {}
+        if recalculate:
+            submission = [{"key": line["key"], "revision": line["revision"], "factor": discount_changes[line["key"]],
+                           "configuration": line["fields"]} for line in recalculate]
+            checked = list(prepared_sales_lines(db, {**doc, "lines": recalculate, "draftQuoteOutput": pricing}, submission))
+            result = quick_quote.calculate_sales(db, COMPANY, checked)
+            prices = {row["id"]: sales_result_unit_cents(row) for row in result["lines"]}
+            audits = result["priceAudit"]
+        for line in changed_lines:
+            key = line["key"]
+            override = dict(overrides.get(key, {}))
+            price = prices.get(key)
+            if override.get("componentPrices"):
+                price = quick_quote.component_unit_cents(audits[key], override["componentPrices"])
+                override["unitPriceCents"] = price
+            else:
+                override.pop("unitPriceCents", None)
+            if override:
+                overrides[key] = override
+            else:
+                overrides.pop(key, None)
+            if doc.get("review") and price != line.get("unitPriceCents"):
+                fields = {**line["fields"], "reviewUnitPriceCents": price}
+                db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+                           (encoded(fields), now(), qid, key))
+        pricing["edits"] = overrides
+    header["draftQuoteOutput"] = {**pricing, "revision": previous["revision"] + 1}
+    header.pop("draftQuoteGenerated", None)
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    return documents(db, qid)
+
+
+def save_quote_freight(db, qid, data):
+    return save_quote_pricing(db, qid, data, legacy=True)
 
 
 def save_quote_output(db, qid, data):
@@ -1138,9 +1427,11 @@ def save_quote_output(db, qid, data):
             if row:
                 changes[key] = row
 
-    updated = {"revision": previous + 1, "orderNature": nature, "edits": changes}
+    updated = {**existing, "revision": previous + 1, "orderNature": nature, "edits": changes}
     if version_id is None:
         header["draftQuoteOutput"] = updated
+        if doc.get("draftQuoteGenerated"):
+            header["draftQuoteGenerated"] = {**doc["draftQuoteGenerated"], "outputRevision": updated["revision"]}
     else:
         outputs[version_id] = updated
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
@@ -1153,12 +1444,16 @@ def calculation_rows(doc, submitted):
          "请选择需要核算的整单产品。")
     by_key = {uid(item.get("key")): item for item in submitted}
     need(doc["lines"] and set(by_key) == {line["key"] for line in doc["lines"]}, "报价明细已变化，请刷新。", 409)
+    pricing = doc.get("draftQuoteOutput", {})
     for line in doc["lines"]:
         item = by_key[line["key"]]
+        configuration = item.get("configuration", item.get("fields"))
+        fields = line["fields"] if line["status"] == "submitted" or not isinstance(configuration, dict) else configuration
+        saved_factor = saved_product_discount(pricing, line["key"], pricing_series(fields))
         need(type(item.get("revision")) is int and item["revision"] == line["revision"], "选型已更新，请刷新。", 409)
         factor = item.get("factor")
         need(type(factor) in (int, float) and 0 <= factor <= 1, "折扣系数无效。")
-        yield line, item
+        yield line, {**item, "factor": saved_factor} if saved_factor is not None else item
 
 
 def calculate_quote(db, qid, data):
@@ -1205,7 +1500,7 @@ def team_quote_ids(db, team):
     )}
 
 
-def supervisor_queue(db, owners, quote_ids):
+def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
     placeholders = ",".join("?" for _ in owners)
     rows = db.execute(
         f"""SELECT q.id,q.owner,q.code,q.header,r.round,r.version,r.reason,r.returned_at,
@@ -1214,8 +1509,9 @@ def supervisor_queue(db, owners, quote_ids):
             WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
               AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
               AND NOT EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id)
+              AND (NOT ? OR r.submitted_at IS NOT NULL)
             ORDER BY r.submitted_at, q.code""",
-        (COMPANY, db.owner if db.principal else SUPERVISOR_OWNER, *owners),
+        (COMPANY, db.owner if db.principal else SUPERVISOR_OWNER, *owners, pending_only),
     )
     items = []
     for row in rows:
@@ -1229,7 +1525,7 @@ def supervisor_queue(db, owners, quote_ids):
             "subject": header.get("subject", ""), "version": row["version"], "round": row["round"],
             "submittedAt": row["submitted_at"], "returnedAt": row["returned_at"] if row["reason"] else None,
             "reason": row["reason"], "status": "approval" if snapshot else "revision",
-            "amountCents": quote_flow.review_total(snapshot["lines"]) if snapshot else None,
+            "amountCents": quote_flow.review_total(snapshot["lines"], snapshot.get("freightCents", 0)) if snapshot else None,
         })
     return items
 
@@ -1327,7 +1623,10 @@ def save_official_quote(db, quote, snapshot, number, at):
         "quoteId": qid, "number": number, "customer": snapshot["customer"], "subject": header.get("subject") or quote["code"],
         "material": snapshot["lines"][0]["fields"].get("material"),
         "approval": {"at": at, "by": db.principal.name if db.principal else SUPERVISOR, "reference": "APP-" + str(uuid.uuid4())},
-        "lines": lines,
+        "lines": lines, "freightCents": snapshot.get("freightCents", 0),
+        "productFreightCents": snapshot.get("productFreightCents", {}),
+        "productDiscountFactors": snapshot.get("productDiscountFactors", {}),
+        "discountFactor": snapshot.get("discountFactor"),
     }]}
     quote_flow.import_approved_versions(db, COMPANY, quote["owner"], approved)
     stored = db.execute("SELECT id,snapshot FROM quote_versions WHERE quote_id=? AND number=?", (qid, number)).fetchone()
@@ -1595,7 +1894,8 @@ class Handler(BaseHTTPRequestHandler):
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "quote-flow",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
-                need(0 < length <= 64 * 1024, "报价记录内容过大。", 413)
+                limit = contracts.MAX_TEMPLATE_REQUEST if parts[1] == "contract" else 64 * 1024
+                need(0 < length <= limit, "报价记录内容过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请求格式无效。", 400)
                 apply = {"dispatch": quote_flow.register_dispatch, "followups": quote_flow.add_followup,
@@ -1676,13 +1976,20 @@ class Handler(BaseHTTPRequestHandler):
                         "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
                         "Content-Security-Policy": "sandbox; default-src 'none'",
                     })
-                result = (fulfillment.assigned(db, COMPANY, self.principal) if args.get("assigned") == ["1"]
-                          else order_work.inbox(db, COMPANY, self.principal))
+                if args.get("verification") == ["1"]:
+                    result = fulfillment.verification_inbox(db, COMPANY, self.principal)
+                elif args.get("assigned") == ["1"]:
+                    result = fulfillment.assigned(db, COMPANY, self.principal)
+                elif args.get("factory") == ["1"]:
+                    result = order_work.factory_inbox(db, COMPANY, self.principal)
+                else:
+                    result = order_work.inbox(db, COMPANY, self.principal)
             else:
                 result = order_work.act(db, COMPANY, self.principal, data)
         return self.reply(200, encoded(result).encode())
 
-    def serve_sales_workspace(self, path, origin):
+    def serve_sales_workspace(self, route, origin):
+        path = route.path
         if path == WORKSPACE + "/order-rectifications":
             quote_flow.require_role(self.role)
             data = self.workspace_post(origin)
@@ -1700,10 +2007,13 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT DISTINCT owner FROM quotes WHERE company=? ORDER BY owner", (COMPANY,)
             )))))
             if path == WORKSPACE + "/supervisor" and self.command == "GET":
+                pending_only = parse_qs(route.query).get("queue") == ["approval"]
                 with db:
                     db.execute("BEGIN")
                     scope = team_quote_ids(db, self.office_team)
-                    reviews = supervisor_queue(db, owners, scope)
+                    reviews = supervisor_queue(db, owners, scope, pending_only=pending_only)
+                    if pending_only:
+                        return self.reply(200, encoded({"reviews": reviews}).encode())
                     quotes = [{**version, "ownerId": owner} for owner in owners
                               for version in quote_flow.versions(db, COMPANY, owner)
                               if scope is None or version["quoteId"] in scope]
@@ -1747,7 +2057,9 @@ class Handler(BaseHTTPRequestHandler):
                             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(json.loads(row["meta"])["name"], safe=""),
                         })
                     preview = {**snapshot, "subject": json.loads(record_row["header"]).get("subject", ""), "version": review["version"],
-                               "round": review["round"], "reason": review["reason"], "amountCents": quote_flow.review_total(snapshot["lines"])}
+                               "round": review["round"], "status": "approval", "ownerId": record_row["owner"],
+                               "submittedAt": review["submitted_at"], "reason": review["reason"],
+                               "amountCents": quote_flow.review_total(snapshot["lines"], snapshot.get("freightCents", 0))}
                     result = preview
             return self.reply(200, encoded(result).encode())
         finally:
@@ -2420,19 +2732,102 @@ class Handler(BaseHTTPRequestHandler):
         if path == WORKSPACE + "/order-work":
             return self.serve_order_work(route, origin)
         if path.startswith(WORKSPACE + "/"):
-            return self.serve_sales_workspace(path, origin)
+            return self.serve_sales_workspace(route, origin)
         if path in (quote_flow.BASE, quote_flow.ORDERS) or path.startswith(quote_flow.BASE + "/"):
             return self.serve_quote_flow(path, origin)
         if path == engineering.BASE or path.startswith(engineering.BASE + "/"):
             return self.serve_engineering(route, origin)
+        if path == opportunities.BASE:
+            need(self.principal and self.role in ("sales", "admin"), "当前账号无权使用商机管理。", 403)
+            if self.command == "GET":
+                with closing(self.connect_workspace()) as db, db:
+                    db.execute("BEGIN")
+                    result = opportunities.list_records(db, COMPANY, self.principal)
+            else:
+                need(self.command == "POST", "请选择有效的商机操作。", 405)
+                data = self.workspace_post(origin)
+                with closing(self.connect_workspace()) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = opportunities.save(db, COMPANY, self.principal, data)
+                    accounts.audit(db, self.owner, "商机办理", result["id"])
+            return self.reply(200, encoded(result).encode())
+        if path == contracts.EXPORT:
+            need(self.command == "GET" and self.principal and self.role in {"sales", "admin"},
+                 "当前账号无权导出合同。", 403)
+            contract_id = parse_qs(route.query).get("id", [""])[0]
+            with closing(self.connect_workspace()) as db:
+                row = contracts.get_document(db, COMPANY, contract_id, self.principal)
+                document = contracts.document_view(db, COMPANY, row)
+            name = quote(document["id"] + "-合同单.docx", safe="")
+            return self.reply(200, contract_sheet.render(document), contract_sheet.MIME,
+                              {"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+        if path == contracts.FROM_ORDER and self.command == "GET":
+            need(self.principal and self.role in {"sales", "admin"}, "当前账号无权办理合同。", 403)
+            params = parse_qs(route.query)
+            order_id = params.get("orderId", [""])[0]
+            contract_id = params.get("contractId", [None])[0]
+            parties = params.get("parties") == ["1"]
+            need(order_id or contract_id or parties, "请选择订单或合同。")
+            with closing(self.connect_workspace()) as db:
+                result = {"parties": contracts.signing_parties(db, COMPANY, self.owner)} if parties else (
+                    contracts.contract_order_choices(db, COMPANY, self.owner, order_id, contract_id))
+            return self.reply(200, encoded(result).encode())
+        if path in {contracts.FROM_ORDER, contracts.DISPATCH}:
+            need(self.command == "POST" and self.principal and self.role in {"sales", "admin"},
+                 "当前账号无权办理合同。", 403)
+            data = self.workspace_post(origin)
+            with closing(self.connect_workspace()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if path == contracts.FROM_ORDER:
+                    contract_id = quote_flow.from_sales_order(
+                        db, COMPANY, self.owner, data.get("orderId"), data.get("orderIds"),
+                        contract_id=data.get("contractId"), revision=data.get("revision"), project=data.get("project"),
+                    )
+                    accounts.audit(db, self.owner, "调整合同关联订单" if data.get("contractId") else "从销售订单办理合同", contract_id)
+                    result = {"id": contract_id}
+                else:
+                    result, created = contracts.record_dispatch(db, COMPANY, self.principal, data)
+                    if created:
+                        accounts.audit(db, self.owner, "登记合同发送", result["id"])
+            return self.reply(200, encoded(result).encode())
+        if path == contracts.CUSTOMER_TEMPLATE:
+            need(self.command == "GET" and self.principal and self.role in {"sales", "admin"},
+                 "当前账号无权读取客户模板。", 403)
+            contract_id = parse_qs(route.query).get("id", [""])[0]
+            with closing(self.connect_workspace()) as db:
+                name, mime, body = contracts.download_customer_template(
+                    db, COMPANY, contract_id, None if self.can_review_quotes else self.owner,
+                    team=self.office_team if self.can_review_quotes else None)
+            return self.reply(200, body, mime, {
+                "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+                "X-Content-Type-Options": "nosniff",
+            })
+        if path == contracts.REVIEW:
+            need(self.command == "POST" and self.principal and self.role in {"sales", "admin"},
+                 "当前账号无权办理合同审核。", 403)
+            data = self.workspace_post(origin)
+            with closing(self.connect_workspace()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                record = contracts.review_document(db, COMPANY, self.principal, data)
+                accounts.audit(db, self.owner, {"submit": "提交合同审核", "approve": "批准合同",
+                                                "return": "退回合同", "editTerms": "编辑合同条款",
+                                                "complete": "确认合同办结"}[data["action"]], record["id"])
+            return self.reply(200, encoded({"contract": record}).encode())
         if path == contracts.BASE:
-            need(self.role in {"sales", "admin"}, "当前岗位无权查看合同资料。", 403)
+            need(self.role in {"sales", "admin"}, "当前岗位无权访问合同资料。", 403)
+            if self.command == "POST":
+                need(self.principal, "请登录销售工作区。", 403)
+                data = self.workspace_post(origin, limit=256 * 1024)
+                with closing(self.connect_workspace()) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    record = contracts.create_direct(db, COMPANY, self.owner, self.principal.name, data)
+                    accounts.audit(db, self.owner, "提交直签合同审核", record["id"])
+                return self.reply(201, encoded({"contract": record}).encode())
             need(self.command == "GET", "合同资料接口不支持此操作。", 405)
-            db = self.connect_workspace()
-            try:
-                rows = contracts.list_documents(db, COMPANY, None if self.role == "admin" else self.owner)
-            finally:
-                db.close()
+            with closing(self.connect_workspace()) as db:
+                rows = contracts.list_documents(db, COMPANY, None if self.can_review_quotes else self.owner,
+                                               team=self.office_team if self.can_review_quotes else None,
+                                               actor=self.principal)
             return self.reply(200, encoded({"contracts": rows}).encode())
         if path == "/api/products/catalog" and self.command == "GET":
             need(self.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)
@@ -2587,6 +2982,8 @@ class Handler(BaseHTTPRequestHandler):
                 deletion = len(rest) == 2 and rest[1] == "deletion"
                 if self.command == "GET":
                     need(draft_drawings or draft_history or deletion or len(rest) <= 1, "地址无效。", 404)
+                    if not rest and parse_qs(route.query).get("review") == ["status"]:
+                        return self.reply(200, encoded({"reviews": own_quote_review_states(db)}).encode())
                     if deletion:
                         return self.reply(200, encoded(draft_deletion(db, uid(rest[0]))).encode())
                     if rest == ["deleted-drafts"]:
@@ -2662,6 +3059,10 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
+                        elif len(rest) == 2 and rest[1] == "confirm-calculation" and self.command == "POST":
+                            result = confirm_sales_calculation(db, uid(rest[0]), data)
+                            if self.principal and self.role == "sales":
+                                sales_response(result["selection"])
                         elif remark_preview:
                             result = preview_remark(db, uid(rest[0]), uid(rest[2]), data)
                         elif len(rest) == 2 and rest[1] == "submit" and self.command == "POST":
@@ -2672,10 +3073,18 @@ class Handler(BaseHTTPRequestHandler):
                             result = resubmit_quote_review(db, uid(rest[0]), data)
                         elif deletion and self.command == "POST":
                             result = delete_draft(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "clear-draft" and self.command == "POST":
+                            result = clear_draft_contents(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "pricing" and self.command == "PUT":
+                            result = save_quote_pricing(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "freight" and self.command == "PUT":
+                            result = save_quote_freight(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "quote-output" and self.command == "PUT":
                             result = save_quote_output(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "quote-generated" and self.command == "POST":
                             result = mark_quote_generated(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "products" and self.command == "POST":
+                            result = change_product(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "lines" and self.command == "POST":
                             result = append_product(db, uid(rest[0]), data)
                         elif len(rest) == 3 and rest[1] == "lines" and self.command == "PUT":

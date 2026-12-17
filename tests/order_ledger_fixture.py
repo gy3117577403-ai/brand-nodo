@@ -65,12 +65,21 @@ class Handler(BaseHTTPRequestHandler):
             page = (ROOT / "sales-workbench/project-workbench.html").read_text(encoding="utf-8")
             body = page.replace('id="nodo-account">null', 'id="nodo-account">' + json.dumps(account)).encode()
             kind = "text/html"
-        elif path.startswith(("/sales-workbench/", "/assets/")):
+        elif path.startswith(("/sales-workbench/", "/assets/")) or path in {
+            "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
+            "/workbench-toolbar.js", "/workbench-toolbar.css", "/staff-directory.css", "/staff-management.css",
+            "/staff-access.css", "/staff-accounts.css", "/staff-planning.js", "/staff-access.js",
+            "/staff-accounts.js", "/staff-management.js", "/staff-directory.js",
+        }:
             file = (ROOT / path[1:]).resolve()
             if not file.is_relative_to(ROOT) or not file.is_file() or file.suffix not in {".js", ".css", ".woff2", ".svg", ".png"}:
                 return self.send_error(404)
             body = file.read_bytes()
             kind = mimetypes.guess_type(str(file))[0] or "application/octet-stream"
+        elif path == "/api/workspace/order-work" and "verification=1" in self.path:
+            body = b'{"tasks":[], "managedVersion":1}'
+        elif path == "/api/workspace/order-work" and "factory=1" in self.path:
+            body = b'{"items":[]}'
         elif path == "/api/quote-flow/orders":
             # Include the entire set even for a sales clerk to catch client-side scope regressions.
             body = json.dumps(dict(orders=[order(i) for i in range(33)])).encode()
@@ -92,8 +101,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class LedgerServer(ThreadingHTTPServer):
+    # New tabs can request both workbench bundles and shared assets at once.
+    request_queue_size = 32
+
+
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with LedgerServer(("127.0.0.1", 0), Handler) as server:
         print(f"http://127.0.0.1:{server.server_port}/project-workbench.html?scope=all", flush=True)
         try:
             server.serve_forever()

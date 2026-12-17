@@ -173,6 +173,24 @@ class QuoteBomTests(unittest.TestCase):
         self.assertEqual(updated["revision"], 1)
         self.assertEqual(updated["units"], 10)
 
+    def test_duplicated_product_has_independent_bom_and_preserves_original_prices(self):
+        saved = self.save([self.cancel()])
+        doc = wb.documents(self.db, QUOTE)
+        revisions = [dict(key=line["key"], revision=line["revision"]) for line in doc["lines"]]
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET price='99', revision=revision+1 WHERE kind='auxiliary'")
+            result = wb.change_product(self.db, QUOTE, dict(lines=revisions, action="copy", key=LID))
+        source, copied = result["lines"][:2]
+        self.assertEqual(source["fields"]["materialBom"], saved)
+        fork = copied["fields"]["materialBom"]
+        self.assertNotEqual(fork["document"], saved["document"])
+        self.assertEqual((fork["document"], fork["revision"]), (copied["key"], 1))
+        self.assertEqual(fork["rows"], saved["rows"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM material_bom_versions WHERE document=?",
+                                        (copied["key"],)).fetchone()[0], 1)
+        with self.assertRaises(Problem):
+            wb.quote_bom.guard_price(copied["fields"])
+
     def test_tamper_stale_version_and_review_gates(self):
         self.fields.update(bomPlan=dict(check=self.preview()["check"], steps=[dict(type="add", id=B, qty=2)]))
         with self.assertRaises(Problem):

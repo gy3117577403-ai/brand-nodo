@@ -56,6 +56,10 @@ export interface QuoteVersionSummary {
   approvalRequired?: boolean;
   isExample?: boolean;
   amountCents: number;
+  freightCents?: number;
+  productFreightCents?: Record<string, number>;
+  productDiscountFactors?: Record<string, number>;
+  discountFactor?: number;
   validUntil: string | null;
   approvedAt: string;
   approvedBy: string;
@@ -112,10 +116,12 @@ export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recorde
   previousId: string | null; actualDispatch?: QuoteDispatch;
 }) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/followups", body);
-export const generateQuoteContract = (id: string) =>
-  request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/contract", {});
+export type ContractTemplateInput = { template: "company" }
+  | { template: "customer"; customerTemplate: { name: string; content: string } };
+export const generateQuoteContract = (id: string, body: ContractTemplateInput) =>
+  request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/contract", body);
 export const convertQuoteToSalesOrder = (id: string, body: {
-  id: string; confirmedOn: string; quantities: Record<string, number>;
+  confirmedOn: string; due: string; quantities: Record<string, number>;
 }) => request<{ id: string }>("/versions/" + encodeURIComponent(id) + "/order", body);
 
 const beijingOffset = 8 * 60 * 60 * 1000;

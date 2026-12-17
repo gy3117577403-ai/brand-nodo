@@ -10,7 +10,7 @@ export interface Order extends WorkbenchOrder {
   handoff?: { technicalOwner?: string; drawingDue?: string; drawingStatus?: string };
   lines?: { code?: string; name: string; specification?: string; quantity?: number; unit?: string; amount?: number }[];
   activity?: { label: string; owner?: string; startedAt?: string; completedAt?: string; note?: string }[];
-  delivery?: { shipped?: number; received?: number; batches?: unknown[]; status?: string;
+  delivery?: { shipped?: number; received?: number; batches?: unknown[]; status?: string; complete?: boolean;
     items?: { ordered: number; sent: number; accepted: number }[] };
   batches?: unknown[];
   changes?: unknown[];
@@ -112,7 +112,8 @@ export function statusKnown(order: Order, status: string, finance?: Order["finan
 }
 
 export function deliveryInfo(order: Order) {
-  const { received, shipped, status } = order.delivery ?? {};
+  const { shipped, received, status, complete } = order.delivery ?? {};
+  const progress = complete ? "全部发货" : /^(?:待|已|全部)签收$/.test(status ?? "") ? "已发货" : status ?? "";
   const lines = order.lines ?? [];
   // Never sum incompatible units or substitute a missing shipment count with zero.
   const unit = lines[0]?.unit;
@@ -120,17 +121,15 @@ export function deliveryInfo(order: Order) {
     ? lines.reduce((sum, line) => sum + line.quantity!, 0) : 0;
   const items = order.delivery?.items?.filter(row => row.ordered > 0);
   if (!total && items?.length && order.delivery?.batches?.length) {
-    return { label: "发齐 " + items.filter(row => row.sent === row.ordered).length + " / " + items.length + " 项",
-      signed: "签齐 " + items.filter(row => row.accepted === row.ordered).length + " / " + items.length + " 项",
-      percent: null };
+    return { label: "发齐 " + items.filter(row => row.sent >= row.ordered).length + " / " + items.length + " 项",
+      detail: progress, percent: null, signed: items.some(row => row.accepted > 0)
+        ? "签齐 " + items.filter(row => row.accepted >= row.ordered).length + " / " + items.length + " 项" : "" };
   }
   const valid = Number.isFinite(shipped) && shipped! >= 0 && total > 0 && shipped! <= total;
-  return {
-    label: Number.isFinite(shipped) ? "已发 " + shipped + (valid ? " / " + total + " " + unit : "") :
-      status || (Number.isFinite(received) ? "已签收 " + received : "暂无交付记录"),
-    percent: valid ? shipped! / total * 100 : null,
-    signed: Number.isFinite(received) ? "已签收 " + received + (total ? " " + unit : "") : "暂无签收记录",
-  };
+  const label = Number.isFinite(shipped) ? "已发 " + shipped + (valid ? " / " + total + " " + unit : "") :
+    progress || "暂无发货记录";
+  return { label, percent: valid ? shipped! / total * 100 : null, detail: label === progress ? "" : progress,
+    signed: received != null && received > 0 ? "已签收 " + received + (total ? " " + unit : "") : "" };
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });

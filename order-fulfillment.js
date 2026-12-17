@@ -2,17 +2,19 @@
 window.NodoFulfillment = function (kit) {
   "use strict";
   const {discuss, esc:e, today, date, openForm, field, note, select, pickFile, notify, account} = kit;
+  const invoiceOnly = typeof document !== "undefined" && document.documentElement?.dataset?.invoiceOnly === "true";
   const number = n => Number(n).toLocaleString("zh-CN", {maximumFractionDigits:6});
   const money = cents => Number.isFinite(cents) ? "¥" + (cents/100).toLocaleString("zh-CN", {
     minimumFractionDigits:2,maximumFractionDigits:2}) : "—";
   const qty = n => number(n/1000000);
   const qtyText = (n,l) => qty(n) + " " + e(l.unit);
   const steps = ["下料","折弯","焊接","装配"];
-  const labels = {delegate:"指派履约经办人",receiveProduction:"接收生产任务",step:"完成工序",inspect:"登记质检",
-    plan:"制定交付计划",ship:"创建发货单",receipt:"登记签收",replace:"核实并补发",print:"查看发货单",
+  const labels = {delegate:"指派履约经办人",receiveProduction:"接收生产任务",step:"完成工序",receiveQuality:"接收质检任务",inspect:"登记质检",
+    plan:"制定交付计划",ship:"创建发货单",print:"查看发货单",
     signContract:"确认合同签订",installment:"新增回款计划",payment:"登记回款",invoice:"登记开票",
-    reverse:"冲正",complaint:"登记客诉",caseStep:"处理客诉"};
+    reverse:"冲正",complaint:"登记客诉",caseStep:"更新客诉",caseEvidence:"上传证据"};
   const roles = {factory:"生产经办人",inspector:"质检经办人",dispatcher:"发货经办人"};
+  const caseNext = status => ({待受理:"受理客诉",处理中:"提交验证",待验证:"调整验证责任"})[status];
   const access = (o,k) => o.work.ops?.includes(k);
   const btn = (o,k,ref="",text=labels[k],primary=false) => (k==="print" || access(o,k)) ?
     `<button type="button" class="ow-btn${primary?" ow-primary":""}" data-fo="${k}" data-id="${e(o.id)}" data-key="${e(ref)}">${e(text)}</button>` : "";
@@ -25,7 +27,8 @@ window.NodoFulfillment = function (kit) {
   const attr = (label,value) => `<div><small>${label}</small><b>${value}</b></div>`;
   const badge = (s,tone="") => `<span class="fo-badge" data-tone="${tone}">${e(s)}</span>`;
   const file = id => id ? `<a download class="ow-link" href="/api/workspace/order-work?file=${encodeURIComponent(id)}">下载凭证</a>` : "";
-  const orderLink = (o,target,text,cls="ow-link") => `<a class="${cls}" data-fo-route href="?project=${encodeURIComponent(o.id)}&amp;orderTask=${encodeURIComponent(target)}">${text}</a>`;
+  const orderLink = (o,target,text,cls="ow-link",href) => `<a class="${cls}" data-fo-route href="${e(href ??
+    "?project="+encodeURIComponent(o.id)+"&orderTask="+encodeURIComponent(target))}">${text}</a>`;
   const refItem = (arr,ref) => arr?.find(x=>x.id===ref);
   const upcoming = (value,done) => !done && value && value<today() ? badge("已逾期","warn") : "";
   const dates = (key,label,value=today(),attrs="") => field(key,label,value,"date","required "+attrs);
@@ -34,7 +37,8 @@ window.NodoFulfillment = function (kit) {
   const controls = (o) => {
     const p = o.work.production;
     return btn(o,"receiveProduction","","接收生产任务",true)+
-      btn(o,"step","","完成"+steps[p?.steps.length],true)+btn(o,"inspect","","登记质检",true);
+      btn(o,"step","","完成"+steps[p?.steps.length],true)+btn(o,"receiveQuality","","接收质检任务",true)+
+      btn(o,"inspect","","登记质检",!access(o,"receiveQuality"));
   };
 
   function production(o) {
@@ -45,7 +49,7 @@ window.NodoFulfillment = function (kit) {
         w.phase==="done" ? "技术处理已完成，待本组主管指派生产、质检与发货经办人。" : "完成全部技术交接后，由本组主管指派履约经办人。";
       return card("生产跟进",assign,`<p>${message}</p>`,"production");
     }
-    const state = ({waiting:"待接收",working:"生产中",quality:"待质检",qualified:"质检通过"})[p.state];
+    const state = ({waiting:"待接收",working:"生产中",quality:p.qualityStarted?"质检中":"待接收质检",qualified:"质检完成"})[p.state];
     const timeline = steps.map((s,i)=>{
       const r=p.steps[i], active=!r && i===p.steps.length && p.state==="working";
       return `<li class="${r?"done":active?"now":""}"><span>${s}</span><small>${r?e(r.name)+" · "+date(r.at):
@@ -57,6 +61,7 @@ window.NodoFulfillment = function (kit) {
       <div class="fo-facts">${attr("计划周期",e(p.start)+" 至 "+e(p.end))}${attr("实际开始",date(p.started))}
       ${attr("生产完成",date(p.finished))}${attr("工序进度",p.steps.length*25+"%")}
       ${Object.entries(roles).filter(([k])=>names[k]).map(([k,v])=>attr(v,(window.NodoPortrait?.(w.operators?.[k],names[k],23)||"")+e(names[k]))).join("")}
+      ${p.qualityStarted?attr("质检接收",e(p.qualityReceiver)+" · "+date(p.qualityStarted)):""}
       ${p.qualified?attr("质检通过",date(p.qualified)):""}</div>
       ${(p.inspections||[]).map(x=>row(e(x.result)+" · "+e(x.by),date(x.at)+" · "+e(x.note),file(x.file))).join("")}
       <ol class="fo-track">${timeline}</ol>`,"production");
@@ -67,42 +72,58 @@ window.NodoFulfillment = function (kit) {
     if (restricted && !d.batches) return "";
     const productRows = items.map((x,i)=>`<tr><th>${line(o,i)}<small>${e(o.lines[i].specification)}</small></th>
       <td>${qtyText(x.ordered,o.lines[i])}</td><td>${qty(x.planned)}</td><td>${qty(x.sent)}</td>
-      <td>${qty(x.accepted)}</td><td>${qty(x.ordered-x.accepted)}</td></tr>`).join("");
+      <td>${qty(Math.max(0,x.ordered-x.sent))}</td></tr>`).join("");
     const table=productRows?`<div class="fo-table" tabindex="0"><table><thead><tr><th>产品</th><th>订货</th>
-      <th>已计划</th><th>净发货</th><th>签收</th><th>待交付</th></tr></thead><tbody>${productRows}</tbody></table></div>`:
+      <th>已计划</th><th>净发货</th><th>待发货</th></tr></thead><tbody>${productRows}</tbody></table></div>`:
       "<p>产品数量或单位未核实，暂不能制定交付计划。</p>";
     const plans=d.batches.map(b=>{
       const send=Object.values(b.items).some(p=>p.sent<p.planned);
-      const details=Object.entries(b.items).map(([i,p])=>`${line(o,i)}　计划 ${qtyText(p.planned,o.lines[i])} · 已发 ${qty(p.sent)} · 签收 ${qty(p.accepted)}`).join("<br>");
-      return row(`${e(b.id)}　${e(b.due)}　${b.complete?badge("已签收","ok"):upcoming(b.due,false)}`,
+      const details=Object.entries(b.items).map(([i,p])=>`${line(o,i)}　计划 ${qtyText(p.planned,o.lines[i])} · 已发 ${qty(p.sent)}`).join("<br>");
+      return row(`${e(b.id)}　${e(b.due)}　${b.complete?badge("已发齐","ok"):upcoming(b.due,false)}`,
         `${e(b.address)} · ${e(b.contact)}<br>${details}`,
         (!b.complete ? btn(o,"plan",b.id,"调整计划") : "")+(send?btn(o,"ship",b.id,"创建发货单",true):""),b.id);
     }).join("");
     const slips=d.shipments.slice().reverse().map(s=>{
-      const pending=Object.values(s.remaining||{}).some(Boolean);
       const lines=Object.entries(s.parts).map(([i,n])=>line(o,i)+" × "+qtyText(n,o.lines[i])).join("，");
       const summary=[s.sent,s.carrier,s.waybill,s.plate].filter(Boolean).map(e).join(" · ");
       const receipts=(s.receipts||[]).map(r=>row(badge(r.kind,r.kind==="签收"?"ok":r.resolved?"":"warn")+
         "　"+line(o,r.index)+" · "+qtyText(r.qty,o.lines[r.index]),
         e([r.date,r.person,r.note,r.resolved?"已核实补发 · "+r.decision:""].filter(Boolean).join(" · ")),
-        file(r.file)+(r.kind!=="签收"&&!r.resolved?btn(o,"replace",r.id):""))).join("");
-      return `<div class="fo-slip">${row(e(s.id)+"　"+e(s.plan)+upcoming(s.expected,!pending),
-        summary+" · 约定签收 "+e(s.expected)+"<br>"+lines,
-        file(s.file)+btn(o,"print",s.id)+(pending?btn(o,"receipt",s.id,"登记签收",true):""),s.id)}${receipts}</div>`;
+        file(r.file))).join("");
+      return `<div class="fo-slip">${row(e(s.id)+"　"+e(s.plan),summary+"<br>"+lines,file(s.file)+btn(o,"print",s.id),s.id)}
+        ${receipts ? `<details class="ow-box"><summary>历史回执</summary>${receipts}</details>` : ""}</div>`;
     }).join("");
-    const planBtn=items.some(x=>x.ordered>x.planned)?btn(o,"plan"):"";
-    return card("交付计划",badge(o.batchesAllowed==="是"?"允许分批":"整单交付")+planBtn,table+
-      (plans||"<p>暂无交付批次。评审通过后可制定计划，质检通过后方可发货。</p>"),"promise")+
-      card("发货与签收",`<small>${d.shipments.length} 张发货单</small>`,slips||"<p>暂无发货记录</p>");
+    const planBtn=items.some(x=>x.ordered>x.planned)?btn(o,"plan","","安排发货",o.stage==="delivery"):"";
+    return card("发货安排",badge(o.batchesAllowed==="是"?"允许分批":"整单交付")+planBtn,table+
+      (plans||(o.stage==="delivery" ? "<p>质检已通过，请填写发货日期、数量和收货信息。</p>" : "<p>暂无发货安排，质检通过后方可发货。</p>")),"promise")+
+      card("发货记录",`<small>${d.shipments.length} 张发货单</small>`,slips||"<p>暂无发货记录</p>");
   }
 
   function finance(o) {
     const f=o.finance, w=o.work;
+    if (!f?.total && invoiceOnly) return card("开票管理","","<p>暂缺可核实的正数订单金额，不能登记发票。</p>");
     if (!f?.total) return card("回款与开票","","<p>暂缺可核实的正数订单金额，不能登记收款或发票。</p>");
-    const journal=(w.entries||[]).slice().reverse().map(r=>row(
-      badge(r.kind==="payment"?"回款":"开票",r.reversal?"":"ok")+"　"+e(r.number)+"　"+money(r.cents),
-      e([r.date,r.by,r.note].filter(Boolean).join(" · "))+(r.reversal?`<br>已冲正 ${money(r.reversal.cents)} · ${date(r.reversal.at)} · ${e(r.reversal.by)} · ${e(r.reversal.note)}`:""),
-      file(r.file)+(!r.reversal?btn(o,"reverse",r.id):""),r.id)).join("");
+    const journal=(w.entries||[]).filter(r=>!invoiceOnly || r.kind==="invoice").reverse().map(r=>{
+      const title=badge(r.kind==="payment"?"回款":"开票",r.reversal?"":"ok")+"　"+e(r.number)+"　"+money(r.cents);
+      const summary=e([r.date,r.by,r.note].filter(Boolean).join(" · "))+
+        (r.reversal?`<br>已冲正 ${money(r.reversal.cents)} · ${date(r.reversal.at)} · ${e(r.reversal.by)} · ${e(r.reversal.note)}`:"");
+      const actions=file(r.file)+(!r.reversal?btn(o,"reverse",r.id):"");
+      if (r.kind!=="invoice") return row(title,summary,actions,r.id);
+      const route=new URLSearchParams({view:"order-finance",order:o.id,voucher:r.id});
+      const current=new URLSearchParams(location.search);
+      if (current.get("view")==="order-finance") {
+        for (const key of ["financeCustomer", "financeStatus"]) {
+          const value = current.get(key);
+          if (value) route.set(key, value);
+        }
+      }
+      return `<div class="fo-row" data-focus="${e(r.id)}" tabindex="-1">
+        <a class="invoice-journal-link" href="?${e(route.toString())}" aria-label="查看票据 ${e(r.number)}">
+          <strong>${title}</strong><small>${summary}</small></a><div class="fo-buttons">${actions}</div></div>`;
+    }).join("");
+    if (invoiceOnly) return card("开票记录",btn(o,"invoice","","登记开票",true),
+      `<div class="fo-facts">${attr("订单金额",money(f.total))}${attr("已开票金额",money(f.billed))}${attr("未开票金额",money(f.total-f.billed))}</div>`+
+      (journal||"<p>暂无开票凭证。</p>"),"journal");
     return card("回款与开票",btn(o,"invoice")+btn(o,"payment","","登记回款",true),
       `<div class="fo-facts">${attr("已回款",money(f.paid))}${attr("待收",money(f.total-f.paid))}
         ${attr("已开票",money(f.billed))}${attr("待开票",money(f.total-f.billed))}</div>`+
@@ -115,8 +136,11 @@ window.NodoFulfillment = function (kit) {
     return card("客诉跟进",btn(o,"complaint"), (o.work.cases||[]).slice().reverse().map(x=>row(
       e(x.issue)+"　"+badge(x.status,x.status==="已关闭"?"ok":x.severity==="高"?"warn":""),
       e([x.id,x.severity+"优先级",x.due+" 截止",x.ownerName].join(" · "))+"<br>"+e(x.description)+
+      (x.verification?`<br>验证责任 ${e(x.verification.department)} / ${e(x.verification.personName)}`:"")+
       x.timeline.slice(1).map(r=>`<br>${e(r.date)} · ${e(r.owner)} · ${e(r.label)}　${e(r.note)}`).join(""),
-      file(x.file)+(x.status!=="已关闭"?btn(o,"caseStep",x.id):""),x.id)).join("")||"<p>本单暂无客诉</p>","cases");
+      file(x.file)+(x.status==="待验证" && x.verification?.person===account?.id
+        ? `<button class="ow-btn ow-primary" type="button" data-complaint-verify="${e(x.id)}">去验证</button>`:"")+
+      (x.status!=="已关闭"?btn(o,"caseStep",x.id,caseNext(x.status)):""),x.id)).join("")||"<p>本单暂无客诉</p>","cases");
   }
   function agreement(o) {
     const w=o.work, sign=w.signature;
@@ -133,10 +157,11 @@ window.NodoFulfillment = function (kit) {
     if (!o.work.ops) return;
     if (o.work.phase==="done" && !o.work.change) {
       const toolbar=document.getElementById("ow-actions");
-      const next=controls(o)||(!o.work.production?btn(o,"delegate","","指派履约经办人",true):"");
-      const action=next||(!o.work.delivered && tab!=="execution" ?
-        '<button class="ow-btn ow-primary" type="button" data-fo-jump="execution">查看履约进度</button>':"");
-      if(action) toolbar.querySelector(".ow-primary").outerHTML=action;
+      const canArrange=o.stage==="delivery" && !access(o,"ship") && o.delivery?.items?.some(item=>item.planned<item.ordered);
+      const next=controls(o)||(canArrange?btn(o,"plan","","安排发货",true):"")||
+        (!o.work.production?btn(o,"delegate","","指派履约经办人",true):"");
+      const primary=toolbar?.querySelector(".ow-primary");
+      if(next&&primary) primary.outerHTML=next;
     }
     const risks=o.work.risks;
     const view={execution:()=>production(o)+delivery(o),finance:()=>finance(o),agreement:()=>agreement(o),
@@ -183,7 +208,7 @@ window.NodoFulfillment = function (kit) {
       ${row("运输信息",e([s.carrier,s.waybill,s.plate,s.driver,s.boxes+" 件包装"].filter(Boolean).join(" · ")))}
       <table><thead><tr><th>产品 / 规格</th><th>发货数量</th></tr></thead><tbody>
       ${Object.entries(s.parts).map(([i,n])=>`<tr><td>${line(o,i)}<br>${e(o.lines[i].specification)}</td><td>${qtyText(n,o.lines[i])}</td></tr>`).join("")}
-      </tbody></table><p>备注　${e(s.note||"—")}</p><footer>发货人　${e(s.by)}　　　收货签字　________________</footer></article>`;
+      </tbody></table><p>备注　${e(s.note||"—")}</p><footer>发货人　${e(s.by)}</footer></article>`;
     const form=openForm(o,"print",`<div class="ow-wide">${doc}</div>`,{readOnly:true,title:"发货单预览",
       extra:'<button class="ow-btn ow-primary" type="button" data-print-slip>打印发货单</button>'});
     if (!form) return;
@@ -214,6 +239,7 @@ window.NodoFulfillment = function (kit) {
         info(p.end<today()&&!start?"延期原因":"办理说明","note",p.end<today()&&!start),
         {title:name,submit:name,fields:{step:steps[p.steps.length]}});
     }
+    if (k==="receiveQuality") return show(info("接收说明"));
     if (k==="inspect") {
       const form=show(hint("装配完成于 "+date(p.finished)+"。质检通过后，已计划的产品方可发货。")+
         select("result","检验结果",["通过","退回返工"],"请选择",true)+select("step","返工起点",steps,"请选择",true)+
@@ -229,39 +255,18 @@ window.NodoFulfillment = function (kit) {
     if (k==="plan") {
       const b=refItem(o.delivery.batches,ref);
       const max=o.due?'max="'+e(o.due)+'"':"";
-      return show(dates("due","计划交期",b?.due||o.due,max)+required("contact","收货人及电话",b?.contact||[o.contact,o.phone].filter(Boolean).join(" "))+
+      return show(dates("due","计划发货日期",b?.due||o.due,max)+required("contact","收货人及电话",b?.contact||[o.contact,o.phone].filter(Boolean).join(" "))+
         required("address","收货地址",b?.address||o.address)+fieldsFor(o,b,false)+(b?info("调整原因","note",true):""),
-        {title:b?"调整交付计划 · "+ref:labels[k],submit:"保存计划"});
+        {title:b?"调整发货安排 · "+ref:"安排发货",submit:"保存发货安排"});
     }
     if (k==="ship") {
       const b=refItem(o.delivery.batches,ref);
       return show(hint(e(b.id)+" · "+e(b.due)+"<br>"+e(b.address)+" · "+e(b.contact))+
-        fieldsFor(o,b,true)+actual("sent","发货日期")+dates("expected","约定签收日期",b.due<today()?today():b.due)+
+        fieldsFor(o,b,true)+actual("sent","发货日期")+
         field("carrier","物流公司")+field("waybill","运单号")+field("plate","车牌号")+field("driver","司机及电话")+
         field("boxes","包装件数","","number",'min="1" step="1" required')+info("发货备注")+pickFile(false),{submit:"确认发货"});
     }
     if (k==="print") return preview(o,refItem(o.delivery.shipments,ref));
-    if (k==="receipt") {
-      const s=refItem(o.delivery.shipments,ref);
-      const list=Object.entries(s.remaining).filter(([,n])=>n).map(([i,n])=>({id:i,name:o.lines[i].name+" · 待签收 "+qty(n)+o.lines[i].unit}));
-      const form=show(hint(e(s.id)+" · 按明细逐笔登记。拒收、损坏或差异需主管核实后才能补发。")+
-        select("line","产品明细",list)+select("kind","本次结果",["签收","拒收","运输损坏","数量差异"],"请选择",true)+
-        field("qty","本次数量","","number",'min="0.000001" step="0.000001" required')+actual("date","签收或异常日期")+
-        required("person","签收人或反馈人")+info("情况说明")+pickFile(false),{submit:"确认登记"});
-      if (!form) return;
-      const sync=()=>{
-        const n=s.remaining[form.elements.line.value]/1e6;
-        form.elements.qty.max=n;form.elements.qty.value=n;
-      };
-      form.elements.line.onchange=sync;
-      form.elements.kind.onchange=()=>{form.elements.note.required=form.elements.kind.value!=="签收";};
-      sync();return;
-    }
-    if (k==="replace") {
-      const r=refItem(o.delivery.shipments.flatMap(s=>s.receipts),ref);
-      return show(hint(e(r.kind)+" · "+line(o,r.index)+" · "+qtyText(r.qty,o.lines[r.index])+"<br>"+e(r.note)+
-        "<br>确认后扣减本批净发货量，发货经办人可重新创建发货单。")+info("核实结果及补发原因","note",true),{submit:"开放补发"});
-    }
     if (k==="signContract") return show(hint("合同 "+e(o.contractNumber)+" · "+e(o.customer))+
       actual("date","实际签订日期")+info("签订依据（与附件至少填一项）")+pickFile(false));
     if (["installment","invoice","payment"].includes(k)) {
@@ -270,21 +275,60 @@ window.NodoFulfillment = function (kit) {
       if (k==="installment") return show(hint("可安排 "+money(limit)+" · 回款优先抵扣先到期的款项。")+
         required("title","分期名称")+dates("due","应收日期")+input,{submit:"保存计划"});
       const label=k==="payment"?"回款":"开票";
-      return show(hint("可登记 "+money(limit)+" · 保存后立即计入统计。仅登记已有凭证，不会发起收款或开具税务发票。")+
+      return show(hint("可登记 "+money(limit)+(invoiceOnly?" · 仅登记已开具的发票，保存后计入开票统计。":" · 保存后立即计入统计。仅登记已有凭证，不会发起收款或开具税务发票。"))+
         actual("date",label+"日期")+input+required("number",k==="payment"?"回款凭证号":"发票号码")+info("备注")+pickFile(false));
     }
     if (k==="reverse") {
       const r=refItem(w.entries,ref);
+      if (!r || (invoiceOnly && r.kind!=="invoice")) return notify("当前凭证不可冲正。");
       return show(hint(e(r.number)+" · "+money(r.cents)+" · "+e(r.by)+"<br>冲正后原凭证仍保留，对应金额将从统计中扣回。")+
         info("冲正原因","note",true),{title:"冲正"+(r.kind==="invoice"?"开票":"回款"),submit:"确认冲正"});
     }
-    if (k==="complaint") return show(required("title","问题摘要")+select("severity","严重度",["低","中","高"],"",true,"中")+
-      dates("due","处理截止",today(),'min="'+today()+'"')+info("客户反馈","note",true)+pickFile(false));
+    if (k==="complaint") return show(caseFields());
+    if (k==="caseEvidence") {
+      const record=refItem(w.cases,ref);
+      if (!record || record.status==="已关闭") return notify("客诉已完成或无法访问。");
+      return show(hint(e(record.id)+" · "+e(record.issue))+pickFile(true)+info("证据说明"),{submit:"上传证据"});
+    }
     if (k==="caseStep") {
       const r=refItem(w.cases,ref);
-      const next={"待受理":["受理"],"处理中":["提交验证"],"待验证":["客户确认关闭","退回处理"]}[r.status];
-      return show(hint(e(r.issue)+" · "+e(r.status)+"<br>"+e(r.description))+
-        select("move","处理结果",next,"请选择",true)+info("处理措施或客户确认依据","note",true),{submit:"保存处理记录"});
+      if (!r || r.status==="已关闭") return notify("客诉已完成或无法访问。");
+      const next={"待受理":["受理"],"处理中":["提交验证","保存处理记录"],"待验证":["调整验证责任"]}[r.status];
+      const people=w.verificationPeople ?? {};
+      const processing=r.status==="处理中";
+      const form=show(hint(e(r.issue)+" · "+e(r.status)+"<br>"+e(r.description))+
+        select("move","本次操作",next,"",true,next[0])+
+        (processing?note("根因分析","rootCause",r.rootCause ?? "",false)+
+          field("responsibleDepartment","责任部门",r.responsibleDepartment ?? "","text",'maxlength="1500"')+
+          field("responsibility","责任判定",r.responsibility ?? "","text",'maxlength="1500"')+
+          note("纠正 / 预防措施","measures",r.measures ?? "",false):"")+
+        select("verifyDepartment","验证责任部门",Object.keys(people),"选择部门",true,r.verification?.department)+
+        select("verifyPerson","验证责任人",[],"选择责任人",true)+
+        info("处理说明","note",true),{title:caseNext(r.status),submit:caseNext(r.status)});
+      if (!form) return;
+      const {move,verifyDepartment,verifyPerson}=form.elements;
+      function showVerification() {
+        const submitting=move.value==="提交验证";
+        const verifying=submitting||move.value==="调整验证责任";
+        for (const input of [verifyDepartment,verifyPerson]) {
+          input.disabled=!verifying;
+          input.parentElement.hidden=!verifying;
+        }
+        for (const key of ["rootCause","responsibleDepartment","measures"]) {
+          if (form.elements[key]) form.elements[key].required=submitting;
+        }
+        move.hidden=next.length===1;
+        move.parentElement.hidden=move.hidden;
+        form.elements.note.required=!processing;
+        form.querySelector('[type="submit"]').textContent=move.value==="受理"?"受理客诉":move.value;
+        const selected=verifyPerson.value || r.verification?.person;
+        verifyPerson.replaceChildren(new Option("选择责任人",""),
+          ...(people[verifyDepartment.value] || []).map(p=>new Option(p.name,p.id,false,p.id===selected)));
+      }
+      move.addEventListener("change",showVerification);
+      verifyDepartment.addEventListener("change",showVerification);
+      showVerification();
+      return;
     }
   }
 
@@ -300,10 +344,10 @@ window.NodoFulfillment = function (kit) {
     const list=allRisks(orders);
     host.hidden=!list.length;
     host.innerHTML=list.length ? card("履约预警 · "+list.length,
-      '<a data-fo-route class="ow-link" href="?view=order-insights&amp;focus=risks">查看全部 ›</a>',alertRows(list.slice(0,3))) : "";
+      '<a data-fo-route class="ow-link" href="?view=order-sales&amp;analysis=fulfillment&amp;focus=risks">查看全部 ›</a>',alertRows(list.slice(0,3))) : "";
   }
   const STATUS={sales:"销售",technical:"技术",production:"生产",quality:"质量",delivery:"交付",closed:"完成"};
-  const states=["待生产","生产中","待发货","部分交付","已完成"];
+  const states=["待生产","生产中","待发货","部分发货","全部发货"];
   function lane(o) {
     if (o.stage==="closed") return 4;
     if (o.work.production?.state==="waiting") return 0;
@@ -311,20 +355,20 @@ window.NodoFulfillment = function (kit) {
     if (o.stage==="delivery") return 2;
     return ["production","quality"].includes(o.stage)?1:0;
   }
-  const state={mode:"表格",month:"",search:"",from:"",to:"",owner:"",dimension:"客户",drill:null,focus:"",risk:""};
+  const hubStates=new WeakMap();
   function summaryQty(o,field) {
     const map=new Map();
-    o.delivery.items.forEach((x,i)=>map.set(o.lines[i].unit,(map.get(o.lines[i].unit)||0)+x[field]));
+    o.delivery.items.forEach((x,i)=>map.set(o.lines[i].unit,(map.get(o.lines[i].unit)||0)+field(x)));
     return [...map].map(([unit,n])=>qty(n)+" "+e(unit)).join(" · ")||"—";
   }
   function table(orders,analytics=false) {
     return `<div class="fo-table" tabindex="0"><table><thead><tr><th>订单 / 客户</th><th>负责人</th>
-      <th>交期</th><th>当前节点</th><th>${analytics?"订单金额":"净发货"}</th><th>${analytics?"已回款":"已签收"}</th><th>风险</th>
+      <th>交期</th><th>当前节点</th><th>${analytics?"订单金额":"净发货"}</th><th>${analytics?(invoiceOnly?"已开票":"已回款"):"待发货"}</th><th>风险</th>
       </tr></thead><tbody>${orders.map(o=>`<tr><th>${orderLink(o,analytics?"overview":"execution",e(o.id))}
       <small>${e(o.customer)}</small></th><td>${window.NodoPortrait?.(o.owner,o.ownerName,22)||""}${e(o.ownerName||"—")}</td><td>${e(o.due||"待确认")}</td>
       <td>${e(o.currentNode||STATUS[o.stage]||"—")}</td>
-      <td>${analytics?money(o.finance?.total):summaryQty(o,"sent")}</td>
-      <td>${analytics?money(o.finance?.paid):summaryQty(o,"accepted")}</td>
+      <td>${analytics?money(o.finance?.total):summaryQty(o,line=>line.sent)}</td>
+      <td>${analytics?money(invoiceOnly?o.finance?.billed:o.finance?.paid):summaryQty(o,line=>Math.max(0,line.ordered-line.sent))}</td>
       <td>${o.work.risks.length ? orderLink(o,"overview",badge(o.work.risks.length+" 项","warn")):"—"}</td></tr>`).join("")}
       </tbody></table></div>`;
   }
@@ -337,39 +381,87 @@ window.NodoFulfillment = function (kit) {
         <small>交期　${e(o.due||"待确认")}</small>`,"fo-tile")).join("")||"<p>暂无订单</p>"}</section>`;
     }).join("")}</div>`;
   }
-  function calendar(orders) {
+  const calendarMonth = selected => selected || today().slice(0,7);
+  function shiftCalendarMonth(selected, offset) {
+    const [year, month] = calendarMonth(selected).split("-").map(Number);
+    return offset ? new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0,7) : "";
+  }
+
+  function calendar(orders,selectedMonth,pendingHref) {
+    const pendingOnly=Boolean(pendingHref);
     const entries=new Map();
-    let missing=0;
+    const undated=[];
+    const quantities=(o,parts)=>parts.map(([i,n])=>e(o.lines[i].name)+" "+qtyText(n,o.lines[i])).join("、");
     for (const o of orders) {
       function add(day,ref,text,done) {
-        if (!day) {missing++;return;}
+        const target="execution."+ref;
+        const link=orderLink(o,target,`<b>${e(o.id)}</b><small>${text}</small>`,
+          done?"fo-day done":"fo-day",pendingHref?.(o,target));
+        if (!day) {undated.push(link);return;}
         if (!entries.has(day)) entries.set(day,[]);
-        entries.get(day).push(orderLink(o,"execution."+ref,`<b>${e(o.id)}</b><small>${text}</small>`,done?"fo-day done":"fo-day"));
+        entries.get(day).push(link);
       }
-      o.delivery.batches.forEach(b=>add(b.due,b.id,e(b.id)+" · "+Object.entries(b.parts).map(([i,n])=>
-        e(o.lines[i].name)+" "+qtyText(n,o.lines[i])).join("、"),b.complete));
-      if (!o.delivery.batches.length||o.delivery.items.some(x=>x.planned<x.ordered))
-        add(o.due,"promise",o.delivery.batches.length?"剩余待计划":"承诺交期",o.stage==="closed");
+      for (const batch of o.delivery.batches) {
+        const parts = pendingOnly
+          ? Object.entries(batch.items).filter(([,item])=>item.sent<item.planned)
+            .map(([i,item])=>[i,item.planned-item.sent])
+          : Object.entries(batch.parts);
+        if (parts.length && (!pendingOnly || !batch.complete))
+          add(batch.due,batch.id,e(batch.id)+" · "+quantities(o,parts),batch.complete);
+      }
+      const unplanned=o.delivery.items.flatMap((item,i)=>item.ordered>item.planned ? [[i,item.ordered-item.planned]] : []);
+      if (!o.delivery.batches.length || unplanned.length) {
+        const label=o.delivery.batches.length?"剩余待计划":"承诺交期";
+        const detail=pendingOnly && unplanned.length ? label+" · "+quantities(o,unplanned) : label;
+        add(o.due,"promise",detail,o.stage==="closed");
+      }
     }
-    const month=state.month||today().slice(0,7);
+    const month=calendarMonth(selectedMonth);
     const [y,m]=month.split("-").map(Number);
     const first=(new Date(y,m-1,1).getDay()+6)%7, days=new Date(y,m,0).getDate();
     return `<div class="fo-calendar-head"><button class="ow-btn" data-month="-1" aria-label="上个月">‹</button>
       <b>${y} 年 ${m} 月</b><button class="ow-btn" data-month="1" aria-label="下个月">›</button>
-      <button class="ow-btn" data-month="0">本月</button><small>按批次交期显示 · ${missing} 单未定日期</small></div>
-      <div class="fo-table"><div class="fo-calendar">${[..."一二三四五六日"].map(x=>"<b>周"+x+"</b>").join("")}
+      <button class="ow-btn" data-month="0">本月</button><small>按批次交期显示 · ${undated.length} 项未定日期</small></div>
+      <div class="fo-table" tabindex="0" role="region" aria-label="发货日历"><div class="fo-calendar">${[..."一二三四五六日"].map(x=>"<b>周"+x+"</b>").join("")}
       ${Array.from({length:first+days},(_,i)=>{
         const n=i-first+1,k=month+"-"+String(n).padStart(2,"0");
         return n<1?"<div></div>":`<div class="${today()===k?"is-today":""}"><time>${n}</time>${(entries.get(k)||[]).join("")}</div>`;
-      }).join("")}</div></div>`;
+      }).join("")}</div></div>
+      ${pendingOnly && undated.length ? `<details class="ow-box" open><summary>未定日期 · ${undated.length} 项</summary>
+        <div class="ow-stack">${undated.join("")}</div></details>` : ""}`;
   }
+  const shipmentMonths = new WeakMap();
+  function shipmentSchedule(host, orders, status, href) {
+    const state = shipmentMonths.get(host) || {month: "", markup: ""};
+    shipmentMonths.set(host, state);
+    function draw() {
+      const message = status === "loading" ? "正在读取待发货订单…" :
+        status === "unavailable" ? "暂时无法读取待发货订单，请刷新页面重试。" :
+        orders.length ? "" : "当前范围暂无待发货订单。";
+      const markup = message ? `<p class="sales-home-status" role="status">${message}</p>` : calendar(orders, state.month, href);
+      if (markup !== state.markup) {
+        host.innerHTML = markup;
+        state.markup = markup;
+      }
+    }
+    host.onclick = event => {
+      const button = event.target.closest("button[data-month]");
+      if (!button) return;
+      state.month = shiftCalendarMonth(state.month, Number(button.dataset.month));
+      draw();
+      host.querySelector(`[data-month="${button.dataset.month}"]`)?.focus({ preventScroll: true });
+    };
+    draw();
+  }
+
   const options=(list,value)=>list.map(x=>`<option ${value===x?"selected":""}>${e(x)}</option>`).join("");
   function orderDay(o) {
     return new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date(o.confirmedOn));
   }
   const sum=(items,key)=>items.reduce((acc,o)=>acc+(o.finance?.[key]||0),0);
-  function analytics(orders) {
-    const risks=allRisks(orders), total=sum(orders,"total"), paid=sum(orders,"paid"), billed=sum(orders,"billed");
+  function analytics(orders,state) {
+    const risks=allRisks(orders), total=sum(orders,"total"), billed=sum(orders,"billed");
+    const paid=invoiceOnly?0:sum(orders,"paid");
     const groups=new Map();
     const groupOf=o=>({"客户":o.customer,"销售人员":o.owner,"确认月份":orderDay(o).slice(0,7),
       "订单阶段":STATUS[o.stage]})[state.dimension]||"未记录";
@@ -383,11 +475,11 @@ window.NodoFulfillment = function (kit) {
       `<select aria-label="风险类型" data-filter="risk"><option value="">全部类型</option>${options([...new Set(risks.map(r=>r.kind))],state.risk)}</select>`,
       alertRows(matched)||"<p>当前条件下没有风险事项。</p>","risks");
     const chosen=groups.get(state.drill)||orders;
-    return `<div class="fo-metrics">${attr("订单金额",money(total))}${attr("已回款",money(paid))}
-      ${attr("待收金额",money(total-paid))}${attr("已开票",money(billed))}
+    return `<div class="fo-metrics">${attr("订单金额",money(total))}
+      ${invoiceOnly?"":attr("已回款",money(paid))+attr("待收金额",money(total-paid))}
+      ${attr("已开票",money(billed))}${invoiceOnly?attr("未开票",money(total-billed)):""}
       ${attr("已交付 / 订单",orders.filter(o=>o.stage==="closed").length+" / "+orders.length)}
       ${attr("风险订单",new Set(risks.map(r=>r.o.id)).size+" 单")}</div>
-      <p>统计按订单确认日期筛选，金额取所选订单的累计净额。缺少可核实金额的 ${orders.filter(o=>!o.finance?.total).length} 单仅计单量。风险按事项逐条列出。</p>
       ${state.focus==="risks"?alerts:""}
       ${card("订单分布",`<select aria-label="分析维度" data-filter="dimension">${options(["客户","销售人员","订单阶段","确认月份"],state.dimension)}</select>`,
         `<div class="fo-ranks">${ranking.map(([name,items])=>`<button type="button" data-drill="${e(name)}" aria-pressed="${state.drill===name}">
@@ -401,20 +493,38 @@ window.NodoFulfillment = function (kit) {
   let queue=[], refreshQueue, generation=0;
   const entry=new URLSearchParams(location.search);
   let jump=entry.get("workQueue")==="production" && entry.get("workItem");
+  async function assignedOrders() {
+    const res=await fetch("/api/workspace/order-work?assigned=1",{cache:"no-store"});
+    if(!res.ok) throw Error("履约任务读取失败");
+    return (await res.json()).orders;
+  }
+
   async function tasks(host,reopen=[]) {
     const tick=++generation;
+    const route=new URLSearchParams(location.search);
+    const shipment=route.get("workQueue")==="shipment" ? route.get("workItem") : null;
+    const ref=route.get("orderTask")?.slice("execution.".length);
     try {
-      const res=await fetch("/api/workspace/order-work?assigned=1",{cache:"no-store"});
-      if(!res.ok) throw Error("履约任务读取失败");
-      const result=await res.json();
+      const orders=await assignedOrders();
       if(tick!==generation||!host.isConnected)return;
       const expanded=new Set([...reopen,...openedTasks(host)]);
-      queue=result.orders;
-      host.hidden=!queue.length;
+      queue=shipment ? orders.filter(o=>o.id===shipment && o.work.roles.includes("发货")) : orders;
+      host.hidden=!queue.length&&!shipment;
+      if (shipment && !queue.length) {
+        host.innerHTML='<p role="status">该订单的发货任务已转派或不可访问。</p>';
+        return;
+      }
       host.innerHTML=queue.map(o=>`<details class="fo-assignment" data-queue="${e(o.id)}" ${expanded.has(o.id)?"open":""}>
         <summary>${e(o.id)}　${e(o.name)}　${badge(o.work.roles.join(" / "))}　${e(o.currentNode)}</summary>
-        <div class="fo-stack">${production(o)}${delivery(o,true)}</div></details>`).join("");
-      if(jump){
+        <div class="fo-stack">${shipment?"":production(o)}${delivery(o,true)}</div></details>`).join("");
+      if(shipment) {
+        const item=host.querySelector("[data-queue]");
+        item.open=true;
+        if (!expanded.has(shipment)) {
+          const batch=[...item.querySelectorAll("[data-focus]")].find(node=>node.dataset.focus===ref);
+          (batch??item.querySelector("summary")).focus();
+        }
+      } else if(jump){
         const row=[...host.querySelectorAll("[data-queue]")].find(el=>el.dataset.queue===jump);
         if(row){
           jump=null;
@@ -435,9 +545,26 @@ window.NodoFulfillment = function (kit) {
     refreshQueue=()=>tasks(host);
     tasks(host,reopen);
   }
-  function hub(host,orders,mode,status,refresh) {
-    const insights=mode==="order-insights", route=new URLSearchParams(location.search);
-    const returning=host.dataset.mode===mode;
+  function hub(host,orders,mode,status,refresh,shortcutsHref,filterHost) {
+    const insights=mode==="fulfillment", route=new URLSearchParams(location.search);
+    if (!insights && route.get("workQueue")==="shipment" && route.has("workItem")) {
+      const reopen=openedTasks(host);
+      host.innerHTML=`<header class="fo-title"><nav class="sales-record-path" aria-label="当前位置">
+        <a href="${e(shortcutsHref)}" data-shipment-return>${e(history.state?.projectOrigin || "工作台")}</a>
+        <span aria-hidden="true">›</span><h1 class="workspace-title" aria-current="page">发货办理</h1>
+        </nav></header><section data-queue-host></section>`;
+      host.querySelector("[data-shipment-return]").onclick=event=>{
+        if (!history.state?.projectOrigin || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        history.back();
+      };
+      host.oninput=host.onchange=host.onclick=null;
+      connectQueue(host.querySelector("[data-queue-host]"),reopen);
+      return;
+    }
+    const returning=host.dataset.mode===mode && hubStates.has(host);
+    if (!returning) hubStates.set(host,{mode:"表格",month:"",dimension:"客户",focus:""});
+    const state=hubStates.get(host);
     // A second render follows when the sales ledger finishes loading.
     const reopen=returning?openedTasks(host):[];
     host.dataset.mode=mode;
@@ -446,33 +573,50 @@ window.NodoFulfillment = function (kit) {
     }
     state.focus=route.get("focus")||"";
     const owners=new Map(orders.map(o=>[o.owner,o.ownerName||o.owner]));
-    host.innerHTML=`<header class="fo-title"><h1>${insights?"经营分析":"交付管理"}</h1>
-      <button class="ow-btn" type="button" data-refresh>更新数据</button></header>
-      ${insights?"":'<section data-queue-host hidden></section>'}
-      <div class="fo-toolbar"><input type="search" aria-label="搜索履约订单" placeholder="订单、项目、客户" value="${e(state.search)}">
+    const controls=`<input type="search" aria-label="搜索履约订单" placeholder="订单、项目、客户" value="${e(state.search)}">
       <select aria-label="订单负责人" data-filter="owner"><option value="">全部负责人</option>
         ${[...owners].map(([id,name])=>`<option value="${e(id)}" ${state.owner===id?"selected":""}>${e(name)}</option>`).join("")}</select>
-      ${insights?`<label>确认日期 <input data-filter="from" type="date" value="${state.from}" aria-label="起始日期"></label>
-        至 <input data-filter="to" type="date" value="${state.to}" aria-label="结束日期">`:
+      ${insights?`<div class="quote-report-search-dates" role="group" aria-label="确认日期">
+        <input data-filter="from" type="date" value="${state.from}" aria-label="起始日期"> 至
+        <input data-filter="to" type="date" value="${state.to}" aria-label="结束日期">
+      </div>`:
       `<div class="fo-segment" role="group" aria-label="交付视图">${["表格","看板","日历"].map(x=>`<button data-mode="${x}" aria-pressed="${x===state.mode}">${x}</button>`).join("")}</div>`}
-      <button type="button" class="ow-link" data-reset>重置</button></div><div class="fo-results fo-stack"></div>`;
-    if(!insights) connectQueue(host.querySelector("[data-queue-host]"),reopen);
+      <button type="button" class="ow-link" data-reset>重置</button>
+      ${insights?'<button class="ow-btn" type="button" data-refresh>更新</button>':""}`;
+    host.innerHTML=`${insights?"":`<header class="fo-title">
+        <nav class="sales-record-path" aria-label="当前位置">
+          <a href="${e(shortcutsHref)}">工作台</a><span aria-hidden="true">›</span>
+          <h1 class="workspace-title" aria-current="page">交付管理</h1>
+        </nav>
+        <button class="ow-btn" type="button" data-refresh>更新数据</button>
+      </header><section data-factory-host hidden></section><section data-queue-host hidden></section>`}
+      ${filterHost?"":`<div class="fo-toolbar">${controls}</div>`}<div class="fo-results fo-stack"></div>`;
+    if(filterHost) filterHost.innerHTML=controls;
+    if(!insights) {
+      connectQueue(host.querySelector("[data-queue-host]"),reopen);
+      kit.factoryQueue?.(host.querySelector("[data-factory-host]"));
+    }
     function draw() {
       const rows=orders.filter(o=>(!state.owner||state.owner===o.owner)&&(!insights||
         ((!state.from||orderDay(o)>=state.from)&&(!state.to||orderDay(o)<=state.to)))&&
         state.search.trim().toLowerCase().split(/\s+/).every(word=>[o.id,o.name,o.customer].join(" ").toLowerCase().includes(word)));
       const content=status==="loading"?"正在读取订单…":status==="unavailable"?"读取失败，请更新数据。":
         insights&&state.from&&state.to&&state.from>state.to?"起始日期不能晚于结束日期。":
-        !rows.length?"没有匹配的订单":insights?analytics(rows):state.mode==="日历"?calendar(rows):
+        !rows.length?"没有匹配的订单":insights?analytics(rows,state):state.mode==="日历"?calendar(rows,state.month):
         state.mode==="看板"?board(rows):card("交付清单 · "+rows.length,"",table(rows));
       host.querySelector(".fo-results").innerHTML=content.startsWith("<")?content:`<p role="status">${content}</p>`;
     }
-    host.oninput=ev=>{ if(ev.target.type==="search"){state.search=ev.target.value;state.drill=null;draw();} };
-    host.onchange=ev=>{
+    function onInput(ev) {
+      if(ev.target.type==="search"){state.search=ev.target.value;state.drill=null;draw();}
+    }
+    function onChange(ev) {
       const key=ev.target.dataset.filter;
-      if(key){ state[key]=ev.target.value;state.drill=null;draw();host.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true}); }
-    };
-    host.onclick=async ev=>{
+      if(key){
+        state[key]=ev.target.value;state.drill=null;draw();
+        ev.currentTarget.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
+      }
+    }
+    async function onClick(ev) {
       const b=ev.target.closest("button");
       if(!b||b.dataset.fo)return;
       if(b.hasAttribute("data-refresh")){
@@ -480,21 +624,23 @@ window.NodoFulfillment = function (kit) {
       }
       if(b.hasAttribute("data-reset")){
         Object.assign(state,{owner:"",search:"",from:"",to:"",month:"",drill:null,risk:""});
-        return hub(host,orders,mode,status,refresh);
+        return hub(host,orders,mode,status,refresh,shortcutsHref,filterHost);
       }
       if(b.dataset.mode){
         state.mode=b.dataset.mode;
         host.querySelectorAll("[data-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
       }
-      if(b.dataset.month){
-        const [y,m]=(state.month||today().slice(0,7)).split("-").map(Number);
-        state.month=+b.dataset.month?new Date(Date.UTC(y,m-1+Number(b.dataset.month),1)).toISOString().slice(0,7):"";
-      }
+      if(b.dataset.month) state.month=shiftCalendarMonth(state.month,Number(b.dataset.month));
       if(b.hasAttribute("data-drill")) state.drill=b.dataset.drill===state.drill?null:b.dataset.drill;
       draw();
       if(b.hasAttribute("data-drill")) host.querySelector('[data-focus="details"]')?.focus();
       if(b.dataset.month)host.querySelector('[data-month="'+b.dataset.month+'"]')?.focus({preventScroll:true});
-    };
+    }
+    for(const region of filterHost?[host,filterHost]:[host]){
+      region.oninput=onInput;
+      region.onchange=onChange;
+      region.onclick=onClick;
+    }
     draw();
     if(state.focus==="risks") host.querySelector('[data-focus="risks"]')?.focus();
   }
@@ -506,19 +652,82 @@ window.NodoFulfillment = function (kit) {
       (b.closest("#order-record")?current:refItem(kit.orders(),b.dataset.id));
     if(order&&order.id===b.dataset.id) handle(order,b.dataset.fo,b.dataset.key);
   });
-  function newCase(orders) {
-    const choices=orders.filter(o=>access(o,"complaint"));
-    if(!choices.length)return notify("当前没有可登记客诉的订单。");
-    const form=openForm(choices[0],"chooseCase",select("order","关联订单",choices.map(o=>({
-      id:o.id,name:[o.id,o.name,o.customer].join(" · ")})),"选择订单",true),{readOnly:true,title:"登记客诉",
-      extra:'<button type="button" class="ow-btn ow-primary" data-case-start>下一步</button>'});
-    if(!form)return;
-    form.querySelector("header small").textContent="先选择客户反馈对应的订单。";
-    form.querySelector(".ow-field").classList.add("ow-wide");
-    form.querySelector("[data-case-start]").onclick=()=>{
-      if(form.reportValidity())handle(refItem(choices,form.elements.order.value),"complaint","");
-    };
+  function caseFields() {
+    return field("title","问题摘要","","text",'required maxlength="180"')+
+      select("channel","来源渠道",["客户反馈","电话","邮件","即时通讯","现场","其他"],"",true,"客户反馈")+
+      select("severity","严重度",["低","中","高"],"",true,"中")+
+      dates("due","处理截止",today(),'min="'+today()+'"')+info("客户反馈","note",true)+pickFile(false);
   }
-  return {detail, locate, hub, home, connectQueue, finance, complaints, agreement, orderLink, btn,newCase,
+
+  function batchInvoice(orders, customer) {
+    function collect(data) {
+      const chosen = data.getAll("batchOrder");
+      if (chosen.length < 2) throw Error("请勾选至少两张订单。");
+      return {
+        number: data.get("number"), date: data.get("date"), note: data.get("note"),
+        orders: chosen.map(index => ({
+          id: orders[index].id, version: orders[index].work.version, money: data.get("allocation-" + index)
+        }))
+      };
+    }
+    const rows = orders.map((order,i) => {
+      const balance = order.finance.total - order.finance.billed;
+      return `<tr><td><input type="checkbox" name="batchOrder" value="${i}" aria-label="选择订单 ${e(order.id)}"></td>
+        <th scope="row">${e(order.id)}<small>${e(order.name)}</small></th>
+        <td class="tabular">${money(balance)}</td>
+        <td><label class="ow-field"><input type="number" name="allocation-${i}" aria-label="${e(order.id)} 本单登记金额"
+          min="0.01" max="${balance/100}" step="0.01" value="${(balance/100).toFixed(2)}" required disabled></label></td></tr>`;
+    }).join("");
+    const form = openForm(orders[0],"invoiceBatch",
+      field("number","发票号码","","text","required maxlength=100")+actual("date","开票日期")+
+      `<div class="fo-table ow-wide" tabindex="0" role="region" aria-label="同客户可登记订单"><table>
+        <thead><tr><th><input type="checkbox" data-invoice-select-all aria-label="全选订单"></th>
+          <th>订单 / 项目</th><th>未开票金额</th><th>本单登记金额（元）</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <div class="ow-hint ow-wide"><span>各单默认填入未开票金额，可按本张发票调整分摊。</span>
+        <output aria-live="polite" data-invoice-batch-total></output></div>`+info("备注"),
+      {title:"批量登记开票",submit:"确认批量登记",subtitle:customer,collect});
+    if (!form) return;
+    const boxes = [...form.querySelectorAll('input[name="batchOrder"]')];
+    const selectAll = form.querySelector("[data-invoice-select-all]");
+    const submit = form.querySelector('[type="submit"]');
+    const total = form.querySelector("[data-invoice-batch-total]");
+    function update() {
+      let count = 0, cents = 0;
+      for (const box of boxes) {
+        const input = form.elements.namedItem("allocation-" + box.value);
+        input.disabled = !box.checked;
+        if (box.checked) {
+          count++;
+          cents += Math.round((Number(input.value) || 0) * 100);
+        }
+      }
+      total.textContent = `已选 ${count} 张 · 合计 ${money(cents)}`;
+      submit.disabled = count < 2;
+      selectAll.checked = count === boxes.length;
+      selectAll.indeterminate = count > 0 && count < boxes.length;
+    }
+    selectAll.addEventListener("change", () => {
+      for (const box of boxes) box.checked = selectAll.checked;
+      update();
+    });
+    form.addEventListener("input", event => {
+      if (event.target !== selectAll) update();
+    });
+    update();
+  }
+
+  function newCase(orders) {
+    const choices=orders.filter(order=>access(order,"complaint"));
+    if(!choices.length)return notify("当前没有可登记客诉的订单。");
+    const form=openForm(choices[0],"complaint",select("complaintOrder","关联订单",choices.map(order=>({
+      id:order.id,name:[order.id,order.name,order.customer].join(" · ")})),"选择订单",true)+caseFields(),
+      {title:"登记客诉",submit:"登记客诉",orderChoices:choices});
+    if(form) {
+      form.querySelector("header small").remove();
+      form.elements.complaintOrder.parentElement.classList.add("ow-wide");
+    }
+  }
+  return {detail, locate, hub, home, shipmentSchedule, connectQueue, assignedOrders, finance, complaints, agreement, orderLink, btn,newCase,caseNext,batchInvoice,
     refresh:()=>refreshQueue?.(), production, delivery};
 };

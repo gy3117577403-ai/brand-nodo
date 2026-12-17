@@ -1,0 +1,386 @@
+import json
+import os
+import tempfile
+import unittest
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from selection_fixture import fixture, KEYS, QUOTE, wb
+
+
+def versions(doc):
+    return [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
+
+
+class QuoteProductTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "products.sqlite3"
+        wb.init(self.path)
+        self.db = wb.connect(self.path)
+        self.addCleanup(self.db.close)
+        with self.db:
+            self.doc = wb.register(self.db, *fixture())
+
+    def change(self, action, key, **extra):
+        payload = {"lines": versions(self.doc), "action": action, "key": key, **extra}
+        with self.db:
+            self.doc = wb.change_product(self.db, QUOTE, payload)
+        return self.doc["lines"]
+
+    def test_copy_current_selection_drawings_and_reorder(self):
+        original = self.doc["lines"][0]
+        fid = original["files"][0]["id"]
+        fields = {**original["fields"], "series": "JA", "model": "JA_SINGLE", "width": "810",
+                  "quantity": "3", "extras": [{"name": "把手", "perUnit": 2}],
+                  "evidence": {"width": {"file": fid, "page": 1, "x": 0.2, "y": 0.4}}}
+        copied = self.change("copy", KEYS[0], fields=fields)[1]
+        new_id = copied["key"]
+        self.assertNotIn(new_id, KEYS)
+        self.assertEqual(copied["name"], original["name"])
+        self.assertEqual(copied["fields"]["width"], "810")
+        self.assertEqual(copied["fields"]["extras"], fields["extras"])
+        self.assertNotEqual(copied["files"][0]["id"], fid)
+        self.assertEqual(copied["fields"]["evidence"]["width"]["file"], copied["files"][0]["id"])
+        self.assertEqual(copied["status"], "draft")
+        stale = versions(self.doc)
+        moved = self.change("move", new_id, index=3)
+        self.assertEqual([line["number"] for line in moved], [1, 2, 3, 4])
+        self.assertEqual([line["key"] for line in moved], [*KEYS, new_id])
+        with self.assertRaises(wb.Problem):
+            self.change("delete", KEYS[0], lines=stale)
+        self.change("delete", new_id)
+        reopened = wb.documents(self.db, QUOTE)
+        self.assertEqual([line["key"] for line in reopened["lines"]], list(KEYS))
+        self.assertEqual(reopened["lines"][0], original)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM files WHERE line_id=?", (new_id,)).fetchone()[0], 0)
+
+    def test_legacy_copy_label_is_removed_for_draft_display(self):
+        name = self.doc["lines"][0]["name"]
+        legacy = name + "（副本）（副本）"
+        self.db.execute("UPDATE lines SET seed=json_set(seed, '$.name', ?) WHERE id=?", (legacy, KEYS[0]))
+        self.doc = wb.documents(self.db, QUOTE)
+        self.assertEqual(self.doc["lines"][0]["name"], name)
+        self.assertEqual(self.change("copy", KEYS[0])[1]["name"], name)
+        self.assertEqual(self.db.execute("SELECT json_extract(seed, '$.name') FROM lines WHERE id=?", (KEYS[0],)).fetchone()[0], legacy)
+
+    def test_ja_je_door_values_survive_copy(self):
+        stock = self.doc["lines"][0]["fields"]
+        for series in ("JA", "JE"):
+            for door in ("LEFT_SINGLE", "RIGHT_SINGLE", "DOUBLE"):
+                with self.subTest(series=series, door=door):
+                    shape = "DOUBLE" if door == "DOUBLE" else "SINGLE"
+                    fields = {**stock, "series": series, "kind": "cabinet", "model": f"{series}_{shape}", "frontDoor": door, "rearDoor": ""}
+                    created = self.change("copy", KEYS[0], fields=fields)[1]
+                    self.assertEqual(created["fields"]["frontDoor"], door)
+                    self.assertEqual(created["fields"]["model"], fields["model"])
+                    self.change("delete", created["key"])
+
+    def test_delete_last_and_add_again(self):
+        for key in KEYS:
+            self.change("delete", key)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], [])
+        with self.db:
+            result = wb.append_product(self.db, QUOTE, {"key": str(uuid.uuid4()), "name": "新产品", "unit": "台", "quantity": "1"})
+        self.assertEqual([row["number"] for row in result["lines"]], [1])
+
+    def test_clear_draft_keeps_quote_and_resets_pricing_in_one_operation(self):
+        with self.db:
+            self.doc = wb.save_quote_pricing(self.db, QUOTE, {
+                "revision": 0, "seriesDiscountFactors": {},
+                "productFreightCents": {KEYS[0]: 10000},
+            })
+            stale = wb.draft_deletion(self.db, QUOTE)["token"]
+            self.doc = wb.save_quote_pricing(self.db, QUOTE, {
+                "revision": 1, "productFreightCents": {KEYS[1]: 6000},
+            })
+        with self.assertRaises(wb.Problem) as error, self.db:
+            wb.clear_draft_contents(self.db, QUOTE, {"token": stale})
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual(len(wb.documents(self.db, QUOTE)["lines"]), 3)
+
+        with self.db:
+            token = wb.draft_deletion(self.db, QUOTE)["token"]
+            cleared = wb.clear_draft_contents(self.db, QUOTE, {"token": token})
+        self.assertEqual((cleared["id"], cleared["code"], cleared["customer"], cleared["subject"]),
+                         (QUOTE, self.doc["code"], self.doc["customer"], self.doc["subject"]))
+        self.assertEqual(cleared["lines"], [])
+        self.assertEqual(cleared["draftQuoteOutput"], {"revision": 3, "edits": {}})
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM files WHERE quote_id=?", (QUOTE,)).fetchone()[0], 0)
+        self.assertIsNone(wb.deleted_draft_token(self.db, QUOTE))
+        with self.db:
+            added = wb.append_product(self.db, QUOTE, {
+                "key": str(uuid.uuid4()), "name": "重新添加的柜体", "unit": "台", "quantity": "1",
+            })
+        self.assertEqual(len(added["lines"]), 1)
+        self.assertEqual(added["lines"][0]["number"], 1)
+
+    def test_invalid_actions_and_other_owner(self):
+        for action, key, details in [("move", KEYS[0], {"index": 3}), ("delete", str(uuid.uuid4()), {}),
+                                     ("drop", KEYS[1], {}), ("copy", KEYS[2], {"lines": []})]:
+            with self.assertRaises(wb.Problem):
+                self.change(action, key, **details)
+        other = wb.connect(self.path, owner="other", team_read=True)
+        self.addCleanup(other.close)
+        with self.assertRaises(wb.Problem) as error:
+            wb.change_product(other, QUOTE, {"action": "delete", "key": KEYS[0], "lines": versions(self.doc)})
+        self.assertEqual(error.exception.status, 403)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
+
+    def test_catalog_and_all_face_prices(self):
+        with patch.dict(os.environ, {"NODO_PRODUCT_CATALOG_URL": ""}):
+            codes = {row["product_code"] for row in wb.quote_calculation.product_catalog()["items"]}
+        self.assertTrue({"JA_SINGLE", "JE_DOUBLE", "JE_SINGLE"} <= codes)
+        records = json.loads(wb.quick_quote.FACE_PRICES.read_text("utf8"), parse_float=Decimal)["rows"]
+        self.assertTrue(records)
+        for row in records:
+            for material in row["material"].split("/"):
+                with self.subTest(series=row["series"], serial=row["serial"], material=material):
+                    fields = {key: str(row[key]) for key in ("series", "width", "depth", "height")}
+                    fields.update(material=material, quantity="2")
+                    result = wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                        (self.doc["lines"][0], {"fields": fields, "factor": 0.5})])
+                    unit = wb.quick_quote.money(Decimal(row["unitPrice"]))
+                    self.assertEqual(result["lines"][0]["unitPrice"], float(unit))
+                    self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
+
+    def generate(self):
+        rows = []
+        for line in self.doc["lines"]:
+            series = "JE" if line["number"] == 2 else "JA"
+            fields = {**line["fields"], "series": series, "kind": "cabinet", "model": series + "_SINGLE",
+                      "quantity": "2", "width": "300", "depth": "300", "height": "300", "material": "SECC"}
+            rows.append({"key": line["key"], "revision": line["revision"], "configuration": fields, "factor": 0.5})
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": rows, "signature": "JA-JE", "outputRevision": 0})
+        return rows
+
+    def test_reopen_generate_submit_and_lock(self):
+        rows = self.generate()
+        reopened = wb.documents(self.db, QUOTE)
+        self.assertEqual(versions(reopened), reopened["draftQuoteGenerated"]["lines"])
+        self.assertTrue(all(line["status"] == "confirmed" for line in reopened["lines"]))
+        self.assertEqual([line["fields"]["series"] for line in reopened["lines"]], ["JA", "JE", "JA"])
+        with self.db:
+            saved = wb.save_quote_output(self.db, QUOTE, {
+                "versionId": None, "revision": 0, "orderNature": "EXTERNAL",
+                "edits": [{**versions(reopened)[0], "note": "出货前核对尺寸"}],
+            })
+        current = wb.documents(self.db, QUOTE)
+        self.assertEqual(current["draftQuoteGenerated"]["outputRevision"], saved["revision"])
+        with self.db:
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": reopened["draftQuoteGenerated"]["at"], "outputRevision": saved["revision"],
+                "lines": [{**row, **v} for row, v in zip(rows, versions(reopened))]})
+        self.assertEqual(self.doc["review"]["status"], "approval")
+        self.assertEqual(self.doc["lines"][0]["fields"]["quoteRemark"], "出货前核对尺寸")
+        for action in ("copy", "delete", "move"):
+            with self.assertRaises(wb.Problem):
+                self.change(action, KEYS[0], index=2)
+        with self.assertRaises(wb.Problem) as error, self.db:
+            wb.clear_draft_contents(self.db, QUOTE, {"token": "already-submitted"})
+        self.assertEqual(error.exception.status, 409)
+
+    def test_confirm_calculation_saves_all_products_without_generating_a_sheet(self):
+        lines = self.confirmation_inputs()
+        before = versions(self.doc)
+        with self.db:
+            answer = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines})
+        doc = answer["selection"]
+        self.assertTrue(all(line["status"] == "confirmed" for line in doc["lines"]))
+        self.assertNotEqual(versions(doc), before)
+        self.assertNotIn("draftQuoteGenerated", doc)
+        self.assertNotIn("review", doc)
+        self.assertEqual(len(answer["result"]["lines"]), 3)
+        self.assertEqual(answer["result"]["discounted"][0]["name"], "柜体")
+        for entry, line in zip(lines, doc["lines"]):
+            entry["revision"] = line["revision"]
+            entry["configuration"] = line["fields"]
+        with self.db:
+            repeated = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines})
+        self.assertEqual(versions(repeated["selection"]), versions(doc))
+
+    def test_confirm_calculation_does_not_save_with_incomplete_product(self):
+        lines = self.confirmation_inputs()
+        lines[1]["configuration"]["series"] = ""
+        with self.assertRaises(wb.Problem), self.db:
+            wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines})
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
+
+    def confirmation_inputs(self, series=None):
+        return [{"key": line["key"], "revision": line["revision"], "factor": 0.5,
+                 "configuration": {**line["fields"], "series": code, "kind": "cabinet", "model": code + "_SINGLE",
+                                   "frontDoor": "LEFT_SINGLE", "unit": "台", "quantity": "1",
+                                   "width": "300", "depth": "300", "height": "300", "thickness": "1.5",
+                                   "material": "SUS304" if code == "JE" else "SECC", "finish": "橘纹"}}
+                for line, code in zip(self.doc["lines"], series or ["JA"] * len(self.doc["lines"]), strict=True)]
+
+    def test_toolbar_confirmation_saves_series_and_freight_in_the_calculation_transaction(self):
+        lines = self.confirmation_inputs(["JA", "JE", "JA"])
+        pricing = {"revision": 0, "seriesDiscountFactors": {"JA": 0.45, "JE": 0},
+                   "productFreightCents": {KEYS[0]: 3800, KEYS[1]: 5800}}
+        invalid = {**pricing, "seriesDiscountFactors": {"JA": 1.1}}
+        with self.assertRaises(wb.Problem), self.db:
+            wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines, "pricing": invalid})
+        original = wb.documents(self.db, QUOTE)
+        self.assertEqual(versions(original), versions(self.doc))
+        self.assertNotIn("draftQuoteOutput", original)
+
+        with self.db:
+            response = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines, "pricing": pricing})
+        saved = response["selection"]["draftQuoteOutput"]
+        self.assertEqual(saved["revision"], 1)
+        self.assertEqual(saved["seriesDiscountFactors"], pricing["seriesDiscountFactors"])
+        self.assertEqual(saved["productFreightCents"], pricing["productFreightCents"])
+        self.assertEqual([response["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.45, 0, 0.45])
+        self.assertTrue(all(line["status"] == "confirmed" for line in response["selection"]["lines"]))
+
+    def test_series_discounts_share_factors_without_sharing_freight(self):
+        series = ["JA", "JA", "JE"]
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(series)})["selection"]
+            wb.save_quote_freight(self.db, QUOTE, {"revision": 0, "freightCents": 10000})
+        with self.assertRaises(wb.Problem), self.db:
+            wb.save_quote_pricing(self.db, QUOTE, {"revision": 1, "productFreightCents": {KEYS[0]: 9999},
+                                                   "replaceLegacyFreight": "true", "seriesDiscountFactors": {"JA": 0.65}})
+        with self.db:
+            self.doc = wb.save_quote_pricing(self.db, QUOTE, {"revision": 1,
+                "productFreightCents": {KEYS[0]: 10000, KEYS[1]: 2500}, "replaceLegacyFreight": True,
+                "seriesDiscountFactors": {"JA": 0.65}})
+        with self.db:
+            self.doc = wb.save_quote_pricing(self.db, QUOTE, {"revision": 2, "seriesDiscountFactors": {"JE": 0}})
+        options = self.doc["draftQuoteOutput"]
+        self.assertEqual(options["seriesDiscountFactors"], {"JA": 0.65, "JE": 0})
+        self.assertNotIn("freightCents", options)
+        self.assertEqual(wb.quote_flow.draft_freight_total(options), 12500)
+        lines = self.confirmation_inputs(series)
+        lines[1]["factor"] = 0.9
+        calculated_discounts = {KEYS[0]: 0.65, KEYS[1]: 0.65, KEYS[2]: 0}
+        self.assertEqual({line["key"]: item["factor"] for line, item in wb.calculation_rows(self.doc, lines)},
+                         calculated_discounts)
+        for invalid in ({"JA": 1.01}, {"JA": True}, {"JK": 0.5}):
+            with self.assertRaises(wb.Problem), self.db:
+                wb.save_quote_pricing(self.db, QUOTE, {"revision": 3, "seriesDiscountFactors": invalid})
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": lines, "signature": "product-freight",
+                                                                "outputRevision": 3})
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 3,
+                "lines": [{**item, **revision} for item, revision in zip(lines, versions(self.doc))]})
+            snapshot = wb.review_snapshot(self.doc)
+            wb.save_official_quote(self.db, wb.record(self.db, QUOTE), snapshot, 1, wb.now())
+        flow = wb.quote_flow
+        approval, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
+        version = flow.get_version(self.db, wb.COMPANY, wb.OWNER, approval["id"])
+        self.assertEqual(version["productFreightCents"], {KEYS[0]: 10000, KEYS[1]: 2500})
+        self.assertEqual(version["freightCents"], 12500)
+        self.assertEqual(version["productDiscountFactors"], calculated_discounts)
+        with self.db:
+            flow.register_dispatch(self.db, wb.COMPANY, wb.OWNER, version["id"],
+                {"occurredAt": flow.current_time(), "channel": "email", "recipient": "客户联系人"})
+            flow.add_followup(self.db, wb.COMPANY, wb.OWNER, version["id"], {
+                "id": str(uuid.uuid4()), "lineId": None, "outcome": "won", "note": "确认", "nextAt": None})
+            flow.convert_to_sales_order(self.db, wb.COMPANY, wb.OWNER, version["id"], {
+                "id": "SO-ONE-PRODUCT", "confirmedOn": flow.current_time(), "due": "2027-01-15", "quantities": {KEYS[1]: 1}})
+        order, = flow.sales_orders(self.db, wb.COMPANY, wb.OWNER)
+        self.assertEqual(order["due"], "2027-01-15")
+        self.assertEqual(order["freightCents"], 2500)
+        line, = order["lines"]
+        self.assertEqual(round(order["amount"] * 100), round(line["amount"] * 100) + 2500)
+
+    def test_new_series_discount_reprices_only_that_series_in_previously_edited_quote(self):
+        series = ["JA", "JE", "JA"]
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(series)})["selection"]
+            wb.save_quote_output(self.db, QUOTE, {
+                "versionId": None, "revision": 0, "orderNature": "EXTERNAL",
+                "edits": [
+                    {**versions(self.doc)[0], "unitPriceCents": 49900, "note": "保留备注",
+                     "componentPrices": {"cabinet": 50000}},
+                    {**versions(self.doc)[1], "unitPriceCents": 39900},
+                    {**versions(self.doc)[2], "unitPriceCents": 29900, "note": "另一个备注"},
+                ],
+            })
+            self.doc = wb.save_quote_pricing(self.db, QUOTE, {"revision": 1,
+                "productFreightCents": {KEYS[0]: 5000, KEYS[1]: 2000},
+                "seriesDiscountFactors": {"JA": 0.6}})
+        edits = self.doc["draftQuoteOutput"]["edits"]
+        self.assertEqual(edits[KEYS[0]], {"unitPriceCents": 30000, "note": "保留备注",
+                                         "componentPrices": {"cabinet": 50000}})
+        self.assertEqual(edits[KEYS[1]], {"unitPriceCents": 39900})
+        self.assertEqual(edits[KEYS[2]], {"note": "另一个备注"})
+        lines = self.confirmation_inputs(series)
+        expected = wb.quick_quote.calculate_sales(self.db, wb.COMPANY,
+            list(wb.prepared_sales_lines(self.db, self.doc, lines)))
+        expected_prices = [30000, 39900, wb.sales_result_unit_cents(expected["lines"][2])]
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {
+                "lines": lines, "signature": "product-edits", "outputRevision": 2})
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 2,
+                "lines": [{**item, **revision} for item, revision in zip(lines, versions(self.doc), strict=True)]})
+            wb.save_official_quote(self.db, wb.record(self.db, QUOTE), wb.review_snapshot(self.doc), 1, wb.now())
+        flow = wb.quote_flow
+        approval, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
+        version = flow.get_version(self.db, wb.COMPANY, wb.OWNER, approval["id"])
+        self.assertEqual([line["unitPriceCents"] for line in version["lines"]], expected_prices)
+        self.assertEqual(version["amountCents"], sum(line["amountCents"] for line in version["lines"]) + 7000)
+
+    def test_freight_is_saved_once_and_carried_to_approved_quote_contract_and_order(self):
+        self.generate()
+        with self.db:
+            self.doc = wb.save_quote_freight(self.db, QUOTE, {"revision": 0, "freightCents": 12345})
+        self.assertNotIn("draftQuoteGenerated", self.doc)
+        self.assertEqual(self.doc["draftQuoteOutput"]["freightCents"], 12345)
+        with self.assertRaises(wb.Problem), self.db:
+            wb.save_quote_freight(self.db, QUOTE, {"revision": 0, "freightCents": 1})
+        with self.assertRaises(wb.Problem), self.db:
+            wb.save_quote_freight(self.db, QUOTE, {"revision": 1, "freightCents": -1})
+        with self.db:
+            settings = wb.save_quote_output(self.db, QUOTE, {
+                "versionId": None, "revision": 1, "orderNature": "EXTERNAL", "edits": []})
+        self.assertEqual(settings["freightCents"], 12345)
+        inputs = self.confirmation_inputs()
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": inputs, "signature": "with-freight", "outputRevision": 2})
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 2,
+                "lines": [{**item, **revision} for item, revision in zip(inputs, versions(self.doc))]})
+        review_total = self.doc["review"]["totalCents"]
+        self.assertEqual(review_total, wb.quote_flow.review_total(self.doc["lines"]) + 12345)
+        ledger_review = wb.quote_ledger.detail(self.db, wb.COMPANY, False, QUOTE)
+        self.assertEqual(ledger_review["amountCents"], review_total)
+        self.assertEqual(ledger_review["freightCents"], 12345)
+        flow = wb.quote_flow
+        with self.db:
+            wb.save_official_quote(self.db, wb.record(self.db, QUOTE), wb.review_snapshot(self.doc), 1, wb.now())
+        version, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
+        self.assertEqual(version["freightCents"], 12345)
+        self.assertEqual(version["amountCents"], self.doc["review"]["totalCents"])
+        with self.db:
+            flow.register_dispatch(self.db, wb.COMPANY, wb.OWNER, version["id"],
+                {"occurredAt": flow.current_time(), "channel": "email", "recipient": "项目联系人"})
+            flow.add_followup(self.db, wb.COMPANY, wb.OWNER, version["id"], {
+                "id": str(uuid.uuid4()), "lineId": None, "outcome": "won", "note": "确认本版", "nextAt": None})
+            flow.generate_contract(self.db, wb.COMPANY, wb.OWNER, version["id"], {})
+            flow.convert_to_sales_order(self.db, wb.COMPANY, wb.OWNER, version["id"], {
+                "id": "SO-FREIGHT", "confirmedOn": flow.current_time(), "due": "2027-01-16",
+                "quantities": {line["key"]: 1 for line in self.doc["lines"]}})
+        contract, = wb.contracts.list_documents(self.db, wb.COMPANY, wb.OWNER)
+        order, = flow.sales_orders(self.db, wb.COMPANY, wb.OWNER)
+        self.assertEqual(contract["freightCents"], 12345)
+        self.assertEqual(order["due"], "2027-01-16")
+        self.assertEqual(order["freightCents"], 12345)
+        self.assertEqual(len(order["lines"]), len(self.doc["lines"]))
+        self.assertEqual(round(order["amount"] * 100), sum(round(x["amount"] * 100) for x in order["lines"]) + 12345)
+
+    def test_structural_changes_invalidate_sheet(self):
+        for action in ("move", "copy", "delete"):
+            self.generate()
+            self.change(action, KEYS[0], index=2)
+            self.assertNotIn("draftQuoteGenerated", self.doc)
