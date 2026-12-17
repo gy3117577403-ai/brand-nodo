@@ -1,11 +1,14 @@
+import {defaultReview,contactHint,measure,type HoleReview,type Finding} from "./hole-policy";
 import type {Sheet} from "./bom-data";
 import type {Note} from "./cabinet-review";
 import type {CabinetHole} from "./engineering-api";
 
 export type Destination="dimensions"|"hinge"|"panels"|"entry"|"points"|"core"|"controls"|"inner"|"interior"|"cross"|"assembly"|"board"|"audit"|"retry";
-export type Problem={title:string;detail:string;level:"阻断"|"冲突"|"待核"|"提醒";go:Destination;
+export type Problem={title:string;detail:string;level:"阻断"|"冲突"|"待核"|"提醒"|"风险"|"建议";finding?:Finding;required?:boolean;go:Destination;
   target?:string;face?:string;point?:string;contact?:Note["contact"];action?:string};
-export const blocks=(p:Problem)=>p.level==="阻断"||p.level==="冲突";
+export const ignored=(p:Problem)=>!!p.finding?.ignored;
+export const blocks=(p:Problem)=>!ignored(p)&&(p.level==="阻断"||p.level==="冲突"||p.level==="风险"||!!p.required);
+export const pendingHole=(q:Problem)=>!!q.point&&q.go==="board"&&!ignored(q);
 export const boardNames:Record<string,string>={door:"门板",door_right:"右门板",left:"左侧板",right:"右侧板",top:"顶板",bottom:"底板",mount:"安装板",back:"背板",returns:"围板前折边"};
 export function destination(text:string):Destination{
   if(/离线|网络|连接|未配置|超时|读取|暂存|服务器|重新载入|CAD 计算/.test(text))return "retry";
@@ -26,17 +29,63 @@ export function destination(text:string):Destination{
 }
 export const actions:Record<Destination,string>={dimensions:"修改规格",hinge:"调整铰链",panels:"调整门板",entry:"调整进线",points:"核对固定点",core:"检查结构",controls:"调整门控",inner:"调整内门",interior:"柜内安装",cross:"调整支承",assembly:"调整位置",board:"核对孔位",audit:"定位问题",retry:"重新检查"};
 
-export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],failure:string,invalid:string){
+export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],failure:string,invalid:string,policy:HoleReview=defaultReview,findings=sheet?.holeFindings){
+  const byId=new Map(holes.map(h=>[h.id,h]));
+  const accepted=new Set(policy.accepted);
   const all:Problem[]=[];
-  function add(p:Problem){
+  function add(p:Problem,note?:Note){
     if(!p.title)return;
-    const point=p.point??p.title.match(/\bH\d+\b/i)?.[0];
-    const face=p.face??holes.find(h=>h.id===point)?.face;
-    const old=all.find(item=>(p.title===item.title||p.title.endsWith(" · "+item.title)||item.title.endsWith(" · "+p.title))
+    const linked=p.title.match(/\bH\d+\b/g)?.filter(id=>byId.has(id))??[];
+    const point=linked[0]??p.point;
+    const manual=point?byId.get(point):undefined;
+    const face=manual?.face??p.face;
+    if(manual&&!p.contact){
+      p.go="board";p.action="定位 "+point;
+      if(note?.seal){
+        finding({...contactHint(manual,"压住门板发泡密封带",undefined,note.basis),code:"seal",level:"risk"});
+        return;
+      }
+      if(note?.edge==="partial"){
+        const hint=contactHint(manual,"跨过板边，将形成缺口",undefined,note.basis);
+        finding({...hint,code:"edge",level:"risk"});
+        return;
+      }
+      if(note?.edge==="outside")p.title=point+" 完全在板外，无法切除材料";
+      if(/重叠|相交/.test(p.title)&&p.level==="冲突"){
+        const other=linked[1]?byId.get(linked[1]):undefined;
+        const key=other?[point,other.id].sort().join("/"):undefined;
+        const nearby=note?.other;
+        if(key?pairKeys.has(key):existing.get(point!)?.some(f=>f.at&&nearby?
+          Math.hypot(f.at[0]-nearby.u,f.at[1]-nearby.v)<.01:f.target===p.target&&!!p.target))return;
+        const hint=contactHint(manual,p.title,other,[note?.basis,nearby&&[nearby.u,nearby.v,nearby.width,nearby.height,nearby.shape]]);
+        if(note?.at){
+          hint.at=note.at;hint.target=p.target;hint.level="risk";hint.code="lock-body";
+        }
+        if(!other&&nearby&&nearby.id!==manual.id)hint.at=[nearby.u,nearby.v];
+        finding(hint);
+        return;
+      }
+    }
+    const old=all.find(item=>!item.finding&&(p.title===item.title||p.title.endsWith(" · "+item.title)||item.title.endsWith(" · "+p.title))
       && (!item.target||!p.target||item.target===p.target)&&(!point||!item.point||item.point===point));
     if(old){old.target??=p.target;old.point??=point;old.face??=face;return;}
     all.push({...p,face,point});
   }
+  const existing=new Map<string,Finding[]>(),pairKeys=new Set<string>(),reported=new Set<string>();
+  function finding(item:Finding){
+    if(!byId.has(item.point)||reported.has(item.key))return;
+    reported.add(item.key);
+    if(item.other&&byId.has(item.other))pairKeys.add([item.point,item.other].sort().join("/"));
+    else if(item.level==="risk")existing.set(item.point,[...existing.get(item.point)??[],item]);
+    const f={...item,ignored:accepted.has(item.key)};
+    const distance=measure(f);
+    const name=f.face==="door"&&sheet?.spec.model==="AE-202"?"左门板":
+      sheet?.spec.hinge==="right"&&f.face==="right"?"左侧板":sheet?.spec.hinge==="right"&&f.face==="left"?"右侧板":boardNames[f.face]??f.face;
+    all.push({title:(f.title.match(/\bH\d+\b/g)?.includes(f.point)?f.title:f.point+" "+f.title),level:f.level==="risk"?"风险":"建议",
+      detail:[name,distance].filter(Boolean).join(" · "),
+      point:f.point,face:f.face,target:f.target,go:"board",action:"定位 "+f.point,finding:f,required:policy.mode==="release"});
+  }
+  for(const f of findings??[])finding(f);
   if(invalid)add({title:invalid,detail:"基础规格",go:"dimensions",level:"阻断"});
   const c=sheet?.structurePlan,f=sheet?.fixingPlan,h=sheet?.hingePlan;
   const group=(title:string,go:Destination,detail:string,level:Problem["level"]="冲突",target?:string,face?:string)=>
@@ -65,11 +114,13 @@ export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],
     const board=n.face&&boardNames[n.face]&&n.face!=="returns";
     const go=n.contact||info?"audit":board?"board":n.target?.includes("/")?"assembly":destination(n.text);
     add({title:n.text,detail:n.contact?"开合干涉":n.face?(boardNames[n.face]??n.face)+" "+(n.point??""):n.level,
-      level:n.level==="干涉"?"冲突":info?"提醒":"待核",go,target:n.target,face:n.face,point:n.point,contact:n.contact});
+      level:n.level==="干涉"?"冲突":info?"提醒":"待核",go,target:n.target,face:n.face,point:n.point,contact:n.contact},n);
   }
   if(failure&&!all.some(p=>failure.includes(p.title)||p.title.includes(failure))){
     const go=destination(failure);
     group(failure,go==="audit"&&/失败|重试|不可用/.test(failure)?"retry":go,"本次操作未完成","阻断");
   }
-  return all.sort((a,b)=>Number(blocks(b))-Number(blocks(a)));
+  return all.sort((a,b)=>Number(ignored(a))-Number(ignored(b))||Number(blocks(b))-Number(blocks(a))
+    ||Number(b.level==="风险")-Number(a.level==="风险")
+    ||Number(!!b.point)-Number(!!a.point)||(a.point??"").localeCompare(b.point??"","en",{numeric:true}));
 }

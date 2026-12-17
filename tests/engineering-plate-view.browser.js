@@ -48,7 +48,7 @@ async page => {
   }
 
   async function selectBatch() {
-    await button("批量删除").click();
+    await button("批量操作").click();
     const [rectangle, slot] = await Promise.all([outline("H2").boundingBox(), outline("H3").boundingBox()]);
     await tab.mouse.move(Math.min(rectangle.x, slot.x) - 5, Math.min(rectangle.y, slot.y) - 5);
     await tab.mouse.down();
@@ -119,7 +119,7 @@ async page => {
     assert(await svg.locator('.eng-plate-restored, [data-state="plate-restored"]').count() === 2, "批量预览恢复两处板材");
     await button("撤销删除").click();
     await count("门板", 3).waitFor();
-    await button("批量删除").click();
+    await button("批量操作").click();
     await button("全选本板").click();
     await button("删除所选 3 孔").waitFor();
     await button("取消").click();
@@ -157,7 +157,7 @@ async page => {
     await count("门板", 3).waitFor();
     await outline("H2").click();
     await inspector.getByText("H2 · 矩形孔", { exact: true }).waitFor();
-    assert(await button("批量删除").count() === 0 && await button("删除此孔").count() === 0, "历史可查中心且只读");
+    assert(await button("批量操作").count() === 0 && await button("删除此孔").count() === 0, "历史可查中心且只读");
     assert(errors.length === 0, errors.join("\n"));
     return { revision: 3, remaining: newDoor.holes.map(hole => hole.id), restoredVolume,
       flatCutLoopsBefore: oldLoops, flatCutLoopsAfter: await traceCount(3), errors: errors.length };

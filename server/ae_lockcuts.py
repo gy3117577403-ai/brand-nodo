@@ -7,6 +7,7 @@ import ae_linkage
 import ae_panels
 import engineering_openings as openings
 import material_fittings as fit
+import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 MODELS = {("30102000002", "JN-MS813-"+kind): "MS813" for kind in ("ZINC", "STAINLESS")}
@@ -260,10 +261,13 @@ def plan(sheet, parts=(), overrides=None, manual=()):
         group["holes"] = openings.normalize(fresh)
         if reused:
             group["reused"] = reused
-        clash = next((other for hole in holes for other in [*manual, *prior]
-                      if touches(hole, other) and not (other["id"] in reused and openings.same_cut(hole, other))), None)
-        if clash:
-            group["issue"] = "与孔位 " + clash["id"] + " 重叠，请移位或关闭自动开孔"
+        for cut in holes:
+            for other in [*manual, *prior]:
+                if not touches(cut, other) or (other["id"] in reused and openings.same_cut(cut, other)):
+                    continue
+                if not hole_checks.allow(other,"lock", "与 "+group["kind"]+" 锁孔重叠",
+                                         hole_checks.shape(cut),at=(cut["u"],cut["v"]),target=group["id"],other=cut["id"]):
+                    group["issue"] = group["issue"] or "与孔位 " + other["id"] + " 重叠，请移位或关闭自动开孔"
         if any(g.get("face") == group["face"] and abs(g["x"]-group["x"]) < 31
                and abs(g["y"]-group["y"]) < sum(117 if v["kind"] == "MS821" else 35
                                                  for v in (g, group))/2 for g in groups if g is not group):

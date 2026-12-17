@@ -4,6 +4,7 @@ import {Button} from "./arc/button/button";
 import {Checkbox} from "./arc/checkbox/checkbox";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import {cabinetFaceName} from "./engineering-cabinet-holes";
+import {activeHoles} from "./hole-policy";
 import {previewAssembly,type CabinetHole,type CabinetDraft,type CabinetFace} from "./engineering-api";
 import {profilePoints} from "./engineering-hole-placement";
 import type {Sheet} from "./bom-data";
@@ -41,18 +42,18 @@ export function CutDialog({project,sheet,draft,faces,face,close,apply}:{
   },[ops,candidate,project]);
   const pending=changed.length>0&&result?.ops!==ops;
   const after=!changed.length?sheet:result?.ops===ops?result.sheet:undefined;
-  const feedback=after?problems(after,[],draft.holes,"",""):[];
+  const feedback=after?problems(after,[],activeHoles(draft),"","",draft.holeReview).filter(q=>!q.finding?.ignored):[];
   const shiftedRows=changed.filter(g=>ops[g.id].shift);
   const lost=shiftedRows.some(g=>{
     const next=after&&groupsFor(candidate,after).find(a=>a.id===g.id);
-    return next&&existing(next.holes,draft.holes).length!==g.holes.length;
+    return next&&existing(next.holes,activeHoles(draft)).length!==g.holes.length;
   });
   const error=lost?"无法精确对齐，请保留原孔并手动核对":!pending&&changed.length?result?.message:undefined;
   const reverse=draft.doorHinge==="right"&&(current.uAxis?.[0]??0)<0;
   const marks=active.filter(g=>g.face===current.id).flatMap(g=>shifted(g.holes,ops[g.id]?.shift));
   const tip=feedback[0]?.title;
   const counts=active.flatMap(g=>shifted(g.holes,ops[g.id]?.shift));
-  const reused=existing(counts,draft.holes).length;
+  const reused=existing(counts,activeHoles(draft)).length;
   const concerns=feedback.some(blocks);
   return <Dialog open onOpenChange={v=>{if(!v)close();}}><DialogContent
     className="arc-workbench-theme eng-theme eng-config-dialog ae-issue-dialog ae-cuts" title="配件开孔"
@@ -69,8 +70,8 @@ export function CutDialog({project,sheet,draft,faces,face,close,apply}:{
         {!rows.length&&<p>当前范围没有配件孔组。可切换至整柜或在板面手工开孔。</p>}
         {rows.map(g=>{
           const op=ops[g.id],on=op?.on??g.on;
-          const matches=g.align?translations(g.holes,draft.holes):[];
-          const used=existing(shifted(g.holes,op?.shift),draft.holes);
+          const matches=g.align?translations(g.holes,activeHoles(draft)):[];
+          const used=existing(shifted(g.holes,op?.shift),activeHoles(draft));
           const first=shifted(g.holes,op?.shift)[0],board=faces.find(b=>b.id===g.face);
           const flip=draft.doorHinge==="right"&&board&&(board.uAxis?.[0]??0)<0;
           return <div className="ae-cut-row" key={g.id} data-current={g.face===current.id||undefined}>
@@ -90,7 +91,7 @@ export function CutDialog({project,sheet,draft,faces,face,close,apply}:{
         <svg role="img" aria-label="板面孔位预览" viewBox={[-5,-5,current.width+10,current.height+10].join(" ")}>
           <g transform={"translate("+(reverse?current.width:0)+" "+current.height+") scale("+(reverse?-1:1)+" -1)"}>
             <rect width={current.width} height={current.height} fill="none" stroke="currentColor" opacity=".5"/>
-            <g fill="currentColor" stroke="currentColor">{draft.holes.filter(h=>h.face===current.id).map(h=><Outline key={h.id} hole={h}/>)}</g>
+            <g fill="currentColor" stroke="currentColor">{activeHoles(draft).filter(h=>h.face===current.id).map(h=><Outline key={h.id} hole={h}/>)}</g>
             <g fill="currentColor" fillOpacity=".25" stroke="currentColor" className="ae-cut-new">
               {marks.map((h,i)=><Outline key={i} hole={h}/>)}</g>
           </g>
@@ -104,7 +105,7 @@ export function CutDialog({project,sheet,draft,faces,face,close,apply}:{
     <div className="eng-config-dialog-actions">
       <Button size="sm" variant="ghost" onClick={close}>取消</Button>
       <Button size="sm" variant="primary" className="eng-primary-action" disabled={!changed.length||!after||!!error} loading={pending}
-        onClick={()=>apply({lockRules:candidate.lockRules,fixingSettings:candidate.fixingSettings},!!feedback.length)}>
+        onClick={()=>apply({lockRules:candidate.lockRules,fixingSettings:candidate.fixingSettings},draft.holeReview?.mode!=="free"&&!!feedback.length)}>
         {concerns?"暂存并处理冲突":feedback.length?"应用并核对":"应用到草稿"}</Button>
     </div>
   </DialogContent></Dialog>;

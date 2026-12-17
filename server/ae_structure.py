@@ -8,6 +8,7 @@ import ae_entry
 import ae_fastening
 import engineering_openings as openings
 import material_fittings
+import engineering_hole_checks as hole_checks
 from workspace_common import need
 
 PROFILE = material_fittings.AE_PROFILE
@@ -144,11 +145,13 @@ def plan(sheet, config, manual=(), stock=None):
     for hole in manual:
         face = hole["face"]
 
-        def near(u, v, r):
-            return ae_outfit.footprint(hole, u, v) <= r+.001
-        if face == "back" and any(near(a,b,6) for a,b in positions):
+        def near(u, v, r, code, name):
+            gap = ae_outfit.footprint(hole, u, v)
+            return gap <= r+.001 and not hole_checks.allow(
+                hole, code, name, [r,wrap], at=(u,v), gap=gap, limit=r, target="core")
+        if face == "back" and any(near(a,b,6,"stud","靠近安装板螺柱") for a,b in positions):
             faults.append("安装板螺柱靠近孔位 "+hole["id"])
-        if face in ("left", "right") and near(d-y,z,5):
+        if face in ("left", "right") and near(d-y,z,5,"earth","靠近接地螺柱"):
             faults.append("接地螺柱靠近孔位 "+hole["id"])
         if face == "mount":
             u = hole["u"]
@@ -156,8 +159,12 @@ def plan(sheet, config, manual=(), stock=None):
             rx = hole.get("width", hole.get("diameter", 0))/2
             ry = hole.get("height", hole.get("diameter", 0))/2
             if v-ry <= cfg["end"]-8 and any(abs(a-27.5-u) <= rx+7 for a,_ in positions):
-                faults.append("安装板缺口靠近孔位 "+hole["id"])
-            if folded and min(hole["u"], w-55-hole["u"]) <= 1+gauge["mount"]+hole.get("width", hole.get("diameter", 0))/2:
+                if not hole_checks.allow(hole,"notch","靠近安装板缺口",[positions,cfg["end"],gauge["mount"]],target="core"):
+                    faults.append("安装板缺口靠近孔位 "+hole["id"])
+            gap = min(u, w-55-u)-rx
+            if folded and gap <= 1+gauge["mount"] and not hole_checks.allow(
+                    hole,"fold","靠近安装板折边",[cfg["lip"],gauge["mount"]],gap=gap,limit=1+gauge["mount"],
+                    at=(0 if u <= (w-55)/2 else w-55,hole["v"]),target="core"):
                 faults.append("安装板折边靠近孔位 "+hole["id"])
     pad = cfg.get("pad") or {k: sheet["linkage"]["settings"].get(k, PROFILE["defaults"][k]) for k in PAD}
     rows = [r for r in sheet["rows"] if not r["depth"] and r.get("code") == SEAL and r.get("seal")]

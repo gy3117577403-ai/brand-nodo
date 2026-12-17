@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { difference, type CabinetEditor } from "./assembly-choices";
+import {activeHoles} from "./hole-policy";
 import { previewAssembly, previewLocalBom, type CabinetDraft } from "./engineering-api";
 import { matchesCabinet } from "./fitting-geometry";
 import { getSpec } from "./fitting-layout";
@@ -19,7 +20,7 @@ type Props={
 
 export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
   const [result,update]=useState<{key:string;sheet?:Sheet;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
-  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
+  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.holeReview,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
   useEffect(()=>{
     if (!draft) return;
     const ac=new AbortController();
@@ -40,7 +41,7 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
   const inputs=draft && {model:draft.model,doorHinge:draft.doorHinge,dimensions:draft.dimensions,
-    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings,assemblyOptions:draft.assemblyOptions};
+    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,holeReview:draft.holeReview,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings,assemblyOptions:draft.assemblyOptions};
   const key=JSON.stringify([project,revision,inputs]);
   useEffect(()=>{
     if(draft){
@@ -90,6 +91,6 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
     fixingSettings={draft?.fixingSettings} onFixing={editable?onFixing:undefined}
     hingeSettings={draft?.hingeSettings} onHinge={editable?onHinge:undefined}
-    manualHoles={draft?.holes} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={editable?onLock:undefined}
+    manualHoles={draft?activeHoles(draft):undefined} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={editable?onLock:undefined}
     selectedId={selectedId} onPick={onPick} onAdjust={editable?onAdjust:undefined}/>;
 }

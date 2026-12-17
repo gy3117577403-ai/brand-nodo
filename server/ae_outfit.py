@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from math import hypot
 
 from material_fittings import AE_PROFILE
+import engineering_hole_checks as hole_checks
 from workspace_common import need
 
 DEFAULT = AE_PROFILE["outfit"]
@@ -144,7 +145,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                     if (hole["type"] == "circle" and abs(hole["diameter"]-dia) < .001 and
                             hypot(u-hole["u"], v-hole["v"]) < .001 and a["source"] != "manual"):
                         a.update(source="manual", holeId=hole["id"])
-                    elif gap <= dia/2+1:
+                    elif gap <= dia/2+1 and not hole_checks.allow(
+                            hole,"outfit","靠近"+name+"安装孔",[dia,settings["drill"]],at=(u,v),gap=gap-dia/2,limit=1,target="assembly"):
                         fail(name+"与孔位 "+hole["id"]+" 冲突")
                 if a["source"] == "preview":
                     pending.append((face, a))
@@ -156,6 +158,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                 x, y = hole["u"]+wrap, d-wrap-.1-hole["v"]
                 if (abs(x-w/2)+hole.get("width", hole.get("diameter", 0))/2 > bw/2-50 or
                         abs(y-(d+20)/2)+hole.get("height", hole.get("diameter", 0))/2 > bd/2-50):
+                    if hole_checks.allow(hole,"base","底座翻边遮挡开口",[bw,bd,wrap],target="assembly"):
+                        continue
                     p.setdefault("blocked", []).append(hole["id"])
                     fail("底座翻边遮挡底部开口 "+hole["id"])
     if base and groups["cover"] and not any(p.get("invalid") for p in parts if p["kind"]=="base"):

@@ -7,8 +7,8 @@ export type Outline = { type: "circle"; diameter: number }
   | { type: "rectangle" | "slot"; width: number; height: number }
   | { type: "profile"; width: number; height: number; contour?: CutContour };
 export type Turn = 0 | 90 | 180 | 270;
-export const openingCapacity = 300;
-export const openingCapacityMessage = "单柜最多可保存 " + openingCapacity + " 个加工孔位。";
+export const openingCapacity = 500;
+export const openingCapacityMessage = "每柜草稿最多 " + openingCapacity + " 孔，可分批启用，每次加工最多 300 孔。";
 export type HoleAlignment = {
   from: Point; to: Point; scale: number; turn: Turn; flip: boolean; reverseU?: boolean;
 };

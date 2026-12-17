@@ -220,7 +220,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
-        **{k: payload[k] for k in ("positionPins", "hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings", "assemblyOptions") if k in payload},
+        **{k: payload[k] for k in ("holeReview", "holeFindings", "suspendedHoles", "positionPins", "hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings", "assemblyOptions") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
@@ -285,7 +285,7 @@ def check_linked_removals(db, archived, holes, *, workspace=False):
     if not archived or archived["state"] != "ready":
         return
     previous = openings.normalize(openings.with_sources(json.loads(archived["payload"])))
-    incoming = {hole["id"]: hole for hole in openings.normalize(holes)}
+    incoming = {hole["id"]: hole for hole in openings.normalize(holes, limit=500)}
     manual = json.loads(archived["payload"]).get("manualHolePlacements", {})
     changed = {hole["id"] for hole in previous if hole["id"] not in incoming
                or hole["id"] in manual and incoming[hole["id"]] != hole}

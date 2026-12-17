@@ -8,6 +8,7 @@ from math import ceil
 
 import engineering_openings as openings
 from material_fittings import AE_PROFILE
+import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["entry"]
@@ -118,6 +119,10 @@ def plan(sheet, core, manual, fixture):
             if name.startswith("已有孔 ") and name[4:] in reused:
                 continue
             if x0 < right+1 and x1 > left-1 and y0 < rear+1 and y1 > front-1:
+                source = next((k for k in bottom if name == "已有孔 "+k["id"]), None)
+                if source and hole_checks.allow(source,"entry","与"+title+"重叠",[x0,x1,y0,y1,lap,edge],
+                                               at=tuple(uv(x,y).values()),target="entry"):
+                    continue
                 faults.append("与"+name+"重叠")
         issues.extend(title+msg for msg in faults)
         panels.append(dict(x=x,y=y,width=a,depth=b,clearWidth=cw,clearDepth=cd,points=pts,

@@ -1,3 +1,4 @@
+import {activeHoles} from "./hole-policy";
 import {useEffect,useState} from "react";
 import {Button} from "./arc/button/button";
 import {blocks,problems,type Problem} from "./ae-issues";
@@ -21,7 +22,7 @@ function* suggestions(q:Problem,d:CabinetDraft,s:Sheet):Generator<Candidate>{
   }
   if(l&&!pins.includes(l.id)){
     const group=groupsFor(d,s).find(g=>g.id===l.id);
-    if(group?.on)for(const shift of translations(group.holes,d.holes).slice(0,2)){
+    if(group?.on)for(const shift of translations(group.holes,activeHoles(d)).slice(0,2)){
       const next=withCuts(d,[group],{[group.id]:{on:true,shift}});
       yield {label:"移动 "+mm(shift.u)+" / "+mm(shift.v)+" mm，复用 "+shift.refs.join("、"),
         patch:{lockRules:next.lockRules},match:l.id};

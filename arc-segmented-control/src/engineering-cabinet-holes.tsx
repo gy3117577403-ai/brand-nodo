@@ -1,3 +1,4 @@
+import {HolePreferences} from "./hole-tools";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownToLine, RotateCcw, Upload } from "lucide-react";
 import { useId, useState } from "react";
@@ -80,6 +81,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
           </Popover.Portal>
         </Popover.Root>}
       </div>
+      <HolePreferences/>
       {accessory}
       {canImport && <Button className="eng-hole-import-button" type="button" disabled={busy}
         onClick={event => onImport(event.currentTarget)}><Upload size={15} aria-hidden="true" />导入孔组</Button>}

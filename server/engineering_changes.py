@@ -9,6 +9,7 @@ import engineering_cabinet as cabinet
 import engineering_handedness as handedness
 import engineering_handoff as engineering
 import engineering_openings as openings
+import engineering_hole_checks as review
 import engineering_stock as stock
 import price_library
 import quote_bom
@@ -131,8 +132,8 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             **{key: stored[key] for key in ("doorHinge", "sheetStock")},
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
-            "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
-            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins") if k in stored},
+            "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored) + stored.get("suspendedHoles", []),
+            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview") if k in stored},
             **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
             "reason": change["reason"],
         }
@@ -258,6 +259,17 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
              "柜内安装" if any(p.get("interior") for p in plans) else
              "底座与防雨" if any(p.get("outfit") for p in plans) else "壁挂与吊装")
     append(label, *(ae_fixings.describe(p) for p in plans))
+    def hole_state(payload):
+        marks = payload.get("holeReview", {})
+        mode = {"smart":"智能检查","free":"自由设计","release":"加工复核"}[marks.get("mode","smart")]
+        count = len(marks.get("accepted", []))
+        return mode + " · 已忽略 " + str(count) + " 项 · 停用 " + ("、".join(marks.get("disabled", [])) or "无")
+    if any(previous.get(k) != proposal.get(k) for k in ("suspendedHoles", "holeReview")):
+        before_state, after_state = hole_state(previous), hole_state(proposal)
+        if before_state == after_state and (previous.get("suspendedHoles") != proposal.get("suspendedHoles") or
+            previous.get("holeReview", {}).get("accepted") != proposal.get("holeReview", {}).get("accepted")):
+            after_state += "（已调整）"
+        append("孔位复核", before_state, after_state)
     append("位置锁定", "、".join(previous.get("positionPins", [])) or "无", "、".join(proposal.get("positionPins", [])) or "无")
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
@@ -345,7 +357,10 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     prior = json.loads(current["payload"]) if current else {
         "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
     }
-    candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested}, after, 0, prior,
+    review_draft = dict(holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
+                                                  keep_source=from_draft, limit=review.DRAFT_LIMIT))
+    review_draft.update(review.settings(data.get("holeReview"), review_draft["holes"]))
+    candidate = cabinet.prepare_preview(db, task, {**data, "dimensions": requested, "holes":review.active(review_draft)}, after, 0, prior,
                                         verify_stock=True, keep_sources=from_draft)
     cabinet.check_linked_removals(db, current, candidate["parameters"]["holes"])
     if describe_spec(before) != describe_spec(after):
@@ -358,31 +373,33 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     need(not options or previous_fields.get("materialBom"), "原交接没有物料清单，无法更改标配。")
     if options:
         candidate["requestedAssembly"] = options
-    if previous_fields.get("materialBom"):
-        fixing = ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings")))
-        offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
-        sheet = quote_bom.engineering_revision(
-            db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
-            engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
-            fixing_settings=fixing, assembly_options=options)
-        if options:
-            diff.append(dict(label="工程标配", before="当前清单",
-                             after=choices.summary(options, previous_fields["materialBom"], sheet)))
-        quote_bom.project(fields, sheet)
-        candidate["materialBom"] = quote_bom.for_technical(sheet)
-        ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
-        ae_hinges.apply(candidate, sheet, offsets)
-        ae_fixings.apply(candidate, sheet, fixing)
-        if sheet["revision"] != previous_fields["materialBom"]["revision"]:
-            for change in sheet["comparison"]:
-                if change["before"] != change["after"]:
-                    diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
-                                 "after": number_text(change["after"]) + change["unit"]})
-    else:
-        sheet = ae_lockcuts.explicit(db, task["company"], candidate)
-        ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
-        ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
-        fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+    with review.checking(after, review_draft) as audit:
+        if previous_fields.get("materialBom"):
+            fixing = ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings")))
+            offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
+            sheet = quote_bom.engineering_revision(
+                db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
+                engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
+                fixing_settings=fixing, assembly_options=options)
+            if options:
+                diff.append(dict(label="工程标配", before="当前清单",
+                                 after=choices.summary(options, previous_fields["materialBom"], sheet)))
+            quote_bom.project(fields, sheet)
+            candidate["materialBom"] = quote_bom.for_technical(sheet)
+            ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
+            ae_hinges.apply(candidate, sheet, offsets)
+            ae_fixings.apply(candidate, sheet, fixing)
+            if sheet["revision"] != previous_fields["materialBom"]["revision"]:
+                for change in sheet["comparison"]:
+                    if change["before"] != change["after"]:
+                        diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
+                                     "after": number_text(change["after"]) + change["unit"]})
+        else:
+            sheet = ae_lockcuts.explicit(db, task["company"], candidate)
+            ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
+            ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
+            fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+        audit.archive(candidate, review_draft)
     candidate["positionPins"] = cabinet.position_pins(data.get("positionPins", prior.get("positionPins", [])))
     diff = differences(before, after, prior, candidate) + diff
     need(diff, "当前没有可送审的配置变更。")

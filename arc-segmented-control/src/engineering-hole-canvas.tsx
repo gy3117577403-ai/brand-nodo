@@ -31,14 +31,17 @@ const project = (event: { clientX: number; clientY: number }, inverse: DOMMatrix
 };
 
 export type CanvasHover = { point: Point; radius: number };
-type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean; moved: boolean };
+type Drag = { pointer: number; inverse: DOMMatrix; from: Point; shift: Point; client: Point; pan: boolean; moved: boolean; movePoint?:(from:Point,at:Point,tolerance:number)=>void };
 type HoverFrame = { id: number; client: { clientX: number; clientY: number } };
 const fittedView = { zoom: 1, shift: { x: 0, y: 0 } };
 const scaledZoom = (zoom: number, multiplier: number) => Math.max(.5, Math.min(20, zoom * multiplier));
 const pickRadius = (inverse: DOMMatrix) => Math.hypot(inverse.a, inverse.b) * 12;
 
 export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, renderHover, focusArea, pending, fitText, wheelZoom,
-  labeledControls, onKeyDown, boxMode, pickWhilePanning }: {
+  labeledControls, onKeyDown, boxMode, pickWhilePanning, onMovePoint, onEditPoint, overlay }: {
+  overlay?: (zoom:number)=>ReactNode;
+  onMovePoint?: (from:Point,at:Point,tolerance:number)=>void;
+  onEditPoint?: (point:Point,tolerance:number)=>void;
   label: string;
   bounds: Bounds;
   children: ReactNode;
@@ -153,7 +156,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
     const inverse = matrix.inverse();
     cancelHoverFrame();
     drag.current = { pointer: event.pointerId, inverse, from: project(event, inverse), shift, client: { x: event.clientX, y: event.clientY },
-      pan: hand || event.button === 1, moved: false };
+      pan: hand || event.button === 1, moved: false, movePoint:onMovePoint };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -176,6 +179,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
     }
     const at = project(event, active.inverse);
     if (active.pan) panTo(active, at);
+    else if(active.movePoint)active.movePoint(active.from,at,pickRadius(active.inverse));
     else if (onBox) setBox(boxBetween(active.from, at));
   }
 
@@ -189,6 +193,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
       if (!active.moved) clearHover();
       const at = project(event, active.inverse);
       if (active.pan) panTo(active, at);
+      else if(active.movePoint)active.movePoint(active.from,at,pickRadius(active.inverse));
       else if (far) onBox?.(boxBetween(active.from, at));
       return;
     }
@@ -209,8 +214,10 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
       tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={hand || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
       onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
+      onDoubleClick={e=>{const inv=e.currentTarget.getScreenCTM()?.inverse();if(inv&&onEditPoint)onEditPoint(project(e,inv),pickRadius(inv));}}
       onPointerLeave={clearHover}>
       {children}
+      {overlay?.(zoom)}
       {renderHover?.(hover, zoom)}
       {box && <rect className="eng-import-box" x={box.left} y={-box.top} vectorEffect="non-scaling-stroke"
         width={box.right - box.left} height={box.top - box.bottom} />}

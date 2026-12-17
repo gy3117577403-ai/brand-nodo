@@ -9,6 +9,7 @@ from math import sin, cos, hypot, radians, ceil
 import ae_interior
 import ae_door_motion as motion
 from material_fittings import AE_PROFILE
+import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["controls"]
@@ -147,7 +148,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             dv=abs(hole["v"]-v)
             clash=(hypot(du,dv)<=3+hole["diameter"]/2 if hole["type"]=="circle" else
                    hypot(max(0,du-hole["width"]/2),max(0,dv-hole["height"]/2))<=3)
-            if clash:
+            if clash and not hole_checks.allow(hole,"weld","与"+owner+"种焊点重叠",[u,v],at=(u,v),target="controls"):
                 issue(owner+"种焊点与顶板孔 "+hole["id"]+" 重叠")
         marks.append(dict(owner=owner,x=round(x,4),y=round(y,4),u=u,v=v))
 
@@ -197,7 +198,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     issue(name+"与锁具或锁杆重叠")
             for hole in manual:
                 if hole["face"]==face and abs(hole["u"]-u)<a+hole.get("width",hole.get("diameter",0))/2 and abs(hole["v"]+3-z)<b+hole.get("height",hole.get("diameter",0))/2:
-                    issue(name+"与已有孔 "+hole["id"]+" 重叠")
+                    if not hole_checks.allow(hole,"control","与"+name+"重叠",[a,b],at=(u,z-3),target="controls"):
+                        issue(name+"与已有孔 "+hole["id"]+" 重叠")
             if min(abs(u-brace["inset"]),abs(width-u-brace["inset"]-(35 if dual else 0)))<a+7:
                 issue(name+"与门内弯角件重叠")
         limit=147.6

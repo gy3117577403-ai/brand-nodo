@@ -183,8 +183,8 @@ def split_cuts(pattern, existing):
     return fresh, reused
 
 
-def normalize(raw, *, keep_source=False):
-    need(isinstance(raw, list) and len(raw) <= 300, "单柜最多可保存 300 个加工孔位。")
+def normalize(raw, *, keep_source=False, limit=300):
+    need(isinstance(raw, list) and len(raw) <= limit, f"单柜最多可保存 {limit} 个加工孔位。")
     holes = []
     seen = set()
     for row in raw:

@@ -140,7 +140,12 @@ export function ReviewStudio(props:Props){
   const boards=[...new Set(layers.map(q=>q.face))],key=boards.includes(face)?face:boards[0];
   const points=layers.filter(q=>q.face===key),selected=index&&points.includes(index)?index:points[0];
   const warnings=Object.entries(errors).map(([id,v])=>({level:"缺项" as const,text:(mounts.find(m=>m.material.id===id)?.material.name??id)+" · "+v}));
-  const notes:Note[]=[...warnings,...report?.notes??[]];
+  const flow=useWork();
+  const findings=flow?.issues.filter(p=>p.finding)??[];
+  const accepted=findings.filter(q=>q.finding?.ignored);
+  const pending=findings.filter(q=>!q.finding?.ignored);
+  const notes:Note[]=[...warnings,...(report?.notes??[]).filter(n=>!((n.seal||n.edge==="partial"||/重叠|相交/.test(n.text))&&
+    findings.some(q=>q.title===n.text||n.text.match(/\bH\d+\b/g)?.includes(q.point!))))];
   const items=category==="全部"?notes:notes.filter(q=>q.level===category);
   const selectedMount=mounts.find(m=>m.id===active);
   const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
@@ -150,7 +155,7 @@ export function ReviewStudio(props:Props){
     select(q);
     requestAnimationFrame(()=>current.current?.scrollIntoView({block:"nearest"}));
   }
-  const unresolved=notes.some(n=>n.level==="缺项"||n.level==="待核"&&!/待核价|参考价或缺价/.test(n.text));
+  const unresolved=!!pending.length||notes.some(n=>n.level==="缺项"||n.level==="待核"&&!/待核价|参考价或缺价/.test(n.text));
   const targetOf=(n:Note)=>n.target??(
     /行程开关|开关触点/.test(n.text)?"sensor":/限位|门销/.test(n.text)?"stop":/提升/.test(n.text)?"lift":
     /照明|灯架|短灯|灯支架/.test(n.text)?"light":/进线|底盖|凸台/.test(n.text)?"entry":/通风|滤网|风机/.test(n.text)?"vent":
@@ -165,7 +170,6 @@ export function ReviewStudio(props:Props){
       highlight({key,other:n.contact?.other,contact:n.contact});
     }
   }
-  const flow=useWork();
   useEffect(()=>{
     const q=flow?.next;if(!q||q.go!=="audit")return;
     const item=notes.find(n=>n.text===q.title);
@@ -175,7 +179,7 @@ export function ReviewStudio(props:Props){
   function download(){
     if(!report)return;
     const link=document.createElement("a");
-    link.href=URL.createObjectURL(new Blob([reviewCSV(report,spec)],{type:"text/csv;charset=utf-8"}));
+    link.href=URL.createObjectURL(new Blob([reviewCSV(report,spec,findings)],{type:"text/csv;charset=utf-8"}));
     link.download=[spec.model,spec.width,spec.height,spec.depth,"加工点复核.csv"].join("-");
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
   }
@@ -217,6 +221,12 @@ export function ReviewStudio(props:Props){
                   <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 孔 · {all.filter(q=>q.kind==="种焊").length} 焊点</small>
                 </div>
               </div>
+              {flow&&findings.length>0&&<div className="hr-audit">
+                <div><strong>孔位复核</strong><span>待处理 {pending.length} · 已忽略 {accepted.length}</span></div>
+                {pending.slice(0,2).map(q=><button type="button" key={q.finding!.key} onClick={()=>{close();flow.flow.visit(q);}}>
+                  {q.title}<ChevronRight size={14}/></button>)}
+                <button type="button" onClick={()=>{close();flow.show();}}>查看问题与忽略记录<ChevronRight size={14}/></button>
+              </div>}
               {!!hit&&<div className="audit-tools">
                 {notes.some(q=>q.level==="干涉"&&(q.face||targetOf(q)))&&<button type="button" onClick={()=>{
                   const q=notes.find(n=>n.level==="干涉"&&(n.face||targetOf(n)));if(q)chooseIssue(q);

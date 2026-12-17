@@ -16,7 +16,7 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
   type Hand, type Mount, type Size, type Spec, type TrialItem } from "./fitting-layout";
 
 export type Check = { row: BomRow; reason: string };
-export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; hasRods: boolean };
+export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; lockContacts?:{text:string;target:string;point:string;face:string;u:number;v:number}[]; hasRods: boolean };
 export const assemblySide = (m: Mount) => m.crossbar ? crossLabel(m.crossbar) : m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
@@ -73,7 +73,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   const core=sheet.structurePlan;
   if(core&&config&&core.config.pad)config={...config,...core.config.pad};
   const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts:sheet.fixingPlan?.holes};
-  const mounts:Mount[]=[], checks:Check[]=[];
+  const mounts:Mount[]=[], checks:Check[]=[],lockContacts:NonNullable<Plan["lockContacts"]>=[];
   const hp=sheet.hingePlan;
   spec.hingeSides=hingeSettings?.sides??hp?.sides;
   const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,middle:hp.middle});
@@ -232,8 +232,13 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if (!eligible(chosen,spec)) m.issue="工程定位不适用";
       if (kindOf(m) && sheet.lockPlan) {
         m.issue ||= lockFit(m,spec,config).issue;
-        const other=manual.find(other=>lockPattern(m,spec).some(h=>touches(h,other)&&!sameOpening(h,other,1e-5)));
-        if(other) m.issue="与孔位 "+other.id+" 重叠";
+        // A plate conflict must not hide otherwise valid upper/lower rods.
+        const pattern=lockPattern(m,spec);
+        for(const other of manual){
+          const cut=pattern.find(h=>touches(h,other)&&!sameOpening(h,other,1e-5));
+          if(!cut||sheet.holeFindings?.some(f=>f.code==="lock"&&f.point===other.id&&f.target===m.id))continue;
+          lockContacts.push({point:other.id,face:other.face,target:m.id,u:cut.u,v:cut.v,text:m.material.name+" 与孔位 "+other.id+" 重叠"});
+        }
       }
       mounts.push(m);
     }
@@ -264,5 +269,5 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const other=moving.find(p=>!(p.direction && m.direction) && overlaps(m,p));
     if (!m.issue && other) m.issue="与"+other.material.name+"重叠";
   }
-  return {spec,mounts,checks,hasRods:!!rods.length};
+  return {spec,mounts,checks,lockContacts,hasRods:!!rods.length};
 }

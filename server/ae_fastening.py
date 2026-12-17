@@ -6,6 +6,7 @@ import json
 import ae_inner_door as inner
 import engineering_openings as openings
 import material_fittings as fit
+import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 P = fit.AE_PROFILE["fastening"]
@@ -211,7 +212,9 @@ def plan(sheet,core,manual,layout,parts,locks):
                 return "与门锁或锁杆重叠"
         for hole in manual:
             if hole["face"]==face and hole["id"] not in b.get("reused",()) and overlap(r,box(hole),.5):
-                return "与已有孔 "+hole["id"]+" 重叠"
+                if not hole_checks.allow(hole,"box","与"+b["name"]+"安装范围重叠",r,
+                                         at=((r[0]+r[2])/2,(r[1]+r[3])/2),target="points"):
+                    return "与已有孔 "+hole["id"]+" 重叠"
         if d+core["gauge"]["door"]>spec["depth"]-27.5:
             return "与安装板重叠"
         if ground and d+core["gauge"]["door"]>layout["innerDoor"]["config"]["recess"]-fit.AE_PROFILE["controls"]["jointFit"]["clearance"]:

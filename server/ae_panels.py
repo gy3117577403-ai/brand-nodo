@@ -11,6 +11,7 @@ import ae_controls
 import ae_entry
 import ae_fastening
 import material_fittings
+import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 RULE = material_fittings.AE_PROFILE["panels"]
@@ -185,7 +186,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                 continue
             x,z,X,Z=box(hole)
             if z<height-b["end"]+3 and Z>b["end"]-3 and any(x<cx+8 and X>cx-8 for cx in (inset,right)):
-                issues.append("弯角件与已有孔 "+hole["id"]+" 重叠")
+                if not hole_checks.allow(hole,"brace","与门板弯角件重叠",b,target="panels"):
+                    issues.append("弯角件与已有孔 "+hole["id"]+" 重叠")
     for group in locks:
         existing.extend(group.get("holes",()))
     if fixture:
@@ -227,7 +229,9 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                 return "与原孔或螺柱重叠"
         for other in existing:
             if other["id"] not in reused and other["face"]==face and overlap(r,box(other),.5):
-                return "与已有孔 "+other["id"]+" 重叠"
+                if not hole_checks.allow(other,"vent" if vent else "panel","与"+("通风件" if vent else "门板配件")+"安装范围重叠",
+                                         r,at=((x+X)/2,(z+Z)/2),target="panels"):
+                    return "与已有孔 "+other["id"]+" 重叠"
         for side,rect,name in boxes:
             if side==face and overlap(r,rect,.5):
                 return "与"+name+"重叠"

@@ -1,9 +1,11 @@
 import {planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
-import type {PriceRecord} from "./price-library-api";
+import {loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
 import {trialFixings} from "./fixing-layout";
+import {activeHoles,defaultReview} from "./hole-policy";
+import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
 import {problems,blocks,type Problem} from "./ae-issues";
 import type {Note} from "./cabinet-review";
@@ -256,15 +258,18 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     (visibleDraft.model!=="AE-101"||visibleDraft.doorHinge);
   const locks=usePlateLocks(taskId,enough?visibleDraft:undefined,checking);
   const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
-  const fixingHoles=useMemo(()=>visibleDraft?locks?.fixings:[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[]],
-    [visibleDraft,locks,selected]);
+  const savedFixings=useMemo(()=>[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[],
+    ...selected?.structurePlan?.entry?.holes??[],...selected?.structurePlan?.fastening?.holes??[]],[selected]);
+  const fixingHoles=visibleDraft?locks?.fixings:savedFixings;
   const owned = useMemo(()=>[...(lockPlan?.flatMap(g=>g.holes)??[]),...(fixingHoles??[])],[lockPlan,fixingHoles]);
   const oldLockHoles=useMemo(()=>[...(selected?.lockPlan?.flatMap(g=>g.holes)??
-    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...(selected?.fixingPlan?.holes??[]),...(selected?.structurePlan?.panels?.holes??[])],
-    [selected,!!visibleDraft,lockPlan?.length]);
+    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...savedFixings],
+    [selected,savedFixings,!!visibleDraft,lockPlan?.length]);
   const archivedHoles=useMemo(()=>[...(selected?.holes??[]),...oldLockHoles],[selected,oldLockHoles]);
   const linkedHoles = useMemo(() => new Set([...linkedCabinetHoles(archiveMesh.mesh),...owned.map(h=>h.id)]), [archiveMesh.mesh,owned]);
-  const holes = visibleDraft?.holes ?? selected?.holes ?? [];
+  const holes = visibleDraft?.holes ?? [...selected?.holes??[],...selected?.suspendedHoles??[]];
+  const policy=(visibleDraft??selected)?.holeReview??defaultReview;
+  const machining=activeHoles({holes,holeReview:policy});
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
   const plate = useCabinetPlate(visibleFaces, [...holes,...owned]);
@@ -300,7 +305,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     return form && hasManualPoint(form) ? [face.id] : [];
   });
   const reviewFaces = (verifiedPlate ? reviewMesh.mesh : archiveMesh.mesh)?.faces ?? noFaces;
-  const pendingReviews = visibleDraft ? holes.filter(hole => {
+  const pendingReviews = visibleDraft ? machining.filter(hole => {
     if (!hole.manualPlacement) return false;
     const face = reviewFaces.find(item => item.id === hole.face);
     return !face || !sameManualBoard(hole.manualPlacement.board, manualHoleBoard(face, visibleDraft.model, visibleDraft.doorHinge));
@@ -351,6 +356,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setDraft(previous=>{
       if(!previous)return previous;
       const next={...previous,...patch};
+      if(next.holeReview&&patch.holes){
+        const kept=new Set(next.holes.map(h=>h.id));
+        const moved=new Set(previous.holes.filter(h=>!patch.holes!.some(v=>v===h)).map(h=>h.id));
+        const expired=new Set(problemRows.flatMap(p=>p.finding&&(moved.has(p.finding.point)||moved.has(p.finding.other??""))?[p.finding.key]:[]));
+        next.holeReview={...next.holeReview,disabled:next.holeReview.disabled.filter(id=>kept.has(id)),
+          accepted:next.holeReview.accepted.filter(key=>!expired.has(key))};
+      }
       const fixing=next.fixingSettings,core=fixing?.structure,config=core?.fastening;
       if(patch.parts&&fixing&&core&&config){
         const keep=config.boxes.filter(b=>patch.parts!.some(p=>p.id===b.id&&p.perUnit>b.index));
@@ -366,12 +378,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if (!configuration || !source || !canRequest || draft) return;
     const returned = configuration.returnedDraft;
     const initial = returned ?? {
-      ...source, parts: current?.parts ?? configuration.sourceParts, holes: current?.holes ?? [], reason: "",
+      ...source, parts: current?.parts ?? configuration.sourceParts, holes: [...current?.holes??[],...current?.suspendedHoles??[]], reason: "",
     };
     setDraft({
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
+      holeReview:(returned??current)?.holeReview,
       positionPins:returned?returned.positionPins:current?.positionPins,
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
       assemblyOptions:returned?returned.assemblyOptions:local?current?.assemblyOptions:undefined,
@@ -490,7 +503,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       setSaveNotice("请先添加或退出尚在预览的手动孔位。");
       return false;
     }
-    if (pendingReviews.length || (needsPlateReview && holes.some(hole => hole.manualPlacement) && !verifiedPlate)) {
+    if (pendingReviews.length || (needsPlateReview && machining.some(hole => hole.manualPlacement) && !verifiedPlate)) {
       setModelMode("holes");
       beginProblems("save");
       if (pendingReviews[0]) plate.selectFace(pendingReviews[0].face);
@@ -662,9 +675,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
   const library=useRef<PriceRecord[]>([]);
-  function inspectDraft(d:CabinetDraft,s:Sheet){
-    const plan=planAssembly(s,library.current,d.parts,false,d.sheetStock.door?.thickness,s.linkage?.settings,d.lockRules,d.holes,false,d.hingeSettings);
-    return inspectCabinet(s,plan,d.holes).notes;
+  useEffect(()=>{library.current=[];},[taskId,visibleDraft?.model??selected?.model]);
+  function inspectDraft(d:Pick<CabinetDraft,"parts"|"holes"|"sheetStock"|"lockRules"|"hingeSettings"|"holeReview">,s:Sheet){
+    const plan=planAssembly(s,library.current,d.parts,false,d.sheetStock.door?.thickness,s.linkage?.settings,d.lockRules,activeHoles(d),false,d.hingeSettings);
+    const rows=inspectCabinet(s,plan,activeHoles(d)).notes;
+    return library.current.length?rows:rows.filter(n=>!n.text.includes("模型不可用")&&!/已装 0 \//.test(n.text));
   }
   const [notes,report]=useState<Note[]>([]);
   const [revealed,reveal]=useState(false);
@@ -672,15 +687,20 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [focusIssue,focusProblem]=useState<Problem>();
   const [repairing,setRepairing]=useState<Problem>();
   const sourceView=useRef<Origin|undefined>(undefined);
+  const returnHole=useRef<Problem|undefined>(undefined);
   const field=dimensionFields.find(([key])=>visibleDraft&&!(Number(visibleDraft.dimensions[key])>=1&&Number(visibleDraft.dimensions[key])<=10000));
   const invalid=field?field[1]+"度应在 1–10000 mm 之间":incomplete?"请选择开门方向":"";
-  const problemRows=problems(visibleDraft?locks?.sheet:frozenBom,notes,holes,fault||locks?.error||"",invalid);
+  const reviewSheet=visibleDraft?locks?.sheet:frozenBom;
+  const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
+    visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings);
+  const quantity=machining.length+owned.length;
+  if(quantity>300)problemRows.unshift({title:"本次加工 "+quantity+" 孔，超过 300 孔",detail:"可分批停用，原孔保留",go:"board",level:"阻断",face:machining[0]?.face,action:"选择孔位"});
   if(visibleDraft){
     for(const hole of pendingReviews)problemRows.push({title:"重新核对 "+hole.id+" 的板面尺寸",level:"阻断",
       detail:"柜型、尺寸或基准已变化",go:"board",face:hole.face,point:hole.id});
     for(const face of pendingFaces)problemRows.push({title:"有尚未添加的手动孔位",level:"阻断",detail:face,go:"board",face});
   }
-  const sign=problemRows.filter(q=>blocks(q)&&q.detail!=="本次操作未完成").map(q=>q.title).join("\n");
+  const sign=policy.mode==="free"?"":problemRows.filter(q=>blocks(q)&&q.detail!=="本次操作未完成").map(q=>q.finding?.key??q.title).join("\n");
   const announced=useRef("");
   useEffect(()=>{
     if(!editing||moving||!locks?.sheet||revealed||repairing||pendingManual||!sign||submitting||stale||holeImport||revisionReview){
@@ -701,7 +721,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     (holeMode&&needsPlateReview&&plateReview?.state==="failed"?plateReview.message:"")||"";
   function beginProblems(reason?:Origin["action"]){
     announced.current=sign;
-    if(!sourceView.current||reason)sourceView.current={camera:camera.capture?.(),list:document.querySelector(".asm-scroll")?.scrollTop,view:requestedMode,face:plate.face?.id,part:trialSelection,action:reason,spec:specTab,
+    if(!sourceView.current||reason)sourceView.current={camera:camera.capture?.(),point:holeMode?document.querySelector<SVGGElement>('.hr-marks [data-mark="selected"]')?.dataset.point:undefined,list:document.querySelector(".asm-scroll")?.scrollTop,view:requestedMode,face:plate.face?.id,part:trialSelection,action:reason,spec:specTab,
       scroll:document.querySelector(".eng-cabinet-side")?.scrollTop??0};
     reveal(true);
   }
@@ -713,10 +733,29 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   useEffect(()=>{if(sourceError&&configuration&&!action&&!revisionReview&&!holeImport)failWork(sourceError);},[sourceError,action,!!revisionReview,!!holeImport]);
   useEffect(()=>{report([]);setFault("");},[draft,selectedRevision]);
   useEffect(()=>{
-    if(!locks?.sheet||!visibleDraft||!library.current.length||!holeMode&&!revealed)return;
+    if(!holeMode||!visibleDraft||library.current.length)return;
+    const ctl=new AbortController();
+    Promise.all(modelKinds.map(kind=>loadPrices(kind,{model:visibleDraft.model},ctl.signal))).then(lists=>{
+      if(ctl.signal.aborted)return;
+      library.current=lists.flatMap(v=>v.items).filter(v=>v.applicable!==false&&v.meshUrl&&v.fitting);
+      check(n=>n+1);
+    }).catch(()=>{/* The assembly panel supplies its own retry if the catalog is offline. */});
+    return ()=>ctl.abort();
+  },[holeMode,!!visibleDraft,visibleDraft?.model]);
+  useEffect(()=>{
+    if(!locks?.sheet||!visibleDraft||!holeMode&&!revealed)return;
     report(inspectDraft(visibleDraft,locks.sheet));
   },[locks?.sheet,holeMode,revealed]);
-  useEffect(()=>{sourceView.current=undefined;setRepairing(undefined);focusProblem(undefined);reveal(false);},[taskId,selectedRevision]);
+  useEffect(()=>{
+    if(visibleDraft||!holeMode||!selected?.holes.length||selected.state!=="ready")return;
+    const ctl=new AbortController();
+    const lookup=frozenBom?Promise.resolve(frozenBom):local?previewLocalBom(taskId,selected.revision,ctl.signal):undefined;
+    lookup?.then(s=>{
+      if(!ctl.signal.aborted)report(inspectDraft({...selected,parts:selected.parts??[]},s));
+    }).catch(()=>{/* Keep the archived checks available when the reference BOM is unavailable. */});
+    return ()=>ctl.abort();
+  },[taskId,!!visibleDraft,holeMode,selected?.revision,selected?.state]);
+  useEffect(()=>{returnHole.current=undefined;sourceView.current=undefined;setRepairing(undefined);focusProblem(undefined);reveal(false);},[taskId,selectedRevision,mainPreview?.revision]);
   function recheck(){
     setFault("");setError("");setGenerationError("");check(n=>n+1);
     if(draftSync.error)void draftSync.flush();
@@ -725,8 +764,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
   function handleIssue(q:Problem){
     if(q.go==="retry"){recheck();return;}
+    if(holeMode&&q.go!=="board"&&q.point&&q.finding)returnHole.current={...q,go:"board"};
+    else if(q.go==="board")returnHole.current=undefined;
     reveal(false);setRepairing(q);setAutomatic(true);
-    if(!draft&&canRequest&&q.go!=="audit")startChange();
+    if(!draft&&canRequest&&q.go!=="audit"&&q.go!=="board")startChange();
+    if(q.go==="board"&&q.point&&!q.face){
+      const h=[...holes,...owned].find(row=>row.id===q.point);
+      if(h)q={...q,face:h.face};
+    }
     if(q.go==="board"){
       if(q.face)plate.selectFace(q.face);
       setModelMode("holes");focusProblem(q);
@@ -742,6 +787,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     }else focusProblem(q);
   }
   function returnToIssues(){
+    if(returnHole.current){
+      const hole=returnHole.current;
+      returnHole.current=undefined;
+      recheck();
+      handleIssue(problemRows.find(q=>q.finding?.key===hole.finding?.key)??hole);
+      return;
+    }
     const origin=sourceView.current;
     if(origin){
       camera.restore=origin.camera;
@@ -752,8 +804,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         document.querySelector(".asm-scroll")?.scrollTo(0,origin.list??0);
       });
     }
-    focusProblem(undefined);setRepairing(undefined);recheck();reveal(true);
+    const point=origin?.view==="holes"&&origin.point;
+    const prev=point&&holes.find(h=>h.id===point);
+    focusProblem(prev?{go:"board",face:prev.face,point:prev.id,level:"提醒",title:prev.id,detail:"已返回"}:undefined);
+    setRepairing(undefined);recheck();reveal(true);
   }
+  useEffect(()=>{
+    if(!focusIssue?.face||focusIssue.go!=="board"||!holeMode||modelMesh.loading||!modelMesh.mesh)return;
+    if(!visibleFaces.some(f=>f.id===focusIssue.face)){
+      setSaveNotice("当前模型没有对应板面，请先核对柜型或预览新规格。");focusProblem(undefined);
+    }else if(plate.face?.id!==focusIssue.face)plate.selectFace(focusIssue.face);
+  },[focusIssue,holeMode,modelMesh.loading,modelMesh.mesh,plate.face?.id]);
   const resume=sourceView.current?.action;
   function continueWork(){
     reveal(false);sourceView.current=undefined;
@@ -761,7 +822,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     else if(resume==="change")requestReview();
     else if(resume)selectView(resume);
   }
-  const context={camera,moving:isMoving,show:()=>beginProblems(),issues:problemRows,fixing:repairing,next:focusIssue,
+  function revise(patch:Partial<CabinetDraft>){
+    if(!canRequest||stale||submitting||switching)return;
+    if(!draft)startChange();
+    setError("");setSaveNotice("");edit(patch);
+  }
+  const inspectOptions=(d:CabinetDraft,s:Sheet)=>problems(s,inspectDraft(d,s),activeHoles(d),"","",d.holeReview);
+  const flow=useHoleFlow({policy,sheet:reviewSheet,inspect:inspectOptions,manual:holes,linked:owned,draft:visibleDraft??undefined,issues:problemRows,current:repairing,
+    canEdit:Boolean(canRequest&&!stale&&!submitting&&!switching),busy:!!visibleDraft&&!incomplete&&!locks||submitting,
+    opened:revealed,active:holeMode,save:revise,visit:handleIssue,
+    exit:()=>{returnHole.current=undefined;setRepairing(undefined);focusProblem(undefined);sourceView.current=undefined;}});
+  const context={flow,camera,track:(q?:Problem)=>{focusProblem(undefined);setRepairing(q);},openPlate:()=>selectView("holes"),moving:isMoving,show:()=>beginProblems(),issues:problemRows,fixing:repairing,next:focusIssue,
     report:(rows:Note[],records:PriceRecord[])=>{library.current=records;report(rows);},error:failWork,ready:()=>focusProblem(undefined),back:returnToIssues};
 
   const previewOnly = local && !historical && !stale && (inProgress(working) || submitting);
@@ -794,6 +865,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if(moving){document.querySelector<HTMLButtonElement>(".ae-position [data-fbg-item]")?.focus();return;}
     setPendingView(undefined);
     setGenerationError("");
+    if(repairing?.go==="board"&&view!=="holes")flow.exit();
     if((view==="holes"||view==="drawings")&&visibleDraft&&incomplete){beginProblems(view);return;}
     if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate&&
       (mainPreview?.state==="ready"||problemRows.some(blocks)||mainPreview?.state==="failed")){
@@ -1078,7 +1150,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       }}/>}
     <IssueList rows={problemRows} open={revealed} busy={!!visibleDraft&&!incomplete&&!locks||submitting}
       repair={editing&&visibleDraft&&locks?.sheet&&library.current.length?{sheet:locks.sheet,draft:visibleDraft,project:taskId,
-        apply:patch=>{edit(patch);recheck();},inspect:(d,s)=>problems(s,inspectDraft(d,s),d.holes,"","")}:undefined}
+        apply:patch=>{edit(patch);recheck();},inspect:inspectOptions}:undefined}
       dismiss={()=>{announced.current=sign;reveal(false);if(!repairing)sourceView.current=undefined;}} resolve={handleIssue} again={recheck}
       proceed={resume&&!problemRows.some(blocks)?continueWork:undefined}
       label={resume==="save"?"继续保存":resume==="change"?"继续送审":resume==="holes"?"继续开孔":"继续出图"}/>

@@ -130,7 +130,7 @@ async page => {
   const savedCircle = svg.locator('[data-hole-id="H136"]');
   await savedCircle.click();
   await main.getByRole("complementary", { name: "选中孔位", exact: true }).getByText("H136 · 圆孔", { exact: true }).waitFor();
-  await button("批量删除").click();
+  await button("批量操作").click();
   const circle = await savedCircle.boundingBox();
   await drag([circle.x - 5, circle.y - 5], [circle.x + circle.width + 5, circle.y + circle.height + 5]);
   await button("删除所选 1 孔").waitFor();

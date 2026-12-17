@@ -12,6 +12,7 @@ import ae_inner_door
 import ae_crossbars
 import engineering_openings as openings
 import material_fittings
+import engineering_hole_checks as hole_checks
 from workspace_common import need
 
 WALL = ("FJ.AE.HDXBGJ", "FJ.AE.HDXBGJ.40")
@@ -178,7 +179,9 @@ def plan(sheet, manual=(), override=None, stock=None):
                             abs(existing["diameter"]-dia) < .001 and hypot(u-existing["u"], v-existing["v"]) < .001):
                         at.update(source="manual", holeId=existing["id"])
                     else:
-                        fail("与孔位 " + existing["id"] + " 重叠")
+                        if not hole_checks.allow(existing, category, "与"+("壁挂件" if wall else "吊环")+"固定点重叠",
+                                                 [dia,section["drill"]],at=(u,v),target=category):
+                            fail("与孔位 " + existing["id"] + " 重叠")
                 if wall and row["code"] == WALL[0] and at["diameter"] > 9:
                     fail("孔径超过挂耳孔")
                 if at["issue"]:

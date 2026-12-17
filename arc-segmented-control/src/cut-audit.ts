@@ -47,7 +47,7 @@ function validProfile(q:Operation){
   }
   return Math.abs(area)>.0001;
 }
-function inSeal(q:Operation,b:Board,foam:NonNullable<Sheet["linkage"]>["settings"]){
+export function inSeal(q:Operation,b:Pick<Board,"width"|"height">,foam:NonNullable<Sheet["linkage"]>["settings"]){
   // Signed distance to a rounded rectangle. Sample long straight edges as well as arcs.
   const {inset,corner,radius}=foam;
   const dist=(u:number,v:number)=>{
@@ -80,7 +80,9 @@ export function checkPatterns(sheet:Sheet,rows:Operation[],faces:Record<string,B
       ids.add(q.id);
       if(!(q.width>0&&q.height>0)||q.shape==="profile"&&!validProfile(q))add("孔轮廓无效或超出标称尺寸");
     }
-    if(foam?.foam&&q.face.startsWith("door")&&faces[q.face]&&inSeal(q,faces[q.face],foam))add("压住门板发泡密封带");
+    if(foam?.foam&&q.face.startsWith("door")&&faces[q.face]&&inSeal(q,faces[q.face],foam))
+      issues.push({level:"干涉",face:q.face,point:q.id,seal:true,text:q.owner+" "+q.id+" · 压住门板发泡密封带",
+        basis:[sheet.spec.model,sheet.spec.hinge,faces[q.face].width,faces[q.face].height,foam.inset,foam.corner,foam.radius]});
   }
   function expect(owner:string,face:string,u:number,v:number,width:number,height=width,shape="circle",kind="开孔",id?:string){
     const near=rows.filter(r=>r.face===face&&r.kind===kind&&Math.hypot(r.u-u,r.v-v)<.002);

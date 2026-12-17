@@ -21,6 +21,7 @@ import engineering_handoff as engineering
 import engineering_hole_import as hole_import
 import engineering_hole_roles as hole_roles
 import engineering_openings as openings
+import engineering_hole_checks as hole_checks
 import engineering_stock as stock
 import engineering_takeoff as takeoff
 import price_library
@@ -260,9 +261,9 @@ def clean_hole_undo(removal, holes):
     if removal is None:
         return {}
     need(isinstance(removal, dict), "撤销删除记录格式无效。")
-    deleted = openings.normalize(removal.get("holes"), keep_source=True)
+    deleted = openings.normalize(removal.get("holes"), keep_source=True, limit=hole_checks.DRAFT_LIMIT)
     restored = [*holes, *deleted]
-    need(deleted and len(restored) <= 300 and len({hole["face"] for hole in deleted}) == 1
+    need(deleted and len(restored) <= hole_checks.DRAFT_LIMIT and len({hole["face"] for hole in deleted}) == 1
          and len({hole["id"] for hole in restored}) == len(restored), "撤销删除记录与当前孔位不匹配。")
     return {"lastHoleRemoval": {"holes": deleted, **clean_hole_group(removal.get("lastHoleGroup", []), restored)}}
 
@@ -291,10 +292,11 @@ def clean_draft(value):
              and type(part.get("perUnit")) in (int, float) and 0 < part["perUnit"] <= 10000,
              "草稿选配明细无效。")
         material_catalog.fittings.overrides(part.get("fitOverrides"))
-    holes = openings.normalize(value.get("holes", []), keep_source=True)
+    holes = openings.normalize(value.get("holes", []), keep_source=True, limit=hole_checks.DRAFT_LIMIT)
     options = choices.options(value.get("assemblyOptions"))
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
+            **hole_checks.settings(value.get("holeReview"), holes),
             **({"assemblyOptions": options} if options else {}),
             **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
@@ -327,7 +329,7 @@ def save_draft(db, row, task, data):
         hole_import.check_sources(db, row["id"], value["holes"])
         hole_import.check_sources(db, row["id"], value.get("lastHoleRemoval", {}).get("holes", []))
         if draft_base == current:
-            cabinet.check_linked_removals(db, active, value["holes"], workspace=task is None)
+            cabinet.check_linked_removals(db, active, hole_checks.active(value), workspace=task is None)
     # A late save may retain the edit under its original drawing. Generation separately checks the live basis.
     db.execute(
         """UPDATE engineering_model_projects SET draft=?,draft_base=?,draft_version=draft_version+1,saved_at=?
@@ -346,7 +348,8 @@ def check_sent_draft(db, task, member, value):
     active = active_model(db, row, task)
     current = basis(task, active)
     need(json.loads(row["draft_base"]) == current, "当前生效配置已改变，请核对后再送审。", 409)
-    _, plate_review = validate_manual_plates(db, row, task, json.loads(row["draft"]), active)
+    saved = json.loads(row["draft"])
+    _, plate_review = validate_manual_plates(db, row, task, dict(saved, holes=hole_checks.active(saved)), active)
     return row, plate_review
 
 
@@ -514,8 +517,8 @@ def hole_import_roles(db, row, task, data):
 def apply_hole_batch(db, row, task, data):
     draft, mesh = hole_import_geometry(db, row, task, data)
     proposed = data.get("holes")
-    need(isinstance(proposed, list) and proposed and len(draft["holes"]) + len(proposed) <= 300,
-         "请选择已暂存的孔组。每个工程最多保存 300 个加工孔位。")
+    need(isinstance(proposed, list) and proposed and len(draft["holes"]) + len(proposed) <= hole_checks.DRAFT_LIMIT,
+         "请选择已暂存的孔组。每个工程草稿最多保存 500 个孔位。")
     need(all(isinstance(hole, dict) and "sourceId" in hole for hole in proposed), "孔组缺少对应的原图。")
 
     used = {int(hole["id"][1:]) for hole in draft["holes"]}
@@ -527,7 +530,7 @@ def apply_hole_batch(db, row, task, data):
             number = number % 9999 + 1
         used.add(number)
         numbered.append({**hole, "id": f"H{number}"})
-    added = openings.normalize(numbered, keep_source=True)
+    added = openings.normalize(numbered, keep_source=True, limit=hole_checks.DRAFT_LIMIT)
     openings.validate_faces(mesh, added)
 
     reverse_faces = {face["id"] for face in mesh.get("faces", [])
@@ -582,7 +585,9 @@ def preview_assembly(db, company, member, reference, data):
     need(isinstance(data, dict), "请先选择工程规格。")
     draft = clean_draft({k: data.get(k) for k in ("model", "dimensions", "doorHinge", "sheetStock", "parts")})
     overrides = ae_lockcuts.options(data.get("lockRules"))
-    manual = openings.normalize(data.get("holes", []))
+    draft["holes"] = openings.normalize(data.get("holes", []), limit=hole_checks.DRAFT_LIMIT)
+    draft.update(hole_checks.settings(data.get("holeReview"), draft["holes"]))
+    manual = hole_checks.active(draft)
     active = active_model(db, row, task)
     _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
     material_catalog.validate_parts(db, company, proposal, parts)
@@ -600,18 +605,22 @@ def preview_assembly(db, company, member, reference, data):
         sheet.pop("hingePlan", None)
         ae_fixings.attach(sheet, data.get("fixingSettings"), structure=False)
         sheet.pop("structurePlan", None)
-    if sheet.get("structurePlan") and (original or task is None):
-        config = ae_fixings.options(data.get("fixingSettings")) or {"structure":sheet["structurePlan"]["config"]}
-        sheet = dict(sheet, rows=[dict(r) for r in sheet["rows"]])
-        ae_structure.attach(sheet, config, manual, proposal["sheetStock"])
-    if sheet.get("fixingPlan"):
-        sheet = dict(sheet, fixingPlan=ae_fixings.plan(sheet, manual, sheet["fixingPlan"]["settings"], proposal["sheetStock"]))
-    if sheet.get("hingePlan"):
-        sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
-                                                      ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
-    sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
-    ae_panels.attach(sheet,manual,parts)
-    return quote_bom.for_technical(sheet)
+    with hole_checks.checking(proposal, draft, preview=True) as audit:
+        if sheet.get("structurePlan") and (original or task is None):
+            config = ae_fixings.options(data.get("fixingSettings")) or {"structure":sheet["structurePlan"]["config"]}
+            sheet = dict(sheet, rows=[dict(r) for r in sheet["rows"]])
+            ae_structure.attach(sheet, config, manual, proposal["sheetStock"])
+        if sheet.get("fixingPlan"):
+            sheet = dict(sheet, fixingPlan=ae_fixings.plan(sheet, manual, sheet["fixingPlan"]["settings"], proposal["sheetStock"]))
+        if sheet.get("hingePlan"):
+            sheet = dict(sheet, hingePlan=ae_hinges.review(sheet["hingePlan"], sheet["spec"], draft["sheetStock"],
+                                                          ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
+        sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
+        ae_panels.attach(sheet,manual,parts)
+    answer = quote_bom.for_technical(sheet)
+    if audit.rows:
+        answer["holeFindings"] = list(audit.rows.values())
+    return answer
 
 
 def generate(db, row, task, version, exchange, standard_parts, *, confirmation=None):
@@ -631,12 +640,13 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     baseline, orig, dims, proposal, selected = draft_inputs(db, row, task, active, draft)
     parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db)
     material_catalog.validate_parts(db, row["company"], proposal, parts)
-    holes = draft["holes"]
+    holes = hole_checks.active(draft)
+    need(len(holes) <= hole_checks.CAD_LIMIT, "本次加工超过 300 孔，请停用部分孔位后继续。")
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)
     if any("manualPlacement" not in hole for hole in holes):
         need((orig["model"], orig["doorHinge"]) == (proposal["model"], proposal["doorHinge"]),
              "变更柜型或门向时，请先核对并清除旧板面孔位。")
-    base_mesh, _ = validate_manual_plates(db, row, task, draft, active)
+    base_mesh, _ = validate_manual_plates(db, row, task, dict(draft, holes=holes), active)
     if task is not None:
         engineering.download(db, task, engineering.summary(task)["originalFileId"])
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
@@ -670,9 +680,11 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             need(not sheet["warnings"], "请核对工程物料 BOM。" + " ".join(sheet["warnings"][:3]))
     else:
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
-    ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
-    ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
-    ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
+    with hole_checks.checking(proposal, draft) as audit:
+        ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
+        ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
+        ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
+        audit.archive(payload, draft)
     if task is None and "fixingPlan" in sheet:
         payload["fixingRows"] = [r for r in quote_bom.for_technical(sheet)["rows"]
                                  if not r["depth"] and ae_fixings.kind(r)]
@@ -725,7 +737,7 @@ def local_bom(db, company, member, reference, revision):
         sheet["hingePlan"] = payload["hingePlan"]
     else:
         sheet.pop("hingePlan", None)
-    return quote_bom.for_technical(sheet)
+    return {**quote_bom.for_technical(sheet), "holeFindings": payload.get("holeFindings", [])}
 
 
 def view(db, row, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):

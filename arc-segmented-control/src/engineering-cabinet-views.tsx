@@ -21,7 +21,7 @@ export function CabinetViews({ active, pending, onSelect }: {
   return <div className="eng-cabinet-views" role="group" aria-label="工程视图">
     {(Object.keys(views) as CabinetView[]).map(key => {
       const { label, icon: Icon } = views[key];
-      const count=rows.filter(p=>p.level!=="提醒").filter(p=>key==="audit"||key==="holes"&&p.go==="board"||key==="cabinet"&&p.go!=="board"&&p.go!=="retry"||key==="drawings"&&p.go==="retry").length;
+      const count=rows.filter(p=>!p.finding?.ignored&&p.level!=="提醒").filter(p=>key==="audit"||key==="holes"&&p.go==="board"||key==="cabinet"&&p.go!=="board"&&p.go!=="retry"||key==="drawings"&&p.go==="retry").length;
       return <button key={key} type="button" aria-pressed={active === key} data-view={key}
         aria-haspopup={key === "audit" ? "dialog" : undefined}
         aria-busy={pending === key || undefined} onClick={() => onSelect(key)}>

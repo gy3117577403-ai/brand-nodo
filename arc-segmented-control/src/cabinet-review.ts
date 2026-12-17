@@ -18,7 +18,7 @@ type Kind=typeof kinds[number];
 export type Operation={kind:Kind;face:string;owner:string;id:string;u:number;v:number;width:number;height:number;
   shape:string;detail:string;state:string;contour?:number[][]};
 export type Board={name:string;width:number;height:number;origin:string};
-export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string;contact?:import("./lock-clearance").Contact};
+export type Note={level:"干涉"|"缺项"|"待核";text:string;target?:string;face?:string;point?:string;edge?:"partial"|"outside";other?:Operation;basis?:unknown;seal?:boolean;at?:[number,number];contact?:import("./lock-clearance").Contact};
 const seq=(prefix:string,index:number)=>prefix+String(index+1).padStart(2,"0");
 const dataOrigin="板面左下 · 向右、向上";
 export function boards(s:Spec){
@@ -160,11 +160,12 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
   const faces=boards(s),rows=operations(s,sheet,manual);
   const notes:Note[]=[];
-  function report(level:Note["level"],text?:string,target?:string,face?:string,point?:string){
+  function report(level:Note["level"],text?:string,target?:string,face?:string,point?:string,meta?:Pick<Note,"edge"|"other">){
     if(!text)return;
     const previous=notes.find(n=>n.text===text&&n.level===level&&n.face===face&&n.point===point&&(!target||!n.target||n.target===target));
     if(previous){previous.target??=target;return;}
-    notes.push({level,text,target,face,point});
+    notes.push({level,text,target,face,point,...meta,
+      basis:meta?[s.model,s.hinge,s.width,s.height,s.depth,face&&faces[face]?.width,face&&faces[face]?.height]:undefined});
   }
   for(const q of [c,p,l,a,e,f,inner,f?.crossbars])for(const msg of q?.issues??[])report("干涉",msg);
   for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
@@ -211,7 +212,11 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     (q.price==null||q.basis?.includes("参考")));
   if(kits.length||prices.length)report("待核",[kits.length?"配套待核价 "+kits.length+" 项":"",
     prices.length?"参考价或缺价 "+prices.length+" 项":""].filter(Boolean).join(" · "));
-  for(const q of checkPatterns(sheet,rows,faces))report(q.level,q.text,q.target,q.face,q.point);
+  for(const hit of plan.lockContacts??[])notes.push({...hit,level:"干涉",at:[hit.u,hit.v],basis:[s.model,s.hinge,s.width,s.height,s.depth,hit.u,hit.v]});
+  for(const q of checkPatterns(sheet,rows,faces)){
+    if(q.seal)notes.push(q);
+    else report(q.level,q.text,q.target,q.face,q.point);
+  }
   const known=new Map<string,Operation[]>();
   for(const r of rows){
     const board=faces[r.face];
@@ -219,14 +224,16 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     if(r.kind==="定位")continue;
     const tag=board.name+" · "+r.owner+" "+r.id;
     if(Math.min(r.u-r.width/2,r.v-r.height/2,board.width-r.u-r.width/2,board.height-r.v-r.height/2)<-1e-5)
-      report("干涉",tag+" 超出板面",undefined,r.face,r.id);
+      report("干涉",tag+" 超出板面",undefined,r.face,r.id,{
+        edge:r.u+r.width/2<=0||r.v+r.height/2<=0||r.u-r.width/2>=board.width||r.v-r.height/2>=board.height?"outside":"partial"
+      });
     const seen=known.get(r.face)??[];
     for(const prior of seen){
       if(r.kind!=="开孔"&&prior.kind!=="开孔"&&r.kind!=="种焊"&&prior.kind!=="种焊")continue;
       if(!overlap(r,prior))continue;
       const profile=r.shape==="profile"||prior.shape==="profile";
       if(profile&&!crosses(r,prior))continue;
-      report("干涉",tag+" 与 "+prior.owner+" "+prior.id+" 重叠",undefined,r.face,r.id);
+      report("干涉",tag+" 与 "+prior.owner+" "+prior.id+" 重叠",undefined,r.face,r.id,{other:prior});
     }
     seen.push(r);
     known.set(r.face,seen);
@@ -261,9 +268,11 @@ function quote(value:string|number){
   const s=String(value);
   return '"'+(typeof value==="string"&&/^\s*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
 }
-export function reviewCSV(report:ReturnType<typeof inspectCabinet>,s:Spec){
+export function reviewCSV(report:ReturnType<typeof inspectCabinet>,s:Spec,issues:import("./ae-issues").Problem[]=[]){
+  const findings=issues.filter(q=>q.finding);
+  const remarks=(id:string)=>findings.filter(p=>id&&p.point===id).map(p=>(p.finding?.ignored?"已忽略 ":"待处理 ")+p.title).join(" / ");
   const records=report.rows.map(r=>[s.model,[s.width,s.height,s.depth].join("×"),report.faces[r.face]?.name??r.face,r.kind,
-    r.owner,r.id,r.u,r.v,r.detail,r.state,report.faces[r.face]?.origin??"",r.contour?JSON.stringify(r.contour):""]);
-  return "\ufeff"+[["柜型","宽高深 mm","板件","工艺","来源","编号","U mm","V mm","规格","试装复核用","基准","轮廓 x y bulge"],...records]
+    r.owner,r.id,r.u,r.v,r.detail,r.state,report.faces[r.face]?.origin??"",r.contour?JSON.stringify(r.contour):"",...(findings.length?[remarks(r.id)]:[])]);
+  return "\ufeff"+[["柜型","宽高深 mm","板件","工艺","来源","编号","U mm","V mm","规格","试装复核用","基准","轮廓 x y bulge",...(findings.length?["孔位复核"]:[])],...records]
     .map(row=>row.map(quote).join(",")).join("\r\n");
 }
