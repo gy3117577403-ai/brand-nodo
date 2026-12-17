@@ -1,3 +1,12 @@
+import {planAssembly} from "./assembly-layout";
+import {inspectCabinet} from "./cabinet-review";
+import type {PriceRecord} from "./price-library-api";
+import type {Sheet} from "./bom-data";
+import {CutDialog} from "./ae-cut-dialog";
+import {trialFixings} from "./fixing-layout";
+import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
+import {problems,blocks,type Problem} from "./ae-issues";
+import type {Note} from "./cabinet-review";
 import { ArrowLeft, ArrowUpRight, Box, FileText, Plus, Redo2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "./arc/button/button";
@@ -210,7 +219,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     ? "cabinet" : requestedMode;
   const drawingMode = modelMode === "drawings";
   const holeMode = modelMode === "holes";
-  const needsPlateReview = Boolean(visibleDraft && current && !matchingPlateSpecs(current, visibleDraft));
+  const needsPlateReview = Boolean(visibleDraft && !matchingPlateSpecs(mainPreview, visibleDraft));
   const plateReview = configuration?.plateReview;
   const verifiedPlate = !historical && needsPlateReview && visibleDraft && plateReview?.state === "ready"
     && matchingPlateSpecs(plateReview, visibleDraft) ? plateReview : undefined;
@@ -239,7 +248,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
-  const locks=usePlateLocks(taskId,(holeMode||specTab==="stock")&&visibleDraft?visibleDraft:undefined);
+  const [moving,isMoving]=useState(false);
+  const camera=useRef<ViewMemory>({}).current;
+  const [cutting,setCutting]=useState(false);
+  const [checking,check]=useState(0);
+  const enough=visibleDraft&&dimensionFields.every(([key])=>+visibleDraft.dimensions[key]>=1&&+visibleDraft.dimensions[key]<=10000)&&
+    (visibleDraft.model!=="AE-101"||visibleDraft.doorHinge);
+  const locks=usePlateLocks(taskId,enough?visibleDraft:undefined,checking);
   const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
   const fixingHoles=useMemo(()=>visibleDraft?locks?.fixings:[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[]],
     [visibleDraft,locks,selected]);
@@ -257,11 +272,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const plateName = plate.face ? cabinetFaceName(plate.face, selected?.model, rightHand) : "";
   const matchingGeometry = !visibleDraft || matchingPlateSpecs(selected, visibleDraft);
   const canManagePlate = Boolean(canRequest && !stale && !switching && plate.face && selected?.state === "ready" && matchingGeometry);
-  const canImport = canManagePlate && !usingPlateReview;
+  const canImport = canManagePlate;
+  useEffect(()=>{if(!holeMode)setCutting(false);},[holeMode,taskId]);
   const currentBoard = selected && plate.face ? manualHoleBoard(plate.face, selected.model, selected.doorHinge) : undefined;
   const formKey = manualFormKey(selected?.meshUrl, plate.face?.id ?? "");
   const pendingManual = Object.values(manualForms).some(form => form && hasManualPoint(form));
-  const canReplay=editing&&!pendingManual&&requestedMode==="cabinet"&&automatic&&!trial;
+  const canReplay=editing&&!moving&&!pendingManual&&(requestedMode==="holes"||requestedMode==="cabinet"&&automatic)&&!trial;
   const replay=useCallback((redo:boolean)=>{
     setManualUndo(undefined);setError("");setSaveNotice("");selectTrial("");
     draftSync.replay(redo);
@@ -356,6 +372,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
+      positionPins:returned?returned.positionPins:current?.positionPins,
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
       assemblyOptions:returned?returned.assemblyOptions:local?current?.assemblyOptions:undefined,
       parts: initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
@@ -468,13 +485,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   function checkManualWork() {
     if (pendingManual) {
-      setModelMode("holes");
+      beginProblems("save");setModelMode("holes");
       if (pendingFaces[0]) plate.selectFace(pendingFaces[0]);
       setSaveNotice("请先添加或退出尚在预览的手动孔位。");
       return false;
     }
     if (pendingReviews.length || (needsPlateReview && holes.some(hole => hole.manualPlacement) && !verifiedPlate)) {
       setModelMode("holes");
+      beginProblems("save");
       if (pendingReviews[0]) plate.selectFace(pendingReviews[0].face);
       setSaveNotice("请在当前规格板面核对手动孔位后继续。");
       return false;
@@ -496,6 +514,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   function requestReview() {
+    if(problemRows.some(blocks)){beginProblems("change");return;}
     if (!checkManualWork()) return;
     setActionError("");
     setAction("change");
@@ -528,6 +547,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   async function generate(confirmed?: RevisionReview, target = confirmed?.target) {
     const startLocal = target && local && !draft && canRequest && !switching;
     if (submitting || (!confirmed && !editing && !startLocal)) return;
+    if(!confirmed&&visibleDraft&&(!incomplete&&!locks||problemRows.some(p=>blocks(p)&&p.title!==fault))){
+      setGenerateFor(undefined);beginProblems(target??"save");return;
+    }
     if (!confirmed && !checkManualWork()) { setGenerateFor(undefined); return; }
     if (startLocal) startChange();
     setSubmitting(true);
@@ -563,7 +585,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       setManualForms({});
       setManualUndo(undefined);
     } catch (cause) {
-      (confirmed ? setActionError : target ? setGenerationError : setError)(explain(cause));
+      if(confirmed)setRevisionReview(null);
+      beginProblems(target??"save");
+      (target ? setGenerationError : setError)(explain(cause));
     }
     finally { setSubmitting(false); }
   }
@@ -590,12 +614,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       }
       setAction(null);
       setRefresh(value => value + 1);
-    } catch (cause) { setActionError(explain(cause)); }
+    } catch (cause) { if(action==="change"){setAction(null);setError(explain(cause));}else setActionError(explain(cause)); }
     finally { setSubmitting(false); }
   }
 
   async function beforeSwitch() {
-    if (switching || !discardPendingManual()) return false;
+    if (moving || switching || !discardPendingManual()) return false;
     setSwitching(true);
     try {
       return await draftSync.flush() !== null;
@@ -635,10 +659,114 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
+
+  const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
+  const library=useRef<PriceRecord[]>([]);
+  function inspectDraft(d:CabinetDraft,s:Sheet){
+    const plan=planAssembly(s,library.current,d.parts,false,d.sheetStock.door?.thickness,s.linkage?.settings,d.lockRules,d.holes,false,d.hingeSettings);
+    return inspectCabinet(s,plan,d.holes).notes;
+  }
+  const [notes,report]=useState<Note[]>([]);
+  const [revealed,reveal]=useState(false);
+  const [fault,setFault]=useState("");
+  const [focusIssue,focusProblem]=useState<Problem>();
+  const [repairing,setRepairing]=useState<Problem>();
+  const sourceView=useRef<Origin|undefined>(undefined);
+  const field=dimensionFields.find(([key])=>visibleDraft&&!(Number(visibleDraft.dimensions[key])>=1&&Number(visibleDraft.dimensions[key])<=10000));
+  const invalid=field?field[1]+"度应在 1–10000 mm 之间":incomplete?"请选择开门方向":"";
+  const problemRows=problems(visibleDraft?locks?.sheet:frozenBom,notes,holes,fault||locks?.error||"",invalid);
+  if(visibleDraft){
+    for(const hole of pendingReviews)problemRows.push({title:"重新核对 "+hole.id+" 的板面尺寸",level:"阻断",
+      detail:"柜型、尺寸或基准已变化",go:"board",face:hole.face,point:hole.id});
+    for(const face of pendingFaces)problemRows.push({title:"有尚未添加的手动孔位",level:"阻断",detail:face,go:"board",face});
+  }
+  const sign=problemRows.filter(q=>blocks(q)&&q.detail!=="本次操作未完成").map(q=>q.title).join("\n");
+  const announced=useRef("");
+  useEffect(()=>{
+    if(!editing||moving||!locks?.sheet||revealed||repairing||pendingManual||!sign||submitting||stale||holeImport||revisionReview){
+      if(!sign&&locks?.sheet)announced.current="";
+      return;
+    }
+    if(announced.current===sign)return;
+    const timer=setTimeout(()=>{
+      if(document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]'))return;
+      // Do not steal focus during entry. The inline count and Save remain actionable.
+      if(document.activeElement?.matches("input,textarea,[contenteditable]"))return;
+      announced.current=sign;beginProblems();
+    },550);
+    return ()=>clearTimeout(timer);
+  },[editing,moving,locks,sign,revealed,repairing,pendingManual,submitting,stale,holeImport,revisionReview]);
+  const sourceError=error||generationError||draftSync.error||locks?.error||modelMesh.error||
+    (working?.state==="failed"&&working.draftVersion===draftSync.version?working.message:"")||
+    (holeMode&&needsPlateReview&&plateReview?.state==="failed"?plateReview.message:"")||"";
+  function beginProblems(reason?:Origin["action"]){
+    announced.current=sign;
+    if(!sourceView.current||reason)sourceView.current={camera:camera.capture?.(),list:document.querySelector(".asm-scroll")?.scrollTop,view:requestedMode,face:plate.face?.id,part:trialSelection,action:reason,spec:specTab,
+      scroll:document.querySelector(".eng-cabinet-side")?.scrollTop??0};
+    reveal(true);
+  }
+  function failWork(message:string){
+    if(!message)return;
+    setFault(message);setGenerateFor(undefined);
+    beginProblems(generateFor);
+  }
+  useEffect(()=>{if(sourceError&&configuration&&!action&&!revisionReview&&!holeImport)failWork(sourceError);},[sourceError,action,!!revisionReview,!!holeImport]);
+  useEffect(()=>{report([]);setFault("");},[draft,selectedRevision]);
+  useEffect(()=>{
+    if(!locks?.sheet||!visibleDraft||!library.current.length||!holeMode&&!revealed)return;
+    report(inspectDraft(visibleDraft,locks.sheet));
+  },[locks?.sheet,holeMode,revealed]);
+  useEffect(()=>{sourceView.current=undefined;setRepairing(undefined);focusProblem(undefined);reveal(false);},[taskId,selectedRevision]);
+  function recheck(){
+    setFault("");setError("");setGenerationError("");check(n=>n+1);
+    if(draftSync.error)void draftSync.flush();
+    if(modelMesh.error)modelMesh.retry();
+    if(!draft||workerHint)setRefresh(n=>n+1);
+  }
+  function handleIssue(q:Problem){
+    if(q.go==="retry"){recheck();return;}
+    reveal(false);setRepairing(q);setAutomatic(true);
+    if(!draft&&canRequest&&q.go!=="audit")startChange();
+    if(q.go==="board"){
+      if(q.face)plate.selectFace(q.face);
+      setModelMode("holes");focusProblem(q);
+      if(editing&&needsPlateReview&&!verifiedPlate&&!inProgress(plateReview??undefined)&&!pendingManual)void previewNewPlates();
+      return;
+    }
+    if(q.go==="audit"){reviewOrigin.current=modelMode;setModelMode("audit");focusProblem(q);return;}
+    setModelMode("cabinet");
+    if(q.go==="dimensions"){
+      onSpecTab("spec");
+      requestAnimationFrame(()=>{const inputs=document.querySelectorAll<HTMLInputElement>(".eng-cabinet-spec input[type=number]");
+        const item=inputs[Math.max(0,dimensionFields.findIndex(k=>k===field||q.title.includes(k[1])))];item?.focus();item?.select();});
+    }else focusProblem(q);
+  }
+  function returnToIssues(){
+    const origin=sourceView.current;
+    if(origin){
+      camera.restore=origin.camera;
+      plate.selectFace(origin.face??"");selectTrial(origin.part);onSpecTab(origin.spec);
+      setModelMode(origin.view==="drawings"&&mainPreview?.state!=="ready"?"cabinet":origin.view);
+      requestAnimationFrame(()=>{
+        document.querySelector(".eng-cabinet-side")?.scrollTo(0,origin.scroll);
+        document.querySelector(".asm-scroll")?.scrollTo(0,origin.list??0);
+      });
+    }
+    focusProblem(undefined);setRepairing(undefined);recheck();reveal(true);
+  }
+  const resume=sourceView.current?.action;
+  function continueWork(){
+    reveal(false);sourceView.current=undefined;
+    if(resume==="save")void generate();
+    else if(resume==="change")requestReview();
+    else if(resume)selectView(resume);
+  }
+  const context={camera,moving:isMoving,show:()=>beginProblems(),issues:problemRows,fixing:repairing,next:focusIssue,
+    report:(rows:Note[],records:PriceRecord[])=>{library.current=records;report(rows);},error:failWork,ready:()=>focusProblem(undefined),back:returnToIssues};
+
   const previewOnly = local && !historical && !stale && (inProgress(working) || submitting);
   const trialSource = visibleDraft && (editing || previewOnly) && !incomplete && (local || !working || showDraftModel)
     ? {...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness} : undefined;
-  const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
   const hasAssembly=isAE((trialSource ?? mainPreview ?? spec)?.model) &&
     !!(trialSource || (local && revision?.state==="ready") || frozenBom);
   const available=!drawingMode && !holeMode && hasAssembly;
@@ -663,8 +791,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     : workerHint || viewerHint || (!local && !draft && !showGenerate ? "请先返回生效三维或编辑配置。" : "");
   const running = (local || draft) && inProgress(working) ? working : inProgress(current) ? current : undefined;
   function selectView(view: CabinetView) {
+    if(moving){document.querySelector<HTMLButtonElement>(".ae-position [data-fbg-item]")?.focus();return;}
     setPendingView(undefined);
     setGenerationError("");
+    if((view==="holes"||view==="drawings")&&visibleDraft&&incomplete){beginProblems(view);return;}
+    if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate&&
+      (mainPreview?.state==="ready"||problemRows.some(blocks)||mainPreview?.state==="failed")){
+      setModelMode("holes");
+      if(!inProgress(plateReview??undefined)&&!pendingManual)void previewNewPlates();
+      return;
+    }
+    if(view==="drawings"&&visibleDraft&&(!locks||problemRows.some(blocks))){beginProblems("drawings");return;}
     if (view === "cabinet" || view === "audit") {
       if (view === "audit" && requestedMode !== "audit") reviewOrigin.current = modelMode;
       setAutomatic(true);
@@ -742,9 +879,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         </Button>}
         {local ? <Button ref={saveButton} variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
           loading={submitting && !revisionReview}
-          disabled={!editing || incomplete || Boolean(!current && workerHint)}>{inProgress(working) ? "正在生成三维" : "保存修订"}</Button>
+          disabled={!editing || Boolean(!current && workerHint)}>{inProgress(working) ? "正在生成三维" : "保存修订"}</Button>
           : !stale && <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
-            disabled={!editing || incomplete}>保存并送审</Button>}
+            disabled={!editing}>保存并送审</Button>}
       </div>}
     </> : !historical && <>
       {showGenerate && <Button variant="secondary" size="sm" onClick={() => void initialize()}
@@ -761,7 +898,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </>}
   </div>;
 
-  return <div className="eng-cabinet">
+  return <WorkContext.Provider value={context}><div className="eng-cabinet">
     <header className="eng-cabinet-header" aria-label="工程工具栏">
       <div className="eng-cabinet-project">
         <h1 className="sr-only" ref={heading} tabIndex={-1}>{project?.name ?? "工程配置"}</h1>
@@ -787,10 +924,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     {!configuration || !project || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retry}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {drawingMode ? null : <div className="eng-cabinet-side">
+      {drawingMode ? null : <div className="eng-cabinet-side" inert={moving}>
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
           rightHand={rightHand} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
-          pendingFaces={pendingFaces}
+          pendingFaces={pendingFaces} accessory={canManagePlate?<Button type="button" size="sm" variant="secondary"
+            disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
           message={selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
             lockPlan?.find(g=>g.issue)?.issue || (lockPlan?.some(g=>g.check&&!g.confirmed)?"双门小方锁待确认锁扣，请在三维装配中核对。":"") || (!matchingGeometry ? "规格已改变，请先预览新规格板面。" : "")}
@@ -807,7 +945,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             {specTab === "spec" ? <div className="eng-config-basics">
               {editing && draft ? <>
                 <Select label="柜型" value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
-                  model: value as CabinetModel, lockRules:undefined, hingeSettings:undefined, fixingSettings:undefined, doorHinge: value === "AE-101" ? draft.doorHinge : "",
+                  model: value as CabinetModel, lockRules:undefined, positionPins:[], hingeSettings:{sides:"installed",hingeTop:57.5,hingeBottom:57.5}, fixingSettings:trialFixings(), doorHinge: value === "AE-101" ? draft.doorHinge : "",
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
                   placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
@@ -867,6 +1005,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 + dimensionFields.map(([key]) => (trialDimensions ?? (selected ?? spec).dimensions)[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
+            {moving?<small className="ae-sub">请先应用或取消调位</small>:<IssueButton/>}
             {available && <Button size="sm" variant="secondary" onClick={()=>{
               setModelMode("cabinet"); setAutomatic(value=>!value);
             }}>{automatic?"查看原模型":"返回装配"}</Button>}
@@ -902,7 +1041,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId}
+        : available && automatic ? <EngineeringAssembly project={taskId} live={locks} retryLive={recheck}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
             replace={id=>replaceRef.current?.(id)}
             startEdit={canRequest&&!draft?startChange:undefined}
@@ -918,7 +1057,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 edit({fixingSettings,parts:keep,lockRules:{}});
               }else edit(reselect?{fixingSettings,parts,lockRules:{},assemblyOptions:dropLockChoices(draft?.assemblyOptions)}:{fixingSettings});
             }} onHinge={hingeSettings=>{
-              setError(""); setSaveNotice(""); edit({hingeSettings});
+              setError(""); setSaveNotice(""); edit({hingeSettings,...(!draft?.hingeSettings?.sides&&hingeSettings.sides?{lockRules:Object.fromEntries((locks?.groups??[]).filter(g=>g.rule).map(g=>[g.id,{rule:g.rule,...draft?.lockRules?.[g.id]}]))}:{})});
             }} onLock={lockRules=>{
               setError(""); setSaveNotice(""); edit({lockRules});
             }} revision={revision?.revision}
@@ -931,11 +1070,24 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         {drawingMode && workflow}
       </section>
     </div>}
+    {cutting&&holeMode&&plate.face&&canManagePlate&&visibleDraft&&locks?.sheet&&<CutDialog
+      project={taskId} faces={visibleFaces} face={plate.face.id} sheet={locks.sheet} draft={visibleDraft}
+      close={()=>setCutting(false)} apply={(patch,review)=>{
+        setCutting(false);setError("");edit(patch);
+        if(review)beginProblems();
+      }}/>}
+    <IssueList rows={problemRows} open={revealed} busy={!!visibleDraft&&!incomplete&&!locks||submitting}
+      repair={editing&&visibleDraft&&locks?.sheet&&library.current.length?{sheet:locks.sheet,draft:visibleDraft,project:taskId,
+        apply:patch=>{edit(patch);recheck();},inspect:(d,s)=>problems(s,inspectDraft(d,s),d.holes,"","")}:undefined}
+      dismiss={()=>{announced.current=sign;reveal(false);if(!repairing)sourceView.current=undefined;}} resolve={handleIssue} again={recheck}
+      proceed={resume&&!problemRows.some(blocks)?continueWork:undefined}
+      label={resume==="save"?"继续保存":resume==="change"?"继续送审":resume==="holes"?"继续开孔":"继续出图"}/>
     {spec && <GenerateDialog target={generateFor}
       spec={(visibleDraft ?? spec).model + " · " + dimensionFields.map(([key]) => (visibleDraft ?? spec).dimensions[key] || "—").join(" × ") + " mm"}
       explanation={local ? "保存当前修订，" : draft ? "仅生成草稿，不送审。" : "按交接配置生成，"}
       issue={generationBlock || generationError} blocked={!!generationBlock || switching}
-      submitting={submitting} onClose={() => setGenerateFor(undefined)} onGenerate={generateAndOpen} />}
+      onPlates={generateFor==="holes"&&editing&&!incomplete?()=>{setGenerateFor(undefined);setModelMode("holes");void previewNewPlates();}:undefined}
+      submitting={submitting} onClose={()=>setGenerateFor(undefined)} onGenerate={generateAndOpen} />}
     {trial!==undefined && visibleDraft && editing && <FitStudio start={trial} items={items}
       source={{...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
       close={()=>setTrial(undefined)} apply={(updates,id)=>{
@@ -946,7 +1098,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         });
       }}/>}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
-      name={plateName} holes={holes} geometryRevision={selected.revision} draftGeometry={Boolean(draftModel)}
+      name={plateName} holes={holes} geometryRevision={selected.revision} plateReview={usingPlateReview} draftGeometry={Boolean(draftModel)}
       draftVersion={draftSync.version}
       rightHand={rightHand} boards={visibleFaces.map(face => ({ id: face.id,
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
@@ -1013,5 +1165,5 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         </div>
       </DialogContent>
     </Dialog>
-  </div>;
+  </div></WorkContext.Provider>;
 }

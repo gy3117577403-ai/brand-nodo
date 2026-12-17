@@ -1,3 +1,4 @@
+import {useWork,type CameraState} from "./ae-workflow";
 import { selectionPass, type Inspection } from "./assembly-highlight";
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
 import {enabled,limitAngles,spin,type Spot} from "./control-layout";
@@ -34,7 +35,7 @@ export type SceneProps = {
   inspection?:Inspection;
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
-  manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;
+  manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;allowBox?:boolean;
   hingeView?:HingeView; viewHinge?:(view:HingeView)=>void; linked?:boolean; angles?:Angles; onShiftHinge?:(m:Mount,z:number)=>void;
   fixView?:FixView; viewFix?:(v:FixView)=>void; onFix?:(item:Mount,x:number,y:number,snap:boolean)=>void;
   onFace?:(face:string)=>void;
@@ -80,7 +81,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
   let rig:ReturnType<typeof buildRig>|undefined, rigKey="",wasPose="";
   let joints:T.Group[]=[], jointsKey="";
-  const canShift=(m?:Mount)=>!!props.onShiftHinge && !!m?.end && m.hardware==="hinge";
+  const canShift=(m?:Mount)=>!!props.onShiftHinge && !!m && (!!m.end||!!props.inspection) && m.hardware==="hinge";
   let inspectionPlate:T.Group|undefined, plateKey="";
   let outline:T.Group|undefined;
   const canFix=(m?:Mount)=>!!m?.fix&&!!props.onFix||!!m?.interior&&!!props.onInside||
@@ -89,7 +90,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const colors=selectionPass();
   let closeUp=false;
   const shape=(m:Mount)=>m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
-  const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
+  const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
   let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
@@ -458,7 +459,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     floor.visible=(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
     const hinges=linked.filter(m=>m.hardware==="hinge");
-    const k=props.linked?JSON.stringify(hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])):"";
+    const k=props.linked?JSON.stringify([spec.hingeSides,spec.hinge,hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])]):"";
     if (jointsKey!==k) {
       joints.forEach(disposeTree);
       jointsKey=k;
@@ -869,7 +870,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       e.preventDefault();
       props.onLift?.(m.y+(e.key==="ArrowUp"?1:-1)*(e.shiftKey?10:1)); return;
     }
-    if (!m || !props.change || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) return;
+    if (!m || !props.change || !canMove(m) || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) return;
     e.preventDefault();
     const delta = e.shiftKey ? 10 : 1;
     const sign = doors[m.hand]!.parent!.rotation.z;
@@ -897,6 +898,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   canvas.addEventListener("keydown",key);
   return {
     update:setProps, zoom,
+    capture:():CameraState=>({az,pitch,zoom:magnification,x:pan.x,y:pan.y,z:pan.z,focus:focus&&{...focus}}),
+    restore(v:CameraState){az=v.az;pitch=v.pitch;magnification=v.zoom;pan.set(v.x,v.y,v.z);focus=v.focus;draw();},
     reset() { home(); draw(); },
     inspect(view:LockView) {
       const m=props.selected;
@@ -982,7 +985,18 @@ export function FittingStage(props: SceneProps) {
     catch { setError(true); }
     return () => { live.current?.dispose(); live.current=null; };
   }, []);
-  useLayoutEffect(() => { live.current?.update(input); });
+  const memory=useWork()?.camera;
+  useLayoutEffect(()=>{
+    if(!memory||!props.inspection)return;
+    memory.capture=()=>live.current!.capture();
+    return ()=>{delete memory.capture;};
+  },[memory,!!props.inspection]);
+  useLayoutEffect(() => {
+    live.current?.update(input);
+    if(memory?.restore&&props.inspection&&live.current){
+      live.current.restore(memory.restore);delete memory.restore;
+    }
+  });
   useLayoutEffect(()=>{ if (view!=="whole") live.current?.inspect(view); },
     [view,request,props.cabinet,props.spec.model,props.spec.hinge,props.spec.width,props.spec.height,props.spec.depth]);
   useLayoutEffect(()=>{ if (!lock||inspect?.id!==props.selected?.id)setInspect(undefined); },

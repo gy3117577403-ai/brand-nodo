@@ -4,6 +4,7 @@ import {insideModel,insideMount,faceNames} from "./interior-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
+import {sameOpening} from "./engineering-hole-placement";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
 import type { CabinetHole } from "./engineering-api";
@@ -74,9 +75,10 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts:sheet.fixingPlan?.holes};
   const mounts:Mount[]=[], checks:Check[]=[];
   const hp=sheet.hingePlan;
-  const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
+  spec.hingeSides=hingeSettings?.sides??hp?.sides;
+  const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,middle:hp.middle});
   const layout=hp && offsets && stations(spec,hp.count,offsets);
-  const saved=hp && offsets && hp.top===offsets.hingeTop && hp.bottom===offsets.hingeBottom;
+  const saved=hp && offsets && hp.top===offsets.hingeTop && hp.bottom===offsets.hingeBottom&&JSON.stringify(hp.middle)===JSON.stringify(offsets.middle);
   if(layout && hp && saved && hp.levels.length===layout.n)layout.levels=hp.levels;
   const rods:{row:BomRow;material:PriceRecord;kind:"short"|"long"}[]=[];
   const fix=sheet.fixingPlan;
@@ -209,7 +211,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       const archived=sheet.lockPlan?.find(g=>g.id===id);
       const point=fitting.template==="box"?core?.fastening?.boxes.find(b=>b.option.id===row.id&&
         b.option.index===i&&b.option.version===row.modelVersion):undefined;
-      const chosen=point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
+      const moving=point&&override?.structure?.fastening?.boxes.find(o=>o.id===row.id&&o.index===i&&o.version===row.modelVersion);
+      const chosen=moving?.rule??point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
         (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
@@ -229,7 +232,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if (!eligible(chosen,spec)) m.issue="工程定位不适用";
       if (kindOf(m) && sheet.lockPlan) {
         m.issue ||= lockFit(m,spec,config).issue;
-        const other=manual.find(other=>lockPattern(m,spec).some(h=>touches(h,other)));
+        const other=manual.find(other=>lockPattern(m,spec).some(h=>touches(h,other)&&!sameOpening(h,other,1e-5)));
         if(other) m.issue="与孔位 "+other.id+" 重叠";
       }
       mounts.push(m);

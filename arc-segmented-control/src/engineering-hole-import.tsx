@@ -145,10 +145,10 @@ function CornerButtons({ label, corners, disabled, onHover, onSelect }: {
   </div>;
 }
 
-export function HoleImportDialog({ project, face, name, holes, geometryRevision, draftGeometry, draftVersion, rightHand, opener, saveDraft,
+export function HoleImportDialog({ project, face, name, holes, geometryRevision, plateReview, draftGeometry, draftVersion, rightHand, opener, saveDraft,
   boards, onBoardChange, onClose, onApplied }: {
   project: string; face: CabinetFace; name: string; holes: CabinetHole[];
-  geometryRevision: number; draftGeometry: boolean; draftVersion: number; rightHand: boolean; opener: HTMLButtonElement;
+  geometryRevision: number; plateReview?:boolean; draftGeometry: boolean; draftVersion: number; rightHand: boolean; opener: HTMLButtonElement;
   saveDraft: () => Promise<number | null>;
   boards: BoardOption[];
   onBoardChange: (id: string) => void;
@@ -169,7 +169,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
   const [datumRetry, retryDatum] = useState(0);
   const sourceId = source?.id;
   const faceId = face.id;
-  const datumKey = sourceId + "|" + faceId + "|" + geometryRevision + "|" + draftGeometry;
+  const datumKey = sourceId + "|" + faceId + "|" + geometryRevision + "|" + plateReview + "|" + draftGeometry;
   const datum = datumLookup?.key === datumKey ? datumLookup.result : undefined;
   const datumError = datumLookup?.key === datumKey ? datumLookup.error : undefined;
   const nextBoard = boards[boards.findIndex(board => board.id === face.id) + 1];
@@ -189,7 +189,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
   useEffect(() => () => { running.current?.abort(); }, []);
   useEffect(() => {
     const controller = new AbortController();
-    void requestHoleDatum(project, { action: "read", face: faceId, geometryRevision, draftGeometry,
+    void requestHoleDatum(project, { action: "read", face: faceId, geometryRevision, plateReview, draftGeometry,
       ...(sourceId ? { sourceId } : {}) }, controller.signal).then(result => {
       if (!controller.signal.aborted) setDatumLookup({ key: datumKey, result });
     }).catch(cause => {
@@ -197,7 +197,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
         error: cause instanceof Error ? cause.message : "无法读取固定基准。" });
     });
     return () => controller.abort();
-  }, [datumKey, datumRetry, draftGeometry, faceId, geometryRevision, project, sourceId]);
+  }, [datumKey, datumRetry, draftGeometry, faceId, plateReview, geometryRevision, project, sourceId]);
 
   const editPlacement = useCallback((update: PlacementEdit) => {
     setPlacements(previous => {
@@ -212,7 +212,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       const status = await getHoleImport(project, id, controller.signal);
       if (controller.signal.aborted) return;
       if (status.state === "ready") {
-        const roles = await getHoleContourRoles(project, { sourceId: id, geometryRevision, draftGeometry }, controller.signal);
+        const roles = await getHoleContourRoles(project, { sourceId: id, geometryRevision, plateReview, draftGeometry }, controller.signal);
         if (controller.signal.aborted) return;
         if (status.id !== sourceId) setPlacements({});
         setSource({ ...status, frames: new Set(roles.frames), review: new Set(roles.review) });
@@ -255,7 +255,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
       if (draftVersion === null) throw new Error("请先完成草稿暂存，再导入孔组。");
       const content = await encodeFile(file);
       const { id } = await startHoleImport(project, { name: file.name, content, face: faceId,
-        geometryRevision, draftGeometry, draftVersion }, signal);
+        geometryRevision, plateReview, draftGeometry, draftVersion }, signal);
       return id;
     });
   }
@@ -269,7 +269,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
     try {
       const action = value ? { action: "lock" as const, sourceId, version: datum.version, datum: value }
         : { action: "unlock" as const, sourceId, version: datum.version as string };
-      const result = await requestHoleDatum(project, { ...action, face: faceId, geometryRevision, draftGeometry }, controller.signal);
+      const result = await requestHoleDatum(project, { ...action, face: faceId, geometryRevision, plateReview, draftGeometry }, controller.signal);
       if (controller.signal.aborted) return false;
       setDatumLookup({ key: datumKey, result });
       return true;
@@ -414,7 +414,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
     setApplying(true);
     try {
       const saved = await applyHoleImports(project, { holes: batch.holes,
-        geometryRevision, draftGeometry, draftVersion: batch.version }, controller.signal);
+        geometryRevision, plateReview, draftGeometry, draftVersion: batch.version }, controller.signal);
       if (!controller.signal.aborted) onApplied(saved, batch.holes.length);
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "应用孔组失败。");
@@ -424,7 +424,7 @@ export function HoleImportDialog({ project, face, name, holes, geometryRevision,
         setApplying(false);
       }
     }
-  }, [batch, canApply, draftGeometry, geometryRevision, onApplied, project]);
+  }, [batch, canApply, draftGeometry, plateReview, geometryRevision, onApplied, project]);
 
   const actions = <>
     <Button size="sm" variant={source ? "secondary" : "primary"} onClick={() => input.current?.click()}
@@ -641,6 +641,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   const includingReady = [...existing, ...readyHoles.map(row => row.hole)];
   const placement = [...normalPlacement, ...place(profiles, includingReady)];
   const placed = placement.filter(row => row.state === "new");
+  const outside = placed.filter(row => edgeClearance(row.hole, face).some(distance => distance < -1e-5));
   const tentativeOpenings = transform ? awaitingContours.flatMap(shape => {
     const hole = projectOpening(shape, transform, face.id, source.id);
     return hole ? [{ id: shape.id, shape: hole, point: boardCenter(hole) }] : [];
@@ -663,6 +664,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     [...boardHoles, ...stagedHoles, ...placed.map(row => row.hole)]
       .reduce((area, hole) => includeOpening(area, hole, boardView(boardCenter(hole))), board));
   const conflicts = normalPlacement.filter(row => row.state === "conflict");
+  useEffect(()=>{setShowIssues(conflicts.length>0);},[conflicts.length]);
   const inspectedStaged = stagedHoles.find(hole => hole.id === stagedFocus);
   const inspected = inspectedStaged ? undefined : placement.find(row => row.source.id === focus) ?? (focus === null ? conflicts[0] : undefined);
   const inspectedReview = inspectedStaged || inspected ? undefined : tentativeOpenings.find(row => row.id === focus);
@@ -1158,6 +1160,11 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
           <span>本板可保存 <b>{readyHoles.length}</b> 孔</span>
           {placement.length > placed.length + conflicts.length &&
             <span>已存在 <b>{placement.length - placed.length - conflicts.length}</b></span>}
+          {outside.length > 0 && <button type="button" className="eng-import-issue-toggle"
+            title="可保留原轮廓，切除以板内部分为准" disabled={busy}
+            onClick={() => editPlacement({ adjusting: true, focus: outside[0].source.id })}>
+            跨边或板外 {outside.length} 孔 · 调整基准
+          </button>}
           {conflicts.length > 0 && <button type="button" className="eng-import-issue-toggle"
             aria-expanded={showIssues} onClick={() => setShowIssues(value => !value)}>需处理 {conflicts.length} 孔</button>}
         </>}

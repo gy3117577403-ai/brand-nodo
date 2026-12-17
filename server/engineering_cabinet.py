@@ -220,7 +220,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
-        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings", "assemblyOptions") if k in payload},
+        **{k: payload[k] for k in ("positionPins", "hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings", "assemblyOptions") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,
@@ -260,6 +260,13 @@ def view(db, task, member, exchange, viewer_available, *, cad_root=None):
             for row in versions
         ],
     }
+
+
+def position_pins(value):
+    need(isinstance(value, list) and len(value) <= 600 and
+         all(isinstance(key, str) and 1 <= len(key) <= 180 and key.isprintable() for key in value),
+         "请核对锁定位置的配件。")
+    return sorted(set(value))
 
 
 def prepare_preview(db, task, data, original, prior, previous_payload, *, verify_stock=False, keep_sources=False):

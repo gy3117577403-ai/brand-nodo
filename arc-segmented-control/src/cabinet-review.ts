@@ -107,7 +107,8 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const x of [20,w-20])for(const z of [20,h-20])add("原图","back","背板压型",x,z,"Ø8.5",false,"",8.5,8.5,"circle");
   for(const q of f?.stations??[])owner(q.face,q.u,q.v,q.kind==="wall"?"壁挂件":"吊环");
   for(const q of f?.outfit?.parts??[])for(const pt of q.points)owner(q.face,pt.u,pt.v,q.face==="top"?"防雨顶":"底座");
-  for(const z of hp?.levels??[])for(const x of [10.5,w-10.5])for(const dz of [-8.75,8.75])
+  const rails=hp?.sides==="none"?[]:hp?.sides==="installed"&&!dual?[s.hinge==="left"?10.5:w-10.5]:[10.5,w-10.5];
+  for(const z of hp?.levels??[])for(const x of rails)for(const dz of [-8.75,8.75])
     add("开孔","returns",dual||(x<w/2)===(s.hinge==="left")?"铰链":"换向预留",x,z+dz,"Ø5",false,"",5,5,"circle");
   if(dual)for(const z of [slot.base,h-slot.base])add("原图","seam","密封胶槽",w/2,z,"槽口 "+slot.width+" × "+slot.height,false,"",slot.width,slot.height,"rectangle");
   for(const [x,z] of c?.studs??[]){
@@ -185,7 +186,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   for(const k of sheet.lockPlan??[]){
     report("干涉",k.issue,k.id);
     if(k.check&&!k.confirmed)report("待核",k.kind+" 锁扣配合",k.id);
-    if(!k.holes?.length)report("待核",k.kind+" 未开孔",k.id);
+    if(!k.holes?.length&&!k.reused?.length)report("待核",k.kind+" 未开孔",k.id);
     if(k.kind==="MS821"&&mounts.filter(m=>m.direction).length!==2)report("缺项","MS821 上下锁杆未配齐",k.id);
   }
   if(p?.config.lock.keeper)report("待核","中缝锁扣试装 · 核实搭接与固定方式，不加工","keeper");

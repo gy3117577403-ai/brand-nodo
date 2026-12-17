@@ -16,6 +16,11 @@ export type Station={
 };
 export type FixingPlan={crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
 export const defaultFixing=profile.fixing;
+export function trialFixings():Fixing{
+  const out=structuredClone({...profile.fixing,outfit:profile.outfit});
+  for(const f of [out.wall,out.ring,out.outfit.base,out.outfit.slope,out.outfit.weld])f.drill=false;
+  return out;
+}
 
 export function initialCount(code:string,model?:string) {
   if(model==="AE-101"&&code===eyeCode)return 2;

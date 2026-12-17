@@ -27,7 +27,8 @@ export function useCabinetPlate(faces: CabinetFace[], holes: CabinetHole[]) {
 }
 
 export function CabinetHolePanel({ plate, faces, project, model, rightHand, editable, canImport, busy, message,
-  lastBatchSize, pendingFaces, onImport, onUndo }: {
+  lastBatchSize, pendingFaces, onImport, onUndo, accessory }: {
+  accessory?:React.ReactNode;
   plate: ReturnType<typeof useCabinetPlate>;
   faces: CabinetFace[];
   project: string;
@@ -79,6 +80,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
           </Popover.Portal>
         </Popover.Root>}
       </div>
+      {accessory}
       {canImport && <Button className="eng-hole-import-button" type="button" disabled={busy}
         onClick={event => onImport(event.currentTarget)}><Upload size={15} aria-hidden="true" />导入孔组</Button>}
       {editable && lastBatchSize > 0 && <Button className="eng-hole-undo" size="sm" variant="ghost" disabled={busy} onClick={onUndo}>

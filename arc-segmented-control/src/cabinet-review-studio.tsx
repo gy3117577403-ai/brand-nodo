@@ -1,3 +1,4 @@
+import {useWork} from "./ae-workflow";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowRight,Box,CheckCircle2,ChevronRight,Download,Focus,RotateCcw,ScanLine} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -164,6 +165,13 @@ export function ReviewStudio(props:Props){
       highlight({key,other:n.contact?.other,contact:n.contact});
     }
   }
+  const flow=useWork();
+  useEffect(()=>{
+    const q=flow?.next;if(!q||q.go!=="audit")return;
+    const item=notes.find(n=>n.text===q.title);
+    if(item)chooseIssue(item);
+    flow?.ready();
+  },[flow?.next]);
   function download(){
     if(!report)return;
     const link=document.createElement("a");

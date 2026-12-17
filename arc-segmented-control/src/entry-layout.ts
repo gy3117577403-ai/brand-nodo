@@ -13,7 +13,7 @@ export type Plan={config:Config;plates:Panel[];holes:CabinetHole[];marks:Mark[];
 export type Handle="move"|"left"|"right"|"front"|"rear";
 export type View="whole"|"bottom"|"explode"|"holes";
 export type Obstacle={x:number;y:number;width:number;depth:number;label:string;circle?:boolean};
-export const blank:Config={plates:[],sync:true,cut:true};
+export const blank:Config={plates:[],sync:true,cut:false};
 export const recommended=(s:Spec)=>s.model==="AE-202"&&s.width>=rule.pairAt?2:1;
 export const mm=(n:number)=>Math.round(n*1e4)/1e4;
 export const clamp=(n:number,min:number,max:number)=>mm(Math.max(min,Math.min(n,max)));

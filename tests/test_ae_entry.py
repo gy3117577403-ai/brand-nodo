@@ -95,6 +95,15 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(L["holes"][0]["v"],R["holes"][0]["v"])
         self.assertNotEqual(L["check"],R["check"])
 
+    def test_reuse_bottom_pattern_without_bypassing_approval(self):
+        s=self.sample(config())
+        holes=[dict(h,id=f"H{i+1}") for i,h in enumerate(work(s)["holes"])]
+        self.assertGreater(len(holes),2)
+        group=entry.plan(s,s["structurePlan"],holes,None)
+        self.assertFalse(group["holes"] or group["issues"])
+        self.assertTrue(group["pending"])
+        self.assertEqual(sum(len(v["reused"]) for v in group["plates"]),len(holes))
+
     def test_manual_and_imported_plate_ownership(self):
         s=self.sample(config())
         other=dict(id="H6001",face="bottom",type="circle",u=27,v=40,diameter=8)

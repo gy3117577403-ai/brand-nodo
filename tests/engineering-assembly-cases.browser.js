@@ -124,18 +124,19 @@ async page=>{
       };
       await saveVent();
       await row("9801A").click();
-      await properties.getByText("已开 · 5 孔").waitFor();
+      await properties.getByText("已关").waitFor();
       check(sheet.structurePlan.panels.kits.some(v=>v.name.includes("8025")),"风机漏项");
       await button("更换与定位",properties).click();
       await dialog.getByRole("combobox",exact("通风规格")).selectOption("1");
       await saveVent();
       await row("9802A").click();
-      check(sheet.structurePlan.panels.kits.length===1&&sheet.structurePlan.panels.holes.length===5,"换型后配套件或孔数不符");
+      check(sheet.structurePlan.panels.kits.length===1&&sheet.structurePlan.panels.holes.length===0,"换型后配套件或孔数不符");
       await button("删除",properties).click();
       await apply("确认删除");
       check(!sheet.structurePlan.panels.kits.length&&!sheet.structurePlan.panels.holes.length,"删除通风件后残留配套件或孔");
     }
-    const holes=locks*(expected==="MS821"?3:1);
+    check(sheet.lockPlan.every(g=>g.rule.cut===false&&!g.holes.length),"装配时不得自动开孔");
+    const holes=0;
     const verify=(s,stage)=>{
       check(s.hingePlan.count===hinges,stage+" 铰链数量错");
       check(s.lockPlan.length===locks&&s.lockPlan.every(p=>p.kind===expected)&&
@@ -157,6 +158,13 @@ async page=>{
     const rev=saved.previews[0];
     check(saved.activeRevision===1&&saved.previews.length===1&&rev.state==="ready"&&rev.meshUrl,"未生成三维归档");
     check(rev.lockPlan.length===locks&&rev.hingePlan.count===hinges,"修订与试装不一致");
+    const mesh=await (await page.request.get(new URL(rev.meshUrl,launch).href)).json();
+    const wrap=mesh.parts.find(p=>p.id==="wrap"),levels=rev.hingePlan.levels;
+    check(wrap&&rev.hingePlan.sides==="installed"&&levels.length===hinges/(dual?2:1),"铰链加工侧错误");
+    const sides=[10.5,width-10.5].map(x=>levels.flatMap(z=>[z-8.75,z+8.75]).filter(z=>
+      [20,20+wrap.thickness].every(y=>wrap.vertices.filter(([u,v,w])=>Math.abs(v-y)<.01&&Math.abs(Math.hypot(u-x,w-z)-2.5)<.01).length>=4)).length);
+    check(sides[0]===(side==="R"?0:levels.length*2)&&sides[1]===(side==="L"?0:levels.length*2),"铰链围板实孔错误 "+sides);
+    check(mesh.parts.filter(p=>p.id==="door"||p.id==="door_right").every(p=>!p.holes?.length),"装配后存在额外门孔");
     const loaded=page.waitForResponse(r=>r.url()===base+"/bom");
     await page.reload();
     const archived=await loaded;
@@ -182,6 +190,6 @@ async page=>{
     await page.keyboard.press("Escape");
     check(await board.locator(".asm-row[data-selected]").count()===0,"Esc 取消失败");
     check(!errors.length,errors.join("\n"));
-    return {key,width,h,d,standard,expected,locks,holes,hinges,foam,rows:bom.rows.length,revision:rev.revision,ok:true};
+    return {key,id,width,h,d,standard,expected,locks,holes,hinges,sides,foam,rows:bom.rows.length,revision:rev.revision,ok:true};
   }finally{page.off("pageerror",onerror);}
 }

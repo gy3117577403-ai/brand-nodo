@@ -1,8 +1,9 @@
 import { mm } from "./ae-linkage";
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 
-export type HingeSettings={hingeTop:number;hingeBottom:number;confirmed?:string};
-export type HingePlan={version:number;count:number;tubeCount:number;top:number;bottom:number;
+export type HoleSide="installed"|"both"|"none";
+export type HingeSettings={sides?:HoleSide;middle?:number[];hingeTop:number;hingeBottom:number;confirmed?:string};
+export type HingePlan={sides?:HoleSide;middle?:number[];version:number;count:number;tubeCount:number;top:number;bottom:number;
   levels:number[];issue:string;check?:string;confirmed?:boolean};
 export type HingeView="cabinet"|"joint"|"holes"|"axis";
 export type HingeEnd = "hingeTop" | "hingeBottom";
@@ -19,7 +20,15 @@ export function stations(spec:Spec, count:number, gaps: HingeSettings) {
     t<30||b<30||span<60*(n-1)||spec.depth<45?"检查边距 · 相邻铰链中心至少相距 60 mm":"";
   const levels=Array.from({length:Math.ceil(n)},(_,i)=>n===1?spec.height/2:
     Number((b+span*i/(n-1)).toFixed(6)));
-  return {n,levels,issue};
+  if(gaps.middle?.length===levels.length-2)levels.splice(1,levels.length-2,...gaps.middle);
+  return {n,levels,issue:issue||(levels.some((z,i)=>i>0&&z-levels[i-1]<59.999999)?"相邻铰链中心至少相距 60 mm":"")};
+}
+
+export function moveMiddle(spec:Spec,gaps:HingeSettings,n:number,rank:number,z:number){
+  const {levels}=stations(spec,spec.model==="AE-202"?n*2:n,gaps);
+  if(!rank||rank>=levels.length-1)return gaps;
+  levels[rank]=mm(Math.max(levels[rank-1]+60,Math.min(levels[rank+1]-60,z)));
+  return {...gaps,confirmed:undefined,middle:levels.slice(1,-1)};
 }
 
 export function moveStation(spec:Spec,gaps:HingeSettings,n:number,key:HingeEnd,z:number) {

@@ -16,6 +16,7 @@ export type Operation=
   |{type:"reset"|"foam"|"stock"|"noLock"}
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
+import {trialFixings} from "./fixing-layout";
 const titles={lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
 export const variants:[LockKind,number,string,string][]=[
@@ -55,7 +56,7 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
   const alt=type==="replace"?action.alternatives:undefined;
   function plan():Partial<CabinetDraft>|undefined{
     switch(action.type){
-      case "reset":return {parts:[],lockRules:{},fixingSettings:defaultFixing,hingeSettings:undefined,assemblyOptions:{reset:true}};
+      case "reset":return {parts:[],positionPins:[],lockRules:{},fixingSettings:trialFixings(),hingeSettings:{hingeTop:57.5,hingeBottom:57.5,sides:"installed"},assemblyOptions:{reset:true}};
       case "noLock":return lockPatch(sheet,d,"none");
       case "vent":{
         const core=sheet.structurePlan!;

@@ -1,5 +1,11 @@
+import {usePlacement,PositionTools,boxRule} from "./ae-position";
+import {positionRule} from "./fitting-layout";
+import {useWork} from "./ae-workflow";
+import {inspectCabinet} from "./cabinet-review";
 import {Millimetres} from "./assembly-inspector";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {Button} from "./arc/button/button";
 import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
@@ -18,7 +24,7 @@ import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
 import type {FixView} from "./fixing-geometry";
 import { HingeControls } from "./hinge-controls";
-import { isJoint, motionIssues, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
+import { isJoint, motionIssues, moveMiddle, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
 import { LinkControls, type LinkPage, type Tuner } from "./linkage-controls";
 import { panelSize, trialId, type Rule } from "./fitting-layout";
 import { LockSettings, Value } from "./fitting-controls";
@@ -66,6 +72,16 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [controls,showControls]=useState<string>();
   const [floor,showFloor]=useState<number>();
   const [points,showPoints]=useState(false);
+  const position=usePlacement(engineering,sheet);
+  if(position.active){
+    sheet=position.sheet;
+    fixingSettings=position.draft?.fixingSettings;
+    lockRules=position.draft?.lockRules;
+    hingeSettings=position.draft?.hingeSettings;
+    onFixing=fixingSettings=>position.write({fixingSettings});
+    onLock=lockRules=>position.write({lockRules});
+    onHinge=hingeSettings=>position.write({hingeSettings});
+  }
   const fixingPoints=sheet.structurePlan?.fastening;
   const entry=sheet.structurePlan?.entry;
   const devices=sheet.structurePlan?.controls;
@@ -90,7 +106,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [inspect,view]=useState<HingeView>("joint");
   const [angles,turn]=useState<Angles>({left:82,right:82});
   const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
-    hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom});
+    hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle});
   const thickness=gauge??sheet.structurePlan?.gauge.door??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
   const plan=planAssembly(sheet,records,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
@@ -137,6 +153,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const fixProblem=mounts.find(m=>m.fix&&m.issue)?.issue;
   const pick=(key:string,multiple=false)=>{
     const m=mounts.find(m=>m.id===key);
+    if(position.active&&!key){position.cancel();return;}
+    if(position.active&&key!==selected?.id&&!(showHinge&&isJoint(m)))return;
     if(editingFix&&!m?.fix)return;
     if(engineering){
       minimize(false);asGroup(multiple);
@@ -158,7 +176,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     const cancel=(e:KeyboardEvent)=>{
       if(e.key!=="Escape"||e.defaultPrevented||document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')||
         (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
-      pick("");
+      if(position.active)position.cancel();else pick("");
     };
     window.addEventListener("keydown",cancel);
     return ()=>window.removeEventListener("keydown",cancel);
@@ -182,7 +200,9 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const updateHinge=tune?.value && config?(values:HingeSettings)=>tune.edit({...config,
     hingeTop:values.hingeTop,hingeBottom:values.hingeBottom}):onHinge;
   const shift=updateHinge && hp && offsets && showHinge ? (m:Mount,z:number)=>{
-    if(m.end)updateHinge(moveStation(spec,offsets,hp.count/(spec.model==="AE-202"?2:1),m.end,z));
+    const n=hp.count/(spec.model==="AE-202"?2:1);
+    if(m.end)updateHinge(moveStation(spec,offsets,n,m.end,z));
+    else if(engineering&&m.rank!=null)updateHinge(moveMiddle(spec,offsets,n,m.rank,z));
   }:undefined;
   const hingeUI=hp&&offsets?<HingeControls plan={plan} selected={currentHinge} pick={pick} gaps={offsets}
     layout={hp} edit={updateHinge} inspect={inspect} view={view} angles={angles} turn={turn}
@@ -190,12 +210,45 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
   const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length;
-  const review=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
+  const reviewCount=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
   const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;
   const savedLock=sheet.lockPlan?.find(g=>g.id===lockSelected?.id);
   const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>onLock({...lockRules,[lockSelected.id]:{rule,confirmed}}) : undefined;
   const canMove=selected && !(sheet.structurePlan&&isBox(selected.material.code)) && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
+  const workflow=useWork();
+  const sceneRef=useRef<HTMLElement>(null);
+  const [approval,review]=useState<{sheet:Sheet;title:string;text:string;adjust:()=>void;apply:()=>void}>();
+  useEffect(()=>{review(undefined);},[sheet]);
+  useEffect(()=>{if(position.active&&workflow){workflow.moving(true);return ()=>workflow.moving(false);}},[position.active,workflow?.moving]);
+  useEffect(()=>{
+    if(!workflow||!engineering||refreshing||status||reviewOpen||position.active)return;
+    const timer=window.setTimeout(()=>{
+      const notes=inspectCabinet(sheet,plan,manualHoles??savedHoles).notes;
+      workflow.report(notes,records);
+    },180);
+    return ()=>window.clearTimeout(timer);
+  },[sheet,refreshing,status,reviewOpen,records,position.active]);
+  useEffect(()=>{
+    const q=workflow?.next;
+    if(!q||refreshing||status||q.go==="board"||q.go==="audit")return;
+    const match=mounts.find(m=>m.id===q.target)??mounts.find(m=>q.go==="hinge"?isJoint(m):
+      /吊环|壁挂|外装件|底座|防雨/.test(q.title)?!!(m.fix||m.outfit):
+      /锁/.test(q.title)?m.profile==="lock":m.issue&&q.title.includes(m.issue));
+    if(match){pick(match.id);zoom(n=>n+1);}
+    const trigger=q.level==="待核"&&sceneRef.current?.querySelector<HTMLButtonElement>('[data-approval="'+q.go+'"]');
+    if(trigger&&!trigger.disabled)trigger.click();
+    else if(q.go==="panels")showPanels(true);
+    else if(q.go==="core")showCore(true);
+    else if(q.go==="points")showPoints(true);
+    else if(q.go==="entry")showFloor(0);
+    else if(q.go==="controls")showControls("whole");
+    else if(q.go==="inner")showInner(true);
+    else if(q.go==="interior")showInterior(true);
+    else if(q.go==="cross")showCross(true);
+    else if(!match)showAudit(true);
+    workflow?.ready();
+  },[workflow?.next,refreshing,status]);
   if ([spec.width,spec.height,spec.depth].some(v=>!Number.isFinite(v)||v<1||v>10000)) {
     return <p role="status">三维试装支持 1–10000 mm 范围内的柜体尺寸。</p>;
   }
@@ -211,7 +264,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const applyInside:ApplyInside|undefined=onInterior??(onFixing?async(_entries,f,id)=>{
     onFixing(f);if(id)pick(id);
   }:undefined);
-  const adjustItem=selected&&engineering&&!lockSelected&&!isJoint(selected)&&!fixed&&(
+  const quick=!!(engineering?.draft&&selected&&(lockSelected||showHinge||selected.fix||selected.fastening&&fixingPoints));
+  const moveBox=position.active&&selected?.fastening&&position.draft&&onFixing?
+    (rule:Rule)=>onFixing!(boxRule(sheet,position.draft!,selected,rule)):undefined;
+  const adjustItem=quick?()=>{position.write({});minimize(false);document.querySelector(".asm-content")?.scrollTo(0,0);}:selected&&engineering&&!lockSelected&&!isJoint(selected)&&!fixed&&(
     selected.inner||isBox(selected.material.code)?()=>showPoints(true):selected.interior?()=>showInterior(true):
       selected.crossbar?()=>showCross(true):canMove?()=>onAdjust!(selected.id):undefined);
   const reverseRods=!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
@@ -231,18 +287,18 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const notices=<>
     {engineering&&reverseRods}
     {canCore&&fixingPoints?.issues[0]&&<div className="fit-warning">{fixingPoints.issues[0]}</div>}
-    {canCore&&fixingPoints?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!fixingPoints.issues.length}
+    {canCore&&fixingPoints?.pending&&onFixing&&<button type="button" className="panels-check" data-approval="points" disabled={refreshing||!!fixingPoints.issues.length}
       onClick={()=>{
         const group=fixingPoints.ground;
         const rows=fixingPoints.boxes.flatMap(b=>b.option.mode==="locate"?[]:[
           b.code+" · "+(b.points[0].face==="door_right"?"右门":spec.model==="AE-202"?"左门":"外门")+" · "+b.points.length+
           (b.option.mode==="screw"?" 孔 Ø"+b.option.bore:" 个焊点")+" · "+b.option.dx+" × "+b.option.dy+" mm"]);
         if(group&&fixingPoints.config.mark)rows.unshift("围板 6 点 · 内门接地 "+group.x+" / "+group.y+" mm，柱长 "+group.length+" mm");
-        if(window.confirm(rows.join("\n")+"\n已核对安装位置、点距和固定方式，按此出图？"))
-          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,fastening:{...fixingPoints.config,approved:fixingPoints.check}}});
+        review({sheet,title:"核对固定点",text:rows.join("\n")+"\n已核对安装位置、点距和固定方式，按此出图？",
+          adjust:()=>showPoints(true),apply:()=>onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,fastening:{...fixingPoints.config,approved:fixingPoints.check}}})});
       }}>核对固定点 · {fixingPoints.holes.length} 孔 / {fixingPoints.marks.length+(fixingPoints.config.mark&&fixingPoints.ground?7:0)} 焊点</button>}
     {canCore&&entry?.issues[0]&&<div className="fit-warning">{entry.issues[0]}</div>}
-    {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!entry.issues.length}
+    {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" data-approval="entry" disabled={refreshing||!!entry.issues.length}
       onClick={()=>{
         const lines=entry.plates.map((v,i)=>{
           const p=entry.config.plates[i],label=entry.plates.length===1?"底盖":i?"右板":"左板";
@@ -250,24 +306,32 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             "\n"+(p.stud?"种焊标记":"通孔 Ø"+p.bore)+" × "+v.points.length+"  孔边距 "+p.edge+"  搭边 "+p.lap+
             "\n"+v.points.map(k=>k.x+"/"+k.y).join("  ");
         });
-        if(window.confirm("底板 · 距左 / 距前（mm）\n"+lines.join("\n")+"\n已按实物图确认开口、固定和密封，允许本版加工？"))
-          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,entry:{...entry.config,approved:entry.check}}});
+        review({sheet,title:"核对底部进线",text:"底板 · 距左 / 距前（mm）\n"+lines.join("\n")+"\n已按实物图确认开口、固定和密封，允许本版加工？",
+          adjust:()=>showFloor(0),apply:()=>onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,entry:{...entry.config,approved:entry.check}}})});
       }}>核对底板开孔 · {entry.plates.length} 块</button>}
     {canCore&&devices?.issues[0]&&<div className="fit-warning">{devices.issues[0]}</div>}
-    {canCore&&devices?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!devices.issues.length}
+    {canCore&&devices?.pending&&onFixing&&<button type="button" className="panels-check" data-approval="controls" disabled={refreshing||!!devices.issues.length}
       onClick={()=>{
         const text=devices.marks.map(m=>m.owner+"  "+m.x+" × "+m.y).join("\n");
-        if(window.confirm("顶板 M6×16 种焊 · 距左 × 距前（mm）\n"+text+"\n已按图确认支架规格与位置，允许本版出中心标记？顶板不开孔。"))
-          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,controls:{...devices.config,approved:devices.check}}});
+        review({sheet,title:"核对顶板种焊",text:"顶板 M6×16 种焊 · 距左 × 距前（mm）\n"+text+"\n已按图确认支架规格与位置，允许本版出中心标记？顶板不开孔。",
+          adjust:()=>showControls("whole"),apply:()=>onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,controls:{...devices.config,approved:devices.check}}})});
       }}>核对顶板种焊 · {devices.marks.length}</button>}
     {canCore&&work&&work.issues.length>0&&<div className="fit-warning">{work.issues[0]}</div>}
-    {canCore&&work&&work.pending.length>0&&onFixing&&<button type="button" className="panels-check" disabled={refreshing}
+    {canCore&&work&&work.pending.length>0&&onFixing&&<button type="button" className="panels-check" data-approval="panels" disabled={refreshing}
       onClick={()=>{
         const text=work.pending.join("、")+"\n请先对照图纸核对孔型、孔径和定位。确认本版孔组用于出图？";
-        if(window.confirm(text))onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}});
+        review({sheet,title:"核对图纸孔组",text:text,
+          adjust:()=>showPanels(true),apply:()=>onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}})});
       }}>核对图纸孔组 · {work.pending.length}</button>}
   </>;
-  const settings=<>
+  const settings=<>{position.active&&selected&&<PositionTools session={position} m={selected} spec={spec} sheet={sheet}
+    ruleChange={adjust??moveBox} issue={selected.issue||savedLock?.issue||(showHinge?hp?.issue:fixProblem)}/>}
+    {moveBox&&selected&&<div className="asm-distances">
+      <Millimetres label="距门左边" value={mm(selected.x)} max={panel.width}
+        change={x=>moveBox(positionRule(spec,selected,x,selected.y))}/>
+      <Millimetres label="距门底" value={mm(selected.y)} max={panel.height}
+        change={y=>moveBox(positionRule(spec,selected,selected.x,y))}/>
+    </div>}
     {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
       plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
       problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
@@ -278,9 +342,9 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       {engineering?<div className="asm-distances">
         <Millimetres label="距锁边" max={panel.width}
           value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
-          change={adjust?x=>adjust({...lockSelected.rule,across:"latch",x}):undefined}/>
+          change={adjust?x=>adjust(position.active?positionRule(spec,lockSelected,lockSelected.hand==="right"?x:panel.width-x,lockSelected.y):{...lockSelected.rule,across:"latch",x}):undefined}/>
         <Millimetres label="距门底" max={panel.height} value={mm(lockSelected.y)}
-          change={adjust?y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))}):undefined}/>
+          change={adjust?y=>adjust(position.active?positionRule(spec,lockSelected,lockSelected.x,y):{...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))}):undefined}/>
       </div>:adjust&&<div className="lock-offsets">
         <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
         <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
@@ -294,8 +358,20 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     </div>}
   </>;
   const retry=!!Object.keys(errors).length&&<button type="button" className="auto-swap" onClick={reload}><RotateCcw/>重新加载模型</button>;
-  return <section className="auto-shell" data-engineering={!!engineering||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
-    <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
+  return <section ref={sceneRef} className="auto-shell" data-engineering={!!engineering||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
+    {approval&&approval.sheet===sheet&&<Dialog open onOpenChange={v=>{if(!v)review(undefined);}}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog ae-process-dialog"
+        title={approval.title} closeLabel="关闭工艺核对" description="仅确认当前柜体和本版安装位置">
+        <div className="ae-process-summary">{approval.text}</div>
+        <div className="eng-config-dialog-actions">
+          <Button size="sm" variant="ghost" type="button" onClick={()=>review(undefined)}>取消</Button>
+          <Button size="sm" variant="secondary" type="button" onClick={()=>{review(undefined);approval.adjust();}}>调整位置</Button>
+          <Button size="sm" variant="primary" type="button" disabled={!!refreshing||!!status}
+            onClick={()=>{review(undefined);approval.apply();}}>确认本版</Button>
+        </div>
+      </DialogContent>
+    </Dialog>}
+    <div className="auto-split" data-placing={position.active||undefined} inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
         <FittingStage inspection={inspection} spec={spec} cabinet={onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
@@ -308,11 +384,11 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           }}
           linked={!!hp} angles={showHinge?angles:undefined} onShiftHinge={shift}
           hingeView={showHinge?inspect:undefined} viewHinge={showHinge?view:undefined}
-          change={adjust} manualHoles={manualHoles} lockOnly
+          change={moveBox??adjust} manualHoles={manualHoles} lockOnly allowBox={!!moveBox}
           linkage={config} highlightFoam={showFoam} onLift={onLift} select={pick} open={door??inside} setOpen={setDoor} compact automatic/>
         {!fixed&&!lockSelected&&!showHinge&&<div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet&&!onLock?"CAD 试装":"单台试装"}</div>}
         {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foam.issue||mm(foam.length)+" mm / 扇"}</div>}
-        {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?"围板双侧预留 · 2 × Ø5":inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
+        {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?(offsets?.sides==="none"?"仅定位，不开孔":offsets?.sides==="installed"?"按安装侧 · 2 × Ø5":"围板双侧预留 · 2 × Ø5"):inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
         {selected&&!showHinge&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
             selected.crossbar?(selected.crossbar.position.support?" · 侧支承回边 "+selected.crossbar.position.support+" mm · 试装":" · 仅定位"):selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
@@ -327,10 +403,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
-        <AssemblyList editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+        <AssemblyList positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
           minimized={minimized} toggle={()=>minimize(!minimized)}
           total={<>{loading?"装配中…":placed+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
-            {!!review&&<span className="asm-alert-count">待核对 {review}</span>}</>}
+            {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}
           panels={()=>showPanels(true)} disabled={!!refreshing}
@@ -338,12 +414,12 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
             .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
           locate={locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
-          adjust={adjustItem||undefined}/>
+          adjust={position.active?undefined:adjustItem||undefined}/>
       </div>:!collapsed&&!editing&&<div className="auto-list">
         <div className="auto-total" role="status">
           {fixed&&!browse&&!editingFix&&!engineering?<button className="fix-back" type="button" onClick={()=>setBrowse(true)}>
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
-          {!status&&!!review&&<span>待核对 {review} 项</span>}
+          {!status&&!!reviewCount&&<span>待核对 {reviewCount} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
           {!canCore&&!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
@@ -403,7 +479,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           else if((m.profile==="lock"||m.direction)&&tune)go("rods");
         }
       }:undefined}
-      selectPart={key=>{choose(key);setBrowse(false);}} close={onReviewClose??(()=>showAudit(false))}/>}
+      selectPart={key=>{pick(key);setBrowse(false);}} close={onReviewClose??(()=>showAudit(false))}/>}
     {points&&<FasteningStudio initial={spec} records={records} sheet={sheet} manual={manualHoles}
       current={selected} apply={onPoints} technical={onFixing} close={()=>showPoints(false)}/>}
     {floor!=null&&<StructureStudio entry={floor} initial={spec} records={records} sheet={sheet}

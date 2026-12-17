@@ -196,6 +196,18 @@ class PanelTests(unittest.TestCase):
                     r["parameters"]["holes"]=[dict(id="H7001",type="circle",face="back",diameter=8,u=200,v=200)]
                 fixing.apply(r,s,copy)
 
+    def test_existing_fan_pattern_only_creates_missing_cuts(self):
+        s=self.sheet(choose(vents=[vent()]))
+        existing=[dict(h,id=f"H{i+1}") for i,h in enumerate(work(s)["holes"])]
+        self.assertEqual(len(existing),5)
+        for n in (1,5):
+            checked=panels.plan(s,s["structurePlan"],existing[:n])
+            self.assertFalse(checked["issues"])
+            self.assertEqual(len(checked["holes"]),5-n)
+            self.assertEqual(checked["groups"][0]["reused"],[h["id"] for h in existing[:n]])
+        existing[1]["diameter"]+=.5
+        self.assertTrue(panels.plan(s,s["structurePlan"],existing)["issues"])
+
     def test_manual_import_and_legacy_ids_are_never_owned_by_a_vent(self):
         hole,=openings.normalize([dict(id="H7001",type="circle",face="back",diameter=8,u=200,v=200)])
         both=choose(vents=[vent(),vent(3,"right")],brace=dict(inset=32,end=34))

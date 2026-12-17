@@ -51,6 +51,41 @@ class LockTests(unittest.TestCase):
                     else:
                         self.assertEqual("", warning)
 
+    def test_trial_and_linked_cut_share_one_source_without_mutation(self):
+        for spec in (fixtures.SPEC, fixtures.DOUBLE):
+            sheet = self.fixture.sheet(spec=spec)
+            before = copy.deepcopy(sheet)
+            self.assertTrue(sheet["lockPlan"][0]["holes"])
+            sheet["hingePlan"]["version"] = 2
+            group, = locks.plan(sheet)
+            self.assertEqual(group["holes"], [])
+            rule = {group["id"]: {"rule": {**group["rule"], "cut": True}}}
+            group, = locks.plan(sheet, overrides=rule)
+            manual = [dict(h, id=f"H{i}") for i, h in enumerate(group["holes"], 1)]
+            saved = copy.deepcopy(manual)
+            reused, = locks.plan(sheet, overrides=rule, manual=manual)
+            self.assertFalse(reused["issue"] or reused["holes"])
+            self.assertEqual(reused["reused"], [h["id"] for h in manual])
+            payload = request(*manual)
+            payload["holeSources"] = {h["id"]: "existing" for h in manual}
+            locks.apply(payload, sheet, rule)
+            self.assertFalse(payload["parameters"]["lockHoleIds"])
+            self.assertEqual(openings.with_sources(payload), [dict(h,sourceId="existing") for h in saved])
+            self.assertEqual(manual, saved)
+            manual[0]["v"] += .02
+            clash, = locks.plan(sheet, overrides=rule, manual=manual)
+            self.assertIn("H1", clash["issue"])
+            self.assertEqual(before["rows"], sheet["rows"])
+
+    def test_profile_matching_checks_face_and_arc_not_just_envelope(self):
+        a = locks.pattern("MS821", "door", 542, 372)[0]
+        other = copy.deepcopy(a)
+        other["contour"].append(other["contour"].pop(0))
+        self.assertTrue(openings.same_cut(a, other))
+        self.assertFalse(openings.same_cut(a, dict(other, face="door_right")))
+        other["contour"][3][-1] *= -1
+        self.assertFalse(openings.same_cut(a, other))
+
     def test_single_mirror_and_unchanged_manual(self):
         for hinge in ("left", "right"):
             sheet = self.fixture.sheet(spec=dict(fixtures.SPEC, hinge=hinge))

@@ -3,7 +3,8 @@ import { Switch, Value } from "./fitting-controls";
 import { Millimetres } from "./assembly-inspector";
 import { leftRight, type Hand, type Mount } from "./fitting-layout";
 import { mm } from "./ae-linkage";
-import { positionName, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { moveMiddle,positionName, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
 import type { Plan } from "./assembly-layout";
 import "./hinge.css";
 
@@ -37,8 +38,18 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
     {!inspector&&dual&&<Switch label="铰链侧" active={side} items={[["left","左门"],["right","右门"]]}
       pick={next=>{const other=groups.find(m=>m.rank===active.rank&&m.hand===next);if(other)pick(other.id);}}/>}
     <div className={inspector?"asm-distances":"link-grid"}>{field("hingeTop","距柜顶")}{field("hingeBottom","距柜底")}</div>
+    {inspector&&edit&&<div className="ae-hinge-choices">
+      <SegmentedControl label="铰链孔" fullWidth value={gaps.sides??"both"}
+        options={dual?[{value:gaps.sides==="installed"?"installed":"both",label:"两扇安装侧"},{value:"none",label:"不开孔"}]:
+          [{value:"installed",label:"仅安装侧"},{value:"both",label:"双侧预留"},{value:"none",label:"不开孔"}]}
+        onValueChange={v=>edit({...gaps,sides:v as HingeSettings["sides"],confirmed:undefined})}/>
+      {!active.end&&active.rank!=null&&<Millimetres label={positionName(active.rank,n)+"铰链距底"} value={mm(active.y)}
+        min={series[active.rank-1].y+60} max={series[active.rank+1].y-60}
+        change={v=>edit(moveMiddle(spec,gaps,n,active.rank!,v))}/>}
+      {gaps.middle&&<button type="button" className="ae-link" onClick={()=>edit({...gaps,middle:undefined,confirmed:undefined})}>恢复均布</button>}
+    </div>}
     <div className="hinge-head"><span>中心距柜底 · mm</span>
-      {n>1&&<span>间距 {mm(series[1].y-series[0].y)}</span>}</div>
+      {gaps.middle?<span>独立定位</span>:n>1&&<span>间距 {mm(series[1].y-series[0].y)}</span>}</div>
     {inspector?<div className="asm-levels">{series.slice().reverse().map(m=>
       <span key={m.id}>{positionName(m.rank!,n)} {mm(m.y)}</span>)}</div>:
     <div className="hinge-levels">{series.slice().reverse().map(m=>
@@ -46,7 +57,7 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
         <span>{positionName(m.rank!,n)}</span><b>{mm(m.y)}</b>
       </button>)}</div>}
     <div className="hinge-current"><ScanLine/>
-      <span>{inspect==="holes"?"2 × Ø5 · 孔距 17.5 mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
+      <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?"2 × Ø5 · 孔距 17.5 mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>
     {issue&&<small className="link-alert" role="status">{issue}</small>}
     {clip&&<div className="hinge-weld">

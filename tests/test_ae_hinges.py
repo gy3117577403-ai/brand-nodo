@@ -15,6 +15,21 @@ class HingeTests(unittest.TestCase):
         self.library.setUp()
         self.sheet = self.library.sheet
 
+    def test_new_side_policy_middle_and_legacy(self):
+        sheet = self.sheet(spec=dict(fx.SPEC, height=800))
+        old = hinges.plan(sheet)
+        self.assertNotIn("sides", old)
+        self.assertEqual(old["version"], 1)
+        option = dict(hingeTop=57.5, hingeBottom=57.5, sides="installed", middle=[365])
+        layout = hinges.plan(sheet, option)
+        self.assertEqual((layout["version"], layout["sides"]), (2, "installed"))
+        self.assertEqual(layout["levels"], [57.5, 365, 742.5])
+        for side in ("both", "none"):
+            self.assertEqual(hinges.plan(sheet, dict(option, sides=side))["levels"], layout["levels"])
+        self.assertIn("60 mm", hinges.plan(sheet, dict(option, middle=[100]))["issue"])
+        with self.assertRaises(Problem):
+            hinges.plan(sheet, dict(option, sides="unknown"))
+
     def test_each_leaf_at_thresholds_and_old_sales_selection(self):
         for model, multiplier in ((fx.SPEC, 1), (fx.DOUBLE, 2)):
             for height, per_door in ((599, 2), (600, 3), (1000, 3), (1001, 4)):

@@ -17,11 +17,20 @@ FRAME_X = 10.5
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and set(raw)-{"confirmed"} == set(ENDS), "请同时设置上下铰链边距。")
+    need(isinstance(raw, dict) and set(raw)-{"confirmed", "sides", "middle"} == set(ENDS), "请同时设置上下铰链边距。")
     config = ae_linkage.settings({k: raw[k] for k in ENDS})
     token = raw.get("confirmed", "")
     need(isinstance(token, str) and len(token) <= 64, "请核对铰链管焊接确认。")
-    return {k: config[k] for k in ENDS} | ({"confirmed": token} if token else {})
+    extra = {}
+    if "sides" in raw:
+        need(raw["sides"] in ("installed", "both", "none"), "请选择铰链孔的加工侧。")
+        extra["sides"] = raw["sides"]
+    if raw.get("middle"):
+        seq = raw["middle"]
+        need(isinstance(seq, list) and len(seq) <= 10 and all(
+            type(z) in (int, float) and 0 <= z <= 10000 for z in seq), "中间铰链中心尺寸无效。")
+        extra["middle"] = [round(z, 6) for z in seq]
+    return {k: config[k] for k in ENDS} | extra | ({"confirmed": token} if token else {})
 
 
 def positions(height, count, top, bottom):
@@ -59,8 +68,20 @@ def plan(sheet, override=None):
     elif purchased > count or purchased != int(purchased):
         problem = "选购铰链管数量不能超过铰链数量"
     levels = [] if problem else positions(spec["height"], int(n), top, bottom)
-    return dict(version=1, count=count, tubeCount=purchased, top=top, bottom=bottom,
-                levels=levels, issue=problem)
+    sides = config.get("sides")
+    if config.get("middle") and len(config["middle"]) == len(levels)-2:
+        levels[1:-1] = config["middle"]
+        for index, (a, b) in enumerate(zip(levels, levels[1:])):
+            if b-a < 60-1e-6:
+                problem = f"铰链 {index+1} 与 {index+2} 间距 {b-a:g} mm，至少需要 60 mm"
+                break
+    layout = dict(version=2 if sides else 1, count=count, tubeCount=purchased, top=top, bottom=bottom,
+                  levels=levels, issue=problem)
+    if sides:
+        layout["sides"] = sides
+    if config.get("middle") and len(config["middle"]) == len(levels)-2:
+        layout["middle"] = levels[1:-1]
+    return layout
 
 
 def review(layout, spec, stock, override=None, structure=None):
@@ -69,6 +90,8 @@ def review(layout, spec, stock, override=None, structure=None):
     # A different stock selection, door hand, set of stations or quantity needs a new review.
     key = [spec["model"], spec["hinge"], *[float(spec[k]) for k in ("width","height","depth")],
            stock, layout["levels"], int(layout["tubeCount"]), layout["version"]]
+    if layout.get("sides"):
+        key.append(layout["sides"])
     if structure and "door" not in stock and structure["gauge"]["door"] != 2:
         key.append(float(structure["gauge"]["door"]))
     token = sha256(json.dumps(key, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -86,6 +109,7 @@ def apply(payload, sheet, override=None, *, initial=False):
     if "materialBom" in payload:
         payload["materialBom"] = dict(payload["materialBom"], hingePlan=layout)
     payload["hingeSettings"] = dict(hingeTop=layout["top"], hingeBottom=layout["bottom"])
+    payload["hingeSettings"].update({k:layout[k] for k in ("sides","middle") if k in layout})
     if layout.get("confirmed"):
         payload["hingeSettings"]["confirmed"] = layout["check"]
     if layout["issue"] or layout.get("check") and not layout["confirmed"]:
@@ -94,6 +118,8 @@ def apply(payload, sheet, override=None, *, initial=False):
     params = payload["parameters"]
     params.update(openingGeometry=engineering_openings.MATERIAL_INTERSECTION,
                   hingeMachining={k: layout[k] for k in ("version", "tubeCount", "levels")})
+    if layout.get("sides"):
+        params["hingeMachining"]["sides"] = layout["sides"]
     if layout["tubeCount"]:
         params["hingeMachining"]["seated"] = True
 
@@ -105,7 +131,9 @@ def describe(layout):
         return layout["issue"]
     if not layout["count"]:
         return "无铰链"
-    return (f'{layout["count"]:g} 个 · 上 {layout["top"]:g} / 下 {layout["bottom"]:g} mm'
+    mode = {"installed":"仅安装侧", "both":"双侧预留", "none":"不开孔"}[layout.get("sides","both")]
+    custom = (" · 中间 " + " / ".join(f"{v:g}" for v in layout["middle"])) if layout.get("middle") else ""
+    return (mode+custom+" · "+f'{layout["count"]:g} 个 · 上 {layout["top"]:g} / 下 {layout["bottom"]:g} mm'
             f' · 选购 25 mm 管 {layout["tubeCount"]:g} 件' +
             ((" · 已确认贴合" if layout.get("confirmed") else " · 待核对凸焊") if layout["tubeCount"] else ""))
 
@@ -135,9 +163,15 @@ def verify_mesh(model, params):
     thickness = wrap["thickness"]
     vertices = {(round(x, 4),round(y, 4),round(z, 4)) for x,y,z in wrap["vertices"]
                 if abs(y-20)<.01 or abs(y-20-thickness)<.01}
-    for x in (FRAME_X, params["width"]-FRAME_X):
+    # Mesh validation precedes the single door reflection.
+    mode = machining.get("sides", "both")
+    for i, x in enumerate((FRAME_X, params["width"]-FRAME_X)):
+        expected = mode != "none" and (i == 0 or double or mode == "both")
         for center in levels:
             for z in (center-PITCH/2,center+PITCH/2):
                 for y in (20,20+thickness):
-                    if sum(abs(v-y)<.01 and abs(math.hypot(u-x,w-z)-2.5)<.01 for u,v,w in vertices)<4:
+                    exists = sum(abs(v-y)<.01 and abs(math.hypot(u-x,w-z)-2.5)<.01 for u,v,w in vertices)>=4
+                    if exists and not expected:
+                        raise ValueError("非加工侧仍有铰链孔")
+                    if expected and not exists:
                         raise ValueError("围板铰链孔未完整贯穿")

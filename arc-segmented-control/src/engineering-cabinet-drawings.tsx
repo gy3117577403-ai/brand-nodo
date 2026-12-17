@@ -166,6 +166,7 @@ function DrawingVersions({ project, label, revision, versions, disabled, onRevis
   </Popover.Root>;
 }
 
+import {useWork} from "./ae-workflow";
 type Transfer = { format: DrawingFormat; url: string; phase: "fetching" | "sent" | "failed"; message: string };
 
 function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingSheet; downloads: CabinetDrawingLink[]; label: string }) {
@@ -264,6 +265,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const [tab, setTab] = useState("drawings");
   const [paperTab, setPaperTab] = useState("drawings");
   const [loadedView, setView] = useState<CabinetDrawingStatus | null>(null);
+  const work=useWork();
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
   const [refresh, reload] = useState(0);
@@ -321,10 +323,12 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const paperKey = revision + ":" + paperTab;
   const current = sheets?.find(sheet => sheet.key === chosen[paperKey]) ?? sheets?.[0];
   const running = view?.state === "running" || view?.state === "queued" || requesting;
+  const reason=error||(view?.state==="failed"?view.message:"");
+  useEffect(()=>{if(reason)work?.error(reason);},[reason]);
   const reuse = view?.state === "reference";
   const base = view?.base;
   const version = view?.versions?.find(item => item.revision === revision);
-  const canGenerate = showingPaper && !reference && !disabled && view?.canGenerate && !running &&
+  const canGenerate = showingPaper && !reference && !pendingDraft && !disabled && view?.canGenerate && !running &&
     (view.state === "idle" || view.state === "failed");
 
   function pickTab(value: string) {
@@ -348,6 +352,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           onClick={() => pickTab(measuring ? paperTab : "takeoff")}><Layers2 size={14} aria-hidden="true" />取量</Button>
         <DrawingDownloads key={[task, revision, tab, current?.preview].join(":")} label={label} sheet={showingPaper ? current : undefined}
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />
+        {pendingDraft&&!reference&&!view?.sheets.length&&<small className="eng-draw-note">保存修订后可生成新图纸</small>}
         {canGenerate && <Button type="button" size="sm" className="eng-primary-action" onClick={() => void generate()}>
           <FileText size={14} aria-hidden="true" />{view.state === "failed" ? "重试出图" : "生成本版图纸"}
         </Button>}

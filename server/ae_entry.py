@@ -109,20 +109,25 @@ def plan(sheet, core, manual, fixture):
                 faults.append("与底座翻边重叠")
             if p["boss"]+p["gauge"]+PROFILE["sealThickness"] >= base["height"]:
                 faults.append("凸台超出底座")
+        pts = [dict(x=u,y=v,**uv(u,v)) for u,v in points(x0,y0,x1,y1,edge,p["pitch"])]
+        pattern = [dict(face="bottom",type="rectangle",width=cw,height=cd,**uv(x,y))]
+        if not p["stud"]:
+            pattern.extend(dict(face="bottom",type="circle",diameter=p["bore"],u=q["u"],v=q["v"]) for q in pts)
+        fresh, reused = openings.split_cuts(pattern,bottom)
         for left,front,right,rear,name in obstacles:
+            if name.startswith("已有孔 ") and name[4:] in reused:
+                continue
             if x0 < right+1 and x1 > left-1 and y0 < rear+1 and y1 > front-1:
                 faults.append("与"+name+"重叠")
-        pts = [dict(x=u,y=v,**uv(u,v)) for u,v in points(x0,y0,x1,y1,edge,p["pitch"])]
         issues.extend(title+msg for msg in faults)
         panels.append(dict(x=x,y=y,width=a,depth=b,clearWidth=cw,clearDepth=cd,points=pts,
                            issue=title+faults[0] if faults else "",**uv(x,y)))
         if cfg["cut"] and not faults:
-            holes.append(dict(id=next(ids),face="bottom",type="rectangle",width=cw,height=cd,**uv(x,y)))
-            for pt in pts:
-                if p["stud"]:
-                    marks.append(pt)
-                else:
-                    holes.append(dict(id=next(ids),face="bottom",type="circle",diameter=p["bore"],u=pt["u"],v=pt["v"]))
+            holes.extend(dict(cut,id=next(ids)) for cut in fresh)
+            if reused:
+                panels[-1]["reused"] = reused
+            if p["stud"]:
+                marks.extend(pts)
         name = f'凸台底盖 H{p["boss"]:g}' if p["boss"] else "底部进线板"
         # Equal outer dimensions need not describe interchangeable covers. The
         # hole datum and boss footprint must match before combining quantities.

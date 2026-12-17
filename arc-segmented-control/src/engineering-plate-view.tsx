@@ -1,3 +1,4 @@
+import {useWork} from "./ae-workflow";
 import { Copy, Crosshair, LockKeyhole, Pencil, RotateCcw, ScanLine, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Button } from "./arc/button/button";
@@ -179,6 +180,14 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     };
   }, [surface, face.width, reverse]);
   const activeManual = editable ? manual : undefined;
+  const work=useWork();
+  useEffect(()=>{
+    const q=work?.next;
+    if(!surface||q?.go!=="board"||q.face&&q.face!==face.id)return;
+    const target=holes.find(h=>h.id===q.point);
+    if(target){inspect(target.id);locate(target);}
+    work?.ready();
+  },[work?.next,face.id,holes.length,surface]);
   const archived = useMemo(() => archivedHoles.filter(hole => hole.face === face.id), [archivedHoles, face.id]);
   const originalOpenings = useMemo(() => surface?.openings.filter(contour =>
     !archived.some(hole => contourContains(contour, centerOf(hole)))) ?? [], [surface, archived]);
@@ -344,6 +353,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     if (!candidate || !activeManual || conflict?.duplicate || pickingDatum) return;
     const id = onSaveManual(candidate);
     if (!id) {
+      work?.error(name+" · 孔位尚未添加，请核对当前板面和草稿状态。");
       setSelectionIssue("孔位尚未添加，请核对当前板面和草稿状态。");
       return;
     }

@@ -143,6 +143,10 @@ def resolve(sheet, parts, overrides):
                 rule = ae_panels.lock_rule(rule,kind,i,count,ae_panels.selected(sheet))
                 if kind=="MS813" and model=="AE-202" and rule!=base:
                     rule=fit.rule(rule,"lock")
+            # Engineering version two defaults to positioning, without touching old revisions.
+            if sheet.get("hingePlan", {}).get("version") == 2 and key not in overrides and (
+                    custom or ae_panels.selected(sheet)["lock"]["kind"] != kind):
+                rule["cut"] = False
             if not custom and i % 2 and model == "AE-202" and not (
                     count==2 and kind=="MS813" and sheet.get("structurePlan",{}).get("panels")):
                 rule["face"] = "left" if rule["face"] == "right" else "right"
@@ -252,8 +256,12 @@ def plan(sheet, parts=(), overrides=None, manual=()):
         holes = group["holes"]
         for hole in holes:
             hole["id"] = next(available)
-        group["holes"] = openings.normalize(holes)
-        clash = next((other for hole in holes for other in [*manual, *prior] if touches(hole, other)), None)
+        fresh, reused = openings.split_cuts(holes, manual)
+        group["holes"] = openings.normalize(fresh)
+        if reused:
+            group["reused"] = reused
+        clash = next((other for hole in holes for other in [*manual, *prior]
+                      if touches(hole, other) and not (other["id"] in reused and openings.same_cut(hole, other))), None)
         if clash:
             group["issue"] = "与孔位 " + clash["id"] + " 重叠，请移位或关闭自动开孔"
         if any(g.get("face") == group["face"] and abs(g["x"]-group["x"]) < 31
@@ -276,6 +284,8 @@ def plan(sheet, parts=(), overrides=None, manual=()):
                 if keeper is not None:
                     key.append(float(keeper))
                 signed={k:float(v) if type(v) in (int,float) else v for k,v in signed.items()}
+            if reused:
+                key.append(reused)
             token = sha256(encoded([key, group["id"], signed, holes]).encode()).hexdigest()
             group["check"] = token
             group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token

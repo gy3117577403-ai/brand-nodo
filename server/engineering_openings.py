@@ -152,6 +152,37 @@ def profile_contour(row, ident):
     return vertices
 
 
+def same_cut(a, b, tol=1e-5):
+    """Compare finished geometry; source and operation ID remain with the original."""
+    if a["face"] != b["face"] or a["type"] != b["type"]:
+        return False
+    if math.hypot(a["u"]-b["u"], a["v"]-b["v"]) > tol or any(abs(a[k]-b[k]) > tol for k in SIZES[a["type"]]):
+        return False
+    if a["type"] != "profile":
+        return True
+
+    def edges(path):
+        result = []
+        for i,(x,y,arc) in enumerate(path):
+            start = (x, y)
+            end = tuple(path[(i+1)%len(path)][:2])
+            result.append((start, end, arc) if start < end else (end, start, -arc))
+        return sorted(result)
+    return edges(a["contour"]) == edges(b["contour"])
+
+
+def split_cuts(pattern, existing):
+    """Return only genuinely new holes and the corresponding IDs of reused cuts."""
+    fresh, reused = [], []
+    for cut in pattern:
+        match = next((h for h in existing if same_cut(cut,h) and h["id"] not in reused), None)
+        if match:
+            reused.append(match["id"])
+        else:
+            fresh.append(cut)
+    return fresh, reused
+
+
 def normalize(raw, *, keep_source=False):
     need(isinstance(raw, list) and len(raw) <= 300, "单柜最多可保存 300 个加工孔位。")
     holes = []

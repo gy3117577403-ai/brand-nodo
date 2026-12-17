@@ -161,11 +161,21 @@ def hinge(model, side, *, required=False):
     return side
 
 
+def trial_fixings():
+    # Never mutate the catalogue defaults used to reopen previous revisions.
+    cfg = {k: dict(v, drill=False) for k, v in ae_fixings.DEFAULT.items()}
+    outfit = ae_fixings.ae_outfit.DEFAULT
+    cfg["outfit"] = {k: (dict(v, drill=False) if isinstance(v, dict) and "drill" in v else v) for k,v in outfit.items()}
+    return cfg
+
+
 def initial_draft(spec):
     return {
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
+        "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
+        "fixingSettings": trial_fixings(),
     }
 
 
@@ -289,6 +299,7 @@ def clean_draft(value):
             **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
+            **({"positionPins": cabinet.position_pins(value["positionPins"])} if "positionPins" in value else {}),
             **clean_hole_group(value.get("lastHoleGroup", []), holes),
             **clean_hole_undo(value.get("lastHoleRemoval"), holes), "reason": string(value.get("reason"), 1600)}
 
@@ -377,13 +388,13 @@ def start_plate_review(db, row, task, version, exchange):
          "工程草稿已更新，请重新载入后预览板面。", 409)
     need(task is None or editable_sales(db, task), "当前销售交接仅可回查孔位。", 409)
     active = active_model(db, row, task)
-    need(active and json.loads(row["draft_base"]) == basis(task, active), "当前工程修订已变化，请重新核对。", 409)
+    need(json.loads(row["draft_base"]) == basis(task, active), "当前工程修订已变化，请重新核对。", 409)
     draft = json.loads(row["draft"])
     reviews = plate_reviews(db, row)
     latest = reviews[0] if reviews else None
     if matching_plate_specs(active, draft) or (latest and latest["state"] != "failed" and matching_plate_specs(latest, draft)):
         return
-    original = cabinet.cabinet_specs(task) if task is not None else cabinet.preview_summary(active)
+    original = cabinet.cabinet_specs(task) if task is not None else (cabinet.preview_summary(active) if active else cabinet.cabinet_specs(None,json.loads(row["initial"])))
     sheet = stock.requested(db, row["company"], draft["sheetStock"], original["sheetStock"])
     sheet.setdefault("body", original["sheetStock"]["body"])
     dims = cabinet.dimensions(draft["dimensions"])
@@ -393,8 +404,10 @@ def start_plate_review(db, row, task, version, exchange):
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
                                      latest["revision"] if latest else 0, verify_stock=True)
     config = draft.get("fixingSettings") or {}
-    active_layout = cabinet.preview_summary(active).get("structurePlan")
-    if "structure" in config or active_layout:
+    active_layout = cabinet.preview_summary(active).get("structurePlan") if active else None
+    if "structure" in config or active_layout or not active or "lockPlan" in json.loads(active["payload"]):
+        payload["parameters"].update(lockMachining=1, _blankDoor=True, lockHoleIds=[],
+                                     openingGeometry=openings.MATERIAL_INTERSECTION)
         # A bare-board review must share the formed plate, without adding accessory holes.
         settings = ae_fixings.options(config or ae_fixings.DEFAULT)
         if "structure" not in settings and active_layout and original["model"] == draft["model"]:
@@ -405,7 +418,7 @@ def start_plate_review(db, row, task, version, exchange):
             settings["structure"]=dict(core,panels=bare)
         if any(k in core for k in ("controls","entry","fastening")):
             settings["structure"]={k:v for k,v in settings["structure"].items() if k not in ("controls","entry","fastening")}
-        plate = dict(spec=dict(model=draft["model"], thickness=proposal["thickness"], **dims),
+        plate = dict(spec=dict(model=draft["model"], hinge=specs["doorHinge"], thickness=proposal["thickness"], **dims),
                      linkage={"settings":{}}, rows=[])
         ae_structure.apply(payload, plate, settings, False)
     cabinet.queue_model(db, row["id"], payload, exchange, reviews, plate_review=True)
@@ -413,9 +426,9 @@ def start_plate_review(db, row, task, version, exchange):
 
 def validate_manual_plates(db, row, task, draft, active):
     holes = [hole for hole in draft["holes"] if "manualPlacement" in hole]
-    if not holes:
-        return None, None
     temporary = not matching_plate_specs(active, draft)
+    if not holes and not (temporary and any(h.get("sourceId") for h in draft["holes"])):
+        return None, None
     shown = active
     if temporary:
         shown = next((item for item in plate_reviews(db, row)
@@ -440,6 +453,13 @@ def hole_geometry_revision(db, row, task, data):
     use_draft = data.get("draftGeometry")
     need(type(revision) is int and type(use_draft) is bool, "板面来源无效。")
     shown = active
+    if data.get("plateReview") is True:
+        reviews = plate_reviews(db, row)
+        need(reviews and reviews[0]["revision"] == revision and reviews[0]["state"] == "ready"
+             and row["draft"] and json.loads(row["draft_base"]) == basis(task,active)
+             and matching_plate_specs(reviews[0],json.loads(row["draft"])),
+             "临时板面已更新，请重新核对本版板面。",409)
+        return active, reviews[0], False
     if use_draft and task is not None:
         shown = next((preview for preview in cabinet.previews(db, row["id"], workspace=True)
                       if preview["revision"] == revision and preview["state"] == "ready"), None)
@@ -456,7 +476,7 @@ def hole_import_geometry(db, row, task, data):
     draft = json.loads(row["draft"])
     need(matching_plate_specs(shown, draft),
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
-    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
     return draft, mesh
 
 
@@ -469,7 +489,7 @@ def hole_datum(db, row, task, data):
     if action == "read" and previous is None:
         return hole_import.datum_status(None, drawing, None)
     _, shown, workspace = hole_geometry_revision(db, row, task, data)
-    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
     face = next((face for face in mesh.get("faces", []) if face["id"] == face_id), None)
     need(face, "当前模型没有该加工面。", 409)
     return hole_import.update_datum(db, project, face_id, drawing, hole_import.surface_key(mesh, face), data, previous)
@@ -487,7 +507,7 @@ def start_hole_import(db, row, task, data, exchange):
 
 def hole_import_roles(db, row, task, data):
     _, shown, workspace = hole_geometry_revision(db, row, task, data)
-    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace))
+    mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
     return hole_roles.classify(hole_import.ready_geometry(db, row["id"], data.get("sourceId")), mesh.get("faces", []))
 
 
@@ -658,6 +678,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
                                  if not r["depth"] and ae_fixings.kind(r)]
     if task is None and ("hingePlan" in sheet or "fixingPlan" in sheet):
         draft_fields["materialBom"] = sheet
+    payload["positionPins"] = draft.get("positionPins", [])
     payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)

@@ -132,7 +132,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
-            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings") if k in stored},
+            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins") if k in stored},
             **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
             "reason": change["reason"],
         }
@@ -258,6 +258,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
              "柜内安装" if any(p.get("interior") for p in plans) else
              "底座与防雨" if any(p.get("outfit") for p in plans) else "壁挂与吊装")
     append(label, *(ae_fixings.describe(p) for p in plans))
+    append("位置锁定", "、".join(previous.get("positionPins", [])) or "无", "、".join(proposal.get("positionPins", [])) or "无")
     append("铰链定位", ae_hinges.describe(previous.get("hingePlan")), ae_hinges.describe(proposal.get("hingePlan")))
     prior_locks = {g["id"]: g for g in previous.get("lockPlan", ())}
     next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}
@@ -382,6 +383,7 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
         ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
         fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+    candidate["positionPins"] = cabinet.position_pins(data.get("positionPins", prior.get("positionPins", [])))
     diff = differences(before, after, prior, candidate) + diff
     need(diff, "当前没有可送审的配置变更。")
     candidate["standardParts"] = engineering.parts(fields, standard_parts(fields))["standard"]

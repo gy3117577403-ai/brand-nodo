@@ -199,7 +199,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     foam=sheet["linkage"]["settings"]
     margin=max(18,foam.get("inset",17)+foam.get("radius",6) if foam.get("foam",True) else 0)
     # Reserve existing through holes, welds, both braces and hardware, even when viewing a bare panel.
-    def obstacle(face,r,vent=False):
+    def obstacle(face,r,vent=False,reused=()):
         w,h=dims(spec,face)
         x,z,X,Z=r
         leaf=face.startswith("door")
@@ -226,7 +226,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             if face==side and overlap(r,(a-t,c-t,a+t,c+t)):
                 return "与原孔或螺柱重叠"
         for other in existing:
-            if other["face"]==face and overlap(r,box(other),.5):
+            if other["id"] not in reused and other["face"]==face and overlap(r,box(other),.5):
                 return "与已有孔 "+other["id"]+" 重叠"
         for side,rect,name in boxes:
             if side==face and overlap(r,rect,.5):
@@ -245,15 +245,19 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             return "与其他孔组重叠"
         return ""
 
-    def append(face,name,at,rect,rows,check=False,vent=False):
-        reason=obstacle(face,rect,vent)
+    def append(face,name,at,rect,rows,check=False,vent=False,enabled=True):
+        fresh, reused = openings.split_cuts(rows,manual)
+        reason=obstacle(face,rect,vent,reused)
+        rows = fresh if enabled else []
         if reason:
             issues.append(name+" · "+reason)
-        if check and rows:
+        if check and enabled and (rows or reused):
             reviews.append(name)
         for h in rows:
             h["id"]=next(tags)
         groups.append(dict(face=face,name=name,at=at,bounds=rect,ids=[h["id"] for h in rows],issue=reason))
+        if reused and enabled:
+            groups[-1]["reused"] = reused
         holes.extend(rows)
 
     kind=lock["kind"]
@@ -279,7 +283,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         rows=make_lock(kind,door,u,v)
         rectangles=[box(h) for h in rows]
         extent=[f(r[i] for r in rectangles) for i,f in enumerate((min,min,max,max))]
-        append(door,kind,[u,v],extent,rows if lock["cut"] else [],True)
+        append(door,kind,[u,v],extent,rows,True,enabled=lock["cut"])
         kits[kind+" 锁具（图纸示意）"]+=1
     for n,row in enumerate(cfg["vents"]):
         face=row["face"]
@@ -311,7 +315,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                     issues.append("通风件 "+str(n+1)+" 与横装侧支承重叠")
         if drive and face==door and overlap(rect,(u-r,v-r,u+r,v+r),.5):
             issues.append("通风件 "+str(n+1)+" 与 MS830 传动重叠")
-        append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts if row["cut"] else [],idx in (2,5),True)
+        append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts,idx in (2,5),True,enabled=row["cut"] and not (idx==5 and kit=="filter"))
     if issues:
         # Keep the drawing datums for editing but withhold the entire conflicting cut set.
         holes=[]
@@ -321,6 +325,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     if reviews:
         # Browser round trips can reorder properties and turn 1.0 into 1.
         data=[spec,core["gauge"],core["wrap"],b,lock,cfg["vents"],holes]
+        if any("reused" in item for item in groups):
+            data.append([item.get("reused",[]) for item in groups])
         canonical=json.loads(encoded(data),parse_int=float)
         token=sha256(json.dumps(canonical,sort_keys=True).encode()).hexdigest()
     else:

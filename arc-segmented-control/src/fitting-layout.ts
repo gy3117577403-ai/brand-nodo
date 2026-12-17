@@ -4,7 +4,7 @@ import type { PriceRecord } from "./price-library-api";
 export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
-export type Spec = Record<Dim, number> & { bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; structure?:import("./structure-layout").Structure };
+export type Spec = Record<Dim, number> & { hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; structure?:import("./structure-layout").Structure };
 export type Source = { holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
 export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;
@@ -92,7 +92,8 @@ function axis(mode: string, offset: number, span: number, inset: number) {
   return mode === "left" || mode === "bottom" ? inset + offset : span - inset - offset;
 }
 function offset(mode: string, center: number, span: number, inset: number) {
-  if (mode === "ratio") return Math.min(100, Math.max(0, round(100 * center / span)));
+  // Preserve three decimals in the percentage, matching the saved rule.
+  if (mode === "ratio") return Math.min(100, Math.max(0, Math.round(100000 * center / span) / 1000));
   if (mode === "center") return round(center - span/2);
   return round((mode === "left" || mode === "bottom" ? center : span - center) - inset);
 }

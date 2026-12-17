@@ -210,7 +210,7 @@ def plan(sheet,core,manual,layout,parts,locks):
             if overlap(r,(a-19,c-t,a+19,c+t)) or (lock["kind"]=="MS821" and x<a+12 and X>a-12):
                 return "与门锁或锁杆重叠"
         for hole in manual:
-            if hole["face"]==face and overlap(r,box(hole),.5):
+            if hole["face"]==face and hole["id"] not in b.get("reused",()) and overlap(r,box(hole),.5):
                 return "与已有孔 "+hole["id"]+" 重叠"
         if d+core["gauge"]["door"]>spec["depth"]-27.5:
             return "与安装板重叠"
@@ -223,9 +223,6 @@ def plan(sheet,core,manual,layout,parts,locks):
         if not o:
             continue
         active.append(b)
-        b["issue"] = conflict(b)
-        if b["issue"]:
-            issues.append(b["name"]+" · "+b["issue"])
         dx,dy = o["dx"]/2,o["dy"]/2
         for a in (-dx,dx):
             for t in ((dy,-dy) if o["count"]==4 else (dy,)):
@@ -233,19 +230,26 @@ def plan(sheet,core,manual,layout,parts,locks):
                 p = dict(face=b["face"],u=mm(b["u"]+(-du if b["right"] else du)),v=mm(b["y"]+dv))
                 b["points"].append(p)
                 if o["mode"]=="screw":
-                    holes.append(dict(p,id=next(ids),type="circle",diameter=o["bore"]))
+                    candidate = dict(p,id=next(ids),type="circle",diameter=o["bore"])
+                    cuts, reused = openings.split_cuts([candidate],manual)
+                    holes.extend(cuts)
+                    if reused:
+                        b.setdefault("reused",[]).extend(reused)
                     kits["资料盒螺钉紧固组件","套"] += 1
                 elif o["mode"]=="weld":
                     marks.append(p)
                     kits["资料盒种焊螺柱","根"] += 1
                     kits["资料盒紧固螺母及垫圈","套"] += 1
+        b["issue"] = conflict(b)
+        if b["issue"]:
+            issues.append(b["name"]+" · "+b["issue"])
     if not active and not ground:
         return None
     selected = { (o["id"],o["index"]):o for o in cfg["boxes"] }
     if any(o["version"]!=selected.get((o["id"],o["index"]),o)["version"] for o in (b["option"] for b in active)):
         issues.append("资料盒模型版本变动，请重新核对固定点")
     signature = ""
-    if (holes or marks or ground and cfg["mark"]) and not issues:
+    if (holes or marks or any(b.get("reused") for b in active) or ground and cfg["mark"]) and not issues:
         context = [spec,core["gauge"],core["wrap"],edge,brace,active,ground,cfg["mark"],groups,
                    layout.get("innerDoor",{}).get("config"),core.get("earth"),
                    [[k.get(key) for key in ("kind","face","u","y")] for k in locks],

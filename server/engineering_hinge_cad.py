@@ -25,27 +25,37 @@ def heights(p):
     return [z+d for z in plan(p)["levels"] for d in (-8.75,8.75)]
 
 
+def holes(p, xs):
+    side = plan(p).get("sides", "both")
+    if side == "none":
+        return set()
+    if side == "installed" and p["configuration"]["kind"] != "double":
+        xs = xs[:1]
+    return {(x,z) for x in xs for z in heights(p)}
+
+
 def replace_wrap(record, p):
     from geometry import cylinder, named
     w,h = p["width"],p["height"]
     native = {48.75,66.25,h-48.75,h-66.25}
     if p["configuration"]["kind"] == "double":
         native.update((h/2-8.75,h/2+8.75))
-    target = set(heights(p))
+    xs = (10.5,w-10.5)
+    native = {(x,z) for x in xs for z in native}
+    target = holes(p, xs)
     if native == target:
         return
     t = record["thickness"]
     old = shape = record["shape"]
-    xs = (10.5,w-10.5)
     # On both sides this flat return runs from Y=20 to 20+t. Fill only the
     # original round station holes before recutting. Manual work follows later.
-    plugs = [cylinder(2.6,t,(x,20,z),(0,1,0)) for x in xs for z in sorted(native-target)]
+    plugs = [cylinder(2.6,t,(x,20,z),(0,1,0)) for x,z in sorted(native-target)]
     if plugs:
         shape = shape.fuse(*plugs).clean()
-    tools = [cylinder(2.5,t+2,(x,19,z),(0,1,0)) for x in xs for z in sorted(target-native)]
+    tools = [cylinder(2.5,t+2,(x,19,z),(0,1,0)) for x,z in sorted(target-native)]
     if tools:
         shape = shape.cut(*tools).clean()
-    delta = (len(native)-len(target))*2*math.pi*2.5**2*t
+    delta = (len(native)-len(target))*math.pi*2.5**2*t
     if (len(shape.solids()) != 1 or not shape.is_valid or
             not math.isclose(shape.volume-old.volume, delta, abs_tol=.01)):
         raise ValueError("围板铰链孔与折边或原孔冲突。")
@@ -72,7 +82,7 @@ def developed(item, p):
         kept.append(wire)
     if len(kept)+len(source) != len(face.inner_wires()):
         raise ValueError("围板展开图原孔位未匹配，不能叠加铰链孔。")
-    new = [circle(*map_point("wrap",p,x,z),2.5).outer_wire() for x in xs for z in heights(p)]
+    new = [circle(*map_point("wrap",p,x,z),2.5).outer_wire() for x,z in sorted(holes(p, xs))]
     result = bd.Face(face.outer_wire(), kept+new)
     delta = (len(source)-len(new))*math.pi*2.5**2
     if not result.is_valid or not math.isclose(result.area-face.area,delta,abs_tol=.005):

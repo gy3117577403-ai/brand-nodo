@@ -66,7 +66,8 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
   const levels=[...new Set(hinges.map(m=>m.y))].sort((a,b)=>a-b);
   const safe=hinges.some(m=>m.issue)?[]:levels;
   for(const right of [false,true]) {
-    const rail=solid(root,face(spec,safe,base.userData.returnProfile),"#c5d2df");
+    const drilled=spec.hingeSides!=="none"&&(spec.hingeSides!=="installed"||spec.model==="AE-202"||right===(spec.hinge==="right"));
+    const rail=solid(root,face(spec,drilled?safe:[],base.userData.returnProfile),"#c5d2df");
     if(right){rail.scale.x=-1;rail.position.x=spec.width;}
   }
   root.userData.cad=cad&&!base.userData.returnProfile;

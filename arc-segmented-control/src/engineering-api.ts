@@ -132,6 +132,7 @@ export interface CabinetPreview extends CabinetSpec {
   holes: CabinetHole[];
   fixingSettings?:import("./fixing-layout").Fixing;
   assemblyOptions?:AssemblyOptions;
+  positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
   lockRules?:import("./lock-pattern").LockRules;
   structurePlan?:import("./structure-layout").Structure;
@@ -207,6 +208,7 @@ export interface CabinetConfiguration {
 export interface CabinetChangeInput {
   assemblyOptions?:AssemblyOptions;
   fixingSettings?:import("./fixing-layout").Fixing;
+  positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
   lockRules?:import("./lock-pattern").LockRules;
   version: number;
@@ -240,6 +242,7 @@ export interface CabinetDraft {
   parts: CabinetPart[];
   holes: CabinetHole[];
   fixingSettings?:import("./fixing-layout").Fixing;
+  positionPins?:string[];
   hingeSettings?:import("./hinge-layout").HingeSettings;
   lockRules?:import("./lock-pattern").LockRules;
   lastHoleGroup?: string[];
@@ -491,19 +494,19 @@ const holeImportPath = (project: string) => projectPath(project) + "/hole-import
 export const holeImportFileUrl = (project: string, id: string, kind: "preview" | "original") =>
   base + holeImportPath(project) + "/" + encodeURIComponent(id) + "/" + kind;
 export const startHoleImport = (project: string, data: {
-  face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+  face: string; draftVersion: number; geometryRevision: number; draftGeometry: boolean; plateReview?:boolean;
 } & ({ name: string; content: string } | { sourceId: string }), signal: AbortSignal) =>
   request<{id: string}>(holeImportPath(project), data, signal);
 export const applyHoleImports = (project: string, data: {
-  holes: ImportedCabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean;
+  holes: ImportedCabinetHole[]; draftVersion: number; geometryRevision: number; draftGeometry: boolean; plateReview?:boolean;
 }, signal: AbortSignal) => request<SavedCabinetDraft>(holeImportPath(project) + "/apply", data, signal);
 export const getHoleImport = (project: string, id: string, signal: AbortSignal) =>
   request<HoleImportStatus>(holeImportPath(project) + "/" + encodeURIComponent(id), undefined, signal);
 export const getHoleContourRoles = (project: string, data: {
-  sourceId: string; geometryRevision: number; draftGeometry: boolean;
+  sourceId: string; geometryRevision: number; draftGeometry: boolean; plateReview?:boolean;
 }, signal: AbortSignal) => request<HoleContourRoles>(holeImportPath(project) + "/roles", data, signal);
 export const requestHoleDatum = (project: string, data: {
-  face: string; geometryRevision: number; draftGeometry: boolean;
+  face: string; geometryRevision: number; draftGeometry: boolean; plateReview?:boolean;
 } & HoleDatumAction, signal: AbortSignal) =>
   request<HoleDatumState>(holeImportPath(project) + "/datum", data, signal);
 

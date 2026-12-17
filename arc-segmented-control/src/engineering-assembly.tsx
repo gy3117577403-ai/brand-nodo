@@ -9,6 +9,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
+  live:ReturnType<typeof usePlateLocks>;retryLive:()=>void;
   onApply:CabinetEditor["apply"];replace:CabinetEditor["replace"];startEdit?:()=>void;undo?:()=>void;
   readOnly:boolean; reviewOpen:boolean; onReviewClose:(adjust?:boolean)=>void;
   onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
@@ -16,25 +17,25 @@ type Props={
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
 
-export function usePlateLocks(project:string,draft?:CabinetDraft) {
-  const [result,update]=useState<{key:string;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
-  const key=JSON.stringify([project,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
+export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
+  const [result,update]=useState<{key:string;sheet?:Sheet;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
+  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
   useEffect(()=>{
     if (!draft) return;
     const ac=new AbortController();
     const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal)
-      .then(s=>{if(!ac.signal.aborted)update({key,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[],...s.structurePlan?.entry?.holes??[],...s.structurePlan?.fastening?.holes??[]],
+      .then(s=>{if(!ac.signal.aborted)update({key,sheet:s,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[],...s.structurePlan?.entry?.holes??[],...s.structurePlan?.fastening?.holes??[]],
         issue:s.structurePlan?.fastening?.issues[0]||(s.structurePlan?.fastening?.pending?"请在三维装配中核对内门与资料盒固定点。":"")||
           s.structurePlan?.entry?.issues[0]||(s.structurePlan?.entry?.pending?"请先在三维装配中核对底板开口和固定点。":"")||
           s.structurePlan?.controls?.issues[0]||(s.structurePlan?.controls?.pending?"请先在三维装配中核对顶板种焊。":"")||
           s.structurePlan?.panels?.issues[0]||(s.structurePlan?.panels?.pending.length?"请先在三维装配中核对图纸孔组。":"")||s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]||(s.fixingPlan?.outfit?.pending?"请在三维装配中核对底座与防雨顶孔位。":undefined)});})
-      .catch(()=>{if(!ac.signal.aborted)update({key,groups:[],error:"联动孔预览不可用，请在三维装配核对。"});}),160);
+      .catch(err=>{if(!ac.signal.aborted)update({key,groups:[],error:err.message||"联动孔预览不可用，请在三维装配核对。"});}),180);
     return ()=>{ac.abort();window.clearTimeout(timer);};
-  },[key]);
+  },[key,attempt]);
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -42,7 +43,11 @@ export function EngineeringAssembly({project,onApply,replace,startEdit,undo,read
     sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings,assemblyOptions:draft.assemblyOptions};
   const key=JSON.stringify([project,revision,inputs]);
   useEffect(()=>{
-    if(!draft && (frozen || !revision))return;
+    if(draft){
+      if(live)update({key,project,sheet:live.sheet,error:live.error});
+      return;
+    }
+    if(frozen || !revision)return;
     const controller=new AbortController(), signal=controller.signal;
     const timer=window.setTimeout(()=>{
       const job=inputs ? previewAssembly(project,inputs,signal) : previewLocalBom(project,revision!,signal);
@@ -50,7 +55,7 @@ export function EngineeringAssembly({project,onApply,replace,startEdit,undo,read
         .catch(e=>{if(!signal.aborted)update({key,project,error:e.message||"装配清单暂不可用"});});
     },draft?180:0);
     return ()=>{controller.abort();window.clearTimeout(timer);};
-  },[key,frozen,attempt]);
+  },[key,frozen,attempt,live]);
   const current=result?.key===key?result:undefined;
   const sheet=(!draft && frozen) || current?.sheet;
   const previous=useRef<{sheet:Sheet;project:string}|undefined>(undefined);
@@ -71,7 +76,7 @@ export function EngineeringAssembly({project,onApply,replace,startEdit,undo,read
   if (!sheet && current?.error) return <>
     <div className="bom-line mat-warning" role="alert">自动装配待核对 · {current.error}
       {undo&&<button type="button" onClick={undo}>撤销上一步</button>}
-      <button type="button" onClick={()=>{update(undefined);retry(n=>n+1);}}>重试</button></div>
+      <button type="button" onClick={()=>{update(undefined);if(draft)retryLive();else retry(n=>n+1);}}>重试</button></div>
     {fallback}
   </>;
   const preview=sheet || (draft && result?.project===project && result.sheet?.spec.model===draft.model ? result.sheet : undefined);

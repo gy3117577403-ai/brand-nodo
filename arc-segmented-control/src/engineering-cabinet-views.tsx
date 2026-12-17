@@ -2,6 +2,7 @@ import { ArrowRight, Box, ClipboardCheck, DraftingCompass, LoaderCircle, ScanLin
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 
+import {useWork} from "./ae-workflow";
 const views = {
   cabinet: { label: "三维装配", icon: Box },
   holes: { label: "板面开孔", icon: ScanLine },
@@ -16,20 +17,22 @@ export function CabinetViews({ active, pending, onSelect }: {
   pending?: GeneratedView;
   onSelect: (view: CabinetView) => void;
 }) {
+  const rows=useWork()?.issues??[];
   return <div className="eng-cabinet-views" role="group" aria-label="工程视图">
     {(Object.keys(views) as CabinetView[]).map(key => {
       const { label, icon: Icon } = views[key];
+      const count=rows.filter(p=>p.level!=="提醒").filter(p=>key==="audit"||key==="holes"&&p.go==="board"||key==="cabinet"&&p.go!=="board"&&p.go!=="retry"||key==="drawings"&&p.go==="retry").length;
       return <button key={key} type="button" aria-pressed={active === key} data-view={key}
         aria-haspopup={key === "audit" ? "dialog" : undefined}
         aria-busy={pending === key || undefined} onClick={() => onSelect(key)}>
         {pending === key ? <LoaderCircle aria-hidden="true" /> : <Icon aria-hidden="true" />}
-        {label}
+        {label}{count>0&&<span className="ae-count" aria-hidden="true">{count}</span>}
       </button>;
     })}
   </div>;
 }
 
-export function GenerateDialog({ target, spec, explanation, issue, blocked, submitting, onClose, onGenerate }: {
+export function GenerateDialog({ target, spec, explanation, issue, blocked, submitting, onClose, onPlates, onGenerate }: {
   target?: GeneratedView;
   spec: string;
   explanation: string;
@@ -37,6 +40,7 @@ export function GenerateDialog({ target, spec, explanation, issue, blocked, subm
   blocked: boolean;
   submitting: boolean;
   onClose: () => void;
+  onPlates?:()=>void;
   onGenerate: () => void;
 }) {
   const { label, icon: Icon } = views[target ?? "holes"];
@@ -52,6 +56,7 @@ export function GenerateDialog({ target, spec, explanation, issue, blocked, subm
         <Button type="button" size="sm" variant="secondary" disabled={submitting} onClick={onClose}>
           {blocked ? "返回" : "取消"}
         </Button>
+        {onPlates&&<Button type="button" size="sm" variant="secondary" disabled={blocked||submitting} onClick={onPlates}>仅预览板面</Button>}
         <Button type="button" size="sm" variant="primary" className="eng-primary-action"
           loading={submitting} disabled={blocked || submitting} onClick={onGenerate}>一键生成三维</Button>
       </div>

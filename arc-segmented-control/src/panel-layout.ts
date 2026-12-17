@@ -41,7 +41,7 @@ export const physical=(s:Spec,face:Face)=>mirrored(s)&&(face==="left"||face==="r
 export const faceName=(s:Spec,face:Face)=>({door:s.model==="AE-202"?"左门":"门板",door_right:"右门",left:"左侧板",right:"右侧板",back:"背板"})[physical(s,face)];
 export const span=(s:Spec,f:Face)=>f.startsWith("door")?panelSize(s):{width:f==="back"?s.width:s.depth-20,height:s.height};
 export const pct=(n:number,size:number)=>Math.max(0,Math.min(100,Math.round(n/size*1e8)/1e6));
-export const stock=(s:Spec,k:LockKind,count=1):Lock=>({...drawings.lock,kind:k,count,
+export const stock=(s:Spec,k:LockKind,count=1):Lock=>({...drawings.lock,kind:k,count,cut:false,
   edge:k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-"),
   top:count===2?75:50});
 export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
@@ -52,14 +52,13 @@ export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
 }
 export function makeVent(face:Face="door",model=0,x=50,z=50):Vent{
   const t=drawings.vents[model];
-  return {model,face,x,z,cut:true,bore:t.bore,kit:t.fan?"pair":"filter"};
+  return {model,face,x,z,cut:false,bore:t.bore,kit:t.fan?"pair":"filter"};
 }
 export function ventPatch(v:Vent,patch:Partial<Vent>):Vent{
   const next={...v,...patch},t=drawings.vents[next.model];
   if(!t.fan)next.kit="filter";
   if(next.model!==v.model)next.bore=t.bore;
   if(next.model===5&&next.kit==="filter")next.cut=false;
-  else if(v.model===5&&v.kit==="filter")next.cut=true;
   return next;
 }
 export function duplicate(s:Spec,v:Vent,mirror:boolean):Vent{
@@ -73,7 +72,7 @@ export function duplicate(s:Spec,v:Vent,mirror:boolean):Vent{
 }
 export type Point=[number,number];
 export type Group={face:Face;id:string;name:string;u:number;v:number;a:number;b:number;holes:CabinetHole[];issue:string;review:boolean};
-function lockHoles(k:LockKind,f:Face,u:number,v:number,id:string):CabinetHole[]{
+export function lockHoles(k:LockKind,f:Face,u:number,v:number,id:string):CabinetHole[]{
   if(k==="MS813"||k==="MS821")return stockCuts(k,f,u,v,id);
   if(k==="stock"||k==="none")return [];
   return drawings.templates[k].map(({dy,...h},i)=>({...h,face:f,u,v:v+dy,id:id+"/"+i,anchor:"left",anchorV:"bottom"} as CabinetHole));

@@ -134,6 +134,15 @@ class FasteningTests(unittest.TestCase):
         self.assertEqual(restored["boxes"][1]["option"]["mode"],"locate")
         self.assertNotIn("fastening",self.sheet(*steps,dict(type="remove",id=A4))["structurePlan"])
 
+    def test_reuse_box_holes_retains_technical_review(self):
+        s=self.sample(config(box(x=22)),add(A4))
+        holes=[dict(h,id=f"H{i+1}") for i,h in enumerate(points(s)["holes"])]
+        self.assertEqual(len(holes),4)
+        ae_panels.attach(s,holes)
+        result=points(s)
+        self.assertTrue(result["pending"])
+        self.assertFalse(result["holes"] or result["issues"])
+
     def test_existing_hole_and_technical_review(self):
         cfg=config(box(x=22))
         s=self.sample(cfg,add(A4))
