@@ -11,12 +11,13 @@ import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
 import type {PriceRecord} from "./price-library-api";
 
 export type Operation=
-  |{type:"lock"|"reset"|"foam"|"stock"}
+  |{type:"lock";variant?:string}
+  |{type:"reset"|"foam"|"stock"}
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
 const titles={lock:"选择门锁",remove:"移除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
-const variants:[LockKind,number,string,string][]=[
+export const variants:[LockKind,number,string,string][]=[
   ["stock",1,"随规格","按本柜规则选锁"],["none",1,"本柜不装锁","改尺寸也不装"],
   ["MS813",1,"MS813","单锁"],["MS813",2,"MS813","上下双锁"],
   ["MS821",1,"MS821","大锁与上下杆"],["MS705",1,"MS705","图纸试装"],
@@ -44,7 +45,7 @@ export function AssemblyActions({editor,action,sheet,select,close}:{
   const row="row" in action?action.row:undefined;
   const qtyStep=row?.code==="30209000001"&&sheet.spec.model==="AE-202"?2:1;
   const [qty,setQty]=useState(String((row?.perUnit??1)/qtyStep));
-  const [choice,choose]=useState<string>();
+  const [choice,choose]=useState<string|undefined>(action.type==="lock"?action.variant:undefined);
   const [all,setAll]=useState(false);
   const type=action.type;
   const foam=!!sheet.linkage?.settings.foam;

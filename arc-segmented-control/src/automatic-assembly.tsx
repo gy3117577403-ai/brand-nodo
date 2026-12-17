@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import {Millimetres} from "./assembly-inspector";
+import { useEffect, useState } from "react";
 import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
@@ -60,8 +61,6 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [focus,zoom]=useState(0);
   const locate=()=>zoom(n=>n+1);
   const [cleared,clear]=useState(false);
-  const [detail,showDetail]=useState(false);
-  const list=useRef<HTMLDivElement>(null);
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
   const [controls,showControls]=useState<string>();
@@ -118,7 +117,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const selected=showFoam||onDiagram||engineering&&(cleared&&!key||key.startsWith("row/"))?undefined:mounts.find(m=>m.id===(engineering?key:selectedId||id)) ??
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
-  const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&!group);
+  const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&(!group||!!engineering));
   const ids=onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
   const inspection=engineering?{ids,focus,locate,hover,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
@@ -136,7 +135,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     const m=mounts.find(m=>m.id===key);
     if(editingFix&&!m?.fix)return;
     if(engineering){
-      clear(!key);asGroup(multiple);showDetail(false);
+      clear(!key);asGroup(multiple);
       if(!key){setMode("normal");preview(undefined);}
       if(key)collapse(false);
       if(m?.hardware==="hinge")view("cabinet");
@@ -153,7 +152,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   useEffect(()=>{
     if(!engineering)return;
     const cancel=(e:KeyboardEvent)=>{
-      if(e.key!=="Escape"||e.defaultPrevented||document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]')||
+      if(e.key!=="Escape"||e.defaultPrevented||document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')||
         (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
       pick("");
     };
@@ -183,7 +182,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   }:undefined;
   const hingeUI=hp&&offsets?<HingeControls plan={plan} selected={currentHinge} pick={pick} gaps={offsets}
     layout={hp} edit={updateHinge} inspect={inspect} view={view} angles={angles} turn={turn}
-    warning={hingeProblem} review={!!onHinge} busy={refreshing}/>:undefined;
+    inspector={!!engineering} warning={hingeProblem} review={!!onHinge} busy={refreshing}/>:undefined;
   const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
   const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length;
@@ -208,17 +207,89 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const applyInside:ApplyInside|undefined=onInterior??(onFixing?async(_entries,f,id)=>{
     onFixing(f);if(id)pick(id);
   }:undefined);
-  const showSettings=!engineering||detail||!!savedLock?.issue||!!savedLock?.check&&!savedLock.confirmed||!!hp?.issue&&showHinge;
-  const adjustItem=selected&&engineering&&(
-    lockSelected||isJoint(selected)||fixed?()=>{
-      if(group){asGroup(false);view("cabinet");}
-      showDetail(!detail);setBrowse(false);
-      if(!detail)requestAnimationFrame(()=>{
-        const el=list.current?.querySelector<HTMLElement>(".auto-lock,.hinge-control,.fix-panel,.outfit-detail");
-        if(el&&list.current)list.current.scrollTop+=el.getBoundingClientRect().top-list.current.getBoundingClientRect().top-5;
-      });
-    }:selected.inner||isBox(selected.material.code)?()=>showPoints(true):selected.interior?()=>showInterior(true):
+  const adjustItem=selected&&engineering&&!lockSelected&&!isJoint(selected)&&!fixed&&(
+    selected.inner||isBox(selected.material.code)?()=>showPoints(true):selected.interior?()=>showInterior(true):
       selected.crossbar?()=>showCross(true):canMove?()=>onAdjust!(selected.id):undefined);
+  const reverseRods=!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
+    swap(!reverse); const rod=mounts.find(m=>m.direction); if (rod)pick(rod.id);
+  }}><ArrowDownUp/>{reverse?"上长下短":"上短下长"} · 互换</button>;
+  const links=((!onReviewClose&&(sheet.structurePlan||savedHoles))||canCore||canInner||canCross||engineering&&canInspect)&&<div className="inner-links">
+      {!onReviewClose&&(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
+      {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
+      {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
+      {canCore&&(onPoints||fixingPoints)&&<button className="inside-launch mount-launch" type="button" disabled={refreshing} onClick={()=>showPoints(true)}>内门与资料盒</button>}
+      {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showFloor(0)}>底部进线</button>}
+      {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
+      {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
+      {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
+      {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
+    </div>;
+  const notices=<>
+    {engineering&&reverseRods}
+    {canCore&&fixingPoints?.issues[0]&&<div className="fit-warning">{fixingPoints.issues[0]}</div>}
+    {canCore&&fixingPoints?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!fixingPoints.issues.length}
+      onClick={()=>{
+        const group=fixingPoints.ground;
+        const rows=fixingPoints.boxes.flatMap(b=>b.option.mode==="locate"?[]:[
+          b.code+" · "+(b.points[0].face==="door_right"?"右门":spec.model==="AE-202"?"左门":"外门")+" · "+b.points.length+
+          (b.option.mode==="screw"?" 孔 Ø"+b.option.bore:" 个焊点")+" · "+b.option.dx+" × "+b.option.dy+" mm"]);
+        if(group&&fixingPoints.config.mark)rows.unshift("围板 6 点 · 内门接地 "+group.x+" / "+group.y+" mm，柱长 "+group.length+" mm");
+        if(window.confirm(rows.join("\n")+"\n已核对安装位置、点距和固定方式，按此出图？"))
+          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,fastening:{...fixingPoints.config,approved:fixingPoints.check}}});
+      }}>核对固定点 · {fixingPoints.holes.length} 孔 / {fixingPoints.marks.length+(fixingPoints.config.mark&&fixingPoints.ground?7:0)} 焊点</button>}
+    {canCore&&entry?.issues[0]&&<div className="fit-warning">{entry.issues[0]}</div>}
+    {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!entry.issues.length}
+      onClick={()=>{
+        const lines=entry.plates.map((v,i)=>{
+          const p=entry.config.plates[i],label=entry.plates.length===1?"底盖":i?"右板":"左板";
+          return label+"净口 "+v.clearWidth+" × "+v.clearDepth+"  中心 "+v.x+" / "+v.y+
+            "\n"+(p.stud?"种焊标记":"通孔 Ø"+p.bore)+" × "+v.points.length+"  孔边距 "+p.edge+"  搭边 "+p.lap+
+            "\n"+v.points.map(k=>k.x+"/"+k.y).join("  ");
+        });
+        if(window.confirm("底板 · 距左 / 距前（mm）\n"+lines.join("\n")+"\n已按实物图确认开口、固定和密封，允许本版加工？"))
+          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,entry:{...entry.config,approved:entry.check}}});
+      }}>核对底板开孔 · {entry.plates.length} 块</button>}
+    {canCore&&devices?.issues[0]&&<div className="fit-warning">{devices.issues[0]}</div>}
+    {canCore&&devices?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!devices.issues.length}
+      onClick={()=>{
+        const text=devices.marks.map(m=>m.owner+"  "+m.x+" × "+m.y).join("\n");
+        if(window.confirm("顶板 M6×16 种焊 · 距左 × 距前（mm）\n"+text+"\n已按图确认支架规格与位置，允许本版出中心标记？顶板不开孔。"))
+          onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,controls:{...devices.config,approved:devices.check}}});
+      }}>核对顶板种焊 · {devices.marks.length}</button>}
+    {canCore&&work&&work.issues.length>0&&<div className="fit-warning">{work.issues[0]}</div>}
+    {canCore&&work&&work.pending.length>0&&onFixing&&<button type="button" className="panels-check" disabled={refreshing}
+      onClick={()=>{
+        const text=work.pending.join("、")+"\n请先对照图纸核对孔型、孔径和定位。确认本版孔组用于出图？";
+        if(window.confirm(text))onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}});
+      }}>核对图纸孔组 · {work.pending.length}</button>}
+  </>;
+  const settings=<>
+    {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
+      plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
+      problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
+    {fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={fixing!}
+      edit={patchFix} pick={pick} problem={fixProblem}/>}
+    {showHinge&&hingeUI}
+    {lockSelected && (adjust||!cabinet||savedLock) && <div className={engineering?"asm-lock-fields":"auto-lock"}>
+      {engineering?<div className="asm-distances">
+        <Millimetres label="距锁边" max={panel.width}
+          value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
+          change={adjust?x=>adjust({...lockSelected.rule,across:"latch",x}):undefined}/>
+        <Millimetres label="距门底" max={panel.height} value={mm(lockSelected.y)}
+          change={adjust?y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))}):undefined}/>
+      </div>:adjust&&<div className="lock-offsets">
+        <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
+        <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
+          value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
+          change={x=>adjust({...lockSelected.rule,across:"latch",x})}/>mm</label>
+        <label>距门底<Value label="锁中心距门底" min={0} max={panel.height}
+          value={mm(lockSelected.y)} change={y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))})}/>mm</label>
+      </div>}
+      <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config} inspector={!!engineering}
+        confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
+    </div>}
+  </>;
+  const retry=!!Object.keys(errors).length&&<button type="button" className="auto-swap" onClick={reload}><RotateCcw/>重新加载模型</button>;
   return <section className="auto-shell" data-engineering={!!engineering||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
@@ -251,89 +322,29 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           onClick={()=>collapse(!collapsed)}>{collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
-      {!collapsed&&!editing&&<div className="auto-list">
+      {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
+        <AssemblyList editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+          total={<>{loading?"装配中…":placed+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
+            {!!review&&<span>待核对 {review}</span>}</>}
+          alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
+          links={links} notices={notices} settings={settings} retry={retry}
+          panels={()=>showPanels(true)} disabled={!!refreshing}
+          active={showFoam?"foam":selected?.id??key} group={group} hover={preview} select={pick}
+          issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
+            .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
+          locate={locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
+          adjust={adjustItem||undefined}/>
+      </div>:!collapsed&&!editing&&<div className="auto-list">
         <div className="auto-total" role="status">
           {fixed&&!browse&&!editingFix&&!engineering?<button className="fix-back" type="button" onClick={()=>setBrowse(true)}>
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
-          {engineering&&foam&&!status&&!foam.issue&&<small>发泡条 {spec.model==="AE-202"?2:1} 圈</small>}
           {!status&&!!review&&<span>待核对 {review} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
           {!canCore&&!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
-        {status?<p role="status">{status}</p>:<div ref={list} className="auto-lines" key={!engineering&&fixed&&!browse?"position":"list"}>
-          {((!onReviewClose&&(sheet.structurePlan||savedHoles))||canCore||canInner||canCross)&&<div className="inner-links">
-            {!onReviewClose&&(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
-            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
-            {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
-            {canCore&&(onPoints||fixingPoints)&&<button className="inside-launch mount-launch" type="button" disabled={refreshing} onClick={()=>showPoints(true)}>内门与资料盒</button>}
-            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showFloor(0)}>底部进线</button>}
-            {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCore(true)}>基础结构</button>}
-            {canCross&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showCross(true)}>1U 面板与支架</button>}
-            {canInner&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInner(true)}>内门组件</button>}
-            {canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
-          </div>}
-          {canCore&&fixingPoints?.issues[0]&&<div className="fit-warning">{fixingPoints.issues[0]}</div>}
-          {canCore&&fixingPoints?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!fixingPoints.issues.length}
-            onClick={()=>{
-              const group=fixingPoints.ground;
-              const rows=fixingPoints.boxes.flatMap(b=>b.option.mode==="locate"?[]:[
-                b.code+" · "+(b.points[0].face==="door_right"?"右门":spec.model==="AE-202"?"左门":"外门")+" · "+b.points.length+
-                (b.option.mode==="screw"?" 孔 Ø"+b.option.bore:" 个焊点")+" · "+b.option.dx+" × "+b.option.dy+" mm"]);
-              if(group&&fixingPoints.config.mark)rows.unshift("围板 6 点 · 内门接地 "+group.x+" / "+group.y+" mm，柱长 "+group.length+" mm");
-              if(window.confirm(rows.join("\n")+"\n已核对安装位置、点距和固定方式，按此出图？"))
-                onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,fastening:{...fixingPoints.config,approved:fixingPoints.check}}});
-            }}>核对固定点 · {fixingPoints.holes.length} 孔 / {fixingPoints.marks.length+(fixingPoints.config.mark&&fixingPoints.ground?7:0)} 焊点</button>}
-          {canCore&&entry?.issues[0]&&<div className="fit-warning">{entry.issues[0]}</div>}
-          {canCore&&entry?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!entry.issues.length}
-            onClick={()=>{
-              const lines=entry.plates.map((v,i)=>{
-                const p=entry.config.plates[i],label=entry.plates.length===1?"底盖":i?"右板":"左板";
-                return label+"净口 "+v.clearWidth+" × "+v.clearDepth+"  中心 "+v.x+" / "+v.y+
-                  "\n"+(p.stud?"种焊标记":"通孔 Ø"+p.bore)+" × "+v.points.length+"  孔边距 "+p.edge+"  搭边 "+p.lap+
-                  "\n"+v.points.map(k=>k.x+"/"+k.y).join("  ");
-              });
-              if(window.confirm("底板 · 距左 / 距前（mm）\n"+lines.join("\n")+"\n已按实物图确认开口、固定和密封，允许本版加工？"))
-                onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,entry:{...entry.config,approved:entry.check}}});
-            }}>核对底板开孔 · {entry.plates.length} 块</button>}
-          {canCore&&devices?.issues[0]&&<div className="fit-warning">{devices.issues[0]}</div>}
-          {canCore&&devices?.pending&&onFixing&&<button type="button" className="panels-check" disabled={refreshing||!!devices.issues.length}
-            onClick={()=>{
-              const text=devices.marks.map(m=>m.owner+"  "+m.x+" × "+m.y).join("\n");
-              if(window.confirm("顶板 M6×16 种焊 · 距左 × 距前（mm）\n"+text+"\n已按图确认支架规格与位置，允许本版出中心标记？顶板不开孔。"))
-                onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,controls:{...devices.config,approved:devices.check}}});
-            }}>核对顶板种焊 · {devices.marks.length}</button>}
-          {canCore&&work&&work.issues.length>0&&<div className="fit-warning">{work.issues[0]}</div>}
-          {canCore&&work&&work.pending.length>0&&onFixing&&<button type="button" className="panels-check" disabled={refreshing}
-            onClick={()=>{
-              const text=work.pending.join("、")+"\n请先对照图纸核对孔型、孔径和定位。确认本版孔组用于出图？";
-              if(window.confirm(text))onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}});
-            }}>核对图纸孔组 · {work.pending.length}</button>}
-          {engineering&&<AssemblyList editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
-            panels={()=>showPanels(true)} disabled={!!refreshing}
-            active={showFoam?"foam":selected?.id??key} group={group} hover={preview} select={pick}
-            issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
-              .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
-            locate={locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
-            adjust={adjustItem||undefined} details={detail&&(fixed||lockSelected||showHinge)?"收起":"调整"}/>}
-          {showSettings&&fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
-            plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
-            problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
-          {showSettings&&fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={fixing!}
-            edit={patchFix} pick={pick} problem={fixProblem}/>}
-          {showSettings&&showHinge&&hingeUI}
-          {showSettings&&lockSelected && (adjust||!cabinet||savedLock) && <div className="auto-lock">
-            {adjust&&<div className="lock-offsets">
-              <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
-              <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
-                value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
-                change={x=>adjust({...lockSelected.rule,across:"latch",x})}/>mm</label>
-              <label>距门底<Value label="锁中心距门底" min={0} max={panel.height}
-                value={mm(lockSelected.y)} change={y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))})}/>mm</label>
-            </div>}
-            <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config}
-              confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
-          </div>}
+        {status?<p role="status">{status}</p>:<div className="auto-lines" key={!engineering&&fixed&&!browse?"position":"list"}>
+          {links}{notices}{settings}
           {!engineering&&!editingFix&&(!fixed||browse)&&roots.map(row=>{
             const parts=mounts.filter(m=>m.material.id===row.id);
             const active=parts.find(p=>p.id===selected?.id);
@@ -360,7 +371,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
               {foam.issue?<AlertCircle/>:<Check/>}<span><b>发泡条 R{config.radius}</b><small>{foam.issue||mm(foam.length)+" mm / 扇"}</small></span>
               <em>×{spec.model==="AE-202"?2:1}</em></button></div>}
           {!roots.length&&!foam&&<p>当前柜体没有装配件</p>}
-          {!!Object.keys(errors).length&&<button type="button" className="auto-swap" onClick={reload}><RotateCcw/>重新加载模型</button>}
+          {retry}
         </div>}
         {editingFix&&tune&&<div className="fix-apply">
           <button type="button" onClick={()=>tune.edit(undefined)} disabled={tune.busy}>取消</button>
@@ -369,9 +380,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         {config&&tune&&(!fixed||browse)&&<button type="button" className="auto-swap"
           onClick={()=>go(showHinge?"hinges":showFoam?"foam":selected?.hardware==="seal"?"seal":hasRods||lock?"rods":spec.model==="AE-202"?"seal":"foam")}>
           <SlidersHorizontal/>联动尺寸</button>}
-        {!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
-          swap(!reverse); const rod=mounts.find(m=>m.direction); if (rod)pick(rod.id);
-        }}><ArrowDownUp/>{reverse?"上长下短":"上短下长"} · 互换</button>}
+        {reverseRods}
         <small className="auto-info">{engineering&&mode!=="normal"?(mode==="solo"?"已隔离":"透视中")+" · Esc 退出":external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":engineering&&!lockSelected?"双击定位 · Esc 取消选择":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>

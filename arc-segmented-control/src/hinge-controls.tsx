@@ -1,5 +1,6 @@
 import { ArrowUpDown, Check, FoldHorizontal, ScanLine } from "lucide-react";
 import { Switch, Value } from "./fitting-controls";
+import { Millimetres } from "./assembly-inspector";
 import { leftRight, type Hand, type Mount } from "./fitting-layout";
 import { mm } from "./ae-linkage";
 import { positionName, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
@@ -9,10 +10,10 @@ import "./hinge.css";
 type Props={
   plan:Plan;selected?:Mount;pick:(id:string)=>void;gaps:HingeSettings;layout:HingePlan;
   edit?:(next:HingeSettings)=>void;inspect:HingeView;view:(v:HingeView)=>void;
-  angles:Angles;turn:(next:Angles)=>void;warning?:string;review?:boolean;busy?:boolean;
+  angles:Angles;turn:(next:Angles)=>void;warning?:string;review?:boolean;busy?:boolean;inspector?:boolean;
 };
 
-export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,angles,turn,warning,review,busy}:Props) {
+export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,angles,turn,warning,review,busy,inspector}:Props) {
   const {spec,mounts}=plan,dual=spec.model==="AE-202";
   const groups=mounts.filter(m=>m.hardware==="hinge");
   const side=selected?.hand??(dual?"left":spec.hinge);
@@ -20,7 +21,10 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
   const active=series.find(m=>m.index===selected?.index)??series[0];
   const n=series.length;
   if(!active)return <small className="link-alert">本清单无可试装的铰链</small>;
-  const field=(key:HingeEnd,label:string)=><label>{label}{edit?
+  const field=(key:HingeEnd,label:string)=>inspector?
+    <Millimetres label={label} min={30} max={Math.min(5000,spec.height)} value={gaps[key]}
+      change={edit?value=>edit({...gaps,[key]:value,confirmed:undefined}):undefined}/>:
+    <label>{label}{edit?
     <Value value={gaps[key]} label={"铰链"+label} min={30} max={Math.min(5000,spec.height)}
       change={value=>edit({...gaps,[key]:value,confirmed:undefined})}/>:<strong>{gaps[key]}</strong>}</label>;
   const invalid=groups.find(m=>m.issue)?.issue||layout.issue;
@@ -28,17 +32,19 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
   const clip=layout.tubeCount>0;
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
   return <section className="hinge-control" aria-label="铰链定位">
-    <div className="hinge-head"><b>{dual?"每扇 "+n+" 个":leftRight(side)+"铰链 · "+n+" 个"}</b>
-      <span>{edit?<><ArrowUpDown/>拖动上下铰链</>:"本版定位"}</span></div>
-    {dual&&<Switch label="铰链侧" active={side} items={[["left","左门"],["right","右门"]]}
+    {!inspector&&<div className="hinge-head"><b>{dual?"每扇 "+n+" 个":leftRight(side)+"铰链 · "+n+" 个"}</b>
+      <span>{edit?<><ArrowUpDown/>拖动上下铰链</>:"本版定位"}</span></div>}
+    {!inspector&&dual&&<Switch label="铰链侧" active={side} items={[["left","左门"],["right","右门"]]}
       pick={next=>{const other=groups.find(m=>m.rank===active.rank&&m.hand===next);if(other)pick(other.id);}}/>}
-    <div className="link-grid">{field("hingeTop","距柜顶")}{field("hingeBottom","距柜底")}</div>
+    <div className={inspector?"asm-distances":"link-grid"}>{field("hingeTop","距柜顶")}{field("hingeBottom","距柜底")}</div>
     <div className="hinge-head"><span>中心距柜底 · mm</span>
       {n>1&&<span>间距 {mm(series[1].y-series[0].y)}</span>}</div>
+    {inspector?<div className="asm-levels">{series.slice().reverse().map(m=>
+      <span key={m.id}>{positionName(m.rank!,n)} {mm(m.y)}</span>)}</div>:
     <div className="hinge-levels">{series.slice().reverse().map(m=>
       <button type="button" key={m.id} aria-pressed={active.id===m.id} onClick={()=>pick(m.id)}>
         <span>{positionName(m.rank!,n)}</span><b>{mm(m.y)}</b>
-      </button>)}</div>
+      </button>)}</div>}
     <div className="hinge-current"><ScanLine/>
       <span>{inspect==="holes"?"2 × Ø5 · 孔距 17.5 mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>

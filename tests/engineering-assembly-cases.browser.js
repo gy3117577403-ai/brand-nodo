@@ -11,6 +11,7 @@ async page=>{
   const exact=name=>({name,exact:true});
   const button=(name,where=page)=>where.getByRole("button",exact(name));
   const dialog=page.getByRole("dialog"),board=page.locator(".asm-list");
+  const catalog=board.getByRole("region",exact("装配清单")),properties=board.getByRole("region",exact("装配属性"));
   const row=name=>board.locator(".asm-row").filter({hasText:name}).locator(".asm-pick");
   const view=name=>button(name,page.getByRole("group",exact("工程视图")));
   const errors=[];
@@ -38,6 +39,19 @@ async page=>{
     check(sheet.hingePlan.count===hinges&&sheet.lockPlan[0].kind===standard&&sheet.spec.height===h&&
       sheet.spec.width===width&&sheet.spec.depth===d&&(dual?sheet.spec.model==="AE-202":sheet.spec.hinge===(side==="L"?"left":"right")),"规格与标配不符");
     await row(standard).click();
+    const before=await row(standard).boundingBox();
+    check(await catalog.locator("img,canvas,svg").count()===0&&await properties.getByRole("combobox",exact("更换锁型")).isVisible(),"清单和属性未分离");
+    await row("铰链").click({button:"right"});
+    await page.getByRole("menuitem",exact("定位")).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({state:"hidden"});
+    check(await row("铰链").getAttribute("aria-pressed")==="true"&&Math.abs((await row(standard).boundingBox()).y-before.y)<1,"菜单关闭后选中丢失或清单跳动");
+    const split=board.getByRole("separator",exact("调整清单和属性高度"));
+    await split.press("ArrowUp");
+    check(await split.getAttribute("aria-valuenow")==="53","调整属性栏高度失败");
+    await split.press("Enter");
+    check(await split.getAttribute("aria-valuenow")==="55","还原属性栏高度失败");
+    await row(standard).click();
     async function apply(label="应用到本柜"){
       const ok=button(label,dialog);
       await dialog.locator(".asm-impact").getByText("正在核对装配与开孔…").waitFor({state:"hidden"});
@@ -49,18 +63,18 @@ async page=>{
       await dialog.waitFor({state:"hidden"});
     }
     if(["D2","D3","L2","L3","R4"].includes(key)){
-      const label=key==="L2"?/上下双锁/:key==="R4"?/单锁/:/MS821/;
+      const label=key==="L2"?/MS813 双锁/:key==="R4"?/小方锁/:/MS821/;
       expected=["L2","R4"].includes(key)?"MS813":"MS821";
       locks=key==="L2"?2:1;
-      await button("更换锁型",board).click();
-      await dialog.getByRole("button",{name:label}).click();
+      await board.getByRole("combobox",exact("更换锁型")).click();
+      await page.getByRole("option",{name:label}).click();
       await apply();
     }else if(["L4","D1"].includes(key)){
       await button("移除",board).click();
       if(dual)await dialog.getByRole("button",{name:/本柜不装锁/}).click();
       await apply("确认移除");locks=0;expected="";
     }else if(["L5","R1","D5"].includes(key)){
-      await row("铰链").click();await button("数量",board).click();
+      await row("铰链").click();await button("修改数量",board).click();
       hinges=3*(dual?2:1);
       await dialog.getByRole("spinbutton").fill("3");
       await apply();
@@ -100,9 +114,17 @@ async page=>{
     check(JSON.stringify(rows(sheet))===JSON.stringify(rows(bom)),"归档 BOM 与试装不一致");
     await row("铰链").click();
     await board.getByRole("group",exact("选择装配位置")).waitFor();
+    check(await properties.getByRole("spinbutton").count()===0&&await button("移除",properties).count()===0,"归档应只读");
     check(await board.locator(".asm-members button").count()===hinges+1,"分组错误");
-    await button("1",board).click();
+    await button(dual?"左上":"上",board).click();
     await button("隔离",board).click();await button("还原",board).click();
+    if(locks===2){
+      await row("MS813").click();
+      for(const side of ["上","下"]){
+        await button(side,properties).click();
+        check(await button(side,properties).getAttribute("aria-pressed")==="true","双锁位置切换失败");
+      }
+    }
     if(foam){await row("发泡条").click();await button("透视",board).click();await button("还原",board).click();}
     await page.keyboard.press("Escape");
     check(await board.locator(".asm-row[data-selected]").count()===0,"Esc 取消失败");

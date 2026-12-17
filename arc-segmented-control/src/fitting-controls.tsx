@@ -100,8 +100,8 @@ function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overl
   </details>;
 }
 
-export function LockSettings({m,spec,change,plan,confirm,foam,busy}:{
-  m:Mount;spec:Spec;change?:(rule:Rule)=>void;plan?:LockPlan;confirm?:(token:string)=>void;foam?:LinkSettings;busy?:boolean;
+export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
+  m:Mount;spec:Spec;change?:(rule:Rule)=>void;plan?:LockPlan;confirm?:(token:string)=>void;foam?:LinkSettings;busy?:boolean;inspector?:boolean;
 }) {
   const kind=kindOf(m);
   if (!kind) return null;
@@ -109,12 +109,14 @@ export function LockSettings({m,spec,change,plan,confirm,foam,busy}:{
   const rule=m.rule, cut=rule.cut!==false, c=rule.allowance??0;
   const fmt=(n:number)=>Number(n.toFixed(3));
   const warning=m.issue||issue||(!busy&&plan?.issue);
+  const pattern=small?"方孔 "+fmt(21.2+2*c)+" × "+fmt(21.2+2*c):"双异形 "+fmt(18.5+2*c)+" × "+fmt(49+2*c)+" · Ø"+fmt(5.2+2*c);
+  const allowance=change&&<label>单边余量<Value label="锁孔单边余量" value={c} min={0} max={.5}
+    change={allowance=>change({...rule,allowance})}/>mm</label>;
   return <section className="lock-settings" aria-label="门锁开孔">
     <div><strong>自动开孔</strong>{change?<button type="button" role="switch" aria-label="自动开孔" aria-checked={cut}
       onClick={()=>change({...rule,cut:!cut})}>{cut?<ToggleRight/>:<ToggleLeft/>}{cut?"已开":"已关"}</button>:<b>{cut?"开启":"关闭"}</b>}</div>
-    {cut&&<><span>{small?"方孔 "+fmt(21.2+2*c)+" × "+fmt(21.2+2*c):"双异形 "+fmt(18.5+2*c)+" × "+fmt(49+2*c)+" · Ø"+fmt(5.2+2*c)} mm</span>
-      {change&&<label>单边余量<Value label="锁孔单边余量" value={c} min={0} max={.5}
-        change={allowance=>change({...rule,allowance})}/>mm</label>}</>}
+    {cut&&(inspector&&change?<details className="asm-hole"><summary>{pattern} mm</summary>{allowance}</details>:
+      <><span>{pattern} mm</span>{allowance}</>)}
     {warning?<span className="lock-alert">{warning}</span>:small?
       <LatchSection m={m} spec={spec} edge={edge} overlap={overlap}/>:
       <span>传动轴{m.rotation===2?"上":"下"}偏 15 mm</span>}
