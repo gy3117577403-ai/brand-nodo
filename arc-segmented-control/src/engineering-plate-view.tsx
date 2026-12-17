@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { getHoleImport, type CabinetFace, type CabinetHole, type HoleImportStatus, type ManualDatumReference, type ManualHoleBoard } from "./engineering-api";
 import { contourCenter, contourContains, projectPlate, type CabinetMesh } from "./engineering-board-geometry";
+import {isPunch} from "./engineering-hole-placement";
 import { mirrorDirections } from "./engineering-cabinet-holes";
 import { HoleCanvas, HoleOutline, ImportMarker, type CanvasHover } from "./engineering-hole-canvas";
 import { boundsOf, compareHoleDatum, datumCorners, dimensionsOf, drawingHoleReference, encloses, holeSizeText, includeOpening, millimetres, outlineDistance, sameOpening,
@@ -234,6 +235,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   const removed = archived.filter(hole => (!linked.has(hole.id) || archivedLocks.includes(hole))
     && !holes.some(kept => !paused?.has(kept.id)&&hole.id === kept.id && sameOpening(hole, kept, 0)));
   const available = holes.filter(hole => !linked.has(hole.id));
+  const punchHoles=available.filter(h=>isPunch(h));
   const activeBatch = editable && !activeManual && batch;
   const selectedIds = available.filter(hole => selected.includes(hole.id)).map(hole => hole.id);
   const editingHole = activeManual?.editing ? holes.find(hole => hole.id === activeManual.editing) : undefined;
@@ -462,6 +464,11 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
         aria-pressed={Boolean(activeManual)} onClick={() => activeManual ? closeManual() : beginManual()}>
         <Crosshair size={15} aria-hidden="true" />手动开孔
       </Button>}
+      {editable && !activeBatch && !activeManual && !adjust.open && punchHoles.length>0 &&
+        <Button size="sm" variant="secondary" title="选择本板所有可编辑的 Ø1.5 mm 通孔，点击孔可排除"
+          onClick={()=>{inspect(null);setSelectionIssue("");setBatch(true);setSelected(punchHoles.map(h=>h.id));}}>
+          选取样冲点 · {punchHoles.length}
+        </Button>}
       {editable && !activeBatch && !activeManual && needsReview[0] && <Button size="sm" variant="secondary"
         onClick={() => beginManual(needsReview[0], true)}>核对本板 {needsReview.length} 孔</Button>}
       {editable && !activeBatch && canUndoManual && <Button size="sm" variant="ghost" onClick={onUndoManual}>
@@ -520,6 +527,13 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
               : needsReview.some(item => item.id === hole.id) && editable ? "plate-manual-review"
               : hole.manualPlacement && !matchedCut(hole) ? "plate-manual-draft" : "plate-hole"} />;
         })}
+        <g fill="none" pointerEvents="none" aria-label="样冲点 Ø1.5 通孔">
+          {holes.filter(h=>isPunch(h)).map(h=>{
+            const p=real(centerOf(h)), r=Math.max(1.2,Math.min(4,face.width/185));
+            return <path key={h.id} data-punch={h.id} stroke={selectedIds.includes(h.id)||inspection===h.id?"var(--accent)":"#8747ce"}
+              strokeWidth={1.5} vectorEffect="non-scaling-stroke" d={`M${p.x-r} ${-p.y}h${r*2} M${p.x} ${-p.y-r}v${r*2}`}/>;
+          })}
+        </g>
         <g className="hr-marks" pointerEvents="none">
           {holes.map(h=>{
             const tag=h.id===inspection?"selected":marks.get(h.id);
@@ -572,7 +586,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
       </ManualOpeningPanel>}
       {point && !activeBatch && !activeManual && <aside className="eng-plate-inspector" aria-label="选中孔位" aria-live="polite">
         <div className="eng-plate-inspector-title">
-          <strong>{inspected ? inspected.id + " · " + shapeNames[inspected.type] : "结构开口"}</strong>
+          <strong>{inspected ? inspected.id + " · " + (isPunch(inspected)?"样冲点 Ø1.5":shapeNames[inspected.type]) : "结构开口"}</strong>
           {inspected && <span>{holeSizeText(inspected)}</span>}
         </div>
         {inspected && coincident.length > 1 && coincident.includes(inspected.id) && <Select label="相交孔位" value={inspected.id}

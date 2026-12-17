@@ -115,13 +115,15 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
       if(fan){
         const radius=vent.model===5&&vent.kit==="pair"?a:drawings.vents[vent.model].size/2;
         const lip=core?.folded?core.config.lip:core?.gauge.mount??2.5;
-        if(f==="back"&&wrap+fan>25&&u+radius>27.5&&u-radius<s.width-27.5&&v+radius>17.5&&v-radius<s.height-17.5)
+        const [left,base]=core?.origin??[27.5,17.5],right=left+(core?.width??s.width-55),top=base+(core?.height??s.height-35);
+        const px=mirrored(s)?s.width-u:u;
+        if(f==="back"&&wrap+fan>25&&px+radius>left&&px-radius<right&&v+radius>base&&v-radius<top)
           return "风机与安装板重叠";
-        if(f!=="back"&&wrap+fan>27.5&&u-radius<25+lip&&u+radius>25)return "风机与安装板或折边重叠";
+        if(f!=="back"&&wrap+fan>(physical(s,f)==="left"?left:s.width-right)&&u-radius<25+lip&&u+radius>25&&v+radius>base&&v-radius<top)return "风机与安装板或折边重叠";
       }
     }
     if(leaf&&hitsBrace(u,v,a,b))return "与弯角件重叠";
-    if(f==="back"&&(core?.studs.some(([x,y])=>near(x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";
+    if(f==="back"&&(core?.studs.some(([x,y])=>near(mirrored(s)?s.width-x:x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";
     if(core&&(f==="left"||f==="right")&&near(s.depth-core.earth[0],core.earth[1],5))return "与接地焊点重叠";
     if(leaf&&(g.id[0]==="v"||lock.kind in drawings.templates))for(const m of assembly){
       if(m.profile!=="box"||m.hand!==((f==="door_right"||mirrored(s))?"right":"left"))continue;

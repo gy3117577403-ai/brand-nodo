@@ -63,9 +63,9 @@ export function layout(s:Spec,cfg:Config,manual:CabinetHole[]=[],fixture?:Fixing
     }
   }
   // Keep the bottom fastening envelope clear of the rear mounting plate.
-  if(s.structure&&s.structure.panel.bottom+18>17.5){
+  if(s.structure&&s.structure.panel.bottom+18>(s.structure.origin?.[1]??17.5)){
     const g=s.structure.gauge.mount;
-    obstacles.push({x:w/2,y:d-25-g/2,width:w-55,depth:g,label:"安装板下沿"});
+    obstacles.push({x:(s.structure.origin?.[0]??27.5)+s.structure.width/2,y:d-25-g/2,width:s.structure.width,depth:g,label:"安装板下沿"});
   }
   for(const {x,y} of base?.points??[])obstacles.push({x,y,width:18,depth:18,circle:true,label:"底座固定点"});
   const issues:string[]=[];

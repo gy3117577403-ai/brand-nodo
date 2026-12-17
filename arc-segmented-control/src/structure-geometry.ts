@@ -1,6 +1,8 @@
 import * as T from "three";
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type {Spec,Size} from "./fitting-layout";
+import {opening} from "./fitting-panel";
+import {isPunch} from "./engineering-hole-placement";
 import {slot,type Structure,type Detail} from "./structure-layout";
 
 const steel="#b8c9d6",base="#d8e2e9",brass="#bc8135",ink="#2e4959",accent="#137e80";
@@ -35,23 +37,39 @@ function shaft(root:T.Group,at:Size,earth:number,threads:boolean){
 }
 export function mounting(root:T.Group,s:Spec,p:Structure,pull=0){
   const {width:w,height:h,gauge:{mount:t},config,folded}=p;
-  if(w<100||h<80||config.end*2+32>s.height||config.edge*2+(s.width>=600?40:20)>s.width)return;
+  if(w<=36||h<=32)return;
+  const [left,base]=p.origin??[27.5,17.5];
   const c=s.model==="AE-101"?12.5:10,r=folded?t+1:0;
-  const stop=config.end-15,back=s.depth-25-pull;
+  const back=s.depth-25-pull;
   const profile=new T.Shape();
-  const xs=p.studs.filter(([,z])=>z<s.height/2).map(([x])=>x-27.5).sort((a,b)=>a-b);
+  const slots=(low:boolean)=>p.studs.filter(([x,z])=>(z-base<h/2)===low && x-left>=18&&left+w-x>=18&&z>base&&z<base+h)
+    .map(([x,z])=>[x-left,(low?z-base:h-z+base)+2.5]).sort(([a],[b])=>a-b);
   profile.moveTo(c,0);
-  for(const x of xs){
+  for(const [x,stop] of slots(true)){
     profile.lineTo(x-5,0);profile.lineTo(x-5,stop);
     profile.absarc(x,stop,5,Math.PI,0,true);profile.lineTo(x+5,0);
   }
   profile.lineTo(w-c,0);profile.lineTo(w-r,c);profile.lineTo(w-r,h-c);profile.lineTo(w-c,h);
-  for(const x of xs.reverse()){
+  for(const [x,stop] of slots(false).reverse()){
     profile.lineTo(x+5,h);profile.lineTo(x+5,h-stop);
     profile.absarc(x,h-stop,5,0,-Math.PI,true);profile.lineTo(x-5,h);
   }
   profile.lineTo(c,h);profile.lineTo(r,h-c);profile.lineTo(r,c);profile.closePath();
-  const mesh=solid(root,press(profile,t),[27.5,back,17.5],steel,"mount",.54);
+  const reverse=s.model==="AE-101"&&s.hinge==="right",cross:T.Vector3[]=[];
+  for(const hole of s.bodyCuts??[]){
+    if(hole.face!=="mount")continue;
+    const path=opening(hole);
+    const points=path.getPoints(24);
+    if(!points.every(pt=>pt.x>r&&pt.x<w-r&&pt.y>0&&pt.y<h))continue;
+    if(reverse)profile.holes.push(new T.Path(points.map(pt=>new T.Vector2(w-pt.x,pt.y))));
+    else profile.holes.push(path);
+    if(isPunch(hole)){
+      const x=left+(reverse?w-hole.u:hole.u),y=back-t-.2,z=base+hole.v;
+      cross.push(new T.Vector3(x-3,y,z),new T.Vector3(x+3,y,z),new T.Vector3(x,y,z-3),new T.Vector3(x,y,z+3));
+    }
+  }
+  if(cross.length)root.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(cross),new T.LineBasicMaterial({color:"#8245cb"})));
+  const mesh=solid(root,press(profile,t),[left,back,base],steel,"mount",.54);
   mesh.rotation.x=Math.PI/2;
   if(!folded)return;
   const edge=new T.Shape();
@@ -60,7 +78,7 @@ export function mounting(root:T.Group,s:Spec,p:Structure,pull=0){
   edge.absarc(r,-r,1,Math.PI,Math.PI/2,true);edge.closePath();
   for(const side of [0,1]){
     const geo=press(edge,h-2*c);
-    const lip=solid(root,geo,[27.5+side*w,back,17.5+c],"#7e9cae","mount",.55);
+    const lip=solid(root,geo,[left+side*w,back,base+c],"#7e9cae","mount",.55);
     if(side)lip.scale.x=-1;
   }
 }
@@ -125,7 +143,13 @@ export function detailModel(s:Spec,p:Structure,mode:Detail,pull:number){
     box(root,[w/2,d-t/2,h/2],[w,t,h],base,"back");
     for(const x of [20,w-20])for(const z of [20,h-20])
       solid(root,new T.RingGeometry(4.25,9,32),[x,d-t-.2,z],"#798d9c","back").rotation.x=Math.PI/2;
-  }else mounting(root,s,p,pull);
+  }else{
+    const border=[[0,0],[w,0],[w,h],[0,h]].map(([x,z])=>new T.Vector3(x,d-21,z));
+    const outline=new T.LineLoop(new T.BufferGeometry().setFromPoints(border),new T.LineDashedMaterial({color:"#8398af",dashSize:7,gapSize:5}));
+    outline.computeLineDistances();
+    root.add(outline);
+    mounting(root,s,p,pull);
+  }
   for(const [x,z] of p.studs){
     shaft(root,[x,d-t-16,z],0,true);
     if(mode==="stud")solid(root,new T.RingGeometry(5,8,32),[x,d-t-.4,z],accent,"stud").rotation.x=Math.PI/2;

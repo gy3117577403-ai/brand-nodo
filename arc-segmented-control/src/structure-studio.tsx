@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import {AlertTriangle,Check,ChevronRight,Crosshair,Layers3,LocateFixed,RotateCcw,ScanLine,Undo2} from "lucide-react";
+import {AlertTriangle,Check,ChevronRight,Crosshair,Layers3,LocateFixed,RotateCcw,ScanLine,Undo2,Redo2} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {materialRequest,type PriceRecord} from "./price-library-api";
 import {CabinetBar,Switch,Value} from "./fitting-controls";
@@ -15,6 +15,8 @@ import {sizing,coreDefault,coreRanges,padOf,align,structure,type Core,type CoreV
 import {EntryEditor} from "./entry-studio";
 import {ControlEditor} from "./control-studio";
 import {PanelEditor,type ApplyPanels,type OpenBom} from "./panel-studio";
+import {MountControls,StudControls} from "./mount-controls";
+import {boardRect,mountKey,pinHoles} from "./mount-layout";
 import {StructureStage} from "./structure-stage";
 import "./inner-door.css";
 import "./structure.css";
@@ -27,7 +29,7 @@ const title="基础结构";
 const views:[CoreView,string][]=[["cabinet","整柜"],["plate","安装板"],["stud","看焊点"],["slot","看槽口"]];
 const errorText=(e:unknown)=>e instanceof Error?e.message:"请重新读取基础结构";
 const same=(a:Core,b:Core)=>Object.keys(coreDefault).every(k=>a[k as keyof Core]===b[k as keyof Core])&&
-  JSON.stringify(padOf(a.pad!))===JSON.stringify(padOf(b.pad!));
+  mountKey(a.mounting)===mountKey(b.mounting)&&JSON.stringify(padOf(a.pad!))===JSON.stringify(padOf(b.pad!));
 
 export function StructureStudio(props:Props){
   const [spec,resize]=useState<Spec>(()=>props.sheet?props.initial:{...presets[props.initial.model],hinge:props.initial.hinge,frameGauge:1.5});
@@ -81,15 +83,17 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
   const [base,reset]=useState<Core>(()=>({...stored.config,pad:padOf(stored.pad)}));
   const [values,update]=useState(base);
   const [busy,pending]=useState(false),[error,fail]=useState(""),[message,say]=useState("");
-  const undo=useRef<Core[]>([]);
+  const undo=useRef<Core[]>([]),redo=useRef<Core[]>([]);
   const canEdit=!sheet||!!apply||!!technical;
   const dirty=!same(values,base);
   const dual=spec.model==="AE-202";
   const detail:Detail=mode==="slot"?(top?"top":"bottom"):mode==="stud"?(ground?"earth":"stud"):"plate";
   const refreshing=!sheet&&(source.spec.width!==spec.width||source.spec.depth!==spec.depth||
     source.spec.height!==spec.height||!dual&&source.spec.hinge!==spec.hinge);
-  const plan=useMemo(()=>structure(spec,values,stored,values.pad!,manual,
-    source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,manual,source.fixingPlan]);
+  const activeHoles=useMemo(()=>values.mounting?.fixed?pinHoles(manual??[],boardRect(spec,base.mounting),
+    boardRect(spec,values.mounting),!dual&&spec.hinge==="right"):manual??[],[values.mounting,manual,base,spec,dual]);
+  const plan=useMemo(()=>structure(spec,values,stored,values.pad!,activeHoles,
+    source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,activeHoles,source.fixingPlan]);
   const {gauge,pad,studs,folded}=plan;
   const dim=sizing(spec),model=dim.suggested;
   const dimensions=[
@@ -98,7 +102,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
     ["安装板",[plan.width,plan.height],gauge.mount]
   ] as const;
   const seat=plan.slots[top?0:1];
-  const scene:Spec={...spec,structure:plan,frameGauge:plan.wrap,gauge:gauge.door};
+  const scene:Spec={...spec,bodyCuts:activeHoles,structure:plan,frameGauge:plan.wrap,gauge:gauge.door};
   const mounts=useMemo(()=>{
     const list=assembly??(refreshing?[]:planAssembly(source,records,[],false,gauge.door).mounts);
     return list.map(m=>m.hardware!=="seal"?m:{...m,x:spec.width/2+pad.sealX,w:pad.sealWidth,h:pad.sealHeight,
@@ -113,6 +117,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
   const leave=()=>!busy&&(!dirty||window.confirm("放弃本次基础结构调整？"));
   const edit=(next:Core,merge=false)=>{
     if(!canEdit||busy||same(next,values))return;
+    redo.current=[];
     if(!merge)undo.current=[...undo.current.slice(-39),values];
     update(next);fail("");say("");
   };
@@ -135,7 +140,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
       if(technical){technical({...fixing,structure:values});close();return;}
       if(apply){await apply(settings);close();return;}
       const saved=await materialRequest<{revision:number}>("linkage",{action:"linkage",model:spec.model,revision:version,settings});
-      revision(saved.revision);undo.current=[];reset(values);
+      revision(saved.revision);undo.current=[];redo.current=[];reset(values);
       say("已保存默认值 · V"+saved.revision);window.dispatchEvent(new Event("nodo-materials-changed"));
     }catch(e){fail(errorText(e));}finally{pending(false);}
   }
@@ -149,7 +154,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
       change={n=>edit({...values,pad:{...pad,[k]:n}})}/>mm</label>;
   }
   const plate=folded?"双侧折边":"平板";
-  const hint=mode==="slot"?"拖动胶块圆点微调":detail==="earth"?"拖动圆点调整两侧接地":"拖动左下圆点，对称联动";
+  const hint=mode==="slot"?"拖动胶块圆点微调":detail==="earth"?"拖动圆点调整两侧接地":values.mounting?.stations?"在右侧逐点调整":"拖动左下圆点，对称联动";
   const view=views.filter(([k])=>dual||k!=="slot");
   return <Dialog open onOpenChange={v=>{if(!v&&leave())close();}}>
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel={"关闭"+title}
@@ -164,7 +169,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
           }}/>
           <div className="fit-work">
             {mode==="cabinet"?<FittingStage spec={scene} mounts={mounts} assets={assets} compact automatic linked
-              open={open} setOpen={door} select={pick} linkage={{...link.settings,...pad}} manualHoles={manual} onFace={key=>{
+              open={open} setOpen={door} select={pick} linkage={{...link.settings,...pad}} manualHoles={activeHoles} onFace={key=>{
                 if(key==="mount")inspect("plate");
                 if(key==="stud"||key==="earth"){inspect("stud");earth(key==="earth");}
                 if(key==="slot")inspect("slot");
@@ -178,6 +183,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
               <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>
               <small>{open?"点选安装板看细节":"拖动旋转 · 滚轮缩放"}</small>
             </>:mode==="plate"?<>
+              <small>拖中心移动 · 拖边缩放</small>
               <button type="button" onClick={()=>explode(spread?0:80)}>{spread?"装回":"拉出"}</button>
               <input type="range" aria-label="拉出安装板" value={spread} min={0} max={120} onChange={e=>explode(+e.target.value)}/>
               <output>{spread} mm</output>
@@ -191,9 +197,12 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
         <aside className="fit-side">
           <div className="fit-controls" inert={busy}>
             <div className="inner-head"><strong>{mode==="cabinet"?"柜体结构":mode==="plate"?"安装板":mode==="stud"?"种焊螺柱":"中缝密封胶"}</strong>
-              {canEdit&&<button type="button" disabled={!undo.current.length} onClick={()=>{
-                const last=undo.current.pop();if(last){update(last);say("");fail("");}
-              }}><Undo2/>撤销</button>}</div>
+              {canEdit&&<div className="mp-history"><button type="button" disabled={!undo.current.length} onClick={()=>{
+                const last=undo.current.pop();if(last){redo.current.push(values);update(last);say("");fail("");}
+              }}><Undo2/>撤销</button>
+              <button type="button" disabled={!redo.current.length} onClick={()=>{
+                const next=redo.current.pop();if(next){undo.current.push(values);update(next);say("");fail("");}
+              }}><Redo2/>重做</button></div>}</div>
             {mode==="cabinet"&&<div className="ae-size">
               <div><strong>{model?model==="AE-101"?"推荐单门":"推荐双门":"单双门自选"}</strong>
                 {model&&model!==spec.model&&!sheet?<button type="button" onClick={()=>{
@@ -213,6 +222,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
             {(mode==="cabinet"||mode==="plate")&&<fieldset disabled={!canEdit}>
               {mode==="plate"&&<>
                 <p className="core-stat">{plan.width} × {plan.height} <small>mm</small></p>
+                <MountControls spec={spec} plan={plan} holes={activeHoles} edit={edit}/>
                 <Switch label="安装板形式" active={String(values.fold)} pick={v=>edit({...values,fold:+v})}
                   items={[["0","自动"],["1","平板"],["2","双折边"]]}/>
                 <small>当前{plate} · {studs.length} 处缺口</small>
@@ -237,8 +247,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
                 {ground?<><p className="core-stat">M6 × 14 <small>左右各 1 根</small></p>
                   {field("earthFront","距前折边")}{field("earthBase","距柜底")}</>:
                 <><p className="core-stat">M8 × 32 <small>每台 {studs.length} 根</small></p>
-                  {field("edge","左右边距")}{field("end","上下边距")}
-                  <div className="core-spacing">外排间距 <b>{mm(spec.width-2*values.edge)} × {mm(spec.height-2*values.end)}</b> mm</div></>}
+                  <StudControls spec={spec} plan={plan} edit={edit}/></>}
                 <small>围板标焊点，不打穿孔</small>
               </fieldset>
             </>}

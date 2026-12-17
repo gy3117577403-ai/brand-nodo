@@ -4,6 +4,7 @@ import type {Spec} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
 import {checkPatterns,crosses} from "./cut-audit";
 import {mm} from "./ae-linkage";
+import {isPunch} from "./engineering-hole-placement";
 import {sizing,slot} from "./structure-layout";
 import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
@@ -34,7 +35,7 @@ export function boards(s:Spec){
     right:board(mirror?"左侧板":"右侧板",d-20,h,"后下角 · 向前、向上"),
     top:board("顶板",w-2*t,d-t-24.1,mirror?"右后 · 向左、向前":"左后 · 向右、向前"),
     bottom:board("底板",w-2*t,d-t-24.1,mirror?"右后 · 向左、向前":"左后 · 向右、向前"),
-    mount:board("安装板",w-55,h-35),inner:board("内门板",w-60,h-60),
+    mount:board("安装板",s.structure?.width??w-55,s.structure?.height??h-35,mirror?"右下 · 向左、向上":dataOrigin),inner:board("内门板",w-60,h-60),
     projection:board("柜内正投影",w,h,"柜体左下 · 向右、向上"),returns:board("围板前折边",w,h),seam:board("上下前折边",w,h),
   };
   return result;
@@ -64,7 +65,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
       if(review)old.state="待技术复核";
       return;
     }
-    const detail=k.type==="circle"?"Ø"+x:(k.type==="profile"?"异形 ":k.type==="slot"?"长孔 ":"矩形 ")+x+" × "+y;
+    const detail=k.type==="circle"?(isPunch(k)?"样冲点 Ø1.5":"Ø"+x):(k.type==="profile"?"异形 ":k.type==="slot"?"长孔 ":"矩形 ")+x+" × "+y;
     add("开孔",k.face,name,k.u,k.v,detail,review,k.id,x,y,k.type);
     if(k.type==="profile")rows[rows.length-1].contour=k.contour;
   }
@@ -113,8 +114,9 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     add("开孔","returns",dual||(x<w/2)===(s.hinge==="left")?"铰链":"换向预留",x,z+dz,"Ø5",false,"",5,5,"circle");
   if(dual)for(const z of [slot.base,h-slot.base])add("原图","seam","密封胶槽",w/2,z,"槽口 "+slot.width+" × "+slot.height,false,"",slot.width,slot.height,"rectangle");
   for(const [x,z] of c?.studs??[]){
-    add("种焊","back","安装板",x,z,"M8×32");
-    add("原图","mount","螺柱缺口",x-27.5,z-17.5,"开口槽 · 螺柱轴线");
+    add("种焊","back","安装板",mirror?w-x:x,z,"M8×32");
+    const u=x-(c?.origin?.[0]??27.5);
+    add("原图","mount","螺柱缺口",mirror?(c?.width??w-55)-u:u,z-(c?.origin?.[1]??17.5),"开口槽 · 螺柱轴线");
   }
   if(c)for(const face of ["left","right"])add("种焊",face,"接地",d-c.earth[0],c.earth[1],"M6×14");
   const side=(face:string)=>mirror?(face==="left"?"right":"left"):face;

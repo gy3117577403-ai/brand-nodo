@@ -264,6 +264,12 @@ export function ManualOpeningPanel({ board, boardName, revision, form, candidate
       <strong>异形轮廓</strong><span>{holeSizeText(form.profile)}</span>
     </div> : <SegmentedControl label="孔型" options={shapes} value={form.type} fullWidth
       onValueChange={value => onChange({ ...form, type: value as ManualOpeningForm["type"] })} />}
+    {form.type!=="profile" && <Button type="button" size="sm" variant="secondary"
+      aria-pressed={shape?.type==="circle" && shape.diameter===1.5}
+      onClick={()=>{
+        const next={...form,type:"circle" as const,radius:"0.75"};
+        onChange(candidate ? placeManualPoint(next,board,holeCenter(candidate)) : next);
+      }}>样冲点 Ø1.5 · 通孔</Button>}
     <SegmentedControl label="定位方式" options={locations} value={form.mode} fullWidth onValueChange={chooseMethod} />
     <div className="eng-manual-datum-row">
       <span>{form.mode === "datum" ? "基点 · " + datumLabel(reference) : "板面原点 · " + (board.reverseU ? "右下角" : "左下角")}</span>

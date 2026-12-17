@@ -56,7 +56,7 @@ export function liveStation(s:Spec,f:Fixing,seed:Station,count:number,manual:Cab
   if(wall){
     if(Math.min(u,v,w-u,h-v)<4+diameter/2)at.issue="壁挂孔过于靠近板边";
     for(const [sx,sy] of studPoints(w,h,f.structure))
-      if(Math.hypot(u-sx,v-sy)<=6+diameter/2)at.issue||="避开安装板螺柱";
+      if(Math.hypot(x-sx,z-sy)<=6+diameter/2)at.issue||="避开安装板螺柱";
     const edge=Math.hypot(Math.min(u,w-u)-20,Math.min(v,h-v)-20);
     if(edge<.001){at.source="native";at.diameter=8.5;}
     else if(edge<=9.1+diameter/2)at.issue||="靠近背板压型，请吸附原孔或移远";

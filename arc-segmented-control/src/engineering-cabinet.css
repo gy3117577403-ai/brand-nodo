@@ -351,6 +351,9 @@
   font: inherit; font-size: 13px; text-align: left; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line);
   background: var(--well); color: var(--text); border-radius: 7px; cursor: pointer;
 }
+.eng-quick-mount { display:flex; min-width:0; }
+.eng-quick-mount button:first-child { flex:1; border-radius:7px 0 0 7px; min-width:0; flex-wrap:wrap; gap:2px; }
+.eng-quick-mount button:last-child { background:var(--selected); border-radius:0 7px 7px 0; border-left:0; font-size:12px; color:var(--accent); white-space:nowrap; }
 .eng-hole-faces button:hover { background: var(--hover); }
 .eng-hole-faces button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-outline); color: var(--accent); font-weight: 650; }
 .eng-hole-face-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

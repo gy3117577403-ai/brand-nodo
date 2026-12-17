@@ -58,6 +58,14 @@
 }
 .eng-import-datum-status[data-stale] { color: var(--import-alert); background: var(--well); }
 .eng-import-pane > header > div { flex-wrap: wrap; justify-content: flex-end; }
+.eng-punch-layer { display:inline-flex; padding:3px; background:var(--well); border:1px solid var(--line); border-radius:10px; }
+.eng-punch-layer button { padding:5px 9px; font:inherit; font-size:12px; background:none; color:var(--muted); border:0; border-radius:7px; cursor:pointer; }
+.eng-punch-layer button[aria-pressed=true] { background:var(--surface-raised); box-shadow:0 1px 3px #26365520; color:var(--import-purple); font-weight:650; }
+.eng-punch-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding:0 12px 7px; font-size:12px; color:var(--muted); }
+.eng-punch-actions span { margin-right:auto; }
+.eng-punch-actions button[aria-pressed=true] { background:var(--selected); color:var(--accent); }
+.eng-import-marker[data-state^=punch] { pointer-events:none; stroke:#8652cf; stroke-width:1.4; }
+.eng-import-marker[data-state=punch-selected] { stroke:var(--import-green); stroke-width:2; }
 .eng-import-datum-notice {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
   padding: 0 10px 7px; color: var(--import-alert); font-size: 12px;

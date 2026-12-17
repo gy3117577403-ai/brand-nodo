@@ -35,8 +35,9 @@ import { CabinetDrawings } from "./engineering-cabinet-drawings";
 import { CabinetViews, GenerateDialog, type CabinetView, type GeneratedView } from "./engineering-cabinet-views";
 import { HoleImportDialog } from "./engineering-hole-import";
 import { openingCapacity, openingCapacityMessage, sameOpening } from "./engineering-hole-placement";
+import { boardRect, mountKey, pinHoles } from "./mount-layout";
 import { manualHoleBoard, sameManualBoard } from "./engineering-manual-opening";
-import { hasManualPoint, type ManualOpeningForm } from "./engineering-manual-opening-panel";
+import { newManualOpening, hasManualPoint, type ManualOpeningForm } from "./engineering-manual-opening-panel";
 import { CabinetPlateView } from "./engineering-plate-view";
 import { useCabinetDraft } from "./engineering-project-draft";
 import {dropLockChoices} from "./assembly-choices";
@@ -137,6 +138,7 @@ function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: C
   const config=draft.fixingSettings?.structure,plan=preview?.structurePlan;
   const keys=["edge","end","earthFront","earthBase","fold","lip","door","mount"] as const;
   if(config&&(!plan||keys.some(k=>plan.config[k]!==config[k])))return false;
+  if(mountKey(config?.mounting)!==mountKey(plan?.config.mounting))return false;
   if(config&&plan){
     const a=config.panels?.brace??{inset:31,end:30},b=plan.config.panels?.brace??{inset:31,end:30};
     if(a.inset!==b.inset||a.end!==b.end)return false;
@@ -356,9 +358,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setDraft(previous=>{
       if(!previous)return previous;
       const next={...previous,...patch};
-      if(next.holeReview&&patch.holes){
+      const m=next.fixingSettings?.structure?.mounting;
+      if(!patch.holes&&m?.fixed&&(patch.fixingSettings||patch.dimensions)){
+        const rect=(d:CabinetDraft)=>boardRect({width:+d.dimensions.width,height:+d.dimensions.height},d.fixingSettings?.structure?.mounting);
+        const a=rect(previous),b=rect(next);
+        if([a.width,a.height,b.width,b.height].every(n=>Number.isFinite(n)&&n>0))
+          next.holes=pinHoles(previous.holes,a,b,next.model==="AE-101"&&next.doorHinge==="right");
+      }
+      if(next.holeReview&&next.holes!==previous.holes){
         const kept=new Set(next.holes.map(h=>h.id));
-        const moved=new Set(previous.holes.filter(h=>!patch.holes!.some(v=>v===h)).map(h=>h.id));
+        const moved=new Set(previous.holes.filter(h=>!next.holes.some(v=>v===h)).map(h=>h.id));
         const expired=new Set(problemRows.flatMap(p=>p.finding&&(moved.has(p.finding.point)||moved.has(p.finding.other??""))?[p.finding.key]:[]));
         next.holeReview={...next.holeReview,disabled:next.holeReview.disabled.filter(id=>kept.has(id)),
           accepted:next.holeReview.accepted.filter(key=>!expired.has(key))};
@@ -504,11 +513,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       setSaveNotice("请先添加或退出尚在预览的手动孔位。");
       return false;
     }
-    if (pendingReviews.length || (needsPlateReview && machining.some(hole => hole.manualPlacement) && !verifiedPlate)) {
+    if (pendingReviews.length || (needsPlateReview && machining.some(hole => hole.manualPlacement||hole.sourceId) && !verifiedPlate)) {
       setModelMode("holes");
       beginProblems("save");
       if (pendingReviews[0]) plate.selectFace(pendingReviews[0].face);
-      setSaveNotice("请在当前规格板面核对手动孔位后继续。");
+      setSaveNotice("请先预览当前规格板面并核对孔位。");
       return false;
     }
     return true;
@@ -1031,6 +1040,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
       {drawingMode ? null : <div className="eng-cabinet-side" inert={moving}>
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
+          quickMount={canManagePlate?()=>{
+            const key=manualFormKey(selected?.meshUrl,"mount");
+            plate.selectFace("mount");
+            setManualForms(prev=>({...prev,[key]:prev[key]??newManualOpening()}));
+          }:undefined}
           rightHand={rightHand} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
           pendingFaces={pendingFaces} accessory={canManagePlate?<Button type="button" size="sm" variant="secondary"
             disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}

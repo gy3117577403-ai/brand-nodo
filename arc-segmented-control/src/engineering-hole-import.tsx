@@ -10,7 +10,7 @@ import { applyHoleImports, getHoleContourRoles, getHoleImport, holeImportFileUrl
 import { HoleCanvas, HoleOutline, ImportMarker } from "./engineering-hole-canvas";
 import { alignHolePoint, automaticPlateFrame, boundsOf, datumCorners, dimensionsOf, edgeClearance, encloses, holeSizeText, includeOpening, includesPoint,
   millimetres, nearPlateDimension, openingCapacity, openingCapacityMessage, outlineDistance, placeHoleGroup, projectOpening, sameOpening,
-  selectableProfile, shapeNames, sourcePlateFrames,
+  isPunch, selectableProfile, shapeNames, sourcePlateFrames,
   suggestPlateFrame, unitScales,
   type Bounds, type Candidate, type Placement, type PlateFrame, type Point, type Turn } from "./engineering-hole-placement";
 import { engineeringSelectPopup } from "./engineering-project-picker";
@@ -618,7 +618,13 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   const datum = to ? boardView(to) : null;
   const toolsOnLeft = reverseDoorU ? Boolean(datum && datum.x > face.width / 2) : reverseU;
   const openingCandidates = geometry.holes.filter(hole => !hole.reference && !frameIds.has(hole.id));
-  const selectable = openingCandidates.filter(hole => hole.type !== "profile" ||
+  const [layer, setLayer] = useState<"all"|"punch"|"other">("all");
+  const [excludeBox, excludeByBox] = useState(false);
+  const priorLayer=useRef<{before:Pick<BoardPlacement,"selected"|"reviewContours"|"focus">;after:Set<number>}|null>(null);
+  const punch = openingCandidates.filter(hole => isPunch(hole, scale));
+  const filtered = !adjusting && scale>0 && layer!=="all";
+  const inLayer = (hole:Candidate) => !filtered || isPunch(hole,scale)===(layer==="punch");
+  const selectable = openingCandidates.filter(inLayer).filter(hole => hole.type !== "profile" ||
     (showProfiles || selected.has(hole.id) || hole.crossLayerEdges || hole.reviewReason) && selectableProfile(hole));
   const selectableIds = new Set(selectable.map(hole => hole.id));
   const profilesAvailable = !isImage && openingCandidates.some(selectableProfile);
@@ -790,11 +796,15 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   function sourcePick(point: Point, radius: number) {
     if (busy) return;
     if (!adjusting) {
-      const hole = pickedHole(selectable, point, radius / 4);
+      const hole = pickedHole(selectable, point, radius / 4) ?? (filtered && layer==="punch"
+        ? selectable.map(h=>({h,d:Math.hypot(h.x-point.x,h.y-point.y)})).filter(o=>o.d<=radius/2).sort((a,b)=>a.d-b.d)[0]?.h
+        : undefined);
       setStagedFocus(null);
-      if (hole && selected.has(hole.id)) editPlacement({ focus: hole.id });
+      if (hole && filtered && (selected.has(hole.id)||reviewContours.has(hole.id))) excludeContour(hole.id);
+      else if (hole && selected.has(hole.id)) editPlacement({ focus: hole.id });
       else if (hole) addContours([hole], hole.id);
       else {
+        if (filtered && layer==="punch") return;
         const issue = issues.find(item => outlineDistance(issueOutline(item), item, point) <= radius / 4);
         if (issue) addContours([], issue.id, [issue]);
       }
@@ -823,9 +833,13 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
   function boxSelect(box: Bounds) {
     if (busy) return;
     setStagedFocus(null);
+    if (filtered && excludeBox) {
+      onRemove(selectable.filter(h=>encloses(box,boundsOf(h,h))).map(h=>h.id),[],[]);
+      return;
+    }
     addContours(selectable.filter(hole => !selected.has(hole.id) && !reviewContours.has(hole.id) &&
       encloses(box, boundsOf(hole, hole))), null,
-    issues.filter(issue => !reviewContours.has(issue.id) && encloses(box, boundsOf(issueOutline(issue), issue))));
+    filtered && layer==="punch" ? [] : issues.filter(issue => !reviewContours.has(issue.id) && encloses(box, boundsOf(issueOutline(issue), issue))));
   }
 
   function setTargetPoint(point: Point) {
@@ -976,7 +990,14 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
     <div className="eng-import-panes" data-adjusting={adjusting || undefined}>
       <section className="eng-import-pane" aria-label="原图选孔">
         <header><h3>原图</h3><div className="eng-import-buttons">
-          {!adjusting && profilesAvailable && <Button size="sm" variant="secondary" aria-pressed={showProfiles} disabled={busy}
+          {!adjusting && <div className="eng-punch-layer" role="group" aria-label="开孔图层">
+            {(["all","punch","other"] as const).map(id=><button type="button" key={id} aria-pressed={layer===id}
+              disabled={busy||!scale} onClick={()=>{setLayer(id);excludeByBox(false);}}
+              title={id==="punch"?"换算后直径 1.5 mm 的圆孔，按通孔加工":undefined}>
+              {id==="all"?"全部":id==="punch"?"样冲点 · "+punch.length:"其他孔"}
+            </button>)}
+          </div>}
+          {!adjusting && profilesAvailable && layer!=="punch" && <Button size="sm" variant="secondary" aria-pressed={showProfiles} disabled={busy}
             onClick={() => setShowProfiles(value => !value)}>异形轮廓</Button>}
           {adjusting && !isImage && <Select label="图纸单位" className="eng-import-inline-select" value={unit || "unknown"}
             options={[{ value: "unknown", label: "选择图纸单位" }, ...measurementUnits]} popupClassName={engineeringSelectPopup}
@@ -985,14 +1006,32 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
               editPlacement({ sourceFrame: null });
             }} />}
         </div></header>
+        {!adjusting && scale>0 && (punch.length>0 || filtered) && <div className="eng-punch-actions">
+          <span>{filtered && layer==="other"?"已排除 Ø1.5": "Ø1.5 通孔"} · 已选 {selected.size} 孔</span>
+          {priorLayer.current?.after===selected && <Button size="sm" variant="ghost" disabled={busy}
+            onClick={()=>{editPlacement(priorLayer.current!.before);setLayer("all");priorLayer.current=null;}}>撤销选取</Button>}
+          {filtered && <Button variant="ghost" size="sm" disabled={busy} aria-pressed={excludeBox}
+            onClick={()=>excludeByBox(!excludeBox)}>{excludeBox?"改为框选":"框选排除"}</Button>}
+          <Button size="sm" variant="secondary" disabled={busy||(!punch.length&&layer!=="other")}
+            onClick={()=>{
+              const hits=layer==="other"?selectable:punch;
+              const next=new Set<number>(),review=new Set<number>();
+              for(const h of hits)(requiresReview(h)&&!confirmedOpenings.has(h.id)?review:next).add(h.id);
+              priorLayer.current={before:{selected,reviewContours,focus},after:next};
+              editPlacement({selected:next,reviewContours:review,focus:null});
+              setLayer(layer==="other"?"other":"punch");excludeByBox(false);
+            }}>{layer==="other"?"仅选其他孔":"仅选全部样冲点"}</Button>
+        </div>}
         <HoleCanvas label="原图画布" bounds={bounds} wheelZoom="pointer" labeledControls focusArea={sourceFocus}
           onPoint={sourcePick} onBox={adjusting ? undefined : boxSelect}
           onHover={adjusting && !pickingFrame ? (point, radius) =>
             setSourceHover(point ? cornerAt(point, sourceCorners, radius)?.label ?? "" : "") : undefined}>
           {imageUrl && <image href={imageUrl} x={bounds.left} y={-bounds.top}
             width={bounds.right - bounds.left} height={bounds.top - bounds.bottom} preserveAspectRatio="none" />}
-          {geometry.holes.map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
+          {geometry.holes.filter(h=>inLayer(h)||frameIds.has(h.id)||h.reference||selected.has(h.id)).map(hole => <HoleOutline key={hole.id} shape={hole} point={hole} holeId={String(hole.id)}
             state={outlineState(hole)} />)}
+          {!adjusting && layer!=="other" && punch.map(h=><ImportMarker key={"point"+h.id} point={h}
+            size={Math.max(.9/scale,markerSize*1.15)} state={selected.has(h.id)?"punch-selected":"punch"}/>)}
           {awaitingIssues.map(issue => <HoleOutline key={issue.id} shape={issueOutline(issue)} point={issue}
             holeId={String(issue.id)} state="review-area" />)}
           {adjusting && sourceFrame && <>
@@ -1013,7 +1052,7 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
             {selectable.map(hole => <label key={hole.id}>
               <input type="checkbox" checked={selected.has(hole.id) || reviewContours.has(hole.id)} disabled={busy}
                 onChange={event => event.currentTarget.checked ? addContours([hole], hole.id) : excludeContour(hole.id)} />
-              {label(hole)}{!confirmedOpenings.has(hole.id) &&
+              {isPunch(hole,scale)?"样冲点 "+(hole.id+1):label(hole)}{!confirmedOpenings.has(hole.id) &&
                 (source.review.has(hole.id) ? " · 用途待确认" : requiresReview(hole) && " · 待核对")}
             </label>)}
           </div>
@@ -1071,6 +1110,8 @@ function PlacementReview({ source, project, face, name, rightHand, holes, staged
           {boardHoles.map(hole => <HoleOutline key={hole.id} shape={hole} point={boardView(boardCenter(hole))} reverseU={reverseU} state="archived" />)}
           {stagedHoles.map(hole => <HoleOutline key={hole.id} shape={hole} holeId={hole.id}
             point={boardView(boardCenter(hole))} reverseU={reverseU} state="staged" />)}
+          {!adjusting && [...stagedHoles,...placement.map(r=>r.hole)].filter(h=>isPunch(h)).map((h,i)=>
+            <ImportMarker key={"p"+i} point={boardView(boardCenter(h))} size={targetPin} state="punch-selected"/>)}
           {adjusting && <DatumPins corners={targetCorners} hovered={targetHover} size={targetPin} />}
           {datum && <ImportMarker point={datum} size={targetPin} state="datum" />}
           {placement.map(row => <HoleOutline key={row.source.id} shape={row.hole} point={boardView(boardCenter(row.hole))}

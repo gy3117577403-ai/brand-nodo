@@ -378,6 +378,8 @@ def matching_plate_specs(preview, draft):
     layout = spec.get("structurePlan")
     if core and (not layout or any(layout["config"][k] != core[k] for k in ae_structure.DEFAULT)):
         return False
+    if (core or {}).get("mounting") != (layout or {}).get("config",{}).get("mounting"):
+        return False
     if core and core.get("panels",ae_panels.DEFAULT)["brace"]!=layout["config"].get("panels",ae_panels.DEFAULT)["brace"]:
         return False
     if layout and any(spec["sheetStock"].get(k, {}).get("thickness") != draft["sheetStock"].get(k, {}).get("thickness")

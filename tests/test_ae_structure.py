@@ -44,6 +44,44 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(job["materialBom"]["structurePlan"],job["structurePlan"])
         self.assertFalse(any("price" in k for k in s["structurePlan"]["kits"]))
 
+    def test_custom_mount_kit_tracks_plate_width_and_separate_earth_pair(self):
+        for width,count,expected in ((544,0,4),(545,0,6),(420,6,6),(620,4,4)):
+            m=dict(width=width,height=370,anchor=6,dx=45,dz=70,count=count)
+            s=self.sheet(fx.step(fixing=setup(mounting=m)), units=2)
+            p=s["structurePlan"]
+            self.assertEqual((p["origin"],p["width"],p["height"]),([45,70],width,370))
+            self.assertEqual(p["studs"][:2],[[67.5,80],[67.5,430]])
+            self.assertEqual([k["perUnit"] for k in p["kits"]],[expected,2])
+            self.assertEqual(p["earth"],[62,30])
+            self.assertEqual(s["total"],self.sheet(units=2)["total"])
+            self.assertFalse(p["issues"])
+
+    def test_asymmetric_plate_notches_and_right_door_registered_in_front_view(self):
+        m=dict(width=390,height=200,anchor=8,dx=63,dz=30,count=4,
+               stations=[[21,10,0],[48,16,1],[360,10,0],[360,10,1]])
+        s=self.sheet(spec=dict(fx.SPEC,model="AE-101",width=600,height=800,hinge="right",door="single"))
+        cfg=setup(mounting=m)
+        payload={"parameters":dict(holes=[],width=600)}
+        core.apply(payload,s,cfg,False)
+        self.assertEqual(payload["structurePlan"]["origin"],[147,30])
+        a=payload["parameters"]["structureMachining"]
+        self.assertEqual(a["plate"],[63,30,390,200])
+        self.assertEqual(a["studs"][:2],[[432,40],[405,214]])
+        for u,v,blocked in ((369,10,True),(369,190,False),(342,190,True),(400,110,True),(200,0.5,False),(200,-1,True)):
+            hole=dict(type="circle",face="mount",id="H1",diameter=1.5,u=u,v=v)
+            self.assertEqual(bool(core.plan(s,cfg,[hole])["issues"]),blocked)
+
+    def test_mount_margin_validation_and_invalid_stations(self):
+        m=dict(width=0,height=0,anchor=2,dx=0,dz=0,count=0,margins=[35,55,85,95])
+        p=core.plan(self.sheet(),setup(mounting=m))
+        self.assertEqual((p["origin"],p["width"],p["height"]),([35,55],880,950))
+        for patch in (dict(anchor=9),dict(dx=float("nan")),dict(count=9),dict(stations=[]),
+                      dict(stations=[[10,20,2]]),dict(margins=[0,2]),dict(price=0)):
+            with self.assertRaises(Problem):
+                core.options(dict(core.DEFAULT,mounting={**m,**patch}))
+        for patch in (dict(margins=[1000,50,80,50]),dict(stations=[[50,10,0],[54,16,0]])):
+            self.assertTrue(core.plan(self.sheet(),setup(mounting={**m,**patch}))["issues"])
+
     def test_per_plate_gauge_has_priority_and_stays_on_plate(self):
         stock = dict(mount=dict(thickness=3),wrap=dict(thickness=1.2),bottom=dict(thickness=2))
         p = core.plan(self.sheet(),setup(mount=2,door=1.8,fold=1),stock=stock)

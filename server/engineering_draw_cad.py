@@ -219,6 +219,8 @@ def right_hand(width):
         "incremental": components, "geometry": geometry, "accessory_checks": accessory_checks,
         "assembly_template": assembly_template, "formed_template": formed_template, "flats": flats,
         "hole_schedule": hole_schedule, "reference_assets": reference_assets,
+        "source_design": lambda m: setattr(m, "nodo_right", True),
+        "formed_drawing": lambda m: setattr(m, "nodo_right", True),
     }
 
 

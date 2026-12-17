@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { automaticPlateFrame, compareHoleDatum, datumCorners, drawingHoleReference, edgeClearance, outlineDistance, placeHoleGroup, profilePath, projectOpening,
+import { isPunch, automaticPlateFrame, compareHoleDatum, datumCorners, drawingHoleReference, edgeClearance, outlineDistance, placeHoleGroup, profilePath, projectOpening,
   sourcePlateFrames, suggestPlateFrame } from "../arc-segmented-control/src/engineering-hole-placement.ts";
 
 const face = { id: "door", width: 595, height: 794, margin: 2 };
@@ -8,6 +8,17 @@ const circle = { id: 0, x: 40, y: 35, layer: "CUT", type: "circle", diameter: 12
 const slot = { id: 1, x: 100, y: 35, layer: "CUT", type: "slot", width: 18, height: 8 };
 const subject = { candidates: [circle, slot], sourceId: "8".repeat(32), face, existing: [],
   from: { x: 30, y: 25 }, to: { x: 150, y: 120 }, scale: 1, turn: 90, flip: false };
+
+test("样冲点只认换算后的 Ø1.5 圆，忽略来源层名并合并重复孔",()=>{
+  for(const scale of [1,10,1000,25.4]){
+    const sample={...circle,diameter:1.5/scale,layer:"任意"};
+    assert.ok(isPunch(sample,scale));
+    const result=placeHoleGroup({...subject,scale,candidates:[sample,{...sample,id:9,layer:"CUT"}]});
+    assert.deepEqual(result.map(p=>[p.hole.diameter,p.state]),[[1.5,"new"],[1.5,"existing"]]);
+  }
+  for(const size of [1.4,1.499,1.501,1.6,3])assert.ok(!isPunch({...circle,diameter:size,layer:"样冲点"}));
+  for(const type of ["rectangle","profile","slot","point"])assert.ok(!isPunch({type,diameter:1.5}));
+});
 
 test("新孔按原图轮廓编号读取中心，编号零也可用", () => {
   const overlap = { ...circle, id: 9, x: 400 };

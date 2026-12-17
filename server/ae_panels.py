@@ -194,7 +194,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         existing.extend(fixture.get("holes",()))
     used={h["id"] for h in existing}
     tags=(f"H{i}" for i in range(7001,8000) if f"H{i}" not in used)
-    pads=[("back",x,z,6) for x,z in core["studs"]]
+    mirror = not dual and spec.get("hinge")=="right"
+    pads=[("back",spec["width"]-x if mirror else x,z,6) for x,z in core["studs"]]
     pads.extend((f,spec["depth"]-core["earth"][0],core["earth"][1],5) for f in ("left","right"))
     pads.extend(("back",x,z,9.1) for x in (20,spec["width"]-20) for z in (20,spec["height"]-20))
     boxes=list(occupied_boxes(sheet,parts)) if cfg["vents"] or lock["kind"] in TEMPLATES else []
@@ -308,9 +309,12 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             fan=core["wrap"]+min(32,a*.26)+(8 if idx==5 and kit=="pair" else 0)
             radius=r if idx==5 and kit=="pair" else a/2
             lip=core["config"]["lip"] if core.get("folded") else core["gauge"]["mount"]
-            if face=="back" and fan>25 and u+radius>27.5 and u-radius<w-27.5 and v+radius>17.5 and v-radius<h-17.5:
+            left, base = core.get("origin",[27.5,17.5])
+            right, top = left+core.get("width",spec["width"]-55), base+core.get("height",spec["height"]-35)
+            front_x = spec["width"]-u if mirror else u
+            if face=="back" and fan>25 and front_x+radius>left and front_x-radius<right and v+radius>base and v-radius<top:
                 issues.append(f'通风件 {n+1} 风机与安装板重叠')
-            if face!="back" and fan>27.5 and u-radius<25+lip and u+radius>25:
+            if face!="back" and fan>(left if (face=="left")!=mirror else spec["width"]-right) and u-radius<25+lip and u+radius>25 and v+radius>base and v-radius<top:
                 issues.append(f'通风件 {n+1} 风机与安装板或折边重叠')
         if face in ("left","right"):
             for p in (fixture or {}).get("crossbars",{}).get("parts",[]):

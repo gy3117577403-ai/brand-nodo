@@ -28,8 +28,9 @@ export function useCabinetPlate(faces: CabinetFace[], holes: CabinetHole[]) {
 }
 
 export function CabinetHolePanel({ plate, faces, project, model, rightHand, editable, canImport, busy, message,
-  lastBatchSize, pendingFaces, onImport, onUndo, accessory }: {
+  lastBatchSize, pendingFaces, onImport, onUndo, accessory, quickMount }: {
   accessory?:React.ReactNode;
+  quickMount?:()=>void;
   plate: ReturnType<typeof useCabinetPlate>;
   faces: CabinetFace[];
   project: string;
@@ -51,16 +52,23 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
     <header className="eng-holes-heading"><h2 id="eng-hole-title">板面开孔</h2></header>
     {face ? <>
       <div className="eng-hole-faces" role="group" aria-label="目标板面">
-        {faces.map(item => {
+        {[...faces].sort((a,b)=>{
+          const priority=(id:string)=>id.startsWith("door")?0:id==="mount"?1:2;
+          return priority(a.id)-priority(b.id);
+        }).map(item => {
           const label = cabinetFaceName(item, model, rightHand);
           const count = counts.get(item.id) ?? 0;
           const description = countId + "-" + item.id;
-          return <button key={item.id} type="button" aria-label={label} aria-describedby={description}
+          const button=<button key={item.id} type="button" aria-label={label} aria-describedby={description}
             aria-pressed={face.id === item.id} onClick={() => plate.selectFace(item.id)}>
             <span className="eng-hole-face-name">{label}</span>
             <span className="eng-hole-face-count" id={description} data-has-holes={count > 0 || undefined}>
               {pendingFaces.includes(item.id) ? "待添加 · " : ""}{count} 孔</span>
           </button>;
+          return item.id==="mount" && quickMount ? <div className="eng-quick-mount" key={item.id}>
+            {button}<button type="button" disabled={busy} aria-label="安装板快速开孔" title="安装板快速开孔"
+              onClick={quickMount}>开孔</button>
+          </div> : button;
         })}
       </div>
       <div className="eng-hole-datum">

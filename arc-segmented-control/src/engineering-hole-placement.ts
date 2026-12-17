@@ -6,6 +6,11 @@ export type Candidate = HoleImportDrawing["holes"][number];
 export type Outline = { type: "circle"; diameter: number }
   | { type: "rectangle" | "slot"; width: number; height: number }
   | { type: "profile"; width: number; height: number; contour?: CutContour };
+// Classification happens in millimetres, independently of the source layer or filename.
+export const punchDiameter = 1.5;
+export function isPunch(shape:{type:string;diameter?:number}, scale=1){
+  return shape.type==="circle" && scale>0 && Math.abs((shape.diameter??0)*scale-punchDiameter)<1e-6;
+}
 export type Turn = 0 | 90 | 180 | 270;
 export const openingCapacity = 500;
 export const openingCapacityMessage = "每柜草稿最多 " + openingCapacity + " 孔，可分批启用，每次加工最多 300 孔。";
@@ -216,7 +221,7 @@ export function projectOpening(candidate: Candidate, alignment: HoleAlignment, f
   const { x: u, y: v } = alignHolePoint(candidate, alignment);
   const position = { id: "候选 " + (candidate.id + 1), face, u, v,
     anchor: "left" as const, anchorV: "bottom" as const, sourceId };
-  if (candidate.type === "circle") return { ...position, type: "circle", diameter: candidate.diameter * scale };
+  if (candidate.type === "circle") return { ...position, type: "circle", diameter: isPunch(candidate,scale)?punchDiameter:candidate.diameter * scale };
   const quarterTurn = turn === 90 || turn === 270;
   const size = { width: (quarterTurn ? candidate.height : candidate.width) * scale,
     height: (quarterTurn ? candidate.width : candidate.height) * scale };

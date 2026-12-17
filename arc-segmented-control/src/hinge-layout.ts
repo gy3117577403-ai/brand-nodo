@@ -87,7 +87,9 @@ export function motionIssues(spec:Spec,mounts:Mount[],angles:Angles) {
     }
     if ((low<22||high>spec.height-22)&&overlap(box,fixed(spec.width/2,20.75,spec.width/2,.75)))
       warnings.set(m.id,"与上下框包络重叠");
-    if(overlap(box,fixed(spec.width/2,spec.depth-24,(spec.width-55)/2,1.25)))
+    const core=spec.structure,[left,base]=core?.origin??[27.5,17.5],width=core?.width??spec.width-55;
+    if(high>base&&low<base+(core?.height??spec.height-35)&&
+      overlap(box,fixed(left+width/2,spec.depth-25-(core?.gauge.mount??2.5)/2,width/2,(core?.gauge.mount??2.5)/2)))
       warnings.set(m.id,"与安装板包络重叠");
     if(!leaves)continue;
     const other=m.hand==="right"?"left":"right";

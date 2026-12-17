@@ -29,6 +29,7 @@ const points=await import("../arc-segmented-control/src/fastening-layout.ts");
 const {innerTravel,placeInner,innerMesh}=await import("../arc-segmented-control/src/inner-door-geometry.ts");
 const bar=await import("../arc-segmented-control/src/crossbar-layout.ts");
 const {seatCrossbar,crossMarkers,crossFrame}=await import("../arc-segmented-control/src/crossbar-geometry.ts");
+const mountLayout=await import("../arc-segmented-control/src/mount-layout.ts");
 const core=await import("../arc-segmented-control/src/structure-layout.ts");
 const {detailModel}=await import("../arc-segmented-control/src/structure-geometry.ts");
 const panels=await import("../arc-segmented-control/src/panel-layout.ts");
@@ -431,6 +432,65 @@ test("plate gauge, bent sides and weld pattern follow independent thresholds",()
     assert.ok(posts.every(m=>m.position.y===s.depth-1.5-16));
     disposeTree(root);
   }
+});
+
+test("custom plate datums keep every anchor stationary; dimensions and nominal widths drive the correct kit",()=>{
+  const s={width:600,height:800,depth:300,model:"AE-101",hinge:"right"};
+  const {locate,boardRect,standard,dragBoard,pinHoles}=mountLayout;
+  const b={x:35,z:65,width:485,height:520};
+  for(let anchor=0;anchor<9;anchor++){
+    const m=locate(s,{...standard,anchor,width:b.width,height:b.height},b);
+    assert.deepEqual(boardRect(s,m),b);
+    const p=structureOf(s,{mounting:m});
+    assert.deepEqual(p.origin,[35,65]);
+    assert.equal(p.kits[0].perUnit,4);
+    const moved=dragBoard(s,p,4,6,-7);
+    assert.deepEqual(boardRect(s,moved.mounting),{...b,x:41,z:58});
+    assert.deepEqual(boardRect(s,dragBoard(s,p,2,8,15).mounting),{...b,width:493,height:535});
+    assert.deepEqual(structureOf(s,{mounting:{...m,count:6}}).studs[4],[277.5,75]);
+  }
+  const h=[{face:"mount",type:"circle",diameter:1.5,u:120,v:118,sourceDatum:{to:{x:18,y:20}}},{face:"door",u:10,v:50}];
+  const other={...b,width:500,x:41,z:58};
+  const right=pinHoles(h,b,other,true);
+  assert.deepEqual([right[0].u,right[0].v,right[0].sourceDatum.to],[141,125,{x:39,y:27}]);
+  assert.equal(right[1],h[1]);
+  assert.equal(pinHoles(h,b,other,false)[0].u,114);
+  assert.equal(h[0].u,120);
+});
+
+test("right hinge: fit overshooting H2 in local or cabinet coordinates without a leftward jump",()=>{
+  const s={width:600,height:800},h={face:"mount",id:"H2",type:"circle",diameter:1.5,u:375,v:60};
+  const m={...mountLayout.standard,width:315,height:520,dx:60,dz:90,anchor:6};
+  const grown=mountLayout.growPlate(s,m,[h],true,27.5);
+  assert.deepEqual(mountLayout.boardRect(s,grown),{x:60,z:90,width:387.75,height:520});
+  assert.ok(!grown.fixed);
+  const pin={...m,fixed:true,dx:145};
+  const fixed=mountLayout.growPlate(s,pin,[h],true,27.5);
+  assert.equal(fixed.fixed,true);
+  const b=mountLayout.boardRect(s,fixed);
+  assert.equal(b.x+b.width,460);
+  assert.equal(b.x,72.25);
+});
+test("custom plate has its own folded mesh, slots, welds, independent hole and edge checks",()=>{
+  const spec={width:800,height:1000,depth:300,model:"AE-101",hinge:"right"};
+  const mounting={...mountLayout.standard,anchor:6,dx:60,dz:40,width:420,height:290,
+    stations:[[25,11,0],[70,18,1],[375,10,0],[395,15,1]]};
+  const holes=[{face:"mount",id:"H1",type:"circle",diameter:1.5,u:120,v:175}];
+  const p=structureOf(spec,{mounting},{},holes);
+  assert.deepEqual(p.issues,[]);
+  assert.equal(p.folded,true);
+  const root=detailModel({...spec,bodyCuts:holes},p,"plate",0);
+  const plate=root.children.find(m=>m.userData.surface==="mount");
+  assert.deepEqual(plate.position.toArray(),[60,275,40]);
+  assert.deepEqual(p.studs,[[85,51],[130,312],[435,50],[455,315]]);
+  const vs=plate.geometry.attributes.position;
+  assert.ok(Array.from({length:vs.count},(_,i)=>[vs.getX(i),vs.getY(i)]).some(([x,y])=>Math.abs(x-300.75)<.001&&Math.abs(y-175)<.001));
+  const edge=structureOf(spec,{mounting},{},[{...holes[0],v:0.5}]);
+  assert.deepEqual(edge.issues,[]);
+  const bad=structureOf(spec,{mounting},{},[{...holes[0],u:450},{...holes[0],id:"H77",u:350,v:275}]);
+  assert.ok(bad.issues.some(x=>x.includes("超出板面 H1")));
+  assert.ok(bad.issues.some(x=>x.includes("缺口靠近孔位 H77")));
+  disposeTree(root);
 });
 
 test("dragged welds mirror and avoid manual holes, mount slots and rear brackets",()=>{

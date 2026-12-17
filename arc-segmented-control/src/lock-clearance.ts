@@ -159,13 +159,14 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   const locks=mounts.filter(m=>kindOf(m)||m.direction);
   const inside=cabinetParts(mounts);
   const core=spec.structure,mount=core?.gauge.mount??2.5;
+  const [left,base]=core?.origin??[27.5,17.5],pw=core?.width??W-55,ph=core?.height??H-35;
   const fixed:Part[]=[
     ...inside,
-    part("安装板",W/2,spec.depth-25-mount/2,H/2,W-55,mount,H-35),
+    part("安装板",left+pw/2,spec.depth-25-mount/2,base+ph/2,pw,mount,ph),
   ];
   if(core){
-    if(core.folded)for(const x of [27.5+mount/2,W-27.5-mount/2])
-      fixed.push(part("安装板折边",x,spec.depth-25-core.config.lip/2,H/2,mount,core.config.lip,H-(dual?55:60)));
+    if(core.folded)for(const x of [left+mount/2,left+pw-mount/2])
+      fixed.push(part("安装板折边",x,spec.depth-25-core.config.lip/2,base+ph/2,mount,core.config.lip,ph-(dual?20:25)));
     for(const [x,z] of core.studs)fixed.push(part("安装板螺柱",x,spec.depth-g-16,z,8,32,8));
     for(const x of [g+7,W-g-7])fixed.push(part("接地螺柱",x,...core.earth,14,6,6));
   }

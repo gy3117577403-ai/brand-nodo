@@ -8,6 +8,10 @@ def plan(p):
     return p.get("structureMachining")
 
 
+def plate(p):
+    return (plan(p) or {}).get("plate", [27.5,17.5,p["width"]-55,p["height"]-35])
+
+
 def brace_spec(p):
     return (plan(p) or {}).get("brace")
 
@@ -20,7 +24,7 @@ def brace_size(p):
 def profile(p):
     from sheet_parameters import thicknesses
     t = thicknesses(p)["mount"]
-    # Trial bend at R1 inside, K .4. The outside envelope stays W-55.
+    # Trial bend at R1 inside, K .4. Use the formed plate envelope.
     lip = plan(p)["lip"]
     radius = 1+t if lip else 0
     arc = math.pi/2*(1+.4*t) if lip else 0
@@ -29,20 +33,24 @@ def profile(p):
 
 def outline(p, developed=False):
     from geometry import closed_face, section_path
-    w, h = p["width"]-55, p["height"]-35
+    ox, oz, w, h = plate(p)
     _, r, straight, arc = profile(p)
     extra = straight+arc if developed else 0
     # Register the fully developed contour at x=0, keeping hole U on the formed face.
     shift = extra-r if developed else 0
     c = 10 if p["configuration"]["kind"] == "double" else 12.5
-    xs = sorted(x-27.5+shift for x, z in plan(p)["studs"] if z < p["height"]/2)
-    # Stock 10-wide open slots have R5 ends centred 2.5 beyond each M8 axis.
-    stop = plan(p)["studs"][0][1]-15
+    # Sort each edge separately for asymmetric weld layouts.
+    low, high = [], []
+    for x,z in plan(p)["studs"]:
+        if z-oz < h/2:
+            low.append((x-ox+shift,z-oz+2.5))
+        else:
+            high.append((x-ox+shift,h-z+oz+2.5))
     start = (c+shift, 0)
     path = []
     def line(x, y):
         path.append(("line", (x,y)))
-    for x in xs:
+    for x,stop in sorted(low):
         line(x-5,0)
         line(x-5,stop)
         path.append(("arc",(x,stop),5,180,0))
@@ -55,7 +63,7 @@ def outline(p, developed=False):
     if extra:
         line(w-r+shift,h-c)
     line(w-c+shift,h)
-    for x in reversed(xs):
+    for x,stop in sorted(high,reverse=True):
         line(x+5,h)
         line(x+5,h-stop)
         path.append(("arc",(x,h-stop),5,0,-180))
@@ -80,16 +88,17 @@ def mount(p):
     t, r, straight, _ = profile(p)
     back = p["depth"]-assumption(p,"mountBack")
     face, c = outline(p)
-    plane = bd.Plane(origin=(27.5,back,17.5), x_dir=(1,0,0), z_dir=(0,-1,0))
+    ox, oz, w, h = plate(p)
+    plane = bd.Plane(origin=(ox,back,oz), x_dir=(1,0,0), z_dir=(0,-1,0))
     board = bd.Solid.extrude(plane.from_local_coords(face), (0,-t,0))
     if not r:
         return board
     lip = r+straight
     path = [("arc",(r,-r),r,90,180), ("line",(0,-lip)), ("line",(t,-lip)),
             ("line",(t,-r)), ("arc",(r,-r),1,180,90), ("line",(r,0))]
-    edge = closed_face(section_path((r,0),path)).translate((27.5,back,17.5+c))
-    side = bd.Solid.extrude(edge, (0,0,p["height"]-35-2*c))
-    other = side.mirror(bd.Plane(origin=(p["width"]/2,0,0),z_dir=(1,0,0)))
+    edge = closed_face(section_path((r,0),path)).translate((ox,back,oz+c))
+    side = bd.Solid.extrude(edge, (0,0,h-2*c))
+    other = side.mirror(bd.Plane(origin=(ox+w/2,0,0),z_dir=(1,0,0)))
     return board.fuse(side,other).clean()
 
 
@@ -100,7 +109,7 @@ def blank(p):
     if r:
         x = straight+arc/2
         for pos in (x, face.bounding_box().max.X-x):
-            ends.append(((pos,c),(pos,p["height"]-35-c)))
+            ends.append(((pos,c),(pos,plate(p)[3]-c)))
     return dict(face=face, bends=ends, marks=[])
 
 
@@ -220,6 +229,16 @@ def flats(module):
 
 
 def modular(module):
+    native_faces = module.faces
+    def faces(p,original):
+        result = native_faces(p,original)
+        if (plan(p) or {}).get("plate"):
+            x,z,w,h = plate(p)
+            for item in result:
+                if item["id"] == "mount":
+                    item.update(width=w,height=h,origin=[x,item["origin"][1],z])
+        return result
+    module.faces = faces
     original = module.keys
     def keys(p, include_schedule=True):
         out = original(p,include_schedule)
@@ -291,8 +310,11 @@ def formed_template(module):
     native = module.part_bounds
     def bounds(part,p):
         low,high = native(part,p)
-        if part=="mount" and plan(p) and plan(p)["lip"]:
-            low[1] = high[1]-plan(p)["lip"]
+        if part=="mount" and plan(p):
+            x,z,w,h = plate(p)
+            low[0],low[2],high[0],high[2] = x,z,x+w,z+h
+            if plan(p)["lip"]:
+                low[1] = high[1]-plan(p)["lip"]
         if part=="brace" and brace_spec(p):
             b=brace_spec(p)
             low[0]+=b["inset"]-31
@@ -349,7 +371,21 @@ def drawing(module):
                     raise ValueError("焊接或缺口尺寸与参考图不符")
                 dim.dxf.defpoint2 += (*start,0)
                 dim.dxf.defpoint3 += (a,b,0)
-            if part=="mount":
+            if plan(p).get("plate") and part in ("mount","body_weld"):
+                # The registered offsets assume the stock symmetric slot pattern.
+                # Keep the sheet's overall dimensions and replace only the pitches.
+                if part=="mount":
+                    ids = ("608","61C","632","63C","646") if double else ("621","62B","635","63F")
+                else:
+                    ids = ("6C8","7DB","7E5") if double else ("673","67D")
+                    for key in (("6AC","6B6") if double else ("687","691")):
+                        translate(key,y-62 if double else 62-y,v-30)
+                for key in ids:
+                    dim = doc.entitydb.get(key)
+                    if dim is None or dim.dxftype()!="DIMENSION":
+                        raise ValueError("请核对安装板原图尺寸编号。")
+                    doc.modelspace().delete_entity(dim)
+            elif part=="mount":
                 if double:
                     translate("608",dx,dz,(dx,-dz))
                     translate("61C",-dx,0,(-dx,0))
@@ -380,10 +416,72 @@ def drawing(module):
 
         module.document = current
         try:
-            return native(part,p,*args,**kwargs)
+            info = native(part,p,*args,**kwargs)
         finally:
             module.document = document
+        if plan(p).get("plate") and part in ("mount","body_weld"):
+            add_mount_dimensions(part,p,info,args[1] if len(args)>1 else kwargs["out"],getattr(module,"nodo_right",False))
+        return info
     module.compose = compose
+
+def add_mount_dimensions(part,p,info,path,mirror):
+    """Dimension the actual slot centres / weld axes in the projected sheet frame."""
+    import ezdxf
+    from drawings import dimension
+    doc = ezdxf.readfile(path)
+    mount = part=="mount"
+    template = "sourceLayout" in info
+    layout = info["sourceLayout" if template else "formedLayout"]
+    rows = info["sourceDimensions" if template else "dimensions"]
+    view = next(v for v in layout["views"] if v["id"] == ("main" if mount else "back"))
+    x0,z0 = view["origin"]
+    w,h = view["size"]
+    scale = info["plotRatio"]
+    left,base,_,ph = plate(p)
+    lines = [[],[]]
+    for u,v in plan(p)["studs"]:
+        top = v-base>ph/2
+        if mount:
+            u,v = u-left,v-base+(-2.5 if top else 2.5)
+        if mirror != (not mount):
+            u = w-u
+        lines[int(top)].append((round(u,4),round(v,4)))
+    def put(a,b,at,angle):
+        if abs(a[angle//90]-b[angle//90]) < .001:
+            return
+        def loc(pt):
+            return x0+pt[0],z0+pt[1]
+        obj = dimension(doc,loc(a),loc(b),loc(at),angle,scale)
+        row = dict(sourceHandle=None,kind=obj.dimtype,factor=1,detail=False)
+        if template:
+            row.update(measurement=obj.get_measurement())
+        else:
+            row.update(handle=obj.dxf.handle,measured=obj.get_measurement())
+        rows.append(row)
+    for top,points in enumerate(lines):
+        if not points:
+            continue
+        points.sort()
+        edge = h if top else 0
+        # Shared patterns need one horizontal chain. Different edge rows get both.
+        if not top or [a for a,_ in points]!=[a for a,_ in lines[0]]:
+            chain = [(0,edge),*points,(w,edge)]
+            for a,b in zip(chain,chain[1:]):
+                put(a,b,(a[0],edge+(1 if top else -1)*7*scale),0)
+        levels = {}
+        for x,z in points:
+            levels.setdefault(z,x)
+        for rank,(z,x) in enumerate(levels.items()):
+            put((w,edge),(x,z),(w+(7+5*rank)*scale,edge),90)
+    # Give the pitch between the outer rows and the width of an open slot.
+    if all(lines):
+        put(lines[0][0],lines[1][0],(-7*scale,0),90)
+    if mount:
+        x,z = (lines[0] or lines[1])[-1]
+        edge = 0 if lines[0] else h
+        put((x-5,edge),(x+5,edge),(x,edge+(-12 if lines[0] else 12)*scale),0)
+    doc.saveas(path)
+
 
 def replace_code(doc,p):
     old=f'FJ.WJJ.{p["height"]-60:g}'

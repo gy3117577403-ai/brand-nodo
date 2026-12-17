@@ -2,6 +2,7 @@
 import math
 
 import ae_outfit
+import ae_mount
 import ae_panels
 import ae_controls
 import ae_entry
@@ -21,13 +22,15 @@ PAD = tuple(k for k in PROFILE["ranges"] if k.startswith("seal"))
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"pad","panels","controls","entry","fastening"} == DEFAULT.keys(), "请检查基础结构设置。")
+    need(isinstance(raw, dict) and raw.keys()-{"mounting","pad","panels","controls","entry","fastening"} == DEFAULT.keys(), "请检查基础结构设置。")
     result = {}
     for k, (lo, hi) in RULE["ranges"].items():
         x = raw[k]
         need(type(x) in (float, int) and (lo <= x <= hi or k in ("door", "mount") and x == 0)
              and (k != "fold" or x in (0, 1, 2)), "板厚、折边或焊点尺寸超出范围。")
         result[k] = round(x, 2)
+    if "mounting" in raw:
+        result["mounting"] = ae_mount.options(raw["mounting"])
     if "fastening" in raw:
         result["fastening"] = ae_fastening.options(raw["fastening"])
     if "entry" in raw:
@@ -75,8 +78,7 @@ def sizing(spec, wrap, panel):
 
 def studs(w, h, cfg):
     # Keep the four historical IDs stable. The centre pair is always 4 and 5.
-    xs = [cfg["edge"], w-cfg["edge"]] + ([w/2] if w >= SIZE["extraStudAt"] else [])
-    return [[x, z] for x in xs for z in (cfg["end"], h-cfg["end"])]
+    return ae_mount.studs(ae_mount.bounds(w,h,cfg), cfg, SIZE["extraStudAt"])
 
 
 def seals(spec, pad, qty):
@@ -109,11 +111,12 @@ def clearance(spec, config, gauge, groups, wrap):
     folded = config["fold"] == 2 if config["fold"] else h > SIZE["foldAbove"]
     t = gauge["mount"]
     back = d-25
-    keep = [[27.5,back-t,17.5,w-27.5,back,h-17.5]]
+    left, base, pw, ph = ae_mount.bounds(w,h,config)
+    keep = [[left,back-t,base,left+pw,back,base+ph]]
     if folded:
-        end = 27.5 if spec["model"]=="AE-202" else 30
-        for x in (27.5,w-28.5-t):
-            keep.append([x,back-config["lip"],end,x+t+1,back,h-end])
+        end = 10 if spec["model"]=="AE-202" else 12.5
+        for x in (left,left+pw-1-t):
+            keep.append([x,back-config["lip"],base+end,x+t+1,back,base+ph-end])
     y, z = 20+config["earthFront"], config["earthBase"]
     for key in ("interior","innerDoor","crossbars"):
         for item in groups.get(key,{}).get("parts",[]):
@@ -135,13 +138,14 @@ def plan(sheet, config, manual=(), stock=None):
     folded = cfg["fold"] == 2 if cfg["fold"] else h > SIZE["foldAbove"]
     positions = studs(w, h, cfg)
     y, z = 20+cfg["earthFront"], cfg["earthBase"]
-    faults = []
-    if cfg["edge"]*2+(40 if w >= SIZE["extraStudAt"] else 20) > w or cfg["end"]*2+32 > h:
-        faults.append("安装板缺口间距不足")
+    rect = ae_mount.bounds(w, h, cfg)
+    left, base, pw, ph = rect
+    faults = list(ae_mount.issues(w,h,rect,positions,cfg))
     if y > d-wrap-7 or z > h-8:
         faults.append("接地螺柱超出侧板")
     if d-25-(cfg["lip"] if folded else gauge["mount"]) < 24:
         faults.append("安装板与前框间距不足")
+    reverse = spec["model"] == "AE-101" and spec["hinge"] == "right"
     for hole in manual:
         face = hole["face"]
 
@@ -149,29 +153,36 @@ def plan(sheet, config, manual=(), stock=None):
             gap = ae_outfit.footprint(hole, u, v)
             return gap <= r+.001 and not hole_checks.allow(
                 hole, code, name, [r,wrap], at=(u,v), gap=gap, limit=r, target="core")
-        if face == "back" and any(near(a,b,6,"stud","靠近安装板螺柱") for a,b in positions):
+        if face == "back" and any(near(w-a if reverse else a,b,6,"stud","靠近安装板螺柱") for a,b in positions):
             faults.append("安装板螺柱靠近孔位 "+hole["id"])
         if face in ("left", "right") and near(d-y,z,5,"earth","靠近接地螺柱"):
             faults.append("接地螺柱靠近孔位 "+hole["id"])
         if face == "mount":
-            u = hole["u"]
-            v = min(hole["v"], h-35-hole["v"])
+            u = pw-hole["u"] if reverse else hole["u"]
+            v = hole["v"]
             rx = hole.get("width", hole.get("diameter", 0))/2
             ry = hole.get("height", hole.get("diameter", 0))/2
-            if v-ry <= cfg["end"]-8 and any(abs(a-27.5-u) <= rx+7 for a,_ in positions):
-                if not hole_checks.allow(hole,"notch","靠近安装板缺口",[positions,cfg["end"],gauge["mount"]],target="core"):
+            # A partial cut can be accepted as an edge notch in the hole review.
+            if "mounting" in cfg and min(u+rx,pw-u+rx,v+ry,ph-v+ry) <= 0:
+                faults.append("安装板尺寸不足，孔位超出板面 "+hole["id"])
+            if any(abs(a-left-u) <= rx+7 and
+                   (v-ry <= b-base+9.5 if b-base < ph/2 else v+ry >= b-base-9.5) for a,b in positions):
+                key = [positions,cfg["end"],gauge["mount"]]
+                if "mounting" in cfg:
+                    key.append(rect)
+                if not hole_checks.allow(hole,"notch","靠近安装板缺口",key,target="core"):
                     faults.append("安装板缺口靠近孔位 "+hole["id"])
-            gap = min(u, w-55-u)-rx
+            gap = min(u, pw-u)-rx
             if folded and gap <= 1+gauge["mount"] and not hole_checks.allow(
                     hole,"fold","靠近安装板折边",[cfg["lip"],gauge["mount"]],gap=gap,limit=1+gauge["mount"],
-                    at=(0 if u <= (w-55)/2 else w-55,hole["v"]),target="core"):
+                    at=(0 if u <= pw/2 else pw,hole["v"]),target="core"):
                 faults.append("安装板折边靠近孔位 "+hole["id"])
     pad = cfg.get("pad") or {k: sheet["linkage"]["settings"].get(k, PROFILE["defaults"][k]) for k in PAD}
     rows = [r for r in sheet["rows"] if not r["depth"] and r.get("code") == SEAL and r.get("seal")]
     slots = list(seals(spec, pad, sum(r["perUnit"] for r in rows))) if spec["model"]=="AE-202" and rows else []
     faults.extend(s["issue"] for s in slots if s["issue"])
     panel = {k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")}
-    return dict(version=1, config=cfg, width=w-SIZE["mountWidth"], height=h-SIZE["mountHeight"],
+    return dict(version=1, config=cfg, width=pw, height=ph, **({"origin":[left,base]} if "mounting" in cfg else {}),
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
@@ -204,6 +215,15 @@ def apply(payload, sheet, config, initial):
     params["openingGeometry"] = openings.MATERIAL_INTERSECTION
     params["structureMachining"] = dict(version=1, studs=value["studs"], earth=value["earth"],
                                         lip=value["config"]["lip"] if value["folded"] else 0)
+    if "origin" in value:
+        # The single-door CAD worker mirrors its entire input at export. The editor
+        # and BOM keep front-view coordinates, including asymmetric stud positions.
+        x,z = value["origin"]
+        if sheet["spec"]["model"] == "AE-101" and sheet["spec"]["hinge"] == "right":
+            w = params["width"]
+            x = w-x-value["width"]
+            params["structureMachining"]["studs"] = [[w-u,v] for u,v in value["studs"]]
+        params["structureMachining"]["plate"] = [x,z,value["width"],value["height"]]
     ae_panels.apply(payload, sheet, value, initial)
 
 
@@ -227,6 +247,20 @@ def describe(plan):
     shape = f"双折边 {c['lip']:g}" if plan["folded"] else "平板"
     pad = plan["pad"]
     notes = (" · 胶 " + "/".join(f"{pad[k]:g}" for k in PAD)) if plan["slots"] else ""
+    if "origin" in plan:
+        x,z = plan["origin"]
+        m = c["mounting"]
+        mode = "四边留量" if m.get("margins") else (
+            ("左上","上中","右上","左中","中心","右中","左下","下中","右下")[m["anchor"]]+"基点 · "+
+            ("固定宽" if m["width"] else "宽随柜")+" / "+("固定高" if m["height"] else "高随柜"))
+        link = "孔位固定" if m.get("fixed") else "孔随板"
+        if m.get("stations"):
+            pitch = "逐点 " + "、".join(f"{'上' if top else '下'} {u:g}/{d:g}" for u,d,top in m["stations"])
+        else:
+            pitch = ("指定" if m["count"] else "自动")+f" · 距板边 {c['edge']-27.5:g} × {c['end']-17.5:g}"
+        return (f"{shape} · {plan['width']:g} × {plan['height']:g} · 左 {x:g} 底 {z:g} · {mode} · {link} · "
+                f"板厚 {plan['gauge']['mount']:g} / 门厚 {plan['gauge']['door']:g} · "
+                f"{len(plan['studs'])} 点 {pitch} · 接地 {c['earthFront']:g} × {c['earthBase']:g}"+notes)
     return (f"{shape} · 板厚 {plan['gauge']['mount']:g} / 门厚 {plan['gauge']['door']:g} · "
             f"{len(plan['studs'])} 点 {c['edge']:g} × {c['end']:g} · 接地 {c['earthFront']:g} × {c['earthBase']:g}"+notes)
 
@@ -277,15 +311,18 @@ def verify_mesh(model, params):
                 if sum(abs((u-x)**2+(v-z)**2-9)<.1 for u,_,v in pts)<12:
                     raise ValueError("弯角件端孔不符。")
     a,b,c = bounds("mount")
-    check(a[1]-a[0],params["width"]-55)
-    check(c[1]-c[0],params["height"]-35)
+    left, base, pw, ph = plan.get("plate", [27.5,17.5,params["width"]-55,params["height"]-35])
+    check(a[0],left)
+    check(c[0],base)
+    check(a[1]-a[0],pw)
+    check(c[1]-c[0],ph)
     check(b[1]-b[0],plan["lip"] or params["thickness"]["mount"])
     # A correct bounding box alone cannot prove an open slot, or its registration.
     corners = {(x,z) for x,_,z in parts["mount"]["vertices"]}
     for x,z in plan["studs"]:
-        lower = z < params["height"]/2
+        lower = z < base+ph/2
         for u in (x-5,x+5):
-            for v in (17.5 if lower else params["height"]-17.5, z+(2.5 if lower else -2.5)):
+            for v in (base if lower else base+ph, z+(2.5 if lower else -2.5)):
                 if not any(abs(x0-u)<.01 and abs(z0-v)<.01 for x0,z0 in corners):
                     raise ValueError("安装板缺口与螺柱未对正。")
     if params["configuration"]["kind"] == "double":

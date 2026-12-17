@@ -159,7 +159,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                 if wall:
                     if min(u, v, w-u, h-v) < 4+dia/2:
                         fail("壁挂孔过于靠近板边")
-                    if any(hypot(u-a, v-b) <= 6+dia/2 for a, b in studs):
+                    if any(hypot(x-a, z-b) <= 6+dia/2 for a, b in studs):
                         fail("避开安装板螺柱")
                 elif min(u, w-2*t-u, v, d-22.6-t-v) < 27:
                     fail("吊装位置过于靠近折边")

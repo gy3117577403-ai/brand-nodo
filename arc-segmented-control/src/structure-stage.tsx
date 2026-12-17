@@ -1,5 +1,6 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import {Focus,Minus,Plus,RotateCcw,Scan} from "lucide-react";
+import {anchorNames,dragBoard} from "./mount-layout";
+import {Move,Focus,Minus,Plus,RotateCcw,Scan} from "lucide-react";
 import * as T from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
 import {disposeTree} from "./fitting-geometry";
@@ -35,6 +36,16 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
     frame=0;
     if(!width||!height)return;
     gpu.render(scene,camera);
+    if(state.detail==="plate"){
+      const {p,spec,pull}=state,[left,base]=p.origin??[27.5,17.5];
+      labels.querySelectorAll<HTMLElement>("[data-board-handle]").forEach(pin=>{
+        const i=Number(pin.dataset.boardHandle);
+        const point=new T.Vector3(left+p.width*(i%3)/2,spec.depth-25-pull-p.gauge.mount,base+p.height*(2-Math.floor(i/3))/2);
+        const {x,y}=screen(point);
+        pin.style.left=x+"px";pin.style.top=y+"px";
+        pin.style.visibility=x<4||x>width-4||y<6||y>height-6?"hidden":"visible";
+      });
+    }
     for(const [el,pt] of [[handle,start],[stamp,reference]] as const){
       if(el===stamp&&(state.detail==="top"||state.detail==="bottom")){
         stamp.removeAttribute("style");continue;
@@ -102,7 +113,10 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
   update(initial);size();
   controls.addEventListener("change",queue);
   const observer=new ResizeObserver(size);observer.observe(canvas);
-  return {update,delta,home,zoom:(n:number)=>{
+  return {update,delta,home,front:()=>{
+    home(false);camera.position.copy(controls.target).add(new T.Vector3(0,-3000,0));
+    controls.update();queue();
+  },zoom:(n:number)=>{
     camera.zoom=T.MathUtils.clamp(camera.zoom*n,.35,35);camera.updateProjectionMatrix();queue();
   },dispose:()=>{
     controls.removeEventListener("change",queue);controls.dispose();observer.disconnect();cancelAnimationFrame(frame);
@@ -117,16 +131,18 @@ export function StructureStage(props:Scene){
   const {spec,p,detail,edit}=props;
   const slot=detail==="top"||detail==="bottom",ground=detail==="earth";
   const editable=edit&&(!slot||p.slots.length>0);
+  const plate=detail==="plate";
+  const [front,straight]=useState(false);
   useLayoutEffect(()=>{
     try{live.current=renderer(canvas.current!,labels.current!,props);}catch{fail(true);}
     return ()=>{live.current?.dispose();live.current=null;};
   },[]);
   useLayoutEffect(()=>{live.current?.update(props);});
-  useLayoutEffect(()=>{close(false);},[detail,spec.width,spec.depth,spec.height]);
+  useLayoutEffect(()=>{close(false);straight(false);},[detail,spec.width,spec.depth,spec.height]);
   return <div className="fit-stage core-stage">
     <canvas ref={canvas} aria-label="基础结构三维细节"/>
     <div ref={labels} className="core-pins" data-slot={slot||undefined}>
-      <button type="button" hidden={!editable} title="拖动调整，方向键微调"
+      <button type="button" hidden={!editable||plate||detail==="stud"&&!!p.config.mounting?.stations} title="拖动调整，方向键微调"
         aria-label={slot?"拖动密封胶":ground?"拖动接地焊点":"拖动安装板焊点"}
         onPointerDown={e=>{
           if(!live.current||!editable||e.button!==0)return;
@@ -148,14 +164,37 @@ export function StructureStage(props:Scene){
           edit(dragCore(detail,spec,p,e.key==="ArrowLeft"?-n:e.key==="ArrowRight"?n:0,
             e.key==="ArrowDown"?-n:e.key==="ArrowUp"?n:0));
         }}><i/></button>
+      {plate&&editable&&anchorNames.map((name,i)=><button type="button" key={i} data-board-handle={i}
+        aria-label={i===4?"移动安装板":"调整安装板"+name} title={i===4?"拖动移动 · 方向键微调":"拖动"+name+"调整尺寸"}
+        onPointerDown={e=>{
+          if(!live.current||e.button!==0)return;
+          grab.current={x:e.clientX,y:e.clientY,initial:props,delta:live.current.delta(),moved:false};
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onLostPointerCapture={()=>{grab.current=null;}}
+        onPointerMove={e=>{
+          const g=grab.current;if(!g||!edit||!e.currentTarget.hasPointerCapture(e.pointerId))return;
+          const [dx,dz]=g.delta(e.clientX-g.x,e.clientY-g.y);
+          if(!g.moved&&Math.abs(dx)+Math.abs(dz)<.4)return;
+          edit(dragBoard(spec,g.initial.p,i,Math.round(dx*2)/2,Math.round(dz*2)/2,!e.altKey),g.moved);
+          g.moved=true;
+        }}
+        onKeyDown={e=>{
+          if(!edit||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+          e.preventDefault();e.stopPropagation();
+          const n=e.shiftKey?1:.1;
+          edit(dragBoard(spec,p,i,e.key==="ArrowLeft"?-n:e.key==="ArrowRight"?n:0,e.key==="ArrowUp"?n:e.key==="ArrowDown"?-n:0));
+        }}>{i===4?<Move/>:<i/>}</button>)}
       <span hidden={!slot&&!ground&&!zoom}>{slot?"原槽 29 × 5":ground?"M6 × 14":"M8 × 32"}</span>
     </div>
     <div className="core-zoom">
+      {plate&&<button type="button" aria-pressed={front} title="正视安装板" aria-label="正视安装板"
+        onClick={()=>{if(front)live.current?.home();else live.current?.front();straight(!front);close(false);}}><Scan/></button>}
       {!slot&&!ground&&<button type="button" aria-label="放大焊点" title="放大焊点" aria-pressed={zoom}
-        onClick={()=>{live.current?.home(!zoom);close(!zoom);}}><Focus/></button>}
+        onClick={()=>{live.current?.home(!zoom);close(!zoom);straight(false);}}><Focus/></button>}
       <button type="button" aria-label="放大" onClick={()=>live.current?.zoom(1.3)}><Plus/></button>
       <button type="button" aria-label="缩小" onClick={()=>live.current?.zoom(1/1.3)}><Minus/></button>
-      <button type="button" aria-label="还原视角" title="还原视角" onClick={()=>{live.current?.home();close(false);}}>{zoom?<Scan/>:<RotateCcw/>}</button>
+      <button type="button" aria-label="还原视角" title="还原视角" onClick={()=>{live.current?.home();close(false);straight(false);}}>{zoom?<Scan/>:<RotateCcw/>}</button>
     </div>
     {error&&<div className="fit-fail" role="alert">未能加载三维细节，请检查浏览器图形加速</div>}
   </div>;
