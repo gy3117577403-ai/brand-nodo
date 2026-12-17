@@ -19,7 +19,7 @@ import "./panel.css";
 
 export type ApplyPanels=(settings:LinkSettings,reselect:boolean)=>Promise<void>;
 export type OpenBom=(draft:Draft,close:()=>void)=>import("react").ReactNode;
-type Props={toBom?:OpenBom;spec:Spec;records:PriceRecord[];close:()=>void;sheet?:Sheet;assembly?:Mount[];source:Sheet;requestError:string;
+type Props={initialVent?:number;toBom?:OpenBom;spec:Spec;records:PriceRecord[];close:()=>void;sheet?:Sheet;assembly?:Mount[];source:Sheet;requestError:string;
   resize:(s:Spec)=>void;onPanels?:ApplyPanels;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[]};
 type Mode="whole"|"door"|"vent"|"holes";
 const modes:[Mode,string][]=[["whole","整柜"],["door","门板"],["vent","通风"],["holes","看孔"]];
@@ -59,13 +59,14 @@ function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],
   return parts;
 }
 
-export function PanelEditor({spec:s,source,records,close,sheet,assembly,manual=[],resize,onPanels,technical,requestError,toBom}:Props){
+export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assembly,manual=[],resize,onPanels,technical,requestError,toBom}:Props){
   const opener=useRef(document.activeElement),base=source.structurePlan!,link=source.linkage!;
   const original=base.config.panels??defaults,dual=s.model==="AE-202",primary=mainFace(s);
   const [draft,transfer]=useState<Draft>();
   const [cfg,update]=useState<PanelSettings>(original);
-  const [page,view]=useState<Mode>("whole"),[active,pick]=useState("l0");
-  const [open,door]=useState(false),[inside,flip]=useState(false),[spread,split]=useState(false);
+  const first=initialVent==null?undefined:original.vents[initialVent];
+  const [page,view]=useState<Mode>(first?"vent":"whole"),[active,pick]=useState(first?"v"+initialVent:"l0");
+  const [open,door]=useState(false),[inside,flip]=useState(first?.kit==="fan"),[spread,split]=useState(false);
   const [otherLeaf,switchLeaf]=useState(false);
   const [busy,pending]=useState(false),[error,fail]=useState("");
   const history=useRef<{cfg:PanelSettings;active:string}[]>([]);

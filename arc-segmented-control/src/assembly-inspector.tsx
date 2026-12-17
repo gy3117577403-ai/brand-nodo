@@ -1,4 +1,5 @@
-import {useId, useRef, useState, type ReactNode} from "react";
+import {useId, useLayoutEffect, useRef, useState, type ReactNode} from "react";
+import {ChevronDown,ChevronUp,X} from "lucide-react";
 import {NumberField} from "./arc/number-field/number-field";
 import {Select} from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -7,38 +8,86 @@ import {assemblySide} from "./assembly-layout";
 import {positionName} from "./hinge-layout";
 import type {Mount} from "./fitting-layout";
 
-const initial = 55;
-const clampShare = (value:number) => Math.max(28, Math.min(72, Math.round(value)));
+const minShare=35;
+const minPanelHeight=128;
 
-// The divider moves locally. Never put view preferences in a cabinet revision.
-export function InspectorSplit({list,properties}:{list:ReactNode;properties:ReactNode}) {
-  const [share,setShare]=useState(initial);
+// Measure the natural field height, not the scroll viewport. A short selection
+// can give space back to the list without a cycle of resize notifications.
+export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,clear}:{
+  list:ReactNode;name?:string;views:ReactNode;fields:ReactNode;actions:ReactNode;
+  minimized:boolean;toggle:()=>void;clear:()=>void;
+}){
+  const root=useRef<HTMLDivElement>(null), panel=useRef<HTMLElement>(null);
+  const [manual,setManual]=useState<number>();
+  const [{height,natural},measure]=useState({height:0,natural:0});
   const top=useId(), bottom=useId();
-  const drag=useRef<{pointer:number; y:number; share:number; height:number} | null>(null);
-  return <div className="asm-split" style={{gridTemplateRows:share+"fr 11px "+(100-share)+"fr"}}>
-    <section id={top} className="asm-catalog" aria-label="装配清单">{list}</section>
+  const open=!!name&&!minimized;
+  const drag=useRef<{pointer:number;y:number;share:number;height:number}|null>(null);
+  const [moving,move]=useState(false);
+  useLayoutEffect(()=>{
+    drag.current=null;move(false);
+    if(!open)return;
+    const parent=root.current!,box=panel.current!;
+    const items=box.querySelectorAll<HTMLElement>(".asm-title,.asm-fields,.asm-actions");
+    const update=()=>{
+      const height=parent.clientHeight-11;
+      const natural=Array.from(items).reduce((sum,el)=>sum+el.offsetHeight,0);
+      measure(prev=>prev.height===height&&prev.natural===natural?prev:{height,natural});
+    };
+    update();
+    const observer=new ResizeObserver(update);
+    observer.observe(parent);
+    items.forEach(el=>observer.observe(el));
+    return ()=>observer.disconnect();
+  },[name,open,!!actions]);
+  const maxShare=height>0?Math.max(minShare,Math.min(86,Math.floor(100-minPanelHeight*100/height))):72;
+  const clampShare=(n:number)=>Math.max(minShare,Math.min(maxShare,Math.round(n)));
+  const share=clampShare(manual??(height>0?Math.floor(100-natural*100/height):minShare));
+  const size=open?Math.floor(height*(100-share)/100):name?40:0;
+  return <div ref={root} className="asm-split" data-moving={moving||undefined}
+    style={{gridTemplateRows:"minmax(0,1fr) "+(open?11:0)+"px "+size+"px"}}>
+    <section id={top} className="asm-catalog" aria-label="装配清单"
+      onClick={e=>{if(e.target===e.currentTarget)clear();}}>{list}</section>
     <div className="asm-divider" role="separator" aria-orientation="horizontal" aria-label="调整清单和属性高度"
-      aria-controls={top+" "+bottom} aria-valuemin={28} aria-valuemax={72} aria-valuenow={share}
-      aria-valuetext={"清单 "+share+"%，属性 "+(100-share)+"%"} tabIndex={0}
-      title="上下拖动调整高度，双击还原"
+      aria-controls={top+" "+bottom} aria-valuemin={minShare} aria-valuemax={maxShare} aria-valuenow={share}
+      aria-valuetext={"清单 "+share+"%，属性 "+(100-share)+"%"} hidden={!open} tabIndex={open?0:-1}
+      title="上下拖动调整高度，双击自动适应内容"
       onPointerDown={e=>{
-        if(!e.isPrimary||e.button!==0)return;
-        const el=e.currentTarget;
-        drag.current={pointer:e.pointerId,y:e.clientY,share,height:Math.max(1,el.parentElement!.clientHeight-el.offsetHeight)};
-        el.setPointerCapture(e.pointerId);
+        if(!e.isPrimary||e.button!==0||height<=0)return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current={pointer:e.pointerId,y:e.clientY,share,height};
+        move(true);
       }}
       onPointerMove={e=>{
         const a=drag.current;
-        if(a&&a.pointer===e.pointerId)setShare(clampShare(a.share+(e.clientY-a.y)*100/a.height));
+        if(a?.pointer===e.pointerId)setManual(clampShare(a.share+(e.clientY-a.y)*100/a.height));
       }}
-      onLostPointerCapture={()=>{drag.current=null;}}
-      onDoubleClick={()=>setShare(initial)}
+      onLostPointerCapture={()=>{drag.current=null;move(false);}}
+      onDoubleClick={()=>setManual(undefined)}
       onKeyDown={e=>{
+        if(e.key==="Enter"){e.preventDefault();setManual(undefined);return;}
         const by=e.shiftKey?10:2;
-        const next=({ArrowUp:share-by,ArrowDown:share+by,Home:28,End:72,Enter:initial} as Record<string,number>)[e.key];
-        if(next!==undefined){e.preventDefault();setShare(clampShare(next));}
+        const next=({ArrowUp:share-by,ArrowDown:share+by,Home:minShare,End:maxShare} as Record<string,number>)[e.key];
+        if(next!==undefined){e.preventDefault();setManual(clampShare(next));}
       }}/>
-    <section id={bottom} className="asm-properties" aria-label="装配属性">{properties}</section>
+    <section ref={panel} className="asm-properties" aria-label="装配属性" aria-hidden={!name} inert={!name}
+      data-minimized={minimized||undefined}>
+      {name&&<>
+        <div className="asm-title">
+          <strong>属性</strong><span className="asm-name" title={name}>{name}</span>
+          {open&&views}
+          <button type="button" className="asm-fold" aria-controls={bottom} aria-expanded={open}
+            aria-label={open?"收起属性":"展开属性"} title={open?"收起属性":"展开属性"} onClick={toggle}>
+            {open?<ChevronDown/>:<ChevronUp/>}
+          </button>
+          <button type="button" className="asm-close" aria-label="关闭属性并取消选择" title="关闭属性并取消选择" onClick={clear}><X/></button>
+        </div>
+        <div id={bottom} className="asm-body-panel" hidden={!open}>
+          <div className="asm-content" key={name}><div className="asm-fields">{fields}</div></div>
+          {actions}
+        </div>
+      </>}
+    </section>
   </div>;
 }
 

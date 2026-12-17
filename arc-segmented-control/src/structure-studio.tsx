@@ -22,7 +22,7 @@ import "./entry.css";
 
 export type ApplyStructure=(settings:LinkSettings,controls?:boolean|"entry")=>Promise<void>;
 type Props={initial:Spec;records:PriceRecord[];close:()=>void;sheet?:Sheet;assembly?:Mount[];
-  entry?:number;device?:string;controls?:boolean;panels?:boolean;toBom?:OpenBom;onPanels?:ApplyPanels;apply?:ApplyStructure;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[];start?:CoreView};
+  entry?:number;device?:string;controls?:boolean;panels?:boolean;initialVent?:number;toBom?:OpenBom;onPanels?:ApplyPanels;apply?:ApplyStructure;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[];start?:CoreView};
 const title="基础结构";
 const views:[CoreView,string][]=[["cabinet","整柜"],["plate","安装板"],["stud","看焊点"],["slot","看槽口"]];
 const errorText=(e:unknown)=>e instanceof Error?e.message:"请重新读取基础结构";

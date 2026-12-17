@@ -60,7 +60,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [mode,setMode]=useState<"normal"|"through"|"solo">("normal");
   const [focus,zoom]=useState(0);
   const locate=()=>zoom(n=>n+1);
-  const [cleared,clear]=useState(false);
+  const [minimized,minimize]=useState(false);
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
   const [controls,showControls]=useState<string>();
@@ -105,6 +105,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const art=work?.config.lock.kind;
   const diagram=!!art&&["MS705","MS713-C","MS830"].includes(art);
   const onDiagram=diagram&&key==="diagram";
+  const ventIndex=engineering&&/^panel\/v\d+$/.test(key)?Number(key.slice(7)):-1;
+  const onVent=!!work?.config.vents[ventIndex];
   const showFoam=editing?page==="foam":!!foam&&key==="foam";
   useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
   useEffect(()=>{
@@ -114,12 +116,14 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     }
   },[focusItem]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
-  const selected=showFoam||onDiagram||engineering&&(cleared&&!key||key.startsWith("row/"))?undefined:mounts.find(m=>m.id===(engineering?key:selectedId||id)) ??
+  // Engineering starts with the whole cabinet. Only an explicit pick opens its inspector.
+  const selected=showFoam||onDiagram?undefined:engineering?mounts.find(m=>m.id===key):
+    mounts.find(m=>m.id===(selectedId||id)) ??
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
   const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&(!group||!!engineering));
-  const ids=onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
-  const inspection=engineering?{ids,focus,locate,hover,through:mode==="through",isolate:mode==="solo"}:undefined;
+  const ids=onVent?[key]:onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const inspection=engineering?{ids,focus,locate,hover,minimized,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
   const motion=showHinge?motionIssues(spec,mounts,angles):new Map<string,string>();
@@ -135,7 +139,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     const m=mounts.find(m=>m.id===key);
     if(editingFix&&!m?.fix)return;
     if(engineering){
-      clear(!key);asGroup(multiple);
+      minimize(false);asGroup(multiple);
       if(!key){setMode("normal");preview(undefined);}
       if(key)collapse(false);
       if(m?.hardware==="hinge")view("cabinet");
@@ -161,8 +165,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    if(key&&!onDiagram&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
-      pick(diagram?"diagram":mounts.find(m=>kindOf(m))?.id??"");
+    if(key&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+      pick("");
     }else if(key==="foam"&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
     preview(undefined);
   },[sheet,refreshing,status]);
@@ -324,8 +328,9 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
         <AssemblyList editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+          minimized={minimized} toggle={()=>minimize(!minimized)}
           total={<>{loading?"装配中…":placed+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
-            {!!review&&<span>待核对 {review}</span>}</>}
+            {!!review&&<span className="asm-alert-count">待核对 {review}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}
           panels={()=>showPanels(true)} disabled={!!refreshing}
@@ -405,7 +410,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showFloor(undefined)}/>}
     {controls&&<StructureStudio controls device={controls} initial={spec} records={records} sheet={sheet} assembly={mounts}
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showControls(undefined)}/>}
-    {panels&&<StructureStudio panels initial={spec} records={records} sheet={sheet} assembly={mounts}
+    {panels&&<StructureStudio panels initialVent={onVent?ventIndex:undefined} initial={spec} records={records} sheet={sheet} assembly={mounts}
       onPanels={onPanels} technical={onFixing} manual={manualHoles} close={()=>showPanels(false)}/>}
     {core&&<StructureStudio initial={spec} records={records} sheet={sheet} assembly={mounts}
       apply={onStructure} technical={onFixing} manual={manualHoles} close={()=>showCore(false)}/>}

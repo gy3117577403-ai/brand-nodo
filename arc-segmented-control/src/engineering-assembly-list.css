@@ -20,7 +20,18 @@
 }
 .asm-list,.asm-split,.asm-catalog,.asm-properties { min-width:0; min-height:0; }
 .asm-list { flex:1; height:100%; }
-.asm-split { display:grid; height:100%; grid-template-columns:minmax(0,1fr); }
+.asm-split { display:grid; height:100%; grid-template-columns:minmax(0,1fr); overflow:hidden; }
+@media (prefers-reduced-motion:no-preference) {
+  .asm-split:not([data-moving]) { transition:grid-template-rows .2s cubic-bezier(.22,.75,.27,1); }
+}
+.asm-split[data-moving] { user-select:none; cursor:row-resize; }
+.asm-split [hidden] { display:none; }
+.asm-split .asm-divider[hidden] { display:none; }
+.asm-catalog,.asm-properties,.asm-body-panel { overflow:hidden; }
+.asm-body-panel { min-height:0; flex:1; display:flex; flex-direction:column; }
+.asm-catalog { --asm-tools:62px; --asm-gap:12px; }
+.asm-properties { grid-row:3; }
+.asm-properties[data-minimized] { border-top:1px solid var(--asm-edge); }
 .asm-catalog,.asm-properties { display:flex; flex-direction:column; }
 .asm-scroll,.asm-content {
   flex:1; min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain;
@@ -32,7 +43,9 @@
 }
 .asm-title strong { flex:none; font-size:14px; font-weight:650; color:var(--asm-ink); }
 .asm-count,.asm-name { min-width:0; color:var(--asm-quiet); font-size:12px; }
-.asm-count span { display:block; color:var(--asm-alert); }
+.asm-count { display:flex; align-items:center; flex-wrap:wrap; column-gap:7px; line-height:16px; }
+.asm-count span { white-space:nowrap; }
+.asm-count .asm-alert-count { color:var(--asm-alert); }
 .asm-scroll { display:flex; flex-direction:column; }
 .asm-scroll>* { flex:none; }
 .asm-name,.asm-columns span,.asm-row .asm-pick span,.asm-row .asm-pick b {
@@ -51,28 +64,55 @@
   content:""; width:5px; height:5px; border-right:1.5px solid; border-bottom:1.5px solid;
   transform:translateY(-1px) rotate(45deg); margin:0 2px;
 }
+.asm-row { position:relative; }
 .asm-columns,.auto-shell .asm-list .asm-row button.asm-pick {
-  display:grid; grid-template-columns:minmax(0,1fr) 52px 46px; gap:4px; align-items:center;
+  display:grid; grid-template-columns:minmax(0,1fr) 43px 36px var(--asm-tools); gap:3px; align-items:center;
   padding:0 var(--asm-gap); text-align:left; border:0; border-radius:0; width:100%;
 }
 .asm-columns {
-  min-height:29px; font-size:12px; color:var(--asm-quiet);
+  min-height:29px; flex:none; font-size:12px; color:var(--asm-quiet);
   background:var(--asm-faint); border-block:1px solid var(--asm-edge);
 }
 .asm-columns span:nth-child(2),.asm-pick span:nth-child(2) { text-align:center; }
-.asm-columns span:last-child,.asm-pick span:last-child { text-align:right; }
+.asm-columns span:nth-child(3),.asm-pick span:last-child { text-align:right; }
+.asm-columns span:last-child { text-align:center; padding-left:5px; }
+.asm-row-tools {
+  position:absolute; right:var(--asm-gap); top:0; bottom:0; width:var(--asm-tools);
+  display:flex; justify-content:flex-end; align-items:center; visibility:hidden; opacity:0;
+}
+.asm-row:is(:hover,:focus-within,[data-selected]) .asm-row-tools { visibility:visible;opacity:1; }
+@media (hover:none) { .asm-row .asm-row-tools { visibility:visible; opacity:1; } }
+.auto-shell .asm-row-tools button {
+  display:inline-flex; justify-content:center; align-items:center; min-height:28px; white-space:nowrap;
+  padding:0 4px; font:inherit; font-size:12px; border:0; border-radius:5px;
+  background:transparent; color:var(--asm-quiet);
+}
+.auto-shell .asm-row-tools .asm-more { font-size:16px; letter-spacing:1px; font-weight:700; width:25px; }
+.auto-shell .asm-row-tools .asm-parent { color:var(--asm-accent); }
+.auto-shell .asm-row-tools button:is(:hover,:focus-visible,[data-state="open"]) {
+  background:var(--asm-paper);color:var(--asm-violet);
+}
+.auto-shell .asm-row-tools button.asm-delete:is(:hover,:focus-visible) {
+  color:var(--asm-danger);background:color-mix(in srgb,var(--asm-danger) 9%,var(--asm-paper));
+}
+.asm-row:has(.asm-row-tools:hover) .asm-pick:not([aria-pressed="true"]) { background:var(--asm-faint); }
+.asm-list button:focus-visible { outline:2px solid var(--asm-violet); outline-offset:-2px; }
+.asm-deleted { display:flex; gap:8px; padding:5px 12px; background:var(--asm-faint); border-top:1px solid var(--asm-edge);
+  color:var(--asm-ink); align-items:center; font-size:12px; }
+.asm-deleted span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.auto-shell .asm-deleted button { padding:5px 0; margin-left:auto; flex:none; font-size:12px; color:var(--asm-accent); }
 .auto-shell .asm-list .asm-row button.asm-pick {
   height:36px; color:var(--asm-ink); font-size:13px; line-height:1.35; font-weight:500;
   transition:color .12s,background-color .12s;
 }
-.asm-pick span:first-child { display:flex; align-items:baseline; gap:7px; }
+.asm-pick span:first-child { display:flex; align-items:baseline; gap:4px; }
 .asm-pick b { font-weight:inherit; }
 .asm-pick small { flex:none; font-size:12px; font-weight:400; }
 .asm-pick span:nth-child(2) { color:var(--asm-quiet); font-size:12px; font-weight:400; }
 .asm-pick span:last-child { font-variant-numeric:tabular-nums; }
-.asm-row[data-child] .asm-pick span:first-child { padding-left:18px; position:relative; }
+.asm-row[data-child] .asm-pick span:first-child { padding-left:13px; position:relative; }
 .asm-row[data-child] .asm-pick span:first-child::before {
-  content:""; position:absolute; left:5px; top:0; height:50%; width:7px; border:solid var(--asm-edge);
+  content:""; position:absolute; left:2px; top:0; height:50%; width:6px; border:solid var(--asm-edge);
   border-width:0 0 1px 1px; border-bottom-left-radius:3px;
 }
 .auto-shell .asm-list .asm-row button.asm-pick:hover:not(:disabled) { background:var(--asm-faint); color:var(--asm-violet); }
@@ -93,13 +133,22 @@
 .asm-divider::after { width:34px; height:4px; border-radius:5px; box-shadow:0 0 0 3px var(--asm-paper); }
 .asm-divider:is(:hover,:focus-visible,:active)::after { background:var(--asm-violet); }
 .asm-divider:is(:focus-visible,:active)::before { background:var(--asm-violet); }
-.asm-properties .asm-title { border-bottom:1px solid var(--asm-edge); min-height:37px; padding-block:2px 5px; }
+
 .asm-views,.asm-actions,.asm-removed>div,.asm-no-lock,.asm-summary>div,.asm-bottom {
   display:flex; align-items:center; justify-content:space-between; gap:4px;
 }
 .auto-shell .asm-views button { color:var(--asm-quiet); padding-inline:4px; min-height:26px; }
 .auto-shell .asm-list .asm-views button[aria-pressed="true"] { color:var(--asm-violet); background:var(--asm-tint); }
-.asm-content { padding:7px var(--asm-gap) 10px; }
+.asm-fields { padding:7px var(--asm-gap) 10px; display:flow-root; }
+.asm-properties .asm-title { gap:2px; padding:3px 4px 4px 11px; min-height:39px; border-bottom:1px solid var(--asm-edge); }
+.asm-properties .asm-name { flex:1; margin-left:3px; color:var(--asm-quiet); }
+.auto-shell .asm-properties .asm-views { gap:0; }
+.auto-shell .asm-properties .asm-views button { padding-inline:4px; }
+.auto-shell .asm-properties .asm-title :is(.asm-fold,.asm-close) {
+  display:grid;place-items:center; width:24px;min-height:26px;flex:none;padding:0; color:var(--asm-quiet);
+}
+.auto-shell .asm-properties .asm-title :is(.asm-fold,.asm-close):hover {color:var(--asm-violet); background:var(--asm-tint);}
+.asm-title :is(.asm-fold,.asm-close) svg {width:15px;height:15px;}
 .asm-content .asm-pair,.asm-content .lock-settings>div,.asm-content .lock-settings label {
   display:flex; gap:8px; align-items:center; justify-content:space-between;
   min-width:0; min-height:34px; padding:2px 0; color:var(--asm-quiet); font-size:13px;
@@ -151,7 +200,6 @@
 .asm-basis summary,.asm-removed summary { cursor:pointer; padding:8px 0; }
 .asm-removed summary { padding-inline:var(--asm-gap); }
 .asm-basis>div { margin-bottom:4px; }
-.asm-idle { margin:auto; color:var(--asm-quiet); padding:12px; font-size:13px; }
 .asm-summary { padding:5px var(--asm-gap) 9px; background:var(--asm-faint); color:var(--asm-accent); }
 .asm-summary b { margin-right:auto; }
 .asm-summary small { display:block; font-size:12px; margin-block:2px; }
@@ -189,6 +237,8 @@
 .asm-dialog.eng-config-dialog.arc-workbench-theme {width:min(494px,calc(100vw - 28px))}
 .asm-dialog .asm-body {display:grid;gap:14px;max-height:calc(100dvh - 240px);overflow:auto;padding:2px}
 .asm-body p {margin:0;font-size:13px;line-height:1.65}
+.asm-dialog.eng-config-dialog footer button[data-delete]:not(:disabled) { background:#b53532; color:#fff; border-color:#b53532; }
+.asm-dialog.eng-config-dialog footer button[data-delete]:hover:not(:disabled) { background:#9d2926; }
 .asm-dialog footer {display:flex;gap:9px;justify-content:flex-end;margin-top:17px}
 .asm-dialog footer button {min-height:40px}
 .asm-variants {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}

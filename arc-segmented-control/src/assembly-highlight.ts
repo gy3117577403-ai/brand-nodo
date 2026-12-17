@@ -5,7 +5,7 @@ import {kindOf,lockPattern} from "./lock-pattern";
 import type {Doors} from "./fitting-geometry";
 
 export type Inspection = {
-  ids:string[]; hover?:string; through:boolean; isolate:boolean; focus:number;
+  ids:string[]; hover?:string; through:boolean; isolate:boolean; focus:number; minimized?:boolean;
   locate:()=>void;
 };
 
@@ -45,9 +45,12 @@ export function selectionPass(){
     }
     const foam=state.ids.includes("foam");
     if(foam||!state.isolate&&state.hover==="foam")for(const o of paths)add(o,foam?violet:hover,foam);
-    const drawing=state.ids.includes("diagram");
-    if(drawing||!state.isolate&&state.hover==="diagram")base.traverseVisible(o=>{
-      if(o.userData.pick==="l0")add(o,drawing?violet:hover,drawing);
+    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v"));
+    if(panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
+      const key=o.userData.pick;
+      if(!key)return;
+      const id=key==="l0"?"diagram":"panel/"+key;
+      if(id===panel||!state.isolate&&state.hover===id)add(o,id===panel?violet:hover,id===panel);
     });
     return bounds;
   }

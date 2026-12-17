@@ -38,19 +38,33 @@ async page=>{
     let hinges=(h<600?2:h>1000?4:3)*(dual?2:1),expected=standard,locks=1,foam=true;
     check(sheet.hingePlan.count===hinges&&sheet.lockPlan[0].kind===standard&&sheet.spec.height===h&&
       sheet.spec.width===width&&sheet.spec.depth===d&&(dual?sheet.spec.model==="AE-202":sheet.spec.hinge===(side==="L"?"left":"right")),"规格与标配不符");
-    await row(standard).click();
+    const settle=()=>board.locator(".asm-split").evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})));
+    });
+    await row(standard).hover();
+    check(!await properties.isVisible()&&await catalog.locator(".asm-delete:visible").count()===1,"悬停应只显示行操作");
+    await row(standard).click();await settle();
     const before=await row(standard).boundingBox();
     check(await catalog.locator("img,canvas,svg").count()===0&&await properties.getByRole("combobox",exact("更换锁型")).isVisible(),"清单和属性未分离");
+    await button("收起属性",properties).click();await settle();
+    check(await button("展开属性",properties).isVisible()&&await row(standard).getAttribute("aria-pressed")==="true","收起后应保留选择");
+    await button("展开属性",properties).click();await settle();
+    await button("关闭属性并取消选择",properties).click();await settle();
+    check(!await properties.isVisible()&&await catalog.locator(".asm-pick[aria-pressed=true]").count()===0,"关闭后清单未复原");
     await row("铰链").click({button:"right"});
     await page.getByRole("menuitem",exact("定位")).waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("menu").waitFor({state:"hidden"});
     check(await row("铰链").getAttribute("aria-pressed")==="true"&&Math.abs((await row(standard).boundingBox()).y-before.y)<1,"菜单关闭后选中丢失或清单跳动");
     const split=board.getByRole("separator",exact("调整清单和属性高度"));
-    await split.press("ArrowUp");
-    check(await split.getAttribute("aria-valuenow")==="53","调整属性栏高度失败");
+    await settle();
+    const share=Number(await split.getAttribute("aria-valuenow"));
+    check(share>=35,"属性栏超高");
+    await split.press(share<=36?"ArrowDown":"ArrowUp");
+    check(Math.abs(Number(await split.getAttribute("aria-valuenow"))-share)===2,"调整属性栏高度失败");
     await split.press("Enter");
-    check(await split.getAttribute("aria-valuenow")==="55","还原属性栏高度失败");
+    check(Number(await split.getAttribute("aria-valuenow"))===share,"还原属性栏高度失败");
     await row(standard).click();
     async function apply(label="应用到本柜"){
       const ok=button(label,dialog);
@@ -70,17 +84,56 @@ async page=>{
       await page.getByRole("option",{name:label}).click();
       await apply();
     }else if(["L4","D1"].includes(key)){
-      await button("移除",board).click();
+      if(dual)await catalog.locator(".asm-row[data-selected] .asm-delete").click();
+      else await row(standard).press("Delete");
       if(dual)await dialog.getByRole("button",{name:/本柜不装锁/}).click();
-      await apply("确认移除");locks=0;expected="";
+      await apply("确认删除");locks=0;expected="";
     }else if(["L5","R1","D5"].includes(key)){
       await row("铰链").click();await button("修改数量",board).click();
       hinges=3*(dual?2:1);
       await dialog.getByRole("spinbutton").fill("3");
       await apply();
     }else if(key==="R2"){
-      await row("发泡条").click();await button("移除发泡条",board).click();
-      await apply("确认移除");foam=false;
+      await row("发泡条").hover();await button("删除发泡条 R6",catalog).click();
+      await apply("确认删除");foam=false;
+    }
+    if(key==="L3"){
+      await row("上锁杆").click();
+      check(await catalog.locator(".asm-row[data-selected] .asm-delete").count()===0,"联动锁杆不应被单独删除");
+      await catalog.locator(".asm-row[data-selected] .asm-parent").click();
+      await button("MS821 大锁更多操作",catalog).click();
+      await page.getByRole("menuitem",exact("删除")).click();
+      await dialog.getByRole("button",{name:/本柜不装锁/}).click();
+      await apply("确认删除");
+      check(!sheet.lockPlan.length&&!sheet.rows.some(r=>r.rod)&&!await properties.isVisible(),"大锁删除后残留联动件或属性");
+      const reverted=page.waitForResponse(r=>r.url()===base+"/assembly");
+      await button("撤销删除",board).click();
+      sheet=await (await reverted).json();
+      await row("MS821").waitFor();
+    }
+    if(key==="L4"){
+      await button("组件设置",board).click();
+      await button("门板与通风",dialog).click();
+      await dialog.getByRole("button",{name:/风机与滤网/}).click();
+      await button("添加通风件",dialog).click();
+      const saveVent=async()=>{
+        const updated=page.waitForResponse(r=>r.url()===base+"/assembly");
+        await button("应用到工程",dialog).click();
+        sheet=await (await updated).json();
+        await dialog.waitFor({state:"hidden"});
+      };
+      await saveVent();
+      await row("9801A").click();
+      await properties.getByText("已开 · 5 孔").waitFor();
+      check(sheet.structurePlan.panels.kits.some(v=>v.name.includes("8025")),"风机漏项");
+      await button("更换与定位",properties).click();
+      await dialog.getByRole("combobox",exact("通风规格")).selectOption("1");
+      await saveVent();
+      await row("9802A").click();
+      check(sheet.structurePlan.panels.kits.length===1&&sheet.structurePlan.panels.holes.length===5,"换型后配套件或孔数不符");
+      await button("删除",properties).click();
+      await apply("确认删除");
+      check(!sheet.structurePlan.panels.kits.length&&!sheet.structurePlan.panels.holes.length,"删除通风件后残留配套件或孔");
     }
     const holes=locks*(expected==="MS821"?3:1);
     const verify=(s,stage)=>{
@@ -114,7 +167,7 @@ async page=>{
     check(JSON.stringify(rows(sheet))===JSON.stringify(rows(bom)),"归档 BOM 与试装不一致");
     await row("铰链").click();
     await board.getByRole("group",exact("选择装配位置")).waitFor();
-    check(await properties.getByRole("spinbutton").count()===0&&await button("移除",properties).count()===0,"归档应只读");
+    check(await properties.getByRole("spinbutton").count()===0&&await button("删除",properties).count()===0&&await catalog.locator(".asm-delete").count()===0,"归档应只读");
     check(await board.locator(".asm-members button").count()===hinges+1,"分组错误");
     await button(dual?"左上":"上",board).click();
     await button("隔离",board).click();await button("还原",board).click();

@@ -169,6 +169,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [trial,setTrial] = useState<string>();
   const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
+  useEffect(()=>selectTrial(""),[taskId]);
   const replaceRef=useRef<(id:string)=>void>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
@@ -616,6 +617,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   function openRevision(value: string) {
     if (!discardPendingManual()) return;
+    selectTrial("");
     setPendingView(undefined);
     setGenerateFor(undefined);
     if (requestedMode === "audit") setModelMode("cabinet");

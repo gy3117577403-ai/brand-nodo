@@ -692,6 +692,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         if(!obj.visible)return false;
         if(obj.userData.item)target=obj.userData.item;
         if(obj.userData.pick==="l0")target="diagram";
+        if(/^v\d+$/.test(obj.userData.pick))target="panel/"+obj.userData.pick;
       }
       return !solo||!!props.inspection?.ids.includes(target);
     })?.object;
@@ -715,6 +716,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (node.userData.entry!=null) surface="entry/"+node.userData.entry;
       if (node.userData.pick) surface="panel/"+node.userData.pick;
       if (props.inspection&&node.userData.pick==="l0")hit="diagram";
+      if (props.inspection&&/^v\d+$/.test(node.userData.pick))hit=surface;
       if (node.userData.hand) hand = node.userData.hand;
       node = node.parent;
     }
@@ -732,8 +734,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const local = item?.crossbar?new T.Vector3():item?.interior&&props.onInside?insidePlane(ray.ray,item.interior):canFix(item)&&item ? fixingPlane(ray.ray,item) : canShift(item)?new T.Vector3() : item && doors[item.hand] && onDoor(doors[item.hand]!);
     const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item) || canFix(item)) && item && local ? "move" : props.insideView?.flat||props.crossView==="front"||props.crossView==="side" ? "pan" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
-    if (item && (!kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
-    if(hit==="foam"||hit==="diagram")props.select(hit);
+    if (item && (props.inspection?.minimized || !kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
+    if(hit==="foam"||hit==="diagram"||hit?.startsWith("panel/v"))props.select(hit);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
   }
   function move(e: PointerEvent) {
@@ -881,7 +883,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     cast(event as PointerEvent);
     let o:T.Object3D|null=pickAt(event as PointerEvent)??null;
     while(o){
-      if(o.userData.item||o.userData.pick==="l0"){props.inspection.locate();break;}
+      if(o.userData.item||o.userData.pick==="l0"||/^v\d+$/.test(o.userData.pick)){props.inspection.locate();break;}
       o=o.parent;
     }
   };
