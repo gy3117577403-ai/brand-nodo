@@ -99,12 +99,12 @@ def order_resource(case, menu, author="", *, units=None, subject=""):
 # actions and endpoints stay closed until their own reviewed projection exists.
 WRITES = {
     "receiveProduction": ("生产管理", "生产"), "step": ("生产管理", "生产"),
-    "inspect": ("质量管理", "检验"), "ship": ("发货管理", "发货"),
+    "receiveQuality": ("质量管理", "检验"), "inspect": ("质量管理", "检验"), "ship": ("发货管理", "发货"),
     "take": ("技术交接", "设计"), "finish": ("技术交接", "设计"), "return": ("技术交接", "设计"),
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),
-    "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"), "receipt": ("订单管理", "登记签收"),
-    "edit": ("订单管理", "编辑"), "due": ("订单管理", "编辑"), "submit": ("订单管理", "编辑"),
+    "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"),
+    "edit": ("订单管理", "编辑"), "submit": ("订单管理", "编辑"),
     "signContract": ("合同管理", "确认签订"),
 }
 

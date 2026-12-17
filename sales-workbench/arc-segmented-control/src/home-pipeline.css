@@ -85,12 +85,61 @@
   padding: 0 var(--home-card-inset) 10px;
 }
 
-.pipeline-content-production { grid-template-rows: minmax(0, 1fr); }
-.pipeline-content-production[data-order-view="board"] {
+/* Keep the full ledger and its own scroll area inside the workbench card. */
+#home-pipeline .home-pipeline:has(.pipeline-ledger:not([hidden])) {
+  block-size: auto;
+  container-type: inline-size;
+}
+#home-pipeline .home-pipeline:has(.pipeline-ledger:not([hidden])) .pipeline-tabs {
+  block-size: auto;
+  grid-template-rows: auto auto;
+}
+#home-pipeline .pipeline-ledger { min-width: 0; }
+#home-order-slot #project-workbench {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+#home-order-slot .page {
+  grid-template-rows: auto;
+  padding: 0;
+  gap: 0;
+}
+#home-order-slot .page > .page-heading { display: none; }
+#home-order-slot .page > .workarea { max-width: none; }
+#home-order-slot .page .table-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pipeline-ledger[data-order-view="board"] #home-order-slot :is(#order-fields, .ol-tool[aria-label="列设置"], .order-ledger thead),
+.pipeline-ledger:has(.order-flow-viewport) #home-order-slot .table-scroll {
+  display: none;
+}
+.pipeline-ledger:has(.order-flow-viewport) #home-order-slot .table-panel { grid-template-rows: auto; }
+.pipeline-ledger:has(.order-flow-viewport) #home-order-slot .workarea:not(.has-detail) > .detail-slot { display: none; }
+.pipeline-ledger .order-flow-tools { justify-content: flex-end; }
+.pipeline-ledger .order-flow-viewport { max-block-size: clamp(270px, 48dvh, 560px); }
+#home-order-slot .page .queue-header { padding-inline: var(--home-card-inset); }
+#home-order-slot .page .table-scroll {
+  max-block-size: clamp(270px, 48dvh, 560px);
+  overscroll-behavior-y: auto;
+}
+#home-order-tools { min-width: 0; }
+#home-order-tools .sales-tools { flex-wrap: wrap; }
+#home-order-tools .button { min-height: 32px; }
+@container (max-width: 700px) {
+  #home-order-slot .order-list-tools { flex-wrap: wrap; }
+  #home-order-slot .order-list-search { flex: 1 1 168px; width: auto; }
+}
+
+.pipeline-content-production {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0;
 }
+.pipeline-content.pipeline-content-production { grid-template-rows: auto minmax(0, 1fr); }
 
 .pipeline-stages {
   --surface: var(--well);
@@ -217,19 +266,6 @@
   white-space: nowrap;
 }
 
-.pipeline-neighbor-steps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-}
-
-.pipeline-neighbor-steps li { display: inline-flex; align-items: center; gap: 6px; }
-.pipeline-neighbor-steps svg { flex: none; }
-
 .pipeline-content-production .pipeline-progress {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -255,7 +291,6 @@
 
 @media (width > 620px) {
   .pipeline-content-opportunity .pipeline-table td { height: 56px; }
-  .pipeline-content-production .pipeline-table td { height: 84px; }
 }
 
 .pipeline-order-dialog.arc-workbench-theme {
@@ -320,26 +355,6 @@
     padding-inline-start: 0;
     text-align: right;
   }
-  .pipeline-content-production .pipeline-table th button { padding-inline: 6px; }
-  .pipeline-content-production .pipeline-order-identity { gap: 3px; }
-  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
-    display: grid;
-    grid-template-areas:
-      "identity amount"
-      "steps steps"
-      "due progress";
-    grid-template-columns: minmax(0, 1fr) auto;
-    min-block-size: 84px;
-    padding-block: 8px;
-    gap: 5px 8px;
-  }
-  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity)::after { content: none; }
-  .pipeline-content-production td[data-primary] { grid-area: identity; }
-  .pipeline-content-production td[data-label="阶段 / 工序"] { grid-area: steps; }
-  .pipeline-content-production td[data-label="计划交期"] { grid-area: due; }
-  .pipeline-content-production td[data-label="订单金额"] { grid-area: amount; }
-  .pipeline-content-production td[data-label="完成进度"] { grid-area: progress; }
-  .pipeline-content-production td[data-label="订单金额"] { padding-inline-start: 0; }
 }
 
 @media (max-width: 360px) {
@@ -362,12 +377,5 @@
       "identity identity"
       "stage amount"
       "process process";
-  }
-  .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity) {
-    grid-template-areas:
-      "identity identity"
-      "steps steps"
-      "due amount"
-      "progress progress";
   }
 }

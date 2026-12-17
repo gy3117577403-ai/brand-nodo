@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import catalog from "./quote-product-catalog.json";
@@ -97,22 +97,40 @@ function readSaved(quoteKey: string): SavedDiscounts {
   return stored && typeof stored === "object" ? stored : {};
 }
 
+function savedLineFactor(quoteKey: string, saved: SavedDiscounts, groupKey: string, line: DiscountLine, inheritedKey: string) {
+  const current = saved.lines?.[line.key];
+  const previous = legacyKey(line);
+  const base = storageBase(quoteKey);
+  return (current?.group === groupKey ? factorValue(current.factor) : undefined)
+    ?? factorValue(saved.groups?.[groupKey])
+    ?? (previous ? factorValue(localStorage.getItem(base + "." + previous)) : undefined)
+    ?? (previous && previous === inheritedKey ? factorValue(localStorage.getItem(base)) : undefined);
+}
+
 function groupFactors(quoteKey: string, group: Group, inheritedKey: string) {
   try {
     const saved = readSaved(quoteKey);
-    const base = storageBase(quoteKey);
-    return [...new Set(group.lines.map(line => {
-      const current = saved.lines?.[line.key];
-      const previous = legacyKey(line);
-      return (current?.group === group.key ? factorValue(current.factor) : undefined)
-        ?? factorValue(saved.groups?.[group.key])
-        ?? (previous ? factorValue(localStorage.getItem(base + "." + previous)) : undefined)
-        ?? (previous && previous === inheritedKey ? factorValue(localStorage.getItem(base)) : undefined)
-        ?? "1";
-    }))];
+    return [...new Set(group.lines.map(line => savedLineFactor(quoteKey, saved, group.key, line, inheritedKey) ?? "1"))];
   } catch {
     return ["1"];
   }
+}
+
+export function legacyQuoteLineFactors(quoteKey: string, lines: DiscountLine[]) {
+  const factors = new Map<string, number>();
+  try {
+    const saved = readSaved(quoteKey);
+    const inherited = lines[0] ? legacyKey(lines[0]) : "";
+    for (const group of groupDiscountLines(lines).groups) {
+      for (const line of group.lines) {
+        const factor = savedLineFactor(quoteKey, saved, group.key, line, inherited);
+        if (factor !== undefined) factors.set(line.key, Number(factor));
+      }
+    }
+  } catch {
+    // Quotes may be opened without access to the old browser storage.
+  }
+  return factors;
 }
 
 function saveGroup(quoteKey: string, group: Group, factor: string) {
@@ -134,10 +152,32 @@ export function quoteLineFactors(quoteKey: string, lines: DiscountLine[]) {
   }));
 }
 
+export function QuoteDiscountCard({ label, count, selected, value, mixed, disabled, canSave, onChange, onSave, feedback, saveLabel = "保存" }: {
+  label: string; count: number; selected?: boolean; value: string; mixed?: boolean;
+  disabled?: boolean; canSave?: boolean; onChange: (value: string) => void; onSave?: () => void;
+  feedback?: { text: string; failed: boolean }; saveLabel?: string;
+}) {
+  const id = useId();
+  const Card = onSave ? "form" : "div";
+  return <Card className="quote-discount-group" data-selected={selected || undefined}
+    onSubmit={onSave ? event => { event.preventDefault(); if (canSave && !disabled) onSave(); } : undefined}>
+    <div>
+      <label htmlFor={id}>{label}</label>
+      <small>{count} 项明细{mixed ? " · 多值" : ""}</small>
+    </div>
+    <div className="quote-discount-control">
+      <input id={id} aria-label={label + "折扣系数"} className="tabular" type="number"
+        inputMode="decimal" min="0" max="1" step="any" required value={value} disabled={disabled}
+        placeholder={mixed ? "统一系数" : undefined} onChange={event => onChange(event.currentTarget.value)} />
+      {onSave && <Button className="quote-discount-save" type="submit" size="sm" variant="secondary" disabled={disabled || !canSave}>{saveLabel}</Button>}
+    </div>
+    {feedback && <p className="quote-discount-feedback" role={feedback.failed ? "alert" : "status"}>{feedback.text}</p>}
+  </Card>;
+}
+
 function DiscountRow({ quoteKey, group, selected, inheritedKey, onSaved }: {
   quoteKey: string; group: Group; selected: boolean; inheritedKey: string; onSaved?: () => void;
 }) {
-  const id = useId();
   const [edit, setEdit] = useState<string>();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -145,8 +185,7 @@ function DiscountRow({ quoteKey, group, selected, inheritedKey, onSaved }: {
   const multiple = factors.length > 1;
   const value = edit ?? (multiple ? "" : factors[0]);
 
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function save() {
     const factor = factorValue(value);
     if (factor === undefined) return;
     try {
@@ -161,22 +200,11 @@ function DiscountRow({ quoteKey, group, selected, inheritedKey, onSaved }: {
     }
   }
 
-  return <form className="quote-discount-group" data-selected={selected || undefined} onSubmit={save}>
-    <div>
-      <label htmlFor={id}>{group.label}</label>
-      <small>{group.lines.length} 项明细{multiple && <span title={factors.join("、")}> · 多值</span>}</small>
-    </div>
-    <div className="quote-discount-control">
-      <input id={id} aria-label={group.label + "折扣系数"} className="tabular" type="number"
-        inputMode="decimal" min="0" max="1" step="any" required value={value}
-        placeholder={multiple ? "统一系数" : undefined}
-        onChange={event => { setEdit(event.currentTarget.value); setMessage(""); }} />
-      <Button className="quote-discount-save" type="submit" size="sm" variant="secondary" disabled={!value.trim() || (!multiple && edit === undefined)}>
-        {multiple ? "统一设置" : "保存"}
-      </Button>
-    </div>
-    {message && <p className="quote-discount-feedback" role={failed ? "alert" : "status"}>{message}</p>}
-  </form>;
+  return <QuoteDiscountCard label={group.label} count={group.lines.length} selected={selected}
+    value={value} mixed={multiple} saveLabel={multiple ? "统一设置" : undefined}
+    canSave={factorValue(value) !== undefined && (multiple || edit !== undefined)}
+    onChange={value => { setEdit(value); setMessage(""); }} onSave={save}
+    feedback={message ? { text: message, failed } : undefined} />;
 }
 
 export function QuoteProductDiscounts({ quoteKey, lines, selectedKey, onSaved }: Props) {

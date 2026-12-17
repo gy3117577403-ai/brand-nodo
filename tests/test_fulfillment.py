@@ -1,4 +1,5 @@
 """nodo · isolated production, deliveries and commercial records."""
+import base64
 import json
 import unittest
 from datetime import date, timedelta
@@ -15,6 +16,7 @@ class FulfillmentTest(unittest.TestCase):
     payload = core.OrderWorkTest.payload
     send = core.OrderWorkTest.send
     deny = core.OrderWorkTest.deny
+    assign_factory_in_fixture = core.OrderWorkTest.assign_factory_in_fixture
 
     @property
     def today(self):
@@ -32,7 +34,7 @@ class FulfillmentTest(unittest.TestCase):
     def technical(self, partial=True):
         if partial:
             self.act(self.seller, "edit", fields={"batchesAllowed": "是"})
-        self.act(self.seller, "due", due=self.shift(10))
+        self.act(self.seller, "edit", fields={"due": self.shift(10)})
         self.act(self.seller, "submit")
         self.act(self.reviewer, "approve")
         self.act(self.seller, "handoff", deadline=self.shift(2), note="核对", lines=["0", "1"])
@@ -60,13 +62,9 @@ class FulfillmentTest(unittest.TestCase):
         self.act(self.seller, "plan", **self.batch())
 
     def dispatch(self, **fields):
-        self.act(self.seller, "ship", **dict(dict(ref="PC-01", sent=self.today, expected=self.shift(2),
+        self.act(self.seller, "ship", **dict(dict(ref="PC-01", sent=self.today,
                  boxes="1", carrier="专车", qty0="2", qty1="4"), **fields))
         return self.case().data["shipments"][-1]["id"]
-
-    def sign(self, ref, line, qty, kind="签收"):
-        self.act(self.seller, "receipt", ref=ref, line=line, kind=kind, person="库管", date=self.today,
-                 note="已核对", qty=qty)
 
     def test_authorized_operators_only(self):
         self.deny(self.reviewer, "delegate", **self.roles())
@@ -93,6 +91,10 @@ class FulfillmentTest(unittest.TestCase):
         self.factory()
         self.assertEqual(self.render()["stage"], "quality")
         self.deny(self.seller, "inspect", result="通过", note="合格")
+        self.deny(self.seller, "receiveQuality")
+        self.act(self.reviewer, "receiveQuality")
+        self.assertEqual(self.render()["currentNode"], "质检中")
+        self.deny(self.reviewer, "receiveQuality")
         self.act(self.reviewer, "inspect", result="退回返工", step="焊接", note="补焊")
         self.assertEqual(self.render()["currentNode"], "焊接中")
         visible = flow.assigned(self.db, core.wb.COMPANY, self.engineer)["orders"][0]["work"]["production"]
@@ -102,9 +104,14 @@ class FulfillmentTest(unittest.TestCase):
         self.deny(self.seller, "ship")
         self.act(self.engineer, "step", step="焊接")
         self.act(self.engineer, "step", step="装配")
+        self.assertEqual(self.render()["currentNode"], "待接收质检")
         self.act(self.reviewer, "inspect", result="通过", note="复检通过")
-        self.assertEqual(self.render()["stage"], "delivery")
-        self.assertNotIn("reworkNote", self.render()["work"]["production"])
+        ready = self.render()
+        self.assertEqual((ready["stage"], ready["currentNode"], ready["currentOwner"]),
+                         ("delivery", "待发货", self.seller.id))
+        self.assertCountEqual(ready["delivery"]["filters"], ["plan", "ship"])
+        self.assertIn("plan", ready["work"]["ops"])
+        self.assertNotIn("reworkNote", ready["work"]["production"])
 
     def test_batch_limits_and_history(self):
         self.technical()
@@ -128,53 +135,37 @@ class FulfillmentTest(unittest.TestCase):
         self.dispatch()
         self.deny(self.seller, "ship")
 
-    def test_partial_damage_replacement_exact_closure(self):
+    def test_dispatch_closes_order_without_receipt(self):
         self.ready()
         slip = self.dispatch()
-        self.sign(slip, "0", "1")
-        self.sign(slip, "0", "1", "运输损坏")
-        self.sign(slip, "1", "4")
-        with self.assertRaises(core.wb.Problem):
-            self.sign(slip, "0", "1")
         record = self.render()
-        self.assertEqual(record["stage"], "delivery")
-        self.assertEqual(record["delivery"]["status"], "待核实交付异常")
+        self.assertEqual(record["stage"], "closed")
+        self.assertEqual(record["delivery"]["status"], "全部发货")
+        self.assertFalse(record["work"]["risks"])
+        self.assertEqual(record["delivery"]["filters"], [])
         self.assertNotIn("ship", record["work"]["ops"])
-        exception = record["delivery"]["shipments"][0]["receipts"][1]["id"]
-        self.deny(self.seller, "replace", ref=exception, note="申请补发")
-        self.act(self.reviewer, "replace", ref=exception, note="核实补发")
-        self.deny(self.reviewer, "replace", ref=exception, note="再次补发")
-        with self.assertRaises(core.wb.Problem):
-            self.dispatch(qty0="2", qty1="")
-        extra = self.dispatch(qty0="1", qty1="")
-        self.assertEqual(self.render()["delivery"]["status"], "待签收")
-        self.sign(extra, "0", "1")
-        self.assertEqual(self.render()["stage"], "closed")
-        self.assertFalse(self.render()["work"]["risks"])
-        self.assertEqual(self.render()["delivery"]["filters"], [])
+        self.assertIn("invoice", record["work"]["ops"])
+        self.deny(self.seller, "receipt", ref=slip, line="0", kind="签收", qty="1")
+        self.deny(self.reviewer, "replace", ref=slip, note="补发")
         self.deny(self.seller, "change", key="due", value=self.shift(20), note="更改")
 
     def test_delivery_filters_and_reminders_are_independent(self):
         self.ready()
         self.assertEqual(self.render()["delivery"]["filters"], ["ship"])
-        slip = self.dispatch(qty0="1", qty1="2")
-        self.assertCountEqual(self.render()["delivery"]["filters"], ["ship", "partial", "receipt"])
-        self.sign(slip, "0", "1", "拒收")
-        self.sign(slip, "1", "1", "运输损坏")
+        self.dispatch(qty0="1", qty1="2")
+        self.assertCountEqual(self.render()["delivery"]["filters"], ["ship", "partial"])
         order = self.render()
-        self.assertCountEqual(order["delivery"]["filters"], ["ship", "partial", "receipt", "exception"])
-        tasks = [r for r in order["work"]["todos"] if r["label"] == "交付异常"]
-        self.assertEqual(len(set(t["uid"] for t in tasks)), 2)
-        self.assertTrue(all(t["at"] and t["key"] == "execution." + slip for t in tasks))
+        self.assertFalse(order["delivery"]["complete"])
+        self.assertFalse(any("签收" in row["label"] for row in order["work"]["todos"]))
 
     def test_partial_shipment_and_expiration(self):
         self.ready()
-        slip = self.dispatch(qty1="2")
+        self.dispatch(qty1="2")
         self.deny(self.seller, "plan", **dict(self.batch(), ref="PC-01", qty1="1", note="调整"))
         with patch("order_work.today", return_value=self.shift(3)):
-            self.assertEqual({r["kind"] for r in self.render()["work"]["risks"]}, {"签收超期", "交付逾期"})
-        self.sign(slip, "1", "2")
-        self.assertEqual(self.render()["delivery"]["shipments"][0]["remaining"]["1"], 0)
+            self.assertEqual({r["kind"] for r in self.render()["work"]["risks"]}, {"交付逾期"})
+        self.dispatch(qty0="", qty1="2")
+        self.assertTrue(self.render()["delivery"]["complete"])
 
     def test_installments_and_reversal(self):
         for i in (2, 1):
@@ -206,17 +197,260 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(self.render()["finance"]["invoiceStatus"], "已开票")
         self.assertEqual(self.render()["finance"]["paid"], 0)
 
+    def test_invoice_batch_checks_customer_and_rolls_back_all_allocations(self):
+        company = core.wb.COMPANY
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?",
+                            (self.number,))
+            for number, customer in (("PO-BATCH-A", self.case().values["customer"]), ("PO-ANOTHER", "另一客户")):
+                self.db.execute("""INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot)
+                    SELECT company,?,version_id,confirmed_at,json_set(snapshot,'$.customer',?)
+                    FROM quote_sales_orders WHERE company=? AND id=?""", (number, customer, company, self.number))
+
+        def case(number):
+            return core.work.load(self.db, company, self.seller, number)
+
+        def allocation(number, money):
+            return {"id": number, "money": money, "version": case(number).version}
+
+        def batch(*items, actor=None):
+            return self.payload(actor or self.seller, "invoiceBatch", orders=list(items),
+                                number="KP-共同", date=self.today)
+
+        self.act(self.reviewer, "invoice", id="PO-BATCH-A", version=case("PO-BATCH-A").version,
+                 money="2000", date=self.today, number="KP-旧")
+        for invalid, status in (
+            (batch(allocation(self.number, "100"), allocation("PO-BATCH-A", "8900.01")), 422),
+            (batch(allocation(self.number, "100"), allocation("PO-ANOTHER", "100")), 409),
+            (batch(allocation(self.number, "100"), allocation(self.number, "100")), 422),
+            (batch(allocation(self.number, "100"), {**allocation("PO-BATCH-A", "100"), "version": "stale"}), 409),
+            (batch(allocation(self.number, "100"), allocation("PO-BATCH-A", "100"), actor=self.outside), 404),
+        ):
+            with self.assertRaises(core.wb.Problem) as failure:
+                self.send(self.outside if invalid["actor"] == self.outside.id else self.seller, invalid)
+            self.assertEqual(failure.exception.status, status)
+            self.assertEqual(flow.financial(case(self.number))["billed"], 0)
+            self.assertEqual(flow.financial(case("PO-BATCH-A"))["billed"], 200_000)
+
+        body = batch(allocation(self.number, "10900"), allocation("PO-BATCH-A", "5000"))
+        self.send(self.seller, body)
+        self.send(self.seller, body)
+        first, = case(self.number).data["entries"]
+        old, second = case("PO-BATCH-A").data["entries"]
+        self.assertEqual((first["number"], second["number"]), ("KP-共同", "KP-共同"))
+        self.assertEqual(first["batchId"], second["batchId"])
+        self.assertEqual(flow.financial(case(self.number))["invoiceStatus"], "已开票")
+        self.assertEqual(flow.financial(case("PO-BATCH-A"))["billed"], 700_000)
+        self.assertEqual(flow.financial(case("PO-BATCH-A"))["invoiceStatus"], "部分开票")
+        self.assertNotIn("batchId", old)
+
+    def test_reschedule_overdue_orders_directly_and_atomically(self):
+        self.ready()
+        self.dispatch(qty0="1", qty1="1")
+        original_due = self.shift(-5)
+        company = core.wb.COMPANY
+        with self.db:
+            self.db.execute("UPDATE order_work SET document=json_set(document,'$.fields.due',?) WHERE number=?",
+                            (original_due, self.number))
+            for number, due, stage in (
+                ("PO-DUE-REVIEW", original_due, "sales"),
+                ("PO-DUE-TODAY", self.today, "sales"),
+                ("PO-DUE-COMPLETE", original_due, "sales"),
+                ("PO-DUE-ARCHIVED", original_due, "closed"),
+            ):
+                self.db.execute("""INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot)
+                    SELECT company,?,version_id,confirmed_at,json_set(snapshot,'$.due',?,'$.stage',?)
+                    FROM quote_sales_orders WHERE company=? AND id=?""", (number, due, stage, company, self.number))
+            self.db.execute("INSERT INTO order_work VALUES(?,?,?)",
+                            (company, "PO-DUE-COMPLETE", json.dumps({"delivered": True})))
+
+        def case(number):
+            return core.work.load(self.db, company, self.seller, number)
+
+        def entry(number):
+            return {"id": number, "version": case(number).version}
+
+        self.act(self.seller, "submit", id="PO-DUE-REVIEW", version=case("PO-DUE-REVIEW").version)
+        first, second = entry(self.number), entry("PO-DUE-REVIEW")
+        self.assertTrue(self.render()["work"]["canRescheduleDue"])
+        self.assertEqual(len(self.render()["delivery"]["shipments"]), 1)
+
+        for actor, orders, due, status in (
+            (self.seller, [second, first], self.today, 409),
+            (self.seller, [first, entry("PO-DUE-TODAY")], self.shift(12), 409),
+            (self.seller, [first, entry("PO-DUE-COMPLETE")], self.shift(12), 409),
+            (self.seller, [first, entry("PO-DUE-ARCHIVED")], self.shift(12), 409),
+            (self.seller, [first, {**second, "version": "stale"}], self.shift(12), 409),
+            (self.seller, [first, first], self.shift(12), 422),
+            (self.seller, [first, second], self.shift(-1), 422),
+            (self.outside, [first, second], self.shift(12), 404),
+            (self.engineer, [first, second], self.shift(12), 403),
+        ):
+            with self.subTest(orders=orders, due=due, actor=actor.id):
+                with self.assertRaises(core.wb.Problem) as rejected:
+                    self.act(actor, "rescheduleDue", orders=orders, due=due, note="客户确认延期")
+                self.assertEqual(rejected.exception.status, status)
+                self.assertEqual(case(self.number).values["due"], original_due)
+                self.assertEqual(case("PO-DUE-REVIEW").values["due"], original_due)
+
+        new_due = self.shift(12)
+        body = self.payload(self.seller, "rescheduleDue", orders=[first, second], due=new_due, note="客户确认延期")
+        self.send(self.seller, body)
+        self.send(self.seller, body)
+        for number in (self.number, "PO-DUE-REVIEW"):
+            updated = case(number)
+            self.assertEqual(updated.values["due"], new_due)
+            events = [event for event in updated.data["events"] if event["title"] == "修改承诺交期"]
+            event, = events
+            self.assertEqual(event["changes"], [["承诺交期", original_due, new_due]])
+            self.assertEqual((event["actor"], event["note"]), (self.seller.id, "客户确认延期"))
+            self.assertFalse(updated.data.get("change"))
+        rendered = self.render()
+        self.assertFalse(rendered["work"]["overduePromise"])
+        self.assertTrue(rendered["work"]["production"])
+        self.assertEqual(rendered["delivery"]["batches"][0]["due"], self.shift(2))
+        self.assertEqual(len(rendered["delivery"]["shipments"]), 1)
+        reviewed = case("PO-DUE-REVIEW")
+        self.assertEqual(reviewed.phase, "review")
+        self.act(self.reviewer, "approve", id=reviewed.id, version=reviewed.version)
+
+    def test_reschedule_keeps_partially_shipped_batch_and_its_warning(self):
+        self.ready()
+        self.dispatch(qty0="1", qty1="1")
+        previous = self.shift(-5)
+        batch_due = self.shift(-2)
+        with self.db:
+            self.db.execute("""UPDATE order_work
+                SET document=json_set(document,'$.fields.due',?,'$.plans[0].due',?) WHERE number=?""",
+                            (previous, batch_due, self.number))
+        before = self.render()
+        self.assertTrue(before["work"]["overduePromise"])
+        self.assertIn(("PC-01", batch_due), [
+            (risk["ref"], risk["due"]) for risk in before["work"]["risks"] if risk["kind"] == "交付逾期"
+        ])
+        self.act(self.seller, "rescheduleDue", orders=[{"id": self.number, "version": self.case().version}],
+                 due=self.shift(12), note="客户确认新的承诺交期")
+        after = self.render()
+        self.assertEqual(after["due"], self.shift(12))
+        self.assertFalse(after["work"]["overduePromise"])
+        self.assertEqual(after["delivery"]["batches"], before["delivery"]["batches"])
+        self.assertEqual(after["delivery"]["shipments"], before["delivery"]["shipments"])
+        self.assertEqual([(risk["ref"], risk["due"]) for risk in after["work"]["risks"] if risk["kind"] == "交付逾期"],
+                         [("PC-01", batch_due)])
+        self.dispatch(qty0="1", qty1="3")
+        self.assertFalse(any(risk["kind"] == "交付逾期" for risk in self.render()["work"]["risks"]))
+
     def test_contract_and_cases(self):
         self.act(self.seller, "signContract", date=self.today, note="合同盖章")
         self.deny(self.seller, "signContract", date=self.today, note="重复确认")
         self.act(self.seller, "complaint", title="门板", note="外观", due=self.today, severity="高")
         ref = self.case().data["cases"][0]["id"]
         self.deny(self.seller, "caseStep", ref=ref, move="客户确认关闭", note="跳过步骤")
-        for move in ("受理", "提交验证", "退回处理", "提交验证", "客户确认关闭"):
-            self.act(self.seller, "caseStep", ref=ref, move=move, note="客户记录")
-        self.assertEqual(self.render()["work"]["cases"][0]["status"], "已关闭")
+        common = dict(ref=ref, note="客户记录")
+        verification = dict(verifyDepartment="技术", verifyPerson=self.engineer.id)
+        self.act(self.seller, "caseStep", move="受理", **common)
+        self.deny(self.seller, "caseStep", move="提交验证", **common)
+        self.deny(self.seller, "caseStep", move="提交验证", **common,
+                  verifyDepartment="技术", verifyPerson=self.outside.id)
+        self.act(self.seller, "caseStep", move="提交验证", **common, **verification)
+        def queue(actor):
+            return flow.verification_inbox(self.db, core.wb.COMPANY, actor)
+
+        self.assertEqual(queue(self.seller)["tasks"], [])
+        self.assertEqual(queue(self.outside)["tasks"], [])
+        [assigned] = queue(self.engineer)["tasks"]
+        self.assertEqual(assigned["id"], ref)
+        self.assertEqual(assigned["verification"]["person"], self.engineer.id)
+        for field in ("customer", "address", "finance", "file"):
+            self.assertNotIn(field, assigned)
+        self.deny(self.seller, "verifyComplaint", result="pass", **common)
+        self.deny(self.outside, "verifyComplaint", result="pass", **common)
+        self.deny(self.seller, "caseStep", move="客户确认关闭", **common)
+        managed = queue(self.seller)["managedVersion"]
+        self.act(self.engineer, "verifyComplaint", result="return", **common)
+        returned = self.render()["work"]["cases"][0]
+        self.assertEqual(returned["status"], "处理中")
+        self.assertEqual(returned["owner"], self.seller.id)
+        self.assertNotIn("verification", returned)
+        self.assertEqual(queue(self.engineer)["tasks"], [])
+        self.assertNotEqual(queue(self.seller)["managedVersion"], managed)
+        self.act(self.seller, "caseStep", move="提交验证", **common, **verification)
+        stale = self.payload(self.engineer, "verifyComplaint", result="pass", **common)
+        self.act(self.seller, "caseStep", move="调整验证责任", **common,
+                 verifyDepartment="销售", verifyPerson=self.reviewer.id)
+        self.assertEqual(queue(self.engineer)["tasks"], [])
+        self.assertEqual(queue(self.reviewer)["tasks"][0]["id"], ref)
+        with self.assertRaises(core.wb.Problem):
+            self.send(self.engineer, stale)
+        body = self.payload(self.reviewer, "verifyComplaint", result="pass", **common)
+        self.send(self.reviewer, body)
+        self.send(self.reviewer, body)
+        completed = self.render()["work"]["cases"][0]
+        self.assertEqual(completed["status"], "已关闭")
+        self.assertEqual(completed["verificationResult"]["by"], self.reviewer.id)
+        self.assertEqual(sum(x["label"] == "验证通过，客诉完成" for x in completed["timeline"]), 1)
+        self.assertEqual(queue(self.reviewer)["tasks"], [])
         self.assertFalse(self.render()["work"]["risks"])
 
+    def test_archived_order_allows_invoice_registration_without_reopening(self):
+        self.act(self.seller, "payment", money="10", date=self.today, number="HK-01")
+        payment = self.case().data["entries"][0]["id"]
+        order_id = self.case().id
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?",
+                            (order_id,))
+        self.deny(self.seller, "payment", money="10", date=self.today, number="HK-02")
+        self.act(self.seller, "invoice", money="10900", date=self.today, number="KP-01")
+        self.assertEqual(self.render()["finance"]["invoiceStatus"], "已开票")
+        self.assertNotIn("invoice", self.render()["work"]["ops"])
+        self.deny(self.reviewer, "reverse", ref=payment, note="归档")
+        self.act(self.reviewer, "reverse", ref=self.case().data["entries"][1]["id"], note="票号核对")
+        self.assertEqual(self.render()["stage"], "closed")
+        self.assertEqual(self.render()["finance"]["invoiceStatus"], "待开票")
+
+    def test_archived_order_shares_complaint_and_rectification_work(self):
+        self.assign_factory_in_fixture(self.engineer)
+        order = self.case()
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?",
+                            (order.id,))
+        self.act(self.seller, "complaint", title="发货标签", note="客户反馈", due=self.today, severity="中", channel="邮件")
+        complaint_id = self.case().data["cases"][0]["id"]
+        self.act(self.seller, "caseStep", ref=complaint_id, move="受理", note="开始核查")
+        self.act(self.seller, "caseStep", ref=complaint_id, move="保存处理记录",
+                 rootCause="引用旧版标签", responsibleDepartment="销售", measures="更新标签并复核")
+        self.act(self.seller, "caseEvidence", ref=complaint_id, filename="邮件.pdf",
+                 content=base64.b64encode(b"%PDF-case").decode())
+        self.deny(self.seller, "issue", source="部门工作差错", deadline=self.shift(1), note="换标签",
+                  issue="修正标签", complaintId="KS-INVALID")
+        self.act(self.seller, "issue", source="部门工作差错", deadline=self.shift(1), note="换标签",
+                 issue="修正标签", complaintId=complaint_id, person=self.engineer.id)
+        task = self.case().data["tasks"][-1]
+        self.assertEqual(task["complaintId"], complaint_id)
+        self.assertTrue(any(item["task"]["id"] == task["id"] for item in core.work.factory_inbox(
+            self.db, core.wb.COMPANY, self.engineer)["items"]))
+        self.act(self.engineer, "take", ref=task["id"])
+        self.act(self.engineer, "finish", ref=task["id"], note="标签已修改")
+        self.act(self.seller, "verify", ref=task["id"], note="整改已确认")
+        self.act(self.seller, "caseStep", ref=complaint_id, move="提交验证", note="请验证标签",
+                 verifyDepartment="技术", verifyPerson=self.engineer.id)
+        task, = flow.verification_inbox(self.db, core.wb.COMPANY, self.engineer)["tasks"]
+        self.assertEqual(task["materials"][0]["name"], "邮件.pdf")
+        self.assertEqual(task["rootCause"], "引用旧版标签")
+        self.assertEqual(task["responsibleDepartment"], "销售")
+        self.assertEqual(task["measures"], "更新标签并复核")
+        self.assertEqual(task["channel"], "邮件")
+        self.assertNotIn("timeline", task)
+        file_id = task["materials"][0]["id"]
+        self.assertEqual(core.work.download(self.db, core.wb.COMPANY, self.engineer, file_id)[0], "邮件.pdf")
+        with self.assertRaises(core.wb.Problem):
+            core.work.download(self.db, core.wb.COMPANY, self.outside, file_id)
+        self.act(self.engineer, "verifyComplaint", ref=complaint_id, result="pass", note="实物已核对")
+        order = self.case()
+        self.assertEqual(order.source["stage"], "closed")
+        self.assertEqual(order.data["cases"][0]["rootCause"], "引用旧版标签")
+        self.assertEqual(order.data["cases"][0]["status"], "已关闭")
+        self.assertFalse(flow.verification_inbox(self.db, core.wb.COMPANY, self.engineer)["tasks"])
 
     def test_source_signature_and_import_conflict(self):
         with self.db:
@@ -244,7 +478,6 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(self.case().values["due"],self.shift(10))
 
     def test_attachment_atomicity_and_restricted_projection(self):
-        import base64
         self.technical()
         roles = dict(self.roles(), inspector=self.engineer.id, dispatcher=self.engineer.id)
         self.act(self.reviewer, "delegate", **roles)
@@ -254,20 +487,15 @@ class FulfillmentTest(unittest.TestCase):
         proof = dict(filename="检验.pdf", content=base64.b64encode(b"%PDF-evidence").decode())
         self.act(self.engineer, "inspect", result="通过", note="已核实", **proof)
         self.act(self.seller, "plan", **self.batch())
-        params = dict(ref="PC-01",sent=self.today,expected=self.today,boxes="3",qty0="2",qty1="4",carrier="专车")
+        params = dict(ref="PC-01",sent=self.today,boxes="3",qty0="1",qty1="2",carrier="专车")
         self.deny(self.engineer, "ship", **params, filename="现场.png",content="aW52YWxpZA==")
         self.assertFalse(self.case().data.get("shipments"))
         self.act(self.engineer, "ship", **params, **dict(proof,filename="发货.pdf"))
-        shipid = self.case().data["shipments"][0]["id"]
-        self.act(self.seller, "receipt", ref=shipid, line="0", qty="1", person="库管", kind="签收",
-                 date=self.today, **dict(proof,filename="回执.pdf"))
         view = flow.assigned(self.db, core.wb.COMPANY, self.engineer)["orders"][0]
         self.assertNotIn("receipts", view["delivery"]["shipments"][0])
         self.assertNotIn("inspections", view["work"]["production"])
-        receipts = self.render()["delivery"]["shipments"][0]["receipts"]
-        with self.assertRaises(core.wb.Problem):
-            core.work.download(self.db, core.wb.COMPANY, self.engineer, receipts[0]["file"])
-        self.assertEqual(core.work.download(self.db, core.wb.COMPANY, self.seller, receipts[0]["file"])[0], "回执.pdf")
+        shipment = self.render()["delivery"]["shipments"][0]
+        self.assertEqual(core.work.download(self.db, core.wb.COMPANY, self.seller, shipment["file"])[0], "发货.pdf")
 
     def test_overdue_work_and_backdating(self):
         self.technical()
@@ -288,10 +516,9 @@ class FulfillmentTest(unittest.TestCase):
         self.act(self.reviewer, "inspect", result="通过", note="合格")
         self.deny(self.seller, "plan", **dict(self.batch(),qty0="0.1234561",qty1="0.2"))
         self.act(self.seller, "plan", **dict(self.batch(),qty0="0.123456",qty1="0.2"))
-        ref = self.dispatch(qty0="0.123456",qty1="0.2")
-        self.sign(ref,"0","0.123456")
+        self.dispatch(qty0="0.123456",qty1="0.2")
         self.assertEqual(self.render()["delivery"]["shipped"],0.323456)
-        self.assertEqual(self.render()["delivery"]["received"],0.123456)
+        self.assertTrue(self.render()["delivery"]["complete"])
 
 
 if __name__ == "__main__":

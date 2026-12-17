@@ -105,7 +105,7 @@
 .projects-page .table-scroll th { color: var(--control-text); font-weight: 600; }
 .projects-page .table-scroll { --row-height: 58px; position: relative; }
 .projects-page .table-scroll table { min-width: 810px; }
-.order-summary .filter-popup { inset-inline: auto 0; }
+#project-summary .filter-popup { inset-inline: auto 0; }
 
 @media (max-width: 620px) {
   .projects-page .order-list-tools { flex: 1 1 100%; flex-wrap: wrap; }

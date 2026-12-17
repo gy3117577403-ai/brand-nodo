@@ -271,8 +271,7 @@ export async function saveSelection(
   id: string,
   line: SelectionLine,
   fields: Specs,
-  status: Exclude<LineStatus, "submitted">,
-  reason: string,
+  status: "draft" | "confirmed",
   revision = line.revision,
   unitPriceCents?: number,
 ) {
@@ -281,7 +280,6 @@ export async function saveSelection(
     revision,
     fields,
     status,
-    reason,
     unitPriceCents,
   });
 }

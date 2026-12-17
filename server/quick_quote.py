@@ -64,6 +64,22 @@ def attachment_groups(db, company, line, fields, factor):
         yield part, unit, per_unit, eligible, money(money(unit * factor) * per_unit) if eligible else money(unit * per_unit)
 
 
+def component_unit_cents(audit, prices):
+    factor = Decimal(str(audit["factor"]))
+
+    def discounted(base, original, after_discount, eligible=True):
+        if base == original:
+            return after_discount
+        return int((base * factor).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) if eligible else base
+
+    cabinet = audit["cabinetCents"]
+    return discounted(prices.get("cabinet", cabinet), cabinet, audit["cabinetDiscountedCents"]) + sum(
+        discounted(prices.get("attachment:" + part["id"], part["amountCents"]),
+                   part["amountCents"], part["discountedCents"], part["discountable"])
+        for part in audit["attachments"]
+    )
+
+
 def calculate_sales(db, company, checked_rows):
     records = json.loads(FACE_PRICES.read_text(encoding="utf-8"), parse_float=Decimal)["rows"]
     fixed, discounted, details, accessories = [], [], [], []
@@ -87,7 +103,7 @@ def calculate_sales(db, company, checked_rows):
             cabinet_after_discount = money(base * factor)
             subtotal = cabinet_after_discount * quantity
             specification = " × ".join(format(value.normalize(), "f") for value in (actual[0], actual[2], actual[1]))
-            discounted.append(dict(lineId=line["key"], name=line["name"], specification=f"{series} · {material} · 参考宽×高×深 {reference} mm",
+            discounted.append(dict(lineId=line["key"], name="柜体", specification=f"{series} · {material} · 参考宽×高×深 {reference} mm",
                                    amount=float(subtotal)))
             unit = base
             mixed_discount = False
@@ -118,6 +134,6 @@ def calculate_sales(db, company, checked_rows):
                                             factor=item["factor"], attachments=components)
             total += subtotal
         except Problem as error:
-            raise Problem(error.status, f"{line['name']}：{error.message}") from None
+            raise Problem(error.status, f"第 {line['number']} 项「{line['name']}」：{error.message}") from None
     return dict(quote=float(total), total=float(total), fixed=fixed, discounted=discounted,
                 lines=details, accessories=accessories, priceAudit=price_audit)

@@ -10,9 +10,11 @@ import { missingDueLabel, deliveryLabel } from "./sales-home-presentation";
 import "./home-order-flow.css";
 
 const productionFlow = ["下料", "折弯", "焊接", "装配"] as const;
-type Workshop = typeof productionFlow[number] | "工序待定";
-type Lane = "sales" | "technical" | "quality" | Workshop;
-const stepLanes = new Map<string, Workshop>([
+const productionIntake = "待生产接收";
+const unclassifiedStep = "工序未归类";
+type Workshop = typeof productionFlow[number] | typeof productionIntake | typeof unclassifiedStep;
+type Lane = "sales" | "technical" | "quality" | "delivery" | "closed" | Workshop;
+const stepLanes = new Map<string, typeof productionFlow[number]>([
   ...productionFlow.map(label => [label, label] as const),
   ["备料", "下料"], ["激光切割", "下料"], ["切割", "下料"], ["冲孔", "下料"],
   ["喷粉", "装配"], ["喷塑", "装配"], ["防腐处理", "装配"],
@@ -21,7 +23,7 @@ const qualitySteps = new Set(["质检", "终检", "质量"]);
 
 export type PlannedDeliveryRange = { start: Date; end: Date };
 
-function plannedDateKey(date: Date) {
+export function plannedDateKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${String(date.getFullYear()).padStart(4, "0")}-${month}-${day}`;
@@ -34,7 +36,8 @@ export function filterOrdersByDue<T extends { due?: string }>(orders: T[], range
   return orders.filter(({ due }) => due && start <= due && due <= end);
 }
 
-export function PlannedDeliveryFilter({ range, onChange }: {
+export function PlannedDeliveryFilter({ range, from, through, onChange }: {
+  from?: string; through?: string;
   range?: PlannedDeliveryRange; onChange: (range?: PlannedDeliveryRange) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -69,7 +72,7 @@ export function PlannedDeliveryFilter({ range, onChange }: {
       <Popover.Trigger ref={trigger} className="order-flow-due-trigger" aria-labelledby={`${labelId} ${valueId}`}>
         <span id={valueId} className="tabular">{rangeStart && rangeEnd
           ? <><time dateTime={rangeStart}>{rangeStart}</time> 至 <time dateTime={rangeEnd}>{rangeEnd}</time></>
-          : "全部交期"}</span>
+          : from ? from + " 起" : through ? through + " 前" : "全部交期"}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -86,7 +89,7 @@ export function PlannedDeliveryFilter({ range, onChange }: {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-    {range && <button type="button" className="order-flow-due-clear" aria-label="清除计划交期" title="清除计划交期"
+    {(range || from || through) && <button type="button" className="order-flow-due-clear" aria-label="清除计划交期" title="清除计划交期"
       onClick={() => { trigger.current?.focus({ preventScroll: true }); applyRange(); }}>
       <X size={15} aria-hidden="true" />
     </button>}
@@ -94,32 +97,42 @@ export function PlannedDeliveryFilter({ range, onChange }: {
 }
 
 type LinkProps = Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "aria-haspopup" | "onClick">;
+type LedgerFacts = {
+  quote: string; actor: string; delivery: string; deadline: { text: string; tone: string };
+};
 type FlowCard = {
+  facts?: LedgerFacts;
   id: string; label: string; customer?: string; subject: string; lane: Lane; amount: number | null;
   due: string; production?: ProductionOrder; kind: "sales" | "production";
 };
 
 function productionLane(step: string): Lane {
-  if (qualitySteps.has(step)) return "quality";
-  return stepLanes.get(step) ?? "工序待定";
+  const name = step.trim().replace(/中$/, "");
+  if (name === productionIntake) return productionIntake;
+  if (qualitySteps.has(name)) return "quality";
+  return stepLanes.get(name) ?? unclassifiedStep;
 }
 
-export function buildOrderFlowCards(sales: readonly WorkbenchOrder[], production: readonly ProductionOrder[]): FlowCard[] {
+export function buildOrderFlowCards(sales: readonly (WorkbenchOrder & { ledgerFacts?: LedgerFacts })[], production: readonly ProductionOrder[], ledger = false): FlowCard[] {
   const byOrder = new Map(production.map(order => [order.salesOrderId ?? order.id, order]));
-  const salesIds = new Set(sales.map(order => order.id));
   const cards: FlowCard[] = [];
   for (const order of sales) {
     const stage = order.stage;
-    if (stage !== "sales" && stage !== "technical" && stage !== "production" && stage !== "quality") continue;
+    if (stage !== "sales" && stage !== "technical" && stage !== "production" && stage !== "quality"
+        && !(ledger && (stage === "delivery" || stage === "closed"))) continue;
     const work = stage === "production" ? byOrder.get(order.id) : undefined;
-    const step = work ? currentProductionStep(work) : order.currentNode ?? "";
+    const current = order.currentNode ?? "";
+    const step = work && productionLane(current) === unclassifiedStep ? currentProductionStep(work) : current;
     cards.push({
       id: order.id, label: step, customer: order.customer, subject: order.name,
       lane: stage === "production" ? productionLane(step) : stage,
-      amount: order.amount ?? null, due: order.due ?? work?.due ?? "",
-      production: work, kind: "sales",
+      amount: order.amount ?? null, due: order.due ?? (ledger ? "" : work?.due ?? ""),
+      production: work, kind: "sales", facts: order.ledgerFacts,
     });
   }
+  // The ledger already supplies the visible, sorted sales orders. Linked production only describes their steps.
+  if (ledger) return cards;
+  const salesIds = new Set(sales.map(order => order.id));
   for (const order of production) {
     if (salesIds.has(order.salesOrderId ?? order.id) || order.completed >= order.steps.length) continue;
     const step = currentProductionStep(order);
@@ -144,13 +157,21 @@ function OrderLane({ items, label, orderHref, productionLink, formatAmount, tech
     {label && <header className="order-flow-step-heading"><h4>{label}</h4><span className="tabular">{items.length}</span></header>}
     {items.length ? <ul className="order-flow-cards">
       {items.map(order => <li key={order.kind + ":" + order.id}>
-        <a className="order-flow-card" {...(order.kind === "production" ? productionLink(order.id) : { href: orderHref(order.id) })}>
+        <a className="order-flow-card" data-order-id={order.id} {...(order.kind === "production" ? productionLink(order.id) : { href: orderHref(order.id) })}>
           <span className="order-flow-card-top"><span className="pipeline-source tabular">{order.id}</span><ExternalLink size={12} aria-hidden="true" /></span>
           <strong className="order-flow-subject">{order.subject}</strong>
           {order.customer && <span className="order-flow-customer">{order.customer}</span>}
           {order.label && <span className="order-flow-card-status"><Badge className="order-flow-card-activity" tone="info" size="sm">{order.label}</Badge></span>}
           <span className="order-flow-card-facts">
-            <span>计划交期 {!order.due ? "未填写" : technical ? <time dateTime={order.due}>{order.due}</time> : <PlannedDue due={order.due} />}</span>
+            {order.facts ? <>
+              {order.facts.quote && <span>来源报价 {order.facts.quote}</span>}
+              <span>当前负责人 {order.facts.actor}</span>
+              <span>承诺交期 {order.due && <time dateTime={order.due}>{order.due}</time>}
+                <span className="order-flow-deadline" data-tone={order.facts.deadline.tone}>{order.facts.deadline.text}</span>
+                {!order.due && !order.facts.deadline.text && "未记录"}
+              </span>
+              <span>交付进度 {order.facts.delivery}</span>
+            </> : <span>计划交期 {!order.due ? "未填写" : technical ? <time dateTime={order.due}>{order.due}</time> : <PlannedDue due={order.due} />}</span>}
             {!technical && <span className="pipeline-money">{formatAmount(order.amount)}</span>}
           </span>
           {order.production?.steps.length ? <Progress className="pipeline-progress" value={order.production.completed}
@@ -164,7 +185,7 @@ function OrderLane({ items, label, orderHref, productionLink, formatAmount, tech
 export function HomeOrderFlow({ sales, production, flowCards, orderHref, productionLink, formatAmount, dueRange, onDueChange, technical = false, compact = false }: {
   sales: readonly WorkbenchOrder[] | null; production: readonly ProductionOrder[] | null; flowCards?: FlowCard[];
   orderHref: (id: string) => string; productionLink: (id: string) => LinkProps; formatAmount: (amount: number | null) => string;
-  dueRange?: PlannedDeliveryRange; onDueChange: (range?: PlannedDeliveryRange) => void;
+  dueRange?: PlannedDeliveryRange; onDueChange?: (range?: PlannedDeliveryRange) => void;
   technical?: boolean;
   compact?: boolean;
 }) {
@@ -173,7 +194,11 @@ export function HomeOrderFlow({ sales, production, flowCards, orderHref, product
   const [edges, setEdges] = useState({ back: false, forward: false });
   const cards = useMemo(() => flowCards ?? buildOrderFlowCards(sales ?? [], production ?? []), [flowCards, sales, production]);
   const visible = filterOrdersByDue(cards, dueRange);
-  const workshops = cards.some(order => order.lane === "工序待定") ? [...productionFlow, "工序待定" as const] : productionFlow;
+  const workshops = [
+    ...(cards.some(order => order.lane === productionIntake) ? [productionIntake] : []),
+    ...productionFlow,
+    ...(cards.some(order => order.lane === unclassifiedStep) ? [unclassifiedStep] : []),
+  ];
   const productionCount = visible.filter(order => workshops.some(lane => lane === order.lane)).length;
 
   useLayoutEffect(() => {
@@ -207,7 +232,9 @@ export function HomeOrderFlow({ sales, production, flowCards, orderHref, product
   }
 
   const laneProps = { orderHref, productionLink, formatAmount, technical };
-  function department(lane: "sales" | "technical" | "quality", label: string) {
+  const showShipping = !technical || visible.some(order => order.lane === "delivery");
+  const closed = visible.some(order => order.lane === "closed");
+  function department(lane: Exclude<Lane, Workshop>, label: string) {
     const items = visible.filter(order => order.lane === lane);
     return <section className="order-flow-department" data-department={lane} aria-labelledby={`order-flow-${lane}`}>
       <header className="order-flow-department-heading">
@@ -218,21 +245,21 @@ export function HomeOrderFlow({ sales, production, flowCards, orderHref, product
   }
 
   return <>
-    <div className="order-flow-tools" data-filter-empty={compact && visible.length === 0 || undefined}>
-      <span className="home-order-flow-count" aria-live="polite">
+    {(onDueChange || edges.back || edges.forward) && <div className="order-flow-tools" data-filter-empty={compact && visible.length === 0 || undefined}>
+      {onDueChange && <span className="home-order-flow-count" aria-live="polite">
         {compact && !visible.length ? (dueRange ? "所选交期内暂无流转订单" : "暂无流转订单") :
           sales === null && production === null ? (technical ? "暂无可用技术订单" : "订单与生产记录待接入") : `${visible.length} 条流转中订单`}
         {compact && dueRange && <span className="sales-omitted-orders">{missingDueLabel(cards)}</span>}
-      </span>
-      <PlannedDeliveryFilter range={dueRange} onChange={onDueChange} />
+      </span>}
+      {onDueChange && <PlannedDeliveryFilter range={dueRange} onChange={onDueChange} />}
       {(edges.back || edges.forward) && <div className="order-flow-arrows">
         <button type="button" aria-label="向左查看订单环节" disabled={!edges.back} onClick={() => shiftBoard(-1)}><ChevronLeft size={16} aria-hidden="true" /></button>
         <button type="button" aria-label="向右查看订单环节" disabled={!edges.forward} onClick={() => shiftBoard(1)}><ChevronRight size={16} aria-hidden="true" /></button>
       </div>}
-    </div>
+    </div>}
     <div ref={viewport} className="order-flow-viewport" role="region" aria-label="订单流转看板" tabIndex={0}
       hidden={compact && visible.length === 0}>
-      <div ref={board} className="order-flow-board" style={{ "--workshop-lanes": workshops.length } as CSSProperties}>
+      <div ref={board} className="order-flow-board" style={{ "--workshop-lanes": workshops.length, "--extra-lanes": Number(showShipping) + Number(closed) } as CSSProperties}>
         {department("sales", technical ? "已转单" : "销售")}
         {department("technical", "技术")}
         <section className="order-flow-department" data-department="production" aria-labelledby="order-flow-production">
@@ -242,6 +269,8 @@ export function HomeOrderFlow({ sales, production, flowCards, orderHref, product
           {workshops.map(label => <OrderLane key={label} label={label} items={visible.filter(order => order.lane === label)} {...laneProps} />)}
         </section>
         {department("quality", "质量")}
+        {showShipping && department("delivery", "发货")}
+        {closed && department("closed", "已完成")}
       </div>
     </div>
   </>;

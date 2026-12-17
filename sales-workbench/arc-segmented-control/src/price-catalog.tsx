@@ -104,13 +104,13 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: Cata
         <input type="search" aria-label="搜索名称、型号或规格" placeholder="搜索名称、型号或规格"
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
-      <FilterToolbar label="目录筛选" filters={filters}
+      {(data.items.length > 0 || filters.length > 0) && <FilterToolbar label="目录筛选" filters={filters}
         onRemove={(id) => setFilters(filters.filter((filter) => filter.id !== id))}
         onClearAll={() => setFilters([])}
         addFilter={data.items.length ? { fields, label: "筛选", align: "start",
           onAdd: (chip) => setFilters((old) => [...old.filter((filter) => filter.id !== chip.id), chip]),
         } : undefined}
-      />
+      />}
       <label className="price-sort">
         <span className="price-sr">目录排序</span>
         <select aria-label="目录排序" value={sort} onChange={(event) => setSort(event.target.value)}>

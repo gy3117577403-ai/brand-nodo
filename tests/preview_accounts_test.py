@@ -165,7 +165,7 @@ class PreviewAccountsTest(unittest.TestCase):
                                 (number, company, number, 1, "{}", "now", "approver", "ref"))
                 self.db.execute("INSERT INTO quote_dispatches VALUES(?,?,?,?,?,?,?)",
                                 (number, company, "now", "email", "recipient", seller["id"], "now"))
-                self.db.execute("INSERT INTO quote_sales_orders VALUES(?,?,?,?,?)",
+                self.db.execute("INSERT INTO quote_sales_orders(company,id,version_id,confirmed_at,snapshot) VALUES(?,?,?,?,?)",
                                 (company, number, number, "now", '{"cancelled":false}'))
         _, origin = self.start_server()
         for number, expected in (("001", {"001"}), ("lead", {"001", "lead"}), ("peer", {"peer"}),

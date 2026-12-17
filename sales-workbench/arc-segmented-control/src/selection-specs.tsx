@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Crosshair, MapPin } from "lucide-react";
 import { Combobox } from "./arc/combobox/combobox";
 import { Input } from "./arc/input/input";
@@ -6,7 +6,7 @@ import { NumberField } from "./arc/number-field/number-field";
 import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
-import { catalogModel, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
+import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -27,7 +27,56 @@ export const labels: Record<SpecKey, string> = {
   requirements: "工艺与客户要求",
   drawingNo: "图号",
 };
-const dimensions: SpecKey[] = ["width", "depth", "height"];
+export const dimensionKeys = ["width", "depth", "height"] as const;
+export function isDimensionField(key: SpecKey) {
+  return dimensionKeys.some(dimension => dimension === key);
+}
+
+function isPositiveDimension(value: string) {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0;
+}
+
+export function formatSelectionDimensions(fields: Pick<Specs, typeof dimensionKeys[number]>) {
+  if (fields.height) return dimensionKeys.map(key => fields[key]).join(" × ");
+  return fields.depth ? [fields.width, fields.depth].join(" × ") : fields.width;
+}
+
+function parseDimensions(input: string) {
+  const text = input.normalize("NFKC").trim();
+  const parts = /^\d+\.\d+\.\d+$/.test(text) ? text.split(".") : text.split(/[*×。]|(?<![eE])\+/);
+  const values = parts.length <= 3 ? parts.map(part => part.trim()).map(part =>
+    /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(part) && isPositiveDimension(part) ? part : "") : [];
+  const [width = "", depth = "", height = ""] = values;
+  return { width, depth, height };
+}
+
+function DimensionsInput({ fields, onChange, readOnly, problem, tools }: {
+  fields: Specs;
+  onChange: (fields: Specs) => void;
+  readOnly: boolean;
+  problem: SpecKey | null;
+  tools: ReactNode;
+}) {
+  const formatted = formatSelectionDimensions(fields);
+  const [typing, setTyping] = useState<{ text: string; formatted: string }>();
+  return <div className="sel-field" data-spec={dimensionKeys.join(" ")}>
+    {tools}
+    <Input label="尺寸（mm）" placeholder="200×500×600" description="宽 × 深 × 高"
+      autoComplete="off" required disabled={readOnly}
+      value={typing?.formatted === formatted ? typing.text : formatted}
+      aria-invalid={problem !== null && isDimensionField(problem)}
+      onChange={event => {
+        const text = event.currentTarget.value;
+        const values = parseDimensions(text);
+        setTyping({ text, formatted: formatSelectionDimensions(values) });
+        onChange({ ...fields, ...values });
+      }}
+      onBlur={() => {
+        if (dimensionKeys.every(key => isPositiveDimension(fields[key]))) setTyping(undefined);
+      }} />
+  </div>;
+}
 const localMaterials = [
   { value: "SECC", label: "碳钢板 · SECC" },
   { value: "SGCC", label: "镀锌板 · SGCC" },
@@ -36,9 +85,21 @@ const localMaterials = [
 ];
 const frontDoors = [{ value: "SINGLE", label: "单门" }, { value: "DOUBLE", label: "双门" }];
 const rearDoors = [{ value: "PANEL", label: "后背板" }, ...frontDoors];
+const jaJeDoors = [
+  { value: "LEFT_SINGLE", label: "左单门" },
+  { value: "RIGHT_SINGLE", label: "右单门" },
+  { value: "DOUBLE", label: "双开门" },
+];
 export const cabinetDoorFields = ["frontDoor", "rearDoor"] as const;
-export function doorOptionLabel(value: string) {
-  return rearDoors.find(option => option.value === value)?.label ?? value;
+export function hasCombinedDoorField(fields: Specs) {
+  return usesCombinedDoorField(fields.series || selectedSeries(fields)?.value);
+}
+export function doorValue(fields: Specs) {
+  return fields.frontDoor || fields.model.match(/_(SINGLE|DOUBLE)$/)?.[1] || "";
+}
+export function doorOptionLabel(value: string, combined = false) {
+  if (combined && value === "SINGLE") return "单门（方向未记录）";
+  return (combined ? jaJeDoors : rearDoors).find(option => option.value === value)?.label ?? value;
 }
 const finishes = [
   { value: "无", label: "无喷塑", keywords: ["不喷塑", "不喷涂"] },
@@ -57,13 +118,15 @@ const colors = [
 const colorOptions = colors.map(([code, name]) => ({ value: code, label: code + " · " + name }));
 export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!kindNames[f.kind]) return ["kind", "请选择产品系列。"];
-  if (f.series && !f.model) return ["frontDoor", f.frontDoor
-    ? "产品目录中还没有该系列与前门的对应型号。"
-    : "请选择前门，以确定产品编码。"];
+  if (f.series && !f.model) {
+    if (hasCombinedDoorField(f)) return ["frontDoor", "请选择门型。"];
+    return ["frontDoor", f.frontDoor ? "产品目录中还没有该系列与前门的对应型号。" : "请选择前门，以确定产品编码。"];
+  }
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
   if (f.kind === "cabinet") {
-    for (const k of [...dimensions, "thickness"] as SpecKey[])
-      if (!(Number(f[k]) > 0)) return [k, "请填写有效的" + labels[k] + "（mm）。"];
+    const incomplete = dimensionKeys.find(key => !isPositiveDimension(f[key]));
+    if (incomplete) return [incomplete, "请按宽 × 深 × 高填写三个大于 0 的尺寸（mm）。"];
+    if (!isPositiveDimension(f.thickness)) return ["thickness", "请填写有效的板厚（mm）。"];
     if (!f.material.trim()) return ["material", "请填写柜体材质。"];
     if (!f.finish.trim()) return ["finish", "请填写表面处理。"];
     if (f.unit !== "台" || !Number.isInteger(Number(f.quantity)))
@@ -72,12 +135,13 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     if (!f.material.trim()) return ["material", "请填写钣金件材质。"];
     if (!(Number(f.thickness) > 0)) return ["thickness", "请填写有效的板厚。"];
     if (!f.requirements.trim()) return ["requirements", "请填写工艺与客户要求。"];
-  } else if (!f.model.trim() && !f.requirements.trim()) return ["model", "请填写产品型号或需求说明。"];
+  } else if (!f.model.trim() && !f.requirements.trim()) return ["requirements", "请填写需求说明。"];
   return null;
 }
 export function SpecForm({
   fields: f,
   savedFields,
+  productKey,
   onChange,
   readOnly,
   mark,
@@ -87,6 +151,7 @@ export function SpecForm({
 }: {
   fields: Specs;
   savedFields: Specs;
+  productKey?: string;
   onChange: (v: Specs) => void;
   readOnly: boolean;
   mark: (key: SpecKey) => void;
@@ -101,9 +166,12 @@ export function SpecForm({
   const [catalogOffline, setCatalogOffline] = useState(false);
   const product = selectedSeries(f, series);
   const historical = seriesLabel(f, series);
+  const combinedDoor = usesCombinedDoorField(product?.value ?? f.series);
+  const currentDoor = combinedDoor ? doorValue(f) : f.frontDoor;
   const set = (k: SpecKey, value: string) => onChange({
     ...f, [k]: value,
-    ...(k === "frontDoor" && f.series && product ? { model: catalogModel(product, value) } : {}),
+    ...(k === "frontDoor" && product ? { model: catalogModel(product, value) } : {}),
+    ...(k === "frontDoor" && combinedDoor ? { rearDoor: "" } : {}),
   });
   useEffect(() => {
     let active = true;
@@ -128,13 +196,14 @@ export function SpecForm({
     : finishes;
   const bind = (k: SpecKey, modified = false) => {
     const has = Boolean(f.evidence[k]);
+    const label = k === "frontDoor" && combinedDoor ? "门型" : labels[k];
     return (
-      <span className="sel-field-tools">
+      <span className="sel-field-tools" key={k}>
         {modified && <span className="sel-field-change">已改</span>}
         {has && (
           <button
             type="button"
-            aria-label={"查看" + labels[k] + "依据"}
+            aria-label={"查看" + label + "依据"}
             title="查看原图依据"
             onClick={() => preview(k)}
           >
@@ -144,8 +213,8 @@ export function SpecForm({
         {canMark && !readOnly && (
           <button
             type="button"
-            title={"在原图标记" + labels[k]}
-            aria-label={"标记" + labels[k] + "依据"}
+            title={"在原图标记" + label}
+            aria-label={"标记" + label + "依据"}
             onClick={() => mark(k)}
           >
             <Crosshair size={13} />
@@ -163,7 +232,7 @@ export function SpecForm({
         step={numeric ? "any" : undefined}
         min={numeric ? 0 : undefined}
         placeholder={placeholder}
-        required={(cabinet && dimensions.includes(k)) || ((cabinet || sheet) && k === "thickness")}
+        required={(cabinet || sheet) && k === "thickness"}
         value={f[k] ?? ""}
         disabled={readOnly}
         aria-invalid={problem === k}
@@ -187,9 +256,14 @@ export function SpecForm({
     const option = series.find(item => item.value === value);
     if (!option || option.value === product?.value) return;
     const onlyCode = option.products.length === 1 ? option.products[0].product_code : "";
-    const frontDoor = onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? f.frontDoor;
+    const nextCombined = usesCombinedDoorField(option.value);
+    const previousDoor = currentDoor === "LEFT_SINGLE" || currentDoor === "RIGHT_SINGLE" ? "SINGLE" : currentDoor;
+    const frontDoor = nextCombined
+      ? (jaJeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
+      : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
     onChange({ ...f, kind: "cabinet", series: option.value, variantCode: option.variant,
-      model: catalogModel(option, frontDoor), frontDoor, unit: "台" });
+      model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),
+      frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
   }
   const unchangedKind = historical || (f.kind ? kindNames[f.kind] : "");
   const oldOption = !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
@@ -222,9 +296,8 @@ export function SpecForm({
             onValueChange={(v) => set("quantity", String(v))}
           />
         </div>
-        {cabinet && input("width", "宽度（mm）", true)}
-        {cabinet && input("depth", "深度（mm）", true)}
-        {cabinet ? input("height", "高度（mm）", true) : input("model", "产品型号", false, "填写型号")}
+        {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem}
+          tools={<span className="sel-field-tools sel-dimension-tools">{dimensionKeys.map(key => bind(key))}</span>} />}
         {!cabinet && (sheet || !f.kind ? chooseMaterial : input("material"))}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
@@ -246,13 +319,19 @@ export function SpecForm({
       </section>}
       {cabinet && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>
         <h3 id={doorTitleId}>门型</h3>
-        <div className="sel-door-fields">
+        {combinedDoor ? <div data-spec="frontDoor" className="sel-field">
+          {bind("frontDoor")}
+          <Select label="门型" hideLabel
+            value={currentDoor === "SINGLE" ? "" : currentDoor} options={jaJeDoors}
+            placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
+            disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
+        </div> : <div className="sel-door-fields">
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
             <Select label={labels[key]} value={f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
               placeholder={"选择" + labels[key]} disabled={readOnly} onValueChange={value => set(key, value)} />
           </div>)}
-        </div>
+        </div>}
       </section>}
       {sheet && <div className="sel-field sel-note" data-spec="requirements">
         {bind("requirements")}

@@ -91,10 +91,11 @@ class Chat(unittest.TestCase):
         card=self.box().room(rid)["card"]
         self.assertIn("rid="+card["ref"],card["href"])
         href=self.box(self.reviewer).room(rid)["card"]["href"]
-        self.assertIn("scope=all",href)
-        self.assertIn("ledgerQuote="+card["ref"],href)
+        self.assertEqual(href, "/project-workbench.html?view=dashboard&quoteDetail="+card["ref"])
         self.db.execute("INSERT INTO quote_ledger_states VALUES(?,?,?,?)", (card["ref"],"archived",1,"today"))
-        self.assertIn("quoteView=archived",self.box().room(rid)["card"]["href"])
+        archived = self.box().room(rid)["card"]
+        self.assertEqual(archived["status"], "已归档")
+        self.assertEqual(archived["href"], href)
         self.db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (self.reviewer.id,))
         actor=work.roster(self.db)[self.reviewer.id]
         self.restrict(self.box(actor).room,rid)

@@ -123,16 +123,7 @@ async (page) => {
     await button("下一项明细").click();
     await body.getByText("请下载原件核对", { exact: true }).waitFor();
     await body.getByRole("link", { name: "下载 端子安装板.dxf" }).waitFor();
-    await button("标记待补件").click();
-    await dialog.getByRole("button", { name: "保存待补件" }).click();
-    await dialog.getByRole("alert").filter({ hasText: "请填写需要补充的资料" }).waitFor();
-    await dialog.getByLabel("待补资料").fill("缺少安装孔距，请补 B2 版");
-    await dialog.getByRole("button", { name: "保存待补件" }).click();
-    await dialog.waitFor({ state: "hidden" });
-    await body
-      .locator(".sel-reason")
-      .getByText(/安装孔距/)
-      .waitFor();
+    assert(await button("标记待补件").count() === 0, "已取消登记待补件");
     await button("上一项明细").click();
     assert((await spec("height").inputValue()) === "801", "跨行保留本行修改");
     await tab.reload();
@@ -145,11 +136,8 @@ async (page) => {
       confirmed.lines[0].fields.evidence.height.file === confirmed.lines[0].files[0].id,
       "原图证据绑定到正确文件",
     );
-    assert(
-      confirmed.lines[1].status === "missing" && confirmed.lines[1].reason.includes("孔距"),
-      "补件独立保留",
-    );
-    passed.push("必填定位、键盘搜索选型、800/801 mm 分界、原图标点、缺项理由与跨行草稿恢复");
+    assert(confirmed.lines[1].status === "draft", "其他明细仍是草稿");
+    passed.push("必填定位、键盘搜索选型、800/801 mm 分界、原图标点和跨行草稿恢复");
 
     const select = body.getByRole("combobox", { name: "当前明细" });
     await select.click();
@@ -175,7 +163,7 @@ async (page) => {
     await dialog.getByRole("button", { name: "保存原图" }).click();
     await dialog.waitFor({ state: "hidden" });
     await body.locator(".sel-paper:visible").waitFor();
-    assert((await record(id)).lines[1].status === "missing", "补原件后仍由经办人确认");
+    assert((await record(id)).lines[1].status === "draft", "补原件后仍由经办人确认");
     await button("上一项明细").click();
     await body.locator(".sel-paper:visible").waitFor();
     await body.getByRole("button", { name: /提交核算.*2/ }).click();
@@ -190,7 +178,7 @@ async (page) => {
     await dialog.waitFor({ state: "hidden" });
     await body.getByText("核算岗已收件", { exact: false }).first().waitFor();
     const sent = await record(id);
-    assert(sent.lines.map((l) => l.status).join() === "submitted,missing,confirmed", "仅勾选的一项提交");
+    assert(sent.lines.map((l) => l.status).join() === "submitted,draft,confirmed", "仅勾选的一项提交");
     const rx = await receiverContext.newPage();
     const receiver = base.searchParams.has("receiverPort")
       ? "http://127.0.0.1:" + base.searchParams.get("receiverPort")
@@ -213,10 +201,7 @@ async (page) => {
     assert(await mine.getAttribute("aria-pressed") === "true", "办结后仍回到待我处理筛选");
     assert(await row(0).count() === 0 && await row(2).isVisible(), "已提交项离开销售待办，未提交项保留");
     await row(1).click();
-    await body
-      .locator(".sel-reason")
-      .getByText(/安装孔距/)
-      .waitFor();
+    await body.locator(".sel-paper:visible").waitFor();
     await tab.setViewportSize({ width: 390, height: 760 });
     const mobile = body.locator(".sel-mobile-nav");
     await mobile.getByRole("button", { name: "核对原图" }).click();
@@ -225,7 +210,7 @@ async (page) => {
     await body.getByRole("combobox", { name: "当前明细" }).waitFor();
     assert(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "窄屏不溢出");
     assert(errors.length === 0, errors.join(" / "));
-    passed.push("返回待办、直接重开待补件明细、窄屏原图与表单切换");
+    passed.push("返回待办、直接重开草稿明细、窄屏原图与表单切换");
     return { passed: passed.length, checks: passed, quote: code };
   } catch (failure) {
     throw new Error(

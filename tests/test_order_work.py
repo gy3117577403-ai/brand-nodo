@@ -43,7 +43,7 @@ class OrderWorkTest(unittest.TestCase):
             self.act(actor, action, **fields)
 
     def confirm(self):
-        self.act(self.seller, "due", due="2027-01-01")
+        self.act(self.seller, "edit", fields={"due":"2027-01-01"})
         self.act(self.seller, "submit")
 
     def approve(self):
@@ -76,10 +76,10 @@ class OrderWorkTest(unittest.TestCase):
         self.assertEqual(len(self.case().data["events"]), 1)
         self.deny(self.seller, "edit", fields={"amount":2})
         self.deny(self.seller, "submit")
-        self.deny(self.seller, "due", due="2027-02-30")
+        self.deny(self.seller, "edit", fields={"due":"2027-02-30"})
         self.deny(self.seller, "edit", version=body["version"], fields={"phone":"123"})
         self.deny(self.seller, "comment", nonce=body["nonce"], note="重复")
-        self.act(self.seller, "due", due="2027-01-01")
+        self.act(self.seller, "edit", fields={"due":"2027-01-01"})
         self.deny(self.seller, "edit", fields={"due":"2027-02-01"})
         self.deny(self.seller, "due", due="2027-01-02")
 
@@ -97,7 +97,7 @@ class OrderWorkTest(unittest.TestCase):
         self.deny(self.reviewer, "approve")
         self.deny(self.seller, "edit", fields={"packaging":"改装"})
 
-    def test_contract_reuse_requires_exact_approved_content(self):
+    def test_contract_reuse_does_not_skip_order_review(self):
         self.approve()
         self.number = "PO-2612-049"
         with self.db:
@@ -105,13 +105,29 @@ class OrderWorkTest(unittest.TestCase):
                 {**self.source, "id":self.number, "review":{"approved":True}}]})
         self.assertEqual(self.case().phase, "draft")
         self.confirm()
-        self.assertEqual(self.case().phase, "approved")
+        self.assertEqual(self.case().phase, "review")
+        self.act(self.reviewer, "approve")
         self.number = "PO-2612-050"
         with self.db:
             wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[
                 {**self.source, "id":self.number, "amountCents":500000, "review":{"approved":True}}]})
         self.confirm()
         self.assertEqual(self.case().phase, "review")
+
+    def test_order_review_is_independent_of_contract_backfill(self):
+        self.act(self.seller, "edit", fields={"due": "2027-01-01"})
+        self.assertEqual(work.current_node(self.case())[0], "待提交订单审核")
+        self.act(self.seller, "submit")
+        self.assertEqual(work.current_node(self.case())[0], "待主管审核")
+        with self.db:
+            self.db.execute(
+                "UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.contractNumber',?) WHERE company=? AND id=?",
+                ("HT-LATE-REPLACEMENT", wb.COMPANY, self.number),
+            )
+        self.upload("合同资料", "后补合同.pdf", b"%PDF-1.4\n%%EOF")
+        self.act(self.reviewer, "approve")
+        self.assertEqual(self.case().phase, "approved")
+        self.assertEqual(self.case().values["contractNumber"], "HT-LATE-REPLACEMENT")
 
     def test_change_decision_and_source_preservation(self):
         self.approve()
@@ -150,9 +166,23 @@ class OrderWorkTest(unittest.TestCase):
         self.act(self.engineer, "finish", ref=task, note="已核")
         self.assertEqual(self.case().phase,"done")
 
+    def assign_factory_in_fixture(self, actor):
+        data = self.case().data
+        data.setdefault("operators", {})["factory"] = actor.id
+        with self.db:
+            self.db.execute("""INSERT INTO order_work VALUES(?,?,?) ON CONFLICT(company,number)
+                               DO UPDATE SET document=excluded.document""", (wb.COMPANY, self.number, json.dumps(data)))
+
     def test_rectification_rework_and_reviewer_substitution(self):
         self.act(self.seller,"issue",issue="整改",source="部门工作差错",note="更正",deadline="2027-01-02")
-        task = self.case().data["tasks"][0]["id"]
+        record = self.case().data["tasks"][0]
+        task = record["id"]
+        self.assertEqual(record["department"], "工厂")
+        self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])
+        self.deny(self.engineer, "take", ref=task)
+        self.assign_factory_in_fixture(self.engineer)
+        self.assertEqual(work.factory_inbox(self.db, wb.COMPANY, self.engineer)["items"][0]["task"]["id"], task)
+        self.assertEqual(work.factory_inbox(self.db, wb.COMPANY, self.outside)["items"], [])
         self.act(self.engineer,"take",ref=task)
         self.act(self.engineer,"finish",ref=task,note="初次")
         self.deny(self.admin,"verify",ref=task,note="无权")

@@ -22,53 +22,7 @@
   padding: 9px var(--quote-panel-padding);
   border-bottom: 1px solid var(--line);
 }
-.home-quote-alerts .home-quote-tab-panel { margin-top: 0; }
-.home-quote-count {
-  padding: 3px 7px;
-  border-radius: 6px;
-  color: var(--secondary);
-  background: var(--well);
-  font-size: 11px;
-  line-height: 17px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.home-quote-alert-label {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px 8px;
-  min-height: 35px;
-  color: var(--text);
-  font-weight: 600;
-  font-size: 13px;
-}
-.home-quote-alert-label > span { display: inline-flex; align-items: center; gap: 6px; }
-.home-quote-alert-label svg { color: var(--accent); }
-.home-quote-alert-label small { color: var(--secondary); font-size: 11px; font-weight: 400; }
-.home-quote-tab-panel > .home-quote-alert-label { margin-inline: var(--quote-panel-padding); }
 
-.home-quote-card .arc-workbench-theme {
-  --foreground: var(--text);
-  --text-secondary: var(--secondary);
-  --text-muted: var(--muted);
-  --border: var(--line);
-  --radius-control: 10px;
-  --focus-outline: var(--focus);
-}
-
-.home-quote-reminders {
-  --control-height-lg: 35px;
-  --space-2: 6px;
-  --space-8: 0px;
-  --space-5: 8px;
-  padding: 0 var(--quote-panel-padding) 4px;
-}
-
-.home-quote-reminders button[aria-expanded] { color: var(--text); font-size: 13px; font-weight: 600; }
-.home-quote-reminders button[aria-expanded="true"] { color: var(--focus); font-weight: 700; }
-.home-quote-reminders button[aria-expanded]:focus-visible { outline-offset: -2px; }
 .home-quote-empty {
   margin: 0 var(--quote-panel-padding);
   padding: 10px 0 12px;
@@ -76,139 +30,66 @@
   font-size: 13px;
   border-top: 1px solid var(--line);
 }
-.home-quote-reminders > .home-quote-empty { margin-inline: 0; }
 
-.quote-reminder-overview {
+@container sales-home (width >= 800px) {
+  .home-quote-stack:has(.home-technical-heading) {
+    grid-template-columns: minmax(0, 1fr) minmax(350px, 36%);
+    align-items: start;
+  }
+}
+.home-quote-tools { container: home-tools / inline-size; }
+.home-shortcuts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 6px 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--well);
-}
-
-.quote-reminder-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
-}
-
-.quote-reminder-facts > div { min-width: 0; }
-
-.quote-estimate-result dt { color: var(--secondary); font-size: 12px; }
-.quote-estimate-result dd {
-  margin-top: 4px;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.quote-reminder-facts dd {
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 19.6px;
-  overflow-wrap: anywhere;
-}
-.quote-reminder-deadline time { white-space: nowrap; }
-.quote-reminder-deadline[data-urgent] time { color: var(--amber-ink); }
-
-.quote-reminder-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
-.quote-reminder-reference {
-  color: var(--muted);
-  font: 500 var(--workspace-caption-size)/16px var(--workspace-font-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.quote-reminder-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 20px;
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 500;
-  text-decoration: none;
-}
-.quote-reminder-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-
-.quote-reminder .quote-reminder-copy {
-  --control-height-md: 28px;
-  --space-2: 5px;
-  --space-5: 6px;
-  --text-sm: 12px;
-  --foreground: var(--action-bottom);
-  --background: var(--action-ink);
-  min-width: 94px;
-  border-color: var(--action-outline);
-}
-@media (hover: hover) and (pointer: fine) {
-  .quote-reminder .quote-reminder-copy:hover:enabled { --foreground: var(--action-hover); }
-}
-
-.quote-copy-fallback { display: grid; gap: 6px; margin-top: 10px; }
-.quote-copy-fallback p { color: var(--overdue); }
-.quote-tool-input {
-  width: 100%;
-  padding: 8px;
-  resize: vertical;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-}
-
-.home-quote-tools {
-  padding: 10px var(--quote-panel-padding);
-  background: color-mix(in srgb, var(--surface) 72%, var(--canvas));
-}
-.home-quote-tools h2 { margin-bottom: 7px; color: var(--text); font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 700; }
-
-.home-quote-tools .home-quote-tool-group {
-  --fbg-h: 36px;
-  --fbg-pad: 3px;
-  --fbg-pad-x: 8px;
-  --fbg-tray: var(--well);
-  --fbg-tray-edge: var(--line);
-  --fbg-highlight: var(--selected);
-  --fbg-highlight-press: var(--selected-strong);
-  --text-secondary: var(--text);
-  --text-sm: 13px;
-  width: 100%;
-  font-family: inherit;
-}
-
-.home-quote-tool-group [data-fbg-item] { flex: 1 1 0; min-width: 0; font-weight: 600; }
-.home-quote-tool-group [data-fbg-item] svg { color: var(--green-ink); }
-
-.quote-estimate-result {
-  display: grid;
-  margin-block: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 12px;
-  padding: 11px 12px;
-  background: var(--well);
+  gap: 8px;
+  padding: var(--quote-panel-padding);
+}
+.home-shortcuts > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 8px;
   border: 1px solid var(--line);
   border-radius: 9px;
+  background: var(--raised);
+  color: var(--text);
+  font: 500 14px/20px var(--workspace-font-body);
+  text-decoration: none;
+  cursor: pointer;
 }
-
-.quote-tool-dialog { border-radius: 14px; }
+@container home-tools (width >= 360px) and (width < 880px) {
+  .home-shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-shortcuts:has(> :nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container home-tools (width >= 880px) {
+  .home-shortcuts {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}
+.home-shortcuts > a:is(:hover, :focus-visible) {
+  border-color: var(--selected-line);
+  background: color-mix(in srgb, var(--selected) 45%, var(--raised));
+  color: var(--accent);
+}
+.home-shortcuts > a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.home-shortcuts span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--selected);
+  color: var(--accent);
+}
+.home-shortcuts [data-tone="green"] span { color: var(--green-ink); background: var(--green-surface); }
+.home-shortcuts [data-tone="blue"] span { color: var(--blue-ink); background: var(--blue-surface); }
+.home-shortcuts svg { width: 19px; height: 19px; stroke-width: 1.7; }
 .quote-tool-description { color: var(--secondary); font-size: 13px; line-height: 1.5; }
-.quote-estimate-dimensions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.quote-tool-dialog .field, .quote-tool-dialog input { min-width: 0; }
-
 .quote-history-results { padding: 0; list-style: none; }
 .quote-history-results li + li { border-top: 1px solid var(--line); }
 .quote-history-row {
@@ -227,21 +108,3 @@
 .quote-history-row > div > span { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
 .quote-history-price { color: var(--accent); font-size: 13px; white-space: nowrap; }
 .quote-history-row svg { flex: none; color: var(--muted); }
-
-@media (max-width: 420px) {
-  .quote-reminder-overview { grid-template-columns: minmax(0, 1fr); }
-  .quote-reminder-actions {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-  }
-  .quote-estimate-dimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (pointer: coarse) {
-  .home-quote-tools .home-quote-tool-group { --fbg-h: 44px; }
-  .quote-reminder .quote-reminder-copy { --control-height-md: 36px; }
-  .quote-reminder-link { min-height: 32px; }
-}

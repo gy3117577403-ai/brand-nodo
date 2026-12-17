@@ -62,8 +62,8 @@ import type { SalesDraft } from "./quote-intake-store";
 import type { QuotePriceAudit } from "./quote-price-audit";
 import "./selection.css";
 
-type Editor = { fields: Specs; reason: string; revision: number; unitPrice?: string; calculated?: boolean };
-type SelectionActions = Partial<Record<"save" | "missing" | "confirm" | "reload", () => void>>;
+type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
+type SelectionActions = Partial<Record<"save" | "confirm" | "reload", () => void>>;
 type DraftQuoteSheet = {
   quoteId: string; code: string; customer: string; version: string; amountCents: number;
   quoteOutput?: QuoteOutputSettings;
@@ -99,7 +99,7 @@ type Props = {
   onChanged: (doc: SelectionDoc, notifyOtherTabs?: boolean) => void;
   onLine: (key: string) => void;
 };
-type DialogMode = "missing" | "files" | "replace" | "associate" | "engineering" | "eng-supplement" | "send" | null;
+type DialogMode = "files" | "replace" | "associate" | "engineering" | "eng-supplement" | "send" | null;
 type Calculation<T extends SalesPriceResult> = { signature: string; result: T; reviewRound?: number };
 function priceInCents(value: string) {
   const amount = Number(value);
@@ -313,7 +313,6 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
       } : undefined,
       actions: {
         save: canEdit && !revising && hasEdits ? () => store("draft") : undefined,
-        missing: canEdit ? () => resetDialog("missing") : undefined,
         confirm: canEdit && (selectedLine.status !== "confirmed" || hasEdits) ? () => store("confirmed") : undefined,
         reload: !busy && error && !modal && !reviewDialog ? reloadSelection : undefined,
       },
@@ -493,7 +492,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
           for (const item of calculationLines) {
             const price = prices.get(item.key);
             if (price === undefined || (price === item.unitPriceCents && previous[item.key]?.unitPrice === undefined)) continue;
-            next[item.key] = { fields: item.fields, reason: item.reason,
+            next[item.key] = { fields: item.fields,
               revision: previous[item.key]?.revision ?? item.revision, unitPrice: (price / 100).toFixed(2), calculated: true };
           }
           return next;
@@ -517,7 +516,6 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
       ...v,
       [line.key]: {
         fields,
-        reason: v[line.key]?.reason ?? line.reason,
         revision: v[line.key]?.revision ?? line.revision,
         unitPrice: price ?? v[line.key]?.unitPrice,
         calculated: price === undefined && v[line.key]?.calculated,
@@ -613,7 +611,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
         for (const { item, pending, price } of changes) {
           const fields = withCabinetUnit(pending.fields);
           current = await saveSelection(id, item, { ...fields, extras: fields.extras.filter(part => part.name.trim()) },
-            "confirmed", "", pending.revision, price);
+            "confirmed", pending.revision, price);
           if (!alive.current) return current;
           setDoc(current);
           forget(item.key);
@@ -625,7 +623,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
       return current;
     }, () => setNotice("修改已保存。"));
   }
-  function store(status: "draft" | "confirmed" | "missing") {
+  function store(status: "draft" | "confirmed") {
     if (revising && buffer?.calculated && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
       setError("报价数据已修改，请重新提交核算后保存。");
@@ -649,19 +647,13 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
         return;
       }
     }
-    if (status === "missing" && !reason.trim()) {
-      setError("请填写需要补充的资料。");
-      return;
-    }
-    const keepMissing = status === "draft" && line.status === "missing";
     void change(
       () =>
         saveSelection(
           id,
           line,
           status === "confirmed" ? { ...f, extras: f.extras.filter(part => part.name.trim()) } : f,
-          keepMissing ? "missing" : status,
-          keepMissing ? line.reason : reason,
+          status,
           buffer?.revision,
           revising ? unitPriceCents : undefined,
         ),
@@ -673,9 +665,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
           revising ? "修改已保存。"
             : status === "draft"
             ? "已保存草稿"
-            : status === "confirmed"
-              ? "明细已确认，可在「报价」页签提交核算。"
-              : "已保留在我的待办，等待补件。",
+            : "明细已确认，可在「报价」页签提交核算。",
         );
       },
     );
@@ -697,7 +687,6 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
     trigger.current = document.activeElement as HTMLElement;
     setError("");
     setModal(mode);
-    if (mode === "missing") setReason(buffer?.reason || line.reason);
     if (mode === "engineering") {
       setReason("");
       setReviewDue("");
@@ -1050,7 +1039,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
         </div>
       </div>
       <Dialog
-        open={modal === "files" || modal === "replace" || modal === "missing" || modal === "associate"}
+        open={modal === "files" || modal === "replace" || modal === "associate"}
         onOpenChange={(open) => {
           if (!open && !busy) setModal(null);
         }}
@@ -1058,8 +1047,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
         <DialogContent
           id="selection-dialog"
           className="arc-workbench-theme sel-dialog"
-          title={modal === "missing" ? "标记待补件" :
-            replacing ? "替换图纸" : associating ? "关联图纸" : "补充原图"}
+          title={replacing ? "替换图纸" : associating ? "关联图纸" : "补充原图"}
           description={replacing ? (replacingStaged ? `将待关联图纸「${replacing.name}」替换为新文件。原文件保留在版本记录中。` :
             `将「${drawingLine?.name ?? line.name}」的图纸「${replacing.name}」替换为新文件。原文件保留在版本记录中。`) : stagedFile?.name}
           onCloseAutoFocus={(event) => {
@@ -1078,15 +1066,6 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             }
           }}
         >
-          {modal === "missing" && (
-            <Textarea
-              label="待补资料"
-              rows={3}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="写明缺少的图版、尺寸或客户确认事项"
-            />
-          )}
           {(modal === "files" || replacing || associating) && (
             <>
               {!replacing && <Select
@@ -1143,15 +1122,9 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
                 (modal === "files" && (!drawingLine || (!files.length && !stagedDrawingIds.length))) ||
                 (modal === "replace" && ((!drawingLine && !replacingStaged) || !replacing || files.length !== 1)) ||
                 (associating && (!drawingLine || !stagedFile))}
-              onClick={() => {
-                if (modal === "missing") {
-                  store("missing");
-                  return;
-                }
-                saveDrawings();
-              }}
+              onClick={saveDrawings}
             >
-              {modal === "missing" ? "保存待补件" : replacing ? "确认替换" : associating ? "确认关联" : "保存原图"}
+              {replacing ? "确认替换" : associating ? "确认关联" : "保存原图"}
               <ArrowRight size={14} />
             </Button>
           </div>

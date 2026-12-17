@@ -2,6 +2,7 @@ import { Avatar } from "../portrait";
 import { useLayoutEffect, useRef, useState } from "react";
 import { workspaceMotion } from "../workspace-motion";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, PackageOpen } from "lucide-react";
+import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { Drawer, DrawerContent, useDrawerItem } from "../arc/drawer/drawer";
 import { activeOwner, deadline, deliveryInfo, type Order } from "./data";
 import type { TableContext } from "./table";
@@ -14,6 +15,7 @@ export interface PreviewState {
 }
 interface Props {
   context: TableContext;
+  centered?: boolean;
   item: PreviewState | null;
   move: (index: number) => void;
   close: () => void;
@@ -34,7 +36,7 @@ function CopyNumber({ id }: { id: string }) {
 }
 
 function QuickWork({ order }: { order: Order }) {
-  const [mode, setMode] = useState("");
+  const [commenting, setCommenting] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const work = order.work!;
@@ -47,30 +49,29 @@ function QuickWork({ order }: { order: Order }) {
     {work.files?.filter(file => file.current).map(file =>
       <a key={file.id} href={"/api/workspace/order-work?file=" + encodeURIComponent(file.id)}>{file.name}</a>)}
     <div className="ow-row">
-      {work.actions.includes("due") && <button className="ow-link" disabled={busy} onClick={() => setMode("due")}>确认交期</button>}
-      {work.actions.includes("comment") && <button className="ow-link" disabled={busy} onClick={() => setMode("comment")}>添加评论</button>}
+      {work.actions.includes("comment") && <button className="ow-link" disabled={busy} onClick={() => setCommenting(true)}>添加评论</button>}
     </div>
-    {mode && <form key={mode} onSubmit={async e => {
+    {commenting && <form onSubmit={async e => {
       e.preventDefault();
       const value = String(new FormData(e.currentTarget).get("value") || "").trim();
       if (!value || busy) return;
       setBusy(true);
       try {
-        await service.save(order, mode, { [mode === "due" ? "due" : "note"]: value });
-        setMode(""); setMessage(mode === "due" ? "已确认交期" : "已发送评论");
+        await service.save(order, "comment", { note: value });
+        setCommenting(false); setMessage("已发送评论");
       } catch (error) { setMessage((error as Error).message); }
       finally { setBusy(false); }
     }}>
-      <input type={mode === "due" ? "date" : "text"} name="value" required maxLength={1500}
-        aria-label={mode === "due" ? "承诺交期" : "内部评论"} placeholder="添加内部评论" autoFocus />
+      <input type="text" name="value" required maxLength={1500}
+        aria-label="内部评论" placeholder="添加内部评论" autoFocus />
       <button className="ow-link" type="submit" disabled={busy}>保存</button>
-      <button className="ow-link" type="button" disabled={busy} onClick={() => setMode("")}>取消</button>
+      <button className="ow-link" type="button" disabled={busy} onClick={() => setCommenting(false)}>取消</button>
     </form>}
     {message && <small role="status">{message}</small>}
   </section>;
 }
 
-export function Preview({ context, item, close, restore, open, move }: Props) {
+export function Preview({ context, centered, item, close, restore, open, move }: Props) {
   const saved = useDrawerItem(item);
   const scroll = useRef<HTMLDivElement>(null);
   const opening = useRef(false);
@@ -92,8 +93,10 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
     if (scroll.current) scroll.current.scrollTop = 0;
     move(position);
   };
-  return <Drawer open={!!item} onOpenChange={value => { if (!value) close(); }}>
-    <DrawerContent className="arc-workbench-theme ol-drawer" title={order.id}
+  const Root = centered ? Dialog : Drawer;
+  const Content = centered ? DialogContent : DrawerContent;
+  return <Root open={!!item} onOpenChange={value => { if (!value) close(); }}>
+    <Content className={centered ? "arc-workbench-theme ol-drawer ol-preview-dialog" : "arc-workbench-theme ol-drawer"} title={order.id}
       description={order.customer || "未记录客户"}
       onOpenAutoFocus={event => {
         opening.current = false;
@@ -130,7 +133,7 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
         {order.work && <QuickWork key={order.id} order={order} />}
         <section className="ol-progress">
           <h4>交付进度</h4>
-          <div><span>{delivery.label}</span><span>{delivery.signed}</span></div>
+          <div><span>{delivery.label}</span>{delivery.detail && <span>{delivery.detail}</span>}</div>
           {delivery.percent != null && <progress aria-label="已发货比例" value={delivery.percent} max={100}/>}
         </section>
         <section>
@@ -152,6 +155,6 @@ export function Preview({ context, item, close, restore, open, move }: Props) {
           打开订单详情 <ArrowUpRight size={15}/>
         </button>
       </footer>
-    </DrawerContent>
-  </Drawer>;
+    </Content>
+  </Root>;
 }

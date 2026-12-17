@@ -31774,17 +31774,20 @@ var e = Object.create, t = Object.defineProperty, n = Object.getOwnPropertyDescr
 		}, {}, [15])(15);
 	}));
 })))(), 1), d = (e) => "attachment:" + e;
-function f(e, t) {
+function f(e, t, n, r = 0) {
+	return r && t > 0 ? Math.round((n + r) / t) : e;
+}
+function p(e, t) {
 	let [n, r = "0"] = String(t).split("e"), [i, a = ""] = n.split("."), o = 10n ** BigInt(a.length - Number(r)), s = BigInt(e) * BigInt(i + a);
 	return Number((2n * s + o) / (2n * o));
 }
-function p(e, t) {
-	let n = t?.cabinet ?? e.cabinetCents, r = n === e.cabinetCents ? e.cabinetDiscountedCents : f(n, e.factor), i = e.attachments.map((n) => {
+function m(e, t) {
+	let n = t?.cabinet ?? e.cabinetCents, r = n === e.cabinetCents ? e.cabinetDiscountedCents : p(n, e.factor), i = e.attachments.map((n) => {
 		let r = t?.[d(n.id)] ?? n.amountCents;
 		return {
 			...n,
 			amountCents: r,
-			discountedCents: r === n.amountCents ? n.discountedCents : n.discountable ? f(r, e.factor) : r
+			discountedCents: r === n.amountCents ? n.discountedCents : n.discountable ? p(r, e.factor) : r
 		};
 	});
 	return {
@@ -31794,65 +31797,65 @@ function p(e, t) {
 		finalUnitCents: i.reduce((e, t) => e + t.discountedCents, r)
 	};
 }
-function m({ lines: e, priceAudit: t }) {
-	let n = e.map((e) => t?.[e.key ?? ""]), r = n.map((t, n) => t && p(t, e[n].componentPrices)), i = new Map(r.flatMap((e) => e?.attachments.map((e) => [e.id, e]) ?? [])), a = /* @__PURE__ */ new Map();
-	for (let { name: e } of i.values()) a.set(e, (a.get(e) ?? 0) + 1);
-	let o = [...i.values()].map((e) => ({
+function h({ lines: e, priceAudit: t, productFreightCents: n, productDiscountFactors: r, discountFactor: i }) {
+	let a = e.map((e) => e.lineId ?? e.key ?? ""), o = a.map((e) => t?.[e]), s = o.map((t, n) => t && m(t, e[n].componentPrices)), c = new Map(s.flatMap((e) => e?.attachments.map((e) => [e.id, e]) ?? [])), l = /* @__PURE__ */ new Map();
+	for (let { name: e } of c.values()) l.set(e, (l.get(e) ?? 0) + 1);
+	let u = [...c.values()].map((e) => ({
 		id: e.id,
-		label: a.get(e.name) === 1 ? e.name : `${e.name} · ${e.specification || e.id}`
-	})), s = /* @__PURE__ */ new Map();
-	for (let { label: e } of o) s.set(e, (s.get(e) ?? 0) + 1);
-	let c = o.map(({ id: e, label: t }) => ({
+		label: l.get(e.name) === 1 ? e.name : `${e.name} · ${e.specification || e.id}`
+	})), p = /* @__PURE__ */ new Map();
+	for (let { label: e } of u) p.set(e, (p.get(e) ?? 0) + 1);
+	let h = u.map(({ id: e, label: t }) => ({
 		key: d(e),
 		id: e,
-		label: s.get(t) === 1 ? t : `${t} · ${e}`
+		label: p.get(t) === 1 ? t : `${t} · ${e}`
 	})).sort((e, t) => e.label.localeCompare(t.label, "zh-CN", {
 		numeric: !0,
 		sensitivity: "base"
-	})), l = r.map((e) => new Map(e?.attachments.map((e) => [e.id, e.amountCents]))), u = [
+	})), g = s.map((e) => new Map(e?.attachments.map((e) => [e.id, e.amountCents]))), _ = [
 		{
 			label: "原价单价",
 			kind: "original-unit",
-			values: r.map((e) => e?.originalUnitCents)
+			values: s.map((e) => e?.originalUnitCents)
 		},
 		{
-			label: "折后单价",
+			label: "折后单价（含运费）",
 			kind: "sale-unit",
-			values: e.map((e) => e.unitPriceCents)
+			values: e.map((e, t) => f(e.unitPriceCents, e.quantity ?? 1, e.amountCents ?? e.unitPriceCents, n?.[a[t]]))
 		},
 		{
 			label: "柜体",
 			kind: "amount",
 			component: "cabinet",
-			values: r.map((e) => e?.cabinetCents)
+			values: s.map((e) => e?.cabinetCents)
 		},
-		...c.map(({ label: e, key: t, id: n }) => ({
+		...h.map(({ label: e, key: t, id: n }) => ({
 			label: e,
 			kind: "amount",
 			component: t,
-			values: l.map((e) => e.get(n))
+			values: g.map((e) => e.get(n))
 		})),
 		{
 			label: "运费",
 			kind: "amount",
-			values: []
+			values: a.map((e) => n && (n[e] ?? 0))
 		},
 		{
 			label: "折扣",
 			kind: "factor",
-			values: n.map((e) => e?.factor)
+			values: a.map((e, t) => r?.[e] ?? o[t]?.factor ?? i)
 		}
 	];
 	return {
 		headings: e.map((e, t) => `${String(t + 1).padStart(2, "0")} · ${e.name}`),
-		attachmentNames: c.map((e) => e.label),
-		rows: u,
-		incomplete: n.some((e) => !e)
+		attachmentNames: h.map((e) => e.label),
+		rows: _,
+		incomplete: o.some((e) => !e)
 	};
 }
 // src/quote-grid-workbook.ts
-var h = 200, g = 64;
-async function _(e) {
+var g = 200, _ = 64;
+async function v(e) {
 	let t = new u.default.Workbook();
 	try {
 		await t.xlsx.load(e);
@@ -31861,14 +31864,14 @@ async function _(e) {
 	}
 	let n = t.worksheets[0];
 	if (!n) throw Error("文件中没有报价工作表。");
-	let r = n.getRow(1), i = Math.min(r.cellCount, g), a = Array.from({ length: i }, (e, t) => r.getCell(t + 1).text.trim());
+	let r = n.getRow(1), i = Math.min(r.cellCount, _), a = Array.from({ length: i }, (e, t) => r.getCell(t + 1).text.trim());
 	if (!a.some(Boolean)) throw Error("请将字段名填写在第一行。");
 	let o = [];
 	if (n.eachRow((e, t) => {
 		if (t === 1) return;
 		let n = Array.from({ length: i }, (t, n) => e.getCell(n + 1).text.trim());
 		if (n.some(Boolean)) {
-			if (o.length === h) throw Error("每次可导入 200 行。请拆分此工作表。");
+			if (o.length === g) throw Error("每次可导入 200 行。请拆分此工作表。");
 			o.push({
 				line: t,
 				cells: n
@@ -31880,7 +31883,7 @@ async function _(e) {
 		rows: o
 	};
 }
-async function v(e, t, n) {
+async function y(e, t, n) {
 	let r = new u.default.Workbook(), i = r.addWorksheet(e, { views: [{
 		state: "frozen",
 		ySplit: 1
@@ -31899,7 +31902,7 @@ async function v(e, t, n) {
 	return new Blob([o], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 // src/quote-excel.ts
-var y = [
+var b = [
 	5,
 	18,
 	24,
@@ -31908,7 +31911,7 @@ var y = [
 	11,
 	12,
 	58
-], b = [
+], x = [
 	4,
 	12,
 	18,
@@ -31917,7 +31920,7 @@ var y = [
 	11,
 	12,
 	42
-], x = [
+], S = [
 	20.1,
 	20.1,
 	22.5,
@@ -31928,7 +31931,7 @@ var y = [
 	16.5,
 	24.9,
 	33
-], S = [
+], C = [
 	81,
 	101,
 	80,
@@ -31936,90 +31939,90 @@ var y = [
 	77,
 	74,
 	118
-], C = "#,##0.00", w = (e) => ({ argb: "FF" + e }), T = (e) => ({
+], w = "#,##0.00", T = (e) => ({ argb: "FF" + e }), E = (e) => ({
 	type: "pattern",
 	pattern: "solid",
-	fgColor: w(e)
-}), E = (e, t) => ({
+	fgColor: T(e)
+}), D = (e, t) => ({
 	style: e,
-	color: w(t)
-}), D = (e) => ({
+	color: T(t)
+}), O = (e) => ({
 	top: e,
 	right: e,
 	bottom: e,
 	left: e
-}), O = (e = "1F2937", t = 10, n = !1) => ({
+}), k = (e = "1F2937", t = 10, n = !1) => ({
 	name: "Microsoft YaHei",
 	size: t,
 	bold: n,
-	color: w(e)
-}), k = {
+	color: T(e)
+}), A = {
 	horizontal: "center",
 	vertical: "middle",
 	wrapText: !0
-}, A = {
-	font: O("1F3A5F", 10, !0),
-	fill: T("E9EEF5"),
-	alignment: k,
-	border: D(E("thin", "4B5563"))
 }, j = {
-	font: O(),
-	alignment: k,
-	border: D(E("thin", "6B7280"))
+	font: k("1F3A5F", 10, !0),
+	fill: E("E9EEF5"),
+	alignment: A,
+	border: O(D("thin", "4B5563"))
 }, M = {
-	...A,
-	font: O("40566F", 10, !0),
-	fill: T("EEF3F8"),
-	border: D(E("thin", "CBD5E1"))
+	font: k(),
+	alignment: A,
+	border: O(D("thin", "6B7280"))
 }, N = {
 	...j,
-	border: M.border
+	font: k("40566F", 10, !0),
+	fill: E("EEF3F8"),
+	border: O(D("thin", "CBD5E1"))
 }, ee = {
-	...A,
-	fill: T("F3F6FA")
+	...M,
+	border: N.border
+}, P = {
+	...j,
+	fill: E("F3F6FA")
 };
-function P(e, t, n, r, i) {
+function F(e, t, n, r, i) {
 	let a = e.getCell(t, n);
 	a.style = i, a.value = r;
 }
-function F(e, t, n, r, i, a) {
+function te(e, t, n, r, i, a) {
 	t !== n && e.mergeCells(t, r, n, r);
 	for (let i = t; i <= n; i++) e.getCell(i, r).style = a;
 	e.getCell(t, r).value = i;
 }
-function te(e, t) {
+function I(e, t) {
 	t.forEach((t, n) => {
 		e.getColumn(n + 1).width = t;
 	});
 }
-function I(e, t) {
+function L(e, t) {
 	return e.split(/\r\n|[\r\n]/).reduce((e, n) => {
 		let r = [...n].reduce((e, t) => e + (t.charCodeAt(0) < 128 ? 1 : 2), 0);
 		return e + Math.max(1, Math.ceil(r / t));
 	}, 0);
 }
-function L(e, t) {
-	return I(e, Math.max(1, t - 2)) * 13.5 + 6;
+function ne(e, t) {
+	return L(e, Math.max(1, t - 2)) * 13.5 + 6;
 }
-function ne(e, t, n, r) {
-	let i = r ? b : y;
-	te(e, i), x.forEach((t, n) => {
+function R(e, t, n, r) {
+	let i = r ? x : b;
+	I(e, i), S.forEach((t, n) => {
 		e.getRow(n + 1).height = t;
 	}), e.mergeCells("A1:C2"), e.mergeCells("E1:G1"), e.mergeCells("E2:G2");
 	let a = {
-		...j,
-		border: D(E("medium", "1F2937"))
+		...M,
+		border: O(D("medium", "1F2937"))
 	};
-	P(e, 1, 1, "报价单", {
+	F(e, 1, 1, "报价单", {
 		...a,
-		font: O("111827", 22, !0)
-	}), P(e, 1, 4, r ? "编号" : t.code, {
+		font: k("111827", 22, !0)
+	}), F(e, 1, 4, r ? "编号" : t.code, {
 		...a,
-		font: O("374151", 10, !0)
-	}), P(e, 1, 5, r ? t.code : null, a), P(e, 2, 4, "日期", {
+		font: k("374151", 10, !0)
+	}), F(e, 1, 5, r ? t.code : null, a), F(e, 2, 4, "日期", {
 		...a,
-		font: O("374151", 10, !0)
-	}), P(e, 2, 5, t.date || null, a), [
+		font: k("374151", 10, !0)
+	}), F(e, 2, 5, t.date || null, a), [
 		[
 			"买方",
 			t.customer,
@@ -32057,60 +32060,61 @@ function ne(e, t, n, r) {
 			2,
 			5,
 			6
-		].forEach((n, i) => P(e, r, n, t[i], {
-			font: i % 2 ? O() : O("374151", 10, !0),
-			alignment: k,
-			border: { bottom: E("thin", "374151") }
-		})), e.getRow(r).height = Math.max(16.5, ...[1, 3].map((e) => L(t[e], i.slice(e === 1 ? 1 : 5, e === 1 ? 4 : 8).reduce((e, t) => e + t, 0))));
+		].forEach((n, i) => F(e, r, n, t[i], {
+			font: i % 2 ? k() : k("374151", 10, !0),
+			alignment: A,
+			border: { bottom: D("thin", "374151") }
+		})), e.getRow(r).height = Math.max(16.5, ...[1, 3].map((e) => ne(t[e], i.slice(e === 1 ? 1 : 5, e === 1 ? 4 : 8).reduce((e, t) => e + t, 0))));
 	}), [
 		"序号",
 		"名称",
-		"规格型号(W*D*H)",
+		"规格型号（W×D×H）",
 		"数量",
 		"单位",
 		n ? "单价" : "折后单价",
 		n ? "总价" : "折后总价",
 		"备注"
-	].forEach((t, n) => P(e, 10, n + 1, t, A));
+	].forEach((t, n) => F(e, 10, n + 1, t, j));
 }
-function R(e, t, n, r) {
-	let i = e.unitPriceCents / 100, a = e.amountCents / 100, o = Math.round(e.quantity * e.unitPriceCents) === e.amountCents ? {
+var z = (e, t) => e.productFreightCents?.[t.lineId ?? t.key ?? ""] ?? 0;
+function re(e, t, n, r, i) {
+	let a = f(e.unitPriceCents, e.quantity, e.amountCents, i), o = a / 100, s = (e.amountCents + i) / 100, c = Math.round(e.quantity * a) === e.amountCents + i ? {
 		formula: `ROUND(F${r}*D${r},2)`,
-		result: a
-	} : a;
+		result: s
+	} : s;
 	return [
 		t + 1,
 		e.name,
 		e.specification ?? "",
 		e.quantity,
 		e.unit,
-		n ? null : i,
-		n ? null : o
+		n ? null : o,
+		n ? null : c
 	];
 }
-function z(e, t = !1) {
+function B(e, t = !1) {
 	return e === 8 ? {
-		...j,
-		font: O("1F2937", t ? 9 : 10),
+		...M,
+		font: k("1F2937", t ? 9 : 10),
 		alignment: {
-			...k,
+			...A,
 			horizontal: "left"
 		}
 	} : e === 6 || e === 7 ? {
-		...j,
-		numFmt: C
-	} : j;
+		...M,
+		numFmt: w
+	} : M;
 }
-var re = (e) => e === void 0 ? null : e / 100;
-function B(e, t, n) {
-	ne(e, t, n, !1);
-	let r = n ? 12 : 10, i = m(t), a = n ? [...[
+var V = (e) => e === void 0 ? null : e / 100;
+function ie(e, t, n, r) {
+	R(e, t, r, !1);
+	let i = r ? 12 : 10, a = h(t), o = r ? [...[
 		"材料成本",
 		"辅材成本",
 		"人工成本",
 		"喷塑费用",
 		"管理费用",
-		...i.attachmentNames,
+		...a.attachmentNames,
 		"运费"
 	].map((e) => ({
 		label: e,
@@ -32120,93 +32124,93 @@ function B(e, t, n) {
 		label: "折扣",
 		kind: "factor",
 		values: []
-	}] : i.rows;
-	e.getColumn(9).width = 3, e.getColumn(r).width = 38, n ? P(e, 3, r, "成本未核算", { font: O("8A5A00", 10, !0) }) : i.incomplete && P(e, 3, r, "当前版本未保存核价分项", { font: O("8A5A00") }), P(e, 10, r, "项目", M), i.headings.forEach((t, n) => {
-		let i = r + n + 1;
-		e.getColumn(i).width = 18, P(e, 10, i, t, M);
+	}] : a.rows;
+	e.getColumn(9).width = 3, e.getColumn(i).width = 38, r ? F(e, 3, i, "成本未核算", { font: k("8A5A00", 10, !0) }) : a.incomplete && F(e, 3, i, "当前版本未保存核价分项", { font: k("8A5A00") }), F(e, 10, i, "项目", N), a.headings.forEach((t, n) => {
+		let r = i + n + 1;
+		e.getColumn(r).width = 18, F(e, 10, r, t, N);
 	});
-	let o = [0], s = t.lines.map((e) => ie(e.note ?? "")), c = t.lines.map((e, t) => {
-		let n = o[t], r = s[t].map((r, i) => {
-			let a = n, o = i === 0 ? Math.max(S[Math.min(t, S.length - 1)], L(e.name, 18), L(e.specification ?? "", 24)) : 0;
-			return n += Math.max(o, L(r, 58)), a;
+	let s = [0], c = n.map((e) => U(e.note ?? "")), l = n.map((e, t) => {
+		let n = s[t], r = c[t].map((r, i) => {
+			let a = n, o = i === 0 ? Math.max(C[Math.min(t, C.length - 1)], ne(e.name, 18), ne(e.specification ?? "", 24)) : 0;
+			return n += Math.max(o, ne(r, 58)), a;
 		});
-		return o.push(n), r;
+		return s.push(n), r;
 	});
-	o.push(o.at(-1) + 90);
-	let l = Array.from({ length: a.length + 1 }, (e, t) => t * 33), u = [.../* @__PURE__ */ new Set([
-		...o,
-		...c.flat(),
-		...l
-	])].sort((e, t) => e - t), d = u.flatMap((e, t) => {
-		let n = Math.ceil(((u[t + 1] ?? e) - e) / 400);
+	s.push(s.at(-1) + 90);
+	let u = Array.from({ length: o.length + 1 }, (e, t) => t * 33), d = [.../* @__PURE__ */ new Set([
+		...s,
+		...l.flat(),
+		...u
+	])].sort((e, t) => e - t), f = d.flatMap((e, t) => {
+		let n = Math.ceil(((d[t + 1] ?? e) - e) / 400);
 		return Array.from({ length: Math.max(1, n) }, (t, n) => e + n * 400);
-	}), f = new Map(d.map((e, t) => [e, t + 11]));
-	for (let t = 0; t < d.length - 1; t++) e.getRow(t + 11).height = d[t + 1] - d[t];
-	let p = t.lines.map((t, r) => {
-		let i = f.get(o[r]), a = f.get(o[r + 1]) - 1;
-		return R(t, r, n, i).forEach((t, n) => F(e, i, a, n + 1, t, z(n + 1))), s[r].forEach((t, n) => {
-			let i = f.get(c[r][n]), a = c[r][n + 1] ?? o[r + 1];
-			F(e, i, f.get(a) - 1, 8, t, z(8));
-		}), i;
-	}), h = f.get(o.at(-2)), g = f.get(o.at(-1)) - 1, _ = {
-		formula: `SUM(G11:G${h - 1})`,
+	}), p = new Map(f.map((e, t) => [e, t + 11]));
+	for (let t = 0; t < f.length - 1; t++) e.getRow(t + 11).height = f[t + 1] - f[t];
+	let m = n.map((n, i) => {
+		let a = p.get(s[i]), o = p.get(s[i + 1]) - 1;
+		return re(n, i, r, a, z(t, n)).forEach((t, n) => te(e, a, o, n + 1, t, B(n + 1))), c[i].forEach((t, n) => {
+			let r = p.get(l[i][n]), a = l[i][n + 1] ?? s[i + 1];
+			te(e, r, p.get(a) - 1, 8, t, B(8));
+		}), a;
+	}), g = p.get(s.at(-2)), _ = p.get(s.at(-1)) - 1, v = {
+		formula: `SUM(G11:G${g - 1})`,
 		result: t.amountCents / 100
 	};
-	for (let t = 1; t <= 8; t++) F(e, h, g, t, t === 2 ? "合计" : t === 7 && !n ? _ : null, {
-		...ee,
-		numFmt: t === 7 ? C : void 0
+	for (let t = 1; t <= 8; t++) te(e, g, _, t, t === 2 ? "合计" : t === 7 && !r ? v : null, {
+		...P,
+		numFmt: t === 7 ? w : void 0
 	});
-	return a.forEach(({ label: t, kind: n, values: i }, a) => {
-		let o = f.get(l[a]), s = f.get(l[a + 1]) - 1;
-		F(e, o, s, r, t, {
-			...N,
+	return o.forEach(({ label: n, kind: r, values: a }, o) => {
+		let s = p.get(u[o]), c = p.get(u[o + 1]) - 1;
+		te(e, s, c, i, n, {
+			...ee,
 			alignment: {
-				...k,
+				...A,
 				horizontal: "left"
 			}
-		}), p.forEach((t, a) => {
-			let c = i[a], l = n === "sale-unit" && c !== void 0 ? {
-				formula: `F${t}`,
-				result: c / 100
-			} : n === "factor" ? c ?? null : re(c);
-			F(e, o, s, r + a + 1, l, {
-				...N,
+		}), t.lines.forEach((t, n) => {
+			let o = m[n], l = a[n], u = r === "sale-unit" && l !== void 0 ? {
+				formula: `F${o}`,
+				result: l / 100
+			} : r === "factor" ? l ?? null : V(l);
+			te(e, s, c, i + n + 1, u, {
+				...ee,
 				alignment: {
-					...k,
+					...A,
 					horizontal: "right"
 				},
-				numFmt: n === "factor" ? "0.00" : C
+				numFmt: r === "factor" ? "0.00" : w
 			});
 		});
 	}), {
-		sourceRows: p,
-		remarks: s,
-		noteRows: c.map((e) => e.map((e) => f.get(e))),
-		subtotal: h
+		sourceRows: m,
+		remarks: c,
+		noteRows: l.map((e) => e.map((e) => p.get(e))),
+		subtotal: g
 	};
 }
-function V(e, t) {
+function H(e, t) {
 	let n = `'报价'!${e}`;
 	return {
 		formula: typeof t == "number" ? n : `IF(${n}="","",${n})`,
 		result: t
 	};
 }
-function ie(e) {
-	if (L(e, b[7]) <= 409.5) return [e];
+function U(e) {
+	if (ne(e, x[7]) <= 409.5) return [e];
 	let t = [...e], n = [], r = 0;
 	for (; r < t.length;) {
-		let e = (b[7] - 2) * 21, i = r + 1, a = Math.min(r + e, t.length), o = i;
+		let e = (x[7] - 2) * 21, i = r + 1, a = Math.min(r + e, t.length), o = i;
 		for (; i <= a;) {
 			let e = Math.floor((i + a) / 2);
-			L(t.slice(r, e).join(""), b[7]) <= 300 ? (o = e, i = e + 1) : a = e - 1;
+			ne(t.slice(r, e).join(""), x[7]) <= 300 ? (o = e, i = e + 1) : a = e - 1;
 		}
 		n.push(t.slice(r, o).join("")), r = o;
 	}
 	return n;
 }
-function H(e, t, n, r) {
-	ne(e, t, !1, !0), e.getCell("E1").value = V("D1", t.code);
+function ae(e, t, n, r, i) {
+	R(e, t, !1, !0), e.getCell("E1").value = H("D1", t.code);
 	for (let t of [
 		"A1",
 		"D2",
@@ -32231,38 +32235,38 @@ function H(e, t, n, r) {
 		"F6",
 		"F7",
 		"F8"
-	]) e.getCell(t).value = V(t, n.getCell(t).text);
+	]) e.getCell(t).value = H(t, r.getCell(t).text);
 	for (let t = 1; t <= 8; t++) {
-		let r = e.getCell(10, t);
-		r.value = V(r.address, n.getCell(r.address).text);
+		let n = e.getCell(10, t);
+		n.value = H(n.address, r.getCell(n.address).text);
 	}
-	let i = 11;
-	for (let [n, a] of t.lines.entries()) {
-		let t = r.sourceRows[n], o = r.remarks[n];
-		for (let [r, s] of [
-			n + 1,
-			a.name,
-			a.specification ?? "",
-			a.quantity,
-			a.unit,
-			a.unitPriceCents / 100,
-			a.amountCents / 100
-		].entries()) F(e, i, i + o.length - 1, r + 1, V(String.fromCharCode(65 + r) + t, s), z(r + 1, !0));
-		let s = o.length === 1 ? S[Math.min(n, S.length - 1)] : 0;
-		for (let [t, c] of o.entries()) {
-			let o = t ? 0 : Math.max(L(a.name, 12), L(a.specification ?? "", 18));
-			e.getRow(i).height = Math.max(s, o, L(c, b[7])), P(e, i++, 8, V("H" + r.noteRows[n][t], c), z(8, !0));
+	let a = 11;
+	for (let [r, o] of n.entries()) {
+		let n = i.sourceRows[r], s = i.remarks[r];
+		for (let [i, c] of [
+			r + 1,
+			o.name,
+			o.specification ?? "",
+			o.quantity,
+			o.unit,
+			f(o.unitPriceCents, o.quantity, o.amountCents, z(t, o)) / 100,
+			(o.amountCents + z(t, o)) / 100
+		].entries()) te(e, a, a + s.length - 1, i + 1, H(String.fromCharCode(65 + i) + n, c), B(i + 1, !0));
+		let c = s.length === 1 ? C[Math.min(r, C.length - 1)] : 0;
+		for (let [t, n] of s.entries()) {
+			let s = t ? 0 : Math.max(ne(o.name, 12), ne(o.specification ?? "", 18));
+			e.getRow(a).height = Math.max(c, s, ne(n, x[7])), F(e, a++, 8, H("H" + i.noteRows[r][t], n), B(8, !0));
 		}
 	}
-	e.getRow(i).height = 36;
-	for (let n = 1; n <= 8; n++) P(e, i, n, n === 2 ? V("B" + r.subtotal, "合计") : n === 7 ? V("G" + r.subtotal, t.amountCents / 100) : null, {
-		...ee,
-		numFmt: n === 7 ? C : void 0
+	e.getRow(a).height = 36;
+	for (let n = 1; n <= 8; n++) F(e, a, n, n === 2 ? H("B" + i.subtotal, "合计") : n === 7 ? H("G" + i.subtotal, t.amountCents / 100) : null, {
+		...P,
+		numFmt: n === 7 ? w : void 0
 	});
-	let a = 805.89 / Math.min(1, 559.28 / b.reduce((e, t) => e + (t * 7 + 5) * .75, 0)) - 6, o = Array.from({ length: 10 }, (t, n) => e.getRow(n + 1).height ?? 15).reduce((e, t) => e + t, 0);
-	for (let t = 11; t <= i; t++) {
+	let o = 805.89 / Math.min(1, 559.28 / x.reduce((e, t) => e + (t * 7 + 5) * .75, 0)) - 6, s = Array.from({ length: 10 }, (t, n) => e.getRow(n + 1).height ?? 15).reduce((e, t) => e + t, 0);
+	for (let t = 11; t <= a; t++) {
 		let n = e.getRow(t).height ?? 15;
-		o + n > a && (e.getRow(t - 1).addPageBreak(), o = 33), o += n;
+		s + n > o && (e.getRow(t - 1).addPageBreak(), s = 33), s += n;
 	}
 	e.pageSetup = {
 		paperSize: 9,
@@ -32282,12 +32286,12 @@ function H(e, t, n, r) {
 			header: .1,
 			footer: .1
 		},
-		printArea: `A1:H${i}`,
+		printArea: `A1:H${a}`,
 		printTitlesRow: "10:10"
 	};
 }
-function U(e, t) {
-	te(e, [
+function W(e, t) {
+	I(e, [
 		7,
 		22,
 		18,
@@ -32303,10 +32307,10 @@ function U(e, t) {
 		15,
 		25,
 		28
-	]), e.mergeCells("A1:O1"), e.mergeCells("H2:O2"), e.mergeCells("A3:O3"), P(e, 1, 1, "公式法报价成本明细", {
-		font: O("FFFFFF", 16, !0),
-		fill: T("173F67"),
-		alignment: k
+	]), e.mergeCells("A1:O1"), e.mergeCells("H2:O2"), e.mergeCells("A3:O3"), F(e, 1, 1, "公式法报价成本明细", {
+		font: k("FFFFFF", 16, !0),
+		fill: E("173F67"),
+		alignment: A
 	}), e.getRow(1).height = 32;
 	for (let [n, r] of [
 		[1, "报价编号"],
@@ -32315,15 +32319,15 @@ function U(e, t) {
 		[5, t.date ?? ""],
 		[7, "客户"],
 		[8, t.customer]
-	]) P(e, 2, n, r, {
-		font: O("173F67", 10, !0),
-		fill: T("EAF2F8")
+	]) F(e, 2, n, r, {
+		font: k("173F67", 10, !0),
+		fill: E("EAF2F8")
 	});
-	P(e, 3, 1, "成本未核算", {
-		font: O("8A5A00"),
-		fill: T("FFF7E6"),
+	F(e, 3, 1, "成本未核算", {
+		font: k("8A5A00"),
+		fill: E("FFF7E6"),
 		alignment: {
-			...k,
+			...A,
 			horizontal: "left"
 		}
 	}), e.getRow(3).height = 34, [
@@ -32342,22 +32346,28 @@ function U(e, t) {
 		"行金额（元）",
 		"数据来源",
 		"备注"
-	].forEach((t, n) => P(e, 5, n + 1, t, {
-		...M,
-		font: O("FFFFFF", 10, !0),
-		fill: T("2F7DC5")
+	].forEach((t, n) => F(e, 5, n + 1, t, {
+		...N,
+		font: k("FFFFFF", 10, !0),
+		fill: E("2F7DC5")
 	})), e.getRow(5).height = 30;
 }
-async function ae(e) {
+async function G(e) {
 	let t = new u.default.Workbook();
 	t.calcProperties.fullCalcOnLoad = !0;
-	let n = { views: [{ showGridLines: !1 }] };
-	B(t.addWorksheet("成本", n), e, !0);
-	let r = t.addWorksheet("报价", n), i = B(r, e, !1);
-	return H(t.addWorksheet("报价2", n), e, r, i), U(t.addWorksheet("成本明细", n), e), t.xlsx.writeBuffer();
+	let n = { views: [{ showGridLines: !1 }] }, r = (e.freightCents ?? 0) - e.lines.reduce((t, n) => t + z(e, n), 0), i = r > 0 ? [...e.lines, {
+		name: "运费",
+		quantity: 1,
+		unit: "项",
+		unitPriceCents: r,
+		amountCents: r
+	}] : e.lines;
+	ie(t.addWorksheet("成本", n), e, i, !0);
+	let a = t.addWorksheet("报价", n), o = ie(a, e, i, !1);
+	return ae(t.addWorksheet("报价2", n), e, i, a, o), W(t.addWorksheet("成本明细", n), e), t.xlsx.writeBuffer();
 }
-function W(e) {
+function oe(e) {
 	let t = (e) => e.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").trim().replace(/[. ]+$/g, "");
 	return `${t(e.code)}_${t(e.customer).slice(0, 90) || "客户"}_双报价单.xlsx`;
 }
-export { ae as buildQuoteExcel, W as quoteExcelFilename, _ as readQuoteGridWorkbook, v as writeQuoteGridWorkbook };
+export { G as buildQuoteExcel, oe as quoteExcelFilename, v as readQuoteGridWorkbook, y as writeQuoteGridWorkbook };

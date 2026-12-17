@@ -87,7 +87,8 @@ def card(db, row, *, versions=None):
         ("approval" if review["submitted_at"] else "revision") if review else draft_stage)
     approved_order = order_record(db, row["company"], latest_version["id"]) if latest_version else None
     submitted = json.loads(review["submitted_snapshot"]) if review and review["submitted_snapshot"] else None
-    amount = quote_flow.review_total(submitted["lines"]) if submitted else None
+    freight = submitted.get("freightCents", 0) if submitted else 0
+    amount = quote_flow.review_total(submitted["lines"], freight) if submitted else None
     return {
         "id": row["id"], "code": row["code"], "ownerId": row["owner"],
         "owner": header.get("owner") or row["owner"],
@@ -97,6 +98,9 @@ def card(db, row, *, versions=None):
         "customerAlias": customers.report_profile(db, row["company"], header.get("customerId"))["alias"],
         "cabinetQuantity": quote_flow.cabinet_quantity([json.loads(line["fields"]) for line in fields]),
         "amountCents": amount, "version": review["version"] if review else None,
+        **({"freightCents": freight} if freight else {}),
+        **({"productFreightCents": submitted["productFreightCents"]}
+           if submitted and submitted.get("productFreightCents") else {}),
         "submittedAt": review["submitted_at"] if review else None,
         "updated": (latest_version["approvedAt"] if latest_version else
                     (review["submitted_at"] or review["returned_at"]) if review else
@@ -126,7 +130,7 @@ def detail(db, company, team_access, quote_id, version_id=None):
         publication = versions[0]
     if publication:
         snapshot = quote_flow.version_view(db, publication, detail=True)
-        lines = [{"name": line["name"], "quantity": line["quantity"], "unit": line["unit"],
+        lines = [{"key": line["lineId"], "name": line["name"], "quantity": line["quantity"], "unit": line["unit"],
                   "specification": line.get("specification"), "drawing": line.get("drawing"),
                   "unitPriceCents": line.get("unitPriceCents")} for line in snapshot["lines"]]
         related = order_record(db, company, publication["id"])
@@ -134,9 +138,9 @@ def detail(db, company, team_access, quote_id, version_id=None):
                        stage="sent" if snapshot["dispatch"] else "approved")
     elif row["owner"] == db.owner:
         lines = []
-        for item in db.execute("SELECT fields,seed FROM lines WHERE quote_id=? ORDER BY ordinal", (row["id"],)):
+        for item in db.execute("SELECT id,fields,seed FROM lines WHERE quote_id=? ORDER BY ordinal", (row["id"],)):
             seed, fields = json.loads(item["seed"]), json.loads(item["fields"])
-            lines.append({"name": seed["name"], "quantity": fields.get("quantity") or seed["quantity"],
+            lines.append({"key": item["id"], "name": seed["name"], "quantity": fields.get("quantity") or seed["quantity"],
                           "unit": fields.get("unit") or seed["unit"]})
     else:
         lines = []

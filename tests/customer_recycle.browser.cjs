@@ -7,8 +7,8 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   const bin=page.locator(".crm-recycle[data-state=open]");
   const removal=page.locator(".crm-remove[data-state=open]");
   const unmounted=async selector=>page.locator(selector).waitFor({state:"detached"});
-  async function more(){await click("客户档案更多操作",panel());await click("删除客户");}
-  async function openBin(){await click("客户列表更多操作");await click("回收站");await bin.waitFor();}
+  async function removeCustomer(){await click("删除客户",panel());}
+  async function openBin(){await click("回收站");await bin.waitFor();}
   await total(813);
   const jump=page.getByRole("combobox",{name:"跳转客户页码"});
   await jump.selectOption({value:"27"});
@@ -20,12 +20,12 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   await panel().getByText("原经办",{exact:true}).waitFor();
   assert.equal(await button("新建报价",panel()).count(),0);
   await shot("customer-import-profile");
-  await more();
+  await removeCustomer();
   await button("移入回收站",removal).waitFor();
   await click("取消",removal);
   await unmounted(".crm-remove");
   assert(await panel().isVisible());
-  await more();
+  await removeCustomer();
   await click("移入回收站",removal);
   await unmounted(".crm-remove");
   await unmounted(".crm-customer-dialog");
@@ -66,7 +66,7 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   console.log("PASS restore, batch deletion, trash search and narrow screen");
   await search.fill("云栖技术协作站");
   await click("云栖技术协作站");
-  await more();
+  await removeCustomer();
   await removal.getByText("需先处理认领审批",{exact:true}).waitFor();
   assert.equal(await button("移入回收站",removal).count(),0);
   await click("返回",removal);await unmounted(".crm-remove");await close();
@@ -83,7 +83,7 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   await form.getByRole("option",{name:/北岫装配一组/}).waitFor();
   console.log("PASS inquiry excludes pending records and still finds assigned customers");
   const agent=await open("agent");
-  assert.equal(await button("客户列表更多操作",agent).count(),0);
+  assert.equal(await button("回收站",agent).count(),0);
   assert.equal((await agent.request.get(src+"/api/customers/recycle")).status(),403);
   assert.equal((await agent.request.post(src+"/api/customers/recycle",{data:{action:"trash",items:[]},
     headers:{Origin:src,"X-NODO-Request":"customers"}})).status(),403);

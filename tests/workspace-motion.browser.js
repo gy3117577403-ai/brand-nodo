@@ -26,6 +26,10 @@ async page => {
     await tab.goto(base + "?" + query);
     await nav.waitFor();
   };
+  const shortcut = async name => {
+    if (!await by("#home-workbench").isVisible()) await link("工作台").click();
+    await by("#home-quote-tools").getByRole("link", { name, exact: true }).click();
+  };
   const open = async (parent, child) => {
     const rail = nav.getByRole("button", { name: parent, exact: true });
     if (await rail.getAttribute("aria-expanded") !== "true") await rail.click();
@@ -61,39 +65,34 @@ async page => {
       const welcome = await expect("welcome", 200, "home-workbench-todos");
       assert(new Set(welcome.map(a => a.delay)).size === 4, "工作台四组依次进入");
       checks.push("首页首次分组");
-      await open("工作台", "待我审批");
+      await shortcut("销售报价");
       await by("#sales-rows tr").first().waitFor();
-      await expect("change", 150, "sales-workbench");
-      await open("销售报价", "全部报价");
-      await expect("change", 150, "sales-rows");
+      await expect("page", 200, "sales-workbench");
       await by("#quote-grid-next").click();
       await expect("change", 120, "sales-rows");
       await by("#sales-search").pressSequentially("abc");
       assert(!(await logs()).length, "输入不重播");
       await by("#sales-search").fill("");
-      await open("销售报价", "我的报价");
-      const items = await expect("selection", 150);
-      assert(items.some(a => a.name === "selection" && a.y !== "0 0px"), "同组选中底色移动");
-      await link("我的报价").click();
+      await link("工作台").click();
+      await expect("page", 200, "home-workbench");
+      await link("工作台").click();
       assert(!(await logs()).length, "重复点击不重播");
-      checks.push("审批与报价共用列表、翻页、搜索和重复点击");
-      await open("订单管理", "全部订单");
+      checks.push("报价快捷入口、翻页、搜索和重复点击");
+      await by("#home-quote-tools").getByRole("link", { name: "全部订单", exact: true }).click();
       await expect("page", 200, "project-workbench");
-      await open("订单管理", "我的订单");
-      await expect("change", 150, "project-rows");
+      await link("工作台").click();
+      await by("#home-pipeline").getByRole("tab", { name: "订单流转", exact: true }).click();
+      await by("#home-order-slot #project-rows").waitFor();
       await screenshot("menu");
       await open("价格库", "附件库");
       await expect("page", 200, "price-library");
       await open("价格库", "辅料库");
       assert(!(await logs()).some(a => a.target === "price-library"), "保留价格库自身过渡");
-      await open("采购跟进", "采购总览");
-      await expect("page", 200, "project-workbench");
-      await open("采购跟进", "待下单");
-      await expect("change", 150, "project-rows");
+      assert(!await nav.locator('[data-workspace-view="buy"],a[href*="role=buy"]').count(), "销售导航无采购视图");
       checks.push("跨模块、二级视图和价格库不叠加动效");
-      await open("工作台", "我的待办");
+      await link("工作台").click();
       await expect("page", 200, "home-workbench");
-      await by("#home-todo-title:focus").waitFor();
+      await by("#home-workbench-todos").waitFor();
       checks.push("返回首页及待办定位");
     }
     if (run("orders")) {
@@ -101,7 +100,11 @@ async page => {
       const rows = by("#project-rows tr[data-project]");
       await rows.nth(29).waitFor();
       await logs();
-      const quick = text => by("#order-status-scope button").filter({ hasText: text }).click();
+      const quick = async text => {
+        await by("#order-ledger-tools").getByRole("button", { name: "筛选" }).click();
+        await by(".ol-panel").getByRole("button", { name: new RegExp("^" + text) }).click();
+        await by(".ol-panel").getByRole("button", { name: "应用筛选" }).click();
+      };
       await quick("待我处理");
       await expect("change", 100, "project-rows");
       await quick("全部");
@@ -131,28 +134,30 @@ async page => {
       assert(back.some(a => a.name === "return-row" && a.ms === 600), "订单返回高亮");
       assert(previous > 0 && previous === await top(), "订单滚动位置");
       checks.push("详情前进、标签、下一张、面包屑返回、原行定位");
-      await open("订单管理", "合同管理");
-      const contract = by("#order-business-table tr[data-business-id]").nth(19);
-      await contract.scrollIntoViewIfNeeded();
-      const offset = () => by("#order-business-scroll").evaluate(el => [el.closest("main").scrollTop, el.scrollTop, el.scrollLeft]);
-      const before = await offset();
-      await contract.press("Enter");
-      await expect("detail", 220, "business-record");
-      await by("#business-record-back-button").click();
-      await by("#order-business-table tr:focus").waitFor();
-      await expect("return", 180, "order-business");
-      assert(before.some(value => value > 0) && before.join() === (await offset()).join(), "合同列表滚动位置 " + before + "/" + await offset());
-      await tab.goForward();
-      await by("#business-record-title").waitFor();
+      await shortcut("合同管理");
+      await by("#contract-record-bar").waitFor();
+      await tab.waitForURL(url => url.searchParams.has("contract"));
+      assert(!await by("#order-business").isVisible(), "合同管理直接进入详情");
+      assert(!await by("#business-record-summary").isVisible(), "合同详情只显示面包屑和操作栏");
+      const firstContract = await by("#business-record-code").innerText();
+      await button("下一张合同").click();
+      assert(await by("#business-record-code").innerText() !== firstContract, "合同翻页更新详情");
+      await button("合同列表").click();
+      await by("#document-picker").getByText(firstContract, { exact: true }).click();
+      assert(await by("#business-record-code").innerText() === firstContract, "合同下拉可切回原单");
+      assert(await button("更新合同").locator("svg").isVisible(), "合同更新使用图标");
+      await by("#business-record-back").click();
+      await by("#home-quote-tools").waitFor();
       await tab.goBack();
-      await by("#order-business-table tr:focus").waitFor();
-      await open("订单管理", "回款与开票");
-      await expect("change", 150, "order-business");
-      await open("订单管理", "客诉处理");
-      await expect("change", 150, "order-business");
-      await open("订单管理", "销售报表");
+      await by("#contract-record-bar").waitFor();
+      assert(await by("#business-record-code").innerText() === firstContract, "浏览器返回保留合同");
+      await shortcut("开票管理");
+      await expect("page", 200, "order-business");
+      await shortcut("客诉处理");
+      await expect("page", 200, "order-business");
+      await link("数据报表").click();
       await expect("change", 150, "order-sales-report");
-      checks.push("合同键盘进入、返回定位、前进后退及订单子页面");
+      checks.push("合同直达、翻页、下拉切换及返回工作台");
     }
     if (run("records")) {
       await visit("role=sales&view=customers");
@@ -185,7 +190,7 @@ async page => {
         return route.fulfill({ json: { id, code: "S83190", stage: "selection", state: "active",
           customer: "榕影机柜", subject: "控制柜", ownerId: "lin", owner: "林予安" } });
       });
-      await open("销售报价", "全部报价");
+      await shortcut("销售报价");
       await by("#sales-rows .queue-row-trigger").first().click();
       const drawer = by("[data-ledger-drawer]");
       await drawer.waitFor();
@@ -238,21 +243,21 @@ async page => {
       await logs();
       const interrupted = await tab.evaluate(async () => {
         const menu = document.querySelector("#workspace-navigation");
-        const items = [...menu.querySelectorAll('[data-rail-module="all"] .workspace-rail-child')];
+        const items = [...menu.querySelectorAll('a[data-workspace-view="dashboard"], a[data-workspace-view="reports"]')];
         for (let i = 0; i < 8; i++) items[(i + 1) % 2].click();
         const live = () => document.getAnimations().filter(a => a.id.startsWith("nodo-"));
         const during = live().map(a => a.id);
         await Promise.allSettled(live().map(a => a.finished));
         return { during, stopped: window.stopped, after: live().length };
       });
-      assert(interrupted.during.filter(id => id === "nodo-change").length === 1 &&
+      assert(interrupted.during.filter(id => id === "nodo-page").length === 1 &&
         interrupted.stopped >= 7 && !interrupted.after, "快速切换 " + JSON.stringify(interrupted));
-      assert(await link("全部订单").getAttribute("aria-current") === "page", "末次选择生效");
+      assert(await link("工作台").getAttribute("aria-current") === "page", "末次选择生效");
       checks.push("连续 8 次切换取消旧动画、末次生效");
       await tab.emulateMedia({ reducedMotion: "reduce" });
       await logs();
-      await open("工作台", "待我审批");
-      await open("订单管理", "我的订单");
+      await link("数据报表").click();
+      await link("工作台").click();
       const origin = by("#project-rows .project-trigger").first();
       await origin.press("Enter");
       await by("#order-record").waitFor();
@@ -263,9 +268,9 @@ async page => {
       await tab.emulateMedia({ reducedMotion: "no-preference", colorScheme: "dark" });
       await tab.setViewportSize({ width: 740, height: 820 });
       await button("展开侧栏").click();
-      await link("全部订单").click();
+      await link("数据报表").click();
       await button("展开侧栏").waitFor();
-      await expect("change", 150, "project-rows");
+      await expect("page", 200, "order-sales-report");
       await settled();
       assert(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "窄屏无横向溢出");
       checks.push("窄屏菜单关闭与内容切换");
@@ -274,7 +279,7 @@ async page => {
       let release;
       const gate = new Promise(resolve => { release = resolve; });
       await tab.route("**/api/contracts", async route => { await gate; await route.continue(); });
-      await open("订单管理", "合同管理");
+      await shortcut("合同管理");
       await by('#order-business-table[aria-busy="true"] .business-empty').waitFor();
       await settled();
       await tab.evaluate(() => new Promise(resolve => setTimeout(resolve, 230)));
@@ -352,9 +357,9 @@ async page => {
       await tab.addInitScript(() => localStorage.setItem("brand-nodo.theme.sales-supervisor", "dark"));
       await visit("scope=all");
       await by("#project-rows tr[data-project]").nth(15).waitFor();
-      await open("订单管理", "我的订单");
+      await link("工作台").click();
       assert(await by("html").getAttribute("data-theme") === "dark", "应用深色主题");
-      await open("订单管理", "全部订单");
+      await shortcut("全部订单");
       await by("#project-rows tr[data-project]").nth(2).locator(".project-trigger").click();
       await by("#order-record-list").click();
       await by("#project-rows .project-trigger:focus").waitFor();
@@ -362,7 +367,7 @@ async page => {
       await screenshot("dark");
       await tab.setViewportSize({ width: 740, height: 820 });
       await button("展开侧栏").click();
-      await link("我的订单").click();
+      await link("工作台").click();
       await button("展开侧栏").waitFor();
       await screenshot("narrow");
       checks.push("深色列表、返回定位与窄屏显示");

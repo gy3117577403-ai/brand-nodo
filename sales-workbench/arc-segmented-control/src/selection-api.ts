@@ -98,18 +98,24 @@ export interface QuoteReview {
 export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componentPrices?: Record<string, number> };
 export type QuoteOutputSettings = {
   revision: number;
-  orderNature: "INTERNAL" | "EXTERNAL";
+  orderNature?: "INTERNAL" | "EXTERNAL";
+  freightCents?: number;
+  productFreightCents?: Record<string, number>;
+  productDiscountFactors?: Record<string, number>;
+  seriesDiscountFactors?: Record<string, number>;
+  discountFactor?: number;
   edits: Partial<Record<string, QuoteOutputEdit>>;
 };
 export type QuoteOutputUpdate = {
   versionId: string | null;
   revision: number;
-  orderNature: QuoteOutputSettings["orderNature"];
+  orderNature: NonNullable<QuoteOutputSettings["orderNature"]>;
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
 export interface SelectionDoc {
+  hasOfficialVersion?: boolean;
   draftQuoteOutput?: QuoteOutputSettings;
-  draftQuoteGenerated?: { at: string; signature: string; lines: Pick<SelectionLine, "key" | "revision">[] };
+  draftQuoteGenerated?: { at: string; signature: string; outputRevision?: number; lines: Pick<SelectionLine, "key" | "revision">[] };
   id: string;
   code: string;
   subject: string;
@@ -192,7 +198,7 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 404 && data.error === "接口不存在。" &&
-      (path.endsWith("/files/replace") || path.endsWith("/calculate") || path.endsWith("/calculate-sales") || path.endsWith("/quote-output"))) {
+      (path.endsWith("/files/replace") || path.endsWith("/calculate") || path.endsWith("/calculate-sales") || path.endsWith("/confirm-calculation") || path.endsWith("/quote-output"))) {
     throw new ApiError("当前本地服务版本较旧。重启本地服务后重试。", res.status);
   }
   if (!res.ok) throw new ApiError(data.error || "选型服务暂时不可用。", res.status);
@@ -209,10 +215,21 @@ export const checkQuoteDraftDeletion = (id: string) =>
 export const deleteQuoteDraft = (id: string, token: string) =>
   request<{ id: string }>("/quotes/" + id + "/deletion", "POST", { token });
 export const getSelection = (id: string) => request<SelectionDoc>("/quotes/" + id);
+export type QuotePricingSettings = {
+  revision: number;
+  productFreightCents?: Record<string, number>;
+  seriesDiscountFactors?: Record<string, number>;
+  replaceLegacyFreight?: boolean;
+};
+export const saveQuotePricing = (id: string, pricing: QuotePricingSettings) =>
+  request<SelectionDoc>("/quotes/" + id + "/pricing", "PUT", pricing);
 export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
   request<QuoteOutputSettings>("/quotes/" + id + "/quote-output", "PUT", data);
-export const markQuoteGenerated = (id: string, signature: string, lines: Pick<SelectionLine, "key" | "revision">[], outputRevision: number) =>
+type SalesConfigurationLine = Pick<SalesPriceLine, "key" | "revision" | "factor"> & { configuration: Specs };
+export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
   request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
+export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings) =>
+  request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing });
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
 export const calculateSalesQuote = (id: string, lines: SalesPriceLine[]) =>
@@ -237,6 +254,15 @@ export async function replaceDraftDrawing(id: string, replaced: Original, file: 
 }
 export const costingReceipts = () => request<Receipt[]>("/inbox");
 export interface NewQuoteProduct { key: string; name: string; quantity: string; unit: string }
+export type ProductAction = { key: string } & (
+  | { action: "copy"; fields: Specs }
+  | { action: "delete" }
+  | { action: "move"; index: number }
+);
+export const changeQuoteProduct = (doc: SelectionDoc, action: ProductAction) =>
+  request<SelectionDoc>("/quotes/" + doc.id + "/products", "POST", {
+    ...action, lines: doc.lines.map(({ key, revision }) => ({ key, revision })),
+  });
 export const appendQuoteProduct = (id: string, product: NewQuoteProduct) =>
   request<SelectionDoc>("/quotes/" + id + "/lines", "POST", product);
 export async function openSelection(
@@ -282,8 +308,7 @@ export async function saveSelection(
   id: string,
   line: SelectionLine,
   fields: Specs,
-  status: Exclude<LineStatus, "submitted">,
-  reason: string,
+  status: "draft" | "confirmed",
   revision = line.revision,
   unitPriceCents?: number,
 ) {
@@ -292,7 +317,6 @@ export async function saveSelection(
     revision,
     fields,
     status,
-    reason,
     unitPriceCents,
   });
 }

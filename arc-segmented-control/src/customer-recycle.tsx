@@ -1,30 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import * as Popover from "@radix-ui/react-popover";
-import { ChevronLeft, ChevronRight, Ellipsis, RotateCcw, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw, Search, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { moveCustomers, normalizedName, previewRemoval, readRecycle, type CustomerRef, type RemovedCustomer } from "./customers-api";
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:"操作失败，请重试。";
 
-export function CustomerMore({remove=false, choose}:{remove?:boolean;choose:()=>void}){
-  return <Popover.Root>
-    <Popover.Trigger asChild>
-      <Button type="button" size="sm" variant="ghost" className="crm-more" aria-label={remove?"客户档案更多操作":"客户列表更多操作"}>
-        <Ellipsis size={18}/>
-      </Button>
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content align="end" sideOffset={5} className="arc-workbench-theme crm-more-content"
-        aria-label={remove?"档案操作":"目录操作"}>
-        <Popover.Close asChild>
-          <button className={remove?"crm-remove-link":""} onClick={choose}>
-            <Trash2 size={15}/>{remove?"删除客户":"回收站"}
-          </button>
-        </Popover.Close>
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+export function CustomerAction({remove=false, choose}:{remove?:boolean;choose:()=>void}){
+  const label = remove ? "删除客户" : "回收站";
+  return <Button type="button" size="sm" variant="ghost" className="crm-action"
+    aria-label={label} title={label} onClick={choose}>
+    <Trash2 size={17} aria-hidden="true"/>
+  </Button>;
 }
 
 export type RemoveTarget=CustomerRef & {unfiled?:boolean};

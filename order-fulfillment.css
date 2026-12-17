@@ -1,5 +1,5 @@
 /* Inherit the workspace palette, including dark mode and condensed windows. */
-#order-hub,.fo-card,.fo-stack,.fo-assignment,.fo-print,.fo-hint {
+.fo-report,#order-hub,.fo-card,.fo-stack,.fo-assignment,.fo-print,.fo-hint {
   color:var(--text); font:400 13px/1.58 var(--workspace-font-body); min-width:0;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
 }
@@ -17,7 +17,6 @@
   display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;min-width:0;
 }
 .fo-title {margin-bottom:18px}
-.fo-title h1 {margin:0;font:650 23px/1.35 var(--workspace-font-body);color:var(--text);letter-spacing:-.4px}
 .fo-card > header {margin-bottom:12px}
 .fo-card > header h3 {font:620 15px/1.5 var(--workspace-font-body);color:var(--text);margin:0}
 .fo-buttons {justify-content:flex-start;gap:7px}
@@ -59,10 +58,12 @@
 .fo-alert time {color:var(--secondary);font-size:12px}
 .fo-alert:hover,.fo-ranks button:hover,.fo-tile:hover,.fo-day:hover {background:var(--hover)}
 .fo-toolbar,.fo-calendar-head {justify-content:flex-start;gap:9px;margin-bottom:16px}
-#order-hub :is(input,select) {border:1px solid var(--control-outline);border-radius:8px;box-sizing:border-box;
+.fo-report {container:hub / inline-size;}
+:is(.fo-report,#order-hub,.quote-report-header .fo-toolbar) :is(input,select) {border:1px solid var(--control-outline);border-radius:8px;box-sizing:border-box;
   color:var(--text);background:var(--surface);padding:6px 10px;min-height:34px;max-width:100%;
   font:400 13px/1.5 var(--workspace-font-body)}
-#order-hub input[type=search] {width:min(268px,100%)}
+:is(.fo-report,#order-hub) input[type=search] {width:min(268px,100%)}
+.quote-report-header .fo-toolbar input[type=search] {width:min(13rem,100%);flex:0 1 13rem}
 .fo-segment {display:flex;align-items:stretch;background:var(--hover);padding:3px;border-radius:10px;gap:1px;margin-left:auto}
 .fo-segment button,.fo-ranks button {background:none;color:var(--secondary);border:0;border-radius:7px;
   font:500 13px/1.6 var(--workspace-font-body);cursor:pointer;padding:4px 16px;transition:background .15s,color .15s}
@@ -106,7 +107,7 @@
 .fo-print header b {font-size:22px;letter-spacing:1.5px}
 .fo-print table {min-width:0}
 .fo-print footer {margin-top:42px}
-:is(.fo-card,#order-hub,.fo-assignment) :focus-visible,[data-focus]:focus {outline:2px solid var(--focus);outline-offset:2px}
+:is(.fo-card,#order-hub,.fo-report,.fo-assignment,.quote-report-header .fo-toolbar) :focus-visible,[data-focus]:focus {outline:2px solid var(--focus);outline-offset:2px}
 [data-focus] {scroll-margin-block:22px}
 @container (max-width:560px){
   .fo-alert {grid-template-columns:auto 1fr;gap:6px}

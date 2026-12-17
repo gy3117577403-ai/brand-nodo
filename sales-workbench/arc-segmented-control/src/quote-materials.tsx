@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
-import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { useDrawerItem } from "./arc/drawer/drawer";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { PriceFacts } from "./price-library";
 import { ModelViewer } from "./price-model-viewer";
@@ -11,7 +12,7 @@ const labels: Record<ModelKind, string> = { accessory: "附件", auxiliary: "辅
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
 type Picking = { kind: ModelKind; initial?: PricePart; sequence: number };
 
-function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose }: {
+function MaterialDialog({ picking, context, productUnit, onAdd, afterClose }: {
   picking?: Picking; context: ModelContext; productUnit: string;
   onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
 }) {
@@ -75,7 +76,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     });
   }
 
-  return <DrawerContent className="arc-workbench-theme price-drawer price-drawer-picker"
+  return <DialogContent className="arc-workbench-theme price-drawer-picker" closeLabel="关闭选材"
     title={item?.name ?? ("选择" + labels[kind])}
     description={item ? [item.code, item.specification].filter(Boolean).join(" · ") : kind === "accessory" ? "价格库 / 附件库" : undefined}
     onEscapeKeyDown={(event) => {
@@ -111,7 +112,7 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
       <Button size="sm" disabled={!choice} onClick={add}>加入清单</Button>
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
-  </DrawerContent>;
+  </DialogContent>;
 }
 
 export function QuotePartsList({ items, base, change, remove }: {
@@ -164,8 +165,8 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
           ...data, accessory: data.accessory?.filter((entry) => entry.id !== part.id),
         }) : undefined} />
     </section>
-    {onChange && <Drawer open={Boolean(picking)} onOpenChange={(next) => { if (!next) setPicking(undefined); }}>
-      <MaterialDrawer picking={picking} context={context} productUnit={base}
+    {onChange && <Dialog open={Boolean(picking)} onOpenChange={(next) => { if (!next) setPicking(undefined); }}>
+      <MaterialDialog picking={picking} context={context} productUnit={base}
         afterClose={() => (trigger.current ?? accessoryTrigger.current)?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
           const items = data[kind] ?? [];
@@ -173,6 +174,6 @@ export function QuoteMaterials({ parts, context, base, disabled, onChange, openA
             ? items.map((entry) => entry.id === part.id ? part : entry) : [...items, part] });
           setPicking(undefined);
         }} />
-    </Drawer>}
+    </Dialog>}
   </div>;
 }

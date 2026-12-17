@@ -64,7 +64,8 @@
   --action-outline: var(--action-top);
   --action-hover: color-mix(in srgb, var(--action-top) 86%, black);
   --action-ink: #fff;
-  --operation-ink: #246a72;
+  --rock-green: #246a72;
+  --operation-ink: var(--rock-green);
   --operation-surface: #e8f3f3;
   --drawing-annotation-ink: #246a72;
 
@@ -126,7 +127,8 @@
   --action-outline: #51858b;
   --action-hover: #2c7078;
   --action-ink: #fff;
-  --operation-ink: #9ad1d7;
+  --rock-green: #9ad1d7;
+  --operation-ink: var(--rock-green);
   --operation-surface: #233e43;
 
   --avatar-surface: #3a3048;
@@ -214,6 +216,9 @@
 }
 
 .sales-record-path {
+  --breadcrumb-size: var(--workspace-page-title-size);
+  --breadcrumb-link-ink: var(--rock-green);
+  --breadcrumb-hover: var(--operation-surface);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -225,17 +230,41 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-inline-end: 4px;
-  padding: 4px 12px 4px 0;
+  padding: 4px 0;
   border: 0;
-  border-inline-end: 1px solid var(--edge);
   background: transparent;
   font: inherit;
 }
-.sales-record-path > a { flex: none; padding-block: 4px; }
-.sales-record-path :is(a[href], button) { color: var(--workspace-link-ink); text-decoration: none; }
+/* Compact selectors share the text alignment of the surrounding toolbar buttons. */
+:is(select.button, .price-sort select, .fo-toolbar select, .fo-card > header select,
+  #filter-role, #filter-status) {
+  text-align: center;
+  text-align-last: center;
+}
+@supports (appearance: base-select) and selector(::picker(select)) {
+  :is(select.button, .price-sort select, .fo-toolbar select, .fo-card > header select,
+  #filter-role, #filter-status) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    padding-inline: 22px;
+  }
+  :is(select.button, .price-sort select, .fo-toolbar select, .fo-card > header select,
+  #filter-role, #filter-status)::picker-icon {
+    position: absolute;
+    inset-inline-end: 7px;
+    inset-block-start: 50%;
+    translate: 0 -50%;
+  }
+  :is(select.button, .price-sort select, .fo-toolbar select, .fo-card > header select,
+  #filter-role, #filter-status) option { text-align: start; text-align-last: auto; }
+}
+.sales-record-path > a { flex: none; padding-block: 4px; font: inherit; }
+.customer-frame > .sales-record-path { margin-block-end: 12px; }
+.sales-record-path :is(a[href], button) { color: var(--breadcrumb-link-ink); text-decoration: none; }
 .sales-record-path :is(a[href], button):hover { text-decoration: underline; text-underline-offset: 3px; }
-.sales-record-path :is(a[href], button):focus-visible { outline-color: var(--workspace-link-ink); }
+.sales-record-path :is(a[href], button):focus-visible { outline-color: var(--breadcrumb-link-ink); }
 .sales-record-path [aria-current="page"] { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-weight: inherit; }
 .sales-record-path > span[aria-hidden="true"] { font-weight: 400; }
 .workspace-origin-link {

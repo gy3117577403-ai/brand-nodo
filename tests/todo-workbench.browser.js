@@ -89,7 +89,7 @@ async page => {
     await tab.mouse.move(handle.x + handle.width / 2 + 25, handle.y + handle.height / 2);
     await tab.mouse.up();
     assert(Number(await separator.getAttribute("aria-valuenow")) > initial + 12, "拖宽备注");
-    await board.getByRole("button", { name: "收起备注" }).click();
+    await row("PRJ-0012").getByRole("button", { name: /^收起.*的备注$/ }).click();
     for (const [id, role, project, instruction, handoff] of [
       ["PRJ-0025", "eng", "空压站控制箱迁移", "接收要求", "上次交接"],
       ["PRJ-0012", null, "东区配电柜扩容", "需补资料", "退回原因"]
@@ -161,7 +161,7 @@ async page => {
     checked.push("230 ms 打开、120 ms 换单、170 ms 收起，连点保留最后一单和返回焦点");
 
     await tab.setViewportSize({ width: 320, height: 760 });
-    await board.getByRole("button", { name: "展开备注" }).click();
+    await row("S00043").getByRole("button", { name: /^查看.*的备注$/ }).click();
     assert(await row("S00043").locator(".home-todo-note-inline").isVisible(), "窄屏行内备注");
     const compact = await row("S00043").evaluate(tr => {
       const panel = tr.closest("section");
@@ -170,7 +170,7 @@ async page => {
       return panel.scrollWidth <= panel.clientWidth + 1 && flow.top >= id.bottom - 1;
     });
     assert(compact, "窄屏布局溢出或流程没有换行");
-    await board.getByRole("button", { name: "收起备注" }).click();
+    await row("S00043").getByRole("button", { name: /^收起.*的备注$/ }).click();
     await row("PRJ-0012").getByText("雾汀机电").click();
     await panel.getByRole("heading", { name: "东区配电柜扩容", exact: true }).waitFor();
     await panel.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
@@ -200,7 +200,7 @@ async page => {
       await phonePanel.getByRole("button", { name: "关闭当前环节" }).tap();
       await phone.locator("#home-task-panel").waitFor({ state: "hidden" });
       await phoneBoard.getByRole("button", { name: /交接退回补件的备注/ }).tap();
-      assert(phone.url() === dashboard && await phoneBoard.getByText("收起备注").isVisible(), "触屏区分客户链接和备注按钮");
+      assert(phone.url() === dashboard && await phoneBoard.getByRole("button", { name: /收起交接退回补件的备注/ }).getAttribute("aria-expanded") === "true", "触屏区分客户链接和备注按钮");
     } finally {
       await touch.close();
     }

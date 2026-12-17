@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { Tools, type Preferences, type ToolsProps } from "./controls";
 import { Preview } from "./preview";
 import { activeOwner, deadline, deliveryInfo, emptyFilters, matches, sortOrders, statusKnown, type Order, type Selection } from "./data";
-import { density, renderRows, type TableContext } from "./table";
+import { density, exportRows, renderRows, type TableContext } from "./table";
 import "./ledger.css";
 
 export { activeOwner, deadline, deliveryInfo, emptyFilters, matches, sortOrders, statusKnown };
@@ -84,7 +84,7 @@ export function mount(ctx: Context) {
     const item = index >= 0 ? { index, order: orders[index], count: orders.length, today } : null;
     root.render(<>
       <Tools {...{ preferences: prefs, selection, statuses, source, save, change: ctx.change, context: ctx }}/>
-      <Preview context={ctx} {...{ item, move, close }}
+      <Preview context={ctx} centered={ctx.directDetails} {...{ item, move, close }}
         restore={() => {
           if (returnFocus) focus(selected, lastLine, true, true);
           returnFocus = false;
@@ -135,6 +135,10 @@ export function mount(ctx: Context) {
     if (!row || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button ||
       target.closest("a,button:not(.ol-preview)") || !target.closest(".ol-preview") && window.getSelection()?.isCollapsed === false) return;
     event.stopImmediatePropagation();
+    if (ctx.directDetails && !target.closest(".ol-preview") && row.dataset.project) {
+      ctx.open(row.dataset.project, Number(row.dataset.lineIndex), false);
+      return;
+    }
     show(row);
   });
   ctx.rows.addEventListener("keydown", event => {
@@ -145,5 +149,11 @@ export function mount(ctx: Context) {
       show(row);
     }
   });
-  return { render, focus, close: () => { returnFocus = false; if (preview) close(); } };
+  function exportData() {
+    if (!current) return null;
+    const { orders, selection } = current;
+    return exportRows(ctx, orders, selection.fields, prefs.layouts[selection.fields] ?? []);
+  }
+
+  return { render, focus, exportData, close: () => { returnFocus = false; if (preview) close(); } };
 }

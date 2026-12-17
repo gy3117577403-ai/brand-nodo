@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
@@ -13,20 +13,28 @@ import "./quote-report.css";
 
 export type { ReportQuote } from "./quote-report-data";
 export type QuoteReportData = {
-  quotes: ReportQuote[]; orders: WorkbenchOrder[] | null; loading?: boolean; unavailable?: boolean; listHref?: string; team?: boolean;
+  quotes: ReportQuote[]; orders: WorkbenchOrder[] | null; loading?: boolean; unavailable?: boolean; shortcutsHref?: string; team?: boolean;
   onRefresh?: () => Promise<boolean | void>;
+  fulfillment?: (host: HTMLDivElement, filters: HTMLDivElement) => void;
+  initialAnalysis?: string;
+  initialQuoteStatus?: string | null;
+  onAnalysis?: (tab: string) => void;
 };
 type Tab = "all" | "won" | "lost" | "open";
 const reportTabs = {
-  operating: "经营分析", quotes: "报价分析", people: "人员分析", product: "产品分析", customer: "客户分析",
+  operating: "订单分析", quotes: "报价分析", people: "人员分析", product: "产品分析", customer: "客户分析",
 } as const;
 type Analysis = keyof typeof reportTabs;
+type ReportTab = Analysis | "fulfillment";
 const categories = [
   { value: "all", label: "全部报价" }, { value: "won", label: "中标明细" },
   { value: "lost", label: "失标明细" }, { value: "open", label: "未结案" },
 ];
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="quote-report-card"><h2>{title}</h2>{children}</section>;
+function Card({ title, controls, children }: { title: string; controls?: ReactNode; children: ReactNode }) {
+  return <section className="quote-report-card">
+    <header className="quote-report-card-heading"><h2>{title}</h2>{controls}</header>
+    {children}
+  </section>;
 }
 
 function Trend({ title, months }: { title: string; months: { month: string; value: number | null }[] }) {
@@ -53,7 +61,6 @@ function AnalysisTable({ data, empty }: { data: ReportTable; empty: string }) {
         </tr>) : <tr><td colSpan={data.columns.length}>{empty}</td></tr>}</tbody>
       </table>
     </div>
-    {data.note && <p className="quote-report-card-note">{data.note}</p>}
   </Card>;
 }
 
@@ -65,7 +72,7 @@ function Breakdown({ chart, empty }: { chart: ReportChart; empty: string }) {
         <span style={{ width: ((value ?? 0) / max * 100) + "%" }} /></span>
       <strong>{value === null ? "—" : chart.format(value)}</strong>
     </li>)}
-  </ul> : <p className="quote-report-card-note">{empty}</p>}</Card>;
+  </ul> : <p className="quote-report-empty" role="status">{empty}</p>}</Card>;
 }
 
 function AnalysisPanel({ data, empty }: { data: ReportSection; empty: string }) {
@@ -102,13 +109,17 @@ function downloadReport(analysis: Analysis, rows: (string | number)[][]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function QuoteReport({ quotes, orders, loading, unavailable, listHref, team, onRefresh }: QuoteReportData) {
-  const [analysis, setAnalysis] = useState<Analysis>("operating");
+export function QuoteReport({ quotes, orders, loading, unavailable, shortcutsHref, team, onRefresh,
+  fulfillment, initialAnalysis, initialQuoteStatus, onAnalysis }: QuoteReportData) {
+  const [analysis, setAnalysis] = useState<ReportTab>(() => initialAnalysis &&
+    (Object.hasOwn(reportTabs, initialAnalysis) || (initialAnalysis === "fulfillment" && fulfillment))
+    ? initialAnalysis as ReportTab : "operating");
   const [period, setPeriod] = useState<ReportPeriod>("month");
   const [type, setType] = useState("");
   const [customer, setCustomer] = useState("");
   const [owner, setOwner] = useState("");
-  const [tab, setTab] = useState<Tab>("all");
+  const [tab, setTab] = useState<Tab>(initialQuoteStatus === "lost" ? "lost" : "all");
+  const fulfillmentFilters = useRef<HTMLDivElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState("");
   async function refresh() {
@@ -116,7 +127,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
     setRefreshing(true);
     setRefreshNotice("");
     try {
-      setRefreshNotice(await onRefresh() === false ? "更新失败，请重试。" : "已更新");
+      if (await onRefresh() === false) setRefreshNotice("更新失败，请重试。");
     } catch {
       setRefreshNotice("更新失败，请重试。");
     } finally {
@@ -163,14 +174,14 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
     ["中标金额", outcomeAmount(won)], ["失标金额", outcomeAmount(lost)],
   ];
   const visibleRows = { all: rows, won, lost, open }[tab];
-  const exporting = analysis === "quotes" ? quoteExportRows(visibleRows) : (() => {
+  const exporting = analysis === "fulfillment" ? [] : analysis === "quotes" ? quoteExportRows(visibleRows) : (() => {
     const { lead, tables, metrics } = sections[analysis];
     return [
       ...(metrics ? [["指标", "数值"], ...metrics, []] : []),
       ...[lead, ...(tables ?? [])].flatMap(table => [[table.title], table.columns, ...table.rows.map(row => row.cells), []]),
     ];
   })();
-  const canExport = ready && (analysis === "quotes" ? visibleRows.length > 0 : sections[analysis].lead.rows.length > 0);
+  const canExport = ready && analysis !== "fulfillment" && (analysis === "quotes" ? visibleRows.length > 0 : sections[analysis].lead.rows.length > 0);
   const empty = loading ? "正在读取报价…" : unavailable ? "暂时无法读取完整的报价数据" : "当前条件下暂无报价";
   const textOptions = (items: string[]) => items.map(item => [item, item] as const);
   const filters = [
@@ -180,41 +191,55 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
 
   return <div className="quote-report arc-workbench-theme">
     <div className="quote-report-header">
-      <div><h1 className="workspace-title">销售报表</h1></div>
-      <div className="quote-report-actions">
-        {listHref && <a href={listHref}>返回报价列表</a>}
-        <Button variant="secondary" disabled={!canExport} onClick={() => downloadReport(analysis, exporting)}>
-          <Download size={15} aria-hidden="true" />导出当前分析
-        </Button>
-      </div>
+      {shortcutsHref ? <nav className="sales-record-path" aria-label="当前位置">
+        <a href={shortcutsHref}>工作台</a>
+        <span aria-hidden="true">›</span>
+        <h1 className="workspace-title" aria-current="page">数据报表</h1>
+      </nav> : <h1 className="workspace-title">数据报表</h1>}
+      {analysis === "fulfillment" ? (
+        <div className="quote-report-filters fo-toolbar" role="group" aria-label="履约分析筛选" ref={fulfillmentFilters} />
+      ) : (
+        <div className="quote-report-filters" role="group" aria-label="数据报表筛选">
+          <Select label="统计期间" hideLabel value={period} onValueChange={value => setPeriod(value as ReportPeriod)}
+            options={[{ value: "month", label: "本月" }, { value: "week", label: "最近 7 天" },
+              { value: "year", label: "本年" }, { value: "all", label: "全部时间" }]} />
+          {filters.map(([label, value, change, options]) => <Select key={label} label={label} hideLabel
+            value={value || "all"} onValueChange={selected => change(selected === "all" ? "" : selected)}
+            options={[{ value: "all", label: "全部" + label }, ...options.map(([id, name]) => ({ value: id, label: name }))]} />)}
+          <Button variant="secondary" disabled={!onRefresh || refreshing} onClick={() => void refresh()}>
+            <RefreshCw size={14} aria-hidden="true" />{refreshing ? "更新中…" : "更新"}
+          </Button>
+          {refreshNotice && <span role="status">{refreshNotice}</span>}
+          <Button className="quote-report-export" variant="secondary" disabled={!canExport}
+            onClick={() => downloadReport(analysis, exporting)}>
+            <Download size={15} aria-hidden="true" />导出当前分析
+          </Button>
+        </div>
+      )}
     </div>
-    <Tabs className="quote-report-navigation" value={analysis} onValueChange={value => setAnalysis(value as Analysis)}>
-    <TabsList variant="workbench" aria-label="销售报表分析">
+    <Tabs className="quote-report-navigation" value={analysis} onValueChange={value => {
+      setAnalysis(value as ReportTab);
+      onAnalysis?.(value);
+    }}>
+    <TabsList variant="workbench" aria-label="数据报表分析">
       {Object.entries(reportTabs).map(([key, name]) => <TabsTrigger key={key} value={key}>{name}</TabsTrigger>)}
+      {fulfillment && <TabsTrigger value="fulfillment">履约分析</TabsTrigger>}
     </TabsList>
-    <div className="quote-report-filters">
-      <Select label="统计期间" value={period} onValueChange={value => setPeriod(value as ReportPeriod)}
-        options={[{ value: "month", label: "本月" }, { value: "week", label: "最近 7 天" },
-          { value: "year", label: "本年" }, { value: "all", label: "全部时间" }]} />
-      {filters.map(([label, value, change, options]) => <Select key={label} label={label}
-        value={value || "all"} onValueChange={selected => change(selected === "all" ? "" : selected)}
-        options={[{ value: "all", label: "全部" }, ...options.map(([id, name]) => ({ value: id, label: name }))]} />)}
-      <Button variant="secondary" disabled={!onRefresh || refreshing} onClick={() => void refresh()}>
-        <RefreshCw size={14} aria-hidden="true" />{refreshing ? "更新中…" : "更新"}
-      </Button>
-      {refreshNotice && <span role="status">{refreshNotice}</span>}
-    </div>
+    {analysis === "fulfillment" && fulfillment && <TabsContent value="fulfillment" className="quote-report-panel">
+      <div className="fo-report" ref={node => {
+        if (node && fulfillmentFilters.current) fulfillment(node, fulfillmentFilters.current);
+      }} />
+    </TabsContent>}
     {Object.entries(sections).map(([key, data]) => <TabsContent key={key} className="quote-report-panel" value={key}>
       {(loading || unavailable) ? <p role="status">{empty}</p> : <AnalysisPanel data={data} empty={empty} />}
     </TabsContent>)}
     <TabsContent className="quote-report-panel" value="quotes">
     <MetricCards metrics={metrics.map(([label, cents]) => [label, amount(cents)])} />
-    <p className="quote-report-help">
+    <p className="quote-report-rates">
       <span aria-label="转订单率">转订单率 {ready ? stats.conversion : "—"}
-        {ready && orders ? " （" + stats.orderCount + "/" + stats.sent + "）" : " · 转单记录待接入"}</span>
+        {ready && orders && " （" + stats.orderCount + "/" + stats.sent + "）"}</span>
       {"　"}<span aria-label="中标率">中标率 {ready ? stats.winRate : "—"}
-        {ready && won.length + lost.length > 0 ? " （" + won.length + "/" + (won.length + lost.length) + "）" : " · 暂无中标或失标反馈"}</span></p>
-    <p className="quote-report-help">近 6 个月趋势随项目类型和客户筛选。未核定金额的草稿只计入报价数。</p>
+        {ready && won.length + lost.length > 0 && " （" + won.length + "/" + (won.length + lost.length) + "）"}</span></p>
     <div className="quote-report-trends">
       <Trend title="报价金额月趋势" months={months.map(month => ({ month, value: ready ? quoteCents(monthRows(month)) : null }))} />
       <Trend title="中标金额月趋势" months={months.map(month => ({ month, value: monthOutcome(month, "won") }))} />
@@ -239,7 +264,6 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
         { key: "issue", cells: ["平均建单到首次发送", ready ? averageDays(rows, "createdAt", "sentAt") : "—"] },
         { key: "feedback", cells: ["首轮客户反馈平均时长", ready ? averageDays(rows, "sentAt", "firstFeedbackAt") : "—"] },
       ],
-      note: "仅使用完整的建单、发送和反馈时间记录。",
     }} />
     <AnalysisTable empty={empty} data={{
       title: "报价金额区间分析", columns: ["首次发出报价金额", "报价数", "中标数", "中标率", "平均报价金额"],
@@ -249,7 +273,6 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
         return { key, cells: [key, group.length, summary.won, rate(summary.won, summary.won + summary.lost),
           amount(group.length ? Math.round(group.reduce((total, row) => total + row.sentAmountCents!, 0) / group.length) : null)] };
       }) : [],
-      note: "只统计已登记首次发出金额的报价。",
     }} />
     <AnalysisTable empty={ready ? "暂无已发出至少 3 天且未登记客户反馈的报价" : empty} data={{
       title: "待跟进报价", columns: ["报价编号", "客户", "业务员", "首次发出日期", "报价金额"],
@@ -259,9 +282,8 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
       title: "失标反馈", columns: ["报价编号", "客户", "业务员", "登记原因"],
       rows: lost.map(row => ({ key: row.key, cells: [row.code, row.customer, row.owner, row.outcomeNote || "—"] })),
     }} />}
-    <Card title="报价明细">
-      <div className="quote-report-tabs"><SegmentedControl label="报价明细范围" variant="workbench" options={categories}
-        value={tab} onValueChange={value => setTab(value as Tab)} /></div>
+    <Card title="报价明细" controls={<SegmentedControl label="报价明细范围" variant="workbench" options={categories}
+      value={tab} onValueChange={value => setTab(value as Tab)} />}>
       <div className="quote-report-scroll" tabIndex={0} role="region" aria-label="报价明细">
         <table><thead><tr>{["报价编号", "客户 / 项目", "项目类型", "统计日期", "业务员", "报价阶段", "报价金额"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{visibleRows.length ? visibleRows.map(row => <tr key={row.key}>
@@ -272,7 +294,6 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
         </table>
       </div>
     </Card>
-    <p className="quote-report-help">已发送报价按首次发送日期归期，未发送报价按建档日期归期。每份报价只计一次。</p>
     </TabsContent>
     </Tabs>
   </div>;

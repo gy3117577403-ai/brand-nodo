@@ -3,11 +3,13 @@ import { activeOwner, arrange, deadline, deliveryInfo, overview, type Column, ty
   type Order, type Person, type Selection } from "./data";
 
 export interface TableContext {
+  directDetails?: boolean;
   stages: Labels;
   person: Person;
   groups: Record<string, { label: string; columns: Field[] }>;
   money: (amount: number | null) => string;
   field: (order: Order, column: Field, line?: unknown) => string;
+  exportField?: (order: Order, column: Field, line?: unknown) => string | number;
   stage: (key: string) => string;
   url: (id: string) => URL;
   escape: (value: unknown) => string;
@@ -46,10 +48,10 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
     case "delivery": {
       const info = deliveryInfo(order);
       if (order.delivery?.items?.length && order.delivery.batches?.length) {
-        return primary(info.label) + secondary(info.signed);
+        return primary(info.label) + (info.detail ? secondary(info.detail) : "");
       }
       return info.percent == null ? secondary(info.label) :
-        `<span class="ol-shipped" title="${esc(info.signed)}">${esc(info.label)}</span><progress aria-label="已发货比例" value="${info.percent}" max="100"></progress>`;
+        `<span class="ol-shipped" title="${esc(info.detail || info.label)}">${esc(info.label)}</span><progress aria-label="已发货比例" value="${info.percent}" max="100"></progress>`;
     }
     case "amount": return `<span class="ol-money">${money(order.amount ?? null)}</span>`;
     case "owner": return profile(order.owner,person(order.owner, order.ownerName) || "未记录");
@@ -59,23 +61,59 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
   }
 }
 
+const quickViewIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const previewIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16M6 9l3 3-3 3"/></svg>';
 // Use the space left by the navigation rail, not the width of the entire window.
 export function density(width: number) {
   return width < 736 ? "split" : width < 982 ? "laptop" : "full";
 }
+function columnGroups(ctx: TableContext, fields: string, layout: Layout) {
+  if (fields !== "all") return [{
+    label: ctx.groups[fields].label, columns: arrange(columnsFor(ctx, fields), layout).filter(column => !column.hidden)
+  }];
+  return Object.values(ctx.groups).map(group => ({
+    label: group.label,
+    columns: group.columns.map<Column>(field => ({
+      key: field[1], label: field[0], width: Math.max(125, field[0].length * 14 + 50), field
+    }))
+  }));
+}
+
+export function exportRows(ctx: TableContext, orders: Order[], fields: string, layout: Layout) {
+  const fieldValue = ctx.exportField;
+  if (!fieldValue || !orders.length) return null;
+  const columns = columnGroups(ctx, fields, layout).flatMap(group => group.columns);
+  const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");
+  const headers = ["订单编号", "客户", ...columns.map(column => column.label)];
+  const rows = orders.flatMap(order => {
+    const actor = activeOwner(order, ctx.stages);
+    const stage = ctx.stages[order.stage]?.label;
+    const delivery = deliveryInfo(order);
+    const overviewValues: Record<string, string | number> = {
+      name: join(order.name, order.sourceQuote.code, order.sourceQuote.version),
+      stage: join(stage, order.currentNode !== stage ? order.currentNode : ""),
+      actor: ctx.person(actor, actor === order.owner ? order.ownerName : undefined),
+      due: order.due ?? "",
+      delivery: join(delivery.label, delivery.detail),
+      amount: order.amount ?? "",
+      owner: ctx.person(order.owner, order.ownerName),
+      confirmedOn: fieldValue(order, ["", "confirmedOn", "date"]),
+      contractNumber: order.contractNumber ?? "",
+      type: order.type ?? ""
+    };
+    const lines = (fields === "all" || fields === "lines") && order.lines?.length ? order.lines : [undefined];
+    return lines.map(line => [order.id, order.customer ?? "", ...columns.map(column =>
+      column.field ? fieldValue(order, column.field, line) : overviewValues[column.key] ?? "")]);
+  });
+  return { headers, rows };
+}
+
 export function renderRows(ctx: TableContext, orders: Order[], selection: Selection, layout: Layout, today: string, empty: string, selected: string) {
   const { fields, sort } = selection;
   const { rows, head, table, escape: esc } = ctx;
   const compact = fields === "overview";
   const all = fields === "all";
-  const groups = all ? Object.keys(ctx.groups) : [fields];
-  const grouped = groups.map(group => ({
-    label: ctx.groups[group].label,
-    columns: all ? ctx.groups[group].columns.map<Column>(field => ({
-      key: field[1], label: field[0], width: Math.max(125, field[0].length * 14 + 50), field,
-    })) : arrange(columnsFor(ctx, group), layout).filter(c => !c.hidden)
-  }));
+  const grouped = columnGroups(ctx, fields, layout);
   const size = compact && !layout.length ? density(table.parentElement!.clientWidth || 1000) : "full";
   table.dataset.density = size;
   const narrow = size !== "full";
@@ -125,7 +163,7 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
       <td class="order-ledger-pin order-ledger-code"><div class="ol-identity">
         <div><a class="project-trigger" href="${link}" title="打开订单 ${id}">${id}</a>
         ${compact ? `<small title="${customer}">${customer}</small>${narrow ? `<small class="ol-subproject" title="${esc(order.name)}">${esc(order.name)}</small>` : ""}` : line ? `<small>第 ${index+1} 行</small>` : ""}</div>
-        <button class="ol-preview" type="button" aria-haspopup="dialog" aria-label="快速预览 ${id}" title="快速预览（空格）">${previewIcon}</button>
+        <button class="ol-preview" type="button" aria-haspopup="dialog" aria-label="快速预览 ${id}" title="快速预览（空格）">${ctx.directDetails ? quickViewIcon : previewIcon}</button>
       </div></td>
       ${compact ? "" : `<td class="order-ledger-pin order-ledger-customer">${customer}</td>`}
       ${columns.map(col => `<td class="${aligned(col)}">${col.field ? ctx.field(order, col.field, line) : displayCell(order, col.key, today, ctx)}${split && col.key === "amount" ? `<small>${esc(deliveryInfo(order).label)}</small>` : ""}</td>`).join("")}

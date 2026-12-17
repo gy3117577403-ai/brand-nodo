@@ -43,7 +43,12 @@ class SelectionTests(unittest.TestCase):
         self.put(
             0, kind="cabinet", model="AE-202", width="1000", depth="300", height="801", finish="喷粉"
         )
-        self.put(1, "missing", reason="待客户补充孔距")
+        with self.assertRaises(wb.Problem):
+            self.put(1, "missing", reason="待客户补充孔距")
+        with self.db:
+            self.db.execute("UPDATE lines SET status='missing',reason=? WHERE quote_id=? AND id=?",
+                            ("旧报价待客户补充孔距", QUOTE, KEYS[1]))
+        self.assertEqual(self.put(1, "draft")["lines"][1]["reason"], "旧报价待客户补充孔距")
         doc = self.send((0, 1))
         self.assertEqual([l["status"] for l in doc["lines"]], ["submitted", "missing", "draft"])
         self.assertEqual(self.send((0, 1))["lines"][0]["receipt"], doc["lines"][0]["receipt"])

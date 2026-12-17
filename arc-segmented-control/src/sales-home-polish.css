@@ -10,10 +10,6 @@
   overflow: clip;
   & .home-workbench-scroll {
     position: relative;
-    --home-content-width: 1400px;
-    --home-card-radius: var(--nodo-panel-radius);
-    --home-card-inset: var(--nodo-inset);
-    --home-card-shadow: var(--nodo-panel-shadow);
     background: var(--canvas);
     scrollbar-width: thin;
     scrollbar-color: var(--scroll-thumb) transparent;
@@ -35,13 +31,6 @@
     outline-offset: -2px;
   }
 
-  /* The Card trigger covers the whole card. Decorative marks must not capture a click. */
-  & .home-kpi-card {
-    min-block-size: 84px;
-    container: sales-metric / inline-size;
-    --metric-color: var(--accent);
-    --metric-tint: var(--selected);
-  }
   & .home-kpi-card[data-metric="overdue-followup"] {
     --metric-color: var(--secondary);
     --metric-tint: var(--controls);
@@ -68,22 +57,6 @@
   }
   & .home-kpi-card:has(button:active) { background: var(--metric-tint); }
   & .home-kpi-card h3 { font-size: 14px; font-weight: 500; color: var(--secondary); line-height: 20px; }
-  & .home-kpi-card > :has(> .sales-metric-icon) { padding-inline-start: calc(var(--home-card-inset) + 50px); }
-  & .sales-metric-icon {
-    position: absolute;
-    display: grid;
-    place-items: center;
-    inset: 50% auto auto var(--home-card-inset);
-    transform: translateY(-50%);
-    inline-size: 37px;
-    block-size: 37px;
-    border-radius: 11px;
-    color: var(--metric-color);
-    & > svg { color: inherit; }
-    background: var(--metric-tint);
-    pointer-events: none;
-  }
-  & .home-kpi-open-mark { inset: calc(50% - 7px) 14px auto auto; }
   & .home-kpi-value { color: var(--text); font-weight: 600; font-size: 24px; line-height: 28px; gap: 6px; margin-top: 2px; }
   & .home-kpi-unit { font-size: 13px; font-weight: 400; color: var(--secondary); }
   & #home-create-inquiry button { min-height: 38px; font-size: 14px; border-radius: 9px; padding-inline: 16px; }
@@ -93,8 +66,7 @@
   & .home-todo-heading { min-height: 56px; gap: 10px 12px; }
   & :is(.home-quote-tab-heading, .quote-activity-heading, .pipeline-heading) { min-height: 56px; }
   & .home-todo-table td { vertical-align: middle; }
-  & .home-todo-table tbody tr:hover > td { background: var(--well); }
-  & .home-todo-table tbody tr:focus-within > td { background: var(--hover); }
+  & .home-todo-table { --todo-hover: var(--well); --todo-focus: var(--hover); }
   & .home-todo-table table { min-inline-size: 0; }
   & .home-todo-table th { --text-sm: 13px; color: var(--secondary); font-weight: 500; }
   & .home-todo-table td[data-primary] .home-todo-item { min-height: 46px; }
@@ -229,14 +201,6 @@
 @media (min-width: 621px) {
   #home-workbench[data-sales-home] .home-todo-table tbody td:not([colspan]) { height: 62px; }
 }
-@container sales-metric (width < 205px) {
-  #home-workbench[data-sales-home] .home-kpi-card > :has(> .sales-metric-icon) { padding-inline-start: var(--home-card-inset); }
-  #home-workbench[data-sales-home] .sales-metric-icon { display: none; }
-}
-@container sales-metric (width < 155px) {
-  #home-workbench[data-sales-home] .home-kpi-open-mark { display: none; }
-  #home-workbench[data-sales-home] .home-kpi-card h3 { max-width: 100%; font-size: 13px; }
-}
 @media (prefers-reduced-motion: no-preference) {
   #home-workbench[data-sales-home] :is(.home-todo-open, .order-flow-card) {
     transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
@@ -329,10 +293,6 @@
   & .sales-activity-quiet { align-self: center; color: var(--secondary); font-size: 12px; }
 }
 .home-kpi-card .sales-metric-context { font-size: 12px; font-weight: 400; color: var(--secondary); }
-@container sales-metric (width < 225px) {
-  #home-workbench[data-sales-home] .sales-metric-context { display: none; }
-}
-
 #home-workbench[data-sales-home] {
   & .sales-activity-status {
     display: flex;

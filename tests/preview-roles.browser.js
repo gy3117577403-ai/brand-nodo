@@ -18,7 +18,6 @@ async page => {
   const nav = page.getByRole("navigation", exact("工作台模块"));
   const account = name => button("账号菜单，" + name);
   const dialog = page.getByRole("dialog", exact("切换账号"));
-  const group = name => nav.getByRole("button", exact(name));
   const link = name => nav.getByRole("link", exact(name));
   const shot = async path => {
     await page.mouse.move(4, 4);
@@ -41,18 +40,37 @@ async page => {
     await account(name).waitFor();
     const labels = await nav.locator("[data-workspace-view]").allTextContents();
     const expected = technical ? ["工作台", "3D 模型配置", "价格库"] :
-      ["工作台", "销售报价", "订单管理", "价格库", "采购跟进"];
+      ["工作台", "数据报表", "价格库"];
+    if (admin && !technical && await nav.locator('[data-workspace-view="staff"]').count()) expected.push("组织管理");
     assert(JSON.stringify(labels) === JSON.stringify(expected), name + " 一级菜单 " + labels);
     const shortcuts = await nav.locator("[data-workspace-switch]").allTextContents();
     assert(JSON.stringify(shortcuts) === JSON.stringify(admin ? ["销售工作台", "技术工作台"] : []), name + " 跨岗入口");
-    for (const label of ["待我审批", "全部报价", "全部订单"]) {
-      assert(await nav.getByText(label, { exact: true }).count() === (!technical && review ? 1 : 0), name + " " + label);
+    if (!technical) {
+      const tools = page.locator("#home-quote-tools");
+      assert(!/业务模块|我的待办|待我审批|我的报价|销售报价|采购跟进/.test(await nav.textContent()), name + " 侧栏精简");
+      assert(await link("工作台").count() === 1, name + " 工作台直达");
+      assert(await tools.getByRole("link", exact("全部订单")).count() === (review ? 1 : 0), name + " 全部订单");
+      assert(await tools.getByRole("link", exact("销售报价")).count() === 1, name + " 销售报价");
+      assert(await tools.getByRole("link", exact("数据报表")).getAttribute("href") ===
+        await link("数据报表").getAttribute("href"), name + " 报表同址");
+      const categories = await page.locator(".home-todo-category-bar button[data-value]").evaluateAll(buttons =>
+        buttons.map(button => [button.dataset.value, button.querySelector(".nodo-segment-count").textContent]));
+      const cards = await page.locator(".sales-home-metrics [data-metric]").evaluateAll(buttons =>
+        buttons.map(button => [button.dataset.metric, button.querySelector(".home-kpi-value > span").textContent]));
+      const expectedCategories = ["all", "alert", ...(review ? ["approval"] : []), "revision", "followup",
+        "drawing", "production", "quality", "shipment", "invoice", "complaint"];
+      assert(JSON.stringify(categories.map(([id]) => id)) === JSON.stringify(expectedCategories), name + " 待办分类与顺序");
+      assert(JSON.stringify(cards) === JSON.stringify(categories.filter(([id]) => !["all", "alert", "complaint"].includes(id))),
+        name + " 卡片与待办同序同计数");
+      assert(await page.locator('.sales-home-metrics [data-metric="approval"] .home-metric-title').count() === (review ? 1 : 0), name + " 待审批权限");
+      assert(await page.locator('.sales-home-metrics [data-metric="followup"] .home-metric-title').textContent() === "待反馈", name + " 待反馈入口");
+      await button("导航搜索").click();
+      const search = page.getByPlaceholder("搜索视图", { exact: true });
+      await search.fill("采购");
+      await page.getByText("未找到匹配的视图", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
     }
     checks.push(name + (technical ? "技术" : "销售") + "菜单");
-  }
-  async function open(parent, child) {
-    if (await group(parent).getAttribute("aria-expanded") !== "true") await group(parent).click();
-    await link(child).click();
   }
   await verify("管理员", false, true, true);
   await page.goto(origin + "/project-workbench.html?scope=all");
@@ -75,13 +93,12 @@ async page => {
   await page.locator("#home-workbench").waitFor();
   await account("销售主管").waitFor();
   assert(!await nav.locator("[data-workspace-switch]").count(), "销售主管不能直接进入技术工作台");
-  await open("工作台", "待我审批");
-  await link("待我审批").and(nav.locator('[aria-current="page"]')).waitFor();
-  await open("订单管理", "全部订单");
+  await page.locator('.sales-home-metrics [data-metric="approval"]').click();
+  await page.locator('.home-todo-category-bar [data-value="approval"][aria-pressed="true"]').waitFor();
+  await page.locator("#home-quote-tools").getByRole("link", exact("全部订单")).click();
   await page.locator("#project-rows .project-trigger").first().waitFor();
-  await group("工作台").click();
-  await group("销售报价").click();
-  await link("全部报价").waitFor();
+  await link("工作台").click();
+  await page.locator("#home-quote-tools").getByRole("link", exact("销售报价")).waitFor();
   await shot("preview-supervisor-orders");
   await menu("销售主管");
   await shot("preview-account-direct");
@@ -90,12 +107,15 @@ async page => {
 
   await switchTo("销售主管", "销售协作");
   await verify("销售协作", false, false);
-  await open("订单管理", "我的订单");
+  const pipeline = page.locator("#home-pipeline");
+  await pipeline.getByRole("tab", exact("订单流转")).click();
+  assert(!await pipeline.getByRole("tab", exact("我的订单")).count(), "工作台只保留一个订单入口");
+  assert(!await pipeline.locator(".order-summary").count(), "订单工具栏上方不再显示汇总行");
   await page.locator("#project-rows").waitFor({ state: "attached" });
   assert(!await page.locator("#project-rows .project-trigger").count(), "协作账号看不到其他组订单");
   await switchTo("销售协作", "销售二");
   await verify("销售二", false, false);
-  await open("销售报价", "我的报价");
+  await page.locator("#home-quote-tools").getByRole("link", exact("销售报价")).click();
   await page.locator("#sales-search").fill("S09101");
   await page.getByRole("link", { name: /查看 S09101/ }).click();
   await page.locator("dialog[data-ledger-drawer][open] [data-ledger-open]").click();

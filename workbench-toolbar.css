@@ -1,0 +1,55 @@
+/* Shared states for workbench action bars. The surrounding bar owns its layout and surface. */
+:root {
+  --toolbar-selected-fill: #246a72;
+  --toolbar-selected-text: #fff;
+  --toolbar-hover-text: light-dark(var(--toolbar-selected-fill), #9ad1d7);
+  --toolbar-hover-fill: color-mix(in srgb, var(--toolbar-hover-text) 11%, var(--operation-surface, var(--raised)));
+}
+
+:where(
+  [role="toolbar"], .toolbar, .sales-tools, .sales-output-actions, .sales-quote-actions,
+  .sales-workspace-drawing-actions, .quote-product-tools, .quote-product-entry-actions,
+  .quote-pricing-actions, .quote-flow-actions, .quote-ledger-dialog-actions,
+  .quote-coefficient-actions, .sel-file-actions, .sel-viewtools, .sel-field-tools,
+  .home-todo-heading, .home-task-header, .home-funnel-bar, .sales-home-metrics,
+  .home-quote-tab-heading, .recent-quotes-heading, .pipeline-heading,
+  .order-flow-tools, .quote-activity-tools, .pipeline-production-tools,
+  .queue-header, .scope-switch, .filter-anchor, .order-ledger-tools, .order-lines-heading, .ow-actions, .ow-tools,
+  .business-record-actions, .business-filterbar, .supervisor-actions, .supervisor-heading, .supervisor-controls,
+  .quote-report-header, .quote-report-filters, .quote-report-card-heading, .fo-toolbar, .fo-title, .fo-calendar-head, .fo-buttons,
+  .customer-page-head, .crm-list-tools, .crm-profile-tools, .crm-actions,
+  .price-library-bar, .price-toolbar, .price-quote-bar, .price-viewport-actions, .price-form-actions,
+  .eng-cabinet-header, .eng-queue-toolbar, .eng-queue-tools, .eng-queue-actions,
+  .eng-draw-toolbar, .eng-draw-zoom, .eng-line-tools, .eng-file-actions, .eng-takeoff-toolbar,
+  .eng-import-canvas-tools, .eng-plate-tools, .eng-config-actions,
+  .sd-heading, .ac-tools, .aa-tools, .mg-toolbar, .mg-role-tools, .aa-actions, .aa-pages,
+  .mc-heading, .mc-tools, .mc-actions, .meeting-toolbar, .meeting-tools, .meeting-editor-actions,
+  .workspace-rail-tools, .cost-brand, .form-actions, .sel-dialog-actions, .eng-config-dialog-actions
+) :is(button, a[href], summary, input[type="button"], input[type="submit"], [role="button"]):not(:where(
+  [role="tab"], [role="combobox"], [role="option"], [role^="menuitem"],
+  [role="menu"] *, [role="listbox"] *, .quote-grid-popover *, .filter-popup *, .order-flow-options *
+)) {
+  --nodo-toolbar-control: 1;
+
+  &:not(:where(:disabled, [disabled], [aria-disabled="true"], [aria-busy="true"], [data-disabled])) {
+    &:hover {
+      background: var(--toolbar-hover-fill) !important;
+      color: var(--toolbar-hover-text) !important;
+      border-color: var(--toolbar-hover-fill) !important;
+      text-decoration: none !important;
+    }
+
+    &:is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-state="open"], [data-state="on"],
+      [data-nodo-toolbar-open], [aria-current="page"], details[open] > summary) {
+      background: var(--toolbar-selected-fill) !important;
+      color: var(--toolbar-selected-text) !important;
+      border-color: var(--toolbar-selected-fill) !important;
+      text-decoration: none !important;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--toolbar-hover-text) !important;
+      outline-offset: 2px;
+    }
+  }
+}

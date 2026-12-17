@@ -1,10 +1,11 @@
 import ExcelJS from "exceljs";
 import type { Border, CellValue, Style, Worksheet } from "exceljs";
 
-import { quotePriceAuditTable, type QuotePriceAudit } from "./quote-price-audit";
+import { quoteDeliveredUnitCents, quotePriceAuditTable, type QuotePriceAudit } from "./quote-price-audit";
 
 interface QuoteExcelLine {
   key?: string;
+  lineId?: string;
   name: string;
   specification?: string;
   quantity: number;
@@ -22,6 +23,10 @@ interface QuoteExcel {
   amountCents: number;
   lines: QuoteExcelLine[];
   priceAudit?: Record<string, QuotePriceAudit>;
+  freightCents?: number;
+  productFreightCents?: Record<string, number>;
+  productDiscountFactors?: Record<string, number>;
+  discountFactor?: number;
 }
 
 // Fixed worksheet geometry from the dual quotation exporter (4a9f54e).
@@ -101,15 +106,19 @@ function addQuoteHeader(sheet: Worksheet, quote: QuoteExcel, cost: boolean, isPu
     sheet.getRow(row).height = Math.max(16.5, ...[1, 3].map(index =>
       wrapHeight(values[index], columnWidths.slice(index === 1 ? 1 : 5, index === 1 ? 4 : 8).reduce((a, b) => a + b, 0))));
   });
-  ["序号", "名称", "规格型号(W*D*H)", "数量", "单位", cost ? "单价" : "折后单价", cost ? "总价" : "折后总价", "备注"]
+  ["序号", "名称", "规格型号（W×D×H）", "数量", "单位", cost ? "单价" : "折后单价", cost ? "总价" : "折后总价", "备注"]
     .forEach((label, index) => write(sheet, 10, index + 1, label, header));
 }
 
-function quoteRowValues(line: QuoteExcelLine, index: number, cost: boolean, row: number): CellValue[] {
-  const price = line.unitPriceCents / 100;
-  const amount = line.amountCents / 100;
+const lineFreight = (quote: QuoteExcel, line: QuoteExcelLine) =>
+  quote.productFreightCents?.[line.lineId ?? line.key ?? ""] ?? 0;
+
+function quoteRowValues(line: QuoteExcelLine, index: number, cost: boolean, row: number, freight: number): CellValue[] {
+  const unit = quoteDeliveredUnitCents(line.unitPriceCents, line.quantity, line.amountCents, freight);
+  const price = unit / 100;
+  const amount = (line.amountCents + freight) / 100;
   // Some frozen snapshots own a line amount with residual cents that a two-decimal unit price cannot express.
-  const lineAmount = Math.round(line.quantity * line.unitPriceCents) === line.amountCents
+  const lineAmount = Math.round(line.quantity * unit) === line.amountCents + freight
     ? { formula: `ROUND(F${row}*D${row},2)`, result: amount } : amount;
   return [index + 1, line.name, line.specification ?? "", line.quantity, line.unit, cost ? null : price,
     cost ? null : lineAmount];
@@ -122,7 +131,7 @@ function quoteRowStyle(col: number, isPublic = false): Partial<Style> {
 
 const inYuan = (value?: number) => value === undefined ? null : value / 100;
 
-function addInternalQuote(sheet: Worksheet, quote: QuoteExcel, cost: boolean) {
+function addInternalQuote(sheet: Worksheet, quote: QuoteExcel, lines: QuoteExcelLine[], cost: boolean) {
   addQuoteHeader(sheet, quote, cost, false);
   const auditStart = cost ? 12 : 10;
   const pricing = quotePriceAuditTable(quote);
@@ -145,8 +154,8 @@ function addInternalQuote(sheet: Worksheet, quote: QuoteExcel, cost: boolean) {
   // Share only the row boundaries. Each product can occupy a tall block on the left
   // while the audit on the right keeps one compact row per field.
   const itemEdges = [0];
-  const remarks = quote.lines.map(line => remarkChunks(line.note ?? ""));
-  const noteEdges = quote.lines.map((line, index) => {
+  const remarks = lines.map(line => remarkChunks(line.note ?? ""));
+  const noteEdges = lines.map((line, index) => {
     let top = itemEdges[index];
     const edges = remarks[index].map((chunk, part) => {
       const start = top;
@@ -167,10 +176,10 @@ function addInternalQuote(sheet: Worksheet, quote: QuoteExcel, cost: boolean) {
   });
   const rowAt = new Map(cuts.map((top, index) => [top, index + 11]));
   for (let i = 0; i < cuts.length - 1; i++) sheet.getRow(i + 11).height = cuts[i + 1] - cuts[i];
-  const sourceRows = quote.lines.map((line, index) => {
+  const sourceRows = lines.map((line, index) => {
     const first = rowAt.get(itemEdges[index])!;
     const last = rowAt.get(itemEdges[index + 1])! - 1;
-    quoteRowValues(line, index, cost, first).forEach((value, index) =>
+    quoteRowValues(line, index, cost, first, lineFreight(quote, line)).forEach((value, index) =>
       band(sheet, first, last, index + 1, value, quoteRowStyle(index + 1)));
     remarks[index].forEach((chunk, part) => {
       const noteRow = rowAt.get(noteEdges[index][part])!;
@@ -189,7 +198,8 @@ function addInternalQuote(sheet: Worksheet, quote: QuoteExcel, cost: boolean) {
     const first = rowAt.get(fieldEdges[index])!;
     const last = rowAt.get(fieldEdges[index + 1])! - 1;
     band(sheet, first, last, auditStart, label, { ...auditBody, alignment: { ...center, horizontal: "left" } });
-    sourceRows.forEach((sourceRow, itemIndex) => {
+    quote.lines.forEach((_, itemIndex) => {
+      const sourceRow = sourceRows[itemIndex];
       const number = values[itemIndex];
       const value: CellValue = kind === "sale-unit" && number !== undefined ? { formula: `F${sourceRow}`, result: number / 100 }
         : kind === "factor" ? number ?? null : inYuan(number);
@@ -227,7 +237,7 @@ function remarkChunks(text: string) {
   return chunks;
 }
 
-function addPublicQuote(sheet: Worksheet, quote: QuoteExcel, source: Worksheet, rows: ReturnType<typeof addInternalQuote>) {
+function addPublicQuote(sheet: Worksheet, quote: QuoteExcel, lines: QuoteExcelLine[], source: Worksheet, rows: ReturnType<typeof addInternalQuote>) {
   addQuoteHeader(sheet, quote, false, true);
   sheet.getCell("E1").value = publicLink("D1", quote.code);
   for (const address of ["A1", "D2", "E2", "A4", "A5", "A6", "A7", "A8", "B4", "B5", "B6", "B7", "B8",
@@ -239,11 +249,12 @@ function addPublicQuote(sheet: Worksheet, quote: QuoteExcel, source: Worksheet, 
     cell.value = publicLink(cell.address, source.getCell(cell.address).text);
   }
   let row = 11;
-  for (const [index, line] of quote.lines.entries()) {
+  for (const [index, line] of lines.entries()) {
     const sourceRow = rows.sourceRows[index];
     const chunks = rows.remarks[index];
     for (const [i, value] of [index + 1, line.name, line.specification ?? "", line.quantity, line.unit,
-      line.unitPriceCents / 100, line.amountCents / 100].entries()) {
+      quoteDeliveredUnitCents(line.unitPriceCents, line.quantity, line.amountCents, lineFreight(quote, line)) / 100,
+      (line.amountCents + lineFreight(quote, line)) / 100].entries()) {
       band(sheet, row, row + chunks.length - 1, i + 1, publicLink(String.fromCharCode(65 + i) + sourceRow, value), quoteRowStyle(i + 1, true));
     }
     const minimum = chunks.length === 1 ? itemHeights[Math.min(index, itemHeights.length - 1)] : 0;
@@ -299,10 +310,14 @@ export async function buildQuoteExcel(quote: QuoteExcel) {
   const workbook = new ExcelJS.Workbook();
   workbook.calcProperties.fullCalcOnLoad = true;
   const options = { views: [{ showGridLines: false }] };
-  addInternalQuote(workbook.addWorksheet("成本", options), quote, true);
+  const unallocated = (quote.freightCents ?? 0) - quote.lines.reduce((sum, line) => sum + lineFreight(quote, line), 0);
+  const lines = unallocated > 0 ? [...quote.lines, { name: "运费", quantity: 1, unit: "项",
+    unitPriceCents: unallocated, amountCents: unallocated }] : quote.lines;
+
+  addInternalQuote(workbook.addWorksheet("成本", options), quote, lines, true);
   const sales = workbook.addWorksheet("报价", options);
-  const rows = addInternalQuote(sales, quote, false);
-  addPublicQuote(workbook.addWorksheet("报价2", options), quote, sales, rows);
+  const rows = addInternalQuote(sales, quote, lines, false);
+  addPublicQuote(workbook.addWorksheet("报价2", options), quote, lines, sales, rows);
   addCostDetails(workbook.addWorksheet("成本明细", options), quote);
   return workbook.xlsx.writeBuffer();
 }

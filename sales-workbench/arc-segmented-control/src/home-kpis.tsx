@@ -1,12 +1,11 @@
-import { ChevronLeft, ChevronRight, Clock3, ClipboardList, FileCheck2, Send, Timer } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Factory, FilePenLine, PencilRuler,
+  FileCheck2, MessageCircleMore, Package, ReceiptText } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Badge, type BadgeTone } from "./arc/badge/badge";
 import { Card } from "./arc/card/card";
 import { Gauge } from "./arc/gauge/gauge";
 import { Progress } from "./arc/progress/progress";
-import { beijingQuoteDayKey, issuedQuotesInRange, sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
-import { confirmedOrderDay, type WorkbenchOrder } from "./home-order-data";
 import "./home-kpis.css";
 
 interface MetricRow {
@@ -211,62 +210,42 @@ function HomeKpiStrip({ metrics, onNavigate }: { metrics: HomeMetric[]; onNaviga
   </>;
 }
 
-interface PublishedMetricQuote extends SentQuoteRecord {
-  requestId?: string;
-  subject: string;
-  customerOutcome?: "won" | "lost" | null;
-}
-
-interface HomeKpiData {
-  quotes: PublishedMetricQuote[];
-  publishedAvailable: boolean;
-  orders: WorkbenchOrder[] | null;
-  formatAmount: (amount: number) => string;
-  quoteHref: (quote: PublishedMetricQuote) => string;
-  orderHref: (order: WorkbenchOrder) => string;
-}
-
-function salesMetrics({ quotes, publishedAvailable, orders, formatAmount, quoteHref, orderHref }: HomeKpiData): HomeMetric[] {
-  const today = beijingQuoteDayKey(Date.now());
-  const monthly = issuedQuotesInRange(quotes, today.slice(0, 7) + "-01", today);
-  const confirmed = orders?.filter(order => {
-    const day = confirmedOrderDay(order);
-    return day.startsWith(today.slice(0, 7)) && day <= today;
-  }) ?? [];
-  return [
-    {
-      id: "monthly-quotes", title: "本月已发报价", unit: publishedAvailable ? "份" : "",
-      value: publishedAvailable ? String(monthly.length) : "—", note: publishedAvailable ? "本月 1 日至今天，同一报价版本按首次正式发出计 1 份。" : "报价发出记录暂不可用",
-      detailLabel: "本月正式发出报价",
-      emptyMessage: publishedAvailable ? "本月暂无正式发出的报价" : "报价发出记录暂不可用",
-      rows: monthly.map(quote => ({
-        id: JSON.stringify([quote.id, quote.version]), title: quote.subject,
-        description: [quote.id, quote.version, quote.customer, beijingQuoteDayKey(Date.parse(quote.issuedAt))].filter(Boolean).join(" · "),
-        value: formatAmount(sentQuoteAmountCents(quote) / 100), href: quoteHref(quote)
-      }))
-    },
-    {
-      id: "monthly-orders", title: "本月已确认订单", value: orders ? String(confirmed.length) : "—", unit: orders ? "单" : "",
-      note: orders ? "本月 1 日至今天，按订单确认日期统计。" : "订单确认记录待接入", detailLabel: "本月已确认订单",
-      emptyMessage: orders ? "本月暂无已确认订单" : "订单确认记录待接入",
-      rows: confirmed.map(order => ({ id: order.id, title: order.name,
-        description: [order.id, order.customer, confirmedOrderDay(order)].filter(Boolean).join(" · "),
-        value: order.amount == null ? "—" : formatAmount(order.amount), href: orderHref(order) }))
-    }
-  ];
-}
-
 const metricIcons: Record<string, typeof Clock3> = {
-  pending: ClipboardList, "overdue-followup": Timer, "monthly-quotes": Send, "monthly-orders": FileCheck2,
+  approval: FileCheck2, revision: FilePenLine,
+  followup: MessageCircleMore, drawing: PencilRuler, production: Factory,
+  quality: ClipboardCheck, shipment: Package, invoice: ReceiptText,
 };
 
-function MetricIcon({ id }: { id: string }) {
-  const Icon = metricIcons[id];
-  return Icon ? <span className="sales-metric-icon" aria-hidden="true"><Icon size={19} strokeWidth={1.7} /></span> : null;
+export function SalesHomeMetrics({ options, selected, onSelect }: {
+  options: { value: string; label: string; count: string; title?: string }[];
+  selected: string;
+  onSelect: (value: string) => void;
+}) {
+  return <div className="sales-home-metrics" role="group" aria-label="按事项查看待办">
+    {options.map(({ value, label, count, title }) => {
+      const Icon = metricIcons[value];
+      const active = value === selected;
+      return <button key={value} type="button" className="arc-workbench-theme home-kpi-card"
+        data-metric={value} aria-pressed={active} aria-controls="home-workbench-todos"
+        title={title || (active ? "查看全部事项" : undefined)}
+        onClick={() => onSelect(active ? "all" : value)}>
+        <span className="home-metric-body">
+          <span className="sales-metric-icon" aria-hidden="true"><Icon size={19} strokeWidth={1.7} /></span>
+          <span className="home-metric-copy">
+            <span className="home-metric-title">{label}</span>
+            <span className="home-kpi-value tabular">
+              {count === "—" ? <span role="img" aria-label="数据暂不可用">—</span>
+                : <><span>{count}</span><span className="home-kpi-unit">项</span></>}
+            </span>
+          </span>
+          <ChevronRight className="home-kpi-open-mark" size={14} aria-hidden="true" />
+        </span>
+      </button>;
+    })}
+  </div>;
 }
 
-export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], getSalesData: (() => HomeKpiData) | null,
-  onNavigate: (event: MouseEvent) => void) {
+export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[], onNavigate: (event: MouseEvent) => void) {
   const root = createRoot(host);
   return (visible: boolean) => {
     if (!visible) {
@@ -274,23 +253,6 @@ export function mountHomeKpis(host: HTMLElement, getMetrics: () => HomeMetric[],
       return;
     }
     const metrics = getMetrics();
-    if (getSalesData) {
-      const cards = [...metrics, ...salesMetrics(getSalesData())];
-      root.render(<div className="sales-home-metrics">
-        {cards.map(metric => <Card key={metric.id} className="arc-workbench-theme home-kpi-card"
-          data-metric={metric.id} data-attention={metric.id === "overdue-followup" && Number(metric.value) > 0 || undefined}
-          title={metric.title} details={<MetricDetails metric={metric} onNavigate={onNavigate} />}>
-          <ChevronRight className="home-kpi-open-mark" size={14} aria-hidden="true" />
-          <MetricIcon id={metric.id} />
-          <div className="home-kpi-value tabular">
-            {metric.value === "—" ? <span role="img" aria-label="数据暂不可用">—</span> : <span>{metric.value}</span>}
-            {metric.unit && <span className="home-kpi-unit">{metric.unit}</span>}
-            {metric.context && <span className="sales-metric-context" title={metric.note}>{metric.context}</span>}
-          </div>
-        </Card>)}
-      </div>);
-      return;
-    }
     const priority: Record<string, number> = { overdue: 0, "technical-delivery": 1 };
     metrics.sort((left, right) => (priority[left.id] ?? 2) - (priority[right.id] ?? 2));
     root.render(<HomeKpiStrip metrics={metrics} onNavigate={onNavigate} />);

@@ -10,8 +10,12 @@ export interface QuotePriceAudit {
 
 type ComponentPrices = Record<string, number>;
 interface QuoteAuditSource {
-  lines: { key?: string; name: string; unitPriceCents: number; componentPrices?: ComponentPrices }[];
+  lines: { key?: string; lineId?: string; name: string; unitPriceCents: number; quantity?: number;
+    amountCents?: number; componentPrices?: ComponentPrices }[];
   priceAudit?: Record<string, QuotePriceAudit>;
+  productFreightCents?: Record<string, number>;
+  productDiscountFactors?: Record<string, number>;
+  discountFactor?: number;
 }
 
 type AuditRow = {
@@ -21,6 +25,10 @@ type AuditRow = {
 };
 
 const attachmentKey = (id: string) => "attachment:" + id;
+
+export function quoteDeliveredUnitCents(unitCents: number, quantity: number, amountCents: number, freightCents = 0) {
+  return freightCents && quantity > 0 ? Math.round((amountCents + freightCents) / quantity) : unitCents;
+}
 
 function discountedCents(cents: number, factor: number) {
   // Match the quote calculator's decimal half-up rounding in cents.
@@ -46,8 +54,9 @@ export function quoteComponentPricing(audit: QuotePriceAudit, prices?: Component
   };
 }
 
-export function quotePriceAuditTable({ lines, priceAudit }: QuoteAuditSource) {
-  const audits = lines.map(line => priceAudit?.[line.key ?? ""]);
+export function quotePriceAuditTable({ lines, priceAudit, productFreightCents, productDiscountFactors, discountFactor }: QuoteAuditSource) {
+  const keys = lines.map(line => line.lineId ?? line.key ?? "");
+  const audits = keys.map(key => priceAudit?.[key]);
   const pricing = audits.map((audit, index) => audit && quoteComponentPricing(audit, lines[index].componentPrices));
   const attachmentById = new Map(pricing.flatMap(entry => entry?.attachments.map(part => [part.id, part] as const) ?? []));
   const names = new Map<string, number>();
@@ -66,13 +75,14 @@ export function quotePriceAuditTable({ lines, priceAudit }: QuoteAuditSource) {
   });
   const rows: AuditRow[] = [
     { label: "原价单价", kind: "original-unit", values: pricing.map(entry => entry?.originalUnitCents) },
-    { label: "折后单价", kind: "sale-unit", values: lines.map(line => line.unitPriceCents) },
+    { label: "折后单价（含运费）", kind: "sale-unit", values: lines.map((line, index) =>
+      quoteDeliveredUnitCents(line.unitPriceCents, line.quantity ?? 1, line.amountCents ?? line.unitPriceCents, productFreightCents?.[keys[index]])) },
     { label: "柜体", kind: "amount", component: "cabinet", values: pricing.map(entry => entry?.cabinetCents) },
     ...attachments.map(({ label, key, id }) => ({
       label, kind: "amount" as const, component: key, values: attachmentAmounts.map(amounts => amounts.get(id)),
     })),
-    { label: "运费", kind: "amount", values: [] },
-    { label: "折扣", kind: "factor", values: audits.map(audit => audit?.factor) },
+    { label: "运费", kind: "amount", values: keys.map(key => productFreightCents && (productFreightCents[key] ?? 0)) },
+    { label: "折扣", kind: "factor", values: keys.map((key, index) => productDiscountFactors?.[key] ?? audits[index]?.factor ?? discountFactor) },
   ];
   return {
     headings: lines.map((line, index) => `${String(index + 1).padStart(2, "0")} · ${line.name}`),

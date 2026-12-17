@@ -96,7 +96,7 @@
   --flow-lane-width: 156px;
   --flow-column-gap: 8px;
   display: grid;
-  --flow-lanes: calc(var(--workshop-lanes, 4) + 3);
+  --flow-lanes: calc(var(--workshop-lanes, 4) + 3 + var(--extra-lanes, 0));
   grid-template-columns: repeat(var(--flow-lanes), minmax(0, 1fr));
   grid-template-rows: auto auto 1fr;
   column-gap: var(--flow-column-gap);
@@ -122,14 +122,16 @@
   --flow-department-wash: var(--blue-surface);
   --flow-department-ink: var(--blue-ink);
 }
-.order-flow-department[data-department="production"] {
+.order-flow-department:is([data-department="production"], [data-department="delivery"]) {
   --flow-department-wash: var(--operation-surface);
   --flow-department-ink: var(--operation-ink);
+}
+.order-flow-department[data-department="production"] {
   grid-column: span var(--workshop-lanes, 4);
   grid-template-columns: subgrid;
   column-gap: 0;
 }
-.order-flow-department[data-department="quality"] {
+.order-flow-department:is([data-department="quality"], [data-department="closed"]) {
   --flow-department-wash: var(--green-surface);
   --flow-department-ink: var(--green-ink);
 }
@@ -214,7 +216,10 @@
 }
 .order-flow-card-status { flex-wrap: wrap; }
 .order-flow-card-activity { max-width: 100%; white-space: normal; }
-.order-flow-card-facts { display: grid; gap: 2px; padding-top: 5px; border-top: 1px solid var(--line); }
+.order-flow-deadline { display: block; }
+.order-flow-deadline[data-tone="late"] { color: var(--rose-ink); }
+.order-flow-deadline[data-tone="soon"] { color: var(--amber-ink); }
+.order-flow-card-facts { display: grid; overflow-wrap: anywhere; gap: 2px; padding-top: 5px; border-top: 1px solid var(--line); }
 .order-flow-card-facts time { white-space: nowrap; }
 .order-flow-card .pipeline-money { color: var(--text); font-size: 14px; }
 .order-flow-card .pipeline-progress {

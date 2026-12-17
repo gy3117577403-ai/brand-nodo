@@ -1,8 +1,7 @@
 export { mountStaffEditor, mountStaffSearch } from "./staff-editor";
-import { Plus } from "lucide-react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import Button from "./arc/button/button";
+import { WorkspaceCreateButton } from "./workspace-create-button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { WorkspaceNavigation, type WorkspaceNavigationViews } from "./workspace-navigation";
 import type { WorkspaceToolsOptions } from "./workspace-header";
@@ -19,8 +18,8 @@ if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:o
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountHomeKpis } from "./home-kpis";
-export { mountHomeQuoteFollowup } from "./home-quote-followup";
-export { mountHomeRecentQuotes } from "./home-recent-quotes";
+export { mountHomeShortcuts } from "./home-quote-followup";
+export { mountBusinessAction } from "./order-business-actions";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
 export { switchWorkspaceRole, decideQuoteReview } from "./supervisor-workbench";
@@ -36,8 +35,8 @@ export { mountQuoteDetailTabs } from "./quote-detail-tabs";
 export { mountQuoteCoefficients } from "./quote-coefficients";
 export { mountInlineQuoteSelection, mountQuoteProductEntry } from "./quote-product-editors";
 export { appendQuoteProduct, openSelection, saveQuoteOutput } from "./selection-api";
-export { productDiscountType, mountQuoteProductDiscounts } from "./quote-product-discount";
-export { quoteComponentPricing, quotePriceAuditTable } from "./quote-price-audit";
+export { productDiscountType } from "./quote-product-discount";
+export { quoteComponentPricing, quoteDeliveredUnitCents, quotePriceAuditTable } from "./quote-price-audit";
 export { confirmedOrderDay } from "./home-order-data";
 export { listQuoteVersions, readQuoteVersion, listSalesOrders, importSalesOrders } from "./quote-flow-api";
 export { rememberQuoteCode } from "./quote-intake-store";
@@ -50,20 +49,14 @@ export { mountCostingInbox } from "./costing-inbox";
 
 export function mountHomeCreateButton(host: HTMLElement, label: string, onOpen: () => void, disabled = false) {
   createRoot(host).render(
-    <Button
-      className="arc-workbench-theme workspace-inquiry-button"
-      variant="primary"
-      size="md"
-      type="button"
-      disabled={disabled}
-      title={disabled ? "当前账号无权" + label : undefined}
-      aria-haspopup="dialog"
-      aria-controls="sales-create-dialog"
-      onClick={onOpen}
-    >
-      <Plus size={16} aria-hidden="true" />
-      {label}
-    </Button>
+    <WorkspaceCreateButton label={label} dialogId="sales-create-dialog" disabled={disabled} onOpen={onOpen} />
+  );
+}
+
+export function mountComplaintTrigger(host: HTMLElement, onOpen: () => void) {
+  const root = createRoot(host);
+  return (disabled: boolean) => root.render(
+    <WorkspaceCreateButton label="登记客诉" dialogId="ow-dialog" disabled={disabled} onOpen={onOpen} />
   );
 }
 
@@ -117,7 +110,7 @@ export function mountWorkspaceNav(host: HTMLElement, views: WorkspaceNavigationV
 
   return (current: string, dashboardHref: string) => {
     const items = links.map(link => link.value === "dashboard" ? { ...link, href: dashboardHref } : link);
-    flushSync(() => root.render(<WorkspaceNavigation host={host} items={items} current={current}
+    flushSync(() => root.render(<WorkspaceNavigation flat host={host} items={items} current={current}
       currentChildHref={currentChildHref()} dashboardHref={dashboardHref} views={views} tools={tools} />));
   };
 }

@@ -1,6 +1,8 @@
-.arc-workbench-theme.workspace-inquiry-button {
-  --control-height-md: 40px;
-  --text-sm: 13px;
+.arc-workbench-theme.workspace-create-button {
+  --control-height-md: 38px;
+  --text-sm: 14px;
+  --radius-control: 9px;
+  padding-inline: 16px;
   --foreground: var(--action-bottom);
   --background: var(--action-ink);
 }
