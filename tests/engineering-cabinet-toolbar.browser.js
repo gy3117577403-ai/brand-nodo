@@ -132,10 +132,10 @@ async page => {
     await mode("板面开孔").click();
     await main.locator(".eng-holes").waitFor();
     await checkCanvasHeight();
-    await mode("出图").click();
+    await mode("工程出图").click();
     await mode("取量").click();
     await model.getByRole("table", exact("板料展开明细")).waitFor();
-    await mode("整柜").click();
+    await mode("三维装配").click();
     await mesh.waitFor();
     await tab.setViewportSize(desktop);
 

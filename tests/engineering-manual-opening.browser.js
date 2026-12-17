@@ -167,7 +167,7 @@ async page => {
   await draftWith(holes => holes.some(item => item.id === rect.id && item.u === 150.125 && item.v === 215));
   mark("复制异形原轮廓，输入矩形和纵向长圆孔，编辑及撤销");
 
-  await button("整柜").click();
+  await button("三维装配").click();
   await main.getByRole("spinbutton", { name: "高", exact: true }).fill("830");
   await button("板面开孔").click();
   await button("预览新规格板面").click();
@@ -243,7 +243,7 @@ async page => {
   await capture("engineering-manual-opening-archived.jpg");
   mark("CAD 离线继续补小孔，恢复后同一草稿生成 V08，保留 V07");
 
-  await button("出图").click();
+  await button("工程出图").click();
   const drawingState = await json("/previews/8/drawings");
   if (drawingState.state === "idle") await button("生成本版图纸").click();
   const drawing = await waitFor(() => json("/previews/8/drawings"), item => item.state === "ready", "本版图纸未完成", 240000);

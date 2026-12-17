@@ -8,6 +8,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
+  readOnly:boolean; reviewOpen:boolean; onReviewClose:(adjust?:boolean)=>void;
   onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
   project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; savedHoles?:CabinetDraft['holes']; draft?:CabinetDraft; items:TrialItem[];
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
@@ -31,7 +32,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({project,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({project,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -58,10 +59,12 @@ export function EngineeringAssembly({project,onLock,onHinge,onFixing,revision,fr
   const preview=sheet || (draft && result?.project===project && result.sheet?.spec.model===draft.model ? result.sheet : undefined);
   if(!preview) return <div className="eng-plate-empty" role="status">正在匹配柜型与装配件…</div>;
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
+  const editable=draft&&!readOnly;
   return <AutomaticAssembly sheet={preview} refreshing={!sheet} items={items}
+    reviewOpen={reviewOpen} onReviewClose={onReviewClose}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
-    fixingSettings={draft?.fixingSettings} onFixing={draft?onFixing:undefined}
-    hingeSettings={draft?.hingeSettings} onHinge={draft?onHinge:undefined}
-    manualHoles={draft?.holes} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={draft?onLock:undefined}
-    selectedId={selectedId} onPick={onPick} onAdjust={draft?onAdjust:undefined}/>;
+    fixingSettings={draft?.fixingSettings} onFixing={editable?onFixing:undefined}
+    hingeSettings={draft?.hingeSettings} onHinge={editable?onHinge:undefined}
+    manualHoles={draft?.holes} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={editable?onLock:undefined}
+    selectedId={selectedId} onPick={onPick} onAdjust={editable?onAdjust:undefined}/>;
 }

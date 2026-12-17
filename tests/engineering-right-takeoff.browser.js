@@ -37,7 +37,7 @@ async page => {
   }
 
   async function measure(path) {
-    await button("出图").click();
+    await button("工程出图").click();
     await button("取量").click();
     const { state } = await read(path);
     if (state === "idle" || state === "failed") {
@@ -72,7 +72,7 @@ async page => {
     const first = await measure(localTakeoff(1));
     const project = await read(localPath);
     if (project.activeRevision === 1) {
-      await button("整柜").click();
+      await button("三维装配").click();
       await button("编辑配置").click();
       await button("板面开孔").click();
       await work.getByRole("combobox", exact("加工板面")).click();

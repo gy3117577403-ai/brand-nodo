@@ -21,6 +21,7 @@ import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
 import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetDrawings } from "./engineering-cabinet-drawings";
+import { CabinetViews, GenerateDialog, type CabinetView, type GeneratedView } from "./engineering-cabinet-views";
 import { HoleImportDialog } from "./engineering-hole-import";
 import { openingCapacity, openingCapacityMessage, sameOpening } from "./engineering-hole-placement";
 import { manualHoleBoard, sameManualBoard } from "./engineering-manual-opening";
@@ -40,7 +41,7 @@ const previewStates = {
 };
 const revisionLabel = (revision: number) => "V" + String(revision).padStart(2, "0");
 const inProgress = (preview?: CabinetPreview) => preview?.state === "queued" || preview?.state === "running";
-const modelModes = [{ value: "cabinet", label: "整柜" }, { value: "holes", label: "板面开孔" }, { value: "drawings", label: "出图" }];
+type PendingView = { target: GeneratedView; revision: number; workspace: boolean };
 const noFaces: CabinetFace[] = [];
 
 export function canOpenCabinet(task: EngineeringTask) {
@@ -117,7 +118,7 @@ export function CabinetEntry({ catalogHref, navigate }: {
 
 const cabinetModels = [{ value: "AE-101", label: "AE-101 · 单开门" }, { value: "AE-202", label: "AE-202 · 双开门" }];
 const specTabs = [{ value: "spec", label: "基础规格" }, { value: "stock", label: "用料" }];
-type RevisionReview = Extract<ModelProjectSaveDecision, { state: "confirm" }> & { version: number };
+type RevisionReview = Extract<ModelProjectSaveDecision, { state: "confirm" }> & { version: number; target?: GeneratedView };
 type ManualUndo = { after: CabinetHole; before?: CabinetHole; base: number | null };
 
 function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: CabinetDraft) {
@@ -156,8 +157,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const draftSync = useCabinetDraft(taskId, configuration?.workingDraft);
   const { draft, setDraft } = draftSync;
   const [showDraftModel, setShowDraftModel] = useState(true);
-  const [requestedMode, setModelMode] = useState(() =>
+  const [requestedMode, setModelMode] = useState<CabinetView>(() =>
     new URLSearchParams(location.search).get("cabinetView") === "drawings" ? "drawings" : "cabinet");
+  const [generateFor, setGenerateFor] = useState<GeneratedView>();
+  const [pendingView, setPendingView] = useState<PendingView>();
+  const [generationError, setGenerationError] = useState("");
+  const reviewOrigin = useRef<CabinetView>("cabinet");
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [trial,setTrial] = useState<string>();
@@ -198,7 +203,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     (draftSync.base.taskVersion !== currentBase.taskVersion || draftSync.base.revision !== currentBase.revision));
   const canRequest = Boolean(configuration?.editable && !historical && !waitingApproval && !busy);
   const editing = Boolean(visibleDraft && canRequest && !stale && !switching);
-  const modelMode = requestedMode === "drawings" && mainPreview?.state !== "ready" ? "cabinet" : requestedMode;
+  const modelMode = requestedMode === "audit" || (requestedMode === "drawings" && mainPreview?.state !== "ready")
+    ? "cabinet" : requestedMode;
   const drawingMode = modelMode === "drawings";
   const holeMode = modelMode === "holes";
   const needsPlateReview = Boolean(visibleDraft && current && !matchingPlateSpecs(current, visibleDraft));
@@ -208,6 +214,24 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const usingPlateReview = Boolean(holeMode && verifiedPlate);
   const selected = holeMode && verifiedPlate ? verifiedPlate : mainPreview;
   const showingDraft = Boolean(draftModel && selected === draftModel);
+  // Follow only the job the user requested. A previous revision may still be visible while CAD is running.
+  const followed = pendingView?.workspace ? working : current;
+  useEffect(() => {
+    if (!pendingView) return;
+    if (historical || followed?.revision !== pendingView.revision) {
+      setPendingView(undefined);
+      return;
+    }
+    if (inProgress(followed)) return;
+    setPendingView(undefined);
+    if (followed.state === "ready" && (mainPreview === followed ||
+        (local && mainPreview?.revision === followed.revision && mainPreview.state === "ready"))) {
+      setModelMode(pendingView.target);
+    } else if (followed.state === "failed") {
+      setGenerationError(followed.message || "三维生成失败，请核对配置后重试。");
+      setGenerateFor(pendingView.target);
+    }
+  }, [pendingView, followed, historical, mainPreview, local]);
   const archiveMesh = useCabinetMesh(mainPreview?.meshUrl);
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
@@ -455,28 +479,49 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setAction("change");
   }
 
-  async function initialize() {
+  function followGeneration(target: GeneratedView, preview: CabinetPreview | undefined, workspace: boolean) {
+    if (!preview) {
+      setGenerationError("未取得生成任务，请重新读取工程。");
+      return;
+    }
+    setGenerateFor(undefined);
+    setPendingView({ target, revision: preview.revision, workspace });
+  }
+
+  async function initialize(target?: GeneratedView) {
+    if (submitting) return;
     setSubmitting(true);
     setError("");
+    setGenerationError("");
     try {
-      await initializeCabinet(taskId);
+      const result = await initializeCabinet(taskId);
+      setConfiguration(before => before && { ...before, ...result });
       selectRevision(null);
+      if (target) followGeneration(target, result.previews.find(item => item.revision === result.activeRevision), false);
       setRefresh(value => value + 1);
-    } catch (cause) { setError(explain(cause)); }
+    } catch (cause) { (target ? setGenerationError : setError)(explain(cause)); }
     finally { setSubmitting(false); }
   }
 
-  async function generate(confirmed?: RevisionReview) {
-    if (submitting || (!confirmed && (!editing || !checkManualWork()))) return;
+  async function generate(confirmed?: RevisionReview, target = confirmed?.target) {
+    const startLocal = target && local && !draft && canRequest && !switching;
+    if (submitting || (!confirmed && !editing && !startLocal)) return;
+    if (!confirmed && !checkManualWork()) { setGenerateFor(undefined); return; }
+    if (startLocal) startChange();
     setSubmitting(true);
     setError("");
+    setGenerationError("");
     setActionError("");
     try {
       const savedVersion = confirmed?.version ?? await draftSync.flush();
-      if (savedVersion === null) return;
+      if (savedVersion === null) {
+        if (target) setGenerationError("草稿暂存未完成，请确认连接后重试。");
+        return;
+      }
       const next = await generateProjectModel(taskId, savedVersion, confirmed?.confirmation);
       if (next.saveDecision?.state === "confirm") {
-        setRevisionReview({ ...next.saveDecision, version: savedVersion });
+        setGenerateFor(undefined);
+        setRevisionReview({ ...next.saveDecision, version: savedVersion, target });
         return;
       }
       setRevisionReview(null);
@@ -484,16 +529,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       setRefresh(value => value + 1);
       if (next.saveDecision?.state === "unchanged") {
         draftSync.clearAfterSubmit();
+        setGenerateFor(undefined);
+        if (target) setModelMode(target);
         setSaveNotice("配置未变更，沿用 " + revisionLabel(next.saveDecision.revision) + "。");
         return;
       }
       setShowDraftModel(true);
       selectRevision(null);
       setModelMode("cabinet");
+      if (target) followGeneration(target, next.workingPreview ?? undefined, true);
       setManualForms({});
       setManualUndo(undefined);
     } catch (cause) {
-      (confirmed ? setActionError : setError)(explain(cause));
+      (confirmed ? setActionError : target ? setGenerationError : setError)(explain(cause));
     }
     finally { setSubmitting(false); }
   }
@@ -547,6 +595,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   function openRevision(value: string) {
     if (!discardPendingManual()) return;
+    setPendingView(undefined);
+    setGenerateFor(undefined);
+    if (requestedMode === "audit") setModelMode("cabinet");
     plate.reset();
     setSelectedPart(null);
     setDoorsOpen(false);
@@ -561,11 +612,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
-  const trialSource = visibleDraft && editing && !incomplete && (local || !working || showDraftModel)
+  const previewOnly = local && !historical && !stale && (inProgress(working) || submitting);
+  const trialSource = visibleDraft && (editing || previewOnly) && !incomplete && (local || !working || showDraftModel)
     ? {...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness} : undefined;
   const frozenBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
-  const available=!drawingMode && !holeMode && isAE((trialSource ?? selected ?? spec)?.model) &&
+  const hasAssembly=isAE((trialSource ?? mainPreview ?? spec)?.model) &&
     !!(trialSource || (local && revision?.state==="ready") || frozenBom);
+  const available=!drawingMode && !holeMode && hasAssembly;
   const trialDimensions = available && automatic && trialSource ? trialSource.dimensions : undefined;
   function openTrial(id?:string) {
     setShowDraftModel(true);
@@ -580,6 +633,38 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const notice = change && !historical ? configurationChangeLabel[change.state] : "";
   const showGenerate = Boolean(task && configuration?.editable && !historical && !draft && !waitingApproval
     && (!current || current.state === "failed"));
+  const generationBlock = historical || !configuration?.editable ? "当前工程只读，请切换到可编辑的工程。"
+    : waitingApproval ? "变更正在审批，请等待审批完成。"
+    : stale ? "工程基线已更新，请先核对保留的草稿。"
+    : incomplete || (!draft && source?.model === "AE-101" && !source.doorHinge) ? "请先补全柜体尺寸和开门方向。"
+    : workerHint || viewerHint || (!local && !draft && !showGenerate ? "请先返回生效三维或编辑配置。" : "");
+  const running = (local || draft) && inProgress(working) ? working : inProgress(current) ? current : undefined;
+  function selectView(view: CabinetView) {
+    setPendingView(undefined);
+    setGenerationError("");
+    if (view === "cabinet" || view === "audit") {
+      if (view === "audit" && requestedMode !== "audit") reviewOrigin.current = modelMode;
+      setAutomatic(true);
+      setModelMode(view);
+    } else if (mainPreview?.state === "ready" || (view === "holes" && verifiedPlate)) {
+      setModelMode(view);
+    } else if (running) {
+      setShowDraftModel(true);
+      followGeneration(view, running, running === working);
+    } else {
+      setGenerateFor(view);
+    }
+  }
+  function generateAndOpen() {
+    if (!generateFor || submitting || switching) return;
+    if (running || mainPreview?.state === "ready") {
+      setGenerateFor(undefined);
+      selectView(generateFor);
+    } else if (!generationBlock) {
+      if (showGenerate) void initialize(generateFor);
+      else void generate(undefined, generateFor);
+    }
+  }
   const retry = <Button variant="secondary" size="sm" onClick={() => setRefresh(value => value + 1)}>重新读取</Button>;
   const model = modelMesh.error ? <div className="eng-plate-empty" role="alert">
     <span>{modelMesh.error}</span><Button size="sm" variant="secondary" onClick={modelMesh.retry}>重试</Button>
@@ -755,20 +840,28 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 + dimensionFields.map(([key]) => (trialDimensions ?? (selected ?? spec).dimensions)[key]).join(" × ") + " mm"}</p>
           </div>
           <div className="eng-cabinet-model-state">
-            {available && <Button size="sm" variant="secondary" onClick={()=>setAutomatic(value=>!value)}>
-              {automatic?"查看原模型":"三维装配"}</Button>}
+            {available && <Button size="sm" variant="secondary" onClick={()=>{
+              setModelMode("cabinet"); setAutomatic(value=>!value);
+            }}>{automatic?"查看原模型":"返回装配"}</Button>}
             {!local && visibleDraft && working && <Button size="sm" variant="secondary" onClick={() => {
+              setPendingView(undefined);
               setShowDraftModel(value => !value);
               setModelMode("cabinet");
             }}>{showDraftModel ? "查看生效三维" : "查看草稿三维"}</Button>}
-            {selected?.state === "ready" && <SegmentedControl label="工程视图"
-              options={modelModes} value={modelMode} onValueChange={setModelMode} />}
             <span role="status" className="eng-cabinet-state" data-state={selected?.state}>
-              {usingPlateReview ? "新规格板面" : selected ? (showingDraft && selected.state === "ready" ? earlierPreview ? "上次草稿预览" : "草稿已生成"
+              {pendingView ? "生成后进入" + (pendingView.target === "holes" ? "开孔" : "出图")
+                : usingPlateReview ? "新规格板面" : selected ? (showingDraft && selected.state === "ready" ? earlierPreview ? "上次草稿预览" : "草稿已生成"
                 : drawingMode && selected.state === "ready" ? "三维已归档" : previewStates[selected.state]) : "待生成"}
             </span>
           </div>
+          <CabinetViews active={requestedMode === "audit" ? "audit" : modelMode}
+            pending={pendingView?.target} onSelect={selectView} />
         </header>
+        {requestedMode === "audit" && !available && <div className="eng-cabinet-message" role="status">
+          <span>{running ? "三维生成中，请稍后再检查。" : incomplete ? "请先补全柜体尺寸和开门方向。"
+            : "当前工程没有可检查的装配清单，请先打开可用的装配配置。"}</span>
+          <Button variant="secondary" size="sm" onClick={() => selectView("cabinet")}>返回装配</Button>
+        </div>}
         {drawingMode && selected?.state === "ready" ? <CabinetDrawings project={project} workspace={local}
           revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
           historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
@@ -782,7 +875,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId} onFixing={(fixingSettings,reselect,position)=>{
+        : available && automatic ? <EngineeringAssembly project={taskId}
+            readOnly={!editing} reviewOpen={requestedMode === "audit"}
+            onReviewClose={adjust => setModelMode(adjust ? "cabinet" : reviewOrigin.current)}
+            onFixing={(fixingSettings,reselect,position)=>{
               setError(""); setSaveNotice("");
               const parts=items.filter(p=>!["30102000002","30104000002","30199000155","30199000156"].includes(p.code));
               if(reselect&&parts.length!==items.length&&!window.confirm("按门板设置重新匹配门锁与锁杆，替换当前草稿的锁具选配？"))throw new Error("保留原选配");
@@ -798,12 +894,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
             selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
             cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
-            fallback={trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}
+            fallback={editing&&trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}
               select={selectTrial} edit={openTrial} cabinet={matchingGeometry?modelMesh.mesh:undefined} fallback={model}/>:model}/>
           : model}
         {drawingMode && workflow}
       </section>
     </div>}
+    {spec && <GenerateDialog target={generateFor}
+      spec={(visibleDraft ?? spec).model + " · " + dimensionFields.map(([key]) => (visibleDraft ?? spec).dimensions[key] || "—").join(" × ") + " mm"}
+      explanation={local ? "保存当前修订，" : draft ? "仅生成草稿，不送审。" : "按交接配置生成，"}
+      issue={generationBlock || generationError} blocked={!!generationBlock || switching}
+      submitting={submitting} onClose={() => setGenerateFor(undefined)} onGenerate={generateAndOpen} />}
     {trial!==undefined && visibleDraft && editing && <FitStudio start={trial} items={items}
       source={{...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
       close={()=>setTrial(undefined)} apply={(updates,id)=>{

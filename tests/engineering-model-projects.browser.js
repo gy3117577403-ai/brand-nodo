@@ -100,14 +100,14 @@ async page => {
 
       await pick(/AE-202.*S00048/, task);
       await workspace.locator(".price-viewport-host canvas").waitFor();
-      await button(workspace, "出图").click();
+      await button(workspace, "工程出图").click();
       await button(workspace, "取量").click();
       await button(workspace, "生成本版取量").click();
       await workspace.getByRole("heading", exact("正在取量")).waitFor();
     } else {
       assert(starting.workingDraft.value?.dimensions.height === "715" && starting.workingPreview?.state === "ready",
         "续测需要前半段已生成实际草稿三维");
-      await button(workspace, "出图").click();
+      await button(workspace, "工程出图").click();
       await button(workspace, "取量").click();
     }
     await button(toolbar, "新建本地").click();
@@ -129,7 +129,7 @@ async page => {
     assert(localView.task === null && localView.workingPreview?.revision === 1, "本地独立修订已在后台排队");
 
     await pick(/AE-202.*S00048/, task);
-    await button(workspace, "出图").click();
+    await button(workspace, "工程出图").click();
     await button(workspace, "取量").click();
     await workspace.getByRole("table", exact("板料展开明细")).waitFor({ timeout: 150000 });
     await pick(/配电柜结构验证/, local);

@@ -195,7 +195,7 @@ async page => {
   const cut = part.holes.filter(hole => hole.face === "right" && hole.type === "profile");
   assert(part.valid && part.solids === 1 && cut.length === 18 && cut.every(hole => hole.removedVolume > 0),
     "围板上有 18 处实际 CAD 贯穿切除");
-  await button("出图").click();
+  await button("工程出图").click();
   await button("生成本版图纸").click();
   await main.getByText("工程核对版", { exact: true }).waitFor({ timeout: 240000 });
   const archive = await read("/previews/5/drawings");

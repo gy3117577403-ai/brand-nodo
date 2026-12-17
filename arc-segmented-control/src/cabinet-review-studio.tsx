@@ -20,7 +20,7 @@ import {inspectCabinet,kinds,reviewCSV,type Operation,type Note,type Board} from
 import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
 
-type Props={close:()=>void;initial:Spec;records:PriceRecord[];sheet?:Sheet;plan?:Plan;manual?:CabinetHole[];savedHoles?:CabinetHole[];cabinet?:MeshData;
+type Props={close:(adjust?:boolean)=>void;initial:Spec;records:PriceRecord[];sheet?:Sheet;plan?:Plan;manual?:CabinetHole[];savedHoles?:CabinetHole[];cabinet?:MeshData;
   avoid?:()=>void;adjust?:(id:string)=>void;toBom?:import("./panel-studio").OpenBom;selectPart?:(id:string)=>void};
 type Page="check"|"board"|"sample";
 const tabs:[Page,string][]=[["check","整柜检查"],["board","加工点"],["sample","候选试装"]];
@@ -191,7 +191,7 @@ export function ReviewStudio(props:Props){
               {focus?<button type="button" onClick={()=>{clear();pick("");door(true);}}><Focus/>查看整柜</button>:
               <button type="button" onClick={()=>door(!open)}>{open?"关闭柜门":"打开柜门"}</button>}
               <span title={issue?.text}>{loading?"正在加载模型…":issue?.text||selectedMount?.material.name||"拖动旋转 · 滚轮缩放"}</span>
-              {focus&&props.adjust?<button type="button" onClick={()=>{props.adjust!(focus.key);close();}}>手动调整<ArrowRight/></button>:selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close();}}>回到该零件 <ArrowRight/></button>}
+              {focus&&props.adjust?<button type="button" onClick={()=>{props.adjust!(focus.key);close(true);}}>手动调整<ArrowRight/></button>:selectedMount&&props.selectPart&&<button type="button" onClick={()=>{props.selectPart!(active);close(true);}}>回到该零件 <ArrowRight/></button>}
             </>:tab==="board"?<>{selected&&<span>{selected.id}　{coords(selected)} mm</span>}
               <button type="button" disabled={!all.length} onClick={download}><Download/>导出全部 CSV</button></>:
               <><button type="button" onClick={()=>zoom(!closeup)}><Focus/>{closeup?"查看整柜":"查看局部"}</button><span>橙色为静态试装 · 不参与整柜检查</span></>}
@@ -276,7 +276,7 @@ export function ReviewStudio(props:Props){
               <small>仅本次查看，退出即清除。保留柜型、标配、价格和加工方案。</small>
             </>}
           </div>
-          <div className="fit-actions"><button type="button" onClick={close}>返回</button>
+          <div className="fit-actions"><button type="button" onClick={()=>close()}>返回</button>
             {!source&&toBom&&tab==="check"&&<button type="button" className="fit-primary" disabled={!data?.draft||!!error}
               onClick={()=>transfer(data?.draft)}><Box/>带入 BOM</button>}
           </div>

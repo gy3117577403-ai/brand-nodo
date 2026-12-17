@@ -34,6 +34,7 @@ import "./automatic-assembly.css";
 import "./linkage.css";
 
 type Props = {
+  reviewOpen?:boolean; onReviewClose?:(adjust?:boolean)=>void;
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
   onPoints?:ApplyPoints;onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
@@ -47,7 +48,7 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({avoid,sheet,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];status?:string}) {
   const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
@@ -210,8 +211,8 @@ export function AssemblyScene({avoid,sheet,refreshing,records,status,items,cabin
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
-          {(sheet.structurePlan||savedHoles||canCore||canInner||canCross)&&<div className="inner-links">
-            {(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
+          {((!onReviewClose&&(sheet.structurePlan||savedHoles))||canCore||canInner||canCross)&&<div className="inner-links">
+            {!onReviewClose&&(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
             {canCore&&<button className="inside-launch controls-launch" type="button" disabled={refreshing} onClick={()=>showControls("whole")}>门控与照明</button>}
             {canCore&&(onPoints||fixingPoints)&&<button className="inside-launch mount-launch" type="button" disabled={refreshing} onClick={()=>showPoints(true)}>内门与资料盒</button>}
@@ -316,7 +317,7 @@ export function AssemblyScene({avoid,sheet,refreshing,records,status,items,cabin
         <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
-    {audit&&<ReviewStudio initial={spec} records={records} sheet={sheet} plan={plan} cabinet={cabinet} manual={manualHoles} savedHoles={savedHoles}
+    {(reviewOpen ? !refreshing&&!editingFix&&!status : audit)&&<ReviewStudio initial={spec} records={records} sheet={sheet} plan={plan} cabinet={cabinet} manual={manualHoles} savedHoles={savedHoles}
       avoid={avoid} adjust={canCore&&(onStructure||onFixing)?key=>{
         const m=mounts.find(m=>m.id===key);
         if(["sensor","stop","lift","light"].includes(key))showControls("whole");
@@ -330,7 +331,7 @@ export function AssemblyScene({avoid,sheet,refreshing,records,status,items,cabin
           else if((m.profile==="lock"||m.direction)&&tune)go("rods");
         }
       }:undefined}
-      selectPart={key=>{choose(key);setBrowse(false);}} close={()=>showAudit(false)}/>}
+      selectPart={key=>{choose(key);setBrowse(false);}} close={onReviewClose??(()=>showAudit(false))}/>}
     {points&&<FasteningStudio initial={spec} records={records} sheet={sheet} manual={manualHoles}
       current={selected} apply={onPoints} technical={onFixing} close={()=>showPoints(false)}/>}
     {floor!=null&&<StructureStudio entry={floor} initial={spec} records={records} sheet={sheet}

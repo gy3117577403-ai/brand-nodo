@@ -179,7 +179,7 @@ async page => {
       await confirmation.getByRole("button", { name: "确认变更并生成", exact: true }).click();
       await root.getByRole("combobox", { name: "工程修订", exact: true }).filter({ hasText: "V04" })
         .waitFor({ timeout: 180000 });
-      await button("出图").click();
+      await button("工程出图").click();
     } else {
       await selectRevision(4);
     }
