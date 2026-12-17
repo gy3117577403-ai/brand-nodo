@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Box, FileText, Plus } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, FileText, Plus, Redo2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -28,6 +28,7 @@ import { manualHoleBoard, sameManualBoard } from "./engineering-manual-opening";
 import { hasManualPoint, type ManualOpeningForm } from "./engineering-manual-opening-panel";
 import { CabinetPlateView } from "./engineering-plate-view";
 import { useCabinetDraft } from "./engineering-project-draft";
+import {dropLockChoices} from "./assembly-choices";
 import { engineeringSelectPopup, LocalProjectDialog, ProjectPicker } from "./engineering-project-picker";
 import { MeshViewport } from "./price-model-viewer";
 import { explain } from "./selection-api";
@@ -168,6 +169,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [trial,setTrial] = useState<string>();
   const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
+  const replaceRef=useRef<(id:string)=>void>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
@@ -258,6 +260,24 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const currentBoard = selected && plate.face ? manualHoleBoard(plate.face, selected.model, selected.doorHinge) : undefined;
   const formKey = manualFormKey(selected?.meshUrl, plate.face?.id ?? "");
   const pendingManual = Object.values(manualForms).some(form => form && hasManualPoint(form));
+  const canReplay=editing&&!pendingManual&&requestedMode==="cabinet"&&automatic&&!trial;
+  const replay=useCallback((redo:boolean)=>{
+    setManualUndo(undefined);setError("");setSaveNotice("");selectTrial("");
+    draftSync.replay(redo);
+  },[draftSync.replay]);
+  useEffect(()=>{
+    if(!canReplay)return;
+    function shortcut(e:KeyboardEvent){
+      if(e.defaultPrevented||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||
+          document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]')||
+          (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
+      const key=e.key.toLowerCase();
+      if(key!=="z"&&key!=="y")return;
+      e.preventDefault();replay(key==="y"||e.shiftKey);
+    }
+    window.addEventListener("keydown",shortcut);
+    return ()=>window.removeEventListener("keydown",shortcut);
+  },[canReplay,replay]);
   const pendingFaces = visibleFaces.flatMap(face => {
     const form = manualForms[manualFormKey(selected?.meshUrl, face.id)];
     return form && hasManualPoint(form) ? [face.id] : [];
@@ -336,6 +356,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
+      assemblyOptions:returned?returned.assemblyOptions:local?current?.assemblyOptions:undefined,
       parts: initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
     }, currentBase);
     setError("");
@@ -702,10 +723,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onClick={() => removeMissingHole(hole)}>移除此孔</Button>}</div>)}
     </div>}
     {visibleDraft ? <>
-      <p className="eng-draft-status" role="status">
+      <div className="eng-draft-status eng-replay" role="status">
         {stale || historical ? "已保留原版草稿" : draftSync.status === "saving" || draftSync.status === "dirty"
           ? "正在暂存…" : draftSync.status === "saved" ? "草稿已暂存" : ""}
-      </p>
+        {canReplay&&<span>
+          <button type="button" title="撤销 Ctrl+Z" disabled={!draftSync.canUndo} onClick={()=>replay(false)}><Undo2/>撤销</button>
+          <button type="button" title="重做 Ctrl+Y" disabled={!draftSync.canRedo} onClick={()=>replay(true)}><Redo2/>重做</button>
+        </span>}
+      </div>
       {working?.state === "failed" && <p className="eng-config-error" role="alert">{working.message}</p>}
       {!historical && <div className="eng-config-actions">
         <Button variant="secondary" size="sm" onClick={discard} disabled={busy || switching}>放弃草稿</Button>
@@ -814,7 +839,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts onTrial={openTrial} onLocateFix={id=>{
+          <CabinetParts replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
@@ -876,6 +901,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
         : available && automatic ? <EngineeringAssembly project={taskId}
+            onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
+            replace={id=>replaceRef.current?.(id)}
+            startEdit={canRequest&&!draft?startChange:undefined}
+            undo={canReplay&&draftSync.canUndo?()=>replay(false):undefined}
             readOnly={!editing} reviewOpen={requestedMode === "audit"}
             onReviewClose={adjust => setModelMode(adjust ? "cabinet" : reviewOrigin.current)}
             onFixing={(fixingSettings,reselect,position)=>{
@@ -885,7 +914,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               if(position&&!reselect){
                 const keep=items.map(p=>["30102000002","30104000002"].includes(p.code)?{...p,fitOverrides:undefined}:p);
                 edit({fixingSettings,parts:keep,lockRules:{}});
-              }else edit(reselect?{fixingSettings,parts,lockRules:{}}:{fixingSettings});
+              }else edit(reselect?{fixingSettings,parts,lockRules:{},assemblyOptions:dropLockChoices(draft?.assemblyOptions)}:{fixingSettings});
             }} onHinge={hingeSettings=>{
               setError(""); setSaveNotice(""); edit({hingeSettings});
             }} onLock={lockRules=>{

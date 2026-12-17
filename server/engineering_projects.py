@@ -1,6 +1,7 @@
 """Private engineering drafts and standalone cabinets alongside sales handoffs."""
 
 import json
+import engineering_choices as choices
 import uuid
 from hashlib import sha256
 
@@ -281,8 +282,10 @@ def clean_draft(value):
              "草稿选配明细无效。")
         material_catalog.fittings.overrides(part.get("fitOverrides"))
     holes = openings.normalize(value.get("holes", []), keep_source=True)
+    options = choices.options(value.get("assemblyOptions"))
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
             "sheetStock": sheets, "parts": parts, "holes": holes,
+            **({"assemblyOptions": options} if options else {}),
             **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
@@ -567,7 +570,9 @@ def preview_assembly(db, company, member, reference, data):
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
     fields = quote_bom.engineering_fields(proposal, original)
+    need(not data.get("assemblyOptions") or task is None or original.get("materialBom"), "原交接没有物料清单，无法更改标配。")
     sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
+                                           assembly_options=data.get("assemblyOptions"),
                                            lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")),
                                            fixing_settings=ae_fixings.options(data.get("fixingSettings")))
     if task is not None and not original:
@@ -617,12 +622,20 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
+    if draft.get("assemblyOptions"):
+        need(task is None or engineering.configuration_packet(task).get("materialBom"), "原交接没有物料清单，无法更改标配。")
+        payload["assemblyOptions"] = draft["assemblyOptions"]
+        identifiers = {v for a in draft["assemblyOptions"].get("actions", []) for k, v in a.items() if k in ("id", "target")}
+        if identifiers:
+            catalog = quote_bom.rules.inventory(db, row["company"])
+            payload["choiceNames"] = {k: catalog[k]["name"] for k in sorted(identifiers) if k in catalog}
     overrides = draft.get("lockRules")
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
                                                original, parts, row["member"], engineering.timestamp(), lock_rules=overrides,
+                                               assembly_options=draft.get("assemblyOptions"),
                                                hinge_settings=draft.get("hingeSettings"),
                                                fixing_settings=draft.get("fixingSettings"))
         payload["materialBom"] = quote_bom.for_technical(sheet)
@@ -631,7 +644,10 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         fields = quote_bom.engineering_fields(proposal)
         sheet = quote_bom.engineering_revision(db, row["company"], row["id"], fields, {}, parts, row["member"],
                                                None, lock_rules=overrides, hinge_settings=draft.get("hingeSettings"),
+                                               assembly_options=draft.get("assemblyOptions"),
                                                fixing_settings=draft.get("fixingSettings"))
+        if draft.get("assemblyOptions"):
+            need(not sheet["warnings"], "请核对工程物料 BOM。" + " ".join(sheet["warnings"][:3]))
     else:
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
     ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
@@ -679,6 +695,7 @@ def local_bom(db, company, member, reference, revision):
     payload = json.loads(source["payload"])
     parts = payload.get("assembly", [])
     sheet = quote_bom.engineering_revision(db, company, row["id"], fields, {}, parts, member, None,
+                                           assembly_options=payload.get("assemblyOptions"), hinge_settings=payload.get("hingeSettings"),
                                            lock_rules=payload.get("lockRules"),fixing_settings=payload.get("fixingSettings"))
     # Never present a recalculated template hole as a manufactured opening on an older revision.
     sheet["lockPlan"] = payload.get("lockPlan", [])

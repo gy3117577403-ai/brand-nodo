@@ -220,7 +220,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "standardParts": payload.get("standardParts"),
         **({"materialBom": payload["materialBom"]} if payload.get("materialBom") else {}),
         "holes": openings.with_sources(payload),
-        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings") if k in payload},
+        **{k: payload[k] for k in ("hingePlan", "hingeSettings", "structurePlan", "fixingPlan", "fixingSettings", "assemblyOptions") if k in payload},
         **({k: payload[k] for k in ("lockRules", "lockPlan")} if "lockPlan" in payload
            else {"templateHoles": ae_lockcuts.template_holes(params)}),
         "meshUrl": f"{mesh_root}/{row['revision']}/mesh" if row["state"] == "ready" else None,

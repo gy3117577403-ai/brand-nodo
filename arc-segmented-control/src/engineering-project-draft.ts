@@ -14,10 +14,13 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   const edit = useRef({ value: null as CabinetDraft | null, base: undefined as CabinetDraftBase | undefined, count: 0 });
   const saved = useRef({ version: -1, count: 0 });
   const writes = useRef<Promise<number | null>>(Promise.resolve(null));
+  const emptyHistory=()=>({past:[] as CabinetDraft[],future:[] as CabinetDraft[],field:"",time:0});
+  const history=useRef(emptyHistory());
 
   useEffect(() => {
     if (!incoming || incoming.version <= saved.current.version || edit.current.count !== saved.current.count) return;
     saved.current.version = incoming.version;
+    history.current=emptyHistory();
     edit.current = { ...edit.current, value: incoming.value, base: incoming.base };
     setValue(incoming.value);
     setBase(incoming.base);
@@ -25,10 +28,23 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
     setError("");
   }, [incoming]);
 
-  const setDraft = useCallback((update: SetStateAction<CabinetDraft | null>, nextBase?: CabinetDraftBase) => {
+  const setDraft = useCallback((update: SetStateAction<CabinetDraft | null>, nextBase?: CabinetDraftBase, replay=false) => {
     const previous = edit.current;
     const next = typeof update === "function" ? update(previous.value) : update;
     if (previous.value === next) return;
+    const h=history.current, before=previous.value;
+    if(!before||!next||nextBase)history.current=emptyHistory();
+    else if(!replay){
+      const keys=(Object.keys(next) as (keyof CabinetDraft)[]).filter(k=>before[k]!==next[k]);
+      const field=keys.length===1&&["dimensions","lockRules","hingeSettings","reason","fixingSettings"].includes(keys[0])
+        ?keys[0]+(keys[0]==="dimensions"?Object.keys(next.dimensions).filter(k=>before.dimensions[k as keyof CabinetDraft["dimensions"]]!==next.dimensions[k as keyof CabinetDraft["dimensions"]]).join():""):"";
+      const now=performance.now();
+      if(!field||field!==h.field||now-h.time>460){
+        h.past.push(before);
+        if(h.past.length>40)h.past.shift();
+      }
+      h.future=[];h.field=field;h.time=now;
+    }
     const count = previous.count + 1;
     edit.current = { value: next, base: nextBase ?? previous.base, count };
     setValue(next);
@@ -88,6 +104,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   }, []);
 
   function clearAfterSubmit() {
+    history.current=emptyHistory();
     edit.current.value = null;
     saved.current.count = edit.current.count;
     setValue(null);
@@ -95,5 +112,15 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
     setError("");
   }
 
-  return { draft: value, base, version: saved.current.version, status, error, setDraft, flush, clearAfterSubmit };
+  const replay=useCallback((redo:boolean)=>{
+    const h=history.current,current=edit.current.value;
+    if(!current)return;
+    const next=(redo?h.future:h.past).pop();
+    if(!next)return;
+    (redo?h.past:h.future).push(current);
+    h.field="";
+    setDraft(next,undefined,true);
+  },[setDraft]);
+  return { draft: value, base, version: saved.current.version, status, error, setDraft, flush, clearAfterSubmit,
+    replay,canUndo:!!history.current.past.length,canRedo:!!history.current.future.length };
 }

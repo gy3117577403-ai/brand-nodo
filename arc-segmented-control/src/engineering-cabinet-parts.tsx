@@ -5,7 +5,7 @@ import {isRoof,outfitCodes} from "./outfit-layout";
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
 import { isAE, trialId, type Definition } from "./fitting-layout";
 import { Box, ChevronRight, Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer } from "./arc/drawer/drawer";
@@ -21,7 +21,8 @@ type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
 export function CabinetParts({ onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
-  selectedPart, onSelect, onRequest, onChange }: {
+  selectedPart, onSelect, onRequest, onChange, replaceRef }: {
+  replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
   items: CabinetPart[];
@@ -41,6 +42,12 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const sequence = useRef(0);
   const opener = useRef<HTMLElement>(null);
+  useImperativeHandle(replaceRef,()=>id=>{
+    const item=items.find(p=>p.id===id);
+    if(!item||!editing||disabled)return;
+    opener.current=document.activeElement as HTMLElement;
+    openPicker(item.kind,item);
+  });
 
   function openPicker(kind: ModelKind, replace?: CabinetPart) {
     setSelection(null);
@@ -94,7 +101,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
-    <header className="eng-assembly-header"><h2 id="eng-assembly-title">装配</h2>
+    <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
         disabled={disabled} onClick={()=>onTrial()}><Box size={15}/>试装</Button>}</header>
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
@@ -108,7 +115,7 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
             onClick={event => { opener.current = event.currentTarget; openPicker(kind); }}><Plus size={14} />添加</Button>}
         </div>
         {rows.length ? <ul className="eng-config-rows">{rows.map(item => <li key={item.id}>{row(item, { part: item })}</li>)}</ul>
-          : <p className="eng-assembly-empty">暂无{label}</p>}
+          : <p className="eng-assembly-empty">{isAE(model)?"未手动添加":"暂无"+label}</p>}
       </section>;
     })}
     {!!standard.length && <details className="eng-assembly-standard">

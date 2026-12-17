@@ -7,6 +7,7 @@ import ae_lockcuts
 import ae_hinges
 import ae_fixings
 import ae_panels
+import engineering_choices as choices
 import material_bom as bom
 import material_catalog
 import material_standards as rules
@@ -72,8 +73,11 @@ def project(fields, sheet):
 
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
-    return bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
+    safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan") if k in sheet}, False)
+    if edits := choices.review(sheet):
+        safe["assemblyChanges"] = edits
+    return safe
 
 
 def capture(db, company, qid, fields, prior):
@@ -230,11 +234,13 @@ def require_business(picked):
              "「" + part["name"] + "」缺少业务价，请先在物料库核对。")
 
 
-def engineering_revision(db, company, key, fields, original, parts, actor, now, *, lock_rules=None, hinge_settings=None, fixing_settings=None):
+def engineering_revision(db, company, key, fields, original, parts, actor, now, *, lock_rules=None, hinge_settings=None,
+                         fixing_settings=None, assembly_options=None):
     """Build a candidate, never write the linked line until approval and CAD success."""
-    prior = original.get("materialBom")
+    options = choices.options(assembly_options)
+    prior = choices.previous(original.get("materialBom"), options)
     spec, units = dimensions(fields)
-    old = selected(original)
+    old = [] if options.get("reset") else selected(original)
     previous = {p["id"]: p["perUnit"] for p in old}
     actual = {p["id"]: p["perUnit"] for p in parts}
     panel=(fixing_settings or {}).get("structure",{}).get("panels")
@@ -246,7 +252,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         active=(prior or {}).get("lockPlan") or []
         if active and choice(panel)==(active[0]["kind"],len(active)):
             reselect=False
-    if prior and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
+    if prior and not options and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
         # A moved MS821 can change rod lengths without changing the sales selection or its prices.
         linkage = prior.get("linkage")
         if not linkage:
@@ -328,8 +334,18 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     if panels and (reselect or panels["lock"]["kind"]!="stock") and not any(
             p.get("code") in ae_panels.KNOWN for p in parts):
         settings=dict(sheet["linkage"]["settings"],fixing=fixing_settings)
-        sheet=evaluate([*moves,dict(type="linkage",id=spec["model"],settings=settings,panelLock=True,
-                                    reason="按工程门板更新门锁")])
+        moves.append(dict(type="linkage",id=spec["model"],settings=settings,panelLock=True,
+                          reason="按工程门板更新门锁"))
+        sheet=evaluate(moves)
+    adjustments = choices.commands(options, sheet, parts)
+    if adjustments:
+        before = {r["id"]: r for r in roots(sheet)}
+        sheet = evaluate(moves + adjustments)
+        after = {r["id"]: r for r in roots(sheet)}
+        for cmd in adjustments:
+            if cmd["type"] == "replace":
+                target = after.get(cmd["target"])
+                need(target and target["group"] == before[cmd["id"]]["group"], "替换物料须在同一配置组且适用当前柜体。")
     # A changed cabinet can turn a manually placed option into a standard part.
     # Never silently change the count or bind a different model to that placement.
     actual_rows = {r["id"]: r for r in roots(sheet)}

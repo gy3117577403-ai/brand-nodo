@@ -1,3 +1,4 @@
+import { selectionPass, type Inspection } from "./assembly-highlight";
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
 import {enabled,limitAngles,spin,type Spot} from "./control-layout";
 import {trialObject,type TrialOverlay} from "./reference-trial";
@@ -30,6 +31,7 @@ import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, t
 export type Spotlight={key:string;other?:string;contact?:import("./lock-clearance").Contact};
 export type SceneProps = {
   spotlight?:Spotlight;
+  inspection?:Inspection;
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
   manualHoles?:CabinetHole[]; bare?:boolean; lockOnly?:boolean;
@@ -84,6 +86,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const canFix=(m?:Mount)=>!!m?.fix&&!!props.onFix||!!m?.interior&&!!props.onInside||
     !!m?.crossbar&&!!props.onCross&&props.crossView!=="points";
   let paths:T.Mesh[]=[], pathKey="";
+  const colors=selectionPass();
+  let closeUp=false;
   const shape=(m:Mount)=>m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || (!!kindOf(m)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
@@ -97,6 +101,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   };
   const hand = () => props.selected?.hand ?? props.spec.hinge;
   function home() {
+    closeUp=false;
     az = props.spec.model === "AE-202" ? -.115 : (hand() === "right" ? -.32 : .32);
     pitch = .175;
     magnification = 1;
@@ -303,7 +308,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
     const highlight=props.spotlight&&highlighted(props.spotlight);
-    if(highlight){
+    const selection=props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
+    const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
+    if(closeUp&&box&&!box.isEmpty()){
+      const at=box.getCenter(new T.Vector3()),radius=Math.max(55,box.getSize(new T.Vector3()).length()*.58);
+      for(const sign of [-1,1])include(at.clone().addScaledVector(right,sign*radius).addScaledVector(up,sign*radius));
+    }else if(highlight){
       for(const sign of [-1,1])include(highlight.center.clone().addScaledVector(right,sign*highlight.radius).addScaledVector(up,sign*highlight.radius));
     }else if(props.sample?.close){
       const v=new T.Vector3(...props.sample.at);
@@ -408,7 +418,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       });
       try{renderer.render(scene,camera);}
       finally{restore.forEach((m,o)=>{o.material=m;});for(const o of lines)o.visible=true;}
-    }else renderer.render(scene, camera);
+    }else if(selection)colors.draw(renderer,scene,camera,base,doors,spec,props.mounts,selection);
+    else renderer.render(scene, camera);
     rodMarks(pose.release);
     guideLines();
   }
@@ -458,6 +469,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if (nextKey!==pathKey) {
       paths.forEach(disposeTree);
       paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];
+      if(props.inspection)paths.forEach(o=>{o.userData.item="foam";});
       pathKey=nextKey;
     }
     if(!drag&&(old.crossView!==props.crossView||old.innerView?.mode!==props.innerView?.mode||inspectChanged||!props.insideView&&old.selected?.interior?.position.face!==selected?.interior?.position.face))home();
@@ -484,7 +496,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       }
       if (piece.object.parent !== door) door.add(piece.object);
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
-      locate(piece.object, m, spec, selected?.id === m.id || !!coupled);
+      locate(piece.object, m, spec, !props.inspection&&(selected?.id === m.id || !!coupled));
       const swing=props.innerView??props.controls?.swing;
       if(m.inner&&swing)placeInner(piece.object,m.inner,swing);
     }
@@ -579,6 +591,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       }
     }
     if(old.sample?.key!==ref?.key||old.sample?.close!==ref?.close)home();
+    if(props.inspection?.ids.join()!==old.inspection?.ids.join()){
+      if(closeUp){magnification=1;pan.set(0,0,0);}
+      closeUp=false;
+    }
+    if(props.inspection&&props.inspection.focus!==old.inspection?.focus){
+      closeUp=true;pan.set(0,0,0);magnification=1;
+    }
     const pivot=(doors.left??doors.right)?.parent?.position;
     const max=props.open?swing:0;
     const angles=show?limitAngles(spec,plan,props.angles??{left:max,right:max}):props.angles;
@@ -665,10 +684,16 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (p && Math.abs(p.x-m.x)<=m.w/2+4 && Math.abs(p.z-m.y)<=m.h/2+4) return pieces.get(m.id)?.object;
       return;
     }
+    const solo=props.inspection?.isolate&&props.inspection.ids.length;
     return ray.intersectObject(base!,true).find(hit=>{
       if(!(hit.object instanceof T.Mesh))return false;
-      for(let obj:T.Object3D|null=hit.object;obj;obj=obj.parent)if(!obj.visible)return false;
-      return true;
+      let target="";
+      for(let obj:T.Object3D|null=hit.object;obj;obj=obj.parent){
+        if(!obj.visible)return false;
+        if(obj.userData.item)target=obj.userData.item;
+        if(obj.userData.pick==="l0")target="diagram";
+      }
+      return !solo||!!props.inspection?.ids.includes(target);
     })?.object;
   }
   function down(e: PointerEvent) {
@@ -689,6 +714,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       }
       if (node.userData.entry!=null) surface="entry/"+node.userData.entry;
       if (node.userData.pick) surface="panel/"+node.userData.pick;
+      if (props.inspection&&node.userData.pick==="l0")hit="diagram";
       if (node.userData.hand) hand = node.userData.hand;
       node = node.parent;
     }
@@ -698,7 +724,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (Math.hypot(e.clientX - rect.x - rect.width/2,e.clientY - rect.y - rect.height/2)<17) hit = props.selected.id;
     }
     let item = props.mounts.find(m => m.id === hit);
-    if (props.onShiftHinge && item?.hardware==="tube") {
+    if (!props.inspection && props.onShiftHinge && item?.hardware==="tube") {
       const index=item.index;
       item=props.mounts.find(m=>m.hardware==="hinge" && m.index===index)??item;
       hit=item.id;
@@ -707,6 +733,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item) || canFix(item)) && item && local ? "move" : props.insideView?.flat||props.crossView==="front"||props.crossView==="side" ? "pan" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
     if (item && (!kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
+    if(hit==="foam"||hit==="diagram")props.select(hit);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
   }
   function move(e: PointerEvent) {
@@ -780,6 +807,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   function finish(e: PointerEvent) {
     if (!drag) return;
     const d = drag; drag = undefined;
+    if(props.inspection&&e.type==="pointerup"&&!d.moved&&d.mode!=="pan"&&!d.hit&&!d.surface&&!d.hand)props.select("");
     delete canvas.dataset.tool;
     const m=props.selected;
     if(!d.moved&&d.surface&&!d.hit&&d.mode!=="pan")props.onFace?.(d.surface);
@@ -848,6 +876,16 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       m.y+delta*Number(e.key==="ArrowUp")-delta*Number(e.key==="ArrowDown")));
   }
   home(); setProps(first);
+  const double=(event:MouseEvent)=>{
+    if(!props.inspection||event.button!==0)return;
+    cast(event as PointerEvent);
+    let o:T.Object3D|null=pickAt(event as PointerEvent)??null;
+    while(o){
+      if(o.userData.item||o.userData.pick==="l0"){props.inspection.locate();break;}
+      o=o.parent;
+    }
+  };
+  canvas.addEventListener("dblclick",double);
   resize(); observer.observe(canvas);
   canvas.addEventListener("pointerdown",down);
   canvas.addEventListener("pointermove",move);
@@ -900,6 +938,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       disposed = true;
       cancelAnimationFrame(frame); observer.disconnect();
       canvas.removeEventListener("pointerdown",down);
+      canvas.removeEventListener("dblclick",double);
+      colors.dispose();
       canvas.removeEventListener("pointermove",move);
       canvas.removeEventListener("pointerup",finish);
       canvas.removeEventListener("lostpointercapture",finish);

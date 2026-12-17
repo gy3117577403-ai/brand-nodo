@@ -652,6 +652,60 @@ class ModelProjectTest(unittest.TestCase):
         self.server.engineering_user = "xu"
         self.denied(404, lambda: self.project(key, "/assembly", draft))
 
+    def test_standard_exceptions_are_per_project_and_do_not_leak_into_prices(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        # Start from a legacy revision before models were bound. Never approve a
+        # dual door keeper merely to create a fixture.
+        key, view, draft = self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+        prices = self.db.execute("SELECT * FROM price_catalog ORDER BY id").fetchall()
+
+        def inspect():
+            return self.project(key, "/assembly", draft)
+
+        stock = inspect()
+        lock = next(r for r in stock["rows"] if r["code"] == "30102000002")
+        rm = dict(type="remove", id=lock["id"], lock=True)
+        draft["assemblyOptions"] = dict(actions=[rm], foam=False)
+        preview = inspect()
+        self.assertFalse(preview["lockPlan"])
+        self.assertFalse(preview["linkage"]["settings"]["foam"])
+        self.assertNotIn("price", json.dumps(preview["assemblyChanges"]))
+        draft["dimensions"]["height"] = "801"
+        resized = inspect()
+        self.assertEqual(resized["lockPlan"][0]["kind"], "MS821")
+        self.assertEqual(len(resized["lockPlan"][0]["holes"]), 3)
+        draft["dimensions"]["height"] = "700"
+        self.assertEqual(inspect()["rows"], preview["rows"])
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value": draft})
+        self.assertEqual(saved["value"]["assemblyOptions"], draft["assemblyOptions"])
+        request = {"version": saved["version"]}
+        review = self.project(key, "/generate", request)["saveDecision"]
+        self.assertTrue(any(r["label"] == "标配调整" and lock["name"] in r["after"] for r in review["differences"]))
+        job = self.project(key, "/generate", dict(request, confirmation=review["confirmation"]))
+        self.assertEqual(job["workingPreview"]["assemblyOptions"], draft["assemblyOptions"])
+        self.assertEqual(job["workingPreview"]["revision"], 2)
+        self.assertEqual(job["activeRevision"], 1)
+        self.assertFalse(job["workingPreview"]["lockPlan"])
+        self.assertTrue(self.project(key, "/bom", {"revision": 1})["linkage"]["settings"]["foam"])
+        self.assertEqual(self.db.execute("SELECT * FROM price_catalog ORDER BY id").fetchall(), prices)
+
+    def test_standard_editor_rejects_foreign_fields_and_repeated_operations(self):
+        from test_quote_bom import library
+        library(self.server.db_path)
+        key, view, draft = self.local_archive()
+        item = self.project(key, "/assembly", draft)["rows"][0]
+        change = dict(id=item["id"], type="quantity", qty=4)
+        for bad in [{"actions": [change, change]}, {"price": 0}, {"foam": 0}, {"actions": [dict(change, qty=0)]},
+                    {"actions": [dict(change, price=1)]}, {"restore": ["sub:" + item["id"]]}]:
+            invalid = dict(draft, assemblyOptions=bad)
+            self.denied(422, lambda: self.project(key, "/assembly", invalid))
+            self.denied(422, lambda: self.project(key, "/draft", {**view["workingDraft"], "value": invalid}))
+        self.assertEqual(self.project(key)["workingDraft"], view["workingDraft"])
+
     def test_local_bom_reads_a_ready_revision_only_and_keeps_draft(self):
         from test_quote_bom import library
         library(self.server.db_path)

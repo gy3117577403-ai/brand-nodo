@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
 import {ReviewStudio} from "./cabinet-review-studio";
@@ -34,6 +35,7 @@ import "./automatic-assembly.css";
 import "./linkage.css";
 
 type Props = {
+  engineering?:Editor;
   reviewOpen?:boolean; onReviewClose?:(adjust?:boolean)=>void;
   sheet:Sheet; refreshing?:boolean; items?:TrialItem[]; cabinet?:MeshData; gauge?:number; change?:(panel:Panel)=>void;
   onPoints?:ApplyPoints;onPanels?:import("./panel-studio").ApplyPanels;onStructure?:ApplyStructure;onCross?:ApplyCross;onInterior?:ApplyInside;onInner?:ApplyInner;
@@ -48,10 +50,18 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];status?:string}) {
   const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
+  const [group,asGroup]=useState(false);
+  const [hover,preview]=useState<string>();
+  const [mode,setMode]=useState<"normal"|"through"|"solo">("normal");
+  const [focus,zoom]=useState(0);
+  const locate=()=>zoom(n=>n+1);
+  const [cleared,clear]=useState(false);
+  const [detail,showDetail]=useState(false);
+  const list=useRef<HTMLDivElement>(null);
   const [reverse,swap]=useState(false);
   const [panels,showPanels]=useState(false);
   const [controls,showControls]=useState<string>();
@@ -92,7 +102,11 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
   const editing=!!tune?.value&&!editingFix;
   const panel=panelSize(spec);
   const foam=config?.foam ? foamPath(panel.width,panel.height,config) : undefined;
-  const showFoam=editing?page==="foam":!!foam&&id==="foam";
+  const key=engineering?selectedId??id:id;
+  const art=work?.config.lock.kind;
+  const diagram=!!art&&["MS705","MS713-C","MS830"].includes(art);
+  const onDiagram=diagram&&key==="diagram";
+  const showFoam=editing?page==="foam":!!foam&&key==="foam";
   useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
   useEffect(()=>{
     if(focusItem){
@@ -101,10 +115,12 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
     }
   },[focusItem]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
-  const selected=showFoam?undefined:mounts.find(m=>m.id===(selectedId||id)) ??
+  const selected=showFoam||onDiagram||engineering&&(cleared&&!key||key.startsWith("row/"))?undefined:mounts.find(m=>m.id===(engineering?key:selectedId||id)) ??
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
-  const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected));
+  const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&!group);
+  const ids=onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const inspection=engineering?{ids,focus,locate,hover,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
   const motion=showHinge?motionIssues(spec,mounts,angles):new Map<string,string>();
@@ -116,9 +132,15 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
   const external=!!selected?.outfit&&!!outfit&&!editing;
   const fixed=(external||!!selected?.fix)&&!!fixing&&!editing;
   const fixProblem=mounts.find(m=>m.fix&&m.issue)?.issue;
-  const pick=(key:string)=>{
+  const pick=(key:string,multiple=false)=>{
     const m=mounts.find(m=>m.id===key);
     if(editingFix&&!m?.fix)return;
+    if(engineering){
+      clear(!key);asGroup(multiple);showDetail(false);
+      if(!key){setMode("normal");preview(undefined);}
+      if(key)collapse(false);
+      if(m?.hardware==="hinge")view("cabinet");
+    }
     setBrowse(false);
     choose(key); onPick?.(key);
     if(m?.outfit&&m.outfit.face!==selected?.outfit?.face)setFixView("whole");
@@ -128,6 +150,23 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
     if (editing && (m?.hardware==="seal"||m?.direction||m===lock)) setPage(m?.hardware==="seal"?"seal":"rods");
     if(key===selected?.id && (!editing||m!==lock)) setDoor(undefined);
   };
+  useEffect(()=>{
+    if(!engineering)return;
+    const cancel=(e:KeyboardEvent)=>{
+      if(e.key!=="Escape"||e.defaultPrevented||document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]')||
+        (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
+      pick("");
+    };
+    window.addEventListener("keydown",cancel);
+    return ()=>window.removeEventListener("keydown",cancel);
+  });
+  useEffect(()=>{
+    if(!engineering||refreshing||status)return;
+    if(key&&!onDiagram&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+      pick(diagram?"diagram":mounts.find(m=>kindOf(m))?.id??"");
+    }else if(key==="foam"&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
+    preview(undefined);
+  },[sheet,refreshing,status]);
   function go(next:LinkPage) {
     setBrowse(false);setPage(next);setDoor(undefined);
     choose(next==="hinges"?mounts.find(m=>m.hardware==="hinge")?.id??"":next==="rods"?lock?.id??"":next==="foam"?"foam":mounts.find(m=>m.hardware==="seal")?.id??"");
@@ -169,10 +208,21 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
   const applyInside:ApplyInside|undefined=onInterior??(onFixing?async(_entries,f,id)=>{
     onFixing(f);if(id)pick(id);
   }:undefined);
-  return <section className="auto-shell" aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
+  const showSettings=!engineering||detail||!!savedLock?.issue||!!savedLock?.check&&!savedLock.confirmed||!!hp?.issue&&showHinge;
+  const adjustItem=selected&&engineering&&(
+    lockSelected||isJoint(selected)||fixed?()=>{
+      if(group){asGroup(false);view("cabinet");}
+      showDetail(!detail);setBrowse(false);
+      if(!detail)requestAnimationFrame(()=>{
+        const el=list.current?.querySelector<HTMLElement>(".auto-lock,.hinge-control,.fix-panel,.outfit-detail");
+        if(el&&list.current)list.current.scrollTop+=el.getBoundingClientRect().top-list.current.getBoundingClientRect().top-5;
+      });
+    }:selected.inner||isBox(selected.material.code)?()=>showPoints(true):selected.interior?()=>showInterior(true):
+      selected.crossbar?()=>showCross(true):canMove?()=>onAdjust!(selected.id):undefined);
+  return <section className="auto-shell" data-engineering={!!engineering||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     <div className="auto-split" inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage spec={spec} cabinet={onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
+        <FittingStage inspection={inspection} spec={spec} cabinet={onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={assets} mounts={renderMounts} selected={currentHinge??selected}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
           onFix={fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
           onFace={face=>{
@@ -203,14 +253,15 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&<div className="auto-list">
         <div className="auto-total" role="status">
-          {fixed&&!browse&&!editingFix?<button className="fix-back" type="button" onClick={()=>setBrowse(true)}>
+          {fixed&&!browse&&!editingFix&&!engineering?<button className="fix-back" type="button" onClick={()=>setBrowse(true)}>
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
+          {engineering&&foam&&!status&&!foam.issue&&<small>发泡条 {spec.model==="AE-202"?2:1} 圈</small>}
           {!status&&!!review&&<span>待核对 {review} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
           {!canCore&&!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}
         </div>
-        {status?<p role="status">{status}</p>:<div className="auto-lines" key={fixed&&!browse?"position":"list"}>
+        {status?<p role="status">{status}</p>:<div ref={list} className="auto-lines" key={!engineering&&fixed&&!browse?"position":"list"}>
           {((!onReviewClose&&(sheet.structurePlan||savedHoles))||canCore||canInner||canCross)&&<div className="inner-links">
             {!onReviewClose&&(sheet.structurePlan||savedHoles)&&<button className="inside-launch audit-launch" type="button" disabled={refreshing||editingFix} onClick={()=>showAudit(true)}>整柜检查</button>}
             {canCore&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showPanels(true)}>门板与通风</button>}
@@ -258,13 +309,20 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
               const text=work.pending.join("、")+"\n请先对照图纸核对孔型、孔径和定位。确认本版孔组用于出图？";
               if(window.confirm(text))onFixing({...fixing??emptyFixing,structure:{...sheet.structurePlan!.config,panels:{...work.config,approved:work.check}}});
             }}>核对图纸孔组 · {work.pending.length}</button>}
-          {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
+          {engineering&&<AssemblyList editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+            panels={()=>showPanels(true)} disabled={!!refreshing}
+            active={showFoam?"foam":selected?.id??key} group={group} hover={preview} select={pick}
+            issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
+              .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
+            locate={locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
+            adjust={adjustItem||undefined} details={detail&&(fixed||lockSelected||showHinge)?"收起":"调整"}/>}
+          {showSettings&&fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
             plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
             problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
-          {fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={fixing!}
+          {showSettings&&fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={fixing!}
             edit={patchFix} pick={pick} problem={fixProblem}/>}
-          {showHinge&&hingeUI}
-          {lockSelected && (adjust||!cabinet||savedLock) && <div className="auto-lock">
+          {showSettings&&showHinge&&hingeUI}
+          {showSettings&&lockSelected && (adjust||!cabinet||savedLock) && <div className="auto-lock">
             {adjust&&<div className="lock-offsets">
               <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
               <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
@@ -276,7 +334,7 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
             <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config}
               confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
           </div>}
-          {!editingFix&&(!fixed||browse)&&roots.map(row=>{
+          {!engineering&&!editingFix&&(!fixed||browse)&&roots.map(row=>{
             const parts=mounts.filter(m=>m.material.id===row.id);
             const active=parts.find(p=>p.id===selected?.id);
             const issue=checks.find(c=>c.row===row)?.reason || parts.map(trouble).find(Boolean);
@@ -297,7 +355,7 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
                 onClick={()=>change({type:"remove",row})}><Trash2/></button>}
             </div>;
           })}
-          {!editingFix&&(!fixed||browse)&&foam&&config&&<div className="auto-row" data-active={showFoam||undefined} data-issue={!!foam.issue||undefined}>
+          {!engineering&&!editingFix&&(!fixed||browse)&&foam&&config&&<div className="auto-row" data-active={showFoam||undefined} data-issue={!!foam.issue||undefined}>
             <button type="button" aria-pressed={showFoam} onClick={()=>{choose("foam");setDoor(undefined);}}>
               {foam.issue?<AlertCircle/>:<Check/>}<span><b>发泡条 R{config.radius}</b><small>{foam.issue||mm(foam.length)+" mm / 扇"}</small></span>
               <em>×{spec.model==="AE-202"?2:1}</em></button></div>}
@@ -314,7 +372,7 @@ export function AssemblyScene({avoid,sheet,reviewOpen,onReviewClose,refreshing,r
         {!config&&hasRods&&<button type="button" className="auto-swap" title="仅切换本次试装方向" onClick={()=>{
           swap(!reverse); const rod=mounts.find(m=>m.direction); if (rod)pick(rod.id);
         }}><ArrowDownUp/>{reverse?"上长下短":"上短下长"} · 互换</button>}
-        <small className="auto-info">{external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
+        <small className="auto-info">{engineering&&mode!=="normal"?(mode==="solo"?"已隔离":"透视中")+" · Esc 退出":external?"选中部件 · 看孔或拆开核对":fixed?(patchFix?"拖动安装点 · 方向键微调":"已保存的安装位置"):showHinge?"角度仅用于试装":engineering&&!lockSelected?"双击定位 · Esc 取消选择":onLock?"拖锁定位 · 生成三维后核对":cabinet?"以本版加工面为准":"孔位试装 · 工程确认后出图"}</small>
       </div>}
     </div>
     {(reviewOpen ? !refreshing&&!editingFix&&!status : audit)&&<ReviewStudio initial={spec} records={records} sheet={sheet} plan={plan} cabinet={cabinet} manual={manualHoles} savedHoles={savedHoles}

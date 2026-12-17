@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { difference, type CabinetEditor } from "./assembly-choices";
 import { previewAssembly, previewLocalBom, type CabinetDraft } from "./engineering-api";
 import { matchesCabinet } from "./fitting-geometry";
 import { getSpec } from "./fitting-layout";
@@ -8,6 +9,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
+  onApply:CabinetEditor["apply"];replace:CabinetEditor["replace"];startEdit?:()=>void;undo?:()=>void;
   readOnly:boolean; reviewOpen:boolean; onReviewClose:(adjust?:boolean)=>void;
   onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
   project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; savedHoles?:CabinetDraft['holes']; draft?:CabinetDraft; items:TrialItem[];
@@ -16,7 +18,7 @@ type Props={
 
 export function usePlateLocks(project:string,draft?:CabinetDraft) {
   const [result,update]=useState<{key:string;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
-  const key=JSON.stringify([project,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.lockRules,draft?.fixingSettings]);
+  const key=JSON.stringify([project,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
   useEffect(()=>{
     if (!draft) return;
     const ac=new AbortController();
@@ -32,12 +34,12 @@ export function usePlateLocks(project:string,draft?:CabinetDraft) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({project,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
   const inputs=draft && {model:draft.model,doorHinge:draft.doorHinge,dimensions:draft.dimensions,
-    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings};
+    sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings,assemblyOptions:draft.assemblyOptions};
   const key=JSON.stringify([project,revision,inputs]);
   useEffect(()=>{
     if(!draft && (frozen || !revision))return;
@@ -51,8 +53,24 @@ export function EngineeringAssembly({project,readOnly,reviewOpen,onReviewClose,o
   },[key,frozen,attempt]);
   const current=result?.key===key?result:undefined;
   const sheet=(!draft && frozen) || current?.sheet;
+  const previous=useRef<{sheet:Sheet;project:string}|undefined>(undefined);
+  const [notice,notify]=useState<string[]>();
+  useEffect(()=>{
+    if(!sheet)return;
+    const prior=previous.current;
+    previous.current=draft?{sheet,project}:undefined;
+    if(!draft||!prior||prior.project!==project){notify(undefined);return;}
+    const a=prior.sheet.spec,b=sheet.spec;
+    if(["width","height","depth","model","hinge","material"].some(k=>a[k as keyof typeof a]!==b[k as keyof typeof b])){
+      const details=difference(prior.sheet,sheet);
+      if(draft.assemblyOptions?.actions?.length||draft.parts.length||draft.fixingSettings?.structure?.panels)
+        details.push("已保留本柜的手动设置");
+      notify(details.length?details:["件数不变，已重算位置和尺寸"]);
+    }else notify(undefined);
+  },[sheet,project,!!draft]);
   if (!sheet && current?.error) return <>
     <div className="bom-line mat-warning" role="alert">自动装配待核对 · {current.error}
+      {undo&&<button type="button" onClick={undo}>撤销上一步</button>}
       <button type="button" onClick={()=>{update(undefined);retry(n=>n+1);}}>重试</button></div>
     {fallback}
   </>;
@@ -61,6 +79,8 @@ export function EngineeringAssembly({project,readOnly,reviewOpen,onReviewClose,o
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
   return <AutomaticAssembly sheet={preview} refreshing={!sheet} items={items}
+    engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,
+      notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
     fixingSettings={draft?.fixingSettings} onFixing={editable?onFixing:undefined}

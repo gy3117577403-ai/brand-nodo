@@ -215,6 +215,38 @@ class QuoteBomTests(unittest.TestCase):
             engine.act(self.db, self.task(), "complete", "zhou", dict(version=self.task()["version"], note="完成"))
         self.assertEqual(self.cost()["line"]["fields"]["materialBom"], sheet)
 
+    def test_engineering_standard_change_requires_approval_and_cad(self):
+        from test_engineering_projects import ModelProjectTest
+        first = self.save()
+        row = next(r for r in first["rows"] if r["group"] == "门锁")
+        opts = dict(actions=[dict(id=row["id"], type="remove", lock=True)], foam=False)
+        self.assign()
+        change = wb.engineering_changes
+        task = self.task()
+        with self.db:
+            change.submit(self.db, task, "zhou", dict(version=task["version"], baseRevision=None,
+                          assemblyOptions=opts, reason="本规格去掉标配锁和发泡条"), wb.standard_parts)
+        proposal = engine.latest_change(self.db, task["id"])
+        self.assertEqual(self.line()["fields"]["materialBom"], first)
+        with self.db:
+            change.decide(self.db, task, proposal["id"], self.db.owner, dict(action="approve"), self.exchange)
+        self.assertEqual(self.line()["fields"]["materialBom"], first)
+        change.refresh(self.db, task, self.exchange, wb.standard_parts)
+        ModelProjectTest.finish_cad(self, task["id"], 1, workspace=False)
+        active = change.refresh(self.db, task, self.exchange, wb.standard_parts)
+        second = self.line()["fields"]["materialBom"]
+        self.assertFalse(second["linkage"]["settings"]["foam"])
+        self.assertFalse(any(r["group"] == "门锁" for r in second["rows"]))
+        technical = engine.configuration_packet(active)["materialBom"]
+        self.assertFalse(any("price" in r for r in technical["rows"]))
+        slot = next(e["slot"] for e in technical["assemblyChanges"] if e["id"] == row["id"])
+        fields = self.line()["fields"]
+        restored = wb.quote_bom.engineering_revision(self.db, COMPANY, LID, fields, fields, [], "zhou", None,
+                                                     assembly_options=dict(restore=[slot], foam=True))
+        self.assertTrue(any(r["id"] == row["id"] for r in restored["rows"]))
+        self.assertTrue(restored["linkage"]["settings"]["foam"])
+        self.assertEqual(self.line()["fields"]["materialBom"], second)
+
     def test_approved_resize_only_applies_after_ready_and_keeps_group_exception(self):
         from test_engineering_projects import ModelProjectTest
         first = self.save([self.cancel()])

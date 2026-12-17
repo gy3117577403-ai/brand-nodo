@@ -1,6 +1,7 @@
 """Review and activate a configuration change against the original quotation line."""
 
 import json
+import engineering_choices as choices
 import uuid
 
 import engineering_assembly as assembly
@@ -132,6 +133,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored),
             **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings") if k in stored},
+            **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
             "reason": change["reason"],
         }
     return result
@@ -207,6 +209,9 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             entries.append({"label": label, "before": old, "after": new})
 
     append("柜型", describe_spec(before), describe_spec(after))
+    if previous.get("assemblyOptions") != proposal.get("assemblyOptions"):
+        old, new = (choices.summary(p.get("assemblyOptions"), catalog=p.get("choiceNames")) for p in (previous, proposal))
+        entries.append(dict(label="标配调整", before=old, after=new if old != new else new + "（适用规格变更）"))
     for key, label in (("width", "柜宽"), ("height", "柜高"), ("depth", "柜深")):
         append(label, number_text(before["dimensions"][key]) + " mm", number_text(after["dimensions"][key]) + " mm")
     old_boards = {row["key"]: row for row in ae_structure.boards(before["boards"],previous.get("structurePlan"))}
@@ -348,13 +353,20 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         need(all(hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
     overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
     diff = []
+    options = choices.options(data.get("assemblyOptions"))
+    need(not options or previous_fields.get("materialBom"), "原交接没有物料清单，无法更改标配。")
+    if options:
+        candidate["requestedAssembly"] = options
     if previous_fields.get("materialBom"):
         fixing = ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings")))
         offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
         sheet = quote_bom.engineering_revision(
             db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
             engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
-            fixing_settings=fixing)
+            fixing_settings=fixing, assembly_options=options)
+        if options:
+            diff.append(dict(label="工程标配", before="当前清单",
+                             after=choices.summary(options, previous_fields["materialBom"], sheet)))
         quote_bom.project(fields, sheet)
         candidate["materialBom"] = quote_bom.for_technical(sheet)
         ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
