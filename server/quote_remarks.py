@@ -17,7 +17,7 @@ DOORS = {"SINGLE": "单开门", "DOUBLE": "双开门", "PANEL": "背板",
 def configuration_remark(fields):
     model = fields.get("model", "")
     series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", model)
-    if fields.get("kind") != "cabinet" or series not in {"JA", "JE"}:
+    if fields.get("kind") != "cabinet" or series not in {"AE", "JA", "JE"}:
         return ""
 
     color = fields.get("color", "").strip()
@@ -42,7 +42,7 @@ def configuration_remark(fields):
         if clause.strip() and not re.search(r"付款|税率|含税|未税|运费|金额|报价|成本|单价|折扣", clause)
     )
     return build_configuration_remark({
-        "product_family": series,
+        "product_family": "AE",
         "material_code": material, "scheme2_selected_material": MATERIALS.get(material, material),
         "scheme2_selected_surface": "不喷塑" if fields.get("finish") == "无" else fields.get("finish"),
         "display_color": color + RAL_COLORS.get(color.upper(), ""),

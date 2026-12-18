@@ -36,7 +36,7 @@ import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coeffic
 import { QuoteProductList } from "./quote-product-list";
 import { QuoteProductEntry } from "./quote-product-editors";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
-import { selectedSeries, seriesLabel } from "./product-series";
+import { mergedSeries, selectedSeries, seriesLabel } from "./product-series";
 import {
   appendQuoteProduct,
   changeQuoteProduct,
@@ -126,8 +126,14 @@ type Props = {
 type DialogMode = "files" | "replace" | "associate" | null;
 type Calculation<T extends SalesPriceResult> = { signature: string; result: T; reviewRound?: number };
 function quoteProductSeries(fields: Specs) {
-  const explicit = fields.series || (fields.kind === "cabinet" ? selectedSeries(fields)?.value || fields.model : "");
-  return explicit.trim().toUpperCase().replace(/_(SINGLE|DOUBLE)$/, "");
+  const raw = fields.series || (fields.kind === "cabinet" ? fields.model : "");
+  const series = raw.trim().toUpperCase().replace(/_(SINGLE|DOUBLE)$/, "");
+  if (fields.series || mergedSeries(series) === "AE") return series;
+  return selectedSeries(fields)?.value ?? series;
+}
+
+function quotePricingGroup(fields: Specs) {
+  return mergedSeries(quoteProductSeries(fields));
 }
 
 function quoteSalesSignature(lines: SalesPriceLine[], audit?: SalesPriceResult["priceAudit"]) {
@@ -448,17 +454,19 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const savedSeriesDiscount = (series: string) => approved ? undefined : settings?.seriesDiscountFactors?.[series];
   const savedProductDiscount = (productKey: string) => discountSettings?.productDiscountFactors?.[productKey]
     ?? discountSettings?.discountFactor;
-  const previousDiscount = (productKey: string) => savedProductDiscount(productKey) ?? inheritedFactors?.get(productKey);
+  const previousDiscount = (item: (typeof calculationLines)[number]) =>
+    savedSeriesDiscount(quoteProductSeries(item.fields)) ?? savedProductDiscount(item.key) ?? inheritedFactors?.get(item.key);
   const productsBySeries = new Map<string, { label: string; count: number; factors: Set<number> }>();
   for (const item of calculationLines) {
-    const series = quoteProductSeries(item.fields);
+    const series = quotePricingGroup(item.fields);
     if (!series) continue;
     const option = selectedSeries(item.fields);
     const label = option && option.label !== series ? option.label : series + " 系列";
     const group = productsBySeries.get(series) ?? { label, count: 0, factors: new Set<number>() };
     group.count++;
-    const factor = previousDiscount(item.key);
+    const factor = previousDiscount(item);
     if (factor !== undefined) group.factors.add(factor);
+    else if (series === "AE" && !approved) group.factors.add(1);
     productsBySeries.set(series, group);
   }
   const seriesDiscounts = [...productsBySeries].map(([series, group]) => {
@@ -474,7 +482,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const salesLines: SalesPriceLine[] = calculationLines.map(item => ({
     key: item.key,
     revision: (item.status !== "submitted" || revising) ? edits[item.key]?.revision ?? item.revision : item.revision,
-    factor: factorBySeries.get(quoteProductSeries(item.fields)) ?? previousDiscount(item.key) ?? 1,
+    factor: factorBySeries.get(quotePricingGroup(item.fields)) ?? previousDiscount(item) ?? 1,
     fields: {
       series: quoteProductSeries(item.fields),
       quantity: item.fields.quantity,
@@ -537,7 +545,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }] : fixedRows;
   const detailLines = calculationLines.map((item, index) => {
     const discountFactor = approved || review
-      ? savedSeriesDiscount(quoteProductSeries(item.fields)) ?? savedProductDiscount(item.key) ?? 1
+      ? savedSeriesDiscount(quotePricingGroup(item.fields)) ?? previousDiscount(item) ?? 1
       : salesLines[index].factor;
     const finalLine = approved?.lines.find(row => row.lineId === item.key);
     if (finalLine) return {
@@ -728,8 +736,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     }
     for (const [index, item] of calculationLines.entries()) {
       const series = salesLines[index].fields.series?.replace(/_(SINGLE|DOUBLE)$/, "");
-      if (!series || !["JA", "JE"].includes(series)) {
-        showConfigurationIssue(item, "kind", series ? "当前核算支持 JA、JE，请核对产品系列。" : "请选择产品系列。");
+      if (mergedSeries(series ?? "") !== "AE") {
+        showConfigurationIssue(item, "kind", series ? "当前核算支持 AE，请核对产品系列。" : "请选择产品系列。");
         return;
       }
       const issue = confirm && item.status !== "submitted" ? findIssue(item.fields) : null;
@@ -1213,7 +1221,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
                 <h3>折扣系数</h3>
                 {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
-                  count={group.count} selected={quoteProductSeries(f) === group.series} mixed={group.mixed}
+                  count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed}
                   value={group.value} disabled={pricingReadOnly || busy || calculating}
                   onChange={value => {
                     setDiscountEdits(previous => ({ ...previous, [group.series]: value }));

@@ -103,6 +103,24 @@ class QuoteFlowTest(unittest.TestCase):
         self.assert_problem(404, wb.contracts.download_customer_template,
                             self.db, wb.COMPANY, contract_id, "other-sales")
 
+    def test_legacy_ae_versions_use_the_frozen_configuration(self):
+        with self.db:
+            for version, series in ((self.v1, "JA"), (self.v2, "AE")):
+                row = flow.version_rows(self.db, *self.scope, version["id"])
+                snapshot = json.loads(row["snapshot"])
+                snapshot["selection"] = [
+                    {"key": line["lineId"], "fields": {"series": series, "kind": "cabinet"}}
+                    for line in snapshot["lines"]
+                ]
+                self.db.execute("UPDATE quote_versions SET snapshot=? WHERE id=?",
+                                (json.dumps(snapshot), version["id"]))
+        current, history = flow.versions(self.db, *self.scope)
+        self.assertNotIn("legacyAEQuote", current)
+        self.assertTrue(history["legacyAEQuote"])
+        detail = flow.get_version(self.db, *self.scope, history["id"])
+        self.assertEqual(detail["selection"][0]["fields"]["series"], "JA")
+        self.assertEqual(detail["amountCents"], self.v1["amountCents"])
+
     def test_approval_snapshot_is_immutable_and_scoped(self):
         self.assertEqual(self.v1["amountCents"], 1_040_000)
         self.assertEqual(self.v2["amountCents"], 1_090_000)

@@ -66,6 +66,19 @@ def verify_changes(before, data, confirmed):
                           for k in ("business", "taxId")), "请确认商务与开票资料变更。", 409)
 
 
+def created_for_quote(db, company, request_id, code):
+    row = db.execute("""SELECT l.created_customer, c.fields FROM quote_customer_links l
+        LEFT JOIN customer_changes c ON c.company=l.company AND c.customer_id=l.customer_id AND c.revision=1
+        WHERE l.company=? AND l.request_id=?""", (company, request_id)).fetchone()
+    if not row:
+        return False
+    if row["created_customer"] is not None:
+        return bool(row["created_customer"])
+    # Older links recorded the source on the customer's initial creation event.
+    fields = json.loads(row["fields"]) if row["fields"] else []
+    return "建立档案" in fields and any(field.endswith(" · 报价 " + code) for field in fields)
+
+
 def sync(desk, payload):
     db, company, me = desk.db, desk.company, desk.me
     need(db.in_transaction, "请在保存草稿时关联客户。", 409)
@@ -115,6 +128,8 @@ def sync(desk, payload):
         need(old and old["revision"] == expected, "客户资料已更新，请重新选择。", 409)
     contact = payload.get("contactId")
     party = customers.quotation_party(db, company, key, contact, draft=True)
+    created_customer = old is None or created_for_quote(db, company, qid, code)
+    party["customerCreatedForQuote"] = created_customer
     if quote and any(header.get(k) != v for k,v in party.items()):
         header.update(party)
         header.pop("draftQuoteGenerated", None)
@@ -122,11 +137,11 @@ def sync(desk, payload):
     now = datetime.now(timezone.utc).isoformat()
     customer = desk.view(desk.row(key))
     db.execute("""INSERT INTO quote_customer_links
-                  (company,request_id,actor,customer_id,changed_at,fingerprint,customer_revision)
-                  VALUES(?,?,?,?,?,?,?) ON CONFLICT(company,request_id) DO UPDATE SET
+                  (company,request_id,actor,customer_id,changed_at,fingerprint,customer_revision,created_customer)
+                  VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(company,request_id) DO UPDATE SET
                   changed_at=excluded.changed_at, fingerprint=excluded.fingerprint,
-                  customer_revision=excluded.customer_revision""",
-               (company, qid, me, key, now, fingerprint, customer["revision"]))
+                  customer_revision=excluded.customer_revision, created_customer=excluded.created_customer""",
+               (company, qid, me, key, now, fingerprint, customer["revision"], created_customer))
     if desk.actor and (not link or raw is not None):
         accounts.audit(db, me, source + " · 同步客户资料", key)
     return dict(party=party, customer=customer)

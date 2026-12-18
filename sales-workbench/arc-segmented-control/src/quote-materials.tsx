@@ -3,6 +3,7 @@ import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { useDrawerItem } from "./arc/drawer/drawer";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { PriceFacts } from "./price-library";
 import { ModelViewer } from "./price-model-viewer";
@@ -24,10 +25,11 @@ function MaterialDialog({ picking, context, productUnit, onAdd, afterClose }: {
     context={context} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} />;
 }
 
-function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, afterClose }: {
+function MaterialChooser({ kind: initialKind, initial, visible, context, productUnit, onAdd, afterClose }: {
   kind: ModelKind; initial?: PricePart; visible: boolean; context: ModelContext; productUnit: string;
   onAdd: (kind: ModelKind, part: PricePart) => void; afterClose: () => void;
 }) {
+  const [kind, setKind] = useState(initialKind);
   const catalog = usePriceCatalog(kind, context);
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
@@ -61,6 +63,15 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     restore.current = true;
     setPreview("");
   }
+  function changeKind(value: string) {
+    const next = modelKinds.find(category => category === value);
+    if (!next || next === kind) return;
+    setKind(next);
+    setChoice(undefined);
+    setQuantity("1");
+    setError("");
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }
   function select(record: PriceRecord) {
     if (choice?.id !== record.id) setQuantity("1");
     setChoice(record);
@@ -81,15 +92,21 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     });
   }
 
+  const resultList = <PriceCatalog key={kind} kind={kind} data={catalog} onOpen={open} />;
   return <DialogContent className="arc-workbench-theme price-drawer-picker" closeLabel="关闭选材"
-    title={item?.name ?? ("选择" + partLabels[kind])}
+    title={item?.name ?? (initial ? "选择" + partLabels[kind] : "添加附件")}
     description={item ? [item.code, item.specification].filter(Boolean).join(" · ") : kind === "accessory" ? "价格库 / " + priceLabels[kind] : undefined}
     onEscapeKeyDown={(event) => {
       if (previewId) { event.preventDefault(); closePreview(); }
     }}
     onCloseAutoFocus={(event) => { event.preventDefault(); afterClose(); }}>
     <div className="price-pick-results" ref={scroller} hidden={Boolean(item)}>
-      <PriceCatalog kind={kind} data={catalog} onOpen={open} />
+      {initial ? resultList : <Tabs value={kind} onValueChange={changeKind}>
+        <TabsList variant="workbench" aria-label="附件类别">
+          {modelKinds.map(category => <TabsTrigger key={category} value={category}>{partLabels[category]}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value={kind}>{resultList}</TabsContent>
+      </Tabs>}
     </div>
     {item && <>
       <div className="price-pick-header">
@@ -122,11 +139,11 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
   </DialogContent>;
 }
 
-export function QuotePartsList({ items, base, change, remove, invalid }: {
+export function QuotePartsList({ items, base, change, remove, invalid, empty = "暂无已选项" }: {
   invalid?: string[];
-  items: PricePart[]; base: string; change?: (item: PricePart) => void; remove?: (item: PricePart) => void;
+  items: PricePart[]; base: string; change?: (item: PricePart) => void; remove?: (item: PricePart) => void; empty?: string;
 }) {
-  if (!items.length) return <p className="price-material-empty">暂无已选项</p>;
+  if (!items.length) return <p className="price-material-empty">{empty}</p>;
   const complete = items.every((part) => part.price !== null);
   const subtotal = items.reduce((sum, part) => sum + (part.price === null ? 0 : Number(part.price) * part.perUnit), 0);
   return <>
@@ -154,33 +171,39 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
     ? { kind: "accessory", sequence: 1 } : undefined);
   const sequence = useRef(1);
   const trigger = useRef<HTMLElement>(null);
-  const accessoryTrigger = useRef<HTMLButtonElement>(null);
+  const addTrigger = useRef<HTMLButtonElement>(null);
   const data = parts ?? {};
-  const compatibility = useCompatibility(context, modelKinds.flatMap(k => data[k] ?? []), !!onChange);
+  const selected = modelKinds.flatMap(kind => data[kind] ?? []);
+  const compatibility = useCompatibility(context, selected, !!onChange);
+  const kindOf = (part: PricePart) => modelKinds.find(kind => data[kind]?.includes(part));
   function open(kind: ModelKind, initial?: PricePart) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPicking({ kind, initial, sequence: ++sequence.current });
   }
   return <div className="price-materials">
-    {onPreview && modelKinds.some(k=>data[k]?.length) &&
+    {onPreview && selected.length > 0 &&
       <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
-    {modelKinds.map((kind) => <section key={kind} aria-label={partLabels[kind]}>
+    <section aria-label="附件">
       <div className="price-material-heading">
-        <h3>{partLabels[kind]}</h3>
-        {onChange && <Button ref={kind === "accessory" ? accessoryTrigger : undefined} size="sm" variant="ghost" disabled={disabled} onClick={() => open(kind)}>
-          <Plus size={14} aria-hidden="true" />添加{partLabels[kind]}
+        <h3>附件</h3>
+        {onChange && <Button ref={addTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>
+          <Plus size={14} aria-hidden="true" />添加附件
         </Button>}
       </div>
-      <QuotePartsList invalid={compatibility.invalid} items={data[kind] ?? []} base={base}
-        change={onChange && !disabled ? (part) => open(kind, part) : undefined}
-        remove={onChange && !disabled ? (part) => onChange({
-          ...data, [kind]: data[kind]?.filter((entry) => entry.id !== part.id),
-        }) : undefined} />
-    </section>)}
+      <QuotePartsList invalid={compatibility.invalid} items={selected} base={base} empty="暂无附件"
+        change={onChange && !disabled ? part => {
+          const kind = kindOf(part);
+          if (kind) open(kind, part);
+        } : undefined}
+        remove={onChange && !disabled ? part => {
+          const kind = kindOf(part);
+          if (kind) onChange({ ...data, [kind]: data[kind]?.filter(entry => entry.id !== part.id) });
+        } : undefined} />
+    </section>
     {onChange && <Dialog open={Boolean(picking)} onOpenChange={(next) => { if (!next) setPicking(undefined); }}>
       <MaterialDialog picking={picking} context={context} productUnit={base}
-        afterClose={() => (trigger.current ?? accessoryTrigger.current)?.focus({ preventScroll: true })}
+        afterClose={() => (trigger.current ?? addTrigger.current)?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
           const opposite = kind === "accessory" ? "auxiliary" : "accessory";
           const replaced = picking?.initial?.id;

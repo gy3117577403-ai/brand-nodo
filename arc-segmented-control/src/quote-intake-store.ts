@@ -30,6 +30,7 @@ export interface DraftInput {
   customerId?: string | null;
   contactId?: string | null;
   customerSnapshot?: PartySnapshot;
+  customerCreatedForQuote?: boolean;
   source: string;
   project: IntakeSource | null;
   due: string;
@@ -114,7 +115,8 @@ export async function loadIntake(workspace: Workspace): Promise<DraftRecord[]> {
   } finally { db.close(); }
 }
 
-export type LinkedParty = Required<Pick<DraftInput, "customer" | "customerId" | "contactId" | "customerSnapshot">>;
+export type LinkedParty = Required<Pick<DraftInput, "customer" | "customerId" | "contactId" | "customerSnapshot">>
+  & Pick<DraftInput, "customerCreatedForQuote">;
 
 // Publish the reserved number only after the server has committed the customer and its link.
 // Read the latest record in the same write transaction to preserve files and lines edited in another tab.

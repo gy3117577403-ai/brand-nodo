@@ -8,6 +8,8 @@ import uuid
 import import_staff_directory as staff
 import messages_fixture
 import order_work as work
+import order_work_fixture
+import published_preview
 import quote_flow_fixture
 import selection_fixture
 import staff_directory_fixture
@@ -31,9 +33,12 @@ def ident():
     return str(uuid.uuid4())
 
 
-def create_people(db):
-    # This fixture creates a two-version quote, a delegated order and four types of conversation.
-    messages_fixture.prepare(db)
+def create_people(db, *, published=False):
+    if published:
+        order_work_fixture.seed_accounts(db)
+        messages_fixture.name_people(db)
+    else:
+        messages_fixture.prepare(db)
     wb.accounts.create(db, "cost", "顾清漪", "costing", "office", False, secrets.token_urlsafe(24), "dev")
     passwords = {}
     for old, (number, role) in USERS.items():
@@ -119,12 +124,16 @@ def seed(database, key):
     if database.exists():
         raise FileExistsError("只可在新建的开发库中初始化。")
     wb.init(database)
+    published = published_preview.SNAPSHOT.is_file()
     with closing(wb.connect(database)) as db, db:
-        passwords = create_people(db)
-        people = {p.username: p for p in work.roster(db).values()}
-        customers = directory(db, people)
+        passwords = create_people(db, published=published)
         db.execute("CREATE TABLE nodo_dev_workspace (workspace_key TEXT PRIMARY KEY)")
         db.execute("INSERT INTO nodo_dev_workspace VALUES (?)", (key,))
+        if published:
+            published_preview.restore(db)
+            return passwords
+        people = {p.username: p for p in work.roster(db).values()}
+        customers = directory(db, people)
     projects = ("装配线电控柜扩建", "配电室改造", "泵站控制箱配套", "仓储照明控制系统", "光伏并网柜改造", "变频柜扩容")
     for i, subject in enumerate(projects, 1):
         add_project(database, i, subject, customers[i], people)

@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS customer_unfiled_trash(
 CREATE TABLE IF NOT EXISTS quote_customer_links(
     company TEXT NOT NULL, request_id TEXT NOT NULL, actor TEXT NOT NULL,
     customer_id TEXT NOT NULL REFERENCES customers(id), changed_at TEXT NOT NULL,
-    fingerprint TEXT NOT NULL, customer_revision INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL, customer_revision INTEGER NOT NULL, created_customer INTEGER,
     PRIMARY KEY(company, request_id)
 );
 CREATE INDEX IF NOT EXISTS quote_customer_recent ON quote_customer_links(company, actor, changed_at);
@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS customer_import_sources(
     PRIMARY KEY(company,customer_id), UNIQUE(company,source_key), UNIQUE(company,batch,source_line)
 );
 """
+
+def ensure_schema(db):
+    columns = {column["name"] for column in db.execute("PRAGMA table_info(quote_customer_links)")}
+    if "created_customer" not in columns:
+        db.execute("ALTER TABLE quote_customer_links ADD COLUMN created_customer INTEGER")
+
 
 CHANGE_LABELS = {
     "name": "客户名称", "alias": "客户简称", "region": "地区", "taxId": "税号", "notes": "商务备注",

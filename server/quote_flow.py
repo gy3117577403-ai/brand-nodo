@@ -326,6 +326,14 @@ def followup_view(row):
     }
 
 
+def legacy_ae_quote(fields):
+    series = {
+        re.sub(r"_(?:SINGLE|DOUBLE)$", "", string(item.get("series") or item.get("model"), 100).upper())
+        for item in fields
+    }
+    return bool(series & {"JA", "JE"}) and "AE" not in series
+
+
 def version_view(db, row, detail=False):
     snapshot = json.loads(row["snapshot"])
     header = json.loads(row["header"])
@@ -362,6 +370,13 @@ def version_view(db, row, detail=False):
     if not selection and review:
         selection = json.loads(review["submitted_snapshot"])["lines"]
     kinds = {line["key"]: line["fields"].get("kind") for line in selection or []}
+    if selection:
+        configurations = [line["fields"] for line in selection]
+    else:
+        configurations = [json.loads(item["fields"]) for item in db.execute(
+            "SELECT fields FROM lines WHERE quote_id=?", (row["quote_id"],)
+        )]
+    legacy_ae = legacy_ae_quote(configurations)
     cabinet_count = cabinet_quantity([
         {"kind": kinds.get(line["lineId"]), "quantity": line["quantity"]} for line in snapshot["lines"]
     ])
@@ -370,6 +385,7 @@ def version_view(db, row, detail=False):
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
         **({"salesOrderId": sales_order["id"]} if sales_order else {}),
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
+        **({"legacyAEQuote": True} if legacy_ae else {}),
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
         "customerAlias": alias, "cabinetQuantity": cabinet_count,
         **({"customerId": header["customerId"]} if header.get("customerId") else {}),

@@ -14,7 +14,7 @@ PROFILES = [("001", "销售二", "sales", "office"), ("002", "工程一", "engin
 NUMBER = "PO-2612-048"
 
 
-def seed(db):
+def seed_accounts(db):
     password = secrets.token_urlsafe()
     for username, name, role, team in PROFILES:
         wb.accounts.create(db, username, name, role, team, False, password, "fixture")
@@ -23,7 +23,11 @@ def seed(db):
     supervisor = wb.accounts.find(db, "grid-supervisor")["id"]
     wb.accounts.grant_administrator(db, admin, "fixture")
     db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (supervisor,))
-    profiles = {p.username: p for p in work.roster(db).values()}
+    return {p.username: p for p in work.roster(db).values()}
+
+
+def seed(db):
+    profiles = seed_accounts(db)
     doc = quotation(db)
     flow = wb.quote_flow
     flow.import_approved_versions(db, wb.COMPANY, wb.OWNER, manifest(doc))

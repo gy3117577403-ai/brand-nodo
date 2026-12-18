@@ -10,6 +10,7 @@ from workspace_common import Problem, need, string
 
 
 FACE_PRICES = Path(__file__).resolve().parents[1] / "arc-segmented-control" / "src" / "price-experience-data.json"
+AE_FACE_SERIES = frozenset({"AE", "JA", "JE"})
 DIMENSIONS = (("width", "宽度"), ("height", "高度"), ("depth", "深度"))
 DECIMAL = re.compile(r"[0-9]{1,8}(?:\.[0-9]{1,8})?")
 CENT = Decimal("0.01")
@@ -27,10 +28,10 @@ def positive_field(fields, key, label):
     return Decimal(value)
 
 
-def reference_price(records, series, material, actual):
+def reference_price(records, material, actual):
     candidates = [row for row in records
-                  if row["series"] == series and material in row["material"].split("/")]
-    need(candidates, f"{series} 系列暂无 {material} 材质的柜体面价。")
+                  if row["series"] in AE_FACE_SERIES and material in row["material"].split("/")]
+    need(candidates, f"AE 系列暂无 {material} 材质的柜体面价。")
 
     def rank(row):
         reference = tuple(row[key] for key, _ in DIMENSIONS)
@@ -95,18 +96,18 @@ def calculate_sales(db, company, checked_rows):
             series = string(fields.get("series"), 100).upper()
             series = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series)
             need(series, "请选择产品系列。")
-            need(series in ("JA", "JE"), f"{series} 系列暂无柜体面价，当前支持 JA、JE。")
+            need(series in AE_FACE_SERIES, f"{series} 系列暂无柜体面价，当前支持 AE。")
             quantity = positive_field(fields, "quantity", "数量")
             need(quantity == int(quantity), "柜体数量须按台填写正整数。")
             actual = tuple(positive_field(fields, key, label) for key, label in DIMENSIONS)
             material = string(fields.get("material"), 100).upper()
             need(material, "请选择材质。")
-            base, reference = reference_price(records, series, material, actual)
+            base, reference = reference_price(records, material, actual)
             factor = Decimal(str(item["factor"]))
             cabinet_after_discount = money(base * factor)
             subtotal = cabinet_after_discount * quantity
             specification = " × ".join(format(value.normalize(), "f") for value in (actual[0], actual[2], actual[1]))
-            discounted.append(dict(lineId=line["key"], name="柜体", specification=f"{series} · {material} · 参考宽×高×深 {reference} mm",
+            discounted.append(dict(lineId=line["key"], name="柜体", specification=f"AE · {material} · 参考宽×高×深 {reference} mm",
                                    amount=float(subtotal)))
             unit = base
             mixed_discount = False
@@ -130,7 +131,7 @@ def calculate_sales(db, company, checked_rows):
                 mixed_discount |= not eligible
             details.append(dict(id=line["key"], number=line["number"], name=line["name"],
                                 specification=f"{specification} mm", material=material, unit="台", quantity=int(quantity),
-                                type=series, discount="partial" if mixed_discount else True,
+                                type="AE", discount="partial" if mixed_discount else True,
                                 unitPrice=float(unit), amount=float(subtotal)))
             price_audit[line["key"]] = dict(cabinetCents=int(base * 100),
                                             cabinetDiscountedCents=int(cabinet_after_discount * 100),

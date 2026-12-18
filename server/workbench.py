@@ -186,6 +186,7 @@ def init(path):
         with db:
             db.execute("BEGIN IMMEDIATE")
             messages.initialize(db, COMPANY)
+            customers.ensure_schema(db)
             price_library.ensure_schema(db)
             engineering.ensure_schema(db)
             engineering_drawings.ensure_schema(db)
@@ -264,10 +265,15 @@ def documents(db, qid):
         doc.pop("draftQuoteGenerated")
     doc["ownerId"] = quote["owner"]
     doc["hasOfficialVersion"] = has_official_version
+    if doc.get("customerId") and not review and not has_official_version:
+        doc["customerCreatedForQuote"] = quote_customers.created_for_quote(db, quote["company"], qid, quote["code"])
     customer_profile = customers.report_profile(db, quote["company"], doc.get("customerId"))
     doc["customerIndustry"] = customer_profile["industry"]
     doc["customerAlias"] = customer_profile["alias"]
-    doc["cabinetQuantity"] = quote_flow.cabinet_quantity([line["fields"] for line in lines])
+    configurations = [line["fields"] for line in lines]
+    doc["cabinetQuantity"] = quote_flow.cabinet_quantity(configurations)
+    if not review and not has_official_version and quote_flow.legacy_ae_quote(configurations):
+        doc["legacyAEQuote"] = True
     if review:
         snapshot = review_snapshot(doc)
         changed = snapshot != json.loads(review["previous_snapshot"])
@@ -408,7 +414,7 @@ def checked_fields(data, files, confirm):
         if confirm:
             need(fields["model"], "请选择该系列支持的门型。")
     series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", fields["model"])
-    doors = ("", "SINGLE", "DOUBLE", "LEFT_SINGLE", "RIGHT_SINGLE") if series in ("JA", "JE") else ("", "SINGLE", "DOUBLE")
+    doors = ("", "SINGLE", "DOUBLE", "LEFT_SINGLE", "RIGHT_SINGLE") if series in quick_quote.AE_FACE_SERIES else ("", "SINGLE", "DOUBLE")
     need(fields["frontDoor"] in doors, "门型选项无效。")
     need(fields["rearDoor"] in ("", "PANEL", "SINGLE", "DOUBLE"), "后门选项无效。")
     extras = data.get("extras", [])
@@ -797,7 +803,10 @@ def pricing_series(fields):
 
 def saved_product_discount(pricing, key, series):
     legacy = pricing.get("productDiscountFactors", {}).get(key, pricing.get("discountFactor"))
-    return pricing.get("seriesDiscountFactors", {}).get(series, legacy)
+    factors = pricing.get("seriesDiscountFactors", {})
+    if series in quick_quote.AE_FACE_SERIES and "AE" in factors:
+        return factors["AE"]
+    return factors.get(series, legacy)
 
 
 def review_snapshot(doc):
@@ -807,8 +816,8 @@ def review_snapshot(doc):
     series_factors = pricing.get("seriesDiscountFactors", {})
     for line in doc["lines"]:
         series = pricing_series(line["fields"])
-        if series in series_factors:
-            discounts[line["key"]] = series_factors[series]
+        if series in series_factors or (series in quick_quote.AE_FACE_SERIES and "AE" in series_factors):
+            discounts[line["key"]] = saved_product_discount(pricing, line["key"], series)
     return {
         "code": doc["code"], "customer": doc["customer"],
         **({"freightCents": freight} if freight else {}),
@@ -878,7 +887,7 @@ def require_review_editable(review):
 
 def check_sales_review_fields(fields):
     quote_bom.guard_price(fields)
-    need(fields.get("series") in {"JA", "JE"}, "请选择可核价的产品系列。")
+    need(fields.get("series") in quick_quote.AE_FACE_SERIES, "请选择可核价的产品系列。")
     need(bool(fields.get("material")), "请选择材质。")
     for key, label in quick_quote.DIMENSIONS:
         quick_quote.positive_field(fields, key, label)
@@ -1312,15 +1321,18 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
         need(not {"discountFactor", "productDiscountFactors"} & data.keys(), "请刷新页面后按系列保存折扣。", 409)
         series_by_line = {line["key"]: pricing_series(line["fields"]) for line in doc["lines"]}
         series_changes = data.get("seriesDiscountFactors", {})
-        need(isinstance(series_changes, dict) and set(series_changes) <= (set(series_by_line.values()) - {""}),
+        supported_series = set(series_by_line.values()) - {""}
+        if supported_series & quick_quote.AE_FACE_SERIES:
+            supported_series.add("AE")
+        need(isinstance(series_changes, dict) and set(series_changes) <= supported_series,
              "报价单的产品系列已变化，请核对选型后再保存。", 409)
         need(all(type(factor) in (int, float) and 0 <= factor <= 1 for factor in series_changes.values()),
              "系列折扣系数须在 0 到 1 之间。")
         if series_changes:
             pricing["seriesDiscountFactors"] = {**previous.get("seriesDiscountFactors", {}), **series_changes}
-            discount_changes = {key: series_changes[series] for key, series in series_by_line.items()
-                                if series in series_changes
-                                and series_changes[series] != saved_product_discount(previous, key, series)}
+            discount_changes = {key: factor for key, series in series_by_line.items()
+                                if (factor := saved_product_discount(pricing, key, series))
+                                != saved_product_discount(previous, key, series)}
     quote_flow.checked_freight_cents(quote_flow.draft_freight_total(pricing))
     if pricing == previous:
         return doc

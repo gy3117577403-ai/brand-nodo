@@ -1,0 +1,4483 @@
+{
+  "schemaVersion": 1,
+  "source": "NODO local preview 61201",
+  "members": [
+    "member:dev-admin",
+    "member:dev-cost",
+    "member:dev-lead",
+    "member:dev-other",
+    "member:dev-sales",
+    "member:dev-tech"
+  ],
+  "tables": {
+    "customers": [
+      {
+        "id": "16ce31b8-b9ca-469c-a050-b0831dcc8edb",
+        "company": "nodo",
+        "serial": 1,
+        "owner": "member:dev-sales",
+        "name_key": "岫汀装配",
+        "revision": 1,
+        "data": {
+          "name": "岫汀装配",
+          "alias": "",
+          "region": "云岭",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0001",
+          "category": "设备集成",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "乔墨",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "c86793c2-2d1e-4da9-8268-429d90b7e2d2",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "合作中",
+          "priority": true
+        }
+      },
+      {
+        "id": "f9ec1a81-926f-4b30-95ee-cf1865d5f0f6",
+        "company": "nodo",
+        "serial": 2,
+        "owner": "member:dev-sales",
+        "name_key": "北岫装配一组",
+        "revision": 1,
+        "data": {
+          "name": "北岫装配一组",
+          "alias": "",
+          "region": "月河",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0002",
+          "category": "钣金加工",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陆晓棠",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "defc3555-a947-4923-89c2-7ba45c544c27",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "合作中",
+          "priority": true
+        }
+      },
+      {
+        "id": "1a594db1-d06e-4a7d-b6fe-fb8644da1004",
+        "company": "nodo",
+        "serial": 3,
+        "owner": "member:dev-sales",
+        "name_key": "云砚成套协作组",
+        "revision": 1,
+        "data": {
+          "name": "云砚成套协作组",
+          "alias": "",
+          "region": "岚港",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0003",
+          "category": "电气成套",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陈宛",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "254e397a-a0e6-4edf-ae60-e55324323037",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "合作中",
+          "priority": false
+        }
+      },
+      {
+        "id": "86d79a08-ddb3-45a9-b3e2-e08553afdbc1",
+        "company": "nodo",
+        "serial": 4,
+        "owner": "member:dev-lead",
+        "name_key": "松涧机柜工坊",
+        "revision": 1,
+        "data": {
+          "name": "松涧机柜工坊",
+          "alias": "",
+          "region": "云岭",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0004",
+          "category": "设备集成",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "夏晴",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "446da6bd-869f-49b1-be19-03956c48447c",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "合作中",
+          "priority": false
+        }
+      },
+      {
+        "id": "69e1db10-a589-4a1d-806c-d8b6ab2ddb90",
+        "company": "nodo",
+        "serial": 5,
+        "owner": "member:dev-sales",
+        "name_key": "云栖技术协作站",
+        "revision": 1,
+        "data": {
+          "name": "云栖技术协作站",
+          "alias": "",
+          "region": "月河",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0005",
+          "category": "钣金加工",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "乔墨",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "c2bdc70a-65e6-4029-a53f-407dd079082d",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      },
+      {
+        "id": "ce82c64e-d5bf-40a9-82d8-daf49b9b5cde",
+        "company": "nodo",
+        "serial": 6,
+        "owner": "member:dev-lead",
+        "name_key": "杉屿钣金工坊",
+        "revision": 1,
+        "data": {
+          "name": "杉屿钣金工坊",
+          "alias": "",
+          "region": "岚港",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0006",
+          "category": "电气成套",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陆晓棠",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "de3891fb-dfd0-4a2f-be52-f22aa0adcced",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      },
+      {
+        "id": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+        "company": "nodo",
+        "serial": 7,
+        "owner": "member:dev-sales",
+        "name_key": "巡屿设备协作组",
+        "revision": 1,
+        "data": {
+          "name": "巡屿设备协作组",
+          "alias": "",
+          "region": "云岭",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0007",
+          "category": "设备集成",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陈宛",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "3c1cfa2c-7f2a-4966-95c7-d538e7b16062",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      },
+      {
+        "id": "8e53f9cc-2cfa-49a2-8804-76bb5b1f8c1a",
+        "company": "nodo",
+        "serial": 8,
+        "owner": "member:dev-lead",
+        "name_key": "长棠电控技术组",
+        "revision": 1,
+        "data": {
+          "name": "长棠电控技术组",
+          "alias": "",
+          "region": "月河",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0008",
+          "category": "钣金加工",
+          "sourceDepartment": "",
+          "contacts": [],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      },
+      {
+        "id": "b0ee4cb4-33e5-4b9b-8f2f-6f32e27ef6dc",
+        "company": "nodo",
+        "serial": 9,
+        "owner": "member:dev-sales",
+        "name_key": "辰岚装配组",
+        "revision": 1,
+        "data": {
+          "name": "辰岚装配组",
+          "alias": "",
+          "region": "岚港",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0009",
+          "category": "电气成套",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "乔墨",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "7393b708-6946-4ab8-8ef7-56653fcc512a",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      },
+      {
+        "id": "af43dd06-91e9-4494-b537-820598f4f9bf",
+        "company": "nodo",
+        "serial": 10,
+        "owner": "",
+        "name_key": "澄湾工装组",
+        "revision": 3,
+        "data": {
+          "name": "澄湾工装组",
+          "alias": "",
+          "region": "云岭",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0010",
+          "category": "设备集成",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陆晓棠",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "565f32ea-fb81-4497-9a91-f23678f282e0",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false,
+          "poolTeam": "office",
+          "claim": {
+            "id": "member:dev-sales",
+            "at": "2026-12-18T01:23:03.589392+00:00"
+          }
+        }
+      },
+      {
+        "id": "213f0e31-3d68-4bb2-831c-826b1e0d0462",
+        "company": "nodo",
+        "serial": 11,
+        "owner": "",
+        "name_key": "青峦配电组",
+        "revision": 2,
+        "data": {
+          "name": "青峦配电组",
+          "alias": "",
+          "region": "月河",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0011",
+          "category": "钣金加工",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "陈宛",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "e4583a58-834f-4fe1-982e-7b1a00c4106f",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false,
+          "poolTeam": "office"
+        }
+      },
+      {
+        "id": "ac9c1d1d-61f1-4231-84d5-15fb7529cffc",
+        "company": "nodo",
+        "serial": 12,
+        "owner": "member:dev-lead",
+        "name_key": "砚湾节能设备协作组",
+        "revision": 2,
+        "data": {
+          "name": "砚湾节能设备协作组",
+          "alias": "",
+          "region": "岚港",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "DC-0012",
+          "category": "电气成套",
+          "sourceDepartment": "",
+          "contacts": [
+            {
+              "name": "夏晴",
+              "role": "采购",
+              "phone": "",
+              "email": "",
+              "sourceId": "",
+              "department": "项目部",
+              "mobile": "",
+              "fax": "",
+              "notes": "",
+              "paused": false,
+              "id": "37b58de9-4543-4e80-b14d-2234c294be56",
+              "isDefault": true
+            }
+          ],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false,
+          "paused": true
+        }
+      },
+      {
+        "id": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+        "company": "nodo",
+        "serial": 13,
+        "owner": "member:dev-sales",
+        "name_key": "123",
+        "revision": 1,
+        "data": {
+          "name": "123",
+          "alias": "",
+          "region": "",
+          "taxId": "",
+          "notes": "",
+          "sourceCode": "",
+          "category": "",
+          "sourceDepartment": "",
+          "contacts": [],
+          "addresses": [],
+          "business": {
+            "invoiceTitle": "",
+            "invoicePhone": "",
+            "bank": "",
+            "bankAccount": "",
+            "bankAddress": "",
+            "taxMethod": "",
+            "taxRate": "",
+            "paymentMethod": "",
+            "creditTerm": "",
+            "creditLimit": "",
+            "statementDay": ""
+          },
+          "assistants": [],
+          "coordinator": "",
+          "status": "跟进中",
+          "priority": false
+        }
+      }
+    ],
+    "customer_changes": [
+      {
+        "company": "nodo",
+        "customer_id": "16ce31b8-b9ca-469c-a050-b0831dcc8edb",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "f9ec1a81-926f-4b30-95ee-cf1865d5f0f6",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "1a594db1-d06e-4a7d-b6fe-fb8644da1004",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "86d79a08-ddb3-45a9-b3e2-e08553afdbc1",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "69e1db10-a589-4a1d-806c-d8b6ab2ddb90",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "ce82c64e-d5bf-40a9-82d8-daf49b9b5cde",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.588395+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "8e53f9cc-2cfa-49a2-8804-76bb5b1f8c1a",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "b0ee4cb4-33e5-4b9b-8f2f-6f32e27ef6dc",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "af43dd06-91e9-4494-b537-820598f4f9bf",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "af43dd06-91e9-4494-b537-820598f4f9bf",
+        "revision": 2,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "转入公海 · 姜知衡"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "af43dd06-91e9-4494-b537-820598f4f9bf",
+        "revision": 3,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "申请认领 · 沈砚秋"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "213f0e31-3d68-4bb2-831c-826b1e0d0462",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "213f0e31-3d68-4bb2-831c-826b1e0d0462",
+        "revision": 2,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "转入公海 · 姜知衡"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "ac9c1d1d-61f1-4231-84d5-15fb7529cffc",
+        "revision": 1,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "建立档案"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "ac9c1d1d-61f1-4231-84d5-15fb7529cffc",
+        "revision": 2,
+        "recorded_at": "2026-12-18T01:23:03.589392+00:00",
+        "fields": [
+          "停用客户 · 姜知衡"
+        ]
+      },
+      {
+        "company": "nodo",
+        "customer_id": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+        "revision": 1,
+        "recorded_at": "2026-12-18T03:18:24.539592+00:00",
+        "fields": [
+          "建立档案",
+          "沈砚秋 · 报价 S00044"
+        ]
+      }
+    ],
+    "quotes": [
+      {
+        "id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00048",
+        "header": {
+          "code": "S00048",
+          "customer": "岫汀装配",
+          "subject": "AE-202 双门控制柜配套",
+          "due": "2026-12-18",
+          "source": "客户来图",
+          "owner": "林予安",
+          "company": "NODO",
+          "createdAt": "2026-12-04T02:15:00Z",
+          "originInquiryId": "",
+          "project": null,
+          "id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+          "companyId": "nodo",
+          "ownerId": "lin"
+        }
+      },
+      {
+        "id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00049",
+        "header": {
+          "code": "S00049",
+          "customer": "北岫装配一组",
+          "subject": "装配线电控柜扩建",
+          "due": "2026-12-21",
+          "source": "客户来图",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.601773+00:00",
+          "customerId": "f9ec1a81-926f-4b30-95ee-cf1865d5f0f6",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00002",
+            "name": "北岫装配一组",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00050",
+        "header": {
+          "code": "S00050",
+          "customer": "云砚成套协作组",
+          "subject": "配电室改造",
+          "due": "2026-12-22",
+          "source": "客户来图",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.628716+00:00",
+          "customerId": "1a594db1-d06e-4a7d-b6fe-fb8644da1004",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00003",
+            "name": "云砚成套协作组",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "company": "nodo",
+        "owner": "member:dev-lead",
+        "code": "S00051",
+        "header": {
+          "code": "S00051",
+          "customer": "松涧机柜工坊",
+          "subject": "泵站控制箱配套",
+          "due": "2026-12-23",
+          "source": "客户来图",
+          "owner": "林映川",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.644376+00:00",
+          "customerId": "86d79a08-ddb3-45a9-b3e2-e08553afdbc1",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00004",
+            "name": "松涧机柜工坊",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+          "companyId": "nodo",
+          "ownerId": "member:dev-lead"
+        }
+      },
+      {
+        "id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00052",
+        "header": {
+          "code": "S00052",
+          "customer": "云栖技术协作站",
+          "subject": "仓储照明控制系统",
+          "due": "2026-12-24",
+          "source": "客户来图",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.658551+00:00",
+          "customerId": "69e1db10-a589-4a1d-806c-d8b6ab2ddb90",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00005",
+            "name": "云栖技术协作站",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "company": "nodo",
+        "owner": "member:dev-lead",
+        "code": "S00053",
+        "header": {
+          "code": "S00053",
+          "customer": "杉屿钣金工坊",
+          "subject": "光伏并网柜改造",
+          "due": "2026-12-25",
+          "source": "客户来图",
+          "owner": "林映川",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.670561+00:00",
+          "customerId": "ce82c64e-d5bf-40a9-82d8-daf49b9b5cde",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00006",
+            "name": "杉屿钣金工坊",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+          "companyId": "nodo",
+          "ownerId": "member:dev-lead"
+        }
+      },
+      {
+        "id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00054",
+        "header": {
+          "code": "S00054",
+          "customer": "巡屿设备协作组",
+          "subject": "变频柜扩容",
+          "due": "2026-12-26",
+          "source": "客户来图",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-13T01:23:03.683887+00:00",
+          "customerId": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00007",
+            "name": "巡屿设备协作组",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "938bfb93-642c-456b-8b39-24f64d219254",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "0048d08b-2f73-421c-a14b-510070878dfa",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00044",
+        "header": {
+          "code": "S00044",
+          "customer": "巡屿设备协作组",
+          "subject": "机柜1",
+          "due": "",
+          "source": "",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-18T01:24:56.065Z",
+          "customerId": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+          "contactId": "3c1cfa2c-7f2a-4966-95c7-d538e7b16062",
+          "customerSnapshot": {
+            "code": "KH-00007",
+            "name": "巡屿设备协作组",
+            "contact": {
+              "id": "3c1cfa2c-7f2a-4966-95c7-d538e7b16062",
+              "name": "陈宛",
+              "role": "采购",
+              "phone": "",
+              "mobile": "",
+              "email": "",
+              "department": "项目部",
+              "isDefault": true
+            },
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "0048d08b-2f73-421c-a14b-510070878dfa",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales",
+          "draftQuoteOutput": {
+            "revision": 2,
+            "edits": {},
+            "productFreightCents": {
+              "21cfa475-e71f-4038-b8f2-ca9d38abffe7": 3000
+            },
+            "seriesDiscountFactors": {
+              "JA": 0.5
+            }
+          }
+        }
+      },
+      {
+        "id": "382d8b3f-f05d-4b69-a3df-84b62d10b769",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00055",
+        "header": {
+          "code": "S00055",
+          "customer": "123",
+          "subject": "机柜1",
+          "due": "",
+          "source": "",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-18T03:18:24.534Z",
+          "customerId": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00013",
+            "name": "123",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "382d8b3f-f05d-4b69-a3df-84b62d10b769",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "6d7f7c09-2a02-465c-b279-3d1af6996366",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00045",
+        "header": {
+          "code": "S00045",
+          "customer": "123",
+          "subject": "1",
+          "due": "",
+          "source": "",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-18T03:32:59.136Z",
+          "customerId": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+          "contactId": null,
+          "customerSnapshot": {
+            "code": "KH-00013",
+            "name": "123",
+            "contact": null,
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "6d7f7c09-2a02-465c-b279-3d1af6996366",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales"
+        }
+      },
+      {
+        "id": "25ad44e5-4d9b-4c05-99a1-e6cc2c35cd22",
+        "company": "nodo",
+        "owner": "member:dev-sales",
+        "code": "S00046",
+        "header": {
+          "code": "S00046",
+          "customer": "巡屿设备协作组",
+          "subject": "1",
+          "due": "",
+          "source": "",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "createdAt": "2026-12-18T03:48:45.435Z",
+          "customerId": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+          "contactId": "3c1cfa2c-7f2a-4966-95c7-d538e7b16062",
+          "customerSnapshot": {
+            "code": "KH-00007",
+            "name": "巡屿设备协作组",
+            "contact": {
+              "id": "3c1cfa2c-7f2a-4966-95c7-d538e7b16062",
+              "name": "陈宛",
+              "role": "采购",
+              "phone": "",
+              "mobile": "",
+              "email": "",
+              "department": "项目部",
+              "isDefault": true
+            },
+            "addresses": []
+          },
+          "originInquiryId": "",
+          "project": null,
+          "id": "25ad44e5-4d9b-4c05-99a1-e6cc2c35cd22",
+          "companyId": "nodo",
+          "ownerId": "member:dev-sales",
+          "draftQuoteOutput": {
+            "revision": 2,
+            "edits": {},
+            "productFreightCents": {
+              "8c4affdc-8e57-4b72-b9fb-37e81acec26e": 3000
+            },
+            "seriesDiscountFactors": {
+              "AE": 0.5
+            }
+          }
+        }
+      }
+    ],
+    "office_quote_teams": [
+      {
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "team": "office"
+      },
+      {
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "team": "office"
+      },
+      {
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "team": "office"
+      },
+      {
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "team": "office"
+      },
+      {
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "team": "office"
+      },
+      {
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "team": "office"
+      },
+      {
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "team": "office"
+      },
+      {
+        "quote_id": "0048d08b-2f73-421c-a14b-510070878dfa",
+        "team": "office"
+      },
+      {
+        "quote_id": "382d8b3f-f05d-4b69-a3df-84b62d10b769",
+        "team": "office"
+      },
+      {
+        "quote_id": "6d7f7c09-2a02-465c-b279-3d1af6996366",
+        "team": "office"
+      },
+      {
+        "quote_id": "25ad44e5-4d9b-4c05-99a1-e6cc2c35cd22",
+        "team": "office"
+      }
+    ],
+    "lines": [
+      {
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "id": "cd46c815-e336-5023-8ca0-913f4bddceef",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "AE-202",
+          "width": "1000",
+          "depth": "350",
+          "height": "850",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "喷粉",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:02.443+00:00"
+      },
+      {
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "id": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "sheet",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:02.443+00:00"
+      },
+      {
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "id": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "AE-202",
+          "width": "1000",
+          "depth": "350",
+          "height": "850",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "喷粉",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.605+00:00"
+      },
+      {
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "id": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "sheet",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.605+00:00"
+      },
+      {
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "id": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "AE-202",
+          "width": "1000",
+          "depth": "350",
+          "height": "850",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "喷粉",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.631+00:00"
+      },
+      {
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "id": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "sheet",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.631+00:00"
+      },
+      {
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "id": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "AE-202",
+          "width": "1000",
+          "depth": "350",
+          "height": "850",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "喷粉",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.646+00:00"
+      },
+      {
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "id": "6879b096-ef28-497f-9e2c-66434bdd2180",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "sheet",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "submitted",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.646+00:00"
+      },
+      {
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "id": "94f21a9c-76e1-405c-b4c9-da1dce9368ff",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.659+00:00"
+      },
+      {
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "id": "26d47bee-a61d-4767-b9fa-ccfed4101610",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.659+00:00"
+      },
+      {
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "id": "e9f62f9e-5248-410f-a8f8-9cf1d9a6f73d",
+        "ordinal": 3,
+        "seed": {
+          "name": "线槽固定支架",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "revisionLabel": "",
+          "number": 3
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.660+00:00"
+      },
+      {
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "id": "9bec95f8-9a80-497d-9806-b2ad44a953c5",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.673+00:00"
+      },
+      {
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "id": "37966da9-c2dd-4712-b0af-9e0ec67ad874",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.673+00:00"
+      },
+      {
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "id": "ec793b1d-74e7-4691-89a1-6c95dafdce21",
+        "ordinal": 3,
+        "seed": {
+          "name": "线槽固定支架",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "revisionLabel": "",
+          "number": 3
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.673+00:00"
+      },
+      {
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "id": "fbfdca72-8aa8-4a67-9bbb-0e08f98e7b19",
+        "ordinal": 1,
+        "seed": {
+          "name": "AE-202 双门控制柜",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "revisionLabel": "B2",
+          "number": 1
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "2",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "2.0",
+          "finish": "",
+          "color": "",
+          "requirements": "喷粉，柜体高度不含底座。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.686+00:00"
+      },
+      {
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "id": "4fdea371-41f7-4141-bb93-efea5302bec3",
+        "ordinal": 2,
+        "seed": {
+          "name": "端子安装板",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "requirements": "补齐孔位后核对折弯边。",
+          "revisionLabel": "A1",
+          "number": 2
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "4",
+          "unit": "件",
+          "material": "SPCC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "补齐孔位后核对折弯边。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.686+00:00"
+      },
+      {
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "id": "a1878055-f744-4eb3-9cda-72bd458b8c26",
+        "ordinal": 3,
+        "seed": {
+          "name": "线槽固定支架",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "revisionLabel": "",
+          "number": 3
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "8",
+          "unit": "件",
+          "material": "SECC",
+          "thickness": "1.5",
+          "finish": "",
+          "color": "",
+          "requirements": "激光切割、折弯、去毛刺。",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T01:23:03.686+00:00"
+      },
+      {
+        "quote_id": "0048d08b-2f73-421c-a14b-510070878dfa",
+        "id": "21cfa475-e71f-4038-b8f2-ca9d38abffe7",
+        "ordinal": 1,
+        "seed": {
+          "name": "机柜1",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "requirements": "",
+          "revisionLabel": "",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "JA_SINGLE",
+          "width": "300",
+          "depth": "400",
+          "height": "500",
+          "quantity": "1",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "1.5",
+          "finish": "橘纹",
+          "color": "RAL7035",
+          "requirements": "",
+          "drawingNo": "",
+          "frontDoor": "RIGHT_SINGLE",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "series": "JA",
+          "variantCode": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": "仿威图JA箱，碳钢板，喷塑RAL7035浅灰橘纹，柜体1.5mm，门板2mm。前右单门。"
+        },
+        "status": "confirmed",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T01:26:04.413+00:00"
+      },
+      {
+        "quote_id": "382d8b3f-f05d-4b69-a3df-84b62d10b769",
+        "id": "334daea1-d54d-4925-9ab3-61c65bb60153",
+        "ordinal": 1,
+        "seed": {
+          "name": "机柜1",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "requirements": "",
+          "revisionLabel": "",
+          "number": 1
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "finish": "",
+          "color": "",
+          "requirements": "",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T03:18:29.457+00:00"
+      },
+      {
+        "quote_id": "6d7f7c09-2a02-465c-b279-3d1af6996366",
+        "id": "ad4a1d6f-1d6a-481f-9e2f-e2b3b291c32f",
+        "ordinal": 1,
+        "seed": {
+          "name": "1",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "requirements": "",
+          "revisionLabel": "",
+          "number": 1
+        },
+        "fields": {
+          "kind": "",
+          "model": "",
+          "width": "",
+          "depth": "",
+          "height": "",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "finish": "",
+          "color": "",
+          "requirements": "",
+          "drawingNo": "",
+          "frontDoor": "",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "extras": [],
+          "evidence": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": ""
+        },
+        "status": "draft",
+        "revision": 0,
+        "reason": "",
+        "updated": "2026-12-18T03:33:02.160+00:00"
+      },
+      {
+        "quote_id": "25ad44e5-4d9b-4c05-99a1-e6cc2c35cd22",
+        "id": "8c4affdc-8e57-4b72-b9fb-37e81acec26e",
+        "ordinal": 1,
+        "seed": {
+          "name": "1",
+          "quantity": "1",
+          "unit": "件",
+          "material": "",
+          "thickness": "",
+          "requirements": "",
+          "revisionLabel": "",
+          "number": 1
+        },
+        "fields": {
+          "kind": "cabinet",
+          "model": "AE_SINGLE",
+          "width": "300",
+          "depth": "400",
+          "height": "500",
+          "quantity": "1",
+          "unit": "台",
+          "material": "SECC",
+          "thickness": "1.5",
+          "finish": "平光",
+          "color": "RAL7035",
+          "requirements": "",
+          "drawingNo": "",
+          "frontDoor": "LEFT_SINGLE",
+          "rearDoor": "",
+          "baseHeight": "",
+          "structure": "",
+          "doorHinge": "",
+          "series": "AE",
+          "variantCode": "",
+          "extras": [],
+          "evidence": {},
+          "catalogParts": {},
+          "sheetStock": {},
+          "quoteRemarkManual": false,
+          "quoteRemark": "仿威图AE柜，碳钢板，喷塑RAL7035浅灰平光，柜体1.5mm，门板2mm。前左单门。"
+        },
+        "status": "confirmed",
+        "revision": 1,
+        "reason": "",
+        "updated": "2026-12-18T03:49:14.172+00:00"
+      }
+    ],
+    "files": [
+      {
+        "id": "02da769f-3f6a-4f5a-8936-6778a98d3c20",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "line_id": "cd46c815-e336-5023-8ca0-913f4bddceef",
+        "meta": {
+          "id": "02da769f-3f6a-4f5a-8936-6778a98d3c20",
+          "name": "AE-202-A0.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "aadc0391-c844-4330-8340-e75dca1a75fb",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "line_id": "cd46c815-e336-5023-8ca0-913f4bddceef",
+        "meta": {
+          "id": "aadc0391-c844-4330-8340-e75dca1a75fb",
+          "name": "AE-202-B1.pdf",
+          "size": 4531,
+          "revisionLabel": "B2",
+          "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+        },
+        "content": "b1-review"
+      },
+      {
+        "id": "1adac5c6-3010-4e8d-a275-9ebfb5a3a475",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "line_id": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+        "meta": {
+          "id": "1adac5c6-3010-4e8d-a275-9ebfb5a3a475",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "463555f5-fe08-4e60-a201-1c921addb4a1",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "line_id": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+        "meta": {
+          "id": "463555f5-fe08-4e60-a201-1c921addb4a1",
+          "name": "AE-202-A0.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "19383061-e282-44ce-926a-470972cdb827",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "line_id": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+        "meta": {
+          "id": "19383061-e282-44ce-926a-470972cdb827",
+          "name": "AE-202-B1.pdf",
+          "size": 4531,
+          "revisionLabel": "B2",
+          "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+        },
+        "content": "b1-review"
+      },
+      {
+        "id": "7b23b284-8fdf-4f12-8a96-d8b893b94270",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "line_id": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+        "meta": {
+          "id": "7b23b284-8fdf-4f12-8a96-d8b893b94270",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "99df2b89-4c54-4150-b941-f6903eee1005",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "line_id": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+        "meta": {
+          "id": "99df2b89-4c54-4150-b941-f6903eee1005",
+          "name": "AE-202-A0.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "09a04ac5-055a-4ffc-9717-1d4090eaa51c",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "line_id": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+        "meta": {
+          "id": "09a04ac5-055a-4ffc-9717-1d4090eaa51c",
+          "name": "AE-202-B1.pdf",
+          "size": 4531,
+          "revisionLabel": "B2",
+          "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+        },
+        "content": "b1-review"
+      },
+      {
+        "id": "64013672-4535-4f37-b52b-d441e7eae624",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "line_id": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+        "meta": {
+          "id": "64013672-4535-4f37-b52b-d441e7eae624",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "c37e8b60-29e6-41cc-a36f-66b7ad181280",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "line_id": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+        "meta": {
+          "id": "c37e8b60-29e6-41cc-a36f-66b7ad181280",
+          "name": "AE-202-A0.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "4fe1c40b-1246-4640-8bb8-3f69bc64e28b",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "line_id": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+        "meta": {
+          "id": "4fe1c40b-1246-4640-8bb8-3f69bc64e28b",
+          "name": "AE-202-B1.pdf",
+          "size": 4531,
+          "revisionLabel": "B2",
+          "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+        },
+        "content": "b1-review"
+      },
+      {
+        "id": "e15e4307-083d-49f6-abc7-aa9109d24851",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "line_id": "6879b096-ef28-497f-9e2c-66434bdd2180",
+        "meta": {
+          "id": "e15e4307-083d-49f6-abc7-aa9109d24851",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "35b8969d-f89d-467a-81d4-56fd051b3b63",
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "line_id": "94f21a9c-76e1-405c-b4c9-da1dce9368ff",
+        "meta": {
+          "id": "35b8969d-f89d-467a-81d4-56fd051b3b63",
+          "name": "AE-202-GA.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "42fa3f28-4747-4481-94eb-85dbe2abbba8",
+        "quote_id": "ebd7806b-92d9-4562-9233-a91db9c1eed3",
+        "line_id": "26d47bee-a61d-4767-b9fa-ccfed4101610",
+        "meta": {
+          "id": "42fa3f28-4747-4481-94eb-85dbe2abbba8",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "b0e11821-4ce6-4108-b24c-38ea318d5ad3",
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "line_id": "9bec95f8-9a80-497d-9806-b2ad44a953c5",
+        "meta": {
+          "id": "b0e11821-4ce6-4108-b24c-38ea318d5ad3",
+          "name": "AE-202-GA.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "93fe948c-fffb-4e05-9ae0-77235b0604cb",
+        "quote_id": "864e3f75-181c-456c-b862-0b3e09abe39f",
+        "line_id": "37966da9-c2dd-4712-b0af-9e0ec67ad874",
+        "meta": {
+          "id": "93fe948c-fffb-4e05-9ae0-77235b0604cb",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      },
+      {
+        "id": "9697e1dd-3c39-4f28-b252-97165ad88fed",
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "line_id": "fbfdca72-8aa8-4a67-9bbb-0e08f98e7b19",
+        "meta": {
+          "id": "9697e1dd-3c39-4f28-b252-97165ad88fed",
+          "name": "AE-202-GA.pdf",
+          "size": 4518,
+          "revisionLabel": "B2",
+          "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+        },
+        "content": "assembly:B2"
+      },
+      {
+        "id": "371bd8b0-fd4b-4fbf-8c76-e8f3bd49ec1a",
+        "quote_id": "938bfb93-642c-456b-8b39-24f64d219254",
+        "line_id": "4fdea371-41f7-4141-bb93-efea5302bec3",
+        "meta": {
+          "id": "371bd8b0-fd4b-4fbf-8c76-e8f3bd49ec1a",
+          "name": "端子安装板.dxf",
+          "size": 34,
+          "revisionLabel": "A1",
+          "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+        },
+        "content": "dxf"
+      }
+    ],
+    "costing": [
+      {
+        "id": "8c036a38-8b98-4298-a719-eac6ad7e546a",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "line_id": "cd46c815-e336-5023-8ca0-913f4bddceef",
+        "revision": 1,
+        "snapshot": {
+          "id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+          "code": "S00048",
+          "customer": "岫汀装配",
+          "subject": "AE-202 双门控制柜配套",
+          "owner": "林予安",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-18",
+          "line": {
+            "name": "AE-202 双门控制柜",
+            "quantity": "2",
+            "unit": "台",
+            "material": "SECC",
+            "thickness": "2.0",
+            "requirements": "喷粉，柜体高度不含底座。",
+            "revisionLabel": "B2",
+            "number": 1,
+            "key": "cd46c815-e336-5023-8ca0-913f4bddceef",
+            "fields": {
+              "kind": "cabinet",
+              "model": "AE-202",
+              "width": "1000",
+              "depth": "350",
+              "height": "850",
+              "quantity": "2",
+              "unit": "台",
+              "material": "SECC",
+              "thickness": "2.0",
+              "finish": "喷粉",
+              "color": "",
+              "requirements": "喷粉，柜体高度不含底座。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "sheetStock": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:02.442+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "02da769f-3f6a-4f5a-8936-6778a98d3c20",
+                "name": "AE-202-A0.pdf",
+                "size": 4518,
+                "revisionLabel": "B2",
+                "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+              },
+              {
+                "id": "aadc0391-c844-4330-8340-e75dca1a75fb",
+                "name": "AE-202-B1.pdf",
+                "size": 4531,
+                "revisionLabel": "B2",
+                "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+              }
+            ]
+          },
+          "receipt": "8c036a38-8b98-4298-a719-eac6ad7e546a",
+          "received": "2026-12-18T01:23:02.443+00:00",
+          "receiver": "核算岗",
+          "standardParts": [
+            {
+              "code": "30209000001",
+              "name": "AE 箱铰链配件",
+              "perUnit": 6
+            },
+            {
+              "code": "30215000004",
+              "name": "双门密封胶",
+              "perUnit": 2
+            },
+            {
+              "code": "30104000002",
+              "name": "MS821 大锁",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000155",
+              "name": "配套锁杆（155）",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000156",
+              "name": "配套锁杆（156）",
+              "perUnit": 1
+            }
+          ],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:02.443+00:00"
+      },
+      {
+        "id": "adfe4d7f-7e5b-4f5c-919e-24b1b585f56d",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "line_id": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+        "revision": 1,
+        "snapshot": {
+          "id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+          "code": "S00048",
+          "customer": "岫汀装配",
+          "subject": "AE-202 双门控制柜配套",
+          "owner": "林予安",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-18",
+          "line": {
+            "name": "端子安装板",
+            "quantity": "4",
+            "unit": "件",
+            "material": "SPCC",
+            "thickness": "1.5",
+            "requirements": "补齐孔位后核对折弯边。",
+            "revisionLabel": "A1",
+            "number": 2,
+            "key": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+            "fields": {
+              "kind": "sheet",
+              "model": "",
+              "width": "",
+              "depth": "",
+              "height": "",
+              "quantity": "4",
+              "unit": "件",
+              "material": "SPCC",
+              "thickness": "1.5",
+              "finish": "",
+              "color": "",
+              "requirements": "补齐孔位后核对折弯边。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:02.443+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "1adac5c6-3010-4e8d-a275-9ebfb5a3a475",
+                "name": "端子安装板.dxf",
+                "size": 34,
+                "revisionLabel": "A1",
+                "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+              }
+            ]
+          },
+          "receipt": "adfe4d7f-7e5b-4f5c-919e-24b1b585f56d",
+          "received": "2026-12-18T01:23:02.443+00:00",
+          "receiver": "核算岗",
+          "standardParts": [],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:02.443+00:00"
+      },
+      {
+        "id": "d424f63f-3a58-46c7-ae68-13ba2a797282",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "line_id": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+        "revision": 1,
+        "snapshot": {
+          "id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+          "code": "S00049",
+          "customer": "北岫装配一组",
+          "customerId": "f9ec1a81-926f-4b30-95ee-cf1865d5f0f6",
+          "contactId": null,
+          "subject": "装配线电控柜扩建",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-21",
+          "line": {
+            "name": "AE-202 双门控制柜",
+            "quantity": "2",
+            "unit": "台",
+            "material": "SECC",
+            "thickness": "2.0",
+            "requirements": "喷粉，柜体高度不含底座。",
+            "revisionLabel": "B2",
+            "number": 1,
+            "key": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+            "fields": {
+              "kind": "cabinet",
+              "model": "AE-202",
+              "width": "1000",
+              "depth": "350",
+              "height": "850",
+              "quantity": "2",
+              "unit": "台",
+              "material": "SECC",
+              "thickness": "2.0",
+              "finish": "喷粉",
+              "color": "",
+              "requirements": "喷粉，柜体高度不含底座。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "sheetStock": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.604+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "463555f5-fe08-4e60-a201-1c921addb4a1",
+                "name": "AE-202-A0.pdf",
+                "size": 4518,
+                "revisionLabel": "B2",
+                "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+              },
+              {
+                "id": "19383061-e282-44ce-926a-470972cdb827",
+                "name": "AE-202-B1.pdf",
+                "size": 4531,
+                "revisionLabel": "B2",
+                "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+              }
+            ]
+          },
+          "receipt": "d424f63f-3a58-46c7-ae68-13ba2a797282",
+          "received": "2026-12-18T01:23:03.605+00:00",
+          "receiver": "核算岗",
+          "standardParts": [
+            {
+              "code": "30209000001",
+              "name": "AE 箱铰链配件",
+              "perUnit": 6
+            },
+            {
+              "code": "30215000004",
+              "name": "双门密封胶",
+              "perUnit": 2
+            },
+            {
+              "code": "30104000002",
+              "name": "MS821 大锁",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000155",
+              "name": "配套锁杆（155）",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000156",
+              "name": "配套锁杆（156）",
+              "perUnit": 1
+            }
+          ],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.605+00:00"
+      },
+      {
+        "id": "e877afdc-f12d-44c6-b54a-4074712f33b5",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "line_id": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+        "revision": 1,
+        "snapshot": {
+          "id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+          "code": "S00049",
+          "customer": "北岫装配一组",
+          "customerId": "f9ec1a81-926f-4b30-95ee-cf1865d5f0f6",
+          "contactId": null,
+          "subject": "装配线电控柜扩建",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-21",
+          "line": {
+            "name": "端子安装板",
+            "quantity": "4",
+            "unit": "件",
+            "material": "SPCC",
+            "thickness": "1.5",
+            "requirements": "补齐孔位后核对折弯边。",
+            "revisionLabel": "A1",
+            "number": 2,
+            "key": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+            "fields": {
+              "kind": "sheet",
+              "model": "",
+              "width": "",
+              "depth": "",
+              "height": "",
+              "quantity": "4",
+              "unit": "件",
+              "material": "SPCC",
+              "thickness": "1.5",
+              "finish": "",
+              "color": "",
+              "requirements": "补齐孔位后核对折弯边。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.605+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "7b23b284-8fdf-4f12-8a96-d8b893b94270",
+                "name": "端子安装板.dxf",
+                "size": 34,
+                "revisionLabel": "A1",
+                "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+              }
+            ]
+          },
+          "receipt": "e877afdc-f12d-44c6-b54a-4074712f33b5",
+          "received": "2026-12-18T01:23:03.605+00:00",
+          "receiver": "核算岗",
+          "standardParts": [],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.605+00:00"
+      },
+      {
+        "id": "13bca9bd-4708-421d-be87-30807b3c249d",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "line_id": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+        "revision": 1,
+        "snapshot": {
+          "id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+          "code": "S00050",
+          "customer": "云砚成套协作组",
+          "customerId": "1a594db1-d06e-4a7d-b6fe-fb8644da1004",
+          "contactId": null,
+          "subject": "配电室改造",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-22",
+          "line": {
+            "name": "AE-202 双门控制柜",
+            "quantity": "2",
+            "unit": "台",
+            "material": "SECC",
+            "thickness": "2.0",
+            "requirements": "喷粉，柜体高度不含底座。",
+            "revisionLabel": "B2",
+            "number": 1,
+            "key": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+            "fields": {
+              "kind": "cabinet",
+              "model": "AE-202",
+              "width": "1000",
+              "depth": "350",
+              "height": "850",
+              "quantity": "2",
+              "unit": "台",
+              "material": "SECC",
+              "thickness": "2.0",
+              "finish": "喷粉",
+              "color": "",
+              "requirements": "喷粉，柜体高度不含底座。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "sheetStock": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.630+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "99df2b89-4c54-4150-b941-f6903eee1005",
+                "name": "AE-202-A0.pdf",
+                "size": 4518,
+                "revisionLabel": "B2",
+                "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+              },
+              {
+                "id": "09a04ac5-055a-4ffc-9717-1d4090eaa51c",
+                "name": "AE-202-B1.pdf",
+                "size": 4531,
+                "revisionLabel": "B2",
+                "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+              }
+            ]
+          },
+          "receipt": "13bca9bd-4708-421d-be87-30807b3c249d",
+          "received": "2026-12-18T01:23:03.631+00:00",
+          "receiver": "核算岗",
+          "standardParts": [
+            {
+              "code": "30209000001",
+              "name": "AE 箱铰链配件",
+              "perUnit": 6
+            },
+            {
+              "code": "30215000004",
+              "name": "双门密封胶",
+              "perUnit": 2
+            },
+            {
+              "code": "30104000002",
+              "name": "MS821 大锁",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000155",
+              "name": "配套锁杆（155）",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000156",
+              "name": "配套锁杆（156）",
+              "perUnit": 1
+            }
+          ],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.631+00:00"
+      },
+      {
+        "id": "ec70f3d9-d6fd-4afa-80e7-2b8cce879105",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "line_id": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+        "revision": 1,
+        "snapshot": {
+          "id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+          "code": "S00050",
+          "customer": "云砚成套协作组",
+          "customerId": "1a594db1-d06e-4a7d-b6fe-fb8644da1004",
+          "contactId": null,
+          "subject": "配电室改造",
+          "owner": "沈砚秋",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-22",
+          "line": {
+            "name": "端子安装板",
+            "quantity": "4",
+            "unit": "件",
+            "material": "SPCC",
+            "thickness": "1.5",
+            "requirements": "补齐孔位后核对折弯边。",
+            "revisionLabel": "A1",
+            "number": 2,
+            "key": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+            "fields": {
+              "kind": "sheet",
+              "model": "",
+              "width": "",
+              "depth": "",
+              "height": "",
+              "quantity": "4",
+              "unit": "件",
+              "material": "SPCC",
+              "thickness": "1.5",
+              "finish": "",
+              "color": "",
+              "requirements": "补齐孔位后核对折弯边。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.631+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "64013672-4535-4f37-b52b-d441e7eae624",
+                "name": "端子安装板.dxf",
+                "size": 34,
+                "revisionLabel": "A1",
+                "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+              }
+            ]
+          },
+          "receipt": "ec70f3d9-d6fd-4afa-80e7-2b8cce879105",
+          "received": "2026-12-18T01:23:03.631+00:00",
+          "receiver": "核算岗",
+          "standardParts": [],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.631+00:00"
+      },
+      {
+        "id": "b1e90a3b-e9ca-49f3-a74d-74d7b29084e8",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "line_id": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+        "revision": 1,
+        "snapshot": {
+          "id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+          "code": "S00051",
+          "customer": "松涧机柜工坊",
+          "customerId": "86d79a08-ddb3-45a9-b3e2-e08553afdbc1",
+          "contactId": null,
+          "subject": "泵站控制箱配套",
+          "owner": "林映川",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-23",
+          "line": {
+            "name": "AE-202 双门控制柜",
+            "quantity": "2",
+            "unit": "台",
+            "material": "SECC",
+            "thickness": "2.0",
+            "requirements": "喷粉，柜体高度不含底座。",
+            "revisionLabel": "B2",
+            "number": 1,
+            "key": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+            "fields": {
+              "kind": "cabinet",
+              "model": "AE-202",
+              "width": "1000",
+              "depth": "350",
+              "height": "850",
+              "quantity": "2",
+              "unit": "台",
+              "material": "SECC",
+              "thickness": "2.0",
+              "finish": "喷粉",
+              "color": "",
+              "requirements": "喷粉，柜体高度不含底座。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "sheetStock": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.646+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "c37e8b60-29e6-41cc-a36f-66b7ad181280",
+                "name": "AE-202-A0.pdf",
+                "size": 4518,
+                "revisionLabel": "B2",
+                "sha256": "8d9629cabb1751fe641e0930774e93e0f4c2a5ff3c2c2b87f40560051271f4a1"
+              },
+              {
+                "id": "4fe1c40b-1246-4640-8bb8-3f69bc64e28b",
+                "name": "AE-202-B1.pdf",
+                "size": 4531,
+                "revisionLabel": "B2",
+                "sha256": "8f40a13f29b1b26a3121f2f37b2106f9c6e5684e0fd027862ab78d1cc284aafa"
+              }
+            ]
+          },
+          "receipt": "b1e90a3b-e9ca-49f3-a74d-74d7b29084e8",
+          "received": "2026-12-18T01:23:03.646+00:00",
+          "receiver": "核算岗",
+          "standardParts": [
+            {
+              "code": "30209000001",
+              "name": "AE 箱铰链配件",
+              "perUnit": 6
+            },
+            {
+              "code": "30215000004",
+              "name": "双门密封胶",
+              "perUnit": 2
+            },
+            {
+              "code": "30104000002",
+              "name": "MS821 大锁",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000155",
+              "name": "配套锁杆（155）",
+              "perUnit": 1
+            },
+            {
+              "code": "30199000156",
+              "name": "配套锁杆（156）",
+              "perUnit": 1
+            }
+          ],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.646+00:00"
+      },
+      {
+        "id": "a47c53fa-4c2d-4060-924c-e2d73ed7b4ba",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "line_id": "6879b096-ef28-497f-9e2c-66434bdd2180",
+        "revision": 1,
+        "snapshot": {
+          "id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+          "code": "S00051",
+          "customer": "松涧机柜工坊",
+          "customerId": "86d79a08-ddb3-45a9-b3e2-e08553afdbc1",
+          "contactId": null,
+          "subject": "泵站控制箱配套",
+          "owner": "林映川",
+          "company": "NODO",
+          "originInquiryId": "",
+          "project": null,
+          "source": "客户来图",
+          "due": "2026-12-23",
+          "line": {
+            "name": "端子安装板",
+            "quantity": "4",
+            "unit": "件",
+            "material": "SPCC",
+            "thickness": "1.5",
+            "requirements": "补齐孔位后核对折弯边。",
+            "revisionLabel": "A1",
+            "number": 2,
+            "key": "6879b096-ef28-497f-9e2c-66434bdd2180",
+            "fields": {
+              "kind": "sheet",
+              "model": "",
+              "width": "",
+              "depth": "",
+              "height": "",
+              "quantity": "4",
+              "unit": "件",
+              "material": "SPCC",
+              "thickness": "1.5",
+              "finish": "",
+              "color": "",
+              "requirements": "补齐孔位后核对折弯边。",
+              "drawingNo": "",
+              "frontDoor": "",
+              "rearDoor": "",
+              "baseHeight": "",
+              "structure": "",
+              "doorHinge": "",
+              "extras": [],
+              "evidence": {},
+              "catalogParts": {},
+              "quoteRemarkManual": false,
+              "quoteRemark": ""
+            },
+            "status": "confirmed",
+            "revision": 1,
+            "reason": "",
+            "updated": "2026-12-18T01:23:03.646+00:00",
+            "receipt": null,
+            "files": [
+              {
+                "id": "e15e4307-083d-49f6-abc7-aa9109d24851",
+                "name": "端子安装板.dxf",
+                "size": 34,
+                "revisionLabel": "A1",
+                "sha256": "faeb24a3aa371be00d0376b00c26769820dd564c25d36e5e1cb5a9ffe9d13522"
+              }
+            ]
+          },
+          "receipt": "a47c53fa-4c2d-4060-924c-e2d73ed7b4ba",
+          "received": "2026-12-18T01:23:03.646+00:00",
+          "receiver": "核算岗",
+          "standardParts": [],
+          "ruleVersion": "AE-AUX-03"
+        },
+        "received": "2026-12-18T01:23:03.646+00:00"
+      }
+    ],
+    "quote_review_rounds": [],
+    "quote_versions": [
+      {
+        "id": "c63cbec9-d8e0-4872-a64c-858fa49520d5",
+        "company": "nodo",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "number": 1,
+        "snapshot": {
+          "customer": "岫汀装配",
+          "subject": "AE-202 双门控制柜配套",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-19T01:23:02.443+00:00",
+          "lines": [
+            {
+              "lineId": "cd46c815-e336-5023-8ca0-913f4bddceef",
+              "name": "AE-202 双门控制柜",
+              "specification": "1000 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 500000,
+              "amountCents": 1000000,
+              "drawing": "AE-202-A0.pdf",
+              "revision": "A0",
+              "fileId": "02da769f-3f6a-4f5a-8936-6778a98d3c20"
+            },
+            {
+              "lineId": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "1adac5c6-3010-4e8d-a275-9ebfb5a3a475"
+            }
+          ],
+          "amountCents": 1040000
+        },
+        "approved_at": "2026-12-15T01:23:02.443+00:00",
+        "approved_by": "许棠",
+        "approval_ref": "SP-0048-1"
+      },
+      {
+        "id": "e9c266cd-7d63-4d7f-80ef-1b1380086b35",
+        "company": "nodo",
+        "quote_id": "ebba9d04-7156-44cf-9cf7-4f57222b63af",
+        "number": 2,
+        "snapshot": {
+          "customer": "岫汀装配",
+          "subject": "AE-202 双门控制柜配套",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-20T01:23:02.443+00:00",
+          "lines": [
+            {
+              "lineId": "cd46c815-e336-5023-8ca0-913f4bddceef",
+              "name": "AE-202 双门控制柜",
+              "specification": "1120 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 525000,
+              "amountCents": 1050000,
+              "drawing": "AE-202-B1.pdf",
+              "revision": "B1",
+              "fileId": "aadc0391-c844-4330-8340-e75dca1a75fb"
+            },
+            {
+              "lineId": "a0605eea-d31d-51d8-a212-4f588e1b013f",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "1adac5c6-3010-4e8d-a275-9ebfb5a3a475"
+            }
+          ],
+          "amountCents": 1090000
+        },
+        "approved_at": "2026-12-17T01:23:02.443+00:00",
+        "approved_by": "许棠",
+        "approval_ref": "SP-0048-2"
+      },
+      {
+        "id": "0dd57903-96db-4b65-90a3-fd0048f52b71",
+        "company": "nodo",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "number": 1,
+        "snapshot": {
+          "customer": "北岫装配一组",
+          "subject": "装配线电控柜扩建",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-19T01:23:03.605+00:00",
+          "lines": [
+            {
+              "lineId": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+              "name": "AE-202 双门控制柜",
+              "specification": "1000 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 500000,
+              "amountCents": 1000000,
+              "drawing": "AE-202-A0.pdf",
+              "revision": "A0",
+              "fileId": "463555f5-fe08-4e60-a201-1c921addb4a1"
+            },
+            {
+              "lineId": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "7b23b284-8fdf-4f12-8a96-d8b893b94270"
+            }
+          ],
+          "amountCents": 1040000
+        },
+        "approved_at": "2026-12-15T01:23:03.605+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0001-1"
+      },
+      {
+        "id": "c459c0a9-510f-4498-9ea9-0f357a32f3ad",
+        "company": "nodo",
+        "quote_id": "2c2ff414-6947-4bcd-8122-232991f54ab3",
+        "number": 2,
+        "snapshot": {
+          "customer": "北岫装配一组",
+          "subject": "装配线电控柜扩建",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-20T01:23:03.605+00:00",
+          "lines": [
+            {
+              "lineId": "6e878d04-1be3-4337-882d-a9f8b67a3fd8",
+              "name": "AE-202 双门控制柜",
+              "specification": "1120 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 525000,
+              "amountCents": 1050000,
+              "drawing": "AE-202-B1.pdf",
+              "revision": "B1",
+              "fileId": "19383061-e282-44ce-926a-470972cdb827"
+            },
+            {
+              "lineId": "2f111f3f-f955-444c-a2a7-2ec8f2fe71f5",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "7b23b284-8fdf-4f12-8a96-d8b893b94270"
+            }
+          ],
+          "amountCents": 1090000
+        },
+        "approved_at": "2026-12-17T01:23:03.605+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0001-2"
+      },
+      {
+        "id": "07dc8e4d-33d6-454d-98cb-2126e219b5ba",
+        "company": "nodo",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "number": 1,
+        "snapshot": {
+          "customer": "云砚成套协作组",
+          "subject": "配电室改造",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-19T01:23:03.631+00:00",
+          "lines": [
+            {
+              "lineId": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+              "name": "AE-202 双门控制柜",
+              "specification": "1000 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 500000,
+              "amountCents": 1000000,
+              "drawing": "AE-202-A0.pdf",
+              "revision": "A0",
+              "fileId": "99df2b89-4c54-4150-b941-f6903eee1005"
+            },
+            {
+              "lineId": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "64013672-4535-4f37-b52b-d441e7eae624"
+            }
+          ],
+          "amountCents": 1040000
+        },
+        "approved_at": "2026-12-15T01:23:03.631+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0002-1"
+      },
+      {
+        "id": "e3355bf0-16d2-447c-a668-0e7aae674c5a",
+        "company": "nodo",
+        "quote_id": "53f18e05-a079-4ce7-a16e-f89cd81ceadc",
+        "number": 2,
+        "snapshot": {
+          "customer": "云砚成套协作组",
+          "subject": "配电室改造",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-20T01:23:03.631+00:00",
+          "lines": [
+            {
+              "lineId": "c2bc9f23-394c-4a26-9d6d-d2c5df28660d",
+              "name": "AE-202 双门控制柜",
+              "specification": "1120 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 525000,
+              "amountCents": 1050000,
+              "drawing": "AE-202-B1.pdf",
+              "revision": "B1",
+              "fileId": "09a04ac5-055a-4ffc-9717-1d4090eaa51c"
+            },
+            {
+              "lineId": "fa864cb5-47ea-4757-86f6-0d707f6aa1f0",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "64013672-4535-4f37-b52b-d441e7eae624"
+            }
+          ],
+          "amountCents": 1090000
+        },
+        "approved_at": "2026-12-17T01:23:03.631+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0002-2"
+      },
+      {
+        "id": "e447cc74-7dc4-4426-ad05-32ee4a116556",
+        "company": "nodo",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "number": 1,
+        "snapshot": {
+          "customer": "松涧机柜工坊",
+          "subject": "泵站控制箱配套",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-19T01:23:03.647+00:00",
+          "lines": [
+            {
+              "lineId": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+              "name": "AE-202 双门控制柜",
+              "specification": "1000 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 500000,
+              "amountCents": 1000000,
+              "drawing": "AE-202-A0.pdf",
+              "revision": "A0",
+              "fileId": "c37e8b60-29e6-41cc-a36f-66b7ad181280"
+            },
+            {
+              "lineId": "6879b096-ef28-497f-9e2c-66434bdd2180",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "e15e4307-083d-49f6-abc7-aa9109d24851"
+            }
+          ],
+          "amountCents": 1040000
+        },
+        "approved_at": "2026-12-15T01:23:03.647+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0003-1"
+      },
+      {
+        "id": "5c319b39-7443-43fe-8622-e6d4d4212a02",
+        "company": "nodo",
+        "quote_id": "a0c31d1f-dc08-40f0-b0aa-2ca9a7cabbbe",
+        "number": 2,
+        "snapshot": {
+          "customer": "松涧机柜工坊",
+          "subject": "泵站控制箱配套",
+          "material": "SECC",
+          "process": "折弯、喷粉",
+          "validUntil": "2026-12-20T01:23:03.647+00:00",
+          "lines": [
+            {
+              "lineId": "5fc60c2e-386a-462c-89ba-669b68d3677d",
+              "name": "AE-202 双门控制柜",
+              "specification": "1120 × 350 × 850 mm",
+              "quantity": 2.0,
+              "unit": "台",
+              "unitPriceCents": 525000,
+              "amountCents": 1050000,
+              "drawing": "AE-202-B1.pdf",
+              "revision": "B1",
+              "fileId": "4fe1c40b-1246-4640-8bb8-3f69bc64e28b"
+            },
+            {
+              "lineId": "6879b096-ef28-497f-9e2c-66434bdd2180",
+              "name": "端子安装板",
+              "specification": "SPCC · 1.5 mm",
+              "quantity": 4.0,
+              "unit": "件",
+              "unitPriceCents": 10000,
+              "amountCents": 40000,
+              "drawing": "端子安装板.dxf",
+              "revision": "A1",
+              "fileId": "e15e4307-083d-49f6-abc7-aa9109d24851"
+            }
+          ],
+          "amountCents": 1090000
+        },
+        "approved_at": "2026-12-17T01:23:03.647+00:00",
+        "approved_by": "林映川",
+        "approval_ref": "SP-0003-2"
+      }
+    ],
+    "quote_dispatches": [
+      {
+        "version_id": "e9c266cd-7d63-4d7f-80ef-1b1380086b35",
+        "company": "nodo",
+        "occurred_at": "2026-12-18T01:13:02.444+00:00",
+        "channel": "email",
+        "recipient": "客户项目联系人",
+        "owner": "lin",
+        "recorded_at": "2026-12-18T01:23:02.444+00:00"
+      },
+      {
+        "version_id": "c459c0a9-510f-4498-9ea9-0f357a32f3ad",
+        "company": "nodo",
+        "occurred_at": "2026-12-18T01:13:03.601+00:00",
+        "channel": "email",
+        "recipient": "项目部",
+        "owner": "member:dev-sales",
+        "recorded_at": "2026-12-18T01:23:03.605+00:00"
+      },
+      {
+        "version_id": "e3355bf0-16d2-447c-a668-0e7aae674c5a",
+        "company": "nodo",
+        "occurred_at": "2026-12-18T01:13:03.628+00:00",
+        "channel": "email",
+        "recipient": "项目部",
+        "owner": "member:dev-sales",
+        "recorded_at": "2026-12-18T01:23:03.631+00:00"
+      },
+      {
+        "version_id": "5c319b39-7443-43fe-8622-e6d4d4212a02",
+        "company": "nodo",
+        "occurred_at": "2026-12-18T01:13:03.644+00:00",
+        "channel": "email",
+        "recipient": "项目部",
+        "owner": "member:dev-lead",
+        "recorded_at": "2026-12-18T01:23:03.647+00:00"
+      }
+    ],
+    "quote_followups": [],
+    "contract_documents": [],
+    "quote_sales_orders": [
+      {
+        "company": "nodo",
+        "id": "PO-2612-048",
+        "version_id": "e9c266cd-7d63-4d7f-80ef-1b1380086b35",
+        "confirmed_at": "2026-12-18T01:23:02.444+00:00",
+        "snapshot": {
+          "name": "AE-202 双门控制柜配套",
+          "customer": "岫汀装配",
+          "stage": "sales",
+          "amount": 10900.0,
+          "due": "",
+          "currentNode": "",
+          "cancelled": false,
+          "contractNumber": "HT-2612-048",
+          "lines": [
+            {
+              "name": "双门控制柜",
+              "specification": "AE-202 · 1120 × 350 × 850",
+              "unit": "台",
+              "drawingVersion": "B1",
+              "quantity": 2,
+              "unitPrice": 5250.0,
+              "amount": 10500.0
+            },
+            {
+              "name": "安装板",
+              "specification": "SPCC · 1.5 mm",
+              "unit": "件",
+              "drawingVersion": "A1",
+              "quantity": 4,
+              "unitPrice": 100.0,
+              "amount": 400.0
+            }
+          ]
+        },
+        "direct_contract": null,
+        "direct_owner": null,
+        "direct_team": null,
+        "direct_customer": null
+      },
+      {
+        "company": "nodo",
+        "id": "PO-D-001",
+        "version_id": "c459c0a9-510f-4498-9ea9-0f357a32f3ad",
+        "confirmed_at": "2026-12-18T01:23:03.601+00:00",
+        "snapshot": {
+          "name": "装配线电控柜扩建",
+          "customer": "北岫装配一组",
+          "stage": "sales",
+          "amount": 10900.0,
+          "due": "2026-12-21",
+          "currentNode": "",
+          "cancelled": false,
+          "type": "钣金",
+          "contractNumber": "HT-D-001",
+          "lines": [
+            {
+              "name": "双门控制柜",
+              "specification": "AE-202 · 1120 × 350 × 850",
+              "unit": "台",
+              "drawingVersion": "B1",
+              "quantity": 2,
+              "unitPrice": 5250.0,
+              "amount": 10500.0
+            },
+            {
+              "name": "安装板",
+              "specification": "SPCC · 1.5 mm",
+              "unit": "件",
+              "drawingVersion": "A1",
+              "quantity": 4,
+              "unitPrice": 100.0,
+              "amount": 400.0
+            }
+          ]
+        },
+        "direct_contract": null,
+        "direct_owner": null,
+        "direct_team": null,
+        "direct_customer": null
+      },
+      {
+        "company": "nodo",
+        "id": "PO-D-002",
+        "version_id": "e3355bf0-16d2-447c-a668-0e7aae674c5a",
+        "confirmed_at": "2026-12-18T01:23:03.628+00:00",
+        "snapshot": {
+          "name": "配电室改造",
+          "customer": "云砚成套协作组",
+          "stage": "sales",
+          "amount": 10900.0,
+          "due": "2026-12-22",
+          "currentNode": "",
+          "cancelled": false,
+          "type": "钣金",
+          "contractNumber": "HT-D-002",
+          "lines": [
+            {
+              "name": "双门控制柜",
+              "specification": "AE-202 · 1120 × 350 × 850",
+              "unit": "台",
+              "drawingVersion": "B1",
+              "quantity": 2,
+              "unitPrice": 5250.0,
+              "amount": 10500.0
+            },
+            {
+              "name": "安装板",
+              "specification": "SPCC · 1.5 mm",
+              "unit": "件",
+              "drawingVersion": "A1",
+              "quantity": 4,
+              "unitPrice": 100.0,
+              "amount": 400.0
+            }
+          ]
+        },
+        "direct_contract": null,
+        "direct_owner": null,
+        "direct_team": null,
+        "direct_customer": null
+      },
+      {
+        "company": "nodo",
+        "id": "PO-D-003",
+        "version_id": "5c319b39-7443-43fe-8622-e6d4d4212a02",
+        "confirmed_at": "2026-12-18T01:23:03.644+00:00",
+        "snapshot": {
+          "name": "泵站控制箱配套",
+          "customer": "松涧机柜工坊",
+          "stage": "sales",
+          "amount": 10900.0,
+          "due": "2026-12-23",
+          "currentNode": "",
+          "cancelled": false,
+          "type": "钣金",
+          "contractNumber": "HT-D-003",
+          "lines": [
+            {
+              "name": "双门控制柜",
+              "specification": "AE-202 · 1120 × 350 × 850",
+              "unit": "台",
+              "drawingVersion": "B1",
+              "quantity": 2,
+              "unitPrice": 5250.0,
+              "amount": 10500.0
+            },
+            {
+              "name": "安装板",
+              "specification": "SPCC · 1.5 mm",
+              "unit": "件",
+              "drawingVersion": "A1",
+              "quantity": 4,
+              "unitPrice": 100.0,
+              "amount": 400.0
+            }
+          ]
+        },
+        "direct_contract": null,
+        "direct_owner": null,
+        "direct_team": null,
+        "direct_customer": null
+      }
+    ],
+    "contract_order_links": [],
+    "order_work": [
+      {
+        "company": "nodo",
+        "number": "PO-2612-048",
+        "document": {
+          "fields": {
+            "batchesAllowed": "是",
+            "address": "西区一号库",
+            "contact": "收货组",
+            "due": "2026-12-21"
+          },
+          "events": [
+            {
+              "at": "2026-12-18T01:23:02.446+00:00",
+              "actor": "member:dev-lead",
+              "name": "林映川",
+              "title": "指派履约经办人",
+              "note": "",
+              "flow": true,
+              "stage": "生产",
+              "changes": [
+                [
+                  "生产",
+                  "",
+                  "卢南禾"
+                ],
+                [
+                  "质检",
+                  "",
+                  "林映川"
+                ],
+                [
+                  "发货",
+                  "",
+                  "沈砚秋"
+                ],
+                [
+                  "计划开始",
+                  "",
+                  "2026-12-18"
+                ],
+                [
+                  "计划完成",
+                  "",
+                  "2026-12-18"
+                ]
+              ]
+            },
+            {
+              "at": "2026-12-18T01:23:02.446+00:00",
+              "actor": "member:dev-tech",
+              "name": "卢南禾",
+              "title": "完成技术处理 · TH-6DC01B83-A8D",
+              "note": "资料核对完成",
+              "flow": true,
+              "stage": "技术",
+              "task": "TH-6DC01B83-A8D"
+            },
+            {
+              "at": "2026-12-18T01:23:02.446+00:00",
+              "actor": "member:dev-tech",
+              "name": "卢南禾",
+              "title": "接收任务 · TH-6DC01B83-A8D",
+              "note": "",
+              "flow": true,
+              "stage": "技术",
+              "task": "TH-6DC01B83-A8D"
+            },
+            {
+              "at": "2026-12-18T01:23:02.445+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "发起技术交接 · TH-6DC01B83-A8D",
+              "note": "按图核对",
+              "flow": true,
+              "stage": "技术",
+              "task": "TH-6DC01B83-A8D"
+            },
+            {
+              "at": "2026-12-18T01:23:02.445+00:00",
+              "actor": "member:dev-lead",
+              "name": "林映川",
+              "title": "订单评审通过",
+              "note": "",
+              "flow": true,
+              "stage": "销售"
+            },
+            {
+              "at": "2026-12-18T01:23:02.445+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "提交订单评审",
+              "note": "",
+              "flow": true,
+              "stage": "销售"
+            },
+            {
+              "at": "2026-12-18T01:23:02.444+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "更新订单资料",
+              "note": "",
+              "flow": true,
+              "stage": "销售",
+              "changes": [
+                [
+                  "分批交付",
+                  "",
+                  "是"
+                ],
+                [
+                  "交货地址",
+                  "",
+                  "西区一号库"
+                ],
+                [
+                  "联系人",
+                  "",
+                  "收货组"
+                ],
+                [
+                  "承诺交期",
+                  "",
+                  "2026-12-21"
+                ]
+              ]
+            }
+          ],
+          "nodeStarted": "2026-12-18T01:23:02.446+00:00",
+          "assignee": "member:dev-sales",
+          "submitted": {
+            "version": "e9c266cd-7d63-4d7f-80ef-1b1380086b35",
+            "lines": [
+              {
+                "name": "双门控制柜",
+                "specification": "AE-202 · 1120 × 350 × 850",
+                "unit": "台",
+                "drawingVersion": "B1",
+                "quantity": 2,
+                "unitPrice": 5250.0,
+                "amount": 10500.0
+              },
+              {
+                "name": "安装板",
+                "specification": "SPCC · 1.5 mm",
+                "unit": "件",
+                "drawingVersion": "A1",
+                "quantity": 4,
+                "unitPrice": 100.0,
+                "amount": 400.0
+              }
+            ],
+            "amount": 10900.0,
+            "customer": "岫汀装配",
+            "attachments": [],
+            "address": "西区一号库",
+            "batchesAllowed": "是",
+            "due": "2026-12-21",
+            "name": "AE-202 双门控制柜配套",
+            "packaging": "",
+            "shipping": "",
+            "technicalNotes": "",
+            "type": ""
+          },
+          "phase": "done",
+          "submittedBy": "member:dev-sales",
+          "submittedAt": "2026-12-18T01:23:02.445+00:00",
+          "differences": [],
+          "round": 1,
+          "reason": "",
+          "reviewed": {
+            "name": "林映川",
+            "at": "2026-12-18T01:23:02.445+00:00",
+            "approved": true,
+            "note": ""
+          },
+          "tasks": [
+            {
+              "id": "TH-6DC01B83-A8D",
+              "type": "handoff",
+              "person": "member:dev-tech",
+              "issuer": "member:dev-sales",
+              "issuerName": "沈砚秋",
+              "deadline": "2026-12-21",
+              "instructions": "按图核对",
+              "lines": [
+                0,
+                1
+              ],
+              "state": "done",
+              "created": "2026-12-18T01:23:02.445+00:00",
+              "files": [],
+              "title": "订单技术交接",
+              "requirements": "",
+              "updated": "2026-12-18T01:23:02.446+00:00",
+              "started": "2026-12-18T01:23:02.446+00:00",
+              "result": "资料核对完成",
+              "completed": "2026-12-18T01:23:02.446+00:00"
+            }
+          ],
+          "production": {
+            "start": "2026-12-18",
+            "end": "2026-12-18",
+            "state": "waiting",
+            "steps": []
+          },
+          "operators": {
+            "factory": "member:dev-tech",
+            "inspector": "member:dev-lead",
+            "dispatcher": "member:dev-sales"
+          }
+        }
+      },
+      {
+        "company": "nodo",
+        "number": "PO-D-001",
+        "document": {
+          "fields": {
+            "batchesAllowed": "是",
+            "address": "东区收货点",
+            "contact": "装配组"
+          },
+          "events": [
+            {
+              "at": "2026-12-18T01:23:03.617+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "提交订单评审",
+              "note": "",
+              "flow": true,
+              "stage": "销售"
+            },
+            {
+              "at": "2026-12-18T01:23:03.617+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "更新订单资料",
+              "note": "",
+              "flow": true,
+              "stage": "销售",
+              "changes": [
+                [
+                  "分批交付",
+                  "",
+                  "是"
+                ],
+                [
+                  "交货地址",
+                  "",
+                  "东区收货点"
+                ],
+                [
+                  "联系人",
+                  "",
+                  "装配组"
+                ]
+              ]
+            }
+          ],
+          "nodeStarted": "2026-12-18T01:23:03.617+00:00",
+          "assignee": "member:dev-sales",
+          "submitted": {
+            "version": "c459c0a9-510f-4498-9ea9-0f357a32f3ad",
+            "lines": [
+              {
+                "name": "双门控制柜",
+                "specification": "AE-202 · 1120 × 350 × 850",
+                "unit": "台",
+                "drawingVersion": "B1",
+                "quantity": 2,
+                "unitPrice": 5250.0,
+                "amount": 10500.0
+              },
+              {
+                "name": "安装板",
+                "specification": "SPCC · 1.5 mm",
+                "unit": "件",
+                "drawingVersion": "A1",
+                "quantity": 4,
+                "unitPrice": 100.0,
+                "amount": 400.0
+              }
+            ],
+            "amount": 10900.0,
+            "customer": "北岫装配一组",
+            "attachments": [],
+            "address": "东区收货点",
+            "batchesAllowed": "是",
+            "due": "2026-12-21",
+            "name": "装配线电控柜扩建",
+            "packaging": "",
+            "shipping": "",
+            "technicalNotes": "",
+            "type": "钣金"
+          },
+          "phase": "review",
+          "submittedBy": "member:dev-sales",
+          "submittedAt": "2026-12-18T01:23:03.617+00:00",
+          "differences": [],
+          "round": 1
+        }
+      },
+      {
+        "company": "nodo",
+        "number": "PO-D-002",
+        "document": {
+          "fields": {
+            "batchesAllowed": "是",
+            "address": "东区收货点",
+            "contact": "装配组"
+          },
+          "events": [
+            {
+              "at": "2026-12-18T01:23:03.633+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "发起技术交接 · TH-7C3DE44E-B29",
+              "note": "核对柜体图纸及安装板尺寸",
+              "flow": true,
+              "stage": "技术",
+              "task": "TH-7C3DE44E-B29"
+            },
+            {
+              "at": "2026-12-18T01:23:03.633+00:00",
+              "actor": "member:dev-lead",
+              "name": "林映川",
+              "title": "订单评审通过",
+              "note": "",
+              "flow": true,
+              "stage": "销售"
+            },
+            {
+              "at": "2026-12-18T01:23:03.632+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "提交订单评审",
+              "note": "",
+              "flow": true,
+              "stage": "销售"
+            },
+            {
+              "at": "2026-12-18T01:23:03.632+00:00",
+              "actor": "member:dev-sales",
+              "name": "沈砚秋",
+              "title": "更新订单资料",
+              "note": "",
+              "flow": true,
+              "stage": "销售",
+              "changes": [
+                [
+                  "分批交付",
+                  "",
+                  "是"
+                ],
+                [
+                  "交货地址",
+                  "",
+                  "东区收货点"
+                ],
+                [
+                  "联系人",
+                  "",
+                  "装配组"
+                ]
+              ]
+            }
+          ],
+          "nodeStarted": "2026-12-18T01:23:03.633+00:00",
+          "assignee": "member:dev-sales",
+          "submitted": {
+            "version": "e3355bf0-16d2-447c-a668-0e7aae674c5a",
+            "lines": [
+              {
+                "name": "双门控制柜",
+                "specification": "AE-202 · 1120 × 350 × 850",
+                "unit": "台",
+                "drawingVersion": "B1",
+                "quantity": 2,
+                "unitPrice": 5250.0,
+                "amount": 10500.0
+              },
+              {
+                "name": "安装板",
+                "specification": "SPCC · 1.5 mm",
+                "unit": "件",
+                "drawingVersion": "A1",
+                "quantity": 4,
+                "unitPrice": 100.0,
+                "amount": 400.0
+              }
+            ],
+            "amount": 10900.0,
+            "customer": "云砚成套协作组",
+            "attachments": [],
+            "address": "东区收货点",
+            "batchesAllowed": "是",
+            "due": "2026-12-22",
+            "name": "配电室改造",
+            "packaging": "",
+            "shipping": "",
+            "technicalNotes": "",
+            "type": "钣金"
+          },
+          "phase": "working",
+          "submittedBy": "member:dev-sales",
+          "submittedAt": "2026-12-18T01:23:03.632+00:00",
+          "differences": [],
+          "round": 1,
+          "reason": "",
+          "reviewed": {
+            "name": "林映川",
+            "at": "2026-12-18T01:23:03.633+00:00",
+            "approved": true,
+            "note": ""
+          },
+          "tasks": [
+            {
+              "id": "TH-7C3DE44E-B29",
+              "type": "handoff",
+              "person": "",
+              "issuer": "member:dev-sales",
+              "issuerName": "沈砚秋",
+              "deadline": "2026-12-22",
+              "instructions": "核对柜体图纸及安装板尺寸",
+              "lines": [
+                0,
+                1
+              ],
+              "state": "waiting",
+              "created": "2026-12-18T01:23:03.633+00:00",
+              "files": [],
+              "title": "订单技术交接",
+              "requirements": "",
+              "updated": "2026-12-18T01:23:03.633+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "company": "nodo",
+        "number": "PO-D-003",
+        "document": {
+          "fields": {
+            "batchesAllowed": "是",
+            "address": "东区收货点",
+            "contact": "装配组"
+          },
+          "events": [
+            {
+              "at": "2026-12-18T01:23:03.647+00:00",
+              "actor": "member:dev-lead",
+              "name": "林映川",
+              "title": "更新订单资料",
+              "note": "",
+              "flow": true,
+              "stage": "销售",
+              "changes": [
+                [
+                  "分批交付",
+                  "",
+                  "是"
+                ],
+                [
+                  "交货地址",
+                  "",
+                  "东区收货点"
+                ],
+                [
+                  "联系人",
+                  "",
+                  "装配组"
+                ]
+              ]
+            }
+          ],
+          "nodeStarted": "2026-12-18T01:23:03.647+00:00",
+          "assignee": "member:dev-lead"
+        }
+      }
+    ],
+    "order_files": [],
+    "quote_customer_links": [
+      {
+        "company": "nodo",
+        "request_id": "0048d08b-2f73-421c-a14b-510070878dfa",
+        "actor": "member:dev-sales",
+        "customer_id": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+        "changed_at": "2026-12-18T01:24:56.073809+00:00",
+        "fingerprint": "c1526d98c78ecd1d23fe169a6e0a756db4eea4f64cf81060f0b8f9d58ec98681",
+        "customer_revision": 1,
+        "created_customer": null
+      },
+      {
+        "company": "nodo",
+        "request_id": "382d8b3f-f05d-4b69-a3df-84b62d10b769",
+        "actor": "member:dev-sales",
+        "customer_id": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+        "changed_at": "2026-12-18T03:18:24.539592+00:00",
+        "fingerprint": "2a42c246f0ce8e85675e9d8074e6846aed26727518b578538decaf3d941c7d14",
+        "customer_revision": 1,
+        "created_customer": null
+      },
+      {
+        "company": "nodo",
+        "request_id": "6d7f7c09-2a02-465c-b279-3d1af6996366",
+        "actor": "member:dev-sales",
+        "customer_id": "896849be-26ab-49a2-8601-6ace9a2adfc7",
+        "changed_at": "2026-12-18T03:32:59.166123+00:00",
+        "fingerprint": "6f24bf208d9afe8302899708a0c7c4d0b978533854558e059e66ebeeef6a2c6e",
+        "customer_revision": 1,
+        "created_customer": 0
+      },
+      {
+        "company": "nodo",
+        "request_id": "25ad44e5-4d9b-4c05-99a1-e6cc2c35cd22",
+        "actor": "member:dev-sales",
+        "customer_id": "f0aa02fa-1b59-4ca1-acd9-83be50bbec1b",
+        "changed_at": "2026-12-18T03:48:45.439918+00:00",
+        "fingerprint": "0e279ed77530a2002213230d7c029dd7461e187a67af526e85a70d3237a6dc4c",
+        "customer_revision": 1,
+        "created_customer": 0
+      }
+    ],
+    "message_rooms": [
+      {
+        "company": "nodo",
+        "id": "company",
+        "kind": "notice",
+        "title": "公司公告",
+        "owner": "",
+        "created": 0,
+        "team": "",
+        "pair": null,
+        "source": "",
+        "ref": "",
+        "task": "",
+        "revision": 1
+      },
+      {
+        "company": "nodo",
+        "id": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "kind": "group",
+        "title": "销售与技术协作",
+        "owner": "member:dev-sales",
+        "created": 1797556982447,
+        "team": "office",
+        "pair": null,
+        "source": "",
+        "ref": "",
+        "task": "",
+        "revision": 1
+      },
+      {
+        "company": "nodo",
+        "id": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "kind": "direct",
+        "title": "",
+        "owner": "member:dev-sales",
+        "created": 1797556982447,
+        "team": "office",
+        "pair": [
+          "office",
+          "member:dev-tech",
+          "member:dev-sales"
+        ],
+        "source": "",
+        "ref": "",
+        "task": "",
+        "revision": 1
+      },
+      {
+        "company": "nodo",
+        "id": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "kind": "project",
+        "title": "订单 · PO-2612-048",
+        "owner": "member:dev-sales",
+        "created": 1797556982447,
+        "team": "office",
+        "pair": null,
+        "source": "order",
+        "ref": "PO-2612-048",
+        "task": "",
+        "revision": 1
+      }
+    ],
+    "message_members": [
+      {
+        "company": "nodo",
+        "room": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "person": "member:dev-sales",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "person": "member:dev-lead",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "person": "member:dev-admin",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "person": "member:dev-tech",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "person": "member:dev-sales",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "person": "member:dev-tech",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "person": "member:dev-sales",
+        "cursor": 7,
+        "pinned": 1,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "person": "member:dev-lead",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      },
+      {
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "person": "member:dev-tech",
+        "cursor": 0,
+        "pinned": 0,
+        "muted": 0,
+        "opened": 0
+      }
+    ],
+    "message_posts": [
+      {
+        "seq": 1,
+        "company": "nodo",
+        "room": "company",
+        "author": "member:dev-admin",
+        "sent": 1797555132447,
+        "body": "新版图纸请在文件名中标注版本号，方便各组核对。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "1234746d-0f18-4ded-8f63-35e2492c3d31",
+        "checksum": "57d7aca2750036aea9705f8cf29cbba6961432af12116a0851a545722db57798"
+      },
+      {
+        "seq": 2,
+        "company": "nodo",
+        "room": "fbd3e615-efbb-4794-b11c-ecae450e399a",
+        "author": "member:dev-lead",
+        "sent": 1797555317447,
+        "body": "周五的交付计划已经更新，大家可以到订单里查看。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "47a3a1f0-9399-4604-8090-63b0de65b9b8",
+        "checksum": "2a9bc786223a706c003486c985332e4e1bd8769eb84893b0c42c97bf616790fe"
+      },
+      {
+        "seq": 3,
+        "company": "nodo",
+        "room": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "author": "member:dev-tech",
+        "sent": 1797555502447,
+        "body": "安装板的尺寸已经核对好了。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "651e5d2c-8f9c-44b5-b931-e402a08a851a",
+        "checksum": "95c7e88fac1ea25a6a715c48258ba4bd4fde6276e03d5ae500c75edb805d517e"
+      },
+      {
+        "seq": 4,
+        "company": "nodo",
+        "room": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "author": "member:dev-sales",
+        "sent": 1797555687447,
+        "body": "收到，下午一起看一下装配要求。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "f4cd41fd-3d96-4720-ac31-7b2a04e97ef2",
+        "checksum": "d515492a1297a0b8e341aeb0efb9e13cc216732bd0820fd824e6fa0699d43244"
+      },
+      {
+        "seq": 5,
+        "company": "nodo",
+        "room": "ade428c6-eb74-40f3-826c-bc19eb7c8ca9",
+        "author": "member:dev-tech",
+        "sent": 1797555872447,
+        "body": "好，我把最新的开孔图也一起带上。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "779ec4ed-d745-4407-97c4-043a0e7086a6",
+        "checksum": "24dd7aea83b3acf20e090ea31ba27b1c8ee9d1f87830727a2368f701101da329"
+      },
+      {
+        "seq": 6,
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "author": "member:dev-sales",
+        "sent": 1797556057448,
+        "body": "客户已确认柜体尺寸。安装板的开孔位置有变化吗？",
+        "mentions": [],
+        "parent": null,
+        "nonce": "a1a7c28a-3afc-4319-95f0-5d64ce119e2d",
+        "checksum": "c456102d9548fb550204c93993bf18c7b8fb79a99b79b5ba34a8386fefb6925c"
+      },
+      {
+        "seq": 7,
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "author": "member:dev-tech",
+        "sent": 1797556242448,
+        "body": "开孔位置不变。门板改用 B2 版，安装板沿用 A1。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "80699d02-a98c-4600-8bd5-fdff73f6059a",
+        "checksum": "afa2bb8eb03ef85028c9ddd891d9e8615adef180046daa5c109143395617bd64"
+      },
+      {
+        "seq": 8,
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "author": "member:dev-tech",
+        "sent": 1797556427449,
+        "body": "这里是本次变更的记录。",
+        "mentions": [],
+        "parent": null,
+        "nonce": "7d093b88-e785-4e52-9667-dcc461efb8f4",
+        "checksum": "d0a9a5b6f02693b9f7d4a045f6b54ee3022f2f5735fea23e6435e9f77fd34d9f"
+      },
+      {
+        "seq": 9,
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "author": "member:dev-sales",
+        "sent": 1797556612449,
+        "body": "我来同步交付清单，完工前再核对一次。",
+        "mentions": [],
+        "parent": 7,
+        "nonce": "e8ddbb07-ede6-4736-b846-da223c303669",
+        "checksum": "31b778062f84f074a86438cebc91953848d4428bb8db188a34a835718e3f89e4"
+      },
+      {
+        "seq": 10,
+        "company": "nodo",
+        "room": "a071743e-b5bf-4a72-9af2-b93ceefbe549",
+        "author": "member:dev-lead",
+        "sent": 1797556797450,
+        "body": "@沈砚秋 核对好后，麻烦在这里回复一下。",
+        "mentions": [
+          "member:dev-sales"
+        ],
+        "parent": null,
+        "nonce": "6b3143d0-f720-454b-999f-5f5cdaf6114f",
+        "checksum": "fd7114cbf26904fb394cda38f33590c92ce0c511a1d6c3e751ec9fccad668ae0"
+      }
+    ],
+    "message_files": [
+      {
+        "company": "nodo",
+        "id": "1a84ecf7-1f7f-425a-b031-c3801a23a81a",
+        "post": 8,
+        "name": "门板变更说明 B2.txt",
+        "size": 39,
+        "mime": "application/octet-stream",
+        "content": "门板版本 B2，安装板版本 A1。",
+        "thumb": null
+      }
+    ],
+    "price_catalog": []
+  }
+}

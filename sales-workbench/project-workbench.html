@@ -2096,10 +2096,10 @@
   <link rel="stylesheet" href="/order-fulfillment.css?v=sales-report-layout-20261215b">
   <script src="/order-fulfillment.js?v=finance-status-20261217"></script>
   <script src="/order-work.js?v=finance-status-20261217"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=progress-20261218"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-customer-code-ae-20261218"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=progress-20261218"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-new-customer-20261218"></script>
   <script src="/sales-workbench/workbench-home.js?v=overdue-batch-alert-20261217"></script>
   <script>
     "use strict";
@@ -6066,7 +6066,7 @@
 
     function refreshQuoteReport() {
       const sentDates = new Map();
-      for (const item of scopedQuotes(salesWorkbench.sentQuotes)) {
+      for (const item of scopedQuotes(salesWorkbench.sentQuoteHistory)) {
         const key = item.requestId ?? item.intake?.requestId ?? item.id;
         const previous = sentDates.get(key);
         if (!previous || Date.parse(item.issuedAt) < Date.parse(previous.issuedAt)) sentDates.set(key, item);
@@ -6718,7 +6718,7 @@
         document.title = "价格库 · NODO";
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
           openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))), salesWorkbench ? () => ({
-            quotes: salesWorkbench.sentQuotes,
+            quotes: salesWorkbench.sentQuoteHistory,
             pending: !salesWorkbench.recordsLoaded,
             unavailable: salesWorkbench.quoteServiceUnavailable,
             quoteHref: quote => salesRecordUrl(quote).href,

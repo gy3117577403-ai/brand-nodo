@@ -73,7 +73,16 @@ def assignments(db, company):
 
 def context(info, model="", series=""):
     model, series = string(model, 120).upper(), string(series, 120).upper()
-    return directory.canonical(info, model, series)
+    ctx = directory.canonical(info, model, series)
+    if not ctx["inactive"] and (model in {"AE_SINGLE", "AE_DOUBLE"} or (series == "AE" and not model)):
+        # New sales AE cabinets also use parts already classified for the former series.
+        aliases = {code for code in ("JA", "JE") if info["cabinetIndex"].get(code, {}).get("active")}
+        if model:
+            suffix = model.removeprefix("AE")
+            aliases.update(code + suffix for code in tuple(aliases)
+                           if info["cabinetIndex"].get(code + suffix, {}).get("active"))
+        ctx["compatibleTargets"] = sorted(aliases)
+    return ctx
 
 
 def matches(targets, ctx):
@@ -81,7 +90,8 @@ def matches(targets, ctx):
         return True
     if not targets:
         return not ctx["strict"]
-    return "*" in targets or (not ctx.get("inactive") and (ctx["series"] in targets or ctx["model"] in targets))
+    applicable = {ctx["series"], ctx["model"], *ctx.get("compatibleTargets", ())}
+    return "*" in targets or (not ctx.get("inactive") and not applicable.isdisjoint(targets))
 
 
 def describe(record, states, ctx=None):

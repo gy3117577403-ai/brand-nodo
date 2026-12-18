@@ -52,6 +52,24 @@ class MaterialTests(unittest.TestCase):
             plan = mat.plan(self.db, self.company, payload, True)
             return mat.apply(self.db, self.company, dict(payload, check=plan["check"]), True, "admin", wb.now())
 
+    def test_combined_sales_ae_keeps_parts_from_both_former_series(self):
+        info = mat.catalog(self.db, self.company)
+        selection = mat.context(info, model="AE_SINGLE", series="AE")
+        for series in ("AE", "JA", "JE"):
+            self.assertTrue(mat.matches([series], selection))
+        self.assertFalse(mat.matches(["JP"], selection))
+        self.assertFalse(mat.matches(["JA"], mat.context(info, model="AE-101")))
+        self.assertFalse(mat.matches(["JE"], mat.context(info, model="JA_SINGLE", series="JA")))
+        for key, family in ((A, "JA"), (C, "JE"), (B, "JP")):
+            self.apply(action="scope", ids=[key], mode="replace", targets=[family])
+        fields = {"series": "AE", "model": "AE_SINGLE"}
+        self.assertEqual(mat.incompatible(self.db, self.company, fields, [A, C, B]), [B])
+        picks = prices.quote_picks(self.db, self.company,
+            {"accessory": [{"id": A, "revision": 1, "perUnit": 1}],
+             "auxiliary": [{"id": C, "revision": 1, "perUnit": 1}]},
+            {}, cabinet=fields, confirm=True)
+        self.assertEqual([picks["accessory"][0]["id"], picks["auxiliary"][0]["id"]], [A, C])
+
     def test_move_across_libraries_with_frozen_selection_and_price_edits(self):
         db, company = self.db, self.company
         old = dict(prices.find(db, company, A))
