@@ -16,7 +16,7 @@ export type Change=(f:Partial<Filter>)=>void;
 export type Manage=(t:Type,mode?:"add"|"assign")=>void;
 type Props={data:Data;list:Subject[];view:View;f:Filter;update:Change;manage:Manage;
   folded:boolean;fold:()=>void;refresh:()=>void};
-function Menu({title,trigger,children,active,align="start",icon=false}:{
+export function Menu({title,trigger,children,active,align="start",icon=false}:{
   title:string;trigger:ReactNode;children:ReactNode;active?:boolean;align?:"start"|"end";icon?:boolean}){
   return <Popover.Root>
     <Popover.Trigger asChild>

@@ -264,13 +264,14 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules) for row in rows
                 if not ctx or row.get("selectable")]
         if not ctx:
-            saved = standards.latest(db, company)
+            # Draw cross-library labels from the same snapshot as the BOM. Never expose
+            # inventory pricing or attach rule suggestions to a quote picker.
+            inventory = standards.inventory(db, company)
+            relations = standards.catalog_relations(info, inventory)
             for item in rows:
-                standards.attach(item, saved)
-            # The plate's sources can be in the other library. Show the same live
-            # rules as the BOM without writing or duplicating a catalog record.
-            if any(item.get("code") == standards.fix.PLATE for item in rows):
-                standards.link_plates(rows, standards.inventory(db, company))
+                if item["id"] in inventory:
+                    item["standard"] = inventory[item["id"]]["standard"]
+            info["relations"] = {row["id"]: relations[row["id"]] for row in rows if row["id"] in relations}
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,

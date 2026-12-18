@@ -297,6 +297,42 @@ AE_LARGE_LOCK = "30104000002"
 AE_RODS = {"30199000155", "30199000156"}
 
 
+def catalog_relations(info, items):
+    """Describe possible companions by model, without running a quote or exposing price records."""
+    links = {}
+
+    def link(source, part, model):
+        if source not in items or source == part or not available(items[source], model, info):
+            return
+        for key, other, direction in ((source, part, "child"), (part, source, "parent")):
+            label = items[other]["name"]
+            if items[other]["code"] in GROUPS:
+                label += " · " + items[other].get("specification", "").removesuffix("配置")
+            links.setdefault(key, {}).setdefault(other, dict(name=label, direction=direction, models=[]))["models"].append(model)
+
+    for model, entry in info["cabinetIndex"].items():
+        if not entry["active"] or not entry["parent"]:
+            continue
+        active = {i: rules_for(item, model, info) for i, item in items.items()}
+        locks = [i for i in items if items[i]["code"] == AE_LARGE_LOCK and active[i]]
+        for i, rules in active.items():
+            for source in set(dependencies(rules)):
+                link(source, i, model)
+            # The built-in BOM pair stops following the lock once a rod has its own saved rules.
+            if rules and model in AE["doors"] and items[i]["code"] in AE_RODS and not items[i]["standard"]["revision"]:
+                for lock in locks:
+                    link(lock, i, model)
+        if model == "AE-101":
+            members = [i for i in items if inner.catalog_part(items[i]) and available(items[i], model, info)]
+            for code in inner.POSTS:
+                matches_ = [i for i in members if items[i]["code"] == code]
+                if len(matches_) == 1 and not items[matches_[0]]["standard"]["revision"]:
+                    for leaf in members:
+                        if items[leaf]["code"] == inner.CODES["leaf"]:
+                            link(leaf, matches_[0], model)
+    return links
+
+
 def resolve(info, items, data, show_price, *, changes=None):
     """Evaluate the library rules with any per-cabinet exceptions applied before dependencies."""
     spec = parameters(info, data)

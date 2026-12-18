@@ -24,7 +24,7 @@ async (page) => {
   const close = () => modal().getByRole("button", { name: /^(关闭弹窗|关闭详情)$/ }).click();
   const closed = () => app.locator(modalSelector).waitFor({ state: "detached" });
   const card = (within, name) => within.getByRole("button", { name });
-  const search = (within) => within.getByRole("searchbox", exact("搜索名称、型号或规格"));
+  const search = (within) => within.getByRole("searchbox", exact(within === library ? "搜索物料" : "搜索名称、型号或规格"));
   const from = async (url) => (await (await context.request.get(url)).json());
 
   async function menuSurface(browserPage, dark = false) {
@@ -52,6 +52,7 @@ async (page) => {
         await route.continue();
       });
       await visual.goto(endpoint.origin + uri + "?view=prices");
+      await visual.getByRole("button", exact("网格")).click();
       const tile = card(visual, /^查看 A3 资料盒/);
       await tile.waitFor();
       await tile.evaluate((element) => element.closest(".price-card").querySelector("img").decode());
@@ -165,6 +166,8 @@ async (page) => {
       return Math.abs(top - toolbarTop) < 10;
     }), "宽屏页签与工具同排");
     assert(meshRequests.length === 0, "目录初始只加载展示图");
+    await activeTab().getByRole("table", exact("自制件库物料清单")).waitFor();
+    await library.getByRole("button", exact("网格")).click();
     const reference = library.locator(".price-card").filter({ has: app.getByRole("button", { name: /^查看 A4 资料盒/ }) }).locator("img");
     assert((await reference.getAttribute("srcset"))?.includes("scale=2"), "真实网格生成的双倍分辨率封面");
     await search(library).fill("资料盒");
@@ -183,14 +186,13 @@ async (page) => {
       await search(library).inputValue() === "资料盒", "关闭恢复当前搜索和原卡片焦点");
     await library.getByRole("button", exact("列表")).click();
     await library.getByRole("table").waitFor();
-    await library.getByRole("button", exact("宫格")).click();
-    await library.getByRole("button", exact("筛选")).click();
-    await library.getByRole("menuitem", exact("价格状态")).click();
-    await library.getByRole("menuitemradio", exact("已定价")).click();
+    await library.getByRole("button", exact("价格状态")).click();
+    await app.getByRole("button", exact("已定价")).click();
     await library.getByRole("button", exact("清空筛选")).click();
     results.push("自制件宫格、高清封面、官方筛选和列表，A4 旋转/缩放/复位和切换返回");
 
     await library.getByRole("tab", exact("采购件库")).click();
+    await activeTab().getByRole("table", exact("采购件库物料清单")).waitFor();
     await search(library).fill("JN-MS821-STAINLESS");
     await card(activeTab(), /^查看 MS821 大锁/).click();
     await exerciseViewer();

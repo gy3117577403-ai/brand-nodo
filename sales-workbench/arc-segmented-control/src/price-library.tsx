@@ -156,6 +156,7 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   }
   function saved(row: PriceRecord) {
     catalog.store(row);
+    if (model) catalog.refresh();
     setNotice("已保存 " + row.name + "。");
     if (model) setItem(row);
     end(model ? "edit" : "close");

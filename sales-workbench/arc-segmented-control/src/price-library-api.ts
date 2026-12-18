@@ -17,6 +17,8 @@ export const isModelKind = (kind: PriceKind): kind is ModelKind => kind === "acc
 export type ModelContext = { quote?: string; line?: string; model?: string; series?: string };
 export type CabinetTarget = { code: string; name: string; displayCode: string; parent: string; active: boolean; aliases: string[] };
 export type MaterialCatalog = {
+  preferenceKey?: string;
+  relations?:Record<string,Record<string,{name:string;direction:"child"|"parent";models:string[]}>>;
   families: (CabinetTarget & { models: CabinetTarget[] })[];
   strict: string[];
   cabinetIndex: Record<string, CabinetTarget>;

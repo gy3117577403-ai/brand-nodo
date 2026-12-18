@@ -52,6 +52,12 @@ function Anchor({rule:r,surface,change}:{rule:Rule;surface:Surface;change:(p:Par
       <Numeric label={i?"纵向偏移":"横向偏移"} value={r[k]} unit={ratio?"%":"mm"} min={ratio?0:-10000} max={ratio?100:10000} onChange={n=>change({[k]:n})}/>
     </div>})}</div>;
 }
+function similarParts(items:PriceRecord[],code:string,name:string,spec:string){
+  const key=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").replace(/\s/g,"");
+  const id=key(code),title=key(name),size=key(spec);
+  return items.filter(p=>id&&[p.code,p.modelCode].some(c=>key(c||"")===id)
+    ||title&&key(p.name)===title&&(!size||key(p.specification).includes(size)||size.includes(key(p.specification))));
+}
 export function DefinitionStudio({item,kind,close,saved}:Props){
   const clone=!!item&&(item.selectable===false||item.measure!=="piece"||!!item.meshUrl&&!item.customModel&&!(item.fitting?.revision&&item.fitting.template==="panel"));
   const original=clone?undefined:item,fit=item?.fitting,source=fit?.datum;
@@ -67,7 +73,9 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
     return ready.length?ready:models;
   });
   const [shape,size]=useState<Size>([80,50,25]),[count,copies]=useState(1),[opened,open]=useState(false);
-  const [catalog,options]=useState<PriceRecord[]>([]),[loading,busy]=useState(item?.meshUrl?"读取模型…":""),[problem,warn]=useState(""),[hint,say]=useState("");
+  const [inventory,options]=useState<PriceRecord[]>([]),[loading,busy]=useState(item?.meshUrl?"读取模型…":""),[problem,warn]=useState(""),[hint,say]=useState("");
+  const catalog=inventory.filter(m=>m.fitting?.datum&&m.fitting.bounds);
+  const similar=!original?similarParts(inventory,code,name,specification):[];
   const [dirty,mark]=useState(false),[confirm,ask]=useState(false),[fileName,fileLabel]=useState(""),[scale,scaleBy]=useState(1);
   const abort=useRef(new AbortController());
   const spec=specs[model],r=rules[model],pair=d.mode==="pair",door=d.surface==="door",multiple=cabinetProfile(spec).leaves>1;
@@ -88,8 +96,8 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
   useEffect(()=>{
     const controller=abort.current=new AbortController(),{signal}=controller;
     Promise.all(modelKinds.map(k=>loadPrices(k,undefined,signal))).then(lists=>{
-      if(!signal.aborted)options(lists.flatMap(l=>l.items.filter(m=>m.fitting?.datum&&m.fitting.bounds)));
-    }).catch(()=>{if(!signal.aborted)say("模板列表未载入，仍可手动定义。");});
+      if(!signal.aborted)options(lists.flatMap(l=>l.items));
+    }).catch(()=>{if(!signal.aborted)say("未能载入模板及查重资料，仍可手动定义。");});
     if(item?.meshUrl)fetch(assetUrl(item.meshUrl),{signal}).then(res=>{if(!res.ok)throw Error("原版网格不可用，请重新导入。");return res.json();})
       .then(data=>{if(!signal.aborted){const mesh=geometry(data.parts);setG(mesh);if(!source)set({...blank,...contact(mesh)});size(mesh.size);}})
       .catch(e=>{if(!signal.aborted)warn(escapeError(e));}).finally(()=>{if(!signal.aborted)busy("");});
@@ -213,6 +221,11 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
                 <label>名称<input placeholder="如 侧拉式门锁" maxLength={80} value={name} onChange={e=>{touch();setName(e.target.value);}}/></label>
                 <label>图号 / 编码<input placeholder="独立编号" maxLength={80} value={code} onChange={e=>{touch();setCode(e.target.value);}}/></label>
                 <label>规格<input placeholder="默认取模型外形尺寸" maxLength={160} value={specification} onChange={e=>{touch();setDescription(e.target.value);}}/></label>
+                {similar.length>0&&<div className="df-info" role="status">
+                  <strong>已有相近物料 · {similar.length} 项</strong>
+                  {similar.slice(0,3).map(p=><small key={p.id}>{[priceLabels[p.kind],p.name,p.code,p.specification].filter(Boolean).join(" · ")}</small>)}
+                  <small>请核对图号和规格。不同材质或规格可以分开建档。</small>
+                </div>}
               </>}
             <hr/>
             <h3>三维模型</h3>

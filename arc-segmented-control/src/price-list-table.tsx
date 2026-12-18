@@ -1,0 +1,87 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import Table, { type SortState, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { columnNames, minimum, type Layout, type Entry } from "./price-list-data";
+
+type Props = {
+  rows:Entry[];columns:DataColumn<Entry>[];layout:Layout;arrange:(next:Partial<Layout>)=>void;
+  caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;
+  onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
+};
+const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9};
+const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
+
+export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,onScroll,onOpen}:Props) {
+  const ref=useRef<HTMLDivElement>(null);
+  const [available,measure]=useState(0);
+  const drag=useRef<{origin:number;width:number} | null>(null);
+  const free=columns.filter(c=>c.key!=="actions"&&!layout.widths[c.key]);
+  const weight=free.reduce((acc,c)=>acc+portions[c.key],0);
+  const base=columns.reduce((n,c)=>n+(layout.widths[c.key]??minimum[c.key]??48),0);
+  const extra=Math.max(0,available-base);
+  let total=0;
+  const edges:Record<string,number>={};
+  const resolved=columns.map(c=>{
+    const width=c.key==="actions"?48:layout.widths[c.key]??(minimum[c.key]+extra*portions[c.key]/weight);
+    total+=width;
+    edges[c.key]=total;
+    return {...c,width};
+  });
+  useLayoutEffect(()=>{
+    const root=ref.current, scroll=root?.querySelector("table")?.parentElement;
+    if(!root||!scroll)return;
+    // The scroller can occupy a fractional CSS pixel at Windows display scaling.
+    const update=()=>measure(scroll.clientWidth-1);
+    const move=()=>{
+      root.style.setProperty("--pc-pan",-scroll.scrollLeft+"px");
+      onScroll(scroll.scrollTop);
+    };
+    const watch=new ResizeObserver(update);
+    watch.observe(scroll);update();
+    scroll.scrollTop=top;
+    scroll.addEventListener("scroll",move,{passive:true});
+    return ()=>{watch.disconnect();scroll.removeEventListener("scroll",move);};
+  },[]);
+  useLayoutEffect(()=>{
+    const scroll=ref.current?.querySelector("table")?.parentElement;
+    if(scroll&&top===0)scroll.scrollTop=0;
+  },[top,sort]);
+  function change(id:string,width?:number){
+    const widths={...layout.widths};
+    if(width===undefined)delete widths[id];else widths[id]=clamp(id,width);
+    arrange({widths});
+  }
+  return <div ref={ref} className="md-table pc-table" style={{"--pc-width":total+"px"} as React.CSSProperties}
+    onClick={e=>{
+      const hit=e.target as HTMLElement;
+      if(hit.closest("button,a,input,label,[role=dialog]")||!ref.current?.contains(hit))return;
+      const entry=hit.closest("tr")?.querySelector<HTMLElement>("[data-item]");
+      const trigger=entry?.querySelector<HTMLElement>(".md-name");
+      if(entry?.dataset.item&&trigger)onOpen(entry.dataset.item,trigger);
+    }}>
+    <Table rows={rows} rowKey="id" columns={resolved} caption={caption}
+      defaultSort={sort} onSortChange={onSort} getSortLabel={l=>"按"+l+"排序"} />
+    <div className="pc-rails">
+      {resolved.filter(c=>c.key!=="actions").map(({key:id,width})=>
+        <span role="separator" aria-orientation="vertical" tabIndex={0} key={id} style={{left:edges[id]}}
+          aria-label={"调整"+columnNames[id]+"列宽"} title="拖动调整列宽，双击复位"
+          aria-valuenow={Math.round(width)} aria-valuemin={minimum[id]} aria-valuemax={520}
+          onPointerDown={e=>{
+            if(e.button!==0)return;
+            drag.current={origin:e.clientX,width};
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e=>{
+            if(drag.current&&e.currentTarget.hasPointerCapture(e.pointerId))
+              change(id,drag.current.width+e.clientX-drag.current.origin);
+          }}
+          onLostPointerCapture={()=>{drag.current=null;}}
+          onDoubleClick={()=>change(id)}
+          onKeyDown={e=>{
+            if(e.key==="Home")change(id);
+            else if(["ArrowLeft","ArrowRight"].includes(e.key))change(id,width+(e.key==="ArrowLeft"?-10:10));
+            else return;
+            e.preventDefault();
+          }}/>)}
+    </div>
+  </div>;
+}

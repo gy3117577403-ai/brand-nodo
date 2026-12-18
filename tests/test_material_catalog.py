@@ -220,6 +220,7 @@ class ManagementApiTests(unittest.TestCase):
                     worker.join()
 
     def check_roles(self, origin):
+        preferences = set()
         for role in ["sales", "costing", "engineering", "admin"]:
             with self.subTest(role=role):
                 client = Client(origin)
@@ -229,6 +230,12 @@ class ManagementApiTests(unittest.TestCase):
                     self.assertEqual(status, expected, raw.decode(errors="replace"))
                     return json.loads(raw)
                 catalog = call(BASE + "?kind=accessory")
+                key = catalog["materialCatalog"]["preferenceKey"]
+                self.assertRegex(key, r"^[a-f0-9]{24}$")
+                self.assertNotIn(key, preferences)
+                preferences.add(key)
+                self.assertEqual(call(BASE + "?kind=auxiliary")["materialCatalog"]["preferenceKey"], key)
+                self.assertNotIn("preferenceKey", call(BASE + "?kind=accessory&picking=1")["materialCatalog"])
                 self.assertEqual(catalog["canManage"], role in mat.MANAGERS)
                 self.assertEqual(catalog["canMaintain"], role != "engineering")
                 standard = call(API + "simulate", dict(model="AE-101", width=600, height=800, depth=250,

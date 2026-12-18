@@ -68,7 +68,7 @@ async function project(p:PriceRecord,signal:AbortSignal){
   return url;
 }
 
-function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
+export function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
   const ref=useRef<HTMLButtonElement>(null);
   const [url,set]=useState(()=>cache.get(keyOf(item))||(item.imageUrl?assetUrl(item.imageUrl):""));
   useEffect(()=>{
@@ -85,7 +85,7 @@ function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
   const title=partTitle(item);
   return <Tooltip side="right" content={<div className="md-zoom">
     {url?<img src={url} alt={title}/>:<BoxSelect/>}
-    <strong>{title}</strong><span>{item.meshUrl?item.code:"暂无三维模型"}</span>
+    <strong>{title}</strong><span>{item.meshUrl?item.code:item.modelStatus==="restricted"?"当前岗位仅查看封面":"暂无三维模型"}</span>
   </div>}>
     <button type="button" ref={ref} className="md-thumb" aria-label={"预览 "+title}
       aria-disabled={!item.meshUrl} onClick={()=>{if(item.meshUrl)preview();}}>

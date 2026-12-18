@@ -21,7 +21,7 @@ import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } f
 
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
 type Action = "scope" | "category" | "move" | "history" | "configure" | "standards";
-type Job = { scope?: string; action: Action; rows: PriceRecord[]; preset?: { mode: "append" | "remove"; target: string } };
+type Job = { scope?: string; action: Action; rows: PriceRecord[]; launch?: Launch; preset?: { mode: "append" | "remove"; target: string } };
 type Assignment = { kind: ModelKind; targets: string[]; category: string | null };
 type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
@@ -63,7 +63,7 @@ function pickerMatches(item: PriceRecord, filter: string) {
   return !filter || tags.includes(filter);
 }
 
-export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[]) {
+export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false) {
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
@@ -72,10 +72,11 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [simulation, setSimulation] = useState(false);
   const [definition,define]=useState(false);
   const [trial,setTrial] = useState(false);
-  const [review,showReview]=useState(false);
-  const [batch, setBatch] = useState(false);
+  const [review,showReview]=useState<{id?:string;scope?:string}>();
+  const [explicit, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const batch = explicit || (compact && selected.length > 0);
   const [notice, setNotice] = useState("");
   const info = data.materialCatalog;
   const picking = data.picking;
@@ -87,6 +88,9 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   }, []);
   const pending = filtered.filter(row => !row.targets?.length && row.applicable !== false).length;
   useEffect(() => { setSelected([]); }, [filterKey, filter]);
+  useEffect(() => {
+    if (compact) setSelected(old => old.length ? old.filter(id => data.items.some(item => item.id === id)) : old);
+  }, [data.items, compact]);
   useEffect(() => {
     setBatch(false); setAdding(false); setJob(undefined); setNotice("");
     if (picking) setFilter("");
@@ -123,7 +127,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     const hasUniversal = remove && chosen.some(row => row.targets?.includes("*"));
     const targetLabel = quick && (quick.parent ? quick.displayCode : modelName(quick));
     return <>
-      <div className="mat-tools" data-library={!picking || undefined}>
+      {!compact && <div className="mat-tools" data-library={!picking || undefined}>
         {picking ? <label>{(info.cabinetIndex[picking.model]?.displayCode || picking.model) || series?.name || "选料"}
           <select value={filter} aria-label="选料范围"
             onChange={e => setFilter(e.target.value)}>
@@ -144,20 +148,13 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           <Button size="sm" variant="secondary" type="button" onClick={()=>setSimulation(true)}>标配预览</Button>
           <Button size="sm" variant="primary" type="button" onClick={()=>setBom(true)}>非标与 BOM</Button>
         </>}
-        {browsing && rates && <BulkRates items={rows} close={()=>setRates(false)}
-          done={msg=>{setRates(false);setNotice(msg);}}/>}
-        {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
-        {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
         {manage && <>
           {active && !batch && <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(true, true)}>
             <Plus size={15} />从库中添加</Button>}
           {!picking && <Button type="button" size="sm" onClick={()=>define(true)}><Plus size={15}/>新增模型</Button>}
-          {definition&&<DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
-          {!picking&&<><Button size="sm" variant="secondary" type="button" onClick={()=>showReview(true)}><ListChecks size={16}/>装配规则库</Button>
-            <MountReviewLibrary open={review} close={()=>showReview(false)}/></>}
-          {trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
+          {!picking&&<Button size="sm" variant="secondary" type="button" onClick={()=>showReview({})}><ListChecks size={16}/>装配规则库</Button>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "configure", rows: [] })}>
@@ -165,14 +162,24 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(!batch)}>
             <ListChecks size={16} aria-hidden="true" />{adding ? "取消添加" : batch ? "退出批量" : "批量管理"}</Button>
         </>}
-      </div>
+      </div>}
+      {browsing && rates && <BulkRates items={chosen.length ? chosen : rows} close={()=>setRates(false)}
+        done={msg=>{setRates(false);setNotice(msg);}}/>}
+      {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
+      {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
+      {manage && definition && <DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
+      {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>showReview(undefined)}/>}
+      {manage && trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
       {batch && manage && <div className="mat-batch" role="group" aria-label="批量管理">
         {adding && <strong>加入{targetLabel}</strong>}
         <label><input type="checkbox" checked={all} disabled={!rows.length}
           onChange={() => setSelected(all ? [] : rows.map(row => row.id))} />全选筛选结果</label>
         <span role="status">已选 {chosen.length} 项</span>
+        {compact && <Button type="button" size="sm" variant="ghost" onClick={()=>batchMode(false)}>{adding?"取消添加":"退出批量"}</Button>}
         {!!chosen.length && <>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>清空</Button>
+          {(!compact || adding) && <Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>清空</Button>}
+          {compact && data.canMaintain && chosen.some(i=>i.editable && !i.priceHidden) &&
+            <Button type="button" size="sm" variant="secondary" onClick={()=>setRates(true)}>批量录价</Button>}
           {hasUniversal && <span className="mat-count">包含通用件，请在「适用柜型」中覆盖范围。</span>}
           <div className="zone-tray"><FloatingButtonGroup label="已选物料操作" size="sm" variant="floating" items={[
             ...(quick && filter !== "*" && filter !== "readonly" ? [{ id: "quick", label: (remove ? "移出" : "加入") + targetLabel,
@@ -208,6 +215,11 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       open={manage && !batch ? ()=>setJob({action:"standards",rows:[item]}) : undefined}/>;
   }
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
+    filter, setFilter, active, adding, batchMode,
+    edit: (action:Action, row?:PriceRecord, launch?:Launch)=>setJob({action, rows:row?[row]:[],launch}),
+    review: (id?: string)=>showReview({id,scope:filter}),
+    create: ()=>define(true), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
+    bom: ()=>setBom(true), rates: ()=>setRates(true),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
 }
 
@@ -370,7 +382,7 @@ function ManageDialog({ info, job, items, close, done }: {
   const [mode, setMode] = useState(job.preset?.mode ?? (one ? one.targets?.includes("*") ? "all" : "replace" : "append"));
   const [targets, setTargets] = useState(job.preset ? [job.preset.target] : one?.targets?.filter(k => k !== "*") ?? []);
   const [category, setCategory] = useState<string | undefined>(one?.purpose || undefined);
-  const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? { tab: "family" } : undefined);
+  const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? job.launch ?? { tab: "family" } : undefined);
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState<{ plan: Preview; input: object }>();
@@ -418,7 +430,7 @@ function ManageDialog({ info, job, items, close, done }: {
       const { plan } = preview;
       const text = plan.action + "完成，" + summary(plan) + "。可在变更记录 #" + result.id + " 中查看或恢复。";
       window.dispatchEvent(new Event(materialsChanged));
-      if (!launch) { done(text); return; }
+      if (!launch || (launch.quick && !rows.length)) { done(text); return; }
       setPreview(undefined);
       setRefresh(n => n + 1);
       const created = plan.directory.find(d => !d.before)?.after;
@@ -454,7 +466,7 @@ function ManageDialog({ info, job, items, close, done }: {
         {notice && !preview && <div className="mat-notice" role="status">{notice}
           <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
         {launch && <div hidden={!!preview}>
-          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} cancel={() => directory()}
+          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} cancel={() => rows.length ? directory() : close()}
             reset={() => { setError(""); setNotice(""); }} />
         </div>}
         {preview ? <>

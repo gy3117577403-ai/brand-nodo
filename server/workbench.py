@@ -2702,6 +2702,8 @@ class Handler(BaseHTTPRequestHandler):
                     db, COMPANY, query.get("kind", ["accessory"])[0], role, root, covers, qid, lid,
                     office=office, maintain=maintain, picking=picking,
                 )
+                if "materialCatalog" in result and not result.get("picking") and not scoped:
+                    result["materialCatalog"]["preferenceKey"] = mount_reviews.digest([COMPANY, self.owner, role])[:24]
             elif read and history:
                 need(not scoped, "报价选料不能读取其他报价明细。", 403)
                 result = price_library.quote_history(

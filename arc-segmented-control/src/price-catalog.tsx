@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
+import { MaterialCatalogView } from "./price-material-list";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
@@ -71,7 +72,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
   };
 }
 
-type CatalogProps = {
+export type CatalogProps = {
   kind: PriceKind;
   data: ReturnType<typeof usePriceCatalog>;
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
@@ -100,7 +101,14 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
   </span>;
 }
 
-export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogProps) {
+export function PriceCatalog(props: CatalogProps) {
+  if (isModelKind(props.kind) && !props.data.picking && props.toolbarHost !== undefined) {
+    return <MaterialCatalogView {...props} kind={props.kind} />;
+  }
+  return <OriginalCatalog {...props} />;
+}
+
+function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
   const [mode, setMode] = useState<"grid" | "list">("grid");

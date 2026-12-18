@@ -1,5 +1,5 @@
 /* Library layout. The same Arc controls remain shared with the material and project workbenches. */
-.md-library,.arc-workbench-theme.md-fly,.arc-workbench-theme.mr-sub {
+.md-library,.pc-library,.arc-workbench-theme.md-fly,.arc-workbench-theme.mr-sub {
   --md-sky:#246cb8;--md-violet:#7755c2;--md-teal:#17857d;--md-orchid:#9955a6;
   --md-amber:#ac6c18;--md-cyan:#1a829d;--md-green:#268050;--md-rose:#b85468;
   --md-sand:#9b6f4e;--md-gray:#738094;--md-slate:#506d95;
@@ -12,7 +12,7 @@
   --font-body:var(--workspace-font-body);font:400 13px/1.45 var(--font-body);
   font-variant-numeric:tabular-nums;color:var(--md-ink);
 }
-:root[data-theme="dark"] :is(.md-library,.arc-workbench-theme.md-fly,.arc-workbench-theme.mr-sub){
+:root[data-theme="dark"] :is(.md-library,.pc-library,.arc-workbench-theme.md-fly,.arc-workbench-theme.mr-sub){
   --md-sky:#82baff;--md-violet:#c2a7ff;--md-teal:#75d6c9;--md-orchid:#e4a8ec;
   --md-amber:#faca81;--md-cyan:#87d7ee;--md-green:#82dab2;--md-rose:#ff9cb4;
   --md-sand:#efc394;--md-gray:#bfcade;--md-slate:#adc8f2;

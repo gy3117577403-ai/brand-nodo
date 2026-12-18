@@ -8,10 +8,10 @@ import "./material-pricing.css";
 
 type Stamp = { price: string | null; pricing: Pricing; note: string; basis: string; specification: string; unit: string };
 type Change = { revision: number; actor: string; created: string; before: Stamp; after: Stamp };
-type Line = { id: string; revision: number; price?: string; note?: string; restore?: number; pricing?: Pricing; confirmUnit?: boolean };
+type Line = { id: string; revision: number; price?: string; note?: string; basis?: PriceRecord["basis"]; restore?: number; pricing?: Pricing; confirmUnit?: boolean };
 
 export function notifyLibrary() { window.dispatchEvent(new Event("nodo-materials-changed")); }
-async function persist(rows: Line[]) {
+export async function persist(rows: Line[]) {
   const result = await materialRequest<{ count: number }>("rates", { rows });
   notifyLibrary();
   return result;

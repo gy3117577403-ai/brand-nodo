@@ -175,6 +175,32 @@ class StandardTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 self.result(selected=[key])
 
+    def test_catalog_shows_scoped_companions_without_sending_prices_to_technical_users(self):
+        with self.db:
+            for key, code in [(A, std.AE_LARGE_LOCK), (B, "30199000155"), (C, "30199000156")]:
+                self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata, '$.code', ?, "
+                                "'$.specification', '普钢配置') WHERE id=?", (code, key))
+        before = self.db.total_changes
+
+        def lookup(**kw):
+            return prices.directory(self.db, COMPANY, A.split("-")[0], "engineering", None, None, office=True, **kw)
+
+        directory = lookup()
+        self.assertTrue(all(p["priceHidden"] and p["price"] is None for p in directory["items"]))
+        links = directory["materialCatalog"]["relations"][A]
+        self.assertEqual(set(links), {B, C})
+        for value in links.values():
+            self.assertEqual(set(value), {"direction", "name", "models"})
+            self.assertEqual(value["direction"], "child")
+            self.assertEqual(set(value["models"]), {"AE-101", "AE-202"})
+        self.assertNotIn("relations", lookup(picking={"model": "AE-101"})["materialCatalog"])
+        self.assertEqual(self.db.total_changes, before)
+
+        self.update(B, [rule(2)])
+        self.assertEqual(set(lookup()["materialCatalog"]["relations"][A]), {C})
+        self.update(D, [rule(qty=dict(type="follow", source=A, value=1))])
+        self.assertEqual(lookup()["materialCatalog"]["relations"][A][D]["models"], ["AE-101"])
+
     def test_builtin_material_and_size(self):
         with self.db:
             for key, variant in [(A, "普钢配置"), (B, "不锈钢配置")]:
