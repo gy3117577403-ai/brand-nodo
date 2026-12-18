@@ -13,7 +13,7 @@ import {RoofHoles} from "./roof-holes";
 import {RoofDrawings,RoofList,type Originals} from "./roof-viewers";
 
 export const roofSample=(p:PriceRecord)=>p.code===outfitCodes.weld&&p.selectable!==false;
-type Props={
+export type ReviewProps={
   s:Subject;items:PriceRecord[];dims:Dims;trial?:Trial;moves:Changes;edit:(moves:Changes,first?:boolean)=>void;
   editing:boolean;preview:boolean;linked:boolean;releasing:boolean;original:boolean;dirty:boolean;version:number;restore?:number;
   select:(mode:string)=>void;status:ReactNode;note:string;source:[string,string][];adjacent:ReactNode;
@@ -22,13 +22,13 @@ type Property={name:string;value:ReactNode};
 const names={holes:"联动孔位",drawing:"原始图纸",list:"配套清单",info:"物料详情"};
 type Popup=keyof typeof names;
 
-function useOriginals(s:Subject){
+export function useOriginals(s:Subject){
   const query=new URLSearchParams({id:s.item.id,scope:s.scope,stamp:s.entry.stamp}).toString();
   const [count,again]=useState(0);
   const [result,set]=useState<Originals & {query:string;failed?:boolean}>();
   useEffect(()=>{
     const request=new AbortController();
-    materialRequest<Originals>("roof-sheets?"+query,undefined,request.signal)
+    materialRequest<Originals>("review-sheets?"+query,undefined,request.signal)
       .then(data=>{if(!request.signal.aborted)set({query,...data});})
       .catch(()=>{if(!request.signal.aborted)set({query,sheets:[],included:[],failed:true});});
     return ()=>request.abort();
@@ -53,7 +53,7 @@ function foldConflicts(trial:Trial|undefined,linked:boolean,[dx,dy,dz,a,b,c]:Cor
 }
 
 export function RoofPanel({s,items,dims,trial,moves,edit,editing,preview,linked,releasing,original,dirty,version,
-  restore,select,status,note,source,adjacent}:Props){
+  restore,select,status,note,source,adjacent}:ReviewProps){
   const [popup,open]=useState<Popup>();
   const [wide,enlarge]=useState(false);
   const [advanced,more]=useState(false);

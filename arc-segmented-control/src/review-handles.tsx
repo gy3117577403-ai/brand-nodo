@@ -24,7 +24,7 @@ export function projectHandles(ref:Target,box:Box3,parent:Object3D,point:(v:Vect
     const button=axis.firstElementChild as HTMLButtonElement;
     const vector=new Vector3().setComponent(i,1).transformDirection(parent.matrixWorld);
     const [u,v]=point(centre.clone().add(vector)),dx=u-x,dy=v-y,length=Math.hypot(dx,dy);
-    axis.hidden=length<.18*scale;
+    axis.hidden=axis.dataset.locked!==undefined||length<.18*scale;
     if(axis.hidden)continue;
     let sign=1,dist=72;
     const invalid=()=>{
@@ -46,7 +46,8 @@ export function projectHandles(ref:Target,box:Box3,parent:Object3D,point:(v:Vect
   }
 }
 
-export function Handles({target,instance,parts,moves,all,apply}:{
+export function Handles({target,instance,parts,moves,all,apply,axes}:{
+  axes?:number[];
   target:Target;instance:number;parts:number;moves:Changes;all:boolean;apply:(moves:Changes,first:boolean)=>void
 }){
   const held=useRef<Handle|null>(null);
@@ -56,7 +57,7 @@ export function Handles({target,instance,parts,moves,all,apply}:{
     for(let i=0;i<parts;i++){
       if(i!==instance&&!all)continue;
       const v=next[i]=[...(d.initial[i]??zero)];
-      v[d.axis]=Math.min(5000,Math.max(-5000,Math.round((v[d.axis]+delta)*10)/10));
+      v[d.axis]=Math.min(5000,Math.max(-5000,Math.round(v[d.axis]*1000+Math.round(delta*10)*100)/1000));
       if(v.every(n=>n===0))delete next[i];
     }
     apply(next,d.first);d.first=false;
@@ -69,7 +70,7 @@ export function Handles({target,instance,parts,moves,all,apply}:{
       dx:Number(e.currentTarget.dataset.dx),dy:Number(e.currentTarget.dataset.dy)};
   };
   return <div className="mr-handles" ref={target}>{names.map((label,i)=>
-    <div className="mr-vector" key={label}>
+    <div className="mr-vector" key={label} data-locked={axes&&!axes.includes(i)||undefined}>
       <button type="button" aria-label={label} onPointerDown={e=>start(e,i)}
         onLostPointerCapture={()=>{held.current=null;}}
         onPointerMove={e=>{

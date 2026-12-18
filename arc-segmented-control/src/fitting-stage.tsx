@@ -36,7 +36,7 @@ export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:b
   contact?:import("./lock-clearance").Contact;previewPose?:import("./lock-motion").Pose;wide?:boolean};
 export type SceneProps = {
   reviewPose?:{moves:Changes;camera:string;handles?:Parameters<typeof projectHandles>[0];onError:()=>void;
-    pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number}[]}};
+    pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number;z?:number}[];margin?:number}};
   spotlight?:Spotlight;
   inspection?:Inspection;
   hiddenTrial?:string[];
@@ -123,6 +123,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(mode==="top"){az=.82;pitch=.49;}
       if(mode==="roof"){az=.32;pitch=1.06;}
       if(mode==="side"){az=Math.PI/2-.14;pitch=.1;}
+      if(mode==="left"){az=-Math.PI/2+.14;pitch=.1;}
+      if(mode==="under"){az=.32;pitch=-1.06;}
+      if(mode==="oblique"){az=.29;pitch=.16;}
       if(mode==="bottom"){az=.55;pitch=-.38;}
       if(mode==="front"){az=0;pitch=0;}
       return;
@@ -362,8 +365,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const selection=props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
     const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
     if(props.reviewPose?.pins){
-      for(const x of [0,width])for(const y of [0,depth])for(const z of [height-70,height+55])include(new T.Vector3(x,y,z));
-      for(const p of props.reviewPose.pins.points)include(new T.Vector3(p.x,p.y,height));
+      const {points,margin}=props.reviewPose.pins;
+      if(!margin)for(const x of [0,width])for(const y of [0,depth])for(const z of [height-70,height+55])include(new T.Vector3(x,y,z));
+      for(const p of points){
+        const centre=new T.Vector3(p.x,p.y,p.z??height);
+        if(margin)for(const r of [-margin,margin])include(centre.clone().addScaledVector(right,r).addScaledVector(up,r));
+        else include(centre);
+      }
     }else if(!highlight&&closeUp&&box&&!box.isEmpty()){
       const at=box.getCenter(new T.Vector3()),radius=Math.max(55,box.getSize(new T.Vector3()).length()*.58);
       for(const sign of [-1,1])include(at.clone().addScaledVector(right,sign*radius).addScaledVector(up,sign*radius));
@@ -474,7 +482,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(pins?.target.current){
       const tags=pins.target.current.children;
       pins.points.forEach((p,i)=>{
-        const [x,y]=point(new T.Vector3(p.x,p.y,height));
+        const [x,y]=point(new T.Vector3(p.x,p.y,p.z??height));
         const tag=tags[i] as HTMLElement|undefined;
         if(tag)tag.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-50%)";
       });

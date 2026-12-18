@@ -15,7 +15,8 @@ import {identity,type Subject,type Dims,example} from "./mount-review";
 import {zero,type Changes,type Correction} from "./review-pose";
 import {errorText} from "./standard-config";
 
-type TrialSheet=Sheet & {reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]}};
+type TrialSheet=Sheet & {reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]};
+  reviewView?:import("./part-review-data").ReviewView};
 export type Trial={sheet:TrialSheet;plan:Plan;pieces:Mount[];problem:string};
 export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes){
   const [retry,again]=useState(0);
@@ -66,6 +67,16 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
   const preview=useMemo(()=>{
     const shifts:Changes={};
     if(!original)parts.forEach((p,i)=>{if(moves[i])shifts[p.id]=moves[i];});
+    const view=trial?.sheet.reviewView;
+    if(!original&&view)for(const partner of trial!.plan.mounts){
+      if(!view.related.includes(partner.material.id))continue;
+      const move=moves[partner.index];
+      if(!move)continue;
+      if(view.kind==="inner")shifts[partner.id]=[0,move[1],0,0,0,0];
+      if(view.kind==="ring"||view.kind==="plate")shifts[partner.id]=[move[0],move[1],0,0,0,0];
+      if(view.kind==="tube")shifts[partner.id]=[0,0,move[2],0,0,0];
+      if(view.kind==="lock"&&partner.direction)shifts[partner.id]=[move[0],0,move[2],0,0,0];
+    }
     return shifts;
   },[moves,original,trial]);
   if(!s.ready)return <div className="mr-reference">
@@ -82,7 +93,8 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
         select={id=>{const i=parts.findIndex(q=>q.id===id);if(i>=0)pick(i);}}
         inspection={{ids:[m.id],through,isolate:isolated,focus,locate:aim}}
         open={opened??!!needsOpen} setOpen={open} linkage={trial.sheet.linkage?.settings}/>
-      {adjust&&!original&&<Handles target={target} instance={instance} parts={parts.length} moves={moves} all={all} apply={apply}/>}
+      {adjust&&!original&&<Handles target={target} instance={instance} parts={parts.length} moves={moves} all={all} apply={apply}
+        axes={trial.sheet.reviewView?.seats[instance]?.axes.map(f=>f.axis)}/>}
       <div className="mr-sights" role="group" aria-label="辅助查看">
         <button type="button" onClick={aim}><LocateFixed/>定位</button>
         <button type="button" aria-pressed={through} onClick={()=>{xray(!through);isolate(false);}}><Eye/>透视</button>
@@ -125,8 +137,8 @@ export function changeText(v:Correction=zero){
   return v.map((n,i)=>!n?"":i>=3?names[i]+n*90+"°":(n>0?names[i]:["左","前","下"][i])+Math.abs(n)+" mm")
     .filter(Boolean).join(" · ")||"未偏移";
 }
-export function Adjust({parts,instance,moves,apply,together,sync}:{parts:Mount[];instance:number;moves:Changes;apply:(next:Changes)=>void;
-  together:boolean;sync:(next:boolean)=>void}){
+export function Adjust({parts,instance,moves,apply,together,sync,hideGroup}:{parts:Mount[];instance:number;moves:Changes;apply:(next:Changes)=>void;
+  together:boolean;sync:(next:boolean)=>void;hideGroup?:boolean}){
   const curr=moves[instance]??zero;
   const revise=(f:(v:Correction)=>Correction)=>{
     const next={...moves};
@@ -142,7 +154,7 @@ export function Adjust({parts,instance,moves,apply,together,sync}:{parts:Mount[]
     return v;
   });
   return <>
-    {parts.length>1&&<label className="mr-all"><input type="checkbox" checked={together} onChange={e=>sync(e.target.checked)}/>
+    {!hideGroup&&parts.length>1&&<label className="mr-all"><input type="checkbox" checked={together} onChange={e=>sync(e.target.checked)}/>
       同步调整本组 {parts.length} 件</label>}
     <h4>校正方向</h4>
     <div className="mr-turns">{["左右轴","前后轴","竖直轴"].map((label,i)=>

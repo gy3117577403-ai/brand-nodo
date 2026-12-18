@@ -84,7 +84,7 @@ function DrawingImage({url,title}:{url:string;title:string}){
     <img alt={title} src={url+"&retry="+retry} draggable={false} onLoad={()=>change("loaded")} onError={()=>change("failed")}/>}
   </>;
 }
-export function RoofDrawings({sheets,query,wide,enlarge}:{sheets:Drawing[];query:string;wide:boolean;enlarge:(v:boolean)=>void}){
+export function RoofDrawings({sheets,query,wide,enlarge,name="防雨顶"}:{sheets:Drawing[];query:string;wide:boolean;enlarge:(v:boolean)=>void;name?:string}){
   const [id,change]=useState(sheets[0].id),sheet=sheets.find(f=>f.id===id)??sheets[0];
   return <>
     <div className="roof-bar">
@@ -94,13 +94,13 @@ export function RoofDrawings({sheets,query,wide,enlarge}:{sheets:Drawing[];query
     <ZoomPane key={id} label={sheet.title+"查看区"} action={
       <Button variant="ghost" size="sm" aria-label={wide?"退出全屏":"全屏查看"} title={wide?"退出全屏":"全屏查看"}
         onClick={()=>enlarge(!wide)}>{wide?<Minimize2/>:<Maximize2/>}</Button>}>
-      <DrawingImage title={"防雨顶"+sheet.title} url={assetUrl("/api/price-library/materials/roof-sheets?"+query+"&sheet="+encodeURIComponent(sheet.id))}/>
+      <DrawingImage title={name+sheet.title} url={assetUrl("/api/price-library/materials/review-sheets?"+query+"&sheet="+encodeURIComponent(sheet.id))}/>
     </ZoomPane>
   </>;
 }
 
 type Material={name:string;source:string;quantity:string};
-const columns:DataColumn<Material>[]=[
+export const listColumns:DataColumn<Material>[]=[
   {key:"name",label:"物料名称",sortable:false,width:"51%"},
   {key:"source",label:"来源",sortable:false,width:"30%"},
   {key:"quantity",label:"每柜数量",sortable:false,numeric:true,width:"19%"}
@@ -115,7 +115,7 @@ export function RoofList({trial,quantity,included}:{trial:Trial;quantity:number;
   }
   return <div className="roof-list">
     <div className="roof-bar"><strong>防雨顶</strong>{part&&<span>{[part.width,part.height,part.depth].join(" × ")} mm</span>}</div>
-    <div className="roof-table"><Table rows={rows} rowKey="name" columns={columns} caption="防雨顶配套清单"/></div>
+    <div className="roof-table"><Table rows={rows} rowKey="name" columns={listColumns} caption="防雨顶配套清单"/></div>
     <small>{included.length?"总成内含件已计入防雨顶，不重复计价。":"仅显示已核对的总成与配套件。"}</small>
   </div>;
 }

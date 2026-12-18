@@ -9,9 +9,10 @@ import Segments from "./arc/segmented-control/segmented-control";
 import {errorText} from "./standard-config";
 import {loadLibrary,subjects,groups,labels,states,isMain,type RecordEntry,type Subject,type State,type Data,type Dims} from "./mount-review";
 import {RuleDetail,Status} from "./mount-review-detail";
-import {roofSample} from "./roof-review";
+import {partTitle} from "./part-review-data";
 import "./mount-review.css";
 import "./roof-review.css";
+import "./part-review.css";
 
 const icons=[PanelTop,Wrench,GripHorizontal,DoorOpen,Columns2,Layers,Box,Boxes,FolderOpen];
 type Filter={scope:string;kind:string;group:string;status:string;query:string};
@@ -133,12 +134,12 @@ export function MountReviewLibrary({open,close,start}:Props){
     set({...data,index:{...data.index,[item.id]:{...data.index[item.id],[scope]:revised}}});
     change(false);
     if(next)go(following);
-    say((roofSample(entry.item)?"防雨顶":entry.item.name)+" · "+(log.edition?"V"+log.edition.number+" 已生效":states[log.state])+(next&&!following?"，本轮已结束":""));
+    say(partTitle(entry.item)+" · "+(log.edition?"V"+log.edition.number+" 已生效":states[log.state])+(next&&!following?"，本轮已结束":""));
   }
   const scopeName=(s:Subject)=>s.scope==="reference"?"未绑定":s.scope==="AE-202"?"AE-202":s.scope.endsWith("left")?"101 左开":"101 右开";
   const total=byItem(scoped).length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
-    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={entry?roofSample(entry.item)?"防雨顶":"装配规则库 · "+entry.item.name:"装配规则库"}
+    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={entry?partTitle(entry.item):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
       onEscapeKeyDown={e=>{if(discard||busy||entry){e.preventDefault();if(discard)ask(undefined);else if(entry)visit();}}}>
       <button className="mr-max" type="button" aria-label={wide?"还原窗口":"最大化"} onClick={()=>max(!wide)}>{wide?<Minimize2/>:<Maximize2/>}</button>
@@ -181,12 +182,11 @@ export function MountReviewLibrary({open,close,start}:Props){
                 <div className="mr-head mr-line"><span>物料名称 / 编码</span><span>安装位置</span><span>规则来源</span><span>适用柜型</span><span>核对状态</span><span/></div>
                 {rows.map(group=>{
                   const row=statusOf(group),p=row.item,cases=pool.filter(q=>q.item.id===p.id);
-                  const roof=roofSample(p);
                   const count=cases.filter(r=>r.state==="confirmed").length;
                   const types=group.map(g=>g.place);
                   return <button type="button" key={p.id} className="mr-row mr-line" data-selected={cases.some(c=>c.key===last.current)||undefined}
-                    onClick={()=>begin(row)}><span><strong>{roof?"防雨顶":p.name}</strong>
-                      <small>{roof?(p.kind==="accessory"?"自制件":"采购件"):[p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
+                    onClick={()=>begin(row)}><span title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}><strong>{partTitle(p)}</strong>
+                      <small>{[p.kind==="accessory"?"自制件":"采购件",p.specification?.includes("钢")?p.specification:""].filter(Boolean).join(" · ")}</small></span>
                     <span>{new Set(types).size>1?"按柜型定位":row.place}</span>
                     <span>{row.type}{cases.some(c=>c.entry.active)&&<small className="mr-live">{cases.filter(c=>c.entry.active).map(c=>scopeName(c)+" V"+c.entry.active!.number).join(" · ")}</small>}</span><span>{group.length===3?"AE-101 / 202":group.length===2?"AE-101":scopeName(row)}</span>
                     <span><Status row={row}/>{cases.length>1&&count>0&&count<cases.length&&<small>{count} / {cases.length} 已确认</small>}</span>

@@ -48,6 +48,20 @@ class InsideTests(unittest.TestCase):
                            (lib.COMPANY, code, "accessory", json.dumps(item), "8.25", "参考价", "", 1, 0))
                 db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE"]'))
 
+    def test_side_rail_datum_reverses_about_the_adjusted_centre(self):
+        for code in RAIL.values():
+            def position_at(turn):
+                row = dict(id=code, code=code, name=code, perUnit=1,
+                           mountEdition={"moves":{"0":[0,4,2,turn,0,0]}})
+                data, _ = kit.arrange([row], dict(SPEC,depth=450), {}, {}, 1.5, [], [], None)
+                return data["parts"][0]
+            original, rotated = position_at(0), position_at(2)
+            self.assertEqual(original["bounds"], rotated["bounds"])
+            for a, b in zip(original["points"], rotated["points"]):
+                self.assertNotEqual(a[1], b[1])
+                self.assertAlmostEqual(a[1]+b[1], 2*rotated["y"])
+                self.assertAlmostEqual(a[0]+b[0], 2*rotated["u"])
+
     def test_close_fit_avoids_lock_or_axle_without_moving_saved_rails(self):
         for hand in ("left", "right"):
             for length, code in RAIL.items():

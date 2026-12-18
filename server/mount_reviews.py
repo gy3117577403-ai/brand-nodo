@@ -13,6 +13,7 @@ import material_catalog as catalog
 import material_fittings as fit
 import material_standards as standards
 import mount_editions as editions
+import mount_review_views
 from workspace_common import encoded, need
 
 SCHEMA = """
@@ -98,26 +99,35 @@ def dimensions(data):
 
 
 def roof_sheets(db, company, query, roots):
+    return review_sheets(db, company, query, roots, True)
+
+
+def review_sheets(db, company, query, roots, roof_only=False):
     """Resolve just this reviewed assembly's original sheets, never a client-supplied path."""
     import price_library
     from ae_delivery_cad import source_drawings
     data = {k: values[0] for k, values in query.items() if values}
     key, scope, case = target(db, company, data)
-    code = ae_outfit.CODES["weld"]
-    need(scope.startswith("AE-101:") and case["version"], "请选择 AE-101 防雨顶。", 404)
-    entries = {}
+    weld, base = ae_outfit.CODES["weld"], ae_outfit.CODES["base"]
+    primary = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
+                         (company, key)).fetchone()
+    need(primary, "未找到该物料。", 404)
+    meta = json.loads(primary[0])
+    code = meta.get("code", "")
+    if roof_only:
+        need(scope.startswith("AE-101:") and case["version"] and code == weld, "请选择 AE-101 防雨顶。", 404)
+    children = {weld: (("顶板", 1), ("固定板", 2)), base: (("焊件 1", 1), ("焊件 2", 1))}.get(code, ())
+    entries = {code: (key, meta)}
     for row in db.execute("SELECT id,metadata FROM price_catalog WHERE company=? AND archived=0 "
                           "AND kind IN ('accessory','auxiliary')", (company,)):
         meta = json.loads(row["metadata"])
-        if row["id"] == key:
-            need(meta.get("code") == code, "该物料没有匹配的防雨顶资料。", 404)
-            entries[code] = (key, meta)
-        elif meta.get("code") in (code+".01", code+".02") and meta.get("selectable") is False:
+        if children and meta.get("code") in (code+".01", code+".02") and meta.get("selectable") is False:
             entries[meta["code"]] = (row["id"], meta)
-    need(code in entries, "未找到防雨顶。", 404)
     library = roots[1].with_suffix(".ae-library")
     results, included = [], []
-    for suffix, label in (("", "总装图"), (".01", "顶板"), (".02", "固定板")):
+    labels = [("", "总装图" if children else "零件图")]
+    labels.extend((f".{i:02}", label) for i, (label, _) in enumerate(children, 1))
+    for suffix, label in labels:
         if code+suffix not in entries:
             continue
         item, meta = entries[code+suffix]
@@ -134,11 +144,12 @@ def roof_sheets(db, company, query, roots):
         for dwg, svg, flat in files:
             if data.get("sheet") == dwg.stem:
                 return svg.read_bytes()
-            results.append(dict(id=dwg.stem, title=label+("展开图" if flat else "")))
-        # The V1 fabrication drawing lists one panel and a pair of brackets.
+            results.append(dict(id=dwg.stem, title=("展开图" if not suffix else label+"展开图") if flat else label))
+        # Quantities come from the two V1 fabrication drawings.
         # These are reference children of the assembly, never additional bill/price rows.
-        if not suffix and files and meta["version"] == 1:
-            for sub, quantity in ((".01", 1), (".02", 2)):
+        if not suffix and files and meta.get("version") == 1:
+            for i, (_, quantity) in enumerate(children, 1):
+                sub = f".{i:02}"
                 if code+sub in entries:
                     child = entries[code+sub][1]
                     if child.get("version") == 1 and child.get("name"):
@@ -233,6 +244,8 @@ def build(db, company, key, scope, dims, correction=None):
                     clearance=ae_outfit.FOLD_CLEARANCE,
                     conflicts=[i for i, p in enumerate(part["points"])
                                if ae_outfit.near_fold(w,d,wrap,p["u"],p["v"],p["diameter"])])
+    else:
+        kept["reviewView"] = mount_review_views.describe(sheet, actual)
     return bom.visible(kept, False)
 
 

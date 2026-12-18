@@ -1,4 +1,4 @@
-/* Scope all overrides to the welded roof pilot. Arc source is shared by both workbenches. */
+/* Shared installation review layout. Arc source is shared by both workbenches. */
 .roof-head,.roof-actions,.roof-resources,.roof-bar,.roof-caption,.roof-measure,.roof-zoom-bar,.roof-conflict{
   display:flex;align-items:center;gap:10px
 }
@@ -30,7 +30,7 @@
 .roof-actions{margin:13px 0 10px;justify-content:space-between;font-size:12px;color:var(--mr-sub)}
 .roof-actions>button:only-child{width:100%}
 .roof-actions>button{color:var(--mr-main)}
-.mr-split:has(.roof-axes:not([open])) .mr-vector:nth-child(3){display:none}
+.mr-split:has(.roof-editor:not(.part-review) .roof-axes:not([open])) .mr-vector:nth-child(3){display:none}
 .roof-number{margin-left:auto;width:min(170px,100%);--radius-control:8px}
 .roof-number label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .roof-editor .roof-table .roof-number button{margin:0;padding:0}

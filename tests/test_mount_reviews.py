@@ -93,6 +93,26 @@ class ReviewTests(unittest.TestCase):
             index.write_text(json.dumps({"roof-v1":dict(entry,version=2)}),encoding="utf-8")
             self.assertFalse(load()["sheets"])
 
+    def test_base_and_slope_points_follow_physical_edges_on_both_hands(self):
+        before = self.db.total_changes
+        for key in ("base", "slope"):
+            for scope in (LEFT, RIGHT):
+                request = self.request(key, scope)
+                request["dims"]["depth"] = 300
+                original = reviews.trial(self.db, COMPANY, request)["reviewView"]
+                changed = reviews.trial(self.db, COMPANY, dict(request, previewMoves={"0":[1,2,0,0,0,0]}))
+                view = changed["reviewView"]
+                self.assertEqual(view["kind"], key)
+                self.assertFalse(changed["fixingPlan"]["holes"])
+                points = view["panels"][0]["points"]
+                self.assertEqual(len(points), 4)
+                for a, b in zip(original["panels"][0]["points"], points):
+                    self.assertAlmostEqual(b["u"]-a["u"], 1)
+                    self.assertAlmostEqual(b["v"]-a["v"], 2)
+                    self.assertAlmostEqual(b["x"]-b["u"], changed["fixingPlan"]["wrap"])
+                    self.assertEqual(b["source"], "off")
+        self.assertEqual(self.db.total_changes, before)
+
     def test_versioned_review_never_rewrites_the_trial_or_commercial_data(self):
         def snapshot():
             return [line for line in self.db.iterdump() if "material_mount_reviews" not in line]
@@ -216,6 +236,17 @@ class ReviewTests(unittest.TestCase):
         lock = kit.lib.by_code(before, "30104000002")
         req = self.request(lock["id"], "AE-202")
         req.update(dims=dict(width=1000,height=1100,depth=300),moves={"0":[0,0,12,0,0,0]})
+        trial = reviews.trial(self.db, COMPANY, dict(req,previewMoves=req["moves"]))
+        view = trial["reviewView"]
+        pins = view["panels"][0]["points"]
+        self.assertEqual(view["kind"], "lock")
+        self.assertEqual(len(view["related"]), 2)
+        self.assertEqual(len(pins), 3)
+        self.assertEqual(len(pins[0]["contour"]), 8)
+        self.assertEqual(pins[2]["diameter"], 5.2)
+        self.assertEqual(pins[2]["u"], trial["lockPlan"][0]["x"])
+        self.assertEqual(pins[2]["v"], before["lockPlan"][0]["y"]+12)
+        self.assertEqual(trial["lockPlan"][0]["holes"], [])
         self.save(req)
         after = calculate()
         self.assertEqual(before,calculate({}))

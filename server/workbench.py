@@ -2566,9 +2566,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == "GET" and action == "mount-reviews":
                 db.execute("BEGIN")
                 result = mount_reviews.index(db, COMPANY)
-            elif self.command == "GET" and action == "roof-sheets":
+            elif self.command == "GET" and action in ("roof-sheets", "review-sheets"):
                 db.execute("BEGIN")
-                result = mount_reviews.roof_sheets(db, COMPANY, query, self.catalog_assets)
+                result = mount_reviews.review_sheets(db, COMPANY, query, self.catalog_assets, action == "roof-sheets")
                 if isinstance(result, bytes):
                     return self.reply(200, result, "image/svg+xml", {
                         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
