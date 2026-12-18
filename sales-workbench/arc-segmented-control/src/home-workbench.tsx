@@ -510,7 +510,9 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
         const complaint = task.activity === "complaint";
         const opensQuote = task.salesRecord && (task.activity === "revision" || task.isExample);
         const verify = task.verificationAction && actionable;
+        const submit = actionable && task.approvalStep === "submit";
         const action = verify ? "去验证" : technical ? (task.activity === "technical-task" ? "查看任务" : "查看订单")
+          : submit ? "去提交"
           : actionable && task.activity === "convert" ? "去转单"
           : actionable && task.approvalStep === "review" ? "去审批"
           : complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "去办理" : opensQuote ? "查看报价" : "看进度";
@@ -534,7 +536,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
           </button> : <a
             className="home-todo-open" href={task.stageHref} data-task-id={task.id}
             data-actionable={actionable || undefined}
-            data-todo-workflow={task.activity === "convert" || undefined}
+            data-todo-workflow={submit || task.activity === "convert" || undefined}
             aria-controls={technical || task.salesRecord || complaint || task.category === "订单" || task.category === "合同" ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
             aria-label={actionLabel}
             title={task.label + " · " + task.context}

@@ -48,7 +48,7 @@ export function quoteComponentPricing(audit: QuotePriceAudit, prices?: Component
       : part.discountable ? discountedCents(amountCents, audit.factor) : amountCents };
   });
   return {
-    cabinetCents, attachments,
+    cabinetCents, cabinetDiscountedCents: cabinetTotal, attachments,
     originalUnitCents: attachments.reduce((amount, part) => amount + part.amountCents, cabinetCents),
     finalUnitCents: attachments.reduce((amount, part) => amount + part.discountedCents, cabinetTotal),
   };

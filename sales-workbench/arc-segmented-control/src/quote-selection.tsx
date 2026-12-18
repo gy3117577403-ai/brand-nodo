@@ -71,7 +71,7 @@ import {
   type QuotePricingSettings,
 } from "./selection-api";
 import type { SalesDraft } from "./quote-intake-store";
-import type { QuotePriceAudit } from "./quote-price-audit";
+import { quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
 import type { QuoteVersion } from "./quote-flow-api";
 import "./selection.css";
 
@@ -134,6 +134,21 @@ function quoteProductSeries(fields: Specs) {
 
 function quotePricingGroup(fields: Specs) {
   return mergedSeries(quoteProductSeries(fields));
+}
+
+function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
+  return {
+    series: quoteProductSeries(fields),
+    quantity: fields.quantity,
+    width: fields.width,
+    height: fields.height,
+    depth: fields.depth,
+    material: fields.material,
+    extras: fields.extras,
+    model: fields.model,
+    purchased: (fields.catalogParts?.auxiliary ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
+    accessories: (fields.catalogParts?.accessory ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
+  };
 }
 
 function quoteSalesSignature(lines: SalesPriceLine[], audit?: SalesPriceResult["priceAudit"]) {
@@ -358,6 +373,28 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   useEffect(() => {
     if (doc) productsHeading.current?.focus({ preventScroll: true });
   }, [Boolean(doc)]);
+  useEffect(() => {
+    const sheet = doc?.draftQuoteGenerated;
+    const output = doc?.draftQuoteOutput;
+    if (!doc || !sheet || doc.review || approved || calculation) return;
+    if (sheet.lines.length !== doc.lines.length ||
+        !sheet.lines.every((line, index) => line.key === doc.lines[index].key && line.revision === doc.lines[index].revision)) return;
+    let current = true;
+    const inheritedFactors = legacyQuoteLineFactors(discountScope, doc.lines);
+    const lines = doc.lines.map(line => {
+      const fields = withCabinetUnit(line.fields);
+      const series = quoteProductSeries(fields);
+      const factor = output?.seriesDiscountFactors?.[quotePricingGroup(fields)] ?? output?.seriesDiscountFactors?.[series]
+        ?? output?.productDiscountFactors?.[line.key] ?? output?.discountFactor
+        ?? inheritedFactors.get(line.key) ?? 1;
+      return { key: line.key, revision: line.revision, factor, fields: salesPricingFields(fields) };
+    });
+    void calculateSalesQuote(id, lines).then(result => {
+      if (current) setCalculation({ signature: quoteSalesSignature(lines, result.priceAudit), result });
+    }).catch(() => { /* Keep the saved line amounts when a new price audit is unavailable. */ });
+    return () => { current = false; };
+  }, [approved, calculation, discountScope, doc, id]);
+
   const selectedLine = doc?.lines.find((item) => item.key === key);
   useEffect(() => {
     if (!selectedLine) {
@@ -483,18 +520,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     key: item.key,
     revision: (item.status !== "submitted" || revising) ? edits[item.key]?.revision ?? item.revision : item.revision,
     factor: factorBySeries.get(quotePricingGroup(item.fields)) ?? previousDiscount(item) ?? 1,
-    fields: {
-      series: quoteProductSeries(item.fields),
-      quantity: item.fields.quantity,
-      width: item.fields.width,
-      height: item.fields.height,
-      depth: item.fields.depth,
-      material: item.fields.material,
-      extras: item.fields.extras,
-      model: item.fields.model,
-      purchased: (item.fields.catalogParts?.auxiliary ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
-      accessories: (item.fields.catalogParts?.accessory ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
-    },
+    fields: salesPricingFields(item.fields),
   }));
   const aeOnly=calculationLines.some(v=>v.fields.kind==="cabinet"&&isAE(v.fields.model))&&!approved;
   const aeReason="本单含 AE 箱，仅交物料清单，暂不计算报价。";
@@ -505,11 +531,19 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const currentCalculation = !aeOnly && calculation?.reviewRound === review?.round && matchesList(calculation?.result.lines)
     ? calculation : null;
   const quoteResult = currentCalculation?.result ?? costResult;
+  const outputEdits = review || approved ? undefined : settings?.edits;
+  const componentPricing = new Map<string, ReturnType<typeof quoteComponentPricing>>();
+  for (const [key, audit] of Object.entries(currentCalculation?.result.priceAudit ?? {})) {
+    const prices = outputEdits?.[key]?.componentPrices;
+    if (prices) componentPricing.set(key, quoteComponentPricing(audit, prices));
+  }
   const quoteLines = currentCalculation?.result.lines.map(row => {
     const previous = costResult?.lines.find(line => line.id === row.id);
-    const override = review ? undefined : doc.draftQuoteOutput?.edits[row.id]?.unitPriceCents;
+    const override = outputEdits?.[row.id]?.unitPriceCents;
     const amount = override === undefined ? row.amount : Math.round(override * Number(row.quantity)) / 100;
-    return { ...row, amount, costUnit: previous?.costUnit, costTotal: previous?.costTotal };
+    const pricing = componentPricing.get(row.id);
+    return { ...row, amount, unitPrice: pricing ? pricing.originalUnitCents / 100 : row.unitPrice,
+      costUnit: previous?.costUnit, costTotal: previous?.costTotal };
   }) ?? quoteResult?.lines;
   const productPrice = quoteLines?.find(row => row.id === line.key);
   const savedProductFreight = approved?.productFreightCents ?? settings?.productFreightCents ?? {};
@@ -537,9 +571,20 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     ? Math.round((merchandiseTotal - (currentCalculation ? 0 : quoteResult?.freight ?? 0)) * 100 + freightCents) / 100
     : merchandiseTotal;
   const selectedProduct = `产品 ${line.number} · ${line.name}`;
-  const productPriceRows = (rows: SalesPriceResult["fixed"] | undefined) =>
-    rows?.every(row => Boolean(row.lineId)) ? rows.filter(row => row.lineId === line.key) : undefined;
-  const fixedRows = productPriceRows(quoteResult?.fixed);
+  const productPriceRows = (rows: SalesPriceResult["fixed"] | undefined, discounted: boolean) => {
+    if (!rows?.every(row => Boolean(row.lineId))) return undefined;
+    const productRows = rows.filter(row => row.lineId === line.key);
+    const pricing = componentPricing.get(line.key);
+    const quantity = Number(productPrice?.quantity);
+    if (!pricing || !(quantity > 0)) return productRows;
+    // The calculator emits the cabinet first, then each attachment in audit order within its group.
+    const partAmounts = pricing.attachments.filter(part => part.discountable === discounted).map(part => part.discountedCents);
+    if (discounted) partAmounts.unshift(pricing.cabinetDiscountedCents);
+    return partAmounts.length === productRows.length
+      ? productRows.map((row, index) => ({ ...row, amount: partAmounts[index] * quantity / 100 }))
+      : productRows;
+  };
+  const fixedRows = productPriceRows(quoteResult?.fixed, false);
   const fixedPricing = productFreight ? [...(fixedRows ?? []), {
     name: "运费", amount: productFreight / 100, lineId: line.key,
   }] : fixedRows;
@@ -561,7 +606,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const sizes = [fields.width, fields.depth, fields.height];
     const quantity = Number(item.fields.quantity);
     const pendingPrice = revising ? edits[item.key]?.unitPrice : undefined;
-    const price = aeOnly ? undefined : pendingPrice === undefined ? item.unitPriceCents : priceInCents(pendingPrice);
+    const price = aeOnly ? undefined : pendingPrice === undefined
+      ? outputEdits?.[item.key]?.unitPriceCents ?? item.unitPriceCents : priceInCents(pendingPrice);
     return {
       id: item.key, number: item.number, name: item.name, materialName: fields.kind === "cabinet" ? "柜体" : undefined,
       specification: sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined,
@@ -572,13 +618,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         ? Math.round(price * quantity) / 100 : undefined,
     };
   });
-  const productReviewAmount = detailLines.find(item => item.id === line.key)?.amount;
-  const productAmount = review || approved ? productReviewAmount : productPrice?.amount;
+  const productAmount = detailLines.find(item => item.id === line.key)?.amount;
   const productSubtotal = productAmount === undefined ? undefined : Math.round(productAmount * 100 + productFreight) / 100;
   const revisionTotal = detailLines.every(item => item.amount !== undefined)
     ? detailLines.reduce((sum, item) => sum + Math.round((item.amount ?? 0) * 100), freightCents) / 100 : undefined;
   const pricedAccessories = new Map(quoteResult?.accessories.map(part => [part.id, part]));
-  const detailAccessories = calculationLines.flatMap(item => {
+  const detailAccessories = calculationLines.flatMap<SalesPriceResult["accessories"][number]>(item => {
     const fields = item.key === line.key ? f : item.fields;
     if(isBound(fields)){
       if(fields.bomPlan||edits[item.key]&&item.status!=="submitted")return [];
@@ -595,7 +640,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         type: kind === "accessory" ? "自制件" as const : "采购件" as const,
       }))),
     ];
-    return configured.map(part => ({ ...(pricedAccessories.get(part.id) ?? part), lineId: item.key }));
+    const prices = outputEdits?.[item.key]?.componentPrices;
+    const adjustedPartPrices = new Map(modelKinds.flatMap(kind => (fields.catalogParts?.[kind] ?? []).flatMap(part => {
+      const price = prices?.["attachment:" + part.id];
+      return price === undefined ? [] : [[item.key + ":" + part.id, price / 100 / part.perUnit] as const];
+    })));
+    return configured.map(part => {
+      const priced = pricedAccessories.get(part.id);
+      return { ...part, ...priced, lineId: item.key, price: adjustedPartPrices.get(part.id) ?? priced?.price };
+    });
   });
   const selectedAccessories = detailAccessories.filter(part => part.lineId === line.key);
   const calculationStale = currentCalculation ? currentCalculation.signature !== salesSignature : Boolean(legacyCalculation);
@@ -651,6 +704,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         componentPrices: override?.componentPrices,
       };
     }));
+    if (alive.current) setCalculation({ signature: quoteSalesSignature(salesLines, checked.priceAudit), result: checked });
     return { quoteId: id, code: doc.code, customer: doc.customer, version: "未送审", freightCents,
       productFreightCents: savedProductFreight,
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, factor])),
@@ -1257,7 +1311,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                   <strong className="tabular">{calculationAmount(productSubtotal)}</strong></div>
               </div>
               <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>
-              <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted)} formatAmount={formatAmount}/>
+              <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted, true)} formatAmount={formatAmount}/>
             </section>
             <div className="quote-pricing-actions">
               <Button className="quote-pricing-run" type="button" size="sm" variant="primary" disabled={readOnly || busy || calculating}
