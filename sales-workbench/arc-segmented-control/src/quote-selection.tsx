@@ -45,6 +45,7 @@ import {
   confirmSalesCalculation,
   type QuoteOutputSettings,
   explain,
+  generateRevisionQuoteSheet,
   getSelection,
   kindNames,
   markQuoteGenerated,
@@ -61,6 +62,7 @@ import {
   type CalculationResult,
   type SalesPriceLine,
   type SalesPriceResult,
+  type RevisionQuoteSheet,
   type Original,
   type SpecKey,
   type Specs,
@@ -103,6 +105,8 @@ type Props = {
   discountScope: string;
   onReviewControls?: (controls: {
     reason: string;
+    generateReason: string;
+    generate?: () => Promise<RevisionQuoteSheet>;
     open?: (button: HTMLElement) => void;
     save?: () => void;
     feedback?: { text: string; error: boolean };
@@ -290,16 +294,24 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const reviewReason = review?.reason?.trim();
   const revising = !readOnly && review?.status === "revision";
   const awaitingReview = review?.status === "approval";
+  const revisionGenerateReason = !revising ? "当前报价不能重新生成待审核报价单。"
+    : busy || calculating ? "请等待当前操作完成。"
+      : !review.changed ? "请根据退回意见修改并保存原报价。"
+        : !review.ready ? "请核对并保存各产品的选型与拟报单价。"
+          : "";
   const reviewBlockReason = !revising ? "当前报价不能再次提交审核。"
     : busy ? "请等待当前操作完成。"
       : Object.keys(edits).length ? "请先保存修改。"
         : !review.changed ? "请根据退回意见修改并保存原报价。"
           : !review.ready ? "请核对并保存各产品的选型与拟报单价。"
-            : "";
+            : !review.generationId ? "请重新生成并核对待审核报价单。"
+              : "";
   useEffect(() => {
     const reason = (doc && selectedLine ? pricingIssue : "") || reviewBlockReason;
     onReviewControls?.({
       reason,
+      generateReason: revisionGenerateReason,
+      generate: revisionGenerateReason ? undefined : generateSavedRevisionSheet,
       save: revising && !busy && Object.keys(edits).length ? saveReviewEdits : undefined,
       feedback: review && !reviewDialog && !modal ? {
         text: error || notice,
@@ -312,6 +324,16 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       },
     });
   });
+
+  async function generateSavedRevisionSheet() {
+    if (!doc || !review || revisionGenerateReason) throw new Error(revisionGenerateReason);
+    const { sheet, generationId } = await generateRevisionQuoteSheet(
+      id, review.round, doc.lines, doc.draftQuoteOutput?.revision ?? 0,
+    );
+    if (alive.current) setDoc(current => current === doc
+      ? { ...doc, review: { ...review, generationId } } : current);
+    return sheet;
+  }
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -1542,7 +1564,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             <Button ref={reviewCancel} type="button" variant="secondary" disabled={busy} onClick={() => setReviewDialog(false)}>取消</Button>
             <Button type="button" variant="primary" disabled={busy || (review ? !revising : Boolean(draftSubmitReason))} onClick={() => void change(
               async () => {
-                if (review) return resubmitQuoteReview(id, review.round, doc.lines);
+                if (review) return resubmitQuoteReview(id, review.round, doc.lines, review.generationId);
                 const sheet = await generateDraftSheet();
                 return submitQuoteReview(id, sheet.quoteOutput?.revision ?? 0, salesLines.map((item, index) => ({
                   ...item, configuration: { ...calculationLines[index].fields, series: item.fields.series },

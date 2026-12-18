@@ -220,6 +220,11 @@ def documents(db, qid):
         collection.setdefault(row["line_id"], []).append(meta)
     lines = []
     review = latest_review(db, qid)
+    prior_round = db.execute(
+        """SELECT MAX(round) FROM quote_review_rounds
+           WHERE quote_id=? AND round<? AND submitted_at IS NOT NULL AND submitted_snapshot IS NOT NULL""",
+        (qid, review["round"]),
+    ).fetchone()[0] if review and review["round"] > 1 else None
     has_official_version = db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone() is not None
     if review and has_official_version:
         review = None
@@ -265,6 +270,8 @@ def documents(db, qid):
         doc.pop("draftQuoteGenerated")
     doc["ownerId"] = quote["owner"]
     doc["hasOfficialVersion"] = has_official_version
+    if prior_round is not None:
+        doc["previousReviewRound"] = prior_round
     if doc.get("customerId") and not review and not has_official_version:
         doc["customerCreatedForQuote"] = quote_customers.created_for_quote(db, quote["company"], qid, quote["code"])
     customer_profile = customers.report_profile(db, quote["company"], doc.get("customerId"))
@@ -274,6 +281,7 @@ def documents(db, qid):
     doc["cabinetQuantity"] = quote_flow.cabinet_quantity(configurations)
     if not review and not has_official_version and quote_flow.legacy_ae_quote(configurations):
         doc["legacyAEQuote"] = True
+    revision_sheet = doc.pop("revisionQuoteGenerated", None)
     if review:
         snapshot = review_snapshot(doc)
         changed = snapshot != json.loads(review["previous_snapshot"])
@@ -291,6 +299,10 @@ def documents(db, qid):
             "changed": changed,
             "ready": bool(lines) and changed and amount is not None and all(line["status"] in ("confirmed", "submitted") for line in lines),
         }
+        if not review["submitted_at"] and revision_sheet:
+            expected = revision_sheet_source(doc, review["round"])
+            if all(revision_sheet.get(key) == value for key, value in expected.items()):
+                doc["review"]["generationId"] = revision_sheet["id"]
     return doc
 
 
@@ -781,6 +793,67 @@ def latest_review(db, qid):
     ).fetchone()
 
 
+def revision_sheet_source(doc, round_):
+    return {
+        "round": round_,
+        "lines": [{key: line[key] for key in ("key", "revision")} for line in doc["lines"]],
+        "outputRevision": doc.get("draftQuoteOutput", {}).get("revision", 0),
+    }
+
+
+def review_quote_sheet(qid, snapshot, round_, version, date, status):
+    lines = []
+    for line in snapshot["lines"]:
+        fields = line["fields"]
+        dimensions = [fields.get(key) or "" for key in ("width", "depth", "height")]
+        amount = quote_flow.review_total([line])
+        need(amount is not None, "报价单价或数量不完整，请核对后重试。", 409)
+        lines.append({
+            "key": line["key"], "name": line["name"], "quantity": float(fields["quantity"]), "unit": fields["unit"],
+            "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
+            "unitPriceCents": line["unitPriceCents"], "amountCents": amount, "note": fields.get("quoteRemark") or "",
+        })
+    freight = snapshot.get("freightCents", 0)
+    return {
+        "quoteId": qid, "code": snapshot["code"], "customer": snapshot["customer"],
+        "round": round_, "version": version, "status": status, "date": date,
+        "freightCents": freight, "productFreightCents": snapshot.get("productFreightCents", {}),
+        "productDiscountFactors": snapshot.get("productDiscountFactors", {}),
+        "discountFactor": snapshot.get("discountFactor"),
+        "lines": lines, "amountCents": freight + sum(line["amountCents"] for line in lines),
+    }
+
+
+def generate_revision_quote_sheet(db, qid, data):
+    quote = record(db, qid)
+    need(quote["owner"] == db.owner, "仅报价负责人可重新生成报价单。", 403)
+    doc = documents(db, qid)
+    review = doc.get("review")
+    need(review and review["status"] == "revision", "当前报价不在退回修改阶段。", 409)
+    expected = revision_sheet_source(doc, review["round"])
+    need(data == expected, "报价已更新，请刷新后重新生成报价单。", 409)
+    need(review["ready"], "请先保存修改并核对选型及拟报单价。", 409)
+    sheet = review_quote_sheet(qid, review_snapshot(doc), review["round"], review["version"], now(), "revision-preview")
+    generation_id = str(uuid.uuid4())
+    header = json.loads(quote["header"])
+    header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    return {"sheet": sheet, "generationId": generation_id}
+
+
+def previous_review_quote_sheet(db, qid):
+    record(db, qid)
+    review = latest_review(db, qid)
+    prior = db.execute(
+        """SELECT round,version,submitted_at,submitted_snapshot FROM quote_review_rounds
+           WHERE quote_id=? AND round<? AND submitted_at IS NOT NULL AND submitted_snapshot IS NOT NULL
+           ORDER BY round DESC LIMIT 1""", (qid, review["round"]),
+    ).fetchone() if review else None
+    need(prior, "暂无上一轮送审报价单。", 404)
+    return review_quote_sheet(qid, json.loads(prior["submitted_snapshot"]), prior["round"], prior["version"],
+                              prior["submitted_at"], "review-history")
+
+
 def own_quote_review_states(db):
     rows = db.execute(
         """SELECT q.id, r.round,
@@ -867,6 +940,9 @@ def resubmit_quote_review(db, qid, data):
     need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
          "报价已有正式版本，请刷新。", 409)
     need(review["ready"], "请保存修改并核对整单选型和报价单价。", 409)
+    if review["quick"] or "generationId" in data:
+        generation_id = review.get("generationId")
+        need(generation_id and data.get("generationId") == generation_id, "请先重新生成并核对当前报价单。", 409)
     for line in doc["lines"]:
         quote_bom.guard_price(line["fields"])
         quote_bom.require_business(quote_bom.selected(line["fields"]))
@@ -3018,8 +3094,11 @@ class Handler(BaseHTTPRequestHandler):
                 draft_history = len(rest) == 3 and rest[1:] == ["drawings", "history"]
                 replace_staged = len(rest) == 3 and rest[1:] == ["drawings", "replace"]
                 deletion = len(rest) == 2 and rest[1] == "deletion"
+                previous_review_sheet = len(rest) == 2 and rest[1] == "previous-review-sheet"
                 if self.command == "GET":
-                    need(draft_drawings or draft_history or deletion or len(rest) <= 1, "地址无效。", 404)
+                    need(draft_drawings or draft_history or deletion or previous_review_sheet or len(rest) <= 1, "地址无效。", 404)
+                    if previous_review_sheet:
+                        return self.reply(200, encoded(previous_review_quote_sheet(db, uid(rest[0]))).encode())
                     if not rest and parse_qs(route.query).get("review") == ["status"]:
                         return self.reply(200, encoded({"reviews": own_quote_review_states(db)}).encode())
                     if deletion:
@@ -3109,6 +3188,8 @@ class Handler(BaseHTTPRequestHandler):
                             result = submit_sales_review(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "resubmit-review" and self.command == "POST":
                             result = resubmit_quote_review(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "revision-quote-sheet" and self.command == "POST":
+                            result = generate_revision_quote_sheet(db, uid(rest[0]), data)
                         elif deletion and self.command == "POST":
                             result = delete_draft(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "clear-draft" and self.command == "POST":

@@ -285,16 +285,35 @@ class QuoteFlowTest(unittest.TestCase):
                 "status": "confirmed", "revision": revised["lines"][0]["revision"], "fields": configuration,
                 "unitPriceCents": 210_000,
             })
-            revised = wb.resubmit_quote_review(self.db, doc["id"], {
-                "round": 2, "lines": [{"key": line["key"], "revision": revised["lines"][0]["revision"]}],
+            previous = wb.previous_review_quote_sheet(self.db, doc["id"])
+            self.assertEqual(previous["round"], 1)
+            self.assertEqual(previous["lines"][0]["unitPriceCents"], submitted["lines"][0]["unitPriceCents"])
+            source = wb.revision_sheet_source(revised, 2)
+            with self.assertRaisesRegex(wb.Problem, "重新生成"):
+                wb.resubmit_quote_review(self.db, doc["id"], source)
+            generated = wb.generate_revision_quote_sheet(self.db, doc["id"], source)
+            self.assertEqual(generated["sheet"]["amountCents"], 420_000)
+            self.assertEqual(wb.documents(self.db, doc["id"])["review"]["status"], "revision")
+            revised = wb.save_line(self.db, doc["id"], line["key"], {
+                "status": "confirmed", "revision": revised["lines"][0]["revision"], "fields": configuration,
+                "unitPriceCents": 215_000,
             })
+            source = wb.revision_sheet_source(revised, 2)
+            with self.assertRaisesRegex(wb.Problem, "重新生成"):
+                wb.resubmit_quote_review(self.db, doc["id"], {**source, "generationId": generated["generationId"]})
+            generated = wb.generate_revision_quote_sheet(self.db, doc["id"], source)
+            self.assertEqual(generated["sheet"]["amountCents"], 430_000)
+            revised = wb.resubmit_quote_review(self.db, doc["id"], {
+                **source, "generationId": generated["generationId"],
+            })
+            self.assertEqual(wb.previous_review_quote_sheet(self.db, doc["id"]), previous)
         self.assertEqual(revised["review"]["status"], "approval")
         self.assertIn({"id": doc["id"], "round": 2, "status": "approval"}, wb.own_quote_review_states(self.db))
         with urlopen(decision(2, "approve"), timeout=3) as response:
             self.assertEqual(json.load(response), {"status": "approved"})
         approved = next(row for row in flow.versions(self.db, *self.scope) if row["quoteId"] == doc["id"])
         self.assertEqual(approved["version"], "V1")
-        self.assertEqual(approved["amountCents"], 420_000)
+        self.assertEqual(approved["amountCents"], 430_000)
 
     def test_list_metadata_uses_the_matching_version_and_real_submission(self):
         with self.db:
