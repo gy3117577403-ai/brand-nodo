@@ -125,10 +125,12 @@ def transmission(lock, face, width, height):
 
 
 def hits_rod_end(sheet, lock, bounds):
-    """Both end fittings sweep through 12 mm on release. The wide side flips with the door."""
+    """Upright guides are centred on the lock on either leaf. Only the stroke reverses."""
     drive=sheet.get("linkage",{}).get("drive")
     if not drive or lock.get("kind")!="MS821":
         return False
+    guide=material_fittings.AE_PROFILE["rodGuide"]
+    half=guide["width"]/2
     for row in sheet.get("rows",()):
         rod=row.get("rod")
         if not rod or not rod.get("length") or rod.get("issue"):
@@ -136,9 +138,8 @@ def hits_rod_end(sheet, lock, bounds):
         sign=1 if rod["side"]=="top" else -1
         z=drive["shaft"]+sign*(rod["length"]-material_fittings.AE_PROFILE["pin"])
         u=lock["u"]
-        left,right=(26.3,7.25) if (lock["hand"]=="left")==(sign==1) else (7.25,26.3)
-        stop=z-sign*(64.35+12)
-        if overlap(bounds,(u-left,min(z,stop),u+right,max(z,stop)),.5):
+        stop=z-sign*(guide["length"]+guide["stroke"])
+        if overlap(bounds,(u-half,min(z,stop),u+half,max(z,stop)),.5):
             return True
     return False
 

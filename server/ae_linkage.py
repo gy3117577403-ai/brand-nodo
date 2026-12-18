@@ -110,6 +110,8 @@ def rod(code, lock, config, width, height, depth):
     upper = (code == "30199000155") != config["reverse"]
     side = "top" if upper else "bottom"
     source = PROFILE["rods"][code]
+    guide = PROFILE["rodGuide"]
+    half_span = guide["bend"] + guide["strapThickness"]/2
     stock = source["stock"]
     result = dict(side=side, stock=stock)
     if not lock:
@@ -122,7 +124,7 @@ def rod(code, lock, config, width, height, depth):
         result["issue"] = "直杆段不足，无法保留两端"
     elif length > span + PROFILE["pin"] + .001:
         result["issue"] = "超出门板"
-    elif min(lock["x"], width-lock["x"]) < 27 or depth < 40:
+    elif min(lock["x"], width-lock["x"]) < half_span or depth < 40:
         result["issue"] = "门内空间不足"
     if length > stock:
         result["extension"] = mm(length-stock)

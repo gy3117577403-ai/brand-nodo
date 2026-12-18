@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { initialRule } from "../arc-segmented-control/src/fitting-layout.ts";
 
 // Match the extensionless local imports used by the Vite project.
 const hook=registerHooks({resolve(name, context, next) {
   return next(context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name) ? name+".ts" : name,context);
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
-const {defaultLink,rodProfile,foamPath,balancedLift}=await import("../arc-segmented-control/src/ae-linkage.ts");
-const {positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
+const {defaultLink,rodProfile,foamPath,balancedLift,hitsRodEnd}=await import("../arc-segmented-control/src/ae-linkage.ts");
+const {initialRule,positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
 const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
@@ -1056,30 +1055,59 @@ test("MS813 turns about the spindle on either hand without moving the escutcheon
   }
 });
 
-test("MS821 retracts each rigid rod in its assigned guide and returns to the same station",()=>{
+test("MS821 stands both 3 × 13 straps on edge, seats the guides toward the skin and retracts axially",()=>{
   for(const box of [spec,{...spec,hinge:"left"},double])for(const reverse of [false,true]){
     const {spec:s,mounts:[lock,...rods]}=lockScene(box,big,undefined,reverse);
     assert.equal(rods.length,2);
-    const snapshot=JSON.stringify([lock,...rods]),depths=[];
+    const snapshot=JSON.stringify([lock,...rods]);
     const before=lockPattern(lock,s);
+    const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<.0001,actual+" != "+expected);
+    const panel={...s,gauge:reverse?1.5:2};
     for(const rod of rods) {
-      const root=accessory({parts:[]},rod,s);
-      locate(root,rod,s,false);
+      const isShort=rod.material.code===short.code;
+      const stock=isShort?520.6:854.6,reach=isShort?26.3:26.15;
+      // Catalog coordinates of the drive tab and outermost guide point.
+      const vertices=[[0,-1.5,-6.5],[0,1.5,-6.5],[0,1.5,6.5],[stock,-10.5,-reach]];
+      const root=accessory({parts:[{vertices,triangles:[[0,1,2]]}]},rod,panel);
+      locate(root,rod,panel,false);
+      const local=root.children[0];
+      const point=(...xyz)=>local.localToWorld(root.position.clone().set(...xyz));
       const axis=rod.y-rod.direction*(rod.h/2-8.5);
       assert.ok(Math.abs(axis-(lock.y-15))<.001);
-      assert.equal(rod.direction,(rod.material.code===short.code)!==reverse?1:-1);
+      assert.equal(rod.direction,isShort!==reverse?1:-1);
+      assert.deepEqual(rod.size,[21.85,rod.h,33.4]);
       for(const r of [0,.25,1,.5,0]) {
-        drive(root,rod,s,r,{...defaultMotion,stroke:17});
+        drive(root,rod,panel,r,{...defaultMotion,stroke:17});
         assert.equal(root.position.x,lock.x);
         assert.equal(root.position.z,rod.y-r*rod.direction*17);
         assert.deepEqual(root.scale.toArray(),[1,1,1]);
+        const [a,b,c]=vertices.slice(0,3).map(v=>point(...v));
+        near(b.x-a.x,rod.direction*3);near(b.y-a.y,0);
+        near(c.y-b.y,13);near(c.x-b.x,0);
+        near(point(8.5,0,0).x,lock.x+10.5*rod.direction);
+        near(point(8.5,0,0).z,axis-rod.direction*r*17);
+        const foot=point(rod.h,-10.5,-reach);
+        near(foot.x,lock.x);near(foot.y,panel.gauge);
+        near(foot.z,axis+rod.direction*(rod.h-8.5-r*17));
+        near(point(rod.h,-10.5,33.4-reach).y,panel.gauge+33.4);
       }
-      depths.push(root.position.y);
       disposeTree(root);
     }
-    assert.ok(Math.abs(depths[0]-depths[1])>3);
     assert.deepEqual(lockPattern(lock,s),before);
     assert.equal(JSON.stringify([lock,...rods]),snapshot);
+  }
+});
+
+test("MS821 guide footprint stays centred on the lock through hand and stock swaps",()=>{
+  const data={linkage:{drive:{shaft:272}},rows:["top","bottom"].map(side=>({rod:{side,length:230.5}}))};
+  for(const hand of ["left","right"])for(const z of [70,450]){
+    const lock={kind:"MS821",u:439,hand};
+    const hit=(x,X)=>hitsRodEnd(data,lock,x,z,X,z+18);
+    assert.equal(hit(76,418.55),false);
+    assert.equal(hit(76,428.6),false);
+    assert.equal(hit(76,428.7),true);
+    assert.equal(hit(449.3,500),true);
+    assert.equal(hit(449.4,500),false);
   }
 });
 
@@ -1129,8 +1157,8 @@ test("Only the dual MS821 defaults to 38 mm, including alignment, all three cuts
   assert.equal(recommended(smallLock,spec).x,52.5);
 });
 
-test("Swept rod heads check the double-door return for either stock assignment",()=>{
-  for(const reverse of [true,false])for(const x of [35,undefined]){
+test("Upright rods clear the old 35 and default 38 mm returns but detect a close sweep",()=>{
+  for(const reverse of [true,false])for(const x of [22,35,undefined]){
     const {spec:s,mounts}=lockScene(double,big,x,reverse);
     assert.deepEqual(mounts.map(m=>m.x),Array(3).fill(x??38));
     const scan=createClearance(s,mounts,defaultMotion);
@@ -1144,14 +1172,14 @@ test("Swept rod heads check the double-door return for either stock assignment",
         hit??=scan.sweep(prev,stop);
         prev=stop;
       }
-      if (x===35)assert.equal(hit.label,"上锁杆端头与中缝搭边");
+      if (x===22)assert.equal(hit.label,"下锁杆与中缝搭边");
       else assert.equal(hit,undefined);
     }
   }
 });
 
 test("Playback tracks brief contacts through slider changes, a dragged lock and a reduced motion jump",()=>{
-  const {spec:s,mounts}=lockScene(double,big,35);
+  const {spec:s,mounts}=lockScene(double,big,22);
   let ui;
   const player=playback(reading=>ui=reading);
   const axis={x:9.1,y:8.5};
@@ -1161,11 +1189,11 @@ test("Playback tracks brief contacts through slider changes, a dragged lock and 
   for(const right of [8,32,82]){
     player.update({...input,angles:{left:0,right}},axis);
     const frame=player.tick(Infinity);
-    assert.equal(frame.hit.label,"上锁杆端头与中缝搭边");
+    assert.equal(frame.hit.label,"下锁杆与中缝搭边");
     assert.match(ui.tip,/38 mm/);
     assert.deepEqual(frame.pose,{left:0,right,release:1});
   }
-  player.update({...input,open:true,mounts:mounts.map(m=>({...m,x:m.x+3}))},axis);
+  player.update({...input,open:true,mounts:mounts.map(m=>({...m,x:38}))},axis);
   assert.equal(player.tick(Infinity).hit,undefined);
   assert.equal(ui.warning,undefined);
   assert.equal(ui.phase,"已开门");

@@ -56,15 +56,15 @@ class PanelTests(unittest.TestCase):
         corrected=self.sheet(choose("stock",[vent(),vent(z=75)]))
         self.assertEqual(len(work(corrected)["holes"]),10)
 
-    def test_wide_end_of_rod_switches_side_with_the_hinge(self):
+    def test_upright_rod_guide_centred_on_either_leaf(self):
         data=dict(linkage=dict(drive=dict(shaft=272)),rows=[
             dict(rod=dict(side="top",length=230.5)),dict(rod=dict(side="bottom",length=230.5))])
-        lock=dict(kind="MS821",u=439,hand="left")
-        top=(76,450,418.55,490)
-        self.assertTrue(panels.hits_rod_end(data,lock,top))
-        self.assertFalse(panels.hits_rod_end(data,dict(lock,hand="right"),top))
-        self.assertTrue(panels.hits_rod_end(data,dict(lock,hand="right"),(76,60,418.55,88)))
-        self.assertFalse(panels.hits_rod_end(data,lock,(76,450,408,490)))
+        for hand in ("left","right"):
+            lock=dict(kind="MS821",u=439,hand=hand)
+            for z in (70,450):
+                for x, X, hit in ((76,418.55,False),(76,428.6,False),(76,428.7,True),
+                                  (449.3,500,True),(449.4,500,False)):
+                    self.assertEqual(panels.hits_rod_end(data,lock,(x,z,X,z+18)),hit)
 
     def test_double_lock_one_price_two_units_and_no_rod_after_resize(self):
         cmd=choose("MS813",edge=35,count=2,top=75)

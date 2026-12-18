@@ -2,6 +2,7 @@ import {drawings,transmission,keepers} from "./panel-layout";
 import { Matrix3, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import { axisOf } from "./hinge-layout";
+import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
@@ -61,15 +62,22 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
   const {x,y,direction:dir}=m;
   if(dir) {
     const key=dir===1?"上锁杆":"下锁杆", {y:depth,z}=rodPosition(spec,m,r,cfg);
-    const bar=(lo:number,hi:number,offset:number,breadth:number)=>
-      part(key,x,depth+offset,z+dir*((lo+hi-m.h)/2),13,breadth,hi-lo,m);
-    // Bounds of both 155/156 end fittings in five depth bands, measured on
-    // triangle/plane intersections. The end does not occupy the full 33 x 20 box.
-    const end=(a:number,b:number,reach:number)=>part(key+"端头",x+dir*(7.25-reach)/2,
-      depth+(a+b)/2,z+dir*(m.h/2-32.175),reach+7.25,b-a,64.35,m);
+    const {start,end,stock}=rodProfile(m.material.code);
+    const {bend,strapWidth,strapThickness,length,width,depth:guideDepth}=rodGuide;
+    const bar=(lo:number,hi:number,left:number,right:number,d=strapWidth)=>
+      part(key,x+dir*(left+right)/2,depth,z+dir*((lo+hi-m.h)/2),right-left,d,hi-lo,m);
+    // The two rigid ends move without scaling. Separate the guide housing,
+    // narrow foot and projecting roller in depth measured from the inner skin.
+    const head=(lo:number,hi:number,w:number,near:number,far:number)=>
+      part(key+"端头",x,(spec.gauge??2)+(near+far)/2,z+dir*(m.h/2-(lo+hi)/2),w,far-near,hi-lo,m);
+    const shoulder=stock-end;
     return [
-      bar(0,100,0,3),bar(100,149.58,6.25,15.5),bar(149.58,m.h-64.35,10.5,7),
-      end(.65,4,7.4),end(4,8,24.1),end(8,13,26.3),end(13,17,24.1),end(17,20.35,7.4),
+      bar(0,100,bend-strapThickness/2,rodHalfSpan),
+      bar(100,120,-strapThickness/2,rodHalfSpan),
+      bar(120,start,-3.5,3.5),bar(start,m.h-shoulder,-3.5,3.5,7),
+      bar(m.h-shoulder,m.h-length,-3.5,3.5),
+      head(length-41,length,width,18.9,guideDepth),
+      head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2),
     ];
   }
   const big=kindOf(m)==="MS821",a=m.rotation*Math.PI/2;

@@ -16,7 +16,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { splitReturns } from "./hinge-geometry";
 import { axisOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
-import { axialPosition, foamPath, type LinkSettings } from "./ae-linkage";
+import { axialPosition, foamPath, rodGuide, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
 const metal = (color: string) => new T.MeshStandardMaterial({
@@ -349,7 +349,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   } else if (m.hardware === "ring") {
     local.position.set(-center.x,-center.y,-31); // underside of washer
   } else if (m.direction) {
-    local.position.set(-center.x,0,0);
+    // Catalog Y = -10.5 is the common axis of the straight rod and guide.
+    local.position.set(-center.x,rodGuide.bend,0);
   }
   root.userData.item = m.id;
   return root;
@@ -386,7 +387,9 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
     object.position.set(m.x,rodPosition(spec,m,0,defaultMotion).y,m.y);
-    object.rotation.set(Math.PI,m.direction*Math.PI/2,0);
+    // Catalog X -> ±door Z, Y -> ±door X, Z -> door Y. Both mounting
+    // faces (-Z) point at the sheet and the 13 mm strap stands on its edge.
+    object.rotation.set(-Math.PI/2,0,-m.direction*Math.PI/2);
   } else {
     object.position.set(m.x, inside ? (spec.gauge ?? 2) : 0, m.y);
     // STEP X/Y form the mounting plane. Reverse X when viewing the inside of the door.

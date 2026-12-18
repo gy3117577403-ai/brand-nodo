@@ -42,9 +42,9 @@ export function playback(report:(r:Reading)=>void) {
       const end={...previous,release:pose.release};
       pose=closed;
       check(advance(closed,end,Infinity,independent));
-      const previousLock=mounts.find(m=>kindOf(m)==="MS821"&&m.x===35&&m.hand==="right");
-      if(spec.model==="AE-202" && previousLock)
-        tip="可将锁边距调至 "+recommended(previousLock,spec).x+" mm 再试装";
+      const lock=mounts.find(m=>kindOf(m)==="MS821"&&m.hand==="right");
+      if(spec.model==="AE-202" && lock && lock.x<recommended(lock,spec).x)
+        tip="可将锁边距调至 "+recommended(lock,spec).x+" mm 再试装";
     }
     goal=next;
     if(!hasLocks)pose={...pose,release:next.release};
@@ -54,7 +54,7 @@ export function playback(report:(r:Reading)=>void) {
     check(stops);
     const phase=motionLabel(pose,goal);
     const warning=hit?contactText(hit):undefined;
-    const advice=hit?.label.includes("锁杆端头与中缝")?tip:undefined;
+    const advice=hit&&/锁杆(?:端头)?与中缝/.test(hit.label)?tip:undefined;
     const key=phase+warning+advice;
     if(last!==key) {last=key;report({phase,warning,tip:advice});}
     return {pose,hit,changed:!!stops.length,playing:!samePose(pose,goal)};

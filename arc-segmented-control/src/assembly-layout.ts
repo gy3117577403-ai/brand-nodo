@@ -9,7 +9,7 @@ import { axisOf,stations,type HingeSettings } from "./hinge-layout";
 import { kindOf,lockFit,lockPattern,touches,type LockRules } from "./lock-pattern";
 import type { CabinetHole } from "./engineering-api";
 import {seats} from "./structure-layout";
-import { mm, pin, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
+import { mm, pin, rodGuide, rodHalfSpan, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
 import type { BomRow, Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
 import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, pose, ruleKey, trialId,
@@ -45,6 +45,17 @@ export function fixture(material:PriceRecord, index:number, kind:NonNullable<Mou
   const rule = { ...initialRule("panel"), face:hand };
   return { id:trialId(material.id,index), material, index, hardware:kind, direction, rule,
     profile:"panel", size, hand, x, y, w:size[0], h:size[1], rotation:0, issue };
+}
+
+export function rodFixture(material:PriceRecord,kind:"short"|"long",lock:Mount,shaft:number,
+  length:number,dir:1|-1,issue="") {
+  const y=shaft+dir*(length/2-pin);
+  const size:Size=[rodGuide.width/2+rodHalfSpan,length,rodGuide.depth];
+  const rod=fixture(material,0,kind,lock.hand,lock.x,y,size,issue,dir);
+  // Keep the actual part dimensions in size. The centred trial envelope must
+  // also cover the drive tab, which sits to one side of the lock axis.
+  rod.w=2*rodHalfSpan;
+  return rod;
 }
 
 // Cabinet coordinates for body hardware. The moving door uses its own local coordinates.
@@ -259,11 +270,10 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const rod=config && rodSize(row.code,shaft,height,config);
     if (rod?.issue && rod.issue!=="超出门板") { checks.push({row,reason:rod.issue}); continue; }
     const length=rod?.length??rodProfile(row.code).stock;
-    const y=shaft+dir*(length/2-pin);
-    const excess=Math.max(0,length/2-y,y+length/2-height);
-    const issue=excess>.001 ? "超出门板 "+Number(excess.toFixed(1))+" mm" :
-      lock.x<27 || lock.x>width-27 || spec.depth<40 ? "门内空间不足" : "";
-    const m=fixture(material,0,kind,lock.hand,lock.x,y,[33.4,length,21.85],issue,dir);
+    const m=rodFixture(material,kind,lock,shaft,length,dir);
+    const excess=Math.max(0,length/2-m.y,m.y+length/2-height);
+    m.issue=excess>.001 ? "超出门板 "+Number(excess.toFixed(1))+" mm" :
+      lock.x<rodHalfSpan || lock.x>width-rodHalfSpan || spec.depth<40 ? "门内空间不足" : "";
     m.rod=rod;
     mounts.push(m);
   }

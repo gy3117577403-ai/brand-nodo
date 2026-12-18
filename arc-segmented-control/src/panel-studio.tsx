@@ -7,9 +7,9 @@ import {CabinetBar,Switch,Value} from "./fitting-controls";
 import {FittingStage} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
 import {initialRule,pose,type Spec,type Mount} from "./fitting-layout";
-import {mm,pin,rodSize,station,type LinkSettings} from "./ae-linkage";
+import {mm,rodSize,station,type LinkSettings} from "./ae-linkage";
 import {defaultFixing,type Fixing} from "./fixing-layout";
-import {fixture,planAssembly} from "./assembly-layout";
+import {rodFixture,planAssembly} from "./assembly-layout";
 import type {Draft,Sheet} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import {PanelStage} from "./panel-stage";
@@ -52,8 +52,7 @@ function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],
       const rod=rodSize(code,shaft,s.height-6,source.linkage!.settings),length=rod.length??0;
       if(length<=0)continue;
       const d=rod.side==="top"?1:-1;
-      parts.push({...fixture(rec,0,code.endsWith("55")?"short":"long",lock.hand,lock.x,
-        shaft+d*(length/2-pin),[33.4,length,21.85],rod.issue,d),rod});
+      parts.push({...rodFixture(rec,code.endsWith("55")?"short":"long",lock,shaft,length,d,rod.issue),rod});
     }
   }
   return parts;

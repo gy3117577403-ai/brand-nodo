@@ -1,10 +1,11 @@
 import type { Hand, Mount, Spec } from "./fitting-layout";
 import type { Angles } from "./hinge-layout";
 import { kindOf } from "./lock-pattern";
+import { rodGuide, rodProfile } from "./ae-linkage";
 
 // Presentation only. Neither the mechanism travel nor the guides are machining dimensions.
 export type TrialMotion = { turn: number; down: boolean; stroke: number; handle: number };
-export const defaultMotion:TrialMotion = {turn:90, down:false, stroke:12, handle:90};
+export const defaultMotion:TrialMotion = {turn:90, down:false, stroke:rodGuide.stroke, handle:90};
 export type Pose = Angles & { release:number };
 export const closed:Pose = {left:0,right:0,release:0};
 export const swing = 147.6;
@@ -61,7 +62,8 @@ export function turnRadians(m:Mount, release:number, cfg:TrialMotion) {
   return sign*degrees*release*Math.PI/180;
 }
 export const rodPosition=(s:Spec,m:Mount,release:number,cfg:TrialMotion)=>({
-  // Parallel trial guides behind the housing, with 0.5 mm between the two 3 mm straps.
-  y:18+(s.gauge??2)+2+(m.direction===1?0:3.5),
+  // Seat the nearest point of the unmodified fitting against the inner skin.
+  // Reach belongs to the part, not its upper/lower assignment.
+  y:(s.gauge??2)+rodProfile(m.material.code).reach,
   z:m.y-(m.direction??0)*cfg.stroke*release,
 });
