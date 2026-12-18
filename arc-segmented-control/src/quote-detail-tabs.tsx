@@ -69,7 +69,8 @@ interface Props {
 
 const quoteColumns = ["序号", "物料名称", "规格", "材质", "销售数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格", "计算公式", "单位", "单价", "金额", "备注"];
-const accessoryColumns = ["序号", "自制件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
+const accessoryLabel = "附件清单";
+const accessoryColumns = ["序号", "附件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
 
 interface DetailRow {
   id: string;
@@ -165,8 +166,6 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
-  const mixed = accessories.some(item => partTypeLabel(item.type) === partLabels.auxiliary);
-  const listTitle = mixed ? "零件清单" : "自制件清单";
   const priceGroups = lines.map((line, index) => {
     const { specification, material } = quoteSpecification(line);
     const row = {
@@ -220,7 +219,7 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
         <TabsTrigger value="cost">成本明细</TabsTrigger>
-        <TabsTrigger value="files">{listTitle}</TabsTrigger>
+        <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>
       </TabsList>
       <TabsContent value="quote">
         <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
@@ -233,7 +232,8 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
           empty={costEmptyMessage ?? "暂无成本数据"} />
       </TabsContent>
       <TabsContent value="files">
-        <DetailTable label={listTitle} columns={mixed ? accessoryColumns.map(col => col === "自制件名称" ? "零件名称" : col) : accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)} empty="暂无自制件明细" />
+        <DetailTable label={accessoryLabel} columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)}
+          empty="暂无附件" />
       </TabsContent>
     </Tabs>
   </section>;
