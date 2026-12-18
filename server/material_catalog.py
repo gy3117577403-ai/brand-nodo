@@ -106,7 +106,21 @@ def incompatible(db, company, fields, ids):
 
 def validate_parts(db, company, fields, parts):
     names = {p["id"]: p["name"] for p in parts}
-    invalid = incompatible(db, company, fields, names)
+    invalid = list(incompatible(db, company, fields, names))
+    if invalid:
+        info = catalog(db,company)
+        for part in parts:
+            if part["id"] not in invalid or not part.get("version"):
+                continue
+            stored = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
+                                (company,part["id"])).fetchone()
+            if not stored:
+                continue
+            row = json.loads(stored[0])
+            past = fittings.at_version(row,part["version"])
+            if past is not row and fields.get("model") in past.get("targets", ()) and info["cabinetIndex"].get(
+                    fields["model"],{}).get("active"):
+                invalid.remove(part["id"])
     need(not invalid, "以下物料不适用当前柜型，请先移除或更换：" + "、".join(names[k] for k in invalid[:6]), 409)
 
 

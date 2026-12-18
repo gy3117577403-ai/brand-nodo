@@ -1,0 +1,17 @@
+{
+  "cabinets": {
+    "AE-101": {"profile":"ae","leaves":1,"doorTrim":5,"heightTrim":6},
+    "AE-202": {"profile":"ae","leaves":2,"doorTrim":5,"heightTrim":6}
+  },
+  "profiles": {
+    "ae": {
+      "door":   {"part":"door",   "origin":[0,0,0],                        "u":"x","v":"z","n":"-y","size":["leafWidth","leafHeight"],"gauge":"doorGauge"},
+      "mount":  {"part":"mount",  "origin":["plateX","plateY","plateZ"],  "u":"x","v":"z","n":"-y","size":["plateWidth","plateHeight"],"gauge":"plateGauge"},
+      "back":   {"part":"back",   "origin":[0,"depth",0],                  "u":"x","v":"z","n":"y", "size":["width","height"],"gauge":"wrap"},
+      "left":   {"part":"left",   "origin":[0,20,0],                       "u":"y","v":"z","n":"-x","size":[{"depth":1,"mm":-20},"height"],"gauge":"wrap"},
+      "right":  {"part":"right",  "origin":["width",20,0],                 "u":"y","v":"z","n":"x", "size":[{"depth":1,"mm":-20},"height"],"gauge":"wrap"},
+      "top":    {"part":"top",    "origin":["wrap",22.5,"height"],           "u":"x","v":"y","n":"z", "size":[{"width":1,"wrap":-2},{"depth":1,"wrap":-1,"mm":-22.6}],"gauge":"topGauge"},
+      "bottom": {"part":"bottom", "origin":["wrap",22.5,0],                  "u":"x","v":"y","n":"-z","size":[{"width":1,"wrap":-2},{"depth":1,"wrap":-1,"mm":-22.6}],"gauge":"bottomGauge"}
+    }
+  }
+}

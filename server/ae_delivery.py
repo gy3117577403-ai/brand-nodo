@@ -38,6 +38,9 @@ def collect_kits(sheet):
 
 def equipment_mode(sheet, p):
     ident = p["item"]
+    if p.get("mount"):
+        return "简化占位 · 待核" if p.get("placeholder") else "仅定位 · "+{
+            "axis":"同轴", "through":"穿板", "pair":"两点连接", "fixed":"板面固定"}[p["mode"]]
     if p["type"] == "lock":
         group = next((g for g in sheet.get("lockPlan", []) if g["id"] == p["id"]), {})
         if group.get("holes"):
@@ -148,6 +151,8 @@ def build_bill(request, mesh, scene):
         size = r.get("specification") or ""
         if r.get("modelStatus") == "pending":
             note.append("模型待核")
+        if (r.get("fitting") or {}).get("placeholder"):
+            note.append("简化占位 · 禁止作为加工依据")
         if r.get("rod"):
             rod = r["rod"]
             if rod.get("length"):
@@ -157,6 +162,8 @@ def build_bill(request, mesh, scene):
         if r["depth"]:
             note.append("总成子件")
         area = "门板" if instances and instances[0]["type"] in ("box","lock","short","long","hinge") else "箱体"
+        if instances and instances[0].get("mount")=="door":
+            area="门板"
         row = add("item/"+r["path"],kind,r["name"],code,size,r.get("material"),r["perUnit"],r["unit"],
                   r["source"],area," · ".join(note),item=item,depth=r["depth"],model=r.get("modelVersion"),
                   charge=r.get("charged", True),asset=r.get("modelAsset"),drawing=r.get("drawing") or "")

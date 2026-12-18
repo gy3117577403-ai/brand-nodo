@@ -5,7 +5,7 @@ export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
 export type Spec = Record<Dim, number> & { hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; structure?:import("./structure-layout").Structure };
-export type Source = { holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
+export type Source = { structure?:Spec["structure"]; holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
 export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;
 export type Size = [number, number, number];
@@ -15,10 +15,11 @@ export type Rule = {
   x: number; y: number; turn: number; cut?: boolean; allowance?: number;
   minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
 };
-export type Definition = { digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
+export type Definition = { datum?:import("./datum-layout").Datum; placeholder?:boolean; bounds?:[Size,Size]; digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
-export type TrialItem = { id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
+export type TrialItem = { frozenFitting?:Definition; id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
+  pose?: import("./datum-layout").MountPose;
   end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
   crossbar?:import("./crossbar-layout").CrossPart;
   inner?:import("./inner-door-layout").InnerPart;
@@ -54,6 +55,7 @@ export function getSpec(source?: Source): Spec {
     if (value > 0 && value <= 10000) spec[d] = value;
   }
   if (source?.doorHinge === "left") spec.hinge = "left";
+  if (source?.structure) spec.structure=source.structure;
   if (source?.gauge) spec.gauge = source.gauge;
   return spec;
 }
@@ -99,15 +101,25 @@ function offset(mode: string, center: number, span: number, inset: number) {
 }
 
 export function positionRule(spec: Spec, m: Mount, x: number, y: number, rule = m.rule): Rule {
-  const { width, height } = panelSize(spec);
-  const lock = m.profile === "lock";
+  const { width, height } = m.pose??panelSize(spec);
+  if(m.pose)x-=m.index*(m.material.fitting?.datum?.pitch??0);
+  const lock = !!m.pose || m.profile === "lock";
   return { ...rule, x: offset(anchor(rule.across, m.hand), x, width, lock ? 0 : m.w/2),
     y: offset(rule.vertical, y-(m.lift??0), height, lock ? 0 : m.h/2) };
 }
 
+import {solveMount} from "./datum-layout";
+
 export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, index: number): Mount {
   const profile = material.fitting!.template;
   const hand = spec.model === "AE-101" ? spec.hinge : rule.face;
+  const {datum,bounds}=material.fitting!;
+  if(datum&&bounds){
+    const pose=solveMount(spec,datum,rule,bounds,index);
+    const [l,b,r,t]=pose.rect;
+    return {id:trialId(material.id,index),material,index,rule,profile,size,hand,x:pose.x,y:pose.y,
+      w:r-l,h:t-b,rotation:rule.turn,issue:pose.issue,pose};
+  }
   const lock = profile === "lock";
   const flipLock = lock && hand === "left" && !material.modelCode?.startsWith("JN-MS821-");
   const rotation = (rule.turn + (flipLock ? 2 : 0)) % 4;
@@ -121,6 +133,13 @@ export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, 
 }
 
 export function overlaps(a: Mount, b: Mount) {
+  if(a.pose||b.pose){
+    const surface=a.pose?.surface??"door";
+    if(a===b||surface!==(b.pose?.surface??"door")||a.rule.side!==b.rule.side||surface==="door"&&a.hand!==b.hand)return false;
+    const box=(m:Mount)=>m.pose?.rect??[m.x-m.w/2,m.y-m.h/2,m.x+m.w/2,m.y+m.h/2];
+    const A=box(a),B=box(b);
+    return Math.min(A[2],B[2])-Math.max(A[0],B[0])>.001&&Math.min(A[3],B[3])-Math.max(A[1],B[1])>.001;
+  }
   return a !== b && a.hand === b.hand && a.rule.side === b.rule.side &&
     Math.abs(a.x - b.x) < (a.w + b.w) / 2 - .001 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - .001;
 }

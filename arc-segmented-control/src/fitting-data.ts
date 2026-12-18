@@ -18,7 +18,7 @@ export function useFittingData(context?:ModelContext) {
     Promise.all(modelKinds.map(kind => loadPrices(kind, key && JSON.parse(key),controller.signal)))
       .then(lists => {
         if (controller.signal.aborted) return;
-        const next = lists.flatMap(list => list.items).filter(m => m.fitting && m.meshUrl && m.applicable !== false);
+        const next = lists.flatMap(list => list.items).filter(m => m.fitting && m.meshUrl && (m.applicable !== false || m.modelHistory?.length));
         setRecords(next);
         setStatus(next.length ? "" : "暂无可试装的计件模型");
       }).catch(e => { if (!controller.signal.aborted) setStatus(e.message); });
@@ -72,13 +72,22 @@ export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
 export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pending?:Pending) {
   const [assets,setAssets] = useState<Record<string,MeshData>>({});
   const [failure,setFailure] = useState("");
-  const matches = items.map(p => records.find(r => r.id === p.id && r.version === p.version && !p.placement));
+  const matches = items.map(p => {
+    const current=records.find(m=>m.id===p.id&&!p.placement);
+    if(!current)return;
+    const pinned=p.frozenFitting?.datum?p.frozenFitting:undefined;
+    if(current.version===p.version)return pinned?{...current,fitting:pinned}:current;
+    const archived=current.modelHistory?.find(m=>m.version===p.version);
+    if(!archived?.fitting||!current.meshUrl)return;
+    return {...current,version:archived.version,fitting:pinned??archived.fitting,
+      meshUrl:current.meshUrl.replace(/([?&]version=)\d+/,(_,key)=>key+archived.version)};
+  });
   const sources = JSON.stringify(matches.flatMap(m => m ? [[m.id,m.meshUrl]] : []));
   useEffect(() => {
     const controller = new AbortController();
     setFailure("");
+    setAssets({});
     for (const [id,url] of JSON.parse(sources)) {
-      if (assets[id]) continue;
       fetch(assetUrl(url),{ signal: controller.signal }).then(async response => {
         if (!response.ok) throw new Error();
         const mesh: MeshData = await response.json();

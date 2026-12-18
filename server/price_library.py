@@ -193,6 +193,9 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     if row["kind"] in MODEL_KINDS:
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
         editable = editable and meta.get("selectable") is True
+    history = meta.pop("modelArchive", [])
+    if view and history:
+        meta["modelHistory"] = [dict(version=x["version"],format=x["format"],revision=x["revision"]) for x in history]
     asset = meta.pop("asset")
     if not view:
         meta.pop("modelNote", None)
@@ -201,7 +204,8 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     return dict(
         meta, id=row["id"], kind=row["kind"], price=row["price"], basis=row["basis"],
         note=row["note"], revision=row["revision"], editable=editable,
-        meshUrl=preview_url(row["id"], "mesh", scope) if has_mesh else None,
+        meshUrl=preview_url(row["id"], "mesh", "&".join(filter(None,(scope, "version="+str(meta["version"])
+                              if meta.get("customModel") else "")))) if has_mesh else None,
         imageUrl=preview_url(row["id"], "thumbnail", scope) if has_thumb else None,
         image2x=preview_url(row["id"], "thumbnail", scope, scale=2)
         if has_thumb and asset_path(covers, asset, "thumbnail") else None,

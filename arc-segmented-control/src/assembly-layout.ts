@@ -17,7 +17,8 @@ import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, 
 
 export type Check = { row: BomRow; reason: string };
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; lockContacts?:{text:string;target:string;point:string;face:string;u:number;v:number}[]; hasRods: boolean };
-export const assemblySide = (m: Mount) => m.crossbar ? crossLabel(m.crossbar) : m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
+import {mountLabelOf} from "./datum-layout";
+export const assemblySide = (m: Mount) => m.pose ? mountLabelOf(m) : m.crossbar ? crossLabel(m.crossbar) : m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if (m.version !== 1 || m.fitting?.revision) return;
@@ -37,7 +38,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount) => m.pose ? m.pose.surface!=="door" : !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 export function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -92,7 +93,10 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (row.depth || seen.has(row.id)) continue;
     seen.add(row.id);
     const fail = (reason:string) => checks.push({row,reason});
-    const live=catalog.get(row.id), custom=overrides.get(row.id);
+    const latest=catalog.get(row.id), custom=overrides.get(row.id);
+    const archived=latest?.modelHistory?.find(h=>h.version===row.modelVersion);
+    const live=archived && latest?.meshUrl && row.fitting ? {...latest,version:archived.version,
+      meshUrl:latest.meshUrl.replace(/([?&]version=)\d+/, (_,k)=>k+archived.version)}:latest;
     if (!row.modelVersion) { fail("未绑定三维模型"); continue; }
     if (!live?.meshUrl) { fail("模型不可用"); continue; }
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {
@@ -264,7 +268,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     mounts.push(m);
   }
   checkDoorClearance(mounts,spec);
-  const moving=mounts.filter(m=>!fixedToBody(m)&&m.hardware!=="tube");
+  const moving=mounts.filter(m=>m.pose||(!fixedToBody(m)&&m.hardware!=="tube"));
   for (const m of moving) {
     const other=moving.find(p=>!(p.direction && m.direction) && overlaps(m,p));
     if (!m.issue && other) m.issue="与"+other.material.name+"重叠";

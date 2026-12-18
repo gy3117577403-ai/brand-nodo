@@ -14,6 +14,7 @@ import { configuration } from "./standard-config";
 import { RuleEditor, StandardBadge } from "./standard-rules";
 import { StandardPreview } from "./standard-preview";
 import { BomStudio } from "./bom-studio";
+import {DefinitionStudio} from "./definition-studio";
 import { FitStudio } from "./fitting-studio";
 import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
 
@@ -68,6 +69,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [rates,setRates] = useState(false);
   const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
+  const [definition,define]=useState(false);
   const [trial,setTrial] = useState(false);
   const [batch, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -147,6 +149,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
         {manage && <>
           {active && !batch && <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(true, true)}>
             <Plus size={15} />从库中添加</Button>}
+          {!picking && <Button type="button" size="sm" onClick={()=>define(true)}><Plus size={15}/>新增模型</Button>}
+          {definition&&<DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
           {trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
@@ -205,6 +209,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
 
 export function MaterialDetail({ data, item: original, done }: { data: Data; item: PriceRecord; done: (text: string) => void }) {
   const [opened, setOpened] = useState(false);
+  const [definition,define]=useState(false);
   const item = data.items.find(i => i.id === original.id) ?? original;
   return <div className="mat-detail">
     <span className="mat-category">用途分类　{item.purpose || "未分类"}</span>
@@ -215,6 +220,8 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     <PriceTrail item={item} done={done}/>
     {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
     {data.canManage && data.materialCatalog && <>
+      {!data.picking&&<Button type="button" variant="secondary" size="sm" onClick={()=>define(true)}>装配定义</Button>}
+      {definition&&<DefinitionStudio kind={item.kind as ModelKind} item={item} close={()=>define(false)} saved={s=>{define(false);done(s);}}/>}
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpened(true)}>管理物料</Button>
       {opened && <ManageDialog job={{ rows: [item], action: "scope" }} items={data.items} info={data.materialCatalog}
         close={() => setOpened(false)} done={done} />}

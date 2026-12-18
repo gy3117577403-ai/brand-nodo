@@ -1242,8 +1242,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       issue={generationBlock || generationError} blocked={!!generationBlock || switching}
       onPlates={generateFor==="holes"&&editing&&!incomplete?()=>{setGenerateFor(undefined);setModelMode("holes");void previewNewPlates();}:undefined}
       submitting={submitting} onClose={()=>setGenerateFor(undefined)} onGenerate={generateAndOpen} />}
-    {trial!==undefined && visibleDraft && editing && <FitStudio start={trial} items={items}
-      source={{...visibleDraft,gauge:visibleDraft.sheetStock.door?.thickness}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
+    {trial!==undefined && visibleDraft && editing && <FitStudio start={trial} items={items.map(item=>{
+        const row=reviewSheet?.rows.find(r=>!r.depth&&r.id===item.id&&r.modelVersion===item.version);
+        return row?.fitting?.datum?{...item,frozenFitting:row.fitting}:item;
+      })}
+      source={{...visibleDraft,structure:reviewSheet?.structurePlan,gauge:visibleDraft.sheetStock.door?.thickness??reviewSheet?.structurePlan?.gauge.door}} cabinet={matchingGeometry?modelMesh.mesh:undefined}
       close={()=>setTrial(undefined)} apply={(updates,id)=>{
         selectTrial(id);
         if (Object.keys(updates).length) edit({

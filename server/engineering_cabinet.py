@@ -400,7 +400,8 @@ def display_mesh(db, task_id, revision, root, *, workspace=False):
     if not any(p.get("trialFit") for p in parts):
         return raw
     try:
-        model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root, payload.get("lockPlan", []))
+        model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root, payload.get("lockPlan", []),
+                                                       payload.get("structurePlan"))
         return encoded(model).encode()
     except (OSError, ValueError, TypeError, IndexError, KeyError) as exc:
         raise Problem(409, "未能匹配本版试装网格，请核对原物料模型。") from exc

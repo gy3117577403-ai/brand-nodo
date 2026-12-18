@@ -171,7 +171,8 @@ def describe_part(part, spec=None):
             return labels[anchor] + number_text(value) + ("%" if anchor == "ratio" else "mm")
         hand = spec.get("doorHinge") if spec and spec.get("model") == "AE-101" else None
         position = " · 试装 " + "、".join(
-            labels[hand or r["face"]] + "门" + labels[r["side"]] + " " + axis(r["across"], r["x"]) + " / "
+            ({"top":"顶板","bottom":"底板","mount":"安装板","back":"背板","left":"左侧板","right":"右侧板"}
+             .get(fit.get("datum",{}).get("surface"),labels[hand or r["face"]]+"门")) + labels[r["side"]] + " " + axis(r["across"], r["x"]) + " / "
             + axis(r["vertical"], r["y"]) + f' · {r["turn"] * 90}°' for r in fit["instances"])
     return f'{part["code"] or part["name"]} · {number_text(part["perUnit"])} {part["unit"]}/台' + version + position
 

@@ -444,6 +444,13 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
     items = standards.inventory(db, company)
+    # Resolve a revision before applying edits, pricing and the final quantity/version guard.
+    for part in project_parts:
+        key = part["id"]
+        if key in items and items[key].get("modelArchive"):
+            items[key] = material_catalog.fittings.at_version(items[key], part.get("version"))
+        if key in items and part.get("mountRevision") and items[key].get("version")==part.get("version"):
+            items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
     title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
     commands = data.get("steps", [])

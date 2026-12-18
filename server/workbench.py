@@ -2572,19 +2572,27 @@ class Handler(BaseHTTPRequestHandler):
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
                 need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
-                                                            "standards", "simulate", "rates", "bom", "bom-save", "linkage"),
+                                                            "standards", "simulate", "rates", "bom", "bom-save", "linkage",
+                                                            "model-convert", "model-mount"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
-                need(0 < length <= (512 if action in ("rates", "bom", "bom-save") else 128) * 1024, "物料管理请求过大。", 413)
+                need(0 < length <= (34*1024 if action in ("model-convert","model-mount") else
+                                    512 if action in ("rates", "bom", "bom-save") else 128) * 1024, "物料管理请求过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
+                if action == "model-convert":
+                    import fitting_models
+                    return self.reply(200, encoded(fitting_models.convert(data)).encode())
                 with db:
-                    writing = action in ("apply", "configure", "fitting", "rates", "standards", "bom-save", "linkage")
+                    writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save", "linkage")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
-                    if action == "check":
+                    if action == "model-mount":
+                        import fitting_models
+                        result = fitting_models.save(db, COMPANY, data, actor, now(), self.catalog_assets)
+                    elif action == "check":
                         ids = data.get("ids")
                         need(isinstance(ids, list) and len(ids) <= 600 and all(isinstance(k, str) for k in ids),
                              "物料标识无效。")
@@ -2608,7 +2616,9 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal and action == "bom-save":
+                    if writing and self.principal and action == "model-mount":
+                        accounts.audit(db, self.owner, "保存装配定义", result["id"]+" V"+str(result["version"])+" R"+str(result["revision"]))
+                    elif writing and self.principal and action == "bom-save":
                         accounts.audit(db, self.owner, "保存物料清单", result["document"] + " V" + str(result["revision"]))
                     elif writing and self.principal and action == "linkage":
                         accounts.audit(db, self.owner, "维护装配联动", data["model"]+" V"+str(result["revision"]))
@@ -2673,6 +2683,10 @@ class Handler(BaseHTTPRequestHandler):
                      "无权读取此型号。", 403)
                 if resource == "mesh":
                     need(scoped or view_models, "当前岗位无权预览三维。", 403)
+                if resource == "mesh" and "version" in query and str(meta["version"]) != query["version"][0]:
+                    prior=next((v for v in meta.get("modelArchive",[]) if str(v["version"])==query["version"][0]),None)
+                    need(prior,"未找到指定模型版本。",404)
+                    meta["asset"]=prior["asset"]
                 need(meta[resource], "此版本暂无预览文件。", 404)
                 selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
                 file = price_library.asset_path(selected_root, meta["asset"], resource)

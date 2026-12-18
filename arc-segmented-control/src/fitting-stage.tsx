@@ -27,6 +27,7 @@ import { paintSection } from "./lock-section";
 import { LockTools, Risk, type LockView } from "./lock-motion-controls";
 import { kindOf } from "./lock-pattern";
 import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
+import {mountingFace} from "./datum-layout";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;
@@ -91,7 +92,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   let paths:T.Mesh[]=[], pathKey="";
   const colors=selectionPass();
   let closeUp=false;
-  const shape=(m:Mount)=>m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const shape=(m:Mount)=>m.pose?JSON.stringify(m.material.fitting?.datum):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
@@ -178,7 +179,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       dot.children[0].setAttribute("d","");
       return;
     }
-    const visible = props.lockView!=="inside" && props.lockView!=="section" && !!m && !m.hardware && group && guides &&
+    const visible = props.lockView!=="inside" && props.lockView!=="section" && !!m && !m.pose && !m.hardware && group && guides &&
       !props.bare && (props.lockView==="front" || (m.rule.side === "inside" ? door > .84 : door < .3));
     overlay.style.visibility = visible ? "visible" : "hidden";
     if (!visible || !group || !m) return;
@@ -381,6 +382,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     } else if(focus&&selected?.interior){
       const [x,y,z,X,Y,Z]=selected.interior.bounds;
       for(const a of [x-28,X+28])for(const b of [y-28,Y+28])for(const c of [z-28,Z+28])include(new T.Vector3(a,b,c));
+    } else if (focus && selected?.pose && pieces.has(selected.id)) {
+      const {min,max}=new T.Box3().setFromObject(pieces.get(selected.id)!.object).expandByScalar(22);
+      for(const u of [min.x,max.x])for(const v of [min.y,max.y])for(const w of [min.z,max.z])include(new T.Vector3(u,v,w));
     } else if (focus && selected && doors[selected.hand]) {
       const m = selected, group = fixedToBody(m) ? base : doors[m.hand]!;
       const y = m.hardware==="ring" ? (depth+20)/2 : isJoint(m) ? 8.5 : m.sealDepth??0;
@@ -744,6 +748,17 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const b = canvas.getBoundingClientRect();
     ray.setFromCamera(new T.Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height),camera);
   }
+  function onPanel(m:Mount){
+    if(!m.pose)return doors[m.hand]&&onDoor(doors[m.hand]!);
+    const {n,u,v}=mountingFace(props.spec,m.pose.surface);
+    const group=fixedToBody(m)?base:doors[m.hand];
+    if(!group)return null;
+    const plane=new T.Plane().setFromNormalAndCoplanarPoint(n,new T.Vector3(...m.pose.at)).applyMatrix4(group.matrixWorld);
+    const p=ray.ray.intersectPlane(plane,new T.Vector3());
+    if(!p)return null;
+    group.worldToLocal(p);
+    return new T.Vector3(p.dot(u),0,p.dot(v));
+  }
   function onDoor(group: T.Group) {
     const plane = new T.Plane(new T.Vector3(0,1,0),0).applyMatrix4(group.matrixWorld);
     const intersection = ray.ray.intersectPlane(plane,new T.Vector3());
@@ -857,7 +872,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       item=props.mounts.find(m=>m.hardware==="hinge" && m.index===index)??item;
       hit=item.id;
     }
-    const local = item?.crossbar?new T.Vector3():item?.interior&&props.onInside?insidePlane(ray.ray,item.interior):canFix(item)&&item ? fixingPlane(ray.ray,item) : canShift(item)?new T.Vector3() : item && doors[item.hand] && onDoor(doors[item.hand]!);
+    const local = item?.crossbar?new T.Vector3():item?.interior&&props.onInside?insidePlane(ray.ray,item.interior):canFix(item)&&item ? fixingPlane(ray.ray,item) : canShift(item)?new T.Vector3() : item && onPanel(item);
     const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item) || canFix(item)) && item && local ? "move" : props.insideView?.flat||props.crossView==="front"||props.crossView==="side" ? "pan" : "rotate";
     drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
     if (item && (props.inspection?.minimized || !kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
@@ -914,10 +929,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         draw();return;
       }
       cast(e);
-      const group = doors[item.hand];
-      const delta = group && onDoor(group)?.sub(local);
+      const delta = onPanel(item)?.sub(local);
       if (!delta) return;
-      const { width, height } = panelSize(props.spec);
+      const { width, height } = item.pose??panelSize(props.spec);
       const clamp = (value: number, total: number, extent: number) =>
         Math.abs(value-total/2) <= 5 && !e.altKey ? total/2 : T.MathUtils.clamp(value,extent/2,total-extent/2);
       if (canLift(item)) props.onLift?.(clamp(item.y+delta.z,height,item.h));

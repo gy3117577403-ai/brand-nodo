@@ -303,7 +303,10 @@ def draft_state(row, current):
     if row is None:
         return {"version": 0, "value": None, "base": current, "stale": False, "savedAt": ""}
     base = json.loads(row["draft_base"]) if row["draft"] else current
-    return {"version": row["draft_version"], "value": json.loads(row["draft"]) if row["draft"] else None,
+    value = json.loads(row["draft"]) if row["draft"] else None
+    if value is not None:
+        value.pop("_mountRules",None)
+    return {"version": row["draft_version"], "value": value,
             "base": base, "stale": bool(row["draft"] and base != current), "savedAt": row["saved_at"]}
 
 
@@ -323,6 +326,12 @@ def save_draft(db, row, task, data):
         hole_import.check_sources(db, row["id"], value.get("lastHoleRemoval", {}).get("holes", []))
         if draft_base == current:
             cabinet.check_linked_removals(db, active, hole_checks.active(value), workspace=task is None)
+        # Never trust a revision supplied by the client. A prior draft or approved assembly takes priority.
+        previous = json.loads(active["payload"]).get("assembly", []) if active else []
+        prior = json.loads(row["draft"]).get("_mountRules", []) if row["draft"] else []
+        pins = material_catalog.fittings.pin_rules(db,row["company"],value["parts"],previous,prior)
+        if pins:
+            value["_mountRules"] = pins
     # A late save may retain the edit under its original drawing. Generation separately checks the live basis.
     db.execute(
         """UPDATE engineering_model_projects SET draft=?,draft_base=?,draft_version=draft_version+1,saved_at=?
@@ -571,6 +580,14 @@ def draft_inputs(db, row, task, active, draft):
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
     selected = assembly.selections(db, row, source_parts, previous, draft["parts"], saved_draft=True)
+    # Resolve archived rules from the server copy for both live preview and the final CAD job.
+    if selected:
+        prior = json.loads(row["draft"]).get("_mountRules", []) if "draft" in row.keys() and row["draft"] else []
+        pins = material_catalog.fittings.pin_rules(db,row["company"],selected,previous or [],prior)
+        versions = {(key,v):r for key,v,r in pins}
+        for part in selected:
+            if pinned := versions.get((part["id"],part["version"])):
+                part["mountRevision"] = pinned
     return baseline, orig, dims, proposal, selected
 
 
@@ -613,6 +630,8 @@ def preview_assembly(db, company, member, reference, data):
                                                           ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
         sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
         ae_panels.attach(sheet,manual,parts)
+        from fitting_models import review
+        review(sheet,parts,audit=audit)
     answer = quote_bom.for_technical(sheet)
     if audit.gaps:
         answer["fitFindings"] = list(audit.gaps.values())
@@ -683,6 +702,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
         ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
         ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
+        from fitting_models import review
+        review(sheet,payload["assembly"],audit=audit)
         audit.archive(payload, draft)
     if task is None and sheet.get("spec", {}).get("model") in ("AE-101", "AE-202"):
         payload["materialBom"] = quote_bom.for_technical(sheet)

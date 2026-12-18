@@ -26,7 +26,7 @@ def source_parts(db, task):
                 "SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
                 (task["company"], part["id"]),
             ).fetchone()
-            meta = json.loads(row["metadata"]) if row else {}
+            meta = material_fittings.at_version(json.loads(row["metadata"]), part["version"]) if row else {}
             matching = all(part[key] == meta.get(key) for key in ("code", "specification", "version"))
             parts.append({
                 **part, "kind": kind, "origin": "sales",
@@ -38,7 +38,7 @@ def source_parts(db, task):
 
 def catalog_part(db, company, kind, key, version, *, saved_draft=False):
     row = price_library.find(db, company, key)
-    meta = json.loads(row["metadata"])
+    meta = material_fittings.at_version(json.loads(row["metadata"]), version)
     # A persisted draft can outlive a catalog move. Rebind only an actual move,
     # leaving the saved draft and earlier releases unchanged.
     if saved_draft and row["kind"] != kind and row["kind"] in price_library.MODEL_KINDS:

@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS material_fitting_rules(
 """
 AE_PROFILE = json.loads((Path(__file__).resolve().parents[1] /
                          "arc-segmented-control/src/ae-linkage.json").read_text(encoding="utf-8"))
-MODELS = ("AE-101", "AE-202")
+CABINET_INTERFACES = json.loads((Path(__file__).resolve().parents[1] /
+                                "arc-segmented-control/src/cabinet-interfaces.json").read_text(encoding="utf-8"))
+MODELS = tuple(CABINET_INTERFACES["cabinets"])
 KEYS = (*MODELS, "AE-101:left", "AE-101:right")
 MAX_COPIES = 12
 # Samples are virtual. Opening the editor never creates assignments or makes an engineering release.
@@ -79,6 +81,52 @@ def overrides(raw, template=None):
     return out
 
 
+def pin_rules(db, company, parts, previous=(), saved=()):
+    """Keep a private revision reference for each imported part, even on an ungenerated draft."""
+    known = {(p["id"],p["version"]): p["trialFit"]["revision"] for p in previous
+             if (p.get("trialFit") or {}).get("datum")}
+    known.update({(key,version):revision for key,version,revision in saved})
+    pins = []
+    for part in parts:
+        key,version = part["id"],part.get("version")
+        if version is None:
+            continue
+        need(type(version) is int and 0 < version < 2**63, "装配模型版次无效。")
+        revision = known.get((key,version))
+        if not revision:
+            row = db.execute("""SELECT revision FROM material_fitting_rules
+               WHERE company=? AND item=? AND version=? AND json_type(definition,'$.datum')='object'
+               ORDER BY revision DESC LIMIT 1""", (company,key,version)).fetchone()
+            if row:
+                revision = row[0]
+        if revision:
+            pins.append([key,version,revision])
+    return pins
+
+
+def pinned(db, company, part, fallback):
+    revision = part.get("mountRevision")
+    if not revision or revision == fallback.get("revision"):
+        return fallback
+    entry = db.execute("""SELECT definition FROM material_fitting_rules WHERE company=? AND item=?
+                      AND version=? AND revision=?""",(company,part["id"],part["version"],revision)).fetchone()
+    need(entry, "未找到原安装规则，请核对该工程的模型版次。",409)
+    result = json.loads(entry[0])
+    need(result.get("datum"), "安装类型与原工程不一致。",409)
+    return result
+
+
+def at_version(meta, version):
+    """Resolve only immutable catalog entries. No asset or rule paths come from a draft."""
+    if version is None or version == meta.get("version"):
+        return meta
+    archived = next((m for m in meta.get("modelArchive", ()) if m["version"] == version), None)
+    if not archived:
+        return meta
+    return dict(meta, version=version, asset=archived["asset"], modelFormat=archived["format"],
+                mesh=True, **({"targets":archived["targets"]} if "targets" in archived else {}))
+
+
 def defaults(meta):
     if meta.get("selectable") is False:
         return None
@@ -105,7 +153,7 @@ def attach_assembly(db, company, sheet, items):
         meta = items[row["id"]]
         definition = defaults(meta)
         if definition:
-            row["fitting"] = saved.get((row["id"], meta["version"]), definition)
+            row["fitting"] = pinned(db,company,meta,saved.get((row["id"], meta["version"]), definition))
     return saved
 
 
@@ -118,6 +166,9 @@ def latest(db, company):
 
 
 def describe(item, saved):
+    for old in item.get("modelHistory", ()):
+        if archived := saved.get((item["id"], old["version"])):
+            old["fitting"] = archived
     current = saved.get((item["id"], item.get("version")))
     if current:
         item["fitting"] = current
@@ -172,6 +223,7 @@ def save(db, company, data, actor, now, root):
     need(row["kind"] in price_library.MODEL_KINDS and not row["archived"] and base, "该物料没有可用的计件模型。")
     need(type(data.get("version")) is int and data["version"] == meta["version"], "物料模型已换版，请重新选择。", 409)
     current = latest(db, company).get((row["id"], meta["version"]), base)
+    need(not current.get("datum"), "请使用装配定义调整此模型的安装基准。", 409)
     need(type(data.get("revision")) is int and data["revision"] == current["revision"],
          "安装规则已更新，请关闭后重新打开。", 409)
     rules = data.get("rules")
@@ -247,12 +299,12 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
     occupied = []
     for part in rows:
         raw = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
-        meta = json.loads(raw[0]) if raw else {}
+        meta = at_version(json.loads(raw[0]),part["version"]) if raw else {}
         default = defaults(meta)
         if not default or meta.get("version") != part["version"] or part.get("asset") != meta["asset"] or part.get("placement"):
             need(not part.get("fitOverrides"), "请重新选择与安装位置匹配的模型。", 409)
             continue
-        definition = saved.get((part["id"], part["version"]), default)
+        definition = pinned(db,company,part,saved.get((part["id"], part["version"]), default))
         template, rules = definition["template"], definition["rules"]
         upright = template == "lock" and meta.get("modelCode", "").startswith("JN-MS821-")
         back = template == "box" and meta.get("modelCode") == "FJ.A4"
@@ -280,6 +332,9 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
                 setting["face"] = "right" if setting["face"] == "left" else "left"
             right = (setting["face"] if double else hinge) == "right"
             setting["face"] = "right" if right else "left"
+            if definition.get("datum"):
+                instances.append(setting)
+                continue
             x, y, w, h, _ = pose(template, definition["size"], setting, right, width, height, upright)
             rect = (right, setting["side"], x-w/2, y-h/2, x+w/2, y+h/2)
             if (rect[2] < -0.001 or rect[3] < -0.001 or rect[4] > width+.001 or rect[5] > height+.001
@@ -297,6 +352,8 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
             part.update(state="placeable", note=("外侧" if instances[0]["side"] == "outside" else "内侧") + "试装",
                         partId=key, trialFit=dict(template=template, size=definition["size"], revision=definition["revision"],
                                                  digest=definition.get("digest"), instances=instances,
+                                                 **({k:definition[k] for k in ("datum","bounds","placeholder")}
+                                                    if definition.get("datum") else {}),
                                                  **({"lockModel": meta["modelCode"]} if template == "lock" else {}),
                                                  **({"upright": True} if upright else {}),
                                                  **({"back": True} if back else {})))
@@ -306,10 +363,12 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
             need(not strict, part["name"] + " · " + part["note"], 409)
 
 
-def preview_mesh(model, assembly, root, locks=()):
+def preview_mesh(model, assembly, root, locks=(), structure=None):
     """Layer real catalog meshes on CAD door datums for viewing only. Never modify the machining mesh."""
     faces = {face["id"]: face for face in model.get("faces", [])}
     double = "door_right" in faces
+    from fitting_models import matrices
+    transforms = iter(matrices(model, assembly, faces, structure))
     for part in assembly:
         fit = part.get("trialFit")
         if not fit:
@@ -330,6 +389,20 @@ def preview_mesh(model, assembly, root, locks=()):
             if group:
                 rule = group["rule"]
             right = (rule["face"] if double else model.get("doorHinge")) == "right"
+            if fit.get("datum"):
+                mat = next(transforms)
+                door = fit["datum"]["surface"] == "door"
+                panel = faces["door_right" if double and right else "door"]
+                dx = min(panel["origin"][0], panel["origin"][0]+panel["uAxis"][0]*panel["width"]) if door else 0
+                offset = (dx, panel["origin"][1], panel["origin"][2]) if door else (0,0,0)
+                points = [[round(sum(mat[4*j+i]*v[j] for j in range(3))+mat[12+i]+offset[i],5)
+                           for i in range(3)] for v in verts]
+                bounds = [[fn(d) for d in zip(*points)] for fn in (min,max)]
+                model["parts"].append(dict(id=part["partId"]+("_"+str(index+1) if index else ""),
+                    name=part["name"],code=part["code"],group=panel["id"] if door else "body",
+                    thickness=None,explode=[0,0,0],bounds=bounds,size=[b-a for a,b in zip(*bounds)],
+                    vertices=points,triangles=triangles,color=[.29,.51,.58],valid=True,solids=0,trialFit=True))
+                continue
             face = faces["door_right" if double and right else "door"]
             x, y, _, _, turn = pose(fit["template"], fit["size"], rule, right, face["width"], face["height"], fit.get("upright"))
             if group:

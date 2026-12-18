@@ -94,7 +94,16 @@ export function classifyContacts(notes:Note[],plan:Plan,sheet:Sheet){
   }
   for(const gap of sheet.fitFindings??[]){
     if(!byId.has(gap.target))continue;
-    const b=gap.other==="inner"?leaf:gap.other??"foam";
+    const generic=!!byId.get(gap.target)?.pose;
+    const b=gap.other==="inner"?leaf:gap.other??(generic?undefined:"foam");
+    if(generic){
+      // Keep the server key for this exact pair so a single review decision suffices.
+      for(let i=notes.length-1;i>=0;i--){
+        const n=notes[i],f=n.fit;
+        if(b&&f?.code==="overlap"&&[f.a,f.b].includes(b)&&[f.a,f.b].includes(gap.target)
+          ||!b&&!n.fit&&n.target===gap.target&&n.text.endsWith(gap.title.split(" · ").at(-1)!))notes.splice(i,1);
+      }
+    }
     notes.push({level:"干涉",text:partLabel(gap.target,mounts)+" · "+gap.title,target:gap.target,
       fit:{key:gap.key,a:gap.target,b,label:gap.title,code:gap.title,kind:"clearance"}});
   }

@@ -59,7 +59,7 @@ const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", 
 // Lightweight folded profiles for interactive dimensions when there is no matching archived CAD mesh.
 function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
-  const t=spec.structure?.wrap??2, dual=spec.model==="AE-202"&&spec.structure;
+  const t=spec.structure?.wrap??spec.frameGauge??2, dual=spec.model==="AE-202"&&spec.structure;
   const vent=spec.structure?.panels?.config.vents.length;
   if(vent||spec.bodyCuts?.some(h=>h.face==="back"))wrapPanel(root,spec,"back",t,shell);
   else plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
@@ -96,7 +96,7 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   if(spec.structure){
     mounting(root,spec,spec.structure);posts(root,spec,spec.structure);
   }else{
-    plate(root, [w/2,d-24,h/2],[w-55,2.5,h-35], "#b8c7d5", .38);
+    plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38);
     for (const x of [47, w-47]) for (const z of [45, h-45]) {
       pin(root, x,d-26,z,9,3,dark);
       pin(root, x,d-30,z,6,6,cover);
@@ -310,6 +310,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   const center = bounds.getCenter(new T.Vector3());
   if (lock && m.material.modelCode?.startsWith("JN-MS821-")) local.position.y = -center.y;
   if (lock) prepareDrive(root,local,m,spec);
+  if (m.pose) {
+    local.position.fromArray(m.material.fitting!.datum!.pin).negate();
+    root.userData.item=m.id;
+    return root;
+  }
   if (!lock) local.position.set(-center.x,-center.y,-bounds.min.z);
   if(m.fastening&&m.fastening.mode!=="locate"&&!m.issue){
     const {mode,bore,count,dx,dy}=m.fastening;
@@ -351,7 +356,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.crossbar)seatCrossbar(object,m.crossbar.code,m.crossbar.centre,m.crossbar);
+  if(m.pose) {
+    object.position.fromArray(m.pose.at);
+    object.quaternion.fromArray(m.pose.rotation);
+  }
+  else if(m.crossbar)seatCrossbar(object,m.crossbar.code,m.crossbar.centre,m.crossbar);
   else if(m.inner)placeInner(object,m.inner);
   else if(m.interior)positionInside(object,m.interior);
   else if(m.outfit)positionOutfit(object,m,false);

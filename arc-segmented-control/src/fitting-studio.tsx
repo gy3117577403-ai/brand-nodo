@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Box, Check, ChevronDown, DoorOpen, Fan, FileText, Layers3, Lightbulb, Move, PanelTop, Plus, RotateCcw, X } from "lucide-react";
+import {DefinitionStudio} from "./definition-studio";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { assetUrl, materialRequest, type ModelContext, type PriceRecord } from "./price-library-api";
 import {ReviewStudio} from "./cabinet-review-studio";
@@ -79,6 +80,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const [inside,setInside]=useState<{start?:PriceRecord}>();
   const [outfit,setOutfit]=useState<{start?:PriceRecord}>();
   const [fixing,setFixing]=useState<{start?:PriceRecord}>();
+  const [definition,define]=useState(false);
   const editing = !items;
   const viewOnly = !editing && !apply;
   const [spec,setSpec] = useState(()=>getSpec(source));
@@ -172,7 +174,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
     setChanges({...changes,[current.id]:overrides});
     resetNotice();
   }
-  const change = viewOnly || saving ? undefined : (next:Rule)=>{
+  const change = viewOnly || saving || editing&&current?.fitting?.datum ? undefined : (next:Rule)=>{
     if (next.side!==selected?.rule.side) setOpen(next.side==="inside");
     if (editing) editRules({...rules,[key]:next});
     else adjust(next);
@@ -264,6 +266,8 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
               <div className="fit-tags"><span>{editing ? dirty(current) ? "未保存" : current.fitting!.revision ?
                 "规则 V"+current.fitting!.revision : r ? "示例尺寸" : hardware(current) ? "整柜自动定位" : "待设置" : viewOnly ? "仅预览" : "仅本工程"}</span>
                 {selected && <span>{selected.w} × {selected.h} mm</span>}</div>
+              {editing&&current.fitting?.datum?<><button type="button" className="fit-create" onClick={()=>define(true)}>编辑装配定义</button>
+                {definition&&<DefinitionStudio kind={current.kind as "accessory"|"auxiliary"} item={current} close={()=>define(false)} saved={()=>{define(false);close();}}/>}</>:<>
               {selected && <>
                 <Position spec={spec} m={selected} change={change}/>
                 <LockSettings spec={spec} m={selected} change={change}/>
@@ -275,7 +279,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
                 onClick={()=>{editRules({...rules,[spec.model]:initialRule(current.fitting!.template,spec.model,current.modelCode)}); setOpen(undefined);}}>
                 <Plus/>添加 {spec.model} 安装规则</button>}
               {editing && current.fitting!.revision>0 && <RestoreRules key={current.id+":"+current.fitting!.revision}
-                material={current} apply={editRules}/>}
+                material={current} apply={editRules}/>}</>}
             </>}
           </div>
           <div className="fit-actions">
