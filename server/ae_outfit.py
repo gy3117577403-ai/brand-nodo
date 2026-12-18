@@ -1,5 +1,6 @@
 """AE-101 optional plinth and rain canopies. Keep the pilot pattern separate from approved cuts."""
 import hashlib
+import mount_editions
 import json
 from decimal import Decimal, ROUND_HALF_UP
 from math import hypot
@@ -131,8 +132,13 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         if p["warning"]:
             notes.append(p["warning"])
         kits.append(dict(name="M8 紧固件及卡扣螺母" if floor else "M6 不锈钢螺栓及防水垫圈", perUnit=4))
-        for y in (cy-py/2, cy+py/2):
-            for x in (cx-px/2, cx+px/2):
+        dx, dy, _, _, _, turn = mount_editions.move(row)
+        for vy in (cy-py/2, cy+py/2):
+            for vx in (cx-px/2, cx+px/2):
+                x, y = vx, vy
+                if dx or dy or turn:
+                    rx, ry = mount_editions.rotate(vx-w/2, vy-front-bd/2, turn)
+                    x, y = w/2+rx+dx, front+bd/2+ry+dy
                 u, v = mm((w-x if mirrored else x)-wrap), mm(d-wrap-.1-y)
                 a = dict(x=mm(x), y=mm(y), u=u, v=v, diameter=dia, source="preview" if settings["drill"] else "off")
                 p["points"].append(a)

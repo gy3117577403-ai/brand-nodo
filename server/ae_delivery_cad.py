@@ -80,6 +80,10 @@ def changes(bill,request):
         elif a["perUnit"]!=b["perUnit"]:result.append(f'{b["name"]}  {a["perUnit"]:g} → {b["perUnit"]:g}')
         elif any(a.get(k)!=b.get(k) for k in ("rod","modelVersion","specification","material","code")):
             result.append(b["name"]+" · 规格变化")
+        if a and b:
+            first, last = [r.get("mountEdition", {}).get("number", 1) for r in (a, b)]
+            if first != last:
+                result.append(f'{b["name"]} · 装配规则 V{first} → V{last}')
     for key,label in [("spec","柜体规格"),("hingePlan","铰链"),("lockPlan","门锁"),("fixingPlan","固定组件")]:
         if old.get(key)!=new.get(key):result.append(label+"已调整")
     a,b=[s.get("structurePlan",{}) for s in [old,new]]

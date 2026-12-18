@@ -179,6 +179,12 @@ def plan(sheet, config, manual=(), stock=None):
                 faults.append("安装板折边靠近孔位 "+hole["id"])
     pad = cfg.get("pad") or {k: sheet["linkage"]["settings"].get(k, PROFILE["defaults"][k]) for k in PAD}
     rows = [r for r in sheet["rows"] if not r["depth"] and r.get("code") == SEAL and r.get("seal")]
+    if rows and not cfg.get("pad") and rows[0].get("mountEdition", {}).get("moves"):
+        from mount_editions import move
+        top, bottom = move(rows[0]), move(rows[0], 1)
+        x, y = (top if any(top) else bottom)[:2]
+        pad = dict(pad, sealX=pad["sealX"]+x, sealDepth=pad["sealDepth"]+y,
+                   sealTop=pad["sealTop"]-top[2], sealBottom=pad["sealBottom"]+bottom[2])
     slots = list(seals(spec, pad, sum(r["perUnit"] for r in rows))) if spec["model"]=="AE-202" and rows else []
     faults.extend(s["issue"] for s in slots if s["issue"])
     panel = {k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")}

@@ -13,6 +13,7 @@ import ae_hinges
 import ae_lockcuts
 import material_catalog
 import material_standards as standards
+import mount_editions
 from workspace_common import encoded, need, string, uid
 
 SCHEMA = """
@@ -438,7 +439,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
 
 
 def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-            sales_trial=False):
+            sales_trial=False, mount_policy=None, mount_trial=None):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -452,6 +453,10 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if key in items and part.get("mountRevision") and items[key].get("version")==part.get("version"):
             items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
+    if spec["model"] in standards.AE["doors"]:
+        if mount_policy is None:
+            mount_policy = prior.get("mountPolicy", {}) if prior else mount_editions.current(db, company)
+        mount_editions.pin_models(db, company, items, spec, mount_policy, project_parts)
     title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
     commands = data.get("steps", [])
     need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
@@ -500,6 +505,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                   cabinet=cabinet)
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
+        mount_editions.attach(db, company, result, mount_policy, mount_trial)
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
         modeled = any(r.get("modelCode") for r in items.values())

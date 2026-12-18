@@ -5,6 +5,7 @@ import {inner} from "./inner-door-layout";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
 import {MountReviewLibrary} from "./mount-review-library";
+import {MountUpdates} from "./mount-updates";
 import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
 import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
 import type {BomRow,Sheet} from "./bom-data";
@@ -298,7 +299,7 @@ export function AssemblyList(p:Props){
   const list=<>
     {reviewId&&<MountReviewLibrary open start={{id:reviewId,scope:sheet.spec.model==="AE-101"?"AE-101:"+sheet.spec.hinge:sheet.spec.model,
       dims:{width:sheet.spec.width,height:sheet.spec.height,depth:sheet.spec.depth}}}
-      close={()=>openRule("")}/>}
+      close={()=>{openRule("");editor.refreshMounts?.();}}/>}
     <div className="asm-title"><strong>装配清单</strong>
       <div className="asm-count" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
       {p.links&&<ConfigMenu>{d&&fit.mode&&<div className="fr-switch"><span>装配与开孔检查</span>
@@ -308,6 +309,7 @@ export function AssemblyList(p:Props){
     {fit.top}
     <div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>
     <div className="asm-scroll" ref={table} inert={disabled} onClick={e=>{if(e.target===e.currentTarget)select("");}}>
+      <MountUpdates sheet={sheet} editor={editor} records={records}/>
       {summary&&<div className="asm-summary" role="status">
         <div><b>规格已更新</b>{editor.undo&&<button type="button" onClick={editor.undo}>撤销</button>}
           <button type="button" onClick={editor.dismiss}>收起</button></div>

@@ -74,7 +74,7 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan") if k in sheet}, False)
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy") if k in sheet}, False)
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe
@@ -236,7 +236,7 @@ def require_business(picked):
 
 
 def engineering_revision(db, company, key, fields, original, parts, actor, now, *, lock_rules=None, hinge_settings=None,
-                         fixing_settings=None, assembly_options=None):
+                         fixing_settings=None, assembly_options=None, mount_policy=None):
     """Build a candidate, never write the linked line until approval and CAD success."""
     options = choices.options(assembly_options)
     prior = choices.previous(original.get("materialBom"), options)
@@ -335,7 +335,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     def evaluate(steps):
         return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
                            project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings,
-                           fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"))
+                           fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"),
+                           mount_policy=(original.get("materialBom") or {}).get("mountPolicy", {}) if mount_policy is None else mount_policy)
     sheet = evaluate([])
     moves = reconcile(roots(sheet), old, parts, "技术调整选配")
     if moves:

@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 
 import ae_linkage
+import mount_editions
 import engineering_openings
 from workspace_common import need
 
@@ -81,6 +82,8 @@ def plan(sheet, override=None):
         layout["sides"] = sides
     if config.get("middle") and len(config["middle"]) == len(levels)-2:
         layout["middle"] = levels[1:-1]
+    if not problem and any(r.get("mountEdition", {}).get("moves") for r in hinges+tubes):
+        layout["levels"], layout["issue"] = mount_editions.hinge_levels(hinges, tubes, levels, dual, spec["height"])
     return layout
 
 

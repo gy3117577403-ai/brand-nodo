@@ -15,16 +15,16 @@ import {zero,type Changes,type Correction} from "./review-pose";
 import {errorText} from "./standard-config";
 
 export type Trial={sheet:Sheet;plan:Plan;pieces:Mount[];problem:string};
-export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims){
+export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes){
   const [retry,again]=useState(0);
-  const token=JSON.stringify([s.key,s.entry.stamp,dims,retry]);
+  const token=JSON.stringify([s.key,s.entry.stamp,dims,retry,previewMoves]);
   const [response,set]=useState<{token:string;data?:Trial;error?:string}>();
   useEffect(()=>{
     if(!s.ready)return;
     const request=new AbortController();
     const timer=setTimeout(async()=>{
       try{
-        const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),dims},request.signal);
+        const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),dims,previewMoves},request.signal);
         if(request.signal.aborted)return;
         const plan=planAssembly(sheet,items);
         const pieces=plan.mounts.filter(m=>m.material.id===s.item.id);
@@ -94,7 +94,7 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
       </div>
       {original&&<span className="mr-original">原始位置</span>}
       {(m.outfit?.kind==="weld"||m.outfit?.kind==="slope")&&
-        <RoofOrientation weld={m.outfit.kind==="weld"} correction={preview[m.id]}/>}
+        <RoofOrientation weld={m.outfit.kind==="weld"} correction={preview[m.id]??m.editionPose}/>}
     </>}
   </div>;
 }
@@ -157,7 +157,7 @@ export function Adjust({parts,instance,moves,apply,together,sync}:{parts:Mount[]
     <div className="mr-tip">拖动方向标微调 · {fixedToBody(parts[instance]??parts[0])?"以柜体正面为准":"以关门时为准，随门转动"}</div>
     <div className="mr-reset">
       <Button variant="ghost" size="sm" onClick={()=>revise(()=>[...zero])}>恢复原位</Button>
-      <span><Check/>仅用于规则核对</span>
+      <span><Check/>保存校正后仍可试装</span>
     </div>
   </>;
 }

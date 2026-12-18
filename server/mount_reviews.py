@@ -12,6 +12,7 @@ import material_bom as bom
 import material_catalog as catalog
 import material_fittings as fit
 import material_standards as standards
+import mount_editions as editions
 from workspace_common import encoded, need
 
 SCHEMA = """
@@ -72,8 +73,11 @@ def index(db, company):
             continue
         case["revision"] = max(case["revision"], row["revision"])
         current = case["stamp"] == row["fingerprint"]
-        if len(case["history"]) < 30:
-            case["history"].append(dict(json.loads(row["detail"]), actor=row["actor"], created=row["created"],
+        detail = json.loads(row["detail"])
+        if current and "edition" in detail and "active" not in case:
+            case["active"] = detail["edition"]
+        if len(case["history"]) < 30 or (current and "edition" in detail):
+            case["history"].append(dict(detail, actor=row["actor"], created=row["created"],
                                         revision=row["revision"], matches=current))
     return result
 
@@ -112,7 +116,7 @@ def has_rule(row, scope, spec):
     return True
 
 
-def build(db, company, key, scope, dims):
+def build(db, company, key, scope, dims, correction=None):
     """Resolve the selected SKU and its real parent/mating parts through the normal calculation."""
     need(scope in SCOPES, "候选模型尚未绑定 AE 装配规则。")
     model, hand = SCOPES[scope]
@@ -155,8 +159,10 @@ def build(db, company, key, scope, dims):
         if code == hinges.TUBE:
             qty = next((r["perUnit"] for r in rows.values() if r["code"] == hinges.HINGE), 1)
         add(key, qty)
+    policy = editions.current(db, company)
+    policy.pop(editions.key_of(scope, key), None)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
-                        None, False, sales_trial=True)
+                        None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None)
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -167,8 +173,29 @@ def build(db, company, key, scope, dims):
 
 
 def trial(db, company, data):
-    key, scope, _ = target(db, company, data)
-    return build(db, company, key, scope, dimensions(data))
+    key, scope, case = target(db, company, data)
+    dims = dimensions(data)
+    sheet = build(db, company, key, scope, dims)
+    if "previewMoves" not in data:
+        return sheet
+    row = next(r for r in sheet["rows"] if r["id"] == key and not r["depth"])
+    moves = data["previewMoves"]
+    check_moves(row, moves, case)
+    editions.validate(row, scope, moves, sheet)
+    correction = dict(moves=moves, version=case["version"], count=int(row["perUnit"]), number=0)
+    return build(db, company, key, scope, dims, correction)
+
+
+def check_moves(row, moves, case):
+    need(isinstance(moves, dict) and len(moves) <= 12, "校正数量无效。")
+    need(row.get("modelVersion") and row.get("modelVersion") == case["version"], "请先核对模型版本。")
+    need(row["perUnit"] <= 12 and row["perUnit"] == int(row["perUnit"]) and row["perUnit"] > 0,
+         "请先核对试装数量。")
+    allowed = {str(i) for i in range(int(row["perUnit"]))}
+    for i, values in moves.items():
+        need(i in allowed and isinstance(values, list) and len(values) == 6 and all(
+            type(v) in (float, int) and -5000 <= v <= 5000 and math.isfinite(v) for v in values[:3])
+            and all(type(v) is int and 0 <= v < 4 for v in values[3:]), "请核对位置偏移及旋转角度。")
 
 
 def save(db, company, data, actor, now):
@@ -186,17 +213,29 @@ def save(db, company, data, actor, now):
     if state in ("confirmed", "draft") or moves:
         sheet = build(db, company, key, scope, dims)
         row = next(r for r in sheet["rows"] if r["id"] == key and not r["depth"])
-        need(row.get("modelVersion") and row.get("modelVersion") == case["version"], "请先核对模型版本。")
-        need(row["perUnit"] <= 12 and row["perUnit"] == int(row["perUnit"]) and row["perUnit"] > 0,
-             "请先核对试装数量。")
-        allowed = {str(i) for i in range(int(row["perUnit"]))}
-        for i, values in moves.items():
-            need(i in allowed and isinstance(values, list) and len(values) == 6 and all(
-                type(v) in (float, int) and -5000 <= v <= 5000 and math.isfinite(v) for v in values[:3])
-                and all(type(v) is int and 0 <= v < 4 for v in values[3:]), "请核对位置偏移及旋转角度。")
+        check_moves(row, moves, case)
     revision = last + 1
     detail = dict(state=state, note=note.strip(), dims=dims, moves=moves, version=case["version"],
                   rule=case["rule"], link=case["link"])
+    if state == "confirmed":
+        # Drafts, issue reports and pre-edition review history are not releases.
+        published = {v["number"]: v for k, _, stamp, v in editions.releases(db, company)
+                     if k == editions.key_of(scope, key) and stamp == case["stamp"]}
+        active = published.get(max(published, default=1), {"number": 1, "moves": {}})
+        restore = data.get("restore")
+        clean = {i: a for i, a in moves.items() if any(a)}
+        if restore is not None:
+            need(type(restore) is int and (restore == 1 or restore in published) and
+                 clean == published.get(restore, {"moves": {}})["moves"], "请重新选择本模型的历史版本。", 409)
+        if active["moves"] != clean:
+            editions.validate(row, scope, clean, sheet)
+            detail["edition"] = dict(number=active["number"]+1, moves=clean, version=case["version"],
+                                     count=int(row["perUnit"]), **({"restore": restore} if restore else {}))
+            if row.get("fitting"):
+                detail["edition"]["baseRule"] = row["fitting"]
+            candidate = build(db, company, key, scope, dims, detail["edition"])
+            added = [w for w in candidate.get("warnings", []) if w not in sheet.get("warnings", [])]
+            need(not added, "校正后需要复核，可先保存校正。" + " · ".join(added[:2]))
     db.execute("INSERT INTO material_mount_reviews VALUES (?,?,?,?,?,?,?,?)",
                (company, key, scope, revision, case["stamp"], actor, now, encoded(detail)))
     return dict(detail, actor=actor, created=now, revision=revision, matches=True)

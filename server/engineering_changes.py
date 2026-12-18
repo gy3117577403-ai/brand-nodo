@@ -1,6 +1,7 @@
 """Review and activate a configuration change against the original quotation line."""
 
 import json
+import mount_editions as editions
 import engineering_choices as choices
 import uuid
 
@@ -135,6 +136,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored) + stored.get("suspendedHoles", []),
             **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview", "fitReview", "fitFindings") if k in stored},
             **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
+            **({"mountUpdates": stored["mountUpdates"]} if stored.get("mountUpdates") else {}),
             "reason": change["reason"],
         }
     return result
@@ -212,6 +214,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             entries.append({"label": label, "before": old, "after": new})
 
     append("柜型", describe_spec(before), describe_spec(after))
+    entries.extend(editions.differences(previous, proposal))
     if previous.get("assemblyOptions") != proposal.get("assemblyOptions"):
         old, new = (choices.summary(p.get("assemblyOptions"), catalog=p.get("choiceNames")) for p in (previous, proposal))
         entries.append(dict(label="标配调整", before=old, after=new if old != new else new + "（适用规格变更）"))
@@ -389,7 +392,11 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
             sheet = quote_bom.engineering_revision(
                 db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
                 engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
-                fixing_settings=fixing, assembly_options=options)
+                fixing_settings=fixing, assembly_options=options,
+                mount_policy=editions.project(db, task["company"], previous_fields["materialBom"].get("mountPolicy"), data.get("mountUpdates")))
+            diff.extend(editions.differences(prior, {"materialBom": sheet}))
+            if data.get("mountUpdates"):
+                candidate["mountUpdates"] = data["mountUpdates"]
             if options:
                 diff.append(dict(label="工程标配", before="当前清单",
                                  after=choices.summary(options, previous_fields["materialBom"], sheet)))

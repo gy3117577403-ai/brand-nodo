@@ -4,6 +4,7 @@ from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
+import mount_editions
 import ae_structure
 import ae_entry
 import ae_fastening
@@ -153,18 +154,29 @@ def plan(sheet, manual=(), override=None, stock=None):
             issues.append("请选用一款壁挂件，每台最多四件" if wall else "请核对吊环规格，每台最多两件")
         for row in groups[category]:
             for i, p in enumerate(section["points"][:int(row["perUnit"])]):
+                shift = mount_editions.move(row, i)
+                if not wall and groups["plate"]:
+                    plate = mount_editions.move(groups["plate"][0], i)
+                    if any(plate[:2]) and any(shift[:2]) and plate[:2] != shift[:2]:
+                        issues.append("吊环和加强板的校正中心不同，请核对同轴位置")
+                    elif any(plate[:2]):
+                        shift = plate[:2] + shift[2:]
                 # X is measured from the left looking at the front. At the rear, screen left is +X.
                 if wall:
                     x, y, z = mm(p["a"] if i % 2 else w-p["a"]), d, mm(h-p["b"] if i < 2 else p["b"])
+                    x, z = mm(x+shift[0]), mm(z+shift[2])
                     u, v = (mm(w-x) if mirror else x), z
                 else:
                     x = mm(w/2 if counts["ring"] == 1 and section["sync"] else w-p["a"] if i else p["a"])
                     y, z = mm((d+20)/2+p["b"]), h
+                    x, y = mm(x+shift[0]), mm(y+shift[1])
                     # Face coordinates of the actual folded sheet, not the outside cabinet dimensions.
                     u, v = mm((w-x if mirror else x)-t), mm(d-t-.1-y)
                 dia = section["diameter"]
                 at = dict(kind=category, item=row["id"], index=i, x=x, y=y, z=z, turn=p["turn"],
                           face=face, u=u, v=v, diameter=dia, source="off", issue="")
+                if any(shift):
+                    at["offset"] = shift[:3]
                 def fail(message):
                     at["issue"] = at["issue"] or message
                 if wall:
@@ -249,6 +261,7 @@ def apply(payload, sheet, override=None, *, initial=False):
     _apply(payload, sheet, override, initial)
     ae_entry.apply(payload, sheet, initial)
     ae_fastening.apply(payload, sheet, initial)
+    mount_editions.sync_instances(payload, sheet)
 
 
 def _apply(payload, sheet, override, initial):

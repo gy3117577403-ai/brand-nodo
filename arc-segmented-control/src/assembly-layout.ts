@@ -277,6 +277,19 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     m.rod=rod;
     mounts.push(m);
   }
+  // The server resolves anchor-dependent moves before planning the drive and cuts.
+  // Only the remaining local rotations and free poses belong on the final mesh.
+  const editions=new Map(sheet.rows.filter(r=>!r.depth&&r.mountEdition).map(r=>[r.id,r.mountEdition!]));
+  for(const m of mounts){
+    const edition=editions.get(m.material.id);
+    if(!edition)continue;
+    m.editionNumber=edition.number;
+    const a=edition.moves[m.index];
+    if(!a||edition.native||m.hardware==="hinge"||m.hardware==="tube"||m.inner||m.hardware==="seal")continue;
+    if(m.fix||m.interior||m.crossbar){
+      if(a[3]||a[4]||a[5])m.editionPose=[0,0,0,a[3],a[4],a[5]];
+    }else m.editionPose=a;
+  }
   checkDoorClearance(mounts,spec);
   const moving=mounts.filter(m=>m.pose||(!fixedToBody(m)&&m.hardware!=="tube"));
   for (const m of moving) {

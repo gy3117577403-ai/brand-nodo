@@ -4,6 +4,7 @@ Weld points are reference features only and never enter the cabinet hole list.
 from decimal import Decimal, ROUND_HALF_UP
 
 from material_fittings import AE_PROFILE
+from mount_editions import move
 from workspace_common import need
 
 P = AE_PROFILE["innerDoor"]
@@ -39,6 +40,9 @@ def intersects(a, b):
 
 def arrange(rows, spec, config, stock, wrap, blocks, interior):
     cfg = options(config)
+    shifts = {move(r)[1] for r in rows if move(r)[1]}
+    if shifts and cfg["recess"] == DEFAULT["recess"]:
+        cfg = dict(cfg, recess=mm(cfg["recess"]+next(iter(shifts))))
     width, height, depth = (spec[k] for k in ("width", "height", "depth"))
     edge = P["edge"]
     w, h = mm(width-2*edge), mm(height-2*edge)
@@ -46,6 +50,8 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior):
     seat = mm(front+P["fold"]+P["gap"])
     gauge = stock.get("door", {}).get("thickness", P["doorGauge"])
     issues = []
+    if len(shifts)>1:
+        issues.append("内门板和立柱的装配进深不一致，请核对同组规则")
     selected = {KINDS[r["code"]]: r for r in rows}
     complete = set(selected) == set(CODES) and len(rows) == len(CODES) and all(r["perUnit"] == 1 for r in rows)
     if not complete:

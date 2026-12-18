@@ -98,9 +98,15 @@ export function outfitMesh(m:Mount,spec:Spec){
   return root;
 }
 
+import {adjustPose,reviewBase} from "./review-pose";
 export function positionOutfit(root:T.Group,m:Mount,split:boolean){
   const p=m.outfit!;
+  root.quaternion.identity();
   root.position.set(0,0,split?(p.face==="top"?92:-80):0);
+  if(m.editionPose){
+    reviewBase(root,m);
+    adjustPose(root,m.editionPose);
+  }
   if(split&&p.side)root.position.add(new T.Vector3(0,-60,0).applyAxisAngle(new T.Vector3(0,0,1),
     half*["front","right","back","left"].indexOf(p.side)));
   for(const child of root.children)if(child.userData.support)child.position.z=Number(child.userData.start??=child.position.z)-(split?45:0);

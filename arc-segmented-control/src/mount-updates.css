@@ -1,0 +1,19 @@
+.auto-shell .asm-scroll button.mu-action,.mu-editions{margin:5px 9px;padding:8px 10px;border:0;border-radius:8px;background:var(--asm-tint);color:var(--asm-violet);font-size:12px}
+.auto-shell .asm-scroll button.mu-action,.mu-editions div,.mu-editions button{display:flex;align-items:center;gap:6px}
+.mu-action span,.mu-editions b{margin-left:auto}
+.mu-editions b{white-space:nowrap}
+.mu-editions{background:var(--asm-faint);color:var(--asm-quiet)}
+.mu-editions summary,.mu-editions button,.mu-head button,.mu-item button{cursor:pointer}
+.mu-editions div,.mu-editions button{padding-top:5px}
+.mu-editions button,.mu-head button,.mu-item button{border:0;color:inherit;font:inherit;background:transparent}
+.mu-dialog .mr-body{display:flex;flex:1;flex-direction:column;min-height:0}
+.mu-dialog .mr-split{flex:1}
+.mu-head,.mu-item,.mu-item button span{display:flex;gap:8px;align-items:center}
+.mu-head{padding:16px 0;justify-content:space-between;font-size:14px}
+.mu-head button,.mu-item button span{color:var(--mr-main);font-size:13px}
+.mu-item{padding:12px 10px;border-radius:10px;margin-bottom:4px;background:var(--mr-pale)}
+.mu-item[data-selected]{background:var(--mr-mark);box-shadow:inset 3px 0 var(--mr-main)}
+.mu-item input{flex:none;width:16px;height:16px;accent-color:var(--mr-main);cursor:pointer}
+.mu-item button{flex:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;text-align:left;font-size:14px}
+.mu-item button small{grid-column:1/-1;line-height:1.6}
+.mu-item button span{white-space:nowrap}

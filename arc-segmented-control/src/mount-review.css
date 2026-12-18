@@ -172,6 +172,14 @@ body>[data-state]:has(+.mr-dialog){z-index:200}
 .mr-log:first-child{border-top:0}
 .mr-log p,.mr-log small{margin:0;font-size:12px}
 .mr-log button{align-self:start}
+.mr-live{color:var(--mr-main)!important;font-size:12px;line-height:1.55}
+.mr-id button.mr-live{margin-left:auto;background:var(--mr-mark);border:0;border-radius:6px;padding:3px 7px;cursor:pointer;white-space:nowrap}
+.mr-release h4,.mr-effects>div,.mr-release h4 span{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mr-release h4 span{color:var(--mr-main);font-size:14px;font-weight:550}
+.mr-release>b,.mr-release p,.mr-effects{font-size:13px}
+.mr-effects{margin:16px 0;padding:14px;background:var(--mr-pale);border-radius:12px}
+.mr-effects>div{padding-top:8px}
+.mr-effects>div span+span{color:var(--mr-main);white-space:nowrap}
 .mr-failure{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 16px;border-top:1px solid var(--mr-line)}
 @media(max-width:1000px){
  .mr-grid{grid-template-columns:158px minmax(0,1fr)}

@@ -11,6 +11,7 @@ export type Point=Fixing["wall"]["points"][number];
 export type Family=keyof typeof profile.fixing;
 export type Station={
   kind:Family; item:string; index:number; x:number; y:number; z:number; turn:number;
+  offset?:number[];
   face:"back"|"top"; u:number; v:number; diameter:number; source:"native"|"manual"|"new"|"off";
   holeId?:string; issue:string;
 };
@@ -36,6 +37,7 @@ export function adjustPoint(f:Fixing,kind:Family,i:number,patch:Partial<Point>,s
 }
 export function dragFixing(f:Fixing,s:Spec,at:Station,x:number,y:number,snap:boolean):Fixing {
   const wall=at.kind==="wall",i=at.index;
+  if(at.offset){x-=at.offset[0];y-=at.offset[wall?2:1];}
   const clamp=(v:number,max:number)=>mm(Math.min(max,Math.max(0,v)));
   let a=clamp(Boolean(i%2)===wall ? x : s.width-x,s.width);
   let b=wall?clamp(i<2?s.height-y:y,s.height):mm(clamp(y,s.depth)-(s.depth+20)/2);
@@ -48,8 +50,9 @@ export function dragFixing(f:Fixing,s:Spec,at:Station,x:number,y:number,snap:boo
 export function liveStation(s:Spec,f:Fixing,seed:Station,count:number,manual:CabinetHole[],wrap=s.frameGauge??1.5):Station {
   const {width:w,height:h,depth:d}=s,{index:i,kind}=seed, wall=kind==="wall";
   const {drill,points,diameter,sync}=f[kind], {a,b,turn}=points[i];
-  const x=mm(!wall&&count===1&&sync ? w/2 : Boolean(i%2)===wall ? a : w-a);
-  const y=wall?d:mm((d+20)/2+b), z=wall?mm(i<2?h-b:b):h;
+  const [dx,dy,dz]=seed.offset??[0,0,0];
+  const x=mm((!wall&&count===1&&sync ? w/2 : Boolean(i%2)===wall ? a : w-a)+dx);
+  const y=wall?d:mm((d+20)/2+b+dy), z=wall?mm((i<2?h-b:b)+dz):h;
   const ux=s.model==="AE-101"&&s.hinge==="right"?w-x:x;
   const u=mm(wall?ux:ux-wrap),v=wall?z:mm(d-wrap-.1-y);
   const at:Station={...seed,x,y,z,u,v,turn,diameter,source:"off",holeId:undefined,issue:""};

@@ -14,9 +14,10 @@ export const states={pending:"待核对",draft:"已校正",confirmed:"已确认"
 export type State=keyof typeof states;
 export type Result="pending"|"draft"|"confirmed"|"issue"|"missing";
 export type Dims=Record<Dim,number>;
-export type RecordEntry={actor:string;created:string;revision:number;state:Result;note:string;dims:Dims;moves:Changes;
+export type Edition={number:number;moves:Changes;version:number;count:number;restore?:number};
+export type RecordEntry={actor:string;created:string;revision:number;state:Result;note:string;dims:Dims;moves:Changes;edition?:Edition;
   version:number|null;rule:number;link:number;matches:boolean};
-export type ReviewCase=Pick<RecordEntry,"version"|"rule"|"link"|"revision">&{stamp:string;history:RecordEntry[]};
+export type ReviewCase=Pick<RecordEntry,"version"|"rule"|"link"|"revision">&{stamp:string;history:RecordEntry[];active?:Edition};
 export type Index=Record<string,Record<string,ReviewCase>>;
 export type Data=Awaited<ReturnType<typeof loadLibrary>>;
 export type Subject={item:PriceRecord;scope:string;entry:ReviewCase;area:string;place:string;type:string;

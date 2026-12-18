@@ -7,6 +7,7 @@ import {inner,innerCodes} from "./inner-door-layout";
 import {outfitCodes} from "./outfit-layout";
 
 export type CabinetEditor={
+  refreshMounts?:()=>void;
   project:string; draft?:CabinetDraft; apply:(patch:Partial<CabinetDraft>)=>void;
   replace:(id:string)=>void; startEdit?:()=>void; undo?:()=>void;
 };

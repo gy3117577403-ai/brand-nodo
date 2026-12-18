@@ -8,6 +8,7 @@ export type Cabinet = {
 };
 export type Price = string | null;
 export type BomRow = {
+  mountEdition?:{number:number;revision:number;count:number;native?:boolean;moves:import("./review-pose").Changes};
   id: string; kind: ModelKind; path: string; depth: number; name: string; code: string;
   measure: string; unit: string; perUnit: number; quantity: number; factor: number;
   specification: string; modelCode: string; modelVersion?: number; modelStatus: string; drawing: string; material: string;
@@ -35,7 +36,12 @@ export type LineChange = { path: string; name: string; unit: string; specificati
 export type Audit = {type: Action; reason: string; label: string; performed?: string; actor?: string; created?: string;
   spec: Cabinet; units: number; difference?: Price; changes: LineChange[]};
 export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:string;created:string};
+export type MountOffer={key:string;revision:number;name:string;code:string;count:number;before:number;after:number;
+  moves:import("./review-pose").Changes;previous:import("./review-pose").Changes};
 export type Sheet = Omit<Draft, "steps"> & {
+  mountPolicy?:Record<string,number>;
+  mountOffers?:MountOffer[];
+  mountPrevious?:MountOffer[];
   fitFindings?:import("./fit-check").Gap[];
   holeFindings?:import("./hole-policy").Finding[];
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];

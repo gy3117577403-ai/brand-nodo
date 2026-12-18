@@ -1,6 +1,7 @@
 """Private engineering drafts and standalone cabinets alongside sales handoffs."""
 
 import json
+import mount_editions as editions
 import engineering_choices as choices
 import uuid
 from hashlib import sha256
@@ -186,7 +187,9 @@ def create(db, company, member, data):
     original = cabinet.cabinet_specs(None, values)
     existing = db.execute("SELECT * FROM engineering_model_projects WHERE id=?", (reference,)).fetchone()
     if existing is not None:
-        need((existing["company"], existing["member"], existing["sales_task"], existing["name"], existing["initial"]) ==
+        saved = json.loads(existing["initial"] or "{}")
+        saved.pop("_mountPolicy", None)
+        need((existing["company"], existing["member"], existing["sales_task"], existing["name"], encoded(saved)) ==
              (company, member, None, name, encoded(values)), "此工程标识已被使用，请重新打开新建表单。", 409)
         return reference
     need(not db.execute(
@@ -194,6 +197,9 @@ def create(db, company, member, data):
         (reference, reference),
     ).fetchone(),
          "此工程标识已被使用，请重新打开新建表单。", 409)
+    policy = editions.current(db, company)
+    if policy:
+        values["_mountPolicy"] = policy
     at = engineering.timestamp()
     db.execute(
         """INSERT INTO engineering_model_projects
@@ -291,6 +297,7 @@ def clean_draft(value):
             **hole_checks.settings(value.get("holeReview"), holes),
             **hole_checks.assembly_review(value.get("fitReview")),
             **({"assemblyOptions": options} if options else {}),
+            **({"mountUpdates": editions.updates(value["mountUpdates"])} if value.get("mountUpdates") else {}),
             **({"fixingSettings": ae_fastening.retained(ae_fixings.options(value["fixingSettings"]), parts)} if value.get("fixingSettings") is not None else {}),
             **({"hingeSettings": ae_hinges.options(value["hingeSettings"])} if value.get("hingeSettings") is not None else {}),
             **({"lockRules": ae_lockcuts.options(value["lockRules"])} if value.get("lockRules") else {}),
@@ -610,6 +617,7 @@ def preview_assembly(db, company, member, reference, data):
     fields = quote_bom.engineering_fields(proposal, original)
     need(not data.get("assemblyOptions") or task is None or original.get("materialBom"), "原交接没有物料清单，无法更改标配。")
     sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
+                                           mount_policy=editions.project(db, company, editions.active_sheet(row, task, active, original), data.get("mountUpdates")),
                                            assembly_options=data.get("assemblyOptions"),
                                            lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")),
                                            fixing_settings=ae_fixings.options(data.get("fixingSettings")))
@@ -633,6 +641,13 @@ def preview_assembly(db, company, member, reference, data):
         from fitting_models import review
         review(sheet,parts,audit=audit)
     answer = quote_bom.for_technical(sheet)
+    if task is None or original:
+        offers = editions.offers(db, company, sheet)
+        if offers:
+            answer["mountOffers"] = offers
+        past = editions.previous(db, company, sheet)
+        if past:
+            answer["mountPrevious"] = past
     if audit.gaps:
         answer["fitFindings"] = list(audit.gaps.values())
     if audit.rows:
@@ -678,11 +693,14 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             catalog = quote_bom.rules.inventory(db, row["company"])
             payload["choiceNames"] = {k: catalog[k]["name"] for k in sorted(identifiers) if k in catalog}
     overrides = draft.get("lockRules")
+    if draft.get("mountUpdates"):
+        payload["mountUpdates"] = draft["mountUpdates"]
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
                                                original, parts, row["member"], engineering.timestamp(), lock_rules=overrides,
+                                               mount_policy=editions.project(db, row["company"], editions.active_sheet(row, task, active, original), draft.get("mountUpdates")),
                                                assembly_options=draft.get("assemblyOptions"),
                                                hinge_settings=draft.get("hingeSettings"),
                                                fixing_settings=draft.get("fixingSettings"))
@@ -692,6 +710,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         fields = quote_bom.engineering_fields(proposal)
         sheet = quote_bom.engineering_revision(db, row["company"], row["id"], fields, {}, parts, row["member"],
                                                None, lock_rules=overrides, hinge_settings=draft.get("hingeSettings"),
+                                               mount_policy=editions.project(db, row["company"], editions.active_sheet(row, task, active, {}), draft.get("mountUpdates")),
                                                assembly_options=draft.get("assemblyOptions"),
                                                fixing_settings=draft.get("fixingSettings"))
         if draft.get("assemblyOptions"):
@@ -802,4 +821,10 @@ def view(db, row, task, member, exchange, viewer_available, standard_parts, *, c
         status, message = cabinet.synchronize(db, reviews[0], exchange, worker, plate_review=True, cad_root=cad_root)
         newest = plate_reviews(db, row)[0] if reviews[0]["state"] == "queued" else reviews[0]
         review = cabinet.preview_summary(newest, status, message, mesh_root=root.removesuffix("/previews") + "/plate-review")
+    # Attach update hints only to the active response. Frozen payloads remain byte-for-byte intact.
+    for preview in result.get("previews", []):
+        if preview.get("revision") == result.get("activeRevision") and preview.get("materialBom"):
+            offers = editions.offers(db, row["company"] if row else task["company"], preview["materialBom"])
+            if offers:
+                preview["materialBom"] = dict(preview["materialBom"], mountOffers=offers)
     return {**result, "project": reference, "workingPreview": job, "plateReview": review}

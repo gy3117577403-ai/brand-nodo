@@ -41,6 +41,17 @@ def cells(data):
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_assembly_edition_must_match_bill_for_every_instance(self):
+        request, mesh, scene = fixture()
+        request["materialBom"]["rows"][0]["mountEdition"] = {"number": 2}
+        scene["placements"][0]["edition"] = 2
+        with self.assertRaisesRegex(ValueError, "三维装配"):
+            build_bill(request, mesh, scene)
+        scene["placements"][1]["edition"] = 2
+        item = build_bill(request, mesh, scene)["rows"][2]
+        self.assertEqual(item["mountEdition"], 2)
+        self.assertIn("装配规则 V2", item["note"])
+
     def test_studs_are_counted_once_and_quantity_follows_project(self):
         bill = build_bill(*fixture())
         self.assertEqual([(r["name"], r["total"]) for r in bill["rows"]],

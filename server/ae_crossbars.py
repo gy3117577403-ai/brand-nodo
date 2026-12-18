@@ -1,6 +1,7 @@
 """AE 1U panel and offset bracket. Dimensions and slot centres are in mm."""
 from material_fittings import AE_PROFILE
 from ae_interior import mm, overlap
+from mount_editions import move
 from workspace_common import need
 
 P = AE_PROFILE["crossbars"]
@@ -89,12 +90,13 @@ def arrange(rows, spec, settings, stock, wrap, extra, manual=()):
     for row, name, index, pos in instances:
         code = row["code"]
         profile = shape(code)
+        dx, dy, dz = move(row, index)[:3]
         if not pos:
             lift = free_lift(used, min(h-2*env["bottom"], 2*env["top"]-h))
-            pos = dict(lift=lift, offset=0)
-            used.append(lift)
+            pos = dict(lift=lift+dz, offset=dy)
+            used.append(lift+dz)
         # Slot centres remain on the same support plane when changing to the opposite fold.
-        x, y, z = mm(w/2), mm((env["front"]+env["rear"])/2+pos["offset"]), mm(h/2+pos["lift"])
+        x, y, z = mm(w/2+dx), mm((env["front"]+env["rear"])/2+pos["offset"]), mm(h/2+pos["lift"])
         box = bounds(x, y, z, profile)
         issue = conflict(box, env, extra)
         part = dict(item=row["id"], code=code, name=name, index=index, position=pos, centre=[x, y, z],

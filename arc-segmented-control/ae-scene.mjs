@@ -94,11 +94,17 @@ for(const m of mounts){
   drive(piece,m,spec,0,defaultMotion);
   const type=m.hardware||m.profile;
   const data={item:m.material.id,id:m.id,side:assemblySide(m),type,index:m.index,
+    edition:m.editionNumber,
     direction:m.direction,length:m.direction?mm(m.h):undefined,seat:m.fix||undefined,
     mount:m.pose?.surface,placeholder:m.material.fitting?.placeholder,mode:m.material.fitting?.datum?.mode,
     size:m.size,issue:m.issue||m.collision||"",face:fixedToBody(m)?"body":m.hand};
   if(m.hardware==="tube")continue; // already present in the archived hinge machining
   capture(piece,data);
+  if(m.editionNumber && m.outfit && !m.outfit.side && data.solids){
+    // Generated covers use world-coordinate geometry. Report their physical datum,
+    // not the translation component of a rotation about the cabinet top.
+    data.point=piece.localToWorld(new Vector3(m.x,m.outfit.front+m.outfit.depth/2,m.y)).toArray().map(mm);
+  }
 }
 if(config?.foam){
   const {width,height}=panelSize(spec);

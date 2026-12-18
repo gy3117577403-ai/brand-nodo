@@ -148,6 +148,8 @@ def build_bill(request, mesh, scene):
         kind = "自制" if r["kind"]=="accessory" else "采购"
         instances = [] if r["depth"] else placements.pop(item,[])
         note = []
+        if r.get("mountEdition"):
+            note.append("装配规则 V"+str(r["mountEdition"]["number"]))
         size = r.get("specification") or ""
         if r.get("modelStatus") == "pending":
             note.append("模型待核")
@@ -167,6 +169,8 @@ def build_bill(request, mesh, scene):
         row = add("item/"+r["path"],kind,r["name"],code,size,r.get("material"),r["perUnit"],r["unit"],
                   r["source"],area," · ".join(note),item=item,depth=r["depth"],model=r.get("modelVersion"),
                   charge=r.get("charged", True),asset=r.get("modelAsset"),drawing=r.get("drawing") or "")
+        if r.get("mountEdition"):
+            row["mountEdition"] = r["mountEdition"]["number"]
         if abs(row["total"] - r["quantity"]) > .0001:
             warn(row,"选料总量与工程台数不一致")
         if (r.get("rod") or {}).get("extension"):
@@ -177,6 +181,8 @@ def build_bill(request, mesh, scene):
                     place(row,part,[(a+b)/2 for a,b in zip(*part["bounds"])],"门板","焊接")
                     parts.pop(key)
         for p in instances:
+            if p.get("edition") != r.get("mountEdition", {}).get("number"):
+                raise ValueError(r["name"]+"的三维装配与本版清单所用规则不同，请按本柜修订重新生成。")
             mode = equipment_mode(sheet,p)
             place(row,p,p["point"],p["side"],mode)
             if p.get("issue"):

@@ -20,7 +20,7 @@ type Props={
 
 export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
   const [result,update]=useState<{key:string;sheet?:Sheet;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
-  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.holeReview,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings]);
+  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.holeReview,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings,draft?.mountUpdates]);
   useEffect(()=>{
     if (!draft) return;
     const ac=new AbortController();
@@ -41,6 +41,7 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
   const inputs=draft && {model:draft.model,doorHinge:draft.doorHinge,dimensions:draft.dimensions,
+    mountUpdates:draft.mountUpdates,
     sheetStock:draft.sheetStock,parts:draft.parts,holes:draft.holes,holeReview:draft.holeReview,lockRules:draft.lockRules,hingeSettings:draft.hingeSettings,fixingSettings:draft.fixingSettings,assemblyOptions:draft.assemblyOptions};
   const key=JSON.stringify([project,revision,inputs]);
   useEffect(()=>{
@@ -85,7 +86,7 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
   return <AutomaticAssembly sheet={preview} refreshing={!sheet} items={items}
-    engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,
+    engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
       notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}

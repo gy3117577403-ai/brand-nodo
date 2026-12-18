@@ -1,4 +1,5 @@
 import {cutBody} from "./body-cuts";
+import {adjustPose,reviewBase} from "./review-pose";
 import {covers,floorSkin} from "./entry-geometry";
 import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
@@ -356,6 +357,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   return root;
 }
 export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean) {
+  if(object.userData.editionApplied){
+    object.quaternion.identity();
+    object.position.set(0,0,0);
+    delete object.userData.editionApplied;
+  }
   const inside = !kindOf(m) && m.rule.side === "inside";
   if(m.pose) {
     object.position.fromArray(m.pose.at);
@@ -395,6 +401,11 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     // STEP X/Y form the mounting plane. Reverse X when viewing the inside of the door.
     object.rotation.set(Math.PI/2, inside ? Math.PI : 0, 0);
     object.rotateOnWorldAxis(new T.Vector3(0,1,0), -m.rotation * Math.PI / 2);
+  }
+  if(m.editionPose&&!m.outfit){
+    reviewBase(object,m);
+    adjustPose(object,m.editionPose);
+    object.userData.editionApplied=true;
   }
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {

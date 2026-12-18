@@ -19,6 +19,8 @@ export type Definition = { datum?:import("./datum-layout").Datum; placeholder?:b
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { frozenFitting?:Definition; id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
+  editionPose?:import("./review-pose").Correction;
+  editionNumber?:number;
   pose?: import("./datum-layout").MountPose;
   end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
   crossbar?:import("./crossbar-layout").CrossPart;

@@ -4,6 +4,7 @@ The two lamp points are layout datums only. This module never emits machining jo
 from decimal import Decimal, ROUND_HALF_UP
 
 from material_fittings import AE_PROFILE
+from mount_editions import move
 from workspace_common import need
 
 PROFILE = AE_PROFILE["interior"]
@@ -155,6 +156,10 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
         saved = settings.get(code, [])[:int(qty)]
         for i in range(int(qty)):
             pos = (saved[i] if i < len(saved) else default_position(code, i, zones["left"]["clear"])).copy()
+            dx, dy, dz, a, _, c = move(row, i)
+            if i >= len(saved):
+                pos["across"] += dz if pos["face"] in OPPOSITE else dx
+                pos["along"] += dy
             if pos["pair"] and sum(q["pair"] == pos["pair"] for q in saved) < 2:
                 pos["pair"] = 0
             face = pos["face"]
@@ -165,6 +170,8 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
             y = mm((z["first"]+z["last"])/2+pos["along"])
             bounds = envelope(spec, face, z, size, u, y)
             points = datums(code, u, y)
+            if a == 2 or c == 2:
+                points = [[mm(2*u-px), mm(2*y-py)] for px, py in points]
             part = dict(item=row["id"], code=code, index=i, name=row["name"], position=pos, u=u, y=y,
                         size=size, bounds=bounds, points=points, gauge=z["gauge"], issue="")
             if b > z["clear"]:

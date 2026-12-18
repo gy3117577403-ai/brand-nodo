@@ -412,6 +412,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       positionPins:returned?returned.positionPins:current?.positionPins,
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
       assemblyOptions:returned?returned.assemblyOptions:local?current?.assemblyOptions:undefined,
+      mountUpdates:returned?.mountUpdates,
       parts: initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
     }, currentBase);
     setError("");

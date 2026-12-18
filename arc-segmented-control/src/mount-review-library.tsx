@@ -127,11 +127,11 @@ export function MountReviewLibrary({open,close,start}:Props){
   function saved(log:RecordEntry,next:boolean){
     if(!data||!entry)return;
     const {item,entry:old,scope}=entry;
-    const revised={...old,revision:log.revision,history:[log,...old.history].slice(0,30)};
+    const revised={...old,revision:log.revision,active:log.edition??old.active,history:[log,...old.history].filter((e,i)=>i<30||e.matches&&e.edition)};
     set({...data,index:{...data.index,[item.id]:{...data.index[item.id],[scope]:revised}}});
     change(false);
     if(next)go(following);
-    say(entry.item.name+" · "+states[log.state]+(next&&!following?"，本轮已结束":""));
+    say(entry.item.name+" · "+(log.edition?"V"+log.edition.number+" 已生效":states[log.state])+(next&&!following?"，本轮已结束":""));
   }
   const scopeName=(s:Subject)=>s.scope==="reference"?"未绑定":s.scope==="AE-202"?"AE-202":s.scope.endsWith("left")?"101 左开":"101 右开";
   const total=byItem(scoped).length;
@@ -184,7 +184,7 @@ export function MountReviewLibrary({open,close,start}:Props){
                   return <button type="button" key={p.id} className="mr-row mr-line" data-selected={cases.some(c=>c.key===last.current)||undefined}
                     onClick={()=>begin(row)}><span><strong>{p.name}</strong><small>{[p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
                     <span>{new Set(types).size>1?"按柜型定位":row.place}</span>
-                    <span>{row.type}</span><span>{group.length===3?"AE-101 / 202":group.length===2?"AE-101":scopeName(row)}</span>
+                    <span>{row.type}{cases.some(c=>c.entry.active)&&<small className="mr-live">{cases.filter(c=>c.entry.active).map(c=>scopeName(c)+" V"+c.entry.active!.number).join(" · ")}</small>}</span><span>{group.length===3?"AE-101 / 202":group.length===2?"AE-101":scopeName(row)}</span>
                     <span><Status row={row}/>{cases.length>1&&count>0&&count<cases.length&&<small>{count} / {cases.length} 已确认</small>}</span>
                     <ChevronRight/></button>;
                 })}

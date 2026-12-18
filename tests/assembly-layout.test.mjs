@@ -1312,6 +1312,34 @@ test("Review turns the actual welded roof around its centre and restores the unm
   disposeTree(mesh);
 });
 
+test("Published roof and lifting offsets survive repeated selection and remain editable at actual coordinates",()=>{
+  const item=make(outfitCodes.weld,outfitCodes.weld);
+  const data=sheet([[item]],{depth:300});
+  const roof={kind:"weld",index:0,item:item.id,face:"top",gauge:1.5,width:610,depth:320,
+    height:54.63,front:0,pitchX:559,pitchY:170,issue:"",points:[]};
+  data.fixingPlan={stations:[],settings:defaultFixing,wrap:1.5,outfit:{parts:[roof]}};
+  const prior=planAssembly(data,[item]).mounts[0];
+  data.rows[0].mountEdition={number:2,count:1,moves:{0:[0,5,0,0,0,2]}};
+  const {mounts:[m],spec}=planAssembly(data,[item]);
+  assert.equal(m.editionNumber,2);
+  const mesh=accessory({parts:[]},m,spec);
+  locate(mesh,prior,spec,false);
+  const eave=mesh.children[0],original=eave.getWorldPosition(mesh.position.clone());
+  for(const selected of [true,false,true]){
+    locate(mesh,m,spec,selected);
+    const at=eave.getWorldPosition(mesh.position.clone());
+    assert.ok(Math.abs(at.y+original.y-325)<.01);
+    assert.ok(Math.abs(at.x+original.x-600)<.01);
+  }
+  locate(mesh,prior,spec,false);
+  assert.ok(original.distanceTo(eave.getWorldPosition(mesh.position.clone()))<1e-8);
+  disposeTree(mesh);
+  const source={kind:"ring",index:0,offset:[7,3,0]};
+  const dragged=dragFixing(defaultFixing,spec,source,65,185,false);
+  const fresh=liveStation(spec,dragged,source,2,[]);
+  assert.deepEqual([fresh.x,fresh.y],[65,185]);
+});
+
 test("Plinth and rain roof follow the body, preserve bores and reassemble without drift",()=>{
   for(const key of ["base","weld","slope"]){
     const item=make(outfitCodes[key],outfitCodes[key]);

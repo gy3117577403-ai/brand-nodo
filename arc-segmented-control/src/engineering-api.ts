@@ -213,6 +213,7 @@ export interface CabinetConfiguration {
 }
 
 export interface CabinetChangeInput {
+  mountUpdates?:Record<string,number>;
   assemblyOptions?:AssemblyOptions;
   fixingSettings?:import("./fixing-layout").Fixing;
   fitReview?:import("./fit-check").Decisions;
@@ -244,6 +245,7 @@ export type AssemblyAction = {id:string;type:"remove"|"group"|"quantity"|"replac
 export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;reset?:boolean;restore?:string[]};
 
 export interface CabinetDraft {
+  mountUpdates?:Record<string,number>;
   assemblyOptions?:AssemblyOptions;
   model: CabinetModel;
   doorHinge: DoorHinge;
@@ -440,7 +442,7 @@ export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
 export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision }, signal);
-export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"fitReview"|"holeReview"|"lockRules"|"hingeSettings"|"fixingSettings"|"assemblyOptions">, signal?:AbortSignal) =>
+export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"fitReview"|"holeReview"|"lockRules"|"hingeSettings"|"fixingSettings"|"assemblyOptions"|"mountUpdates">, signal?:AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/assembly", draft, signal);
 export const createLocalModelProject = (data: NewModelProject) =>
   request<ModelProjectConfiguration>("/model-projects", data);
