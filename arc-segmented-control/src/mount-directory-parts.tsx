@@ -1,0 +1,153 @@
+import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {Box,BoxSelect,ChevronRight,Info} from "lucide-react";
+import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {Badge} from "./arc/badge/badge";
+import Tooltip from "./arc/tooltip/tooltip";
+import {ModelViewer} from "./price-model-viewer";
+import {Status} from "./mount-review-detail";
+import {assetUrl,type PriceRecord} from "./price-library-api";
+import {readCabinetMesh} from "./engineering-cabinet-mesh";
+import {partTitle} from "./part-review-data";
+import {labels,states} from "./mount-review";
+import type {Row,Entry,View,Filter} from "./mount-directory-data";
+import type {Subject} from "./mount-review";
+import type {DataColumn} from "./arc/sortable-data-table/sortable-data-table";
+
+export const tones:Record<string,string>={
+  sky:"蓝色",violet:"紫色",orchid:"淡紫",teal:"青色",cyan:"湖蓝",green:"绿色",
+  amber:"橙色",rose:"玫红",sand:"棕色",slate:"蓝灰",gray:"灰色"
+};
+export const tint=(color:string|undefined)=>({"--badge-tone":"var(--md-"+(color||"gray")+")"} as CSSProperties);
+export function Location({entry}:{entry:Entry}){
+  return <Badge size="sm" style={tint(entry.color)} className="md-label">{entry.name+(entry.active?"":" · 已停用")}</Badge>;
+}
+export function Cabinet({code,label}:{code:string;label:string}){
+  const fallback=["sky","violet","teal","amber","green","rose"][Array.from(code).reduce((n,c)=>n+c.charCodeAt(0),0)%6];
+  const color=({"AE-101":"sky","AE-202":"violet",JA:"teal",JE:"amber","*":"gray",unbound:"gray"} as Record<string,string>)[code]??fallback;
+  return <Badge size="sm" pill outline={code==="unbound"} className="md-label" style={tint(color)}>{label}</Badge>;
+}
+
+// Missing or broken posters only. A small static isometric projection avoids a WebGL context per row.
+const cache=new Map<string,string>();
+const keyOf=(p:PriceRecord)=>[p.meshUrl,p.version,p.revision].join("|");
+async function project(p:PriceRecord,signal:AbortSignal){
+  const mesh=await readCabinetMesh(p.meshUrl!,signal);
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  const faces:{points:number[][];z:number;light:number}[]=[];
+  for(const part of mesh.parts){
+    if(!part.vertices||!part.triangles)continue;
+    const pixels=part.vertices.map(([x,y,z])=>{
+      const u=(x+y)*.707,v=(x-y)*.408-z*.816;
+      x0=Math.min(u,x0);x1=Math.max(u,x1);y0=Math.min(v,y0);y1=Math.max(v,y1);
+      return [u,v,(x-y+z)*.577];
+    });
+    for(const [i,j,k] of part.triangles){
+      const a=pixels[i],b=pixels[j],c=pixels[k];
+      if(!a||!b||!c)continue;
+      const [x,y,z]=b.map((v,n)=>v-a[n]),[u,v,w]=c.map((v,n)=>v-a[n]);
+      const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+      if(!nz)continue;
+      const light=Math.abs((nx*.32+ny*.7-nz*.63)/Math.hypot(nx,ny,nz));
+      faces.push({points:[a,b,c],z:a[2]+b[2]+c[2],light});
+    }
+  }
+  if(!faces.length)return "";
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=368;
+  const ctx=canvas.getContext("2d")!;
+  const scale=330/Math.max(.01,x1-x0,y1-y0);
+  ctx.translate(184,184);ctx.scale(scale,scale);ctx.translate(-(x0+x1)/2,-(y0+y1)/2);
+  ctx.lineWidth=.6/scale;
+  for(const {points:[a,b,c],light} of faces.sort((a,b)=>a.z-b.z)){
+    ctx.fillStyle=ctx.strokeStyle="hsl(211 19% "+(34+light*49)+"%)";
+    ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  const url=canvas.toDataURL();
+  if(cache.size>=80)cache.delete(cache.keys().next().value!);
+  cache.set(keyOf(p),url);
+  return url;
+}
+
+function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
+  const ref=useRef<HTMLButtonElement>(null);
+  const [url,set]=useState(()=>cache.get(keyOf(item))||(item.imageUrl?assetUrl(item.imageUrl):""));
+  useEffect(()=>{
+    if(url||!item.meshUrl||!ref.current)return;
+    const controller=new AbortController();
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(e=>e.isIntersecting))return;
+      observer.disconnect();
+      project(item,controller.signal).then(image=>{if(!controller.signal.aborted)set(image);}).catch(()=>{});
+    });
+    observer.observe(ref.current);
+    return ()=>{observer.disconnect();controller.abort();};
+  },[item,url]);
+  const title=partTitle(item);
+  return <Tooltip side="right" content={<div className="md-zoom">
+    {url?<img src={url} alt={title}/>:<BoxSelect/>}
+    <strong>{title}</strong><span>{item.meshUrl?item.code:"暂无三维模型"}</span>
+  </div>}>
+    <button type="button" ref={ref} className="md-thumb" aria-label={"预览 "+title}
+      aria-disabled={!item.meshUrl} onClick={()=>{if(item.meshUrl)preview();}}>
+      {url?<img alt="" src={url} loading="lazy" decoding="async" onError={()=>set("")}/>:<Box/>}
+    </button>
+  </Tooltip>;
+}
+
+export function Preview({item,close}:{item?:PriceRecord;close:()=>void}){
+  const origin=useRef<HTMLElement|null>(null);
+  return <Dialog open={!!item} onOpenChange={v=>{if(!v)close();}}>
+    <DialogContent className="arc-workbench-theme mr-sub md-preview" title={item?partTitle(item):"零件预览"} closeLabel="关闭零件预览"
+      onOpenAutoFocus={()=>{origin.current=(document.activeElement as HTMLElement)?.closest(".md-item")?.querySelector(".md-name")??null;}}
+      onCloseAutoFocus={e=>{if(origin.current?.isConnected){e.preventDefault();origin.current.focus({preventScroll:true});}}}>
+      {item&&<><ModelViewer item={item}/>
+        <p>{[item.kind==="accessory"?"自制件":"采购件",item.code,item.specification].filter(Boolean).join("　·　")}</p></>}
+    </DialogContent>
+  </Dialog>;
+}
+
+export function columns(view:View,filters:Filter,selected:string,open:(s:Subject)=>void,preview:(item:PriceRecord)=>void,
+  filter:(patch:Partial<Filter>)=>void,showScopes:(r:Row)=>void):DataColumn<Row>[]{
+  const label=(c:string)=>c==="*"?"通用":c==="unbound"?"未绑定":view.name(c);
+  const toggle=(active:string[],keys:string[])=>active.length===keys.length&&keys.every(k=>active.includes(k))?[]:keys;
+  return [
+    {key:"title",label:"物料名称",width:"36%",render:(_,r)=>{
+      const p=r.p;
+      const spec=p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
+      return <div className="md-item" data-item={p.id} data-selected={r.cases.some(c=>c.key===selected)||undefined}>
+        <Thumbnail key={keyOf(p)+p.id} item={p} preview={()=>preview(p)}/>
+        <button type="button" className="md-name" onClick={()=>open(r.first)}
+          title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
+          <strong>{r.title}</strong>
+          <small>{[p.kind==="accessory"?"自制件":"采购件",spec].filter(Boolean).join(" · ")}</small>
+        </button>
+        {!!r.problems.length&&<Tooltip content={<span className="md-tip">{r.problems.join(" · ")}</span>}>
+          <button type="button" className="md-alert" aria-label={r.problems.join(" · ")} onClick={()=>open(r.first)}><Info/></button>
+        </Tooltip>}
+      </div>;
+    }},
+    {key:"place",label:"安装位置",width:"22%",render:(_,r)=><div className="md-badges">
+      {r.locations.map(entry=><button key={entry.id} title={"筛选 · "+entry.name} type="button"
+        onClick={()=>filter({places:toggle(filters.places,[entry.id])})}><Location entry={entry}/></button>)}
+    </div>},
+    {key:"cabinet",label:"适用柜型",width:"24%",render:(_,r)=>{
+      const cabinet=r.badges.length?r.badges:["unbound"];
+      const extra=cabinet.length>3;
+      return <div className="md-badges">{cabinet.slice(0,extra?2:3).map(c=>
+        <button type="button" key={c} title={"筛选 · "+label(c)}
+          onClick={()=>filter({scopes:toggle(filters.scopes,c==="*"||c==="unbound"?[c]:r.cases.filter(q=>q.scope.split(":")[0]===c).map(q=>q.scope))})}>
+          <Cabinet code={c} label={label(c)}/></button>)}
+        {extra&&<Tooltip content={<span className="md-tip">{cabinet.map(label).join(" · ")}</span>}>
+          <button type="button" onClick={()=>showScopes(r)}><Badge pill size="sm">+{cabinet.length-2}</Badge></button></Tooltip>}
+      </div>;
+    }},
+    {key:"status",label:"核对状态",width:"18%",render:(_,r)=>{
+      const partial=r.confirmed>0&&r.confirmed<r.cases.length;
+      const next=r.visible.find(x=>x.ready&&x.state!=="confirmed")??r.first;
+      return <button type="button" className="md-verdict" onClick={()=>open(next)}
+        title={r.cases.map(c=>(labels[c.scope]||c.scope)+" · "+states[c.state]).join("\n")}>
+        <span><Status row={r.first}/>{partial&&<small>总进度 {r.confirmed}/{r.cases.length}</small>}</span><ChevronRight/>
+      </button>;
+    }}
+  ];
+}

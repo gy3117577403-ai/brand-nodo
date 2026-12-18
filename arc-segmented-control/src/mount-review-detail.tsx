@@ -16,6 +16,7 @@ export function Status({row}:{row:Subject}){
   return <span className="mr-state" data-state={row.state}>{states[row.state]}</span>;
 }
 type Props={subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;
+  progress?:string;
   visit:(key?:string)=>void;guard:(fn?:()=>void)=>void;save:(record:RecordEntry,next:boolean)=>void;
   busy:boolean;wait:(v:boolean)=>void;refresh:()=>void;onDirty:(dirty:boolean)=>void};
 const summary=(moves:Changes)=>Object.entries(moves).map(([i,m])=>Number(i)+1+" 号 · "+changeText(m)).join(" / ");
@@ -23,7 +24,7 @@ const displaySize=(d:Dims)=>[d.width,d.height,d.depth].join(" × ")+" mm";
 const localTime=new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const stamp=(value:string)=>localTime.format(new Date(value));
 
-export function RuleDetail({subject:s,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty}:Props){
+export function RuleDetail({subject:s,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty,progress}:Props){
   const [dims,size]=useState(projectSize??s.current?.dims??example(s));
   const inProject=projectSize&&displaySize(projectSize)===displaySize(dims);
   const [sizing,expand]=useState(false);
@@ -49,6 +50,10 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   const Panel=roof?RoofPanel:PartPanel;
   const parts=trial?.pieces??[],selected=parts[instance]??parts[0];
   const source=facts(s,selected,trial?.sheet);
+  const position=data.directory.places.find(p=>p.id===data.directory.links.places[s.key]);
+  const category=data.directory.groups.find(g=>g.id===data.directory.links.groups[s.item.id]);
+  if(category)source.push(["装配分类",category.name]);
+  if(position)source.push(["位置标签",position.name]);
   const parent=parentAssembly(s,data);
   const changed=JSON.stringify(s.current?.moves??{})!==JSON.stringify(moves);
   const dirty=changed||note!==(s.current?.note??"")||!!restore;
@@ -95,7 +100,7 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   return <section className="mr-detail" aria-label="逐件核对" onKeyDown={e=>{
     if(!e.currentTarget.contains(e.target as Node)||e.nativeEvent.isComposing||e.defaultPrevented||busy||e.repeat)return;
     if(!report&&canConfirm&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();void store("confirmed",true);}
-    if(e.altKey&&e.key==="ArrowRight"&&after){e.preventDefault();visit(after);}
+    if(e.altKey&&e.key==="ArrowRight"&&(after||progress)){e.preventDefault();visit(after);}
     if(e.altKey&&e.key==="ArrowLeft"&&before){e.preventDefault();visit(before);}
   }}>
     <div className="mr-detailbar">
@@ -107,8 +112,10 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
       {s.ready&&<Button size="sm" variant="secondary" aria-expanded={sizing} disabled={busy}
         onClick={()=>expand(!sizing)}>{inProject?"本柜 · ":""}{displaySize(dims)} <ChevronRight className={sizing?"mr-down":""}/></Button>}
       <span className="mr-spacer"/>
+      {progress&&<small className="md-step">{progress}</small>}
       <Button variant="ghost" size="sm" aria-label="上一件" title="上一件 Alt + ←" disabled={!before||busy} onClick={()=>visit(before)}><ChevronLeft/>上一件</Button>
-      <Button variant="ghost" size="sm" aria-label="下一件" title="跳过本件 Alt + →" disabled={!after||busy} onClick={()=>visit(after)}>下一件<ChevronRight/></Button>
+      <Button variant="ghost" size="sm" aria-label="下一件" title="跳过本件 Alt + →" disabled={(!after&&!progress)||busy} onClick={()=>visit(after)}>
+        {progress?(after?"跳过":"跳过并返回"):"下一件"}<ChevronRight/></Button>
     </div>
     {sizing&&<Sizes s={s} dims={dims} projectSize={projectSize} change={n=>{if(!busy){size(n);pick(0);}}}/>}
     <div className="mr-split" inert={busy}>

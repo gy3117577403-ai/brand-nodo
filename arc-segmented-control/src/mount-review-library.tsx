@@ -1,46 +1,33 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {ArrowRight,BookOpenCheck,Box,Boxes,Check,ChevronRight,Columns2,DoorOpen,Flag,
-  FolderOpen,GripHorizontal,Layers,Maximize2,Minimize2,PanelLeft,PanelTop,RefreshCcw,SearchX,ShieldCheck,Wrench} from "lucide-react";
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import {ArrowRight,Check,Flag,Maximize2,Minimize2,SearchX,ShieldCheck,X} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import Progress from "./arc/progress/progress";
-import {SearchField} from "./arc/search-field/search-field";
-import Segments from "./arc/segmented-control/segmented-control";
+import Table,{type SortState} from "./arc/sortable-data-table/sortable-data-table";
 import {errorText} from "./standard-config";
-import {loadLibrary,subjects,groups,labels,states,isMain,type RecordEntry,type Subject,type State,type Data,type Dims} from "./mount-review";
-import {RuleDetail,Status} from "./mount-review-detail";
+import {loadLibrary,subjects,states,isMain,type RecordEntry,type Subject,type Data,type Dims} from "./mount-review";
+import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
+import type {PriceRecord} from "./price-library-api";
+import {clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
+  type Filter,type Facet,type Directory} from "./mount-directory-data";
+import {StateBar,Sidebar,Toolbar,type Manage} from "./mount-directory-filters";
+import {DirectoryEditor,type EditTarget} from "./mount-directory-editor";
+import {columns,Preview} from "./mount-directory-parts";
 import "./mount-review.css";
 import "./roof-review.css";
 import "./part-review.css";
+import "./mount-directory.css";
 
-const icons=[PanelTop,Wrench,GripHorizontal,DoorOpen,Columns2,Layers,Box,Boxes,FolderOpen];
-type Filter={scope:string;kind:string;group:string;status:string;query:string};
-const reset:Filter={scope:"",kind:"",group:"",status:"",query:""};
-const options=[{value:"",label:"全部"},{value:"pending",label:"待核对"},{value:"confirmed",label:"已确认"},
-  {value:"issue",label:"需修改"},{value:"missing",label:"待补资料"},{value:"undefined",label:"未定义"},{value:"reference",label:"仅参考"}];
-const filterState=(state:State)=>state==="draft"?"pending":state==="disabled"?"undefined":state;
-const priority:State[]=["issue","missing","draft","pending","undefined","disabled","reference","confirmed"];
-function byItem(rows:Subject[]){
-  const map=new Map<string,Subject[]>();
-  for(const r of rows){
-    const group=map.get(r.item.id)??[];group.push(r);map.set(r.item.id,group);
-  }
-  return [...map.values()];
-}
-function statusOf(list:Subject[]){
-  return [...list].sort((a,b)=>priority.indexOf(a.state)-priority.indexOf(b.state))[0];
-}
-function canReview(s:Subject){return s.ready&&(s.state==="pending"||s.state==="draft");}
-function queueFor(list:Subject[]){
-  // Work through different articles at one door setting before moving to the other hand.
-  return Object.keys(labels).flatMap(scope=>list.filter(q=>q.scope===scope));
-}
-const searchText=(s:Subject)=>[s.item.code,s.item.name,s.item.specification,s.item.modelCode,s.item.category,
-  s.item.purpose,s.area,s.place,s.current?.note].join(" ").toLowerCase().replace(/\s/g,"");
-const resume="nodo.mountReview.list.v1";
-function readFilter():Filter{
-  try{return {...reset,...JSON.parse(sessionStorage.getItem(resume)??"{}")};}catch{return reset;}
+type Preferences={filter:Filter;folded:boolean;last:string;top:number;side:number;sort?:SortState};
+const resume="nodo.mountReview.list.v2.";
+function read(d:Directory):Preferences{
+  const blank={filter:clearFilter,folded:false,last:"",top:0,side:0};
+  try{
+    const v=JSON.parse(localStorage.getItem(resume+d.preferenceKey)??"null");
+    if(!v||!Array.isArray(v.filter?.scopes)||!Array.isArray(v.filter?.places)||typeof v.filter.query!=="string")return blank;
+    return {...blank,...v,filter:cleanFilter({...clearFilter,...v.filter},d)};
+  }catch{return blank;}
 }
 
 export type ReviewLaunch={id?:string;scope?:string;dims?:Dims};
@@ -49,22 +36,28 @@ export function MountReviewLibrary({open,close,start}:Props){
   const [data,set]=useState<Data>();
   const [error,fail]=useState("");
   const [reload,revive]=useState(0);
-  const [filter,filterBy]=useState<Filter>(readFilter);
+  const [filter,filterBy]=useState<Filter>(clearFilter);
+  const [sort,sortBy]=useState<SortState>();
+  const [edit,manage]=useState<EditTarget>(),[item,preview]=useState<PriceRecord>();
+  const [batch,continuous]=useState(false);
   const [wide,max]=useState(false),[small,fold]=useState(false);
   const [active,focus]=useState(""),[queue,order]=useState<string[]>([]);
   const [notice,say]=useState("");
   const [busy,wait]=useState(false),[dirty,change]=useState(false);
   const [discard,ask]=useState<{run:()=>void}>();
   const initial=useRef(start);
-  const scroller=useRef<HTMLDivElement>(null),scroll=useRef(0);
-  const last=useRef("");
+  const table=useRef<HTMLDivElement>(null);
+  const memory=useRef({top:0,side:0,last:""});
   const again=useCallback(()=>{revive(n=>n+1);},[]);
   useEffect(()=>{
     if(!open)return;
     const controller=new AbortController();
-    set(undefined);fail("");say("");ask(undefined);change(false);focus("");
+    set(undefined);fail("");say("");ask(undefined);change(false);focus("");continuous(false);
     loadLibrary(controller.signal).then(value=>{
       if(controller.signal.aborted)return;
+      const prefs=read(value.directory);
+      memory.current={last:prefs.last,top:prefs.top,side:prefs.side};
+      filterBy(prefs.filter);fold(prefs.folded);sortBy(prefs.sort);
       set(value);
       const list=subjects(value),target=initial.current;
       if(target?.id){
@@ -73,7 +66,8 @@ export function MountReviewLibrary({open,close,start}:Props){
           const relevant=queueFor(list.filter(q=>isMain(q)===isMain(match)));
           order(relevant.map(q=>q.key));focus(match.key);
         }else say("此物料尚未关联 AE，已打开全库。");
-        filterBy({...reset,group:match&&!isMain(match)?"related":""});
+        memory.current={last:match?.key??"",top:0,side:0};
+        filterBy({...clearFilter,group:match&&!isMain(match)?"related":""});
         initial.current=undefined;
       }
     }).catch(e=>{if(!controller.signal.aborted)fail(errorText(e));});
@@ -85,47 +79,71 @@ export function MountReviewLibrary({open,close,start}:Props){
   },[notice]);
   const list=useMemo(()=>data?subjects(data):[],[data]);
   const entry=list.find(q=>q.key===active);
-  const related=filter.group==="related";
-  const main=list.filter(isMain),extra=list.filter(q=>!isMain(q));
-  const query=filter.query.toLowerCase().replace(/\s/g,"");
-  const scoped=main.filter(q=>(!filter.scope||q.scope===filter.scope)&&(!filter.kind||q.item.kind===filter.kind));
-  const pool=(related?extra:scoped).filter(r=>(related||!filter.group||r.area===filter.group)&&(!query||searchText(r).includes(query)));
-  const visible=pool.filter(q=>!filter.status||filterState(q.state)===filter.status);
-  const rows=byItem(visible),toDo=queueFor(visible.filter(canReview));
-  const progress=scoped.filter(q=>q.ready);
-  const done=progress.filter(q=>q.state==="confirmed").length;
+  const evidence=useEvidence(list,filter.advanced,reload);
+  const view=data?makeDirectory(list,data.directory,data.info,filter,evidence,sort):undefined;
   const selected=queue.indexOf(active);
-  // Manual navigation can revisit a reference or a previous verdict. Automatic advance
-  // stays on actionable cases, without unexpectedly signing off another door setting.
-  const following=queue.slice(selected+1).find(key=>{
+  const following=selected<0?undefined:queue.slice(selected+1).find(key=>{
     const candidate=list.find(q=>q.key===key);
-    return candidate?.ready&&(canReview(candidate)||candidate.state===filter.status);
+    return candidate?.ready&&(canReview(candidate)||(["missing","issue"].includes(filter.status)&&candidate.state===filter.status));
   });
-  const preview=entry?list.filter(q=>q.item.id===entry.item.id):[];
+  const siblings=entry?list.filter(q=>q.item.id===entry.item.id&&(!batch||queue.includes(q.key))):[];
   const go=(key="")=>{
     change(false);focus(key);ask(undefined);
-    if(key)last.current=key;
+    if(key)memory.current.last=key;
   };
   const guard=(action=close)=>{
     if(busy)return;
     if(dirty)ask({run:action});else action();
   };
-  const visit=(key?:string)=>guard(()=>{if(key&&!queue.includes(key))order(queueFor(list.filter(isMain)).map(q=>q.key));go(key);});
-  const begin=(s:Subject,batch=false)=>{
-    const cases=batch?toDo:queueFor(visible);
-    scroll.current=scroller.current?.scrollTop??0;
-    order(cases.map(q=>q.key));go(s.key);say("");
+  const visit=(key?:string)=>guard(()=>{
+    if(key&&!queue.includes(key)){
+      // Explicit parent/model jump gets its own local context, never a silent all-parts queue.
+      continuous(false);
+      order(list.filter(q=>q.item.id===list.find(x=>x.key===key)?.item.id).map(q=>q.key));
+    }
+    go(key);
+  });
+  const begin=(s:Subject,run=false)=>{
+    if(!view)return;
+    const cases=run?view.pending:view.ordered;
+    continuous(run);order(cases.map(q=>q.key));go(s.key);say("");
   };
-  useEffect(()=>{
-    if(active||!data||!scroller.current)return;
-    scroller.current.scrollTop=scroll.current;
-    const b=Array.from(scroller.current.querySelectorAll<HTMLButtonElement>("[data-selected]"))[0];
-    if(last.current&&b)b.focus({preventScroll:true});
-  },[active,!!data]);
-  function update(value:Partial<Filter>){
-    filterBy(old=>{const next={...old,...value};try{sessionStorage.setItem(resume,JSON.stringify(next));}catch{/* private mode */}return next;});
-    if(scroller.current)scroller.current.scrollTop=0;
-    last.current="";
+  const remember=useCallback(()=>{
+    if(!data?.directory.preferenceKey)return;
+    try{localStorage.setItem(resume+data.directory.preferenceKey,JSON.stringify({...memory.current,filter,folded:small,sort}));}catch{/* storage unavailable */}
+  },[data?.directory.preferenceKey,filter,small,sort]);
+  useEffect(()=>{remember();},[active,remember]);
+  const waiting=evidence.loading;
+  useLayoutEffect(()=>{
+    if(active||!data||waiting||!table.current)return;
+    const scroll=table.current.querySelector<HTMLElement>("div:has(> table)");
+    const nav=table.current.closest(".md-main")?.querySelector<HTMLElement>("nav");
+    if(nav)nav.scrollTop=memory.current.side;
+    if(scroll)scroll.scrollTop=memory.current.top;
+    const last=table.current.querySelector<HTMLButtonElement>(".md-item[data-selected] .md-name");
+    if(last&&scroll){
+      last.focus({preventScroll:true});
+      const box=scroll.getBoundingClientRect(),item=last.getBoundingClientRect();
+      if(item.top<box.top+36||item.bottom>box.bottom)scroll.scrollTop+=item.top-box.top-box.height/2;
+    }
+  },[active,!!data,waiting]);
+  function update(patch:Partial<Filter>){
+    filterBy(old=>{
+      const next={...old,...patch};
+      if(next.group!=="related"&&next.scopes.includes("unbound")){
+        if(patch.scopes)next.group="related";
+        else next.scopes=[];
+      }
+      return next;
+    });
+    const node=table.current?.querySelector<HTMLElement>("div:has(> table)");
+    if(node)node.scrollTop=0;
+    memory.current.top=0;memory.current.last="";
+  }
+  function changed(directory:Directory){
+    if(!data)return;
+    set({...data,directory:{...directory,preferenceKey:data.directory.preferenceKey}});
+    filterBy(f=>cleanFilter(f,directory));
   }
   function saved(log:RecordEntry,next:boolean){
     if(!data||!entry)return;
@@ -136,76 +154,71 @@ export function MountReviewLibrary({open,close,start}:Props){
     if(next)go(following);
     say(partTitle(entry.item)+" · "+(log.edition?"V"+log.edition.number+" 已生效":states[log.state])+(next&&!following?"，本轮已结束":""));
   }
-  const scopeName=(s:Subject)=>s.scope==="reference"?"未绑定":s.scope==="AE-202"?"AE-202":s.scope.endsWith("left")?"101 左开":"101 右开";
-  const total=byItem(scoped).length;
+  const settings:Manage=(kind,mode)=>manage({kind,mode});
+  const props=data&&view?{data,list,view,f:filter,update,manage:settings,folded:small,fold:()=>fold(!small),refresh:again}:undefined;
+  const fields=Object.keys(filter.advanced) as Facet[];
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
     <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={entry?partTitle(entry.item):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
       onEscapeKeyDown={e=>{if(discard||busy||entry){e.preventDefault();if(discard)ask(undefined);else if(entry)visit();}}}>
       <button className="mr-max" type="button" aria-label={wide?"还原窗口":"最大化"} onClick={()=>max(!wide)}>{wide?<Minimize2/>:<Maximize2/>}</button>
       <div className="mr-body" inert={!!discard}>
-        {!data?<div className="mr-message" role="status">{error?<>{error}<Button onClick={again}>重新读取</Button></>:<><span className="mr-spin"/>正在读取装配规则…</>}</div>:
-        entry?<RuleDetail key={entry.key} subject={entry} data={data} siblings={preview}
+        {!data||!view||!props?<div className="mr-message" role="status">{error?<>{error}<Button onClick={again}>重新读取</Button></>:<><span className="mr-spin"/>正在读取装配规则…</>}</div>:
+        entry?<RuleDetail key={entry.key} subject={entry} data={data} siblings={siblings}
           projectSize={entry.scope===start?.scope?start?.dims:undefined}
+          progress={batch?(selected+1)+" / "+queue.length:undefined}
           before={queue[selected-1]} after={queue[selected+1]} advance={!!following} visit={visit} save={saved} guard={guard}
-          busy={busy} wait={wait} onDirty={change} refresh={again}/>:<>
-          <div className="mr-bar">
-            <Button variant="ghost" size="sm" aria-label={small?"展开分类":"折叠分类"} onClick={()=>fold(!small)}><PanelLeft/></Button>
-            <select aria-label="适用柜型" value={filter.scope} disabled={related} onChange={e=>update({scope:e.target.value})}>
-              <option value="">AE 箱 · 全部</option><option value="AE-101:left">AE-101 · 左开</option>
-              <option value="AE-101:right">AE-101 · 右开</option><option value="AE-202">AE-202 · 双门</option>
-            </select>
-            <Segments label="物料来源" value={filter.kind} onValueChange={kind=>update({kind,group:related?"":filter.group})}
-              options={[{value:"",label:"全部来源"},{value:"accessory",label:"自制件"},{value:"auxiliary",label:"采购件"}]}/>
-            <span className="mr-spacer"/>
-            <div className="mr-search"><SearchField label="搜索装配规则" placeholder="搜索物料、编码或备注" clearLabel="清空搜索"
-              value={filter.query} onValueChange={query=>update({query})}/></div>
-            <Button variant="ghost" size="sm" aria-label="刷新规则" onClick={again}><RefreshCcw/></Button>
-          </div>
-          <div className="mr-grid" data-fold={small||undefined}>
-            <nav className="mr-groups" aria-label="安装系统">
-              <button type="button" aria-pressed={!filter.group} onClick={()=>update({group:"",status:""})}><Boxes/>全部物料<span>{total}</span></button>
-              {groups.map((group,i)=>{
-                const Icon=icons[i],count=byItem(scoped.filter(q=>q.area===group)).length;
-                return count||filter.group===group?<button key={group} type="button" aria-pressed={filter.group===group}
-                  onClick={()=>update({group,status:related?"":filter.status})}><Icon/>{group}<span>{count}</span></button>:null;
-              })}
-              {extra.length>0&&<button type="button" aria-pressed={related} className="mr-related" onClick={()=>update({...reset,group:"related"})}>
-                <BookOpenCheck/>关联参考<span>{byItem(extra).length}</span></button>}
-            </nav>
-            <div className="mr-results">
-              <div className="mr-states">
-                <Segments variant="workbench" label="核对状态" value={filter.status} onValueChange={status=>update({status})}
-                  options={options.map(o=>({...o,accessory:<span>{byItem(pool.filter(q=>!o.value||filterState(q.state)===o.value)).length}</span>}))}/>
-              </div>
-              <div className="mr-list" ref={scroller}>
-                <div className="mr-head mr-line"><span>物料名称 / 编码</span><span>安装位置</span><span>规则来源</span><span>适用柜型</span><span>核对状态</span><span/></div>
-                {rows.map(group=>{
-                  const row=statusOf(group),p=row.item,cases=pool.filter(q=>q.item.id===p.id);
-                  const count=cases.filter(r=>r.state==="confirmed").length;
-                  const types=group.map(g=>g.place);
-                  return <button type="button" key={p.id} className="mr-row mr-line" data-selected={cases.some(c=>c.key===last.current)||undefined}
-                    onClick={()=>begin(row)}><span title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}><strong>{partTitle(p)}</strong>
-                      <small>{[p.kind==="accessory"?"自制件":"采购件",p.specification?.includes("钢")?p.specification:""].filter(Boolean).join(" · ")}</small></span>
-                    <span>{new Set(types).size>1?"按柜型定位":row.place}</span>
-                    <span>{row.type}{cases.some(c=>c.entry.active)&&<small className="mr-live">{cases.filter(c=>c.entry.active).map(c=>scopeName(c)+" V"+c.entry.active!.number).join(" · ")}</small>}</span><span>{group.length===3?"AE-101 / 202":group.length===2?"AE-101":scopeName(row)}</span>
-                    <span><Status row={row}/>{cases.length>1&&count>0&&count<cases.length&&<small>{count} / {cases.length} 已确认</small>}</span>
-                    <ChevronRight/></button>;
-                })}
-                {!rows.length&&<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update(reset)}>清空筛选</Button></div>}
+          busy={busy} wait={wait} onDirty={change} refresh={again}/>:<section className="md-library">
+          <Toolbar {...props}/>
+          <div className="md-main" data-fold={small||undefined} onScrollCapture={e=>{
+            const el=e.target as HTMLElement;
+            if(el.tagName==="NAV")memory.current.side=el.scrollTop;
+            else if(el.querySelector(":scope > table"))memory.current.top=el.scrollTop;
+            else return;
+            remember();
+          }}>
+            <Sidebar {...props}/>
+            <div className="md-results">
+              <StateBar {...props}/>
+              {(!!fields.length||small&&filter.group)&&<div className="md-applied">
+                {small&&filter.group&&<Button variant="secondary" size="sm" onClick={()=>update({group:""})}>
+                  {data.directory.groups.find(g=>g.id===filter.group)?.name??(view.related?"关联参考":"参考模型")}<X/></Button>}
+                {fields.map(k=><Button key={k} size="sm" variant="secondary" onClick={()=>{
+                  const advanced={...filter.advanced};delete advanced[k];update({advanced});
+                }}>{criteria[k]} · {filter.advanced[k]?"是":"否"}<X/></Button>)}
+              </div>}
+              {evidence.problem&&<div className="md-failure" role="alert">{evidence.problem}<Button variant="ghost" size="sm" onClick={again}>重新读取</Button></div>}
+              {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
+              <div className="md-table" ref={table} onClick={e=>{
+                const hit=e.target as HTMLElement;
+                if(!hit.closest("button")){
+                  const id=hit.closest("tr")?.querySelector<HTMLElement>("[data-item]")?.dataset.item;
+                  const row=view.rows.find(x=>x.id===id);
+                  if(row)begin(row.first);
+                }
+              }}>
+                {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
+                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update(clearFilter)}>清空筛选</Button></div>:
+                <Table rows={view.rows} rowKey="id" caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
+                  getSortLabel={label=>"按"+label+"排序"}
+                  columns={columns(view,filter,memory.current.last,s=>begin(s),preview,update,r=>begin(r.first))}/>}
               </div>
             </div>
           </div>
-          <footer className="mr-foot">
-            {related?<span>未绑定 AE 的候选模型，不计入进度</span>:<>
-              <div className="mr-progress"><ShieldCheck/><span>已确认 <b>{done}</b> / {progress.length} 项</span>
-                <Progress value={done} max={Math.max(1,progress.length)} aria-labelledby="mr-progress-description"/></div>
-              <small id="mr-progress-description">按柜型与门向分别核对</small></>}
-            <span className="mr-spacer"/><span className="mr-count">{rows.length} 条物料</span>
-            {!related&&<Button disabled={!toDo.length} onClick={()=>begin(toDo[0],true)}>
-              {done?"继续核对":"开始连续核对"}<ArrowRight/></Button>}
+          <footer className="md-footer">
+            {view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
+              <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">柜型与门向</span>
+                <b>{view.done} / {view.progress.length}</b>
+                <Progress value={view.done} max={Math.max(1,view.progress.length)} aria-labelledby="mr-progress-description"/></div>
+              <small>{view.independent} 件可独立核对　·　{view.reference} 件仅参考</small>
+              <span className="mr-spacer"/>
+              <Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}
+                title={"按当前筛选和排序核对 "+view.pending.length+" 个场景"}>
+                {waiting?"读取中":!view.pending.length?"当前无待核对项":view.done?"继续核对":"开始连续核对"}{!!view.pending.length&&<ArrowRight/>}</Button></>}
           </footer>
-        </>}
+          <Preview item={item} close={()=>preview(undefined)}/>
+          {edit&&<DirectoryEditor selected={edit} data={data} list={list} visible={view.ordered} change={changed} close={()=>manage(undefined)}/>}
+        </section>}
       </div>
       {discard&&<div className="mr-discard" role="alertdialog" aria-label="尚未保存"><div>
         <Flag/><strong>放弃尚未保存的校正或备注？</strong>

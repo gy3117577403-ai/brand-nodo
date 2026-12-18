@@ -102,10 +102,22 @@ def roof_sheets(db, company, query, roots):
     return review_sheets(db, company, query, roots, True)
 
 
-def review_sheets(db, company, query, roots, roof_only=False):
-    """Resolve just this reviewed assembly's original sheets, never a client-supplied path."""
+def original_files(roots, item, meta):
     import price_library
     from ae_delivery_cad import source_drawings
+    try:
+        mesh = price_library.asset_path(roots, meta.get("asset"), "mesh")
+        if mesh:
+            reference = dict(item=item, code=meta["code"], asset=meta["asset"], model=meta.get("version"))
+            return source_drawings(dict(referenceLibrary=roots[1].with_suffix(".ae-library"),
+                                        assets={item: mesh}), reference)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return []
+
+
+def review_sheets(db, company, query, roots, roof_only=False):
+    """Resolve just this reviewed assembly's original sheets, never a client-supplied path."""
     data = {k: values[0] for k, values in query.items() if values}
     key, scope, case = target(db, company, data)
     weld, base = ae_outfit.CODES["weld"], ae_outfit.CODES["base"]
@@ -123,7 +135,6 @@ def review_sheets(db, company, query, roots, roof_only=False):
         meta = json.loads(row["metadata"])
         if children and meta.get("code") in (code+".01", code+".02") and meta.get("selectable") is False:
             entries[meta["code"]] = (row["id"], meta)
-    library = roots[1].with_suffix(".ae-library")
     results, included = [], []
     labels = [("", "总装图" if children else "零件图")]
     labels.extend((f".{i:02}", label) for i, (label, _) in enumerate(children, 1))
@@ -131,16 +142,7 @@ def review_sheets(db, company, query, roots, roof_only=False):
         if code+suffix not in entries:
             continue
         item, meta = entries[code+suffix]
-        mesh = price_library.asset_path(roots, meta.get("asset"), "mesh")
-        if not mesh:
-            if not suffix:
-                break
-            continue
-        reference = dict(item=item, code=meta["code"], asset=meta["asset"], model=meta.get("version"))
-        try:
-            files = source_drawings(dict(referenceLibrary=library, assets={item:mesh}), reference)
-        except (OSError, KeyError, TypeError, ValueError, AttributeError):
-            files = []
+        files = original_files(roots, item, meta)
         for dwg, svg, flat in files:
             if data.get("sheet") == dwg.stem:
                 return svg.read_bytes()

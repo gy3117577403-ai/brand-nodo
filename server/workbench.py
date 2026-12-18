@@ -48,6 +48,7 @@ import price_library
 import material_catalog
 import material_bom
 import mount_reviews
+import mount_directory
 import ae_linkage
 import quote_bom
 import material_standards
@@ -2566,6 +2567,13 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == "GET" and action == "mount-reviews":
                 db.execute("BEGIN")
                 result = mount_reviews.index(db, COMPANY)
+            elif self.command == "GET" and action == "mount-directory":
+                db.execute("BEGIN")
+                result = mount_directory.directory(db, COMPANY)
+                result["preferenceKey"] = mount_reviews.digest([COMPANY, self.owner, self.role])[:24]
+            elif self.command == "GET" and action == "mount-drawings":
+                db.execute("BEGIN")
+                result = mount_directory.drawings(db, COMPANY, self.catalog_assets)
             elif self.command == "GET" and action in ("roof-sheets", "review-sheets"):
                 db.execute("BEGIN")
                 result = mount_reviews.review_sheets(db, COMPANY, query, self.catalog_assets, action == "roof-sheets")
@@ -2585,7 +2593,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
                                                             "standards", "simulate", "rates", "bom", "bom-save", "linkage",
-                                                            "model-convert", "model-mount", "mount-trial", "mount-reviews"),
+                                                            "model-convert", "model-mount", "mount-trial", "mount-reviews",
+                                                            "mount-directory", "mount-features"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
@@ -2599,9 +2608,14 @@ class Handler(BaseHTTPRequestHandler):
                     import fitting_models
                     return self.reply(200, encoded(fitting_models.convert(data)).encode())
                 with db:
-                    writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save", "linkage", "mount-reviews")
+                    writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save",
+                                         "linkage", "mount-reviews", "mount-directory")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
-                    if action == "mount-trial":
+                    if action == "mount-directory":
+                        result = mount_directory.update(db, COMPANY, data, actor, now())
+                    elif action == "mount-features":
+                        result = mount_directory.features(db, COMPANY, data)
+                    elif action == "mount-trial":
                         result = mount_reviews.trial(db, COMPANY, data)
                     elif action == "mount-reviews":
                         result = mount_reviews.save(db, COMPANY, data, actor, now())
@@ -2632,7 +2646,9 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal and action == "mount-reviews":
+                    if writing and self.principal and action == "mount-directory":
+                        accounts.audit(db, self.owner, "维护装配目录", data["kind"]+" "+data["task"])
+                    elif writing and self.principal and action == "mount-reviews":
                         accounts.audit(db, self.owner, "核对装配规则", data["id"] + " " + data["scope"] + " R" + str(result["revision"]))
                     elif writing and self.principal and action == "model-mount":
                         accounts.audit(db, self.owner, "保存装配定义", result["id"]+" V"+str(result["version"])+" R"+str(result["revision"]))

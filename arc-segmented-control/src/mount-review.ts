@@ -8,6 +8,7 @@ import {rulesIn,describeRule,modes} from "./standard-config";
 import type {Changes} from "./review-pose";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {refs} from "./control-layout";
+import type {Directory} from "./mount-directory-data";
 
 export const labels:Record<string,string>={"AE-101:left":"单门左开","AE-101:right":"单门右开","AE-202":"双开门",reference:"关联参考"};
 export const states={pending:"待核对",draft:"已校正",confirmed:"已确认",issue:"需修改",missing:"待补资料",undefined:"未定义",reference:"仅参考",disabled:"已停用"};
@@ -24,17 +25,19 @@ export type Subject={item:PriceRecord;scope:string;entry:ReviewCase;area:string;
   state:State;current?:RecordEntry;rule?:Rule;ready:boolean;reason:string;usage:string[];key:string};
 
 export async function loadLibrary(signal:AbortSignal){
-  const [index,...lists]=await Promise.all([materialRequest<Index>("mount-reviews",undefined,signal),
+  const [index,directory,...lists]=await Promise.all([materialRequest<Index>("mount-reviews",undefined,signal),
+    materialRequest<Directory>("mount-directory",undefined,signal),
     ...modelKinds.map(kind=>loadPrices(kind,undefined,signal))]);
   const info=lists[0].materialCatalog;
   if(!info||!lists.every(l=>l.canManage))throw new Error("请使用技术或管理员身份打开。");
   const items=lists.flatMap(l=>l.items);
   for(const [id,cases] of Object.entries(index)){
     const p=items.find(m=>m.id===id);
-    if(!p||Object.values(cases).some(c=>(p.version??null)!==c.version||(p.fitting?.revision??0)!==c.rule))
+    if(!p||!directory.links.groups[id]||Object.keys(cases).some(scope=>!directory.links.places[id+"@"+scope])||
+       Object.values(cases).some(c=>(p.version??null)!==c.version||(p.fitting?.revision??0)!==c.rule))
       throw new Error("读取期间物料版本有变化，请刷新。");
   }
-  return {index,items,info};
+  return {index,items,info,directory};
 }
 
 const places:Partial<Record<NonNullable<Mount["hardware"]>,[string,string]>>={
