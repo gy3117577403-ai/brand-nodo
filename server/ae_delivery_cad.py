@@ -9,9 +9,6 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from ae_delivery import build_bill, digest
-from ae_delivery_excel import exports
-from ae_delivery_paper import documents
-from ae_delivery_step import step_with_parts
 
 
 def read(path):
@@ -100,6 +97,10 @@ def changes(bill,request):
 
 def generate(work,request,engine,converter,progress=lambda *_: None):
     progress("装配配件并生成整柜 STEP", 87)
+    # The read-only drawing lookup is also used in the workbench, outside the CAD runtime.
+    from ae_delivery_excel import exports
+    from ae_delivery_paper import documents
+    from ae_delivery_step import step_with_parts
     import ezdxf
     import numpy as np
     scene=scene_for(work,request)

@@ -97,6 +97,59 @@ def dimensions(data):
     return dims
 
 
+def roof_sheets(db, company, query, roots):
+    """Resolve just this reviewed assembly's original sheets, never a client-supplied path."""
+    import price_library
+    from ae_delivery_cad import source_drawings
+    data = {k: values[0] for k, values in query.items() if values}
+    key, scope, case = target(db, company, data)
+    code = ae_outfit.CODES["weld"]
+    need(scope.startswith("AE-101:") and case["version"], "请选择 AE-101 防雨顶。", 404)
+    entries = {}
+    for row in db.execute("SELECT id,metadata FROM price_catalog WHERE company=? AND archived=0 "
+                          "AND kind IN ('accessory','auxiliary')", (company,)):
+        meta = json.loads(row["metadata"])
+        if row["id"] == key:
+            need(meta.get("code") == code, "该物料没有匹配的防雨顶资料。", 404)
+            entries[code] = (key, meta)
+        elif meta.get("code") in (code+".01", code+".02") and meta.get("selectable") is False:
+            entries[meta["code"]] = (row["id"], meta)
+    need(code in entries, "未找到防雨顶。", 404)
+    library = roots[1].with_suffix(".ae-library")
+    results, included = [], []
+    for suffix, label in (("", "总装图"), (".01", "顶板"), (".02", "固定板")):
+        if code+suffix not in entries:
+            continue
+        item, meta = entries[code+suffix]
+        mesh = price_library.asset_path(roots, meta.get("asset"), "mesh")
+        if not mesh:
+            if not suffix:
+                break
+            continue
+        reference = dict(item=item, code=meta["code"], asset=meta["asset"], model=meta.get("version"))
+        try:
+            files = source_drawings(dict(referenceLibrary=library, assets={item:mesh}), reference)
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            files = []
+        for dwg, svg, flat in files:
+            if data.get("sheet") == dwg.stem:
+                return svg.read_bytes()
+            results.append(dict(id=dwg.stem, title=label+("展开图" if flat else "")))
+        # The V1 fabrication drawing lists one panel and a pair of brackets.
+        # These are reference children of the assembly, never additional bill/price rows.
+        if not suffix and files and meta["version"] == 1:
+            for sub, quantity in ((".01", 1), (".02", 2)):
+                if code+sub in entries:
+                    child = entries[code+sub][1]
+                    if child.get("version") == 1 and child.get("name"):
+                        included.append(dict(name=child["name"], quantity=quantity))
+        # A replaced assembly must never pick up the previous drawing set by code alone.
+        if not suffix and not files:
+            break
+    need("sheet" not in data, "原图不可用，请刷新后核对。", 404)
+    return dict(sheets=results, included=included)
+
+
 def has_rule(row, scope, spec):
     """Only independently positioned items can receive a technical verdict."""
     rule = row.get("fitting") or {}
@@ -169,6 +222,17 @@ def build(db, company, key, scope, dims, correction=None):
     # No price fields or temporary edit history belong to a technical review.
     kept = {k: sheet[k] for k in ("spec", "rows", "linkage", "fixingPlan", "hingePlan", "structurePlan",
                                   "lockPlan", "warnings", "units") if k in sheet}
+    # Keep review-only dimensions outside the production plan and its approval token.
+    if actual["code"] == ae_outfit.CODES["weld"]:
+        fixing = sheet.get("fixingPlan", {})
+        wrap = fixing.get("wrap", spec["thickness"])
+        w, d = spec["width"], spec["depth"]
+        for part in fixing.get("outfit", {}).get("parts", []):
+            if part["item"] == key:
+                kept["reviewPlate"] = dict(width=round(w-2*wrap, 4), depth=round(d-22.6-wrap, 4),
+                    clearance=ae_outfit.FOLD_CLEARANCE,
+                    conflicts=[i for i, p in enumerate(part["points"])
+                               if ae_outfit.near_fold(w,d,wrap,p["u"],p["v"],p["diameter"])])
     return bom.visible(kept, False)
 
 

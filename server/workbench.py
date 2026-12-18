@@ -2566,6 +2566,14 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == "GET" and action == "mount-reviews":
                 db.execute("BEGIN")
                 result = mount_reviews.index(db, COMPANY)
+            elif self.command == "GET" and action == "roof-sheets":
+                db.execute("BEGIN")
+                result = mount_reviews.roof_sheets(db, COMPANY, query, self.catalog_assets)
+                if isinstance(result, bytes):
+                    return self.reply(200, result, "image/svg+xml", {
+                        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                        "Cross-Origin-Resource-Policy": "same-origin",
+                    })
             elif self.command == "GET" and action == "fitting":
                 result = material_catalog.fittings.history(db, COMPANY, query.get("id", [""])[0])
             elif self.command == "GET" and action == "history":

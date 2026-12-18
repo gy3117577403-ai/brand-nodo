@@ -4,6 +4,7 @@ import {Box,Check,Eye,Focus,LocateFixed,RefreshCcw} from "lucide-react";
 import Button from "./arc/button/button";
 import {NumberField} from "./arc/number-field/number-field";
 import {FittingStage} from "./fitting-stage";
+import {outfitCodes} from "./outfit-layout";
 import {ModelViewer} from "./price-model-viewer";
 import {useAssemblyMeshes} from "./fitting-data";
 import {fixedToBody,planAssembly,type Plan} from "./assembly-layout";
@@ -14,7 +15,8 @@ import {identity,type Subject,type Dims,example} from "./mount-review";
 import {zero,type Changes,type Correction} from "./review-pose";
 import {errorText} from "./standard-config";
 
-export type Trial={sheet:Sheet;plan:Plan;pieces:Mount[];problem:string};
+type TrialSheet=Sheet & {reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]}};
+export type Trial={sheet:TrialSheet;plan:Plan;pieces:Mount[];problem:string};
 export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes){
   const [retry,again]=useState(0);
   const token=JSON.stringify([s.key,s.entry.stamp,dims,retry,previewMoves]);
@@ -73,7 +75,7 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
   const aim=()=>locate(n=>n+1);
   return <div className="mr-scene">
     {error?<div className="mr-message" role="alert">{error}<Button variant="secondary" onClick={retry}><RefreshCcw/>重试</Button></div>:
-    busy||!trial||!m?<div className="mr-message" role="status"><span className="mr-spin"/>正在试装 {s.item.name}</div>:
+    busy||!trial||!m?<div className="mr-message" role="status"><span className="mr-spin"/>正在试装 {s.item.code===outfitCodes.weld?"防雨顶":s.item.name}</div>:
     <>
       <FittingStage spec={trial.plan.spec} mounts={trial.plan.mounts} selected={m} assets={assets} automatic
         reviewPose={{moves:preview,camera:camera||cam,handles:adjust&&!original?target:undefined,onError:failed}}
@@ -93,18 +95,20 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
         </select>
       </div>
       {original&&<span className="mr-original">原始位置</span>}
-      {(m.outfit?.kind==="weld"||m.outfit?.kind==="slope")&&
+      {((m.outfit?.kind==="weld"&&!original)||m.outfit?.kind==="slope")&&
         <RoofOrientation weld={m.outfit.kind==="weld"} correction={preview[m.id]??m.editionPose}/>}
     </>}
   </div>;
 }
 
-function RoofOrientation({weld,correction=zero}:{weld:boolean;correction?:Correction}){
+export function roofDirection(weld:boolean,correction:Correction=zero){
   const [,,,x,y,z]=correction;
-  const text=x||y?"已翻转 · 请核对安装面":weld?
+  return x||y?"已翻转 · 请核对安装面":weld?
     ["门侧低 · 背侧高","右侧低 · 左侧高","门侧高 · 背侧低","右侧高 · 左侧低"][z]:
     ["开口朝后","开口朝左","开口朝前","开口朝右"][z];
-  return <span className="mr-facing" aria-live="polite">{text}</span>;
+}
+function RoofOrientation({weld,correction}:{weld:boolean;correction?:Correction}){
+  return <span className="mr-facing" aria-live="polite">{roofDirection(weld,correction)}</span>;
 }
 
 export function Sizes({s,dims,projectSize,change}:{s:Subject;dims:Dims;projectSize?:Dims;change:(value:Dims)=>void}){

@@ -1,5 +1,8 @@
 """Independent technical review records. Synthetic catalog and empty project store."""
 import json
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import test_ae_outfit as kit
@@ -29,6 +32,66 @@ class ReviewTests(unittest.TestCase):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             return reviews.save(self.db, COMPANY, data, "Tester", "2026-01-01T01:23:45+00:00")
+
+    def test_roof_preview_reports_physical_holes_and_conflicts_without_drilling(self):
+        before = self.db.total_changes
+        for scope in (LEFT, RIGHT):
+            request = self.request("weld", scope)
+            for width in (400, 600, 700):
+                request["dims"]["width"] = width
+                sample = reviews.trial(self.db, COMPANY, dict(request, previewMoves={"0":[0, 8, 0, 0, 0, 2]}))
+                part = kit.geometry(sample)["parts"][0]
+                plate = sample["reviewPlate"]
+                self.assertFalse(plate["conflicts"])
+                self.assertEqual((part["pitchX"],part["pitchY"]), (width-41,120))
+                self.assertEqual([p["source"] for p in part["points"]], ["off"]*4)
+                self.assertFalse(sample["fixingPlan"]["holes"])
+                pt = part["points"][0]
+                self.assertEqual(pt["x"],width-20.5)
+                self.assertAlmostEqual(plate["width"]-pt["u"] if scope == LEFT else pt["u"],19)
+                self.assertAlmostEqual(pt["v"],45.4)
+            for dx, bad in [(12.5, []), (12.6, [0,2]), (-19, [1,3])]:
+                sheet = reviews.trial(self.db, COMPANY, dict(request,previewMoves={"0":[dx,0,0,0,0,2]}))
+                self.assertEqual(sheet["reviewPlate"]["conflicts"], bad)
+        self.assertEqual(self.db.total_changes, before)
+        with self.assertRaises(Problem):
+            self.save(dict(self.data,moves={"0":[19,0,0,0,0,2]}))
+        self.assertFalse(editions.current(self.db, COMPANY))
+
+    def test_roof_originals_are_private_and_version_matched(self):
+        def digest(data):
+            return sha256(data).hexdigest()
+        with TemporaryDirectory() as tmp:
+            models = Path(tmp)/"db.models"
+            library = models.with_suffix(".ae-library")
+            library.mkdir()
+            (models/"meshes").mkdir(parents=True)
+            (models/"meshes"/"roof-v1.json").write_bytes(b"mesh")
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata, '$.asset','roof-v1') "
+                            "WHERE company=? AND id='weld'", (COMPANY,))
+            original, preview = b"synthetic", b"<svg/>"
+            key = digest(original)
+            (library/(key+".dwg")).write_bytes(original)
+            svg = library/(key+".svg")
+            svg.write_bytes(preview)
+            entry = dict(code=kit.kit.CODES["weld"],version=1,mesh=digest(b"mesh"),
+                         sheets=[dict(dwg=key,preview=digest(preview),flat=False)])
+            def load(key="weld", **params):
+                query = {k:[v] for k,v in self.request(key,LEFT).items() if k in ("id","scope","stamp")}
+                return reviews.roof_sheets(self.db, COMPANY, dict(query,**params), (None,models))
+            self.assertFalse(load()["sheets"])
+            index = library/"library.json"
+            index.write_text(json.dumps({"roof-v1":entry}),encoding="utf-8")
+            self.assertEqual(load()["sheets"],[{"id":key,"title":"总装图"}])
+            self.assertEqual(load(sheet=[key]),preview)
+            for attempt in [dict(sheet=["../db.models"]),dict(stamp=["old"]),dict(key="slope")]:
+                with self.assertRaises(Problem):
+                    load(**attempt)
+            svg.write_bytes(b"wrong")
+            self.assertFalse(load()["sheets"])
+            svg.write_bytes(preview)
+            index.write_text(json.dumps({"roof-v1":dict(entry,version=2)}),encoding="utf-8")
+            self.assertFalse(load()["sheets"])
 
     def test_versioned_review_never_rewrites_the_trial_or_commercial_data(self):
         def snapshot():

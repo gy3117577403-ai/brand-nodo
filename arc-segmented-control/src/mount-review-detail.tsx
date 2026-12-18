@@ -8,6 +8,7 @@ import {errorText} from "./standard-config";
 import {type Changes} from "./review-pose";
 import {type Subject,type Data,type Dims,type RecordEntry,type Result,example,facts,identity,labels,states,parentAssembly} from "./mount-review";
 import {Adjust,changeText,Sizes,TrialStage,useTrialData} from "./mount-trial";
+import {RoofPanel,roofSample} from "./roof-review";
 
 export function Status({row}:{row:Subject}){
   return <span className="mr-state" data-state={row.state}>{states[row.state]}</span>;
@@ -59,6 +60,8 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   const linked=preview||(!original&&mode==="rule"&&!report&&!releasing&&!!live);
   const trialData=useTrialData(s,data.items,dims,linked?moves:undefined);
   const {trial,ready}=trialData;
+  const roof=roofSample(s.item)&&s.ready;
+  const roofPanel=roof&&(preview||(!report&&mode!=="history"));
   const parts=trial?.pieces??[],selected=parts[instance]??parts[0];
   const source=facts(s,selected,trial?.sheet);
   const parent=parentAssembly(s,data);
@@ -67,6 +70,7 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   const modified=Object.keys(moves).length>0;
   const orphan=ready&&Object.keys(moves).some(k=>Number(k)>=parts.length);
   const canConfirm=ready&&!orphan&&!original&&!stale;
+  const conflicting=roof&&linked&&!!trial?.sheet.reviewPlate?.conflicts.length;
   const editor=useRef<HTMLDivElement>(null),savingRef=useRef(false);
   const top=useRef<HTMLButtonElement>(null);
   useEffect(()=>{top.current?.focus({preventScroll:true});},[]);
@@ -84,6 +88,7 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   }
   async function store(state:Result,next:boolean){
     if(savingRef.current||busy||stale||((state==="confirmed"||state==="draft")&&!canConfirm))return;
+    if(state==="confirmed"&&conflicting){fail("请先调整标红孔位与折边的距离。");return;}
     if(state==="confirmed"&&releasing&&!preview){show(true);expand(false);return;}
     if((state==="issue"||state==="missing")&&!note.trim()){fail("请简要记录问题，方便同事跟进。");return;}
     savingRef.current=true;wait(true);mark(state);fail("");
@@ -100,13 +105,13 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
   const current=s.current,prior=s.entry.history[0];
   const canIssue=!modified||canConfirm;
   return <section className="mr-detail" aria-label="逐件核对" onKeyDown={e=>{
-    if(e.nativeEvent.isComposing||e.defaultPrevented||busy||e.repeat)return;
+    if(!e.currentTarget.contains(e.target as Node)||e.nativeEvent.isComposing||e.defaultPrevented||busy||e.repeat)return;
     if(!report&&canConfirm&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();void store("confirmed",true);}
     if(e.altKey&&e.key==="ArrowRight"&&after){e.preventDefault();visit(after);}
     if(e.altKey&&e.key==="ArrowLeft"&&before){e.preventDefault();visit(before);}
   }}>
     <div className="mr-detailbar">
-      <Button ref={top} variant="ghost" size="sm" disabled={busy} onClick={()=>visit()}><ArrowLeft/>清单</Button>
+      <Button ref={top} variant="ghost" size="sm" disabled={busy} onClick={()=>visit()}><ArrowLeft/>{roof?"返回清单":"清单"}</Button>
       {sameModel.length>0&&<Segments label="试装柜型" options={sameModel.map(q=>({value:q.key,
         label:(q.scope==="AE-202"?"202 双门":q.scope.endsWith("left")?"101 左开":"101 右开"),
         accessory:q.state==="confirmed"?<Check size={13}/>:undefined}))}
@@ -122,9 +127,14 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
       <TrialStage s={s} trialData={trialData} moves={linked?{}:moves} original={original} instance={instance} pick={pick}
         adjust={!preview&&mode==="adjust"&&!report} all={all} apply={edit}/>
       <div className="mr-right">
-        <div className="mr-id"><div><strong>{s.item.name}</strong>{s.ready&&<button className="mr-live" onClick={()=>select("history")} type="button" title="查看生效版本和回退记录">生效 V{version}</button>}<Status row={s}/></div>
-          <span>{[s.item.code,s.item.specification&&(/×/.test(s.item.specification)?"原规格 ":"")+s.item.specification,
-            s.item.version?"模型 V"+s.item.version:""].filter(Boolean).join(" · ")}</span>
+        {roofPanel?<RoofPanel s={s} items={data.items} dims={dims} trial={trial} moves={moves} edit={edit} linked={linked}
+          version={version} restore={restore} preview={preview} releasing={releasing} original={original} dirty={dirty}
+          editing={mode==="adjust"} select={select} status={<Status row={s}/>} note={note} source={source}
+          adjacent={adjacent&&!modified?<Button variant="secondary" size="sm" title="仅复制位置，当前门向单独确认"
+            onClick={()=>edit(adjacent.entry.active!.moves)}>试用{labels[adjacent.scope]}的校正</Button>:null}/>:
+        <><div className="mr-id"><div><strong>{roof?"防雨顶":s.item.name}</strong>{s.ready&&<button className="mr-live" onClick={()=>select("history")} type="button" title="查看生效版本和回退记录">生效 V{version}</button>}<Status row={s}/></div>
+          {!roof&&<span>{[s.item.code,s.item.specification&&(/×/.test(s.item.specification)?"原规格 ":"")+s.item.specification,
+            s.item.version?"模型 V"+s.item.version:""].filter(Boolean).join(" · ")}</span>}
         </div>
         {parts.length>1&&!report&&<div className="mr-pieces" role="group" aria-label="选择安装实例">
           <span>安装位置</span>{parts.map((p,i)=><button key={p.id} aria-pressed={i===instance} type="button"
@@ -196,18 +206,21 @@ export function RuleDetail({subject:s,data,siblings,before,after,advance,project
           {trial?.sheet.warnings.length? <details><summary>整柜提示 · {trial.sheet.warnings.length}</summary>
             {trial.sheet.warnings.map((msg,i)=><p key={i}>{msg}</p>)}</details>:null}
         </div>
+        </>}
         {!preview&&!report&&mode!=="history"&&(modified||history.length>0)&&<div className="mr-edit-tools">
           <Button size="sm" variant="ghost" disabled={!history.length} onClick={back}><Undo2/>撤销</Button>
+          {roof&&<Button size="sm" variant="ghost" disabled={!modified||original} onClick={()=>edit({})}>恢复原位</Button>}
           <Button size="sm" variant="secondary" disabled={!modified} aria-pressed={original} onClick={()=>compare(!original)}>{original?"查看校正":"对比原位"}</Button>
         </div>}
       </div>
     </div>
     {problem&&<div className="mr-failure" role="alert">{problem}{stale&&<Button size="sm" variant="secondary" onClick={()=>guard(refresh)}>刷新规则</Button>}</div>}
     <footer className="mr-foot">
-      <span className="mr-footnote">{original?"当前为原位对照":preview?"仅新工程默认使用，历史版本保留":dirty?"尚未保存 · 当前生效 V"+version:s.ready?releasing?"校正待生效":"沿用当前版本，不新增版本":"仅供核对资料"}</span>
+      <span className="mr-footnote">{original?"当前为原位对照":roof?dirty&&!preview?"校正尚未保存":"":preview?"仅新工程默认使用，历史版本保留":dirty?"尚未保存 · 当前生效 V"+version:s.ready?releasing?"校正待生效":"沿用当前版本，不新增版本":"仅供核对资料"}</span>
       <span className="mr-spacer"/>
+      {roof&&preview&&!restore&&<Button variant="ghost" disabled={busy} onClick={()=>{show(false);flag("issue");}}><Flag/>标记问题</Button>}
       {preview?<><Button variant="secondary" disabled={busy} onClick={()=>{if(restore){setMoves(current?.moves??{});revert(undefined);select("history");}else select("adjust");}}>{restore?"取消回退":"继续校正"}</Button>
-        <Button loading={saving==="confirmed"} disabled={!canConfirm||busy} onClick={()=>store("confirmed",!restore)}><Check/>{restore?"确认回退":advance?"生效并下一件":"确认生效"}</Button></>:report?<><Button variant="ghost" disabled={busy} onClick={()=>{flag(undefined);fail("");write(current?.note??"");}}>取消</Button>
+        <Button loading={saving==="confirmed"} disabled={!canConfirm||busy||conflicting} onClick={()=>store("confirmed",!restore)}><Check/>{restore?"确认回退":advance?"生效并下一件":"确认生效"}</Button></>:report?<><Button variant="ghost" disabled={busy} onClick={()=>{flag(undefined);fail("");write(current?.note??"");}}>取消</Button>
         <Button loading={saving===report} disabled={!canIssue||busy||stale} onClick={()=>store(report,true)}>{advance?"记录并下一件":"记录并返回"}<ArrowRight/></Button></>:
       <><Button variant="ghost" disabled={busy} onClick={()=>{flag(s.state==="missing"?"missing":"issue");compare(false);}}><Flag/>标记问题</Button>
         {s.ready&&<>{(dirty||mode==="adjust")&&<Button variant="secondary" loading={saving==="draft"} disabled={busy||!canConfirm||!dirty}

@@ -14,6 +14,7 @@ CODES = AE_PROFILE["outfitCodes"]
 KINDS = {code: key for key, code in CODES.items()}
 LABEL = dict(base="底座", cover="底座盖板", weld="焊接防雨顶", slope="FJD1 防雨顶")
 SIDE = dict(front="前", back="后", left="左", right="右")
+FOLD_CLEARANCE = 3
 
 
 def mm(value):
@@ -55,6 +56,10 @@ def footprint(hole, u, v):
     if hole["type"] == "circle":
         return hypot(u-hole["u"], v-hole["v"]) - hole["diameter"]/2
     return hypot(max(0, abs(u-hole["u"])-hole["width"]/2), max(0, abs(v-hole["v"])-hole["height"]/2))
+
+
+def near_fold(w, d, wrap, u, v, diameter):
+    return min(u, w-2*wrap-u, v, d-22.6-wrap-v) < diameter/2+FOLD_CLEARANCE
 
 
 def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, wall_offset):
@@ -142,7 +147,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                 u, v = mm((w-x if mirrored else x)-wrap), mm(d-wrap-.1-y)
                 a = dict(x=mm(x), y=mm(y), u=u, v=v, diameter=dia, source="preview" if settings["drill"] else "off")
                 p["points"].append(a)
-                if min(u, w-2*wrap-u, v, d-22.6-wrap-v) < dia/2+3:
+                if near_fold(w, d, wrap, u, v, dia):
                     fail(name+"孔过于靠近折边")
                 for hole in manual:
                     if hole["face"] != face:
