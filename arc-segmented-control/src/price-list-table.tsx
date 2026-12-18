@@ -1,16 +1,17 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import Table, { type SortState, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import type { SortState, DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import DirectoryTable from "./directory-table";
 import { columnNames, minimum, type Layout, type Entry } from "./price-list-data";
 
 type Props = {
   rows:Entry[];columns:DataColumn<Entry>[];layout:Layout;arrange:(next:Partial<Layout>)=>void;
-  caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;
+  caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;pin:string;
   onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
 };
 const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9};
 const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
 
-export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,onScroll,onOpen}:Props) {
+export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,pin,onScroll,onOpen}:Props) {
   const ref=useRef<HTMLDivElement>(null);
   const [available,measure]=useState(0);
   const drag=useRef<{origin:number;width:number} | null>(null);
@@ -31,8 +32,12 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
     if(!root||!scroll)return;
     // The scroller can occupy a fractional CSS pixel at Windows display scaling.
     const update=()=>measure(scroll.clientWidth-1);
+    let left=0;
     const move=()=>{
-      root.style.setProperty("--pc-pan",-scroll.scrollLeft+"px");
+      if(left!==scroll.scrollLeft){
+        left=scroll.scrollLeft;
+        root.querySelector<HTMLElement>(".pc-rails")?.style.setProperty("--pc-pan",-left+"px");
+      }
       onScroll(scroll.scrollTop);
     };
     const watch=new ResizeObserver(update);
@@ -58,8 +63,8 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
       const trigger=entry?.querySelector<HTMLElement>(".md-name");
       if(entry?.dataset.item&&trigger)onOpen(entry.dataset.item,trigger);
     }}>
-    <Table rows={rows} rowKey="id" columns={resolved} caption={caption}
-      defaultSort={sort} onSortChange={onSort} getSortLabel={l=>"按"+l+"排序"} />
+    <DirectoryTable rows={rows} columns={resolved} caption={caption}
+      defaultSort={sort} onSortChange={onSort} top={top} pin={pin} onRestore={onScroll} />
     <div className="pc-rails">
       {resolved.filter(c=>c.key!=="actions").map(({key:id,width})=>
         <span role="separator" aria-orientation="vertical" tabIndex={0} key={id} style={{left:edges[id]}}

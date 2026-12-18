@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { shareInbox } from "./shared-inbox";
 
 export type Person = { id:string; name:string; handle:string; job:string };
 export type Topic = { kind:"order"|"quote"|"handoff"|"exception"; ref:string; task:string };
@@ -70,43 +71,82 @@ export function encode(file:File) {
   });
 }
 
-// One subscription per workbench. The server wakes a pending request after a committed change.
+// One pending subscription per signed-in actor. Followers use short reads only.
 export function useInbox(me:string){
   const [mail,setMail]=useState<Mail>();
   const [offline,setOffline]=useState(false);
   const [expired,setExpired]=useState(false);
   useEffect(()=>{
-    let current:AbortController|undefined, timer=0, failures=0;
-    function stop(){current?.abort();window.clearTimeout(timer)}
-    async function listen(since=""){
-      stop();
-      if (document.hidden) return;
-      current=new AbortController();
-      const {signal}=current;
+    let current:AbortController|undefined, timer=0, failures=0, leader=false, since="";
+    let listening=false;
+    let peer:ReturnType<typeof shareInbox>|undefined;
+    function cancel(){current?.abort();current=undefined;listening=false;window.clearTimeout(timer)}
+    function yieldSlot(){
+      if(!leader||!listening)return;
+      cancel();
+      // Resume with the last successful cursor to include messages received in the gap.
+      timer=window.setTimeout(()=>void listen(since),1500);
+    }
+    function stop(){cancel();peer?.close();peer=undefined;leader=false;}
+    function reread(){
+      if(!peer||document.hidden)return;
+      cancel();
+      timer=window.setTimeout(()=>void listen(""),35);
+    }
+    async function listen(cursor:string){
+      if(!peer||document.hidden)return;
+      const controller=new AbortController();
+      current=controller;
+      listening=!!cursor;
+      const {signal}=controller;
       try{
-        const result=await request<Mail>(me,"sync",{since},signal);
+        const result=await request<Mail>(me,"sync",{since:cursor},signal);
         if (signal.aborted) return;
+        if(since&&since!==result.since)peer.notify();
         failures=0;
         setOffline(false);
         setExpired(false);
-        setMail(result);
-        timer=window.setTimeout(()=>listen(result.since),60);
+        setMail(old=>old&&old.since===result.since&&JSON.stringify(old)===JSON.stringify(result)?old:result);
+        since=result.since;
+        // A safety refresh also recovers a missed wake-up after tab suspension.
+        timer=window.setTimeout(()=>void listen(leader?since:""),leader?(cursor?60:1000):peer.shared?60000:4000);
       } catch(e){
         if(signal.aborted) return;
         if(e instanceof Fault && [401,403,409].includes(e.status)){
+          window.dispatchEvent(new Event("nodo-session-expired"));
+          peer.notify();
+          stop();
           setMail(undefined);
           setExpired(true);
           return;
         }
         setOffline(true);
-        timer=window.setTimeout(()=>listen(),Math.min(30000,1000*2**failures++));
+        timer=window.setTimeout(()=>void listen(""),Math.min(30000,1000*2**failures++));
+      } finally {
+        if(current===controller){current=undefined;listening=false;}
       }
     }
-    const resume=()=>{void listen()};
+    const resume=()=>{
+      stop();
+      if(document.hidden)return;
+      peer=shareInbox(me,next=>{
+        leader=next;
+        if(!next||!current)reread();
+      },reread);
+      void listen("");
+    };
+    const restore=(event:PageTransitionEvent)=>{if(event.persisted)resume();};
     resume();
+    window.addEventListener("nodo-workspace-wait",yieldSlot);
     document.addEventListener("visibilitychange",resume);
     window.addEventListener("online",resume);
-    return ()=>{ stop();document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume) };
+    window.addEventListener("pagehide",stop);
+    window.addEventListener("pageshow",restore);
+    return ()=>{
+      stop();document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume);
+      window.removeEventListener("pagehide",stop);window.removeEventListener("pageshow",restore);
+      window.removeEventListener("nodo-workspace-wait",yieldSlot);
+    };
   },[me]);
   return {mail,offline,expired};
 }

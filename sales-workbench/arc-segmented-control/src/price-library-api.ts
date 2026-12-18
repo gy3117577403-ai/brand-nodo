@@ -1,4 +1,5 @@
 import { workspaceApiOrigin } from "./selection-api";
+import { clearWorkspaceSnapshots, refreshSnapshot } from "./workspace-snapshot";
 import { partLabels } from "./part-labels";
 
 export type ModelKind = "accessory" | "auxiliary";
@@ -111,7 +112,12 @@ export class PriceRequestError extends Error {
 async function read<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store" });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new PriceRequestError(data.error || "价格资料暂不可用，请重试。", response.status);
+  if (!response.ok) {
+    if([401,403,409].includes(response.status))clearWorkspaceSnapshots();
+    throw new PriceRequestError(data.error || "价格资料暂不可用，请重试。", response.status);
+  }
+  if(init.method==="PUT"||init.method==="POST"&&
+     !/\/(view|simulate|check|preview|mount-trial|mount-features|model-convert|mount-drawings)$/.test(url))clearWorkspaceSnapshots();
   return data;
 }
 
@@ -121,7 +127,8 @@ export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: Abo
     query.set("picking", "1");
     for (const [key, value] of Object.entries(context)) if (value) query.set(key, value);
   }
-  return read<PriceList>(base + "?" + query, { signal });
+  const fetchList=(signal?:AbortSignal)=>read<PriceList>(base+"?"+query,{signal});
+  return context?fetchList(signal):refreshSnapshot("price:"+kind,fetchList,signal);
 }
 
 function write<T>(url: string, method: "PUT" | "POST", body: object) {

@@ -3,31 +3,53 @@ import { loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord }
 import { kindOf, lockFit } from "./lock-pattern";
 import { baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
 import { sizeOf } from "./fitting-geometry";
+import { onSnapshotClear } from "./workspace-snapshot";
 
 export const label = (p:PriceRecord) => p.modelCode?.startsWith("JN-MS813")
   ? "MS813 " + (p.modelCode.endsWith("ZINC") ? "锌合金" : "不锈钢") : p.name;
 export const asTrial = (m:PriceRecord):TrialItem => ({ id:m.id, name:m.name, version:m.version, perUnit:1 });
 export type Pending = Record<string, Rules>;
-export function useFittingData(context?:ModelContext) {
+export function useFittingData(context?:ModelContext,enabled=true) {
   const [records,setRecords] = useState<PriceRecord[]>([]);
   const [status,setStatus] = useState("正在加载物料…");
   const key = JSON.stringify(context);
+  const [loadedKey,loaded]=useState<string>();
   useEffect(() => {
+    if(!enabled)return;
     const controller = new AbortController();
+    loaded(undefined);
     setStatus("正在加载物料…");
     Promise.all(modelKinds.map(kind => loadPrices(kind, key && JSON.parse(key),controller.signal)))
       .then(lists => {
         if (controller.signal.aborted) return;
         const next = lists.flatMap(list => list.items).filter(m => m.fitting && m.meshUrl && (m.applicable !== false || m.modelHistory?.length));
         setRecords(next);
+        loaded(key);
         setStatus(next.length ? "" : "暂无可试装的计件模型");
       }).catch(e => { if (!controller.signal.aborted) setStatus(e.message); });
     return () => controller.abort();
-  },[key]);
-  return { records,setRecords,status };
+  },[key,enabled]);
+  return { records:enabled&&loadedKey===key?records:[],setRecords,status };
 }
 
 type Loaded = { key:string; mesh?: MeshData; error?:string };
+
+// Only reuse a mesh after checking the exact bytes against the signed-in
+// catalogue's digest. The full identity includes material, URL and revision.
+const verified=new Map<string,{mesh:MeshData;size:number}>();
+const budget=8*1024*1024;
+onSnapshotClear(()=>verified.clear());
+function keepMesh(key:string,mesh:MeshData,size:number){
+  if(size>budget)return;
+  verified.delete(key);
+  verified.set(key,{mesh,size});
+  let bytes=Array.from(verified.values()).reduce((sum,v)=>sum+v.size,0);
+  for(const [name,v] of verified){
+    if(bytes<=budget&&verified.size<=20)break;
+    bytes-=v.size;
+    verified.delete(name);
+  }
+}
 
 export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
   const [files,setFiles]=useState<Record<string,Loaded>>({});
@@ -43,6 +65,8 @@ export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
     for(const input of inputs) {
       const [id,url,,digest]=input, name=JSON.stringify(input);
       if (!url || files[id]?.key===name && files[id].mesh) continue;
+      const saved=verified.get(name);
+      if(saved){save(id,{key:name,mesh:saved.mesh});continue;}
       fetch(assetUrl(url),{signal:controller.signal,cache:"no-cache"}).then(async r=>{
         if(!r.ok) throw new Error();
         const bytes=await r.arrayBuffer();
@@ -52,8 +76,10 @@ export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
             save(id,{key:name,error:"模型与定位版本不符"}); return;
           }
         }
+        if(controller.signal.aborted)return;
         const mesh:MeshData=JSON.parse(new TextDecoder().decode(bytes));
         if(!mesh.parts?.some(p=>p.vertices?.length && p.triangles?.length)) throw new Error();
+        if(digest&&globalThis.crypto?.subtle)keepMesh(name,mesh,bytes.byteLength);
         save(id,{key:name,mesh});
       }).catch(()=>save(id,{key:name,error:"模型读取失败"}));
     }

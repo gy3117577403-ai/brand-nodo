@@ -235,7 +235,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
   getQuoteHistory?: () => QuoteHistoryProps;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
-  return <MaterialZoneProvider><div className="arc-workbench-theme price-library">
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind!=="quotes"&&isModelKind(kind))||undefined}>
     <h1 className="workspace-title">价格库</h1>
     <Tabs value={kind} onValueChange={(value) => select(value as LibrarySection)} className="price-library-tabs">
       <div className="price-library-bar">
@@ -247,7 +247,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
-      {priceKinds.map((type) => <TabsContent key={type} value={type}>
+      {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} />
       </TabsContent>)}
       {kind === "quotes" && getQuoteHistory && <TabsContent value="quotes">
@@ -259,9 +259,18 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
 
 export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection) => void, getQuoteHistory?: () => QuoteHistoryProps) {
   const root = createRoot(host);
+  let previous:LibrarySection="accessory";
+  // The same trigger can report a change on both mouse-down and focus.
+  const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next);};
+  let page:React.ReactElement|null=null;
   return (active: boolean, tab: string | null) => {
+    if(!active){page=null;previous="accessory";root.render(null);return;}
+    const review=tab==="mount-rules";
     const kind = tab === "quotes" && getQuoteHistory ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
-    root.render(active ? <><PriceLibrary kind={kind} select={select} getQuoteHistory={getQuoteHistory} />
-      <MountReviewLibrary open={tab==="mount-rules"} close={()=>select(kind)}/></> : null);
+    if(!review){
+      previous=kind;
+      page=<PriceLibrary kind={kind} select={switchTab} getQuoteHistory={getQuoteHistory}/>;
+    }
+    root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous)}/></>);
   };
 }

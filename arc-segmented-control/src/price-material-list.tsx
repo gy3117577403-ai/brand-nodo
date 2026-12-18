@@ -135,7 +135,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
           <SearchX/><strong>{data.items.length?"没有符合条件的物料":"暂无物料档案"}</strong>
           {!!data.items.length&&<Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>}
         </div>:list?
-          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange}
+          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={price}
             caption={priceLabels[kind]+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}
             top={memory.current.scope===scope?memory.current.top:0} onScroll={top=>{memory.current.top=top;}}
             onOpen={(id,trigger)=>{

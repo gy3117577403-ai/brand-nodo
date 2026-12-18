@@ -4,11 +4,11 @@ import { Badge } from "./arc/badge/badge";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import Tooltip from "./arc/tooltip/tooltip";
 import { Card } from "./arc/card/card";
-import { Thumbnail, tint } from "./mount-directory-parts";
+import { Thumbnail, GridPoster, posterKey, tint } from "./mount-directory-parts";
 import { Menu } from "./mount-directory-filters";
 import { targetName, type Entry } from "./price-list-data";
 import { Command, type Manager } from "./price-list-filters";
-import { assetUrl, type MaterialCatalog, type PriceRecord } from "./price-library-api";
+import type { MaterialCatalog, PriceRecord } from "./price-library-api";
 import { titleOf } from "./standard-config";
 import { MaterialProgress } from "./material-zone-controls";
 import { MaterialTags } from "./material-management";
@@ -24,7 +24,7 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
   const title=[p.name,p.code,p.specification].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined}>
     {manage&&<Checkbox aria-label={"选择 "+title} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}
-    <Thumbnail key={[p.id,p.revision,p.meshUrl,p.imageUrl].join("|")} item={p} preview={()=>preview(p)}/>
+    <Thumbnail key={posterKey(p)} item={p} preview={()=>preview(p)}/>
     <button type="button" className="md-name" title={title} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
       <strong>{p.name}</strong>{code&&(p.code||p.modelCode)&&<small>{p.code||p.modelCode}</small>}
     </button>
@@ -97,8 +97,7 @@ export function GridCard({row,manager:m,open,info,rate}:RowProps&Detail&{rate:Re
   const {p}=row;
   return <Card className="price-card" title={p.name} description={[p.code,p.specification].filter(Boolean).join(" · ")}
     media={<div className="price-cover">
-      {p.imageUrl?<img alt="" width={320} height={216} loading="lazy" decoding="async" src={assetUrl(p.imageUrl)}
-        srcSet={p.image2x?assetUrl(p.image2x)+" 2x":undefined}/>:<Box size={30}/>}
+      <GridPoster key={posterKey(p)} item={p}/>
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
     <div className="zone-card-row">{rate}<MaterialProgress item={p} info={info}/></div>

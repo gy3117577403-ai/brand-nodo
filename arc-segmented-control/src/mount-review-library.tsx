@@ -3,7 +3,9 @@ import {ArrowRight,Check,Flag,Maximize2,Minimize2,SearchX,ShieldCheck,X} from "l
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import Progress from "./arc/progress/progress";
-import Table,{type SortState} from "./arc/sortable-data-table/sortable-data-table";
+import type {SortState} from "./arc/sortable-data-table/sortable-data-table";
+import DirectoryTable from "./directory-table";
+import { recent, refreshSnapshot } from "./workspace-snapshot";
 import {errorText} from "./standard-config";
 import {loadLibrary,subjects,states,isMain,type RecordEntry,type Subject,type Data,type Dims} from "./mount-review";
 import {RuleDetail} from "./mount-review-detail";
@@ -49,18 +51,21 @@ export function MountReviewLibrary({open,close,start}:Props){
   const table=useRef<HTMLDivElement>(null);
   const memory=useRef({top:0,side:0,last:""});
   const again=useCallback(()=>{revive(n=>n+1);},[]);
-  useEffect(()=>{
+  const editing=useRef(false);
+  editing.current=!!(active||edit||item||busy||dirty);
+  useLayoutEffect(()=>{
     if(!open)return;
     const controller=new AbortController();
-    set(undefined);fail("");say("");ask(undefined);change(false);focus("");continuous(false);
-    loadLibrary(controller.signal).then(value=>{
-      if(controller.signal.aborted)return;
+    const warm=!initial.current?.id&&!reload?recent<Data>("mount-directory"):undefined;
+    fail("");say("");ask(undefined);change(false);focus("");continuous(false);
+    const initialise=(value:Data)=>{
       const prefs=read(value.directory);
       memory.current={last:prefs.last,top:prefs.top,side:prefs.side};
       filterBy(prefs.filter);fold(prefs.folded);sortBy(prefs.sort);
       set(value);
-      const list=subjects(value),target=initial.current;
+      const target=initial.current;
       if(target?.id){
+        const list=subjects(value);
         const match=list.find(q=>q.item.id===target.id&&q.scope===target.scope)??list.find(q=>q.item.id===target.id);
         if(match){
           const relevant=queueFor(list.filter(q=>isMain(q)===isMain(match)));
@@ -70,7 +75,20 @@ export function MountReviewLibrary({open,close,start}:Props){
         filterBy({...clearFilter,group:match&&!isMain(match)?"related":""});
         initial.current=undefined;
       }
-    }).catch(e=>{if(!controller.signal.aborted)fail(errorText(e));});
+    };
+    if(warm)initialise(warm);else set(undefined);
+    refreshSnapshot("mount-directory",loadLibrary,controller.signal).then(value=>{
+      if(controller.signal.aborted||warm===value)return;
+      if(!warm)initialise(value);
+      else if(!editing.current){
+        filterBy(old=>cleanFilter(old,value.directory));
+        set(value);
+      }
+    }).catch(e=>{
+      if(controller.signal.aborted)return;
+      if(warm&&editing.current){say(errorText(e));return;}
+      set(undefined);fail(errorText(e));
+    });
     return ()=>controller.abort();
   },[open,reload]);
   useEffect(()=>{
@@ -79,8 +97,9 @@ export function MountReviewLibrary({open,close,start}:Props){
   },[notice]);
   const list=useMemo(()=>data?subjects(data):[],[data]);
   const entry=list.find(q=>q.key===active);
-  const evidence=useEvidence(list,filter.advanced,reload);
-  const view=data?makeDirectory(list,data.directory,data.info,filter,evidence,sort):undefined;
+  const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
+  const view=useMemo(()=>data?makeDirectory(list,data.directory,data.info,filter,evidence,sort):undefined,
+    [data,list,filter,evidence,sort]);
   const selected=queue.indexOf(active);
   const following=selected<0?undefined:queue.slice(selected+1).find(key=>{
     const candidate=list.find(q=>q.key===key);
@@ -115,7 +134,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   useEffect(()=>{remember();},[active,remember]);
   const waiting=evidence.loading;
   useLayoutEffect(()=>{
-    if(active||!data||waiting||!table.current)return;
+    if(!open||active||!data||waiting||!table.current)return;
     const scroll=table.current.querySelector<HTMLElement>("div:has(> table)");
     const nav=table.current.closest(".md-main")?.querySelector<HTMLElement>("nav");
     if(nav)nav.scrollTop=memory.current.side;
@@ -126,7 +145,7 @@ export function MountReviewLibrary({open,close,start}:Props){
       const box=scroll.getBoundingClientRect(),item=last.getBoundingClientRect();
       if(item.top<box.top+36||item.bottom>box.bottom)scroll.scrollTop+=item.top-box.top-box.height/2;
     }
-  },[active,!!data,waiting]);
+  },[open,active,!!data,waiting]);
   function update(patch:Partial<Filter>){
     filterBy(old=>{
       const next={...old,...patch};
@@ -171,6 +190,7 @@ export function MountReviewLibrary({open,close,start}:Props){
           busy={busy} wait={wait} onDirty={change} refresh={again}/>:<section className="md-library">
           <Toolbar {...props}/>
           <div className="md-main" data-fold={small||undefined} onScrollCapture={e=>{
+            if(!open)return;
             const el=e.target as HTMLElement;
             if(el.tagName==="NAV")memory.current.side=el.scrollTop;
             else if(el.querySelector(":scope > table"))memory.current.top=el.scrollTop;
@@ -199,8 +219,8 @@ export function MountReviewLibrary({open,close,start}:Props){
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
                 !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update(clearFilter)}>清空筛选</Button></div>:
-                <Table rows={view.rows} rowKey="id" caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
-                  getSortLabel={label=>"按"+label+"排序"}
+                <DirectoryTable rows={view.rows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
+                  top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
                   columns={columns(view,filter,memory.current.last,s=>begin(s),preview,update,r=>begin(r.first))}/>}
               </div>
             </div>

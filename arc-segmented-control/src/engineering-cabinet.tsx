@@ -29,6 +29,7 @@ import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { FitStudio, LiveTrial } from "./fitting-studio";
 import { EngineeringAssembly, usePlateLocks } from "./engineering-assembly";
+import { recent } from "./workspace-snapshot";
 import { isAE } from "./fitting-layout";
 import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
@@ -77,7 +78,8 @@ export function CabinetEntry({ catalogHref, navigate }: {
   catalogHref: string;
   navigate: (href: string, replace?: boolean) => boolean;
 }) {
-  const [entries, setEntries] = useState<{ sales: ModelProject[]; local: ModelProject[] } | null>(null);
+  const [entries, setEntries] = useState<{ sales: ModelProject[]; local: ModelProject[] } | null>(
+    ()=>recent<Awaited<ReturnType<typeof getModelProjects>>>("projects",15000)??null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   const [creating, setCreating] = useState(false);

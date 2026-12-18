@@ -73,6 +73,13 @@
 .md-failure{padding:5px 18px;color:var(--warning)}
 .md-table{flex:1;min-height:0;position:relative;border-top:1px solid var(--md-rule)}
 .md-table>div:has(table){height:100%;border:none;border-radius:0}
+.md-table .md-window>div{height:100%;border:none;border-radius:0}
+.md-window div:has(>table){overflow-anchor:none}
+.md-window tbody::before,.md-window tbody::after{content:"";display:table-row;height:var(--nodo-before,0px)}
+.md-window tbody::after{height:var(--nodo-after,0px)}
+.md-window[data-pinned=first] tbody tr:first-child,
+.md-window[data-pinned=last] tbody tr:last-child{position:relative;top:var(--nodo-shift)}
+@media(max-width:620px){.md-window tbody::before,.md-window tbody::after{display:none}}
 .md-table div:has(>table){height:100%;overflow:auto;overscroll-behavior:contain;scroll-padding-top:38px;scrollbar-width:thin}
 .md-table table[role=table]{font-size:13px;--space-4:16px;--border-subtle:var(--md-rule)}
 .md-table thead{position:sticky;top:0;z-index:2}

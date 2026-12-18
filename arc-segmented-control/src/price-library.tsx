@@ -66,7 +66,8 @@ type PriceTarget = { id: string; version: string | null };
 function LibraryTab({ kind, toolbarHost, target }: {
   kind: PriceKind; toolbarHost: HTMLDivElement | null; target?: PriceTarget;
 }) {
-  const catalog = usePriceCatalog(kind);
+  // A versioned link must be resolved against the fresh catalogue.
+  const catalog = usePriceCatalog(kind, undefined, !target);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
   const [opened, setOpened] = useState(false);
@@ -250,7 +251,7 @@ function PriceLibrary({ kind, select, target }: {
   kind: PriceKind; select: (kind: PriceKind) => void; target?: PriceTarget;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
-  return <MaterialZoneProvider><div className="arc-workbench-theme price-library">
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(isModelKind(kind))||undefined}>
     <Tabs value={kind} onValueChange={(value) => select(value as PriceKind)} className="price-library-tabs">
       <div className="price-library-bar">
         <div className="price-tabs-slot">
@@ -260,7 +261,7 @@ function PriceLibrary({ kind, select, target }: {
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
-      {priceKinds.map((type) => <TabsContent key={type} value={type}>
+      {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
     </Tabs>
@@ -269,11 +270,20 @@ function PriceLibrary({ kind, select, target }: {
 
 export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) => void) {
   const root = createRoot(host);
+  let previous:PriceKind="accessory";
+  // The same trigger can report a change on both mouse-down and focus.
+  const switchTab=(next:PriceKind)=>{if(next!==previous)select(next);};
+  let page:React.ReactElement|null=null;
   return (active: boolean, route: URLSearchParams) => {
+    if(!active){page=null;previous="accessory";root.render(null);return;}
+    const review=route.get("library")==="mount-rules";
     const kind = priceKinds.find((type) => type === route.get("library")) ?? "accessory";
     const id = route.get("priceItem");
     const target = id && isModelKind(kind) ? { id, version: route.get("modelVersion") } : undefined;
-    root.render(active ? <><PriceLibrary kind={kind} select={select} target={target} />
-      <MountReviewLibrary open={route.get("library")==="mount-rules"} close={()=>select(kind)}/></> : null);
+    if(!review){
+      previous=kind;
+      page=<PriceLibrary kind={kind} select={switchTab} target={target}/>;
+    }
+    root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous)}/></>);
   };
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
+import { recent } from "./workspace-snapshot";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search } from "lucide-react";
@@ -21,7 +22,10 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
   const picking = !!context;
   const key = JSON.stringify([kind, quote, line, picking, model, series]);
   const [version, refresh] = useState(0);
-  const [data, setData] = useState<PriceList & { key: string; error?: string }>();
+  const [data, setData] = useState<(PriceList & { key: string; error?: string })|undefined>(()=>{
+    const value=!picking?recent<PriceList>("price:"+kind):undefined;
+    return value?{key,...value}:undefined;
+  });
 
   useEffect(() => {
     if (!isModelKind(kind)) return;
@@ -38,7 +42,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
     const request = new AbortController();
     const scope = picking ? { quote, line, model, series } : undefined;
     loadPrices(kind, scope, request.signal).then(
-      (value) => { if (!request.signal.aborted) setData({ key, ...value }); },
+      (value) => { if (!request.signal.aborted) setData(prev=>prev?.key===key&&prev.items===value.items?prev:{ key, ...value }); },
       (error) => {
         if (!request.signal.aborted) setData({ key, items: [], configured: true, canMaintain: false, canReadHistory: false,
           error: error instanceof Error ? error.message : "价格库暂不可用。" });

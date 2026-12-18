@@ -7,6 +7,7 @@ import {ModelViewer} from "./price-model-viewer";
 import {Status} from "./mount-review-detail";
 import {assetUrl,type PriceRecord} from "./price-library-api";
 import {readCabinetMesh} from "./engineering-cabinet-mesh";
+import {onSnapshotClear} from "./workspace-snapshot";
 import {partTitle} from "./part-review-data";
 import {labels,states} from "./mount-review";
 import type {Row,Entry,View,Filter} from "./mount-directory-data";
@@ -29,7 +30,36 @@ export function Cabinet({code,label}:{code:string;label:string}){
 
 // Missing or broken posters only. A small static isometric projection avoids a WebGL context per row.
 const cache=new Map<string,string>();
-const keyOf=(p:PriceRecord)=>[p.meshUrl,p.version,p.revision].join("|");
+onSnapshotClear(()=>cache.clear());
+export const posterKey=(p:PriceRecord)=>JSON.stringify([p.id,p.imageUrl,p.image2x,p.meshUrl,p.version,p.revision,p.fitting?.digest]);
+let pending=0;
+const queue=new Set<()=>void>();
+function drain(){
+  while(pending<3&&queue.size){
+    const run=queue.values().next().value!;
+    queue.delete(run);
+    run();
+  }
+}
+function readCover(blob:Blob){
+  return new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:boolean){
+  const source=large&&item.image2x?item.image2x:item.imageUrl;
+  if(!broken&&source){
+    try{
+      const response=await fetch(assetUrl(source),{signal,cache:"no-cache",priority:"low"});
+      if(response.ok&&response.headers.get("content-type")?.startsWith("image/"))
+        return readCover(await response.blob());
+    }catch{signal.throwIfAborted();}
+  }
+  return item.meshUrl?project(item,signal):"";
+}
 async function project(p:PriceRecord,signal:AbortSignal){
   const mesh=await readCabinetMesh(p.meshUrl!,signal);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
@@ -62,26 +92,55 @@ async function project(p:PriceRecord,signal:AbortSignal){
     ctx.fillStyle=ctx.strokeStyle="hsl(211 19% "+(34+light*49)+"%)";
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();ctx.fill();ctx.stroke();
   }
-  const url=canvas.toDataURL();
-  if(cache.size>=80)cache.delete(cache.keys().next().value!);
-  cache.set(keyOf(p),url);
-  return url;
+  return canvas.toDataURL();
+}
+
+function usePoster(item:PriceRecord,ref:React.RefObject<Element|null>,large=false){
+  const key=posterKey(item)+(large?"@2":"");
+  const [broken,fail]=useState(false);
+  const [url,set]=useState(()=>cache.get(key)??"");
+  useEffect(()=>{
+    if(url||(!item.meshUrl&&!item.imageUrl)||!ref.current)return;
+    const controller=new AbortController();
+    const run=()=>{
+      observer.disconnect();
+      pending++;
+      const {signal}=controller;
+      poster(item,signal,broken,large).then(image=>{
+        if(!image||signal.aborted)return;
+        if(image.length<512000){
+          cache.set(key,image);
+          let bytes=0;
+          for(const src of cache.values())bytes+=src.length;
+          for(const [id,src] of cache){
+            if(cache.size<=128&&bytes<=8*1024*1024)break;
+            cache.delete(id);bytes-=src.length;
+          }
+        }
+        set(image);
+      }).catch(()=>{}).finally(()=>{pending--;drain();});
+    };
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(e=>e.isIntersecting)){queue.delete(run);return;}
+      if(cache.has(key)){set(cache.get(key)!);return;}
+      queue.add(run);drain();
+    },{rootMargin:"64px 0px"});
+    observer.observe(ref.current);
+    return ()=>{observer.disconnect();queue.delete(run);controller.abort();};
+  },[item,url,broken,ref,key,large]);
+  return {url,onError:()=>{cache.delete(key);set("");fail(true);}};
+}
+export function GridPoster({item}:{item:PriceRecord}){
+  const ref=useRef<HTMLSpanElement>(null);
+  const {url,onError}=usePoster(item,ref,!!item.image2x&&window.devicePixelRatio>1);
+  return <span ref={ref} className="pc-grid-poster">
+    {url?<img alt="" width={320} height={216} src={url} decoding="async" onError={onError}/>:<Box size={30}/>}
+  </span>;
 }
 
 export function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
   const ref=useRef<HTMLButtonElement>(null);
-  const [url,set]=useState(()=>cache.get(keyOf(item))||(item.imageUrl?assetUrl(item.imageUrl):""));
-  useEffect(()=>{
-    if(url||!item.meshUrl||!ref.current)return;
-    const controller=new AbortController();
-    const observer=new IntersectionObserver(entries=>{
-      if(!entries.some(e=>e.isIntersecting))return;
-      observer.disconnect();
-      project(item,controller.signal).then(image=>{if(!controller.signal.aborted)set(image);}).catch(()=>{});
-    });
-    observer.observe(ref.current);
-    return ()=>{observer.disconnect();controller.abort();};
-  },[item,url]);
+  const {url,onError}=usePoster(item,ref);
   const title=partTitle(item);
   return <Tooltip side="right" content={<div className="md-zoom">
     {url?<img src={url} alt={title}/>:<BoxSelect/>}
@@ -89,7 +148,7 @@ export function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
   </div>}>
     <button type="button" ref={ref} className="md-thumb" aria-label={"预览 "+title}
       aria-disabled={!item.meshUrl} onClick={()=>{if(item.meshUrl)preview();}}>
-      {url?<img alt="" src={url} loading="lazy" decoding="async" onError={()=>set("")}/>:<Box/>}
+      {url?<img alt="" src={url} decoding="async" onError={onError}/>:<Box/>}
     </button>
   </Tooltip>;
 }
@@ -115,7 +174,7 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
       const p=r.p;
       const spec=p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
       return <div className="md-item" data-item={p.id} data-selected={r.cases.some(c=>c.key===selected)||undefined}>
-        <Thumbnail key={keyOf(p)+p.id} item={p} preview={()=>preview(p)}/>
+        <Thumbnail key={posterKey(p)} item={p} preview={()=>preview(p)}/>
         <button type="button" className="md-name" onClick={()=>open(r.first)}
           title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
           <strong>{r.title}</strong>

@@ -1,4 +1,5 @@
 import { upload } from "./work-progress";
+import { refreshSnapshot, clearWorkspaceSnapshots } from "./workspace-snapshot";
 import { workspaceApiOrigin, type Original, type Point, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
 import type { ModelKind, PriceRecord } from "./price-library-api";
 
@@ -429,6 +430,8 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
     throw new TypeError("暂时无法连接技术交接服务，请重试。");
   }
   const data = await result.json().catch(() => ({}));
+  if(result.status===401||result.status===403||result.ok&&body&&
+    (path==="/model-projects"||path.endsWith("/delete")))clearWorkspaceSnapshots();
   if (!result.ok) throw new Error(data.error || "技术交接暂时不可用。");
   return data;
 }
@@ -437,7 +440,7 @@ export const getEngineeringQueue = (signal?: AbortSignal) => request<Engineering
 
 const projectPath = (id: string) => "/model-projects/" + encodeURIComponent(id);
 export const getModelProjects = (signal: AbortSignal) =>
-  request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, signal);
+  refreshSnapshot("projects",s=>request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, s),signal);
 export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
 export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
