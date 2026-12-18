@@ -1,4 +1,6 @@
 import {useWork,type CameraState} from "./ae-workflow";
+import {adjustPose,reviewBase,type Changes} from "./review-pose";
+import {projectHandles} from "./review-handles";
 import { selectionPass, type Inspection } from "./assembly-highlight";
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
 import {enabled,limitAngles,spin,type Spot} from "./control-layout";
@@ -33,6 +35,7 @@ import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, t
 export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;
   contact?:import("./lock-clearance").Contact;previewPose?:import("./lock-motion").Pose;wide?:boolean};
 export type SceneProps = {
+  reviewPose?:{moves:Changes;camera:string;handles?:Parameters<typeof projectHandles>[0];onError:()=>void};
   spotlight?:Spotlight;
   inspection?:Inspection;
   hiddenTrial?:string[];
@@ -92,6 +95,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   let paths:T.Mesh[]=[], pathKey="";
   const colors=selectionPass();
   let closeUp=false;
+  const originals=new Map<string,()=>void>();
   const shape=(m:Mount)=>m.pose?JSON.stringify(m.material.fitting?.datum):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
@@ -112,6 +116,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     focus = undefined;
     pan.set(0,0,0);
     if(props.sample){az=props.sample.rear?Math.PI-.3:.23;pitch=.12;}
+    if(props.reviewPose){
+      const mode=props.reviewPose.camera;
+      if(mode==="rear"){az=Math.PI+.37;pitch=.22;}
+      if(mode==="top"){az=.82;pitch=.49;}
+      if(mode==="side"){az=Math.PI/2-.14;pitch=.1;}
+      if(mode==="bottom"){az=.55;pitch=-.38;}
+      if(mode==="front"){az=0;pitch=0;}
+      return;
+    }
     if(props.controls){
       const {mode,active,plan}=props.controls;
       if(mode==="marks"){az=0;pitch=-Math.PI/2+.00001;}
@@ -307,7 +320,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     for(const m of props.mounts) {
       const object=pieces.get(m.id)?.object;
       if(!object)continue;
+      if(props.reviewPose)originals.get(m.id)?.();
       drive(object,m,spec,pose.release,props.trial);
+      const correction=props.reviewPose?.moves[m.id];
+      if(correction)adjustPose(object,correction);
       flagContact(object,hit?.id===m.id||hit?.other===m.id);
     }
     if(spec.structure?.panels?.config.lock.drive)base.getObjectByName("ms830-drive")?.userData.slide(pose.release);
@@ -449,6 +465,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    if(props.reviewPose?.handles&&box&&selected){
+      const host=pieces.get(selected.id)?.object.parent;
+      if(host)projectHandles(props.reviewPose.handles,box,host,point,w,h);
+    }
     const mark=highlight&&props.spotlight?.review&&!props.spotlight.clear&&props.spotlight.showMark!==false;
     target.hidden=!mark;
     if(mark&&highlight){
@@ -515,6 +535,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   }
   function setProps(next: StageInput) {
     const old = props;
+    if(old.reviewPose){
+      originals.forEach(restore=>restore());
+      originals.clear();
+    }
     props = next;
     const { spec, cabinet, mounts, selected } = props;
     if(old.hiddenTrial?.length&&base){
@@ -594,6 +618,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       locate(piece.object, m, spec, !props.inspection&&(selected?.id === m.id || !!coupled));
       const swing=props.innerView??props.controls?.swing;
       if(m.inner&&swing)placeInner(piece.object,m.inner,swing);
+      if(props.reviewPose)originals.set(m.id,reviewBase(piece.object,m));
     }
     if(props.insideView){
       for(const m of mounts){
@@ -725,6 +750,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(closeUp){magnification=1;pan.set(0,0,0);}
       closeUp=false;
     }
+    if(props.reviewPose && old.reviewPose?.camera!==props.reviewPose.camera)home();
     if(props.inspection&&props.inspection.focus!==old.inspection?.focus){
       closeUp=true;pan.set(0,0,0);magnification=1;
     }
@@ -1052,6 +1078,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     focus() {
       const m = props.selected;
       if (!m) return;
+      if(props.reviewPose){closeUp=!closeUp;magnification=1;pan.set(0,0,0);draw(true);return;}
       if(m.interior){
         const face=m.interior.position.face,detail=!focus;
         home();
@@ -1105,7 +1132,7 @@ export function FittingStage(props: SceneProps) {
   const section=useRef<HTMLCanvasElement>(null);
   const marks=useRef<HTMLDivElement>(null);
   const [inspect,setInspect]=useState<{id:string;side:LockView}>();
-  const lock=props.spotlight?undefined:kindOf(props.selected);
+  const lock=props.spotlight||props.reviewPose?undefined:kindOf(props.selected);
   const view=lock && inspect?.id===props.selected?.id ? inspect?.side??"whole" : "whole";
   const [request,aim]=useState(0);
   const [trial,setTrial]=useState(defaultMotion);
@@ -1122,10 +1149,11 @@ export function FittingStage(props: SceneProps) {
   const [error,setError] = useState(false);
   useLayoutEffect(() => {
     try { live.current = renderStage(canvas.current!,overlay.current!,section.current!,input,setReading,marks.current!); }
-    catch { setError(true); }
+    catch { setError(true); props.reviewPose?.onError(); }
     return () => { live.current?.dispose(); live.current=null; };
   }, []);
-  const memory=useWork()?.camera;
+  const work=useWork();
+  const memory=props.reviewPose?undefined:work?.camera;
   useLayoutEffect(()=>{
     if(!memory||!props.inspection)return;
     memory.capture=()=>live.current!.capture();

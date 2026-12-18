@@ -21,6 +21,7 @@ const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=awa
 const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
+const {reviewBase,adjustPose}=await import("../arc-segmented-control/src/review-pose.ts");
 const inside=await import("../arc-segmented-control/src/interior-layout.ts");
 const {insideMarkers}=await import("../arc-segmented-control/src/interior-geometry.ts");
 const doors=await import("../arc-segmented-control/src/inner-door-layout.ts");
@@ -1283,6 +1284,32 @@ test("Lifting eye follows the top plate on both axes, with one bore per assembly
   const next=dragFixing(config,input.spec,mounts[1].fix,520,163,true);
   assert.deepEqual(next.ring.points.map(p=>[p.a,p.b]),[[80,0],[80,0]]);
   assert.equal(liveStation(input.spec,next,mounts[0].fix,1,[]).x,300);
+});
+
+test("Review turns the actual welded roof around its centre and restores the unmodified assembly",()=>{
+  const item=make(outfitCodes.weld,outfitCodes.weld);
+  const data=sheet([[item]],{depth:300});
+  const roof={kind:"weld",index:0,item:item.id,face:"top",gauge:1.5,width:610,depth:320,
+    height:54.63,front:0,pitchX:559,pitchY:170,issue:"",points:[]};
+  data.fixingPlan={stations:[],settings:defaultFixing,wrap:1.5,outfit:{parts:[roof]}};
+  const {mounts:[m],spec}=planAssembly(data,[item]);
+  const mesh=accessory({parts:[]},m,spec);
+  locate(mesh,m,spec,false);
+  const original=JSON.stringify(data);
+  const restore=reviewBase(mesh,m);
+  const pivot=mesh.userData.reviewPivot;
+  assert.ok(Math.abs(pivot.x-300)<.01 && Math.abs(pivot.y-160)<.01, JSON.stringify(pivot));
+  const eave=mesh.children[0],edge=eave.getWorldPosition(pivot.clone());
+  for(let i=0;i<5;i++){
+    adjustPose(mesh,[0,5,0,0,0,2]);
+    const turned=eave.getWorldPosition(pivot.clone());
+    assert.ok(Math.abs(turned.y+edge.y-325)<.01);
+    assert.ok(Math.abs(turned.z-edge.z)<.01);
+    restore();
+    assert.ok(edge.distanceTo(eave.getWorldPosition(pivot.clone()))<1e-8);
+  }
+  assert.equal(JSON.stringify(data),original);
+  disposeTree(mesh);
 });
 
 test("Plinth and rain roof follow the body, preserve bores and reassemble without drift",()=>{

@@ -9,6 +9,7 @@ import type { QuoteHistoryProps } from "./home-quote-followup";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { MaterialDetail } from "./material-management";
+import {MountReviewLibrary} from "./mount-review-library";
 import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
 import { QuotePriceLibrary } from "./price-experience";
@@ -259,6 +260,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   const root = createRoot(host);
   return (active: boolean, tab: string | null) => {
     const kind = tab === "quotes" && getQuoteHistory ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
-    root.render(active ? <PriceLibrary kind={kind} select={select} getQuoteHistory={getQuoteHistory} /> : null);
+    root.render(active ? <><PriceLibrary kind={kind} select={select} getQuoteHistory={getQuoteHistory} />
+      <MountReviewLibrary open={tab==="mount-rules"} close={()=>select(kind)}/></> : null);
   };
 }

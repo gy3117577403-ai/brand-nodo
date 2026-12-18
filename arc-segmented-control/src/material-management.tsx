@@ -16,6 +16,7 @@ import { StandardPreview } from "./standard-preview";
 import { BomStudio } from "./bom-studio";
 import {DefinitionStudio} from "./definition-studio";
 import { FitStudio } from "./fitting-studio";
+import {MountReviewLibrary} from "./mount-review-library";
 import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
 
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
@@ -71,6 +72,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [simulation, setSimulation] = useState(false);
   const [definition,define]=useState(false);
   const [trial,setTrial] = useState(false);
+  const [review,showReview]=useState(false);
   const [batch, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -153,6 +155,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           {definition&&<DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
+          {!picking&&<><Button size="sm" variant="secondary" type="button" onClick={()=>showReview(true)}><ListChecks size={16}/>装配规则库</Button>
+            <MountReviewLibrary open={review} close={()=>showReview(false)}/></>}
           {trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
@@ -208,6 +212,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
 }
 
 export function MaterialDetail({ data, item: original, done }: { data: Data; item: PriceRecord; done: (text: string) => void }) {
+  const [review,showReview]=useState(false);
   const [opened, setOpened] = useState(false);
   const [definition,define]=useState(false);
   const item = data.items.find(i => i.id === original.id) ?? original;
@@ -221,6 +226,10 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
     {data.canManage && data.materialCatalog && <>
       {!data.picking&&<Button type="button" variant="secondary" size="sm" onClick={()=>define(true)}>装配定义</Button>}
+      {!data.picking&&inZone(item,data.materialCatalog,"AE")&&<>
+        <Button type="button" variant="secondary" size="sm" onClick={()=>showReview(true)}>核对装配规则</Button>
+        {review&&<MountReviewLibrary open start={{id:item.id}} close={()=>showReview(false)}/>}
+      </>}
       {definition&&<DefinitionStudio kind={item.kind as ModelKind} item={item} close={()=>define(false)} saved={s=>{define(false);done(s);}}/>}
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpened(true)}>管理物料</Button>
       {opened && <ManageDialog job={{ rows: [item], action: "scope" }} items={data.items} info={data.materialCatalog}

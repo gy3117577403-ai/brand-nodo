@@ -8,6 +8,7 @@ import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } f
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { MaterialDetail } from "./material-management";
+import {MountReviewLibrary} from "./mount-review-library";
 import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
 import {
@@ -271,6 +272,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: PriceKind) =
     const kind = priceKinds.find((type) => type === route.get("library")) ?? "accessory";
     const id = route.get("priceItem");
     const target = id && isModelKind(kind) ? { id, version: route.get("modelVersion") } : undefined;
-    root.render(active ? <PriceLibrary kind={kind} select={select} target={target} /> : null);
+    root.render(active ? <><PriceLibrary kind={kind} select={select} target={target} />
+      <MountReviewLibrary open={route.get("library")==="mount-rules"} close={()=>select(kind)}/></> : null);
   };
 }

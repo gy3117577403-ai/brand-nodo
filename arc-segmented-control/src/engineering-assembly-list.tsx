@@ -4,6 +4,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {inner} from "./inner-door-layout";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
+import {MountReviewLibrary} from "./mount-review-library";
 import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
 import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
 import type {BomRow,Sheet} from "./bom-data";
@@ -138,6 +139,7 @@ function describeEntry(row:BomRow,p:Props):Entry {
 }
 
 export function AssemblyList(p:Props){
+  const [reviewId,openRule]=useState("");
   const {editor,sheet,records,mounts,active,group,select,hover,mode,modeTo,locate,foam,adjust,linked,disabled,panels}=p;
   const [action,ask]=useState<Operation>();
   const [expanded,expand]=useState(false);
@@ -294,6 +296,9 @@ export function AssemblyList(p:Props){
     multi?(current.hardware==="hinge"&&loops===2?"每扇 "+entry.parts.length/2+" 个":
     "共 "+entry.parts.length+" 处"):current?assemblySide(current):entry?.id==="diagram"?"图纸试装":row?.specification;
   const list=<>
+    {reviewId&&<MountReviewLibrary open start={{id:reviewId,scope:sheet.spec.model==="AE-101"?"AE-101:"+sheet.spec.hinge:sheet.spec.model,
+      dims:{width:sheet.spec.width,height:sheet.spec.height,depth:sheet.spec.depth}}}
+      close={()=>openRule("")}/>}
     <div className="asm-title"><strong>装配清单</strong>
       <div className="asm-count" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
       {p.links&&<ConfigMenu>{d&&fit.mode&&<div className="fr-switch"><span>装配与开孔检查</span>
@@ -316,6 +321,8 @@ export function AssemblyList(p:Props){
       {entries.map(e=>{
         const selected=e===entry;
         const actions=[...viewActions(e),...editActions(e)];
+        const material=e.row?.id??e.parts[0]?.material.id;
+        if(material)actions.push({label:"核对装配规则",run:()=>openRule(material)});
         if(selected&&adjust&&current&&d)actions.push({label:"调整位置",run:()=>adjust(current)});
         if(e.lock&&e.row&&rowLock&&rods.length)actions.push({label:"查看锁杆",run:()=>select(rods[0].target)});
         const master=owner(e);
