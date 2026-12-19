@@ -1,11 +1,12 @@
 import { WorkProgress } from "./task-center";
 import {useEffect,useState} from "react";
-import {Check,ChevronRight,CircleOff,RefreshCw,Minus,Plus} from "lucide-react";
+import {ChevronRight,Minus,Plus} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
-import type {LockKind} from "./panel-layout";
+import {isDrawingLock,type LockOption} from "./assembly-locks";
+import {LockPicker,lockSummary} from "./assembly-lock-picker";
 import type {BomRow,Sheet} from "./bom-data";
 import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
   type Removal,type CabinetEditor} from "./assembly-choices";
@@ -20,29 +21,10 @@ export type Operation=
 import {trialFixings} from "./fixing-layout";
 const titles={lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
-export const variants:[LockKind,number,string,string][]=[
-  ["stock",1,"随规格","按本柜规则选锁"],["none",1,"本柜不装锁","改尺寸也不装"],
-  ["MS813",1,"MS813","单锁"],["MS813",2,"MS813","上下双锁"],
-  ["MS821",1,"MS821","大锁与上下杆"],["MS705",1,"MS705","图纸试装"],
-  ["MS713-C",1,"MS713-C","图纸试装"],["MS830",1,"MS830","图纸试装"]
-];
 
-function LockIcon({kind,count}:{kind:LockKind;count:number}){
-  if(kind==="stock")return <RefreshCw/>;
-  if(kind==="none")return <CircleOff/>;
-  const small=kind==="MS813";
-  return <svg viewBox="0 0 32 44" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-    {kind==="MS821"&&<path d="M16 1v42"/>}
-    {(count===2?[10,34]:[22]).map(y=><g key={y} transform={"translate(16 "+y+")"}>
-      <rect x={small?-8:-6} width={small?16:12} y={small?-8:-15} height={small?16:30}
-        rx={small?2:5} fill="var(--asm-card,#fff)" strokeDasharray={small||kind==="MS821"?undefined:"3 2"}/>
-      <circle cy={small?0:-8} r="3"/>{!small&&<path d="M0 -1v10" strokeWidth="3" strokeLinecap="round"/>}
-    </g>)}
-  </svg>;
-}
-
-export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
-  editor:CabinetEditor;action:Operation;sheet:Sheet;select:(id:string)=>void;close:()=>void;onDeleted:(name:string)=>void;
+export function AssemblyActions({editor,action,sheet,records,variants,select,close,onDeleted,restoreLockFocus}:{
+  editor:CabinetEditor;action:Operation;sheet:Sheet;records:PriceRecord[];variants:LockOption[];
+  select:(id:string)=>void;close:()=>void;onDeleted:(name:string)=>void;restoreLockFocus:()=>void;
 }){
   const d=editor.draft!;
   const row="row" in action?action.row:undefined;
@@ -51,6 +33,7 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
   const [choice,choose]=useState<string|undefined>(action.type==="lock"?action.variant:undefined);
   const [all,setAll]=useState(false);
   const type=action.type;
+  const variant=type==="lock"?variants.find(v=>v.value===choice):undefined;
   const foam=!!sheet.linkage?.settings.foam;
   const deleting=type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
   const removal=type==="remove"&&!!row&&isLock(row.code);
@@ -69,9 +52,8 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
       case "stock":return lockPatch(sheet,d,"stock");
       case "foam":return {assemblyOptions:{...d.assemblyOptions,foam:!foam}};
       case "lock":{
-        if(choice===undefined)return;
-        const [kind,n]=variants[+choice];
-        return lockPatch(sheet,d,kind,n);
+        if(variant)return lockPatch(sheet,d,variant.kind,variant.count);
+        return;
       }
       case "restore":return restoreRow(d,action.entry);
       case "remove":return removal?lockPatch(sheet,d,all?"none":"stock",1,all?undefined:action.row.id):
@@ -84,7 +66,8 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
   }
   const patch=plan();
   const [preview,setPreview]=useState<{key:string;sheet?:Sheet;error?:string}>();
-  const key=JSON.stringify([editor.project,d,patch]);
+  const [attempt,retry]=useState(0);
+  const key=JSON.stringify([editor.project,d,patch,attempt]);
   useEffect(()=>{
     if(!patch)return;
     const controller=new AbortController(),{signal}=controller;
@@ -102,17 +85,22 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
     after?.fixingPlan?.issues[0]||(after?.structurePlan?.panels?.pending.length?"图纸孔组需技术核对":"");
   const target=action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
   const title=deleting?"删除 "+target+"？":type==="foam"?"恢复发泡条":titles[type];
-  const summary=deleting?"只从本柜删除，原物料和价格保留。":row?.name??(type==="lock"?"当前 "+lockLabel(sheet)+(lockMode(sheet)==="stock"?" · 随规格":" · 手动"):
+  const summary=deleting?"只从本柜删除，原物料和价格保留。":row?.name??(type==="lock"?lockSummary(sheet):
     action.type==="restore"?action.entry.label:sheet.spec.model+" · "+sheet.spec.width+" × "+sheet.spec.height+" × "+sheet.spec.depth+" mm");
   const changed=type!=="quantity"||+qty*qtyStep!==row?.perUnit;
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
-    <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog asm-dialog" title={title} description={summary}>
+    <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog asm-dialog" data-lock-picker={type==="lock"||undefined}
+      closeLabel={type==="lock"?"关闭选择门锁":undefined} title={title} description={summary}
+      onOpenAutoFocus={e=>{
+        if(type!=="lock"||!(e.target instanceof HTMLElement))return;
+        const button=e.target.querySelector<HTMLElement>('.asm-lock-list button[aria-pressed=true]')??
+          e.target.querySelector<HTMLElement>('.asm-lock-list button[data-current]');
+        if(button){e.preventDefault();button.focus({preventScroll:true});}
+      }}
+      onCloseAutoFocus={e=>{if(type==="lock"){e.preventDefault();restoreLockFocus();}}}>
       <div className="asm-body">
-        {type==="lock"&&<div className="asm-variants" role="group" aria-label="锁型">
-          {variants.map(([kind,n,label,caption],i)=><button key={i} type="button" onClick={()=>choose(String(i))}
-            aria-pressed={choice===String(i)}><LockIcon kind={kind} count={n}/><span><b>{label}</b><small>{caption}</small></span>
-            {choice===String(i)&&<Check/>}</button>)}
-        </div>}
+        {type==="lock"&&<LockPicker sheet={sheet} records={records} variants={variants}
+          preview={choice===undefined?sheet:after} choice={variant} choose={choose} error={result?.error}/>}
         {removal&&<div className="asm-variants" role="group" aria-label="删除范围">
           <button type="button" onClick={()=>setAll(false)} aria-pressed={!all}><span><b>仅删除当前型号</b><small>换规格仍按规则选其他锁</small></span></button>
           <button type="button" onClick={()=>setAll(true)} aria-pressed={all}><span><b>本柜不装锁</b><small>改尺寸也不装锁和锁杆</small></span></button>
@@ -128,10 +116,12 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
           {qtyStep===2&&<span>双门共 {+qty*2} 件</span>}
         </div>}
         {type==="reset"&&<p>按当前规格重算标配，清除手动选配与装配定位，包括自定义门板和进线设置。保留板材和手动孔。</p>}
-        {type==="lock"&&choice&&+choice>=5&&<p>按图纸试装，配套件待核价。加工前仍需核对图纸孔组。</p>}
         {(type==="lock"||removal||type==="stock")&&Object.keys(d.lockRules??{}).length>0&&<p>换型会按新锁重算位置和自动孔。请重新核对原来的手动定位。</p>}
         <div className="asm-impact" role="status">
-          {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":"选择后预览本柜变化":
+          {variant&&isDrawingLock(variant.kind)&&<p>配套件待核价，加工前需核对图纸孔组。</p>}
+          {type==="lock"&&after?.spec.model==="AE-202"&&after.lockPlan?.some(l=>l.kind==="MS813")&&!risk&&
+            <p>小方锁装在右侧主动门，开孔前需逐把核对中缝锁扣。</p>}
+          {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":type==="lock"?"选择锁型可预览装配与开孔变化，应用后才会修改本柜。":"选择后预览本柜变化":
             !after?<WorkProgress label="正在核对装配与开孔…" delayed />:<>
             <strong>本柜变化</strong>
             {type==="vent"&&<span>移除 {target} × 1 组</span>}
@@ -139,6 +129,7 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
             {risk&&<p className="mat-warning">{risk}</p>}
             {d.holes.length>0&&<small>保留 {d.holes.length} 个手动孔</small>}
           </>}
+          {type==="lock"&&result?.error&&<Button type="button" size="sm" variant="secondary" onClick={()=>retry(n=>n+1)}>重新核对</Button>}
         </div>
       </div>
       <footer><Button type="button" variant="secondary" onClick={close}>取消</Button>
@@ -150,7 +141,7 @@ export function AssemblyActions({editor,action,sheet,select,close,onDeleted}:{
           }else if(type==="reset")select("");
           else if(type==="lock"||type==="stock"){
             const kind=lockMode(after);
-            select(["MS705","MS713-C","MS830"].includes(kind)?"diagram":after.lockPlan?.[0]?.id??"");
+            select(isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
           }
           editor.apply(patch);close();
         }}>

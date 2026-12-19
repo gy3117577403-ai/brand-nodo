@@ -44,6 +44,8 @@ const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
 const smart=await import("../arc-segmented-control/src/ae-smart.ts");
 const layoutAdvice=await import("../arc-segmented-control/src/ae-layout-advice.ts");
 const {choice,exchange,selection,exchangeSteps}=await import("../arc-segmented-control/src/ae-choice.ts");
+const {lockOptions,installedLock,isDrawingLock}=await import("../arc-segmented-control/src/assembly-locks.ts");
+const {catalogLock,drawingLock}=await import("../arc-segmented-control/src/assembly-lock-model.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -64,6 +66,75 @@ function sheet(items,params={}) {
 
 const tube=make("30209000002");
 const double={...spec,model:"AE-202",width:1000,height:1100,hinge:"both"};
+test("Lock picker matches AE family, door hand, cabinet range and material without treating standard height as a ban",()=>{
+  const zinc={...small,targets:["AE"]},plastic={...big,targets:["AE-202"]};
+  const stainless={...small,targets:["AE-101"],id:"inox",modelCode:"JN-MS813-STAINLESS"};
+  const catalog=[zinc,plastic,stainless];
+  const list=(s,items=catalog)=>lockOptions(sheet([],{material:"steel",...s}),items).map(o=>o.value);
+  const trial=["MS705","MS713-C","MS830","stock","none"];
+  assert.deepEqual(list(spec),["MS813","MS813-pair",...trial]);
+  assert.deepEqual(list(double),["MS813","MS813-pair","MS821",...trial]);
+  assert.deepEqual(list({...double,material:"stainless"}),trial);
+  assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...trial]);
+  assert.deepEqual(list({...spec,model:"other"}),[]);
+  const rules={...zinc.fitting.rules,"AE-101:left":{...initialRule("lock"),maxHeight:800}};
+  const restricted={...zinc,fitting:{...zinc.fitting,rules}};
+  assert.equal(list({...spec,hinge:"left"},[restricted])[0],"MS813");
+  assert.deepEqual(list({...spec,height:801,hinge:"left"},[restricted]),trial);
+  assert.equal(list({...spec,height:801},[restricted])[0],"MS813");
+});
+test("Lock picker excludes duplicates, reference models, inactive rules and mismatched article identities",()=>{
+  const match={...big,targets:["*"]};
+  const has=items=>lockOptions(sheet([],{material:"steel"}),items).some(v=>v.kind==="MS821");
+  assert.ok(has([match]));
+  assert.ok(!has([match,{...match,id:"duplicate"}]));
+  for(const patch of [{selectable:false},{applicable:false},{meshUrl:null},{code:small.code},
+    {modelCode:big.modelCode+"-copy"},{fitting:{...big.fitting,rules:{"AE-101":{enabled:false}}}},
+    {standard:{rules:[{target:"AE",variant:"steel"},{target:"AE-101",variant:"stainless"}]}}]){
+    assert.ok(!has([{...match,...patch}]),JSON.stringify(patch));
+  }
+});
+test("Lock picker reads the effective BOM for stock, double, drawing and no-lock previews",()=>{
+  assert.equal(installedLock(sheet([[small,1,1],[big]])).kind,"MS821");
+  assert.equal(installedLock(sheet([[small,2]])).count,2);
+  assert.equal(installedLock(sheet([])).kind,"none");
+  for(const kind of Object.keys(panels.drawings.templates)){
+    const drawing={...sheet([]),structurePlan:{config:{panels:{lock:{kind}}}}};
+    assert.ok(isDrawingLock(installedLock(drawing).kind));
+    const group=drawingLock(kind);
+    const profiles=group.children.filter(c=>c.name==="图纸孔型");
+    const holes=panels.drawings.templates[kind];
+    assert.equal(profiles.length,holes.length);
+    profiles.forEach(({geometry},i)=>{
+      geometry.computeBoundingBox();
+      const {min,max}=geometry.boundingBox;
+      const {width,height,diameter,dy}=holes[i];
+      assert.ok(Math.abs(max.x-min.x-(width??diameter))<.01);
+      assert.ok(Math.abs(max.z-min.z-(height??diameter))<.01);
+      assert.ok(Math.abs((max.z+min.z)/2-dy)<.01);
+    });
+    disposeTree(group);
+  }
+});
+test("Lock picker shows both unscaled bodies with the actual hand and leaves the original mesh untouched",()=>{
+  const mesh={parts:[{name:"R_锁面壳",vertices:[[0,0,0],[3,0,0],[0,10,0]],triangles:[[0,1,2]]}]};
+  const before=JSON.stringify(mesh);
+  for(const hinge of ["left","right"]){
+    const plan=planAssembly(sheet([[small,2]],{hinge}),[small]);
+    const pair=catalogLock(mesh,plan.mounts,plan.spec);
+    assert.equal(pair.children.length,2);
+    assert.ok(pair.children[0].position.z>pair.children[1].position.z);
+    for(const [i,lock] of pair.children.entries()){
+      const installed=accessory(mesh,plan.mounts[i],plan.spec);
+      locate(installed,plan.mounts[i],plan.spec,false);
+      assert.ok(installed.quaternion.angleTo(lock.quaternion)<1e-6);
+      assert.deepEqual(lock.scale.toArray(),[1,1,1]);
+      disposeTree(installed);
+    }
+    disposeTree(pair);
+  }
+  assert.equal(JSON.stringify(mesh),before);
+});
 test("AE assembly decisions are per instance and depend on the two poses and the cabinet",()=>{
   const review=sheet([[a4,2]]);
   const pair=planAssembly(review,[a4]);

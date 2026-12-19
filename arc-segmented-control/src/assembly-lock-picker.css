@@ -1,0 +1,130 @@
+.asm-dialog.eng-config-dialog.arc-workbench-theme[data-lock-picker] {
+  width:min(840px,calc(100vw - 28px));
+}
+.asm-dialog[data-lock-picker] p[id] {text-wrap:balance}
+.asm-dialog[data-lock-picker] .asm-body {
+  grid-template-columns:minmax(0,1fr);
+  max-height:max(125px,calc(100dvh - 225px));
+  overscroll-behavior:contain;
+}
+.asm-lock-picker {
+  display:grid;
+  grid-template-columns:minmax(285px, .83fr) minmax(0,1.25fr);
+  gap:20px;
+  color:var(--foreground);
+}
+.asm-lock-picker button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  padding:0 9px;
+  min-width:0;
+  min-height:44px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--surface-raised);
+  color:inherit;
+  font:inherit;
+  font-size:13px;
+  line-height:1.4;
+  cursor:pointer;
+}
+.asm-lock-picker button:hover:not(:disabled) {background:var(--surface-muted);border-color:var(--accent)}
+.asm-lock-picker button:focus-visible {outline:2px solid var(--focus-outline);outline-offset:2px}
+.asm-lock-picker button:disabled {cursor:default;opacity:.48}
+.asm-lock-picker button[aria-pressed="true"],
+.asm-lock-picker button[aria-pressed="true"]:hover:not(:disabled) {
+  border-color:var(--accent);
+  box-shadow:inset 0 0 0 1px var(--accent);
+  color:var(--accent);
+  background:var(--selected);
+}
+.asm-lock-picker button svg {width:16px;height:16px;flex:none}
+.asm-lock-picker b, .asm-lock-picker strong {font-weight:600}
+.asm-lock-list {display:grid;gap:18px;align-content:start}
+.asm-lock-list>div {display:grid;gap:8px}
+.asm-lock-list strong {grid-column:1/-1;font-size:13px;line-height:20px}
+.asm-lock-options button {justify-content:flex-start;padding:0 14px;min-height:52px;gap:10px;font-size:14px}
+.asm-lock-options b {font-variant-numeric:tabular-nums}
+.asm-lock-options span {margin-right:auto;color:var(--text-secondary);font-size:13px}
+.asm-lock-options small {
+  color:var(--eng-operation,var(--accent));
+  background:var(--eng-operation-fill,var(--selected));
+  padding:2px 7px;
+  border-radius:5px;
+  font-size:12px;
+}
+.asm-lock-drawings {grid-template-columns:1fr 1.12fr 1fr}
+.asm-lock-modes {grid-template-columns:1fr 1.2fr;border-top:1px solid var(--border-subtle);padding-top:15px}
+.asm-lock-list .asm-lock-modes b {font-weight:500}
+.asm-lock-view {
+  display:grid;
+  grid-template-rows:auto minmax(205px,1fr) auto 25px;
+  min-height:0;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:radial-gradient(ellipse at center,var(--surface-raised),var(--surface-muted));
+}
+.asm-lock-heading {padding:13px 15px 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px}
+.asm-lock-heading b {font-size:15px}
+.asm-lock-heading span, .asm-lock-view small {font-size:12px;color:var(--text-secondary)}
+.asm-lock-stage {position:relative;min-width:0}
+.asm-lock-stage canvas {
+  position:absolute;
+  inset:0;
+  display:block;
+  width:100%;
+  height:100%;
+  touch-action:none;
+  cursor:grab;
+}
+.asm-lock-stage canvas:active {cursor:grabbing}
+.asm-lock-stage canvas[aria-hidden="true"] {visibility:hidden;pointer-events:none}
+.asm-lock-message {
+  position:absolute;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  align-items:center;
+  justify-content:center;
+  padding:12px;
+  font-size:13px;
+  color:var(--text-secondary);
+}
+.asm-lock-tools {display:flex;justify-content:center;gap:6px;padding:3px 0}
+.asm-lock-tools button {min-width:38px;min-height:36px}
+.asm-lock-tools button:nth-child(3) {margin-left:6px}
+.asm-lock-view small {align-self:center;text-align:center}
+.asm-dialog[data-lock-picker] .asm-impact {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  align-content:center;
+  gap:4px 16px;
+  min-height:70px;
+}
+.asm-dialog[data-lock-picker] .asm-impact p {flex-basis:100%}
+@media (pointer:coarse) {
+  .asm-lock-tools button {min-width:44px;min-height:44px}
+}
+@media (max-width:690px) {
+  .asm-lock-picker {grid-template-columns:minmax(0,1fr);gap:12px}
+  .asm-lock-view {grid-row:1;grid-template-rows:auto clamp(138px,20dvh,200px) auto 22px}
+  .asm-lock-heading {padding:8px 10px 0;gap:2px 7px}
+  .asm-lock-list {gap:9px}
+  .asm-lock-list>div {gap:5px}
+  .asm-lock-options {grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
+  .asm-lock-options button {flex-direction:column;justify-content:center;padding:6px 1px;gap:2px}
+  .asm-lock-options span {margin:0;font-size:12px}
+  .asm-lock-options button svg,.asm-lock-options small {display:none}
+  .asm-lock-options p {grid-column:1/-1}
+  .asm-dialog[data-lock-picker] .asm-impact {gap:2px 9px;padding:8px 10px}
+  .asm-lock-modes {padding-top:8px}
+  .asm-lock-picker button {padding-inline:4px}
+  .asm-lock-tools {gap:4px}
+  .asm-lock-tools button {min-width:40px}
+  .asm-lock-tools button:nth-child(3) {margin-left:2px}
+  .asm-lock-picker button[aria-pressed="true"] b {text-decoration:underline;text-underline-offset:3px}
+}

@@ -4,6 +4,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {inner} from "./inner-door-layout";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
+import {lockOptions} from "./assembly-locks";
 import {MountReviewLibrary} from "./mount-review-library";
 import {MountUpdates} from "./mount-updates";
 import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
@@ -271,6 +272,7 @@ export function AssemblyList(p:Props){
     return e.row?.innerFollower?entries.find(v=>v.row?.code===inner.codes.leaf):entries.find(v=>v.lock);
   }
   const edits=entry?editActions(entry).filter(a=>a.label!=="更换锁型"):[];
+  const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,records):[];
   const parent=entry&&owner(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
   useEffect(()=>{
@@ -370,7 +372,7 @@ export function AssemblyList(p:Props){
       {parent&&<div className="asm-pair"><span>随主件联动</span>
         <button type="button" onClick={()=>select(parent.target,parent.parts.length>1)}>{parent.name}</button>
       </div>}
-      {entry.lock&&mayEdit&&!p.positioning&&<LockChoice value={lockLabel(sheet)} choose={variant=>ask({type:"lock",variant})}/>}
+      {entry.lock&&mayEdit&&!p.positioning&&<LockChoice value={lockLabel(sheet)} variants={variants} choose={variant=>ask({type:"lock",variant})}/>}
       {at&&<div className="asm-pair"><span>{entry.id==="foam"?"发泡长度":current?.rod?"锁杆长度":multi?"整组数量":current?"安装位置":"规格"}</span>
         <span>{at}{p.alignLock&&<button type="button" onClick={p.alignLock}>对齐锁边</button>}</span></div>}
       {current&&entry.parts.length>1&&<PositionChooser parts={entry.parts} current={current} group={group} select={select}/>}
@@ -401,7 +403,13 @@ export function AssemblyList(p:Props){
   return <div className="asm-list" aria-label="本柜装配清单">
     <InspectorSplit list={p.positioning?<div inert className="ae-paused">{list}</div>:list} name={fit.active?fit.activeName:entry?.name} views={views} fields={fit.active?<>{fit.fields}{p.positioning&&p.settings}</>:fields} actions={fit.active?fit.actions:actions}
       minimized={p.minimized} toggle={p.toggle} clear={()=>select("")}/>
-    {action&&d&&<AssemblyActions editor={editor} action={action} sheet={sheet} select={select}
+    {action&&d&&<AssemblyActions editor={editor} action={action} sheet={sheet} records={records} variants={variants} select={select}
+      restoreLockFocus={()=>{
+        const root=table.current?.closest(".asm-list");
+        const trigger=action.type==="lock"&&action.variant?".asm-select":".asm-row[data-selected] .asm-more";
+        const button=root?.querySelector<HTMLElement>(trigger)??root?.querySelector<HTMLElement>(".asm-no-lock button, .asm-row[data-selected] .asm-pick");
+        button?.focus({preventScroll:true});
+      }}
       onDeleted={name=>{pending.current={sheet,name};}}
       close={()=>{ask(undefined);hover(undefined);}}/>}
   </div>;
