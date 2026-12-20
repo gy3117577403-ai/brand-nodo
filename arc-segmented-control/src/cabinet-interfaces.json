@@ -1,7 +1,50 @@
 {
   "cabinets": {
-    "AE-101": {"profile":"ae","leaves":1,"doorTrim":5,"heightTrim":6},
+    "AE-101": {"profile":"ae","leaves":1,"doorTrim":5,"heightTrim":6,"optional":["inner"]},
     "AE-202": {"profile":"ae","leaves":2,"doorTrim":5,"heightTrim":6}
+  },
+  "mounting": {
+    "schema": 1,
+    "boards": {
+      "door":   {"name":"门板",   "color":"violet","faces":["outside","inside"],"leaves":{"left":"左门板","right":"右门板"}},
+      "top":    {"name":"顶板",   "color":"sky",   "faces":["outside","inside"]},
+      "bottom": {"name":"底板",   "color":"amber", "faces":["outside","inside"]},
+      "left":   {"name":"左侧板", "color":"teal",  "faces":["outside","inside"]},
+      "right":  {"name":"右侧板", "color":"rose",  "faces":["outside","inside"]},
+      "back":   {"name":"背板",   "color":"green", "faces":["outside","inside"]},
+      "mount":  {"name":"安装板", "color":"slate", "faces":["front"]}
+    },
+    "optional": {
+      "inner":  {"name":"内门板", "color":"orchid","faces":["outside","inside"],"assembly":"innerDoor","part":"leaf","versions":[1]}
+    },
+    "hosts": {
+      "roofKit":{"name":"随防雨顶","family":"防雨顶","color":"sand","assembly":"outfit","part":"weld","support":"top","side":"outside","versions":[1]},
+      "baseKit":{"name":"随底座","family":"底座","color":"sand","assembly":"outfit","part":"base","support":"bottom","side":"outside","versions":[1],"seats":"windows","order":["front","right","back","left"]}
+    },
+    "components": [
+      {"parent":"baseKit","part":"cover","family":"底座盖板","role":"board","seat":"window"},
+      {"parent":"baseKit","part":"base","suffix":".01","family":"底座焊件","role":"part"},
+      {"parent":"baseKit","part":"base","suffix":".02","family":"底座焊件","role":"part"},
+      {"parent":"roofKit","part":"weld","suffix":".01","family":"防雨顶板","role":"board"},
+      {"parent":"roofKit","part":"weld","suffix":".02","family":"顶盖固定板","role":"board"}
+    ],
+    "relatedFamilies": {
+      "mount":["安装板"], "door":["门板"], "left":["侧板"], "right":["侧板"],
+      "inner":["内门板"], "baseKit":["底座"], "roofKit":["防雨顶"]
+    },
+    "variants": {
+      "侧板":["JN-ATT-001"],
+      "安装板":["JN-ATT-002","JN-ATT-024","JN-ATT-034"],
+      "分段板":["JN-ATT-005-1935.200"],
+      "门板":["JN-ATT-023","JN-ATT-025","JN-ATT-047"],
+      "承板":["JN-ATT-029","JN-ATT-030"],
+      "隔板":["JN-ATT-048"],
+      "面板":["FJ.AE.1UMB"]
+    },
+    "assemblies": {
+      "底座":["JN-ATT-008","JN-FIXED-BASE"],
+      "防雨顶":["JN-ATT-028-2472.000","JN-ATT-028-2501.500"]
+    }
   },
   "profiles": {
     "ae": {

@@ -1,6 +1,8 @@
+import {childItem,childLocation,type Child} from "./welded-assemblies";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
-import {Box,BoxSelect,ChevronRight,Info} from "lucide-react";
+import {Box,BoxSelect,ChevronRight,Info,Pencil} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
 import Tooltip from "./arc/tooltip/tooltip";
 import {ModelViewer} from "./price-model-viewer";
@@ -11,6 +13,7 @@ import {onSnapshotClear} from "./workspace-snapshot";
 import {partTitle} from "./part-review-data";
 import {labels,states} from "./mount-review";
 import type {Row,Entry,View,Filter} from "./mount-directory-data";
+import type {OpenScope} from "./mount-scope";
 import type {Subject} from "./mount-review";
 import type {DataColumn} from "./arc/sortable-data-table/sortable-data-table";
 
@@ -20,7 +23,7 @@ export const tones:Record<string,string>={
 };
 export const tint=(color:string|undefined)=>({"--badge-tone":"var(--md-"+(color||"gray")+")"} as CSSProperties);
 export function Location({entry}:{entry:Entry}){
-  return <Badge size="sm" style={tint(entry.color)} className="md-label">{entry.name+(entry.active?"":" · 已停用")}</Badge>;
+  return <Badge pill size="sm" style={tint(entry.color)} className="md-label md-board-label">{entry.name+(entry.active?"":" · 已停用")}</Badge>;
 }
 export function Cabinet({code,label}:{code:string;label:string}){
   const fallback=["sky","violet","teal","amber","green","rose"][Array.from(code).reduce((n,c)=>n+c.charCodeAt(0),0)%6];
@@ -166,18 +169,32 @@ export function Preview({item,close}:{item?:PriceRecord;close:()=>void}){
 }
 
 export function columns(view:View,filters:Filter,selected:string,open:(s:Subject)=>void,preview:(item:PriceRecord)=>void,
-  filter:(patch:Partial<Filter>)=>void,showScopes:(r:Row)=>void):DataColumn<Row>[]{
+  filter:(patch:Partial<Filter>)=>void,showScopes:(r:Row)=>void,editScope:OpenScope,
+  kit:{expanded:(id:string)=>boolean;toggle:(id:string)=>void;select:(s:Subject,role:Child)=>void}):DataColumn<Row>[]{
   const label=(c:string)=>c==="*"?"通用":c==="unbound"?"未绑定":view.name(c);
   const toggle=(active:string[],keys:string[])=>active.length===keys.length&&keys.every(k=>active.includes(k))?[]:keys;
+  // Respect the active filter and explicit queue order. A free re-open resumes the last applicable door.
+  const resume=(row:Row)=>row.kit?
+    row.visible.find(q=>q.key===selected&&q.ready)??row.first:row.first;
   return [
     {key:"title",label:"物料名称",width:"36%",render:(_,r)=>{
+      if(r.child&&r.kit){
+        const c=r.kit.find(x=>x.role===r.child)!;
+        return <button type="button" className="md-item rk-child" data-item={r.id} onClick={()=>kit.select(resume(r),c.role)}>
+          <span className="rk-joint" aria-hidden="true"/>
+          <span className="rk-mini" data-role={c.role} aria-hidden="true"><i/></span>
+          <span className="md-name"><strong>{c.name}</strong><small>{childItem(c,resume(r),r.kit)?.code||"缺少原件"}</small></span>
+        </button>;
+      }
       const p=r.p;
       const spec=p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
       return <div className="md-item" data-item={p.id} data-selected={r.cases.some(c=>c.key===selected)||undefined}>
+        {r.kit&&<button type="button" aria-label={(kit.expanded(r.id)?"收起":"展开")+r.title+"总成"+(spec?" · "+spec:"")} aria-expanded={kit.expanded(r.id)}
+          className="rk-toggle" onClick={()=>kit.toggle(r.id)}><ChevronRight/></button>}
         <Thumbnail key={posterKey(p)} item={p} preview={()=>preview(p)}/>
-        <button type="button" className="md-name" onClick={()=>open(r.first)}
+        <button type="button" className="md-name" onClick={()=>open(resume(r))}
           title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
-          <strong>{r.title}</strong>
+          <strong>{r.title}{r.kit&&<span className="rk-tag">总成</span>}</strong>
           <small>{[p.kind==="accessory"?"自制件":"采购件",spec].filter(Boolean).join(" · ")}</small>
         </button>
         {!!r.problems.length&&<Tooltip content={<span className="md-tip">{r.problems.join(" · ")}</span>}>
@@ -185,22 +202,33 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
         </Tooltip>}
       </div>;
     }},
-    {key:"place",label:"安装位置",width:"22%",render:(_,r)=><div className="md-badges">
-      {r.locations.map(entry=><button key={entry.id} title={"筛选 · "+entry.name} type="button"
-        onClick={()=>filter({places:toggle(filters.places,[entry.id])})}><Location entry={entry}/></button>)}
+    {key:"place",label:"安装位置",width:"22%",render:(_,r)=>r.child?
+      <span className="rk-inherit">{childLocation(r.kit!.find(c=>c.role===r.child)!,resume(r))}</span>:<div className="md-badges md-positions">
+      {r.locations.map(entry=>{
+        if(entry.id==="unset")return <span className="md-unspecified" key={entry.id} aria-label={entry.name} title={entry.name}>—</span>;
+        const on=filters.places.length===1&&filters.places[0]===entry.id;
+        const title=(on?"取消筛选 · ":"筛选 · ")+entry.name;
+        return <button key={entry.id} title={title} aria-label={title} aria-pressed={on} type="button"
+          onClick={()=>filter({places:toggle(filters.places,[entry.id])})}><Location entry={entry}/></button>;
+      })}
     </div>},
     {key:"cabinet",label:"适用柜型",width:"24%",render:(_,r)=>{
+      if(r.child)return <span className="rk-inherit">{r.cabinet}</span>;
       const cabinet=r.badges.length?r.badges:["unbound"];
       const extra=cabinet.length>3;
-      return <div className="md-badges">{cabinet.slice(0,extra?2:3).map(c=>
+      return <div className="md-range-cell"><div className="md-badges">{cabinet.slice(0,extra?2:3).map(c=>
         <button type="button" key={c} title={"筛选 · "+label(c)}
           onClick={()=>filter({scopes:toggle(filters.scopes,c==="*"||c==="unbound"?[c]:r.cases.filter(q=>q.scope.split(":")[0]===c).map(q=>q.scope))})}>
           <Cabinet code={c} label={label(c)}/></button>)}
         {extra&&<Tooltip content={<span className="md-tip">{cabinet.map(label).join(" · ")}</span>}>
           <button type="button" onClick={()=>showScopes(r)}><Badge pill size="sm">+{cabinet.length-2}</Badge></button></Tooltip>}
-      </div>;
+      </div>
+      <button type="button" className="md-range-edit" title="编辑适用柜型"
+        aria-label={"编辑适用柜型 · "+[r.title,r.p.specification].filter(Boolean).join(" · ")}
+        onClick={e=>editScope(r.p,e.currentTarget)}><Pencil/></button></div>;
     }},
     {key:"status",label:"核对状态",width:"18%",render:(_,r)=>{
+      if(r.child)return <button className="md-verdict rk-link" onClick={()=>kit.select(resume(r),r.child!)} aria-label={"查看装配 · "+r.kit!.find(c=>c.role===r.child)!.name}>查看装配<ChevronRight/></button>;
       const partial=r.confirmed>0&&r.confirmed<r.cases.length;
       const next=r.visible.find(x=>x.ready&&x.state!=="confirmed")??r.first;
       return <button type="button" className="md-verdict" onClick={()=>open(next)}

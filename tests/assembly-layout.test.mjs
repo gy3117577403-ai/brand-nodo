@@ -44,8 +44,10 @@ const refs14=await import("../arc-segmented-control/src/reference-trial.ts");
 const smart=await import("../arc-segmented-control/src/ae-smart.ts");
 const layoutAdvice=await import("../arc-segmented-control/src/ae-layout-advice.ts");
 const {choice,exchange,selection,exchangeSteps}=await import("../arc-segmented-control/src/ae-choice.ts");
-const {lockOptions,installedLock,isDrawingLock}=await import("../arc-segmented-control/src/assembly-locks.ts");
-const {catalogLock,drawingLock}=await import("../arc-segmented-control/src/assembly-lock-model.ts");
+const {lockOptions,installedLock,isDrawingLock,lockDirectory}=await import("../arc-segmented-control/src/assembly-locks.ts");
+const {lockAssembly,drawingLock,doorLayer}=await import("../arc-segmented-control/src/assembly-lock-model.ts");
+const {windowRange:lockWindow}=await import("../arc-segmented-control/src/table-window.ts");
+const {lockPatch}=await import("../arc-segmented-control/src/assembly-choices.ts");
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -63,6 +65,22 @@ function sheet(items,params={}) {
     ...m,measure:"piece",perUnit:n,quantity:7*n,depth,modelVersion:m.version
   }))};
 }
+
+test("MS821 · 新选锁沿用总成版本与门向，保留本柜人工版本",()=>{
+  const picker=sheet([[small]],{material:"steel"});
+  picker.structurePlan={config:{}};
+  const article={...big,targets:["AE"],confirmedMounts:{"AE-101:left":4,"AE-101:right":5}};
+  const choice=lockOptions(picker,[article]).find(v=>v.kind==="MS821");
+  const d={parts:[],mountUpdates:{["AE-101:left|"+big.id]:2}};
+  const patch=lockPatch(picker,d,choice.kind,choice.count,undefined,choice.article);
+  assert.equal(patch.mountUpdates["AE-101:right|"+big.id],5);
+  assert.equal(patch.mountUpdates["AE-101:left|"+big.id],2);
+  assert.equal(patch.fixingSettings.structure.panels.lock.followAssembly,true);
+  assert.equal(patch.fixingSettings.structure.panels.lock.cut,false);
+  const current=sheet([[big],[short],[long]]);
+  current.structurePlan={config:{}};
+  assert.equal(lockPatch(current,d,"MS821",1,undefined,article).mountUpdates,undefined);
+});
 
 const tube=make("30209000002");
 const double={...spec,model:"AE-202",width:1000,height:1100,hinge:"both"};
@@ -94,6 +112,21 @@ test("Lock picker excludes duplicates, reference models, inactive rules and mism
     assert.ok(!has([{...match,...patch}]),JSON.stringify(patch));
   }
 });
+test("Lock picker searches only eligible options and keeps a long directory bounded",()=>{
+  const choices=lockOptions(sheet([],{material:"steel"}),[{...small,name:"小方锁",targets:["AE"]}]);
+  const find=(q,f="all")=>lockDirectory(choices,q,f).rows.map(v=>v.value);
+  assert.deepEqual(find("小方锁 双锁"),["MS813-pair"]);
+  assert.deepEqual(find(small.code,"catalog"),["MS813","MS813-pair"]);
+  assert.deepEqual(find("ms713c","drawing"),["MS713-C"]);
+  assert.deepEqual(find("ms821"),[]);
+  assert.deepEqual(lockDirectory(choices,"","all").counts,{all:5,catalog:2,drawing:3});
+  const sample=Array.from({length:1000},(_,i)=>({...choices[0],label:"样例"+i,value:String(i)}));
+  const {rows}=lockDirectory(sample,"样例","catalog");
+  const {indices}=lockWindow(rows.length,0,320,true,999);
+  assert.ok(indices.length<20);
+  assert.equal(rows[indices.at(-1)].value,"999");
+  assert.equal(lockDirectory(sample,"样例999","all").rows.length,1);
+});
 test("Lock picker reads the effective BOM for stock, double, drawing and no-lock previews",()=>{
   assert.equal(installedLock(sheet([[small,1,1],[big]])).kind,"MS821");
   assert.equal(installedLock(sheet([[small,2]])).count,2);
@@ -114,26 +147,60 @@ test("Lock picker reads the effective BOM for stock, double, drawing and no-lock
       assert.ok(Math.abs((max.z+min.z)/2-dy)<.01);
     });
     disposeTree(group);
+    const cfg={...panels.defaults,lock:{...panels.stock(double,kind),top:55}};
+    const {base,sites:[site]}=lockAssembly({spec:{...double,structure:{config:{panels:cfg}}},mounts:[]},{},kind);
+    assert.equal(site.hand,"right");
+    assert.equal(site.edge,cfg.lock.edge);
+    assert.equal(site.point.x,double.width/2+2.5+cfg.lock.edge);
+    assert.equal(site.height,(double.height-6)*55/100);
+    disposeTree(base);
   }
+  const empty=lockAssembly(planAssembly(sheet([]),[]),{});
+  assert.ok(empty.base.children.length && !empty.sites.length);
+  disposeTree(empty.base);
 });
-test("Lock picker shows both unscaled bodies with the actual hand and leaves the original mesh untouched",()=>{
+test("Lock picker preserves actual door handing, saved lock spacing and unscaled geometry",()=>{
   const mesh={parts:[{name:"R_锁面壳",vertices:[[0,0,0],[3,0,0],[0,10,0]],triangles:[[0,1,2]]}]};
   const before=JSON.stringify(mesh);
-  for(const hinge of ["left","right"]){
-    const plan=planAssembly(sheet([[small,2]],{hinge}),[small]);
-    const pair=catalogLock(mesh,plan.mounts,plan.spec);
-    assert.equal(pair.children.length,2);
-    assert.ok(pair.children[0].position.z>pair.children[1].position.z);
-    for(const [i,lock] of pair.children.entries()){
-      const installed=accessory(mesh,plan.mounts[i],plan.spec);
-      locate(installed,plan.mounts[i],plan.spec,false);
+  for(const box of [spec,{...spec,hinge:"left"},double]){
+    const data=sheet([[small,2]],box);
+    data.lockPlan=[76,24].map((y,i)=>({id:small.id+"/"+i,rule:{...small.fitting.rules[box.model],vertical:"ratio",y}}));
+    const plan=planAssembly(data,[small]);
+    const {base,sites}=lockAssembly(plan,{[small.id]:mesh});
+    assert.equal(sites.length,2);
+    assert.ok(Math.abs(sites[0].point.z-sites[1].point.z-(box.height-6)*.52)<.001);
+    assert.ok(sites.every(s=>s.hand===(box===double?"right":box.hinge)));
+    assert.ok(sites.every(s=>Math.abs(s.point.x-(box===double?537.5:box.hinge==="left"?545:55))<.001));
+    const placed=new Map();
+    base.traverse(o=>{if(o.userData.item)placed.set(o.userData.item,o);});
+    for(const m of plan.mounts){
+      const lock=placed.get(m.id);
+      const installed=accessory(mesh,m,plan.spec);
+      locate(installed,m,plan.spec,false);
       assert.ok(installed.quaternion.angleTo(lock.quaternion)<1e-6);
+      assert.ok(lock.position.equals(installed.position));
       assert.deepEqual(lock.scale.toArray(),[1,1,1]);
       disposeTree(installed);
     }
-    disposeTree(pair);
+    disposeTree(base);
   }
   assert.equal(JSON.stringify(mesh),before);
+});
+test("Lock picker mounts MS821 and only the paired BOM rods on the active door",()=>{
+  const data=sheet([[big],[short],[long]],double);
+  data.linkage={settings:defaultLink};
+  const mesh={parts:[{vertices:[[0,0,0],[2,0,0],[0,3,0]],triangles:[[0,1,2]]}]};
+  const parts=[big,short,long];
+  const plan=planAssembly(data,parts);
+  const {base,sites}=lockAssembly(plan,Object.fromEntries(parts.map(p=>[p.id,mesh])));
+  const placed=[];
+  base.traverse(o=>{if(o.userData.item)placed.push(o);});
+  assert.equal(sites.length,1);
+  assert.equal(sites[0].edge,38);
+  assert.equal(placed.length,3);
+  assert.ok(placed.every(o=>o.parent.userData.hand==="right"&&o.position.x===38&&o.layers.isEnabled(doorLayer)));
+  assert.equal(placed.filter(o=>o.layers.isEnabled(sites[0].layer)).length,1);
+  disposeTree(base);
 });
 test("AE assembly decisions are per instance and depend on the two poses and the cabinet",()=>{
   const review=sheet([[a4,2]]);
@@ -1123,6 +1190,47 @@ test("MS813 turns about the spindle on either hand without moving the escutcheon
       assert.equal(back.rotation.z,0);assert.equal(face.rotation.z,0);
     }
     assert.deepEqual(lockPattern(m,s),before);
+    disposeTree(root);
+  }
+});
+
+test("MS821 uses only catalog solids, two undirected slot poses and the installed rod datums",()=>{
+  const feature=(name,y,width,height)=>({name,vertices:[[-width,y-height,0],[width,y-height,0],[0,y+height,0]],triangles:[[0,1,2]]});
+  const parts=[feature("R_锁面壳",58.5,14,58.5),feature("H_锁芯_工具孔",43.5,4,1.3),
+    feature("H_锁芯中心定位柱",43.5,.9,.9),feature("H_传动轴_静态示意",43.5,5,5),feature("H_镀铬锁芯环",43.5,8,8)];
+  for(const box of [spec,{...spec,hinge:"left"},double]){
+    const {spec:s,mounts:[m,...rods]}=lockScene(box,big);
+    const root=accessory({parts},m,s);
+    locate(root,m,s,false);
+    const local=root.children[0];
+    assert.deepEqual(local.children.map(o=>o.name),parts.map(p=>p.name));
+    const [face,slot,pin,shaft,ring]=local.children;
+    const at=()=>slot.localToWorld(slot.position.clone().set(0,43.5,0));
+    const axis=at(), pattern=lockPattern(m,s);
+    const pair=rods.map(r=>{
+      const rod={...r,editionPose:[1,2,-3,0,0,0]};
+      const object=accessory({parts:[feature("杆",0,1,1)]},rod,s);
+      locate(object,rod,s,false);
+      return {rod,object,seat:object.position.clone()};
+    });
+    for(const release of [0,.25,.5,1,.75,.2,1,0]){
+      drive(root,m,s,release,defaultMotion);
+      assert.ok(axis.distanceTo(at())<1e-6);
+      assert.equal(face.rotation.z,0);assert.equal(ring.rotation.z,0);
+      assert.equal(pin.rotation.z,slot.rotation.z);assert.equal(shaft.rotation.z,slot.rotation.z);
+      assert.ok([0,Math.PI/2].includes(Math.abs(slot.rotation.z)));
+      if(release===.5)assert.equal(slot.material.opacity,0);
+      if(release===0||release===1){
+        assert.equal(slot.material.opacity,1);
+        assert.equal(Math.abs(slot.rotation.z),release*Math.PI/2);
+      }
+      for(const {object,rod,seat} of pair){
+        drive(object,rod,s,release,defaultMotion);
+        assert.deepEqual(object.position.toArray(),[seat.x,seat.y,seat.z-rod.direction*defaultMotion.stroke*release]);
+      }
+    }
+    assert.deepEqual(lockPattern(m,s),pattern);
+    for(const {object} of pair)disposeTree(object);
     disposeTree(root);
   }
 });

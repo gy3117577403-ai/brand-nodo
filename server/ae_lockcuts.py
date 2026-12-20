@@ -247,7 +247,9 @@ def plan(sheet, parts=(), overrides=None, manual=()):
     if not sheet.get("linkage"):
         return []
     overrides = overrides or {}
-    groups = resolve(sheet, parts, overrides)
+    detached = {r["id"] + "/" + slot for r in sheet.get("rows", ()) if not r.get("depth")
+                for slot in r.get("mountEdition", {}).get("sites", {}) if slot.isdigit()}
+    groups = [g for g in resolve(sheet, parts, overrides) if g["id"] not in detached]
     used = {h["id"] for h in manual}
     available = (f"H{n}" for n in range(9001, 10000) if f"H{n}" not in used)
     prior = []

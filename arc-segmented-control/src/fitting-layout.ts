@@ -10,15 +10,18 @@ export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;
 export type Size = [number, number, number];
 export type Rule = {
+  frame?:import("./mount-parents").Frame;
   enabled: boolean; face: Hand; side: "inside" | "outside";
   across: Hand | "hinge" | "latch" | "center" | "ratio"; vertical: "bottom" | "top" | "center" | "ratio";
   x: number; y: number; turn: number; cut?: boolean; allowance?: number;
   minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
 };
-export type Definition = { datum?:import("./datum-layout").Datum; placeholder?:boolean; bounds?:[Size,Size]; digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
+export type Definition = { canopy?:import("./outfit-layout").OutfitPart; datum?:import("./datum-layout").Datum; placeholder?:boolean; bounds?:[Size,Size]; digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { frozenFitting?:Definition; id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
+  siteInner?:import("./inner-door-layout").InnerPart;siteRod?:number;
+  site?:import("./surface-sites").Seat; memberSites?:Record<string,Mount>; carrier?:Mount;
   editionPose?:import("./review-pose").Correction;
   editionNumber?:number;
   pose?: import("./datum-layout").MountPose;
@@ -104,7 +107,14 @@ function offset(mode: string, center: number, span: number, inset: number) {
 
 export function positionRule(spec: Spec, m: Mount, x: number, y: number, rule = m.rule): Rule {
   const { width, height } = m.pose??panelSize(spec);
-  if(m.pose)x-=m.index*(m.material.fitting?.datum?.pitch??0);
+  if(m.pose){
+    x-=m.index*(m.material.fitting?.datum?.pitch??0)+(m.pose.anchorShift?.[0]??0);
+    y-=m.pose.anchorShift?.[1]??0;
+    if(rule.frame?.point){
+      if(rule.across==="center")x-=(rule.frame.point[0]-.5)*width;
+      if(rule.vertical==="center")y-=(rule.frame.point[1]-.5)*height;
+    }
+  }
   const lock = !!m.pose || m.profile === "lock";
   return { ...rule, x: offset(anchor(rule.across, m.hand), x, width, lock ? 0 : m.w/2),
     y: offset(rule.vertical, y-(m.lift??0), height, lock ? 0 : m.h/2) };
@@ -135,9 +145,14 @@ export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, 
 }
 
 export function overlaps(a: Mount, b: Mount) {
+  if(a.rule.frame||b.rule.frame){
+    // Only compare 2D footprints on the very same support face.
+    if(!a.rule.frame||!b.rule.frame||a.rule.frame.parent!==b.rule.frame.parent||
+      a.material.fitting?.datum?.host?.face!==b.material.fitting?.datum?.host?.face)return false;
+  }
   if(a.pose||b.pose){
     const surface=a.pose?.surface??"door";
-    if(a===b||surface!==(b.pose?.surface??"door")||a.rule.side!==b.rule.side||surface==="door"&&a.hand!==b.hand)return false;
+    if(a===b||surface!==(b.pose?.surface??"door")||!a.rule.frame&&a.rule.side!==b.rule.side||surface==="door"&&a.hand!==b.hand)return false;
     const box=(m:Mount)=>m.pose?.rect??[m.x-m.w/2,m.y-m.h/2,m.x+m.w/2,m.y+m.h/2];
     const A=box(a),B=box(b);
     return Math.min(A[2],B[2])-Math.max(A[0],B[0])>.001&&Math.min(A[3],B[3])-Math.max(A[1],B[1])>.001;

@@ -11,7 +11,8 @@ import type {FixView} from "./fixing-geometry";
 import type {Spec} from "./fitting-layout";
 import type {Sheet,Step} from "./bom-data";
 import type {LinkSettings} from "./ae-linkage";
-import {defaultOutfit,outfitCodes,outfitKind,outfitNames,sides,type OutfitKind} from "./outfit-layout";
+import {faces as windowFaces,faceNames,facing} from "./window-attachment";
+import {defaultOutfit,outfitCodes,outfitKind,outfitNames,type OutfitKind} from "./outfit-layout";
 import {OutfitDetails} from "./outfit-controls";
 
 type Roof="weld"|"slope";
@@ -66,8 +67,12 @@ export function OutfitStudio({initial,start,records,close}:{
   },[spec,base,roof,faces,draft,records,lift,eye,retry]);
   const plan=sheet&&planAssembly(sheet,records);
   const details=sheet?.fixingPlan?.outfit;
+  const weld=details?.parts.find(p=>p.kind==="weld");
   const current:Fixing=draft?.settings.fixing??sheet?.fixingPlan?.settings??sheet?.linkage?.settings.fixing??defaultFixing;
   const mounts=plan?.mounts.filter(m=>m.outfit||m.fix?.kind==="ring")??[];
+  const foot=mounts.find(m=>m.hardware==="base"),spin=foot?.editionPose?.[5]??0;
+  const installed=mounts.filter(m=>m.outfit?.kind==="cover"&&m.outfit.side).map(m=>m.outfit!.side!);
+  const chosen=busy||!base||!sheet?faces:installed;
   const selected=mounts.find(m=>m.hardware===active.kind&&(!active.side||m.outfit?.side===active.side))??mounts.find(m=>m.outfit);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const problem=sheet?.fixingPlan?.issues[0]||plan?.checks.find(c=>outfitKind(c.row.code))?.reason;
@@ -85,10 +90,10 @@ export function OutfitStudio({initial,start,records,close}:{
     update({settings:{...sheet.linkage.settings,fixing},revision:draft?.revision??sheet.linkage.revision});say("");
   }
   function toggleFace(side:string){
-    const next=faces.includes(side)?faces.filter(f=>f!==side):[...faces,side];
+    const next=chosen.includes(side)?chosen.filter(f=>f!==side):[...chosen,side];
     setFaces(next);
     const setup=current.outfit??defaultOutfit;
-    edit({...current,outfit:{...setup,sides:[...next,...setup.sides.filter(k=>!next.includes(k))]}});
+    edit({...current,outfit:{...setup,windowOrder:true,approved:undefined,sides:[...next,...setup.sides.filter(k=>!next.includes(k))]}});
     select(next.length?"cover":"base",next.includes(side)?side:next[0]);
   }
   async function save(){
@@ -116,6 +121,9 @@ export function OutfitStudio({initial,start,records,close}:{
           <CabinetBar spec={spec} single update={s=>{setSpec(s);say("");}}/>
           <div className="fit-work" inert={busy||saving}>
             {plan&&<FittingStage spec={plan.spec} mounts={mounts} selected={selected} assets={assets}
+              windowPick={foot&&base&&item("cover")&&view==="whole"&&!busy&&!saving?{
+                parent:foot.id,turn:spin,apertureOnly:true,pick:k=>{if(!chosen.includes(k))toggleFace(k);}
+              }:undefined}
               fixView={selected?view:undefined} viewFix={setView} select={pick} open={false} setOpen={()=>{}} compact automatic/>}
             {busy&&<div className="fit-wait" role="status">正在试装…</div>}
             <div className="outfit-height">柜高 {spec.height}<span>安装总高 <strong>{details?.totalHeight??spec.height}</strong> mm</span></div>
@@ -132,8 +140,8 @@ export function OutfitStudio({initial,start,records,close}:{
             {base&&<div className="outfit-strip">
               <span>盖板</span>
               <div className="outfit-faces" role="group" aria-label="选择盖板安装面">
-                {Object.entries(sides).map(([side,title])=><button key={side} type="button" aria-pressed={faces.includes(side)}
-                  disabled={busy||!item("cover")} onClick={()=>toggleFace(side)}>{title}</button>)}
+                {windowFaces.map(side=><button key={side} type="button" aria-pressed={chosen.includes(side)}
+                  disabled={busy||!item("cover")} onClick={()=>toggleFace(side)}>{faceNames[facing(side,spin)]}</button>)}
               </div>
             </div>}
             <div className="outfit-title"><strong>防雨顶</strong></div>
@@ -142,7 +150,7 @@ export function OutfitStudio({initial,start,records,close}:{
               {tile("焊接式",roof==="weld",()=>{setRoof("weld");select("weld");},"weld")}
               {tile("FJD1",roof==="slope",()=>{setRoof("slope");select("slope");},"slope")}
             </div>
-            {roof==="weld"&&<small>前后孔距沿用总装 {spec.depth-130} mm，比流程图小 25 mm，待核。</small>}
+            {roof==="weld"&&<small>前后孔距 {weld?.pitchY??"—"} mm，安装孔待独立核对。</small>}
             {spec.height>=1000&&eye&&<label className="outfit-lift">
               <input type="checkbox" checked={lift} onChange={e=>showLift(e.target.checked)}/>试装顶部吊环</label>}
             {selected&&details&&<div inert={busy}>

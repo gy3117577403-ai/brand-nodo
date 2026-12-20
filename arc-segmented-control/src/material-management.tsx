@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { materialsChanged, notifyMaterialsChanged } from "./material-events";
+import { excludedModel, includesModel } from "./mount-scope-data";
+import { Root as DirectoryRoot } from "@radix-ui/react-dialog";
 import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Minus, Plus, Settings2 } from "lucide-react";
 import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
 import type { FilterChip } from "./arc/filter-toolbar/filter-toolbar";
-import { cabinetName as modelName, inZone, progress } from "./material-zone";
+import { cabinetName as modelName, cabinetShortName, inZone, progress } from "./material-zone";
 import { CabinetStrip, MaterialProgress, progressField, statusFilter, useCabinetScope } from "./material-zone-controls";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { motionTokens } from "./arc/motion-tokens";
+import { Select } from "./arc/select/select";
 import { amount, materialRequest, priceLabels, type CabinetTarget, type MaterialCatalog,
   type ModelKind, type PriceKind, type PriceList, type PriceRecord } from "./price-library-api";
 import "./material-management.css";
@@ -17,17 +22,18 @@ import { BomStudio } from "./bom-studio";
 import {DefinitionStudio} from "./definition-studio";
 import { FitStudio } from "./fitting-studio";
 import {MountReviewLibrary} from "./mount-review-library";
-import { DirectoryPanel, DirectoryChanges, type DirectoryChange, type Launch } from "./material-directory";
+import { DirectoryPanel, DirectoryChanges, editTitle, quickEdit, type CabinetRemoval, type DirectoryChange, type DirectoryEdit, type Launch } from "./material-directory";
 
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
 type Action = "scope" | "category" | "move" | "history" | "configure" | "standards";
-type Job = { scope?: string; action: Action; rows: PriceRecord[]; launch?: Launch; preset?: { mode: "append" | "remove"; target: string } };
-type Assignment = { kind: ModelKind; targets: string[]; category: string | null };
+type Job = { scope?: string; action: Action; rows: PriceRecord[]; launch?: Launch; origin?: ReturnType<typeof directoryOrigin>; preset?: { mode: "append" | "remove"; target: string } };
+type Assignment = { version?: number; kind: ModelKind; targets: string[]; category: string | null };
 type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
   refs: { quotes: number; receipts: number; drafts: number; projects: number }; price?: string | null; unit?: string;
 };
 type Preview = { directory: DirectoryChange[]; changes: Change[]; check: string; skipped: number; action: string };
+export type Proposal = { plan: Preview; input: object };
 type Batch = { directory: DirectoryChange[]; id: number; changes: Change[]; action: string; actor: string; created: string; restoredFrom?: number };
 const other = (kind: PriceKind) => kind === "accessory" ? "auxiliary" : "accessory";
 const titles = { standards: "配置规则", scope: "适用柜型", move: "迁移物料", category: "修改分类", history: "变更记录", configure: "目录管理" };
@@ -63,10 +69,26 @@ function pickerMatches(item: PriceRecord, filter: string) {
   return !filter || tags.includes(filter);
 }
 
+// The menu item vanishes as the popover closes. Keep its screen position and
+// the surviving toggle separately so the return trip and keyboard focus agree.
+function directoryOrigin(button: HTMLButtonElement) {
+  const rect = button.getBoundingClientRect();
+  const menu = button.closest(".md-fly");
+  const toggle = menu?.id ? document.querySelector<HTMLButtonElement>('button[aria-controls="' + CSS.escape(menu.id) + '"]') : null;
+  const centerX = rect.left + rect.width / 2, centerY = rect.top + rect.height / 2;
+  const style = {
+    "--dir-x": centerX + "px", "--dir-y": centerY + "px",
+    "--dir-w": rect.width + "px", "--dir-h": rect.height + "px",
+  } as CSSProperties;
+  return {style, focus: toggle ?? button};
+}
+
 export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false) {
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
+  const openDirectory = (button: HTMLButtonElement, launch?: Launch) =>
+    setJob({ action:"configure", rows:[], launch, origin:directoryOrigin(button) });
   const [rates,setRates] = useState(false);
   const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
@@ -125,10 +147,10 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     const quick = active ?? (info.cabinetIndex.AE?.active ? info.cabinetIndex.AE : undefined);
     const remove = !!active && !adding;
     const hasUniversal = remove && chosen.some(row => row.targets?.includes("*"));
-    const targetLabel = quick && (quick.parent ? quick.displayCode : modelName(quick));
+    const targetLabel = quick && (quick.parent ? cabinetShortName(quick) : modelName(quick));
     return <>
       {!compact && <div className="mat-tools" data-library={!picking || undefined}>
-        {picking ? <label>{(info.cabinetIndex[picking.model]?.displayCode || picking.model) || series?.name || "选料"}
+        {picking ? <label>{(info.cabinetIndex[picking.model] ? cabinetShortName(info.cabinetIndex[picking.model]) : picking.model) || series?.name || "选料"}
           <select value={filter} aria-label="选料范围"
             onChange={e => setFilter(e.target.value)}>
             <option value="">可选物料</option>
@@ -157,7 +179,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           {!picking&&<Button size="sm" variant="secondary" type="button" onClick={()=>showReview({})}><ListChecks size={16}/>装配规则库</Button>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "configure", rows: [] })}>
+          <Button type="button" size="sm" variant="ghost" onClick={e => openDirectory(e.currentTarget)}>
             <Settings2 size={15} aria-hidden="true" />目录管理</Button>
           <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(!batch)}>
             <ListChecks size={16} aria-hidden="true" />{adding ? "取消添加" : batch ? "退出批量" : "批量管理"}</Button>
@@ -215,9 +237,9 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       open={manage && !batch ? ()=>setJob({action:"standards",rows:[item]}) : undefined}/>;
   }
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
-    filter, setFilter, active, adding, batchMode,
+    filter, setFilter, active, adding, batchMode, openDirectory,
     edit: (action:Action, row?:PriceRecord, launch?:Launch)=>setJob({action, rows:row?[row]:[],launch}),
-    review: (id?: string)=>showReview({id,scope:filter}),
+    review: (id?: string)=>showReview({id,scope:data.materialCatalog?.cabinetIndex[filter]?filter:undefined}),
     create: ()=>define(true), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
@@ -370,7 +392,108 @@ function summary(plan: Preview | Batch) {
   return (plan.directory?.length ? "目录 " + plan.directory.length + " 项 · " : "") + "物料 " + plan.changes.length + " 项";
 }
 
-export const materialsChanged = "nodo-materials-changed";
+export { materialsChanged };
+
+function CabinetRemovalDialog({ job, info, close, commit }: {
+  job?: CabinetRemoval; info: MaterialCatalog; close: () => void; commit: (proposal: Proposal) => Promise<void>;
+}) {
+  const [target, choose] = useState("");
+  const [review, setReview] = useState<Proposal>();
+  const [error, fail] = useState("");
+  const [saving, save] = useState(false);
+  const lock = useRef(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const blocked = !!job?.children.length;
+  const transfer = !!job?.linked.length;
+  const ready = !!job && !blocked && (!transfer || !!target);
+  const kind = job?.entry.kind === "family" ? "系列" : "柜型";
+  const name = job?.entry.name ?? "";
+  const archived = review?.plan.directory[0]?.after.status === "disabled";
+  const action = archived ? "停用" : "删除";
+  const affected = job?.linked ?? [];
+  const made = affected.filter(row => row.kind === "accessory").length;
+
+  useEffect(() => {
+    if (!job || !ready) return;
+    const controller = new AbortController();
+    const input = {action: "directory", revision: job.revision, task: "delete",
+      kind: job.entry.kind, keys: [job.entry.key], ...(target ? { to: target } : {})};
+    materialRequest<Preview>("preview", input, controller.signal).then(plan => {
+      if (!controller.signal.aborted) setReview({plan, input});
+    }, reason => {
+      if (!controller.signal.aborted) fail(message(reason));
+    });
+    return () => controller.abort();
+  }, [job, ready, target]);
+
+  function resetTarget(next: string) {
+    choose(next); setReview(undefined); fail("");
+  }
+  function dismiss() {
+    if (!lock.current) { resetTarget(""); close(); }
+  }
+  async function confirm() {
+    if (!review || !ready || lock.current) return;
+    lock.current = true;
+    save(true);
+    try {
+      await commit(review);
+      resetTarget("");
+      close();
+    } catch (reason) {
+      fail(message(reason));
+      setReview(undefined);
+    } finally {
+      lock.current = false;
+      save(false);
+    }
+  }
+
+  const title = blocked ? "暂时无法删除「" + name + "」" :
+    (archived ? "停用" : "删除") + kind + "「" + name + "」？";
+  const description = blocked ? "请先将以下柜型移至其他系列，或返回列表停用整个系列。" :
+    archived ? "历史单据引用了这个" + kind + "，只能停用。停用后不能再用于新选料，原单据保持不变。" :
+    transfer ? "先为关联物料选择新的适用范围，再核对变更。物料和价格会保留。" :
+    review ? "没有关联物料或历史引用。删除后可在目录状态的「已删除」中恢复。" :
+    "同时检查自制件库、采购件库和历史单据。";
+  return <Dialog open={!!job} onOpenChange={open => { if (!open) dismiss(); }}>
+    <DialogContent className="arc-workbench-theme dir-removal" title={title} description={description}
+      closeLabel="关闭删除确认" onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus(); }}
+      onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (job?.trigger.isConnected) job.trigger.focus({preventScroll:true});
+        else document.querySelector<HTMLInputElement>('.dir-panel input[type="search"]')?.focus({preventScroll:true});
+      }}>
+      <div className="dir-removal-body">
+        {blocked ? <ul className="dir-blockers">{job.children.map((child,i) => <li key={i}>{child}</li>)}</ul> : <>
+          {transfer && job && <>
+            <details className="dir-affected">
+              <summary>关联 {affected.length} 项物料　自制件 {made} · 采购件 {affected.length - made}</summary>
+              <ul>{affected.map(row => <li key={row.id}>{[row.name,row.code,row.specification].filter(Boolean).join(" · ")}</li>)}</ul>
+            </details>
+            {job.options.length ? <Select label="转移关联物料至" options={job.options} value={target}
+              placeholder="选择系列或柜型" disabled={saving} popupClassName="arc-workbench-theme"
+              onValueChange={next => { if (next !== target) resetTarget(next); }}/>
+              : <p>没有可用的转移目标，请先新增或启用其他系列或柜型。</p>}
+          </>}
+          <div role="status" aria-live="polite">
+            {error ? <p className="mat-warning">{error}</p> : ready && !review ? "正在核对关联…" :
+              review && transfer ? <details className="dir-affected">
+                <summary>将转移 {review.plan.changes.length} 项物料，查看明细</summary>
+                <ChangeList info={info} changes={review.plan.changes}/>
+              </details> : archived ? "可在「已停用」中重新启用。" : null}
+          </div>
+        </>}
+        <div className="dir-removal-actions">
+          <Button ref={cancel} type="button" variant="secondary" disabled={saving}
+            onClick={dismiss}>{blocked || error ? "返回目录" : "取消"}</Button>
+          {!blocked && !error && <Button type="button" variant="danger" loading={saving}
+            disabled={!review || saving} onClick={confirm}>{transfer ? "转移并" + action : "确认" + action}</Button>}
+        </div>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}
 
 function ManageDialog({ info, job, items, close, done }: {
   info: MaterialCatalog; job: Job; items: PriceRecord[]; close: () => void; done: (text: string) => void;
@@ -383,24 +506,55 @@ function ManageDialog({ info, job, items, close, done }: {
   const [targets, setTargets] = useState(job.preset ? [job.preset.target] : one?.targets?.filter(k => k !== "*") ?? []);
   const [category, setCategory] = useState<string | undefined>(one?.purpose || undefined);
   const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? job.launch ?? { tab: "family" } : undefined);
+  const [dirEdit, setDirEdit] = useState<DirectoryEdit | undefined>(() => quickEdit(launch));
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState("");
-  const [preview, setPreview] = useState<{ plan: Preview; input: object }>();
+  const [preview, setPreview] = useState<Proposal>();
+  const [removal, setRemoval] = useState<CabinetRemoval>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const scope = rows[0]?.kind === "auxiliary" ? "auxiliary" : "accessory";
   const destination = other(rows[0]?.kind);
-  const focus = useRef<HTMLElement | null>(document.activeElement as HTMLElement);
+  const focus = useRef<HTMLElement | null>(job.origin?.focus ?? document.activeElement as HTMLElement);
+  const [leaving, setLeaving] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const inspectorBack = useRef<((escape: boolean) => boolean) | null>(null);
+  // Size the scrollable tree at its final height before restoring its position.
+  // Only the outside edge interpolates between list, form and confirmation.
+  const lastHeight = useRef(0);
+  useLayoutEffect(() => {
+    const dialog = launch && panel.current?.closest<HTMLElement>(".dir-dialog");
+    const from = lastHeight.current;
+    lastHeight.current = dialog?.offsetHeight ?? 0;
+    if (!dialog || leaving || !from || from === lastHeight.current ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = dialog.animate([
+      { height: from + "px", overflow: "clip" },
+      { height: lastHeight.current + "px", overflow: "clip" },
+    ], { duration: motionTokens.duration.standard * 1000, easing: "cubic-bezier(" + motionTokens.ease.standard.join(",") + ")" });
+    return () => animation.cancel();
+  }, [launch, dirEdit, preview, leaving]);
   function directory(next?: Launch) {
-    setLaunch(next); setError(""); setNotice(""); panel.current?.scrollTo(0, 0);
+    setLaunch(next); setDirEdit(quickEdit(next)); setError(""); setNotice(""); panel.current?.scrollTo(0, 0);
   }
   function back() {
-    if (busy) return;
+    if (busy || removal || leaving) return;
+    if (!preview && !dirEdit && inspectorBack.current?.(false)) return;
     setError("");
     if (preview) setPreview(undefined);
+    else if (dirEdit && !launch?.quick) setDirEdit(undefined);
     else if (launch && rows.length) directory();
-    else close();
+    else if (job.origin) {
+      // An early Esc should reverse from the current visual position, never jump to full size.
+      const surface = panel.current?.closest<HTMLElement>(".dir-dialog");
+      if (surface) {
+        const style = getComputedStyle(surface);
+        surface.style.setProperty("--dir-now", style.transform);
+        if (style.clipPath !== "none") surface.style.setProperty("--dir-shape", style.clipPath);
+        surface.style.setProperty("--dir-alpha", style.opacity);
+      }
+      setLeaving(true);
+    } else close();
   }
   const log = action === "history";
   const canPreview = action === "scope" ? mode === "all" || mode === "pending" || !!targets.length
@@ -419,19 +573,31 @@ function ManageDialog({ info, job, items, close, done }: {
     setNotice("");
     void run(async () => {
       const plan = await materialRequest<Preview>("preview", payload);
+      if ("action" in payload && payload.action === "scope") {
+        for (const change of plan.changes) {
+          const item = items.find(i => i.id === change.id);
+          if (!item) throw new Error("物料已变化，请刷新后再操作。");
+          const blocked = excludedModel(item);
+          if (blocked && includesModel(change.after.targets, info, blocked) &&
+              !includesModel(change.before.targets, info, blocked)) {
+            throw new Error("「" + change.name + "」不适用于 AE 箱" +
+              (blocked === "AE-202" ? "双开门" : "单开门") + "，请调整适用柜型。");
+          }
+        }
+      }
       setPreview({ plan, input: payload });
       panel.current?.scrollTo(0, 0);
     });
   }
-  function apply() {
-    if (!preview) return;
-    void run(async () => {
-      const result = await materialRequest<{ id: number }>("apply", { ...preview.input, check: preview.plan.check });
-      const { plan } = preview;
-      const text = plan.action + "完成，" + summary(plan) + "。可在变更记录 #" + result.id + " 中查看或恢复。";
-      window.dispatchEvent(new Event(materialsChanged));
+  async function commit({plan, input}: Proposal) {
+      const result = await materialRequest<{ id: number }>("apply", { ...input, check: plan.check });
+      const text = removal ? "已" + (plan.directory[0].after.status === "disabled" ? "停用" : "删除") +
+        "「" + removal.entry.name + "」。可在变更记录 #" + result.id + " 中恢复。" :
+        plan.action + "完成，" + summary(plan) + "。可在变更记录 #" + result.id + " 中查看或恢复。";
+      notifyMaterialsChanged();
       if (!launch || (launch.quick && !rows.length)) { done(text); return; }
       setPreview(undefined);
+      setDirEdit(undefined);
       setRefresh(n => n + 1);
       const created = plan.directory.find(d => !d.before)?.after;
       const patch = plan.changes.find(c => c.id === one?.id);
@@ -448,31 +614,60 @@ function ManageDialog({ info, job, items, close, done }: {
         directory();
         setNotice("已新增并选中「" + created.name + "」。请预览并确认物料变更。");
       } else setNotice(text);
-      panel.current?.scrollTo(0, 0);
-    });
+      if (!removal) panel.current?.scrollTo(0, 0);
+  }
+  function apply() {
+    if (preview) void run(() => commit(preview));
   }
   if (action === "standards" && one) return <RuleEditor item={one} info={info} scope={job.scope || ""}
     close={()=>job.action === "standards" ? close() : setAction(job.action)} done={done}/>;
-  return <Dialog open onOpenChange={open => { if (!open) back(); }}>
-    <DialogContent className={"arc-workbench-theme mat-dialog" + (launch ? " dir-dialog" : "")} title={preview ? "确认" + preview.plan.action
-      : launch ? titles.configure
+  // Arc DialogContent supports a Radix root for CSS-driven presence. Leave the
+  // other material dialogs on Arc's standard spring.
+  const Root = job.origin ? DirectoryRoot : Dialog;
+  const fieldPreview = !!preview && (dirEdit?.task === "edit" || dirEdit?.task === "add");
+  return <Root open={!leaving} onOpenChange={open => { if (!open) back(); }}>
+    <DialogContent className={"arc-workbench-theme mat-dialog" + (launch ? " dir-dialog" : "")}
+      data-dir-origin={job.origin ? "" : undefined} style={job.origin?.style}
+      onAnimationEnd={job.origin ? event => {
+        const dialog = event.currentTarget;
+        if (event.target === dialog && dialog.dataset.state === "open") dialog.dataset.dirSettled = "";
+      } : undefined}
+      title={preview ? "确认" + preview.plan.action
+      : launch ? dirEdit ? editTitle(dirEdit) : titles.configure
       : rows.length ? "管理物料" : titles[action]} closeLabel="关闭"
-      description={preview ? summary(preview.plan) + (preview.plan.skipped ? " · 跳过 " + preview.plan.skipped + " 项" : "")
-        : launch ? rows.length ? "保存目录后可返回原物料继续编辑。" : "维护两库的适用柜型、用途分类和选料范围。"
+      description={fieldPreview ? undefined : preview ? summary(preview.plan) + (preview.plan.skipped ? " · 跳过 " + preview.plan.skipped + " 项" : "")
+        : launch ? undefined
         : one ? [one.name, one.code, one.specification].filter(Boolean).join(" · ")
         : rows.length ? priceLabels[rows[0].kind] + " · 已选 " + rows.length + " 项" : undefined}
-      onCloseAutoFocus={event => { if (focus.current?.isConnected) { event.preventDefault(); focus.current.focus({ preventScroll: true }); } }}>
+      {...(launch && (!preview || fieldPreview) ? { "aria-describedby": undefined } : {})}
+      onEscapeKeyDown={launch && !preview ? event => {
+        // Radix sees Escape in capture, before the search field or IME can consume it.
+        const input = event.target;
+        if (event.isComposing || (input instanceof HTMLInputElement && input.type === "search" && input.value) ||
+            (!busy && inspectorBack.current?.(true))) {
+          event.preventDefault();
+        }
+      } : undefined}
+      onCloseAutoFocus={event => {
+        if (focus.current?.isConnected) { event.preventDefault(); focus.current.focus({ preventScroll: true }); }
+        if (leaving) close();
+      }}>
       <div ref={panel} className="mat-body">
-        {notice && !preview && <div className="mat-notice" role="status">{notice}
+        {notice && !preview && !launch && <div className="mat-notice" role="status">{notice}
           <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
         {launch && <div hidden={!!preview}>
-          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} cancel={() => rows.length ? directory() : close()}
+          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} remove={setRemoval} cancel={back} notice={notice}
+            inspectorBack={inspectorBack} commit={commit} setBusy={setBusy}
+            edit={dirEdit} setEdit={setDirEdit} closeLabel={rows.length ? "返回物料" : "完成"}
             reset={() => { setError(""); setNotice(""); }} />
         </div>}
         {preview ? <>
-          <p>保留原编号、价格、模型和历史单据。适用范围变更后，已有选料会在下次提交时重新检查。</p>
-          <DirectoryChanges changes={preview.plan.directory} />
-          <ChangeList changes={preview.plan.changes} info={info} />
+          {!launch && <p>保留原编号、价格、模型和历史单据。适用范围变更后，已有选料会在下次提交时重新检查。</p>}
+          <DirectoryChanges changes={preview.plan.directory} fieldsOnly={fieldPreview} />
+          {fieldPreview ? !!preview.plan.changes.length && <details className="dir-affected">
+            <summary>同步更新 {preview.plan.changes.length} 项物料分类</summary>
+            <ul>{preview.plan.changes.map(c => <li key={c.id}>{[c.name,c.code,c.specification].filter(Boolean).join(" · ")}</li>)}</ul>
+          </details> : <ChangeList changes={preview.plan.changes} info={info} />}
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
             {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).map(key =>
@@ -516,13 +711,14 @@ function ManageDialog({ info, job, items, close, done }: {
         </>}
       </div>
       {error && <p role="alert" className="mat-warning">{error}</p>}
-      <div className="mat-footer">
+      {(!launch || preview) && <div className="mat-footer">
         <Button type="button" size="sm" variant="secondary" disabled={busy}
-          onClick={back}>{preview ? "返回修改" : launch ? rows.length ? "返回物料" : "完成" : "取消"}</Button>
+          onClick={back}>{preview ? "返回修改" : "取消"}</Button>
         {preview ? <Button type="button" size="sm" disabled={busy} onClick={apply}>{busy ? "保存中…" : "确认变更"}</Button>
           : !launch && !log && <Button type="button" size="sm" disabled={busy || !canPreview} onClick={() => check(input)}>
             {busy ? "核对中…" : "预览变更"}</Button>}
-      </div>
+      </div>}
+      {launch && <CabinetRemovalDialog job={removal} info={info} close={() => setRemoval(undefined)} commit={commit}/>}
     </DialogContent>
-  </Dialog>;
+  </Root>;
 }

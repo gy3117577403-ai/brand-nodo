@@ -1,5 +1,5 @@
 import {drawings,transmission,keepers} from "./panel-layout";
-import { Matrix3, Vector3 } from "three";
+import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import { axisOf } from "./hinge-layout";
 import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
@@ -59,9 +59,9 @@ function leaf(spec:Spec,hand:Hand,angle:number,axis:Axes) {
 // Jig dimensions come from the named features in the two catalog variants.
 // Split the strap from the wide end fitting so it cannot hit a remote obstacle.
 function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
-  const {x,y,direction:dir}=m;
+  const {y,direction:dir}=m;
   if(dir) {
-    const key=dir===1?"上锁杆":"下锁杆", {y:depth,z}=rodPosition(spec,m,r,cfg);
+    const key=dir===1?"上锁杆":"下锁杆", {x,y:depth,z}=rodPosition(spec,m,r,cfg);
     const {start,end,stock}=rodProfile(m.material.code);
     const {bend,strapWidth,strapThickness,length,width,depth:guideDepth}=rodGuide;
     const bar=(lo:number,hi:number,left:number,right:number,d=strapWidth)=>
@@ -80,23 +80,23 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
       head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2),
     ];
   }
-  const big=kindOf(m)==="MS821",a=m.rotation*Math.PI/2;
-  function oriented(name:string,u:number,v:number,depth:number,w:number,d:number,h:number,angle=a,cy=0) {
+  const big=kindOf(m)==="MS821",a=m.rotation*Math.PI/2,x=m.x;
+  function oriented(name:string,u:number,v:number,depth:number,w:number,d:number,h:number,angle=a) {
     const c=Math.cos(angle),s=Math.sin(angle);
-    const p=part(name,x+c*u-s*v,depth,y+cy+s*u+c*v,w,d,h,m);
+    const p=part(name,x+c*u-s*v,depth,y+s*u+c*v,w,d,h,m);
     p.box.rotation.set(c,0,-s,0,1,0,s,0,c);
     return p;
   }
-  const angle=a+turnRadians(m,r,cfg), t=spec.gauge??2;
+  const t=spec.gauge??2;
+  // The MS821 insert turns within the fixed face envelope.
   return big ? [
     oriented("锁面",0,0,-4,28,8,117),
     oriented("传动壳",0,0,t+9,22,18,115),
-    oriented("把手",0,34,-11,12,6,52,angle,-15*Math.cos(a)),
   ] : [
     oriented("锁面",0,0,-4,31,8,35),
     oriented("锁体",0,0,8.5,20.8,17,20.8),
     oriented("压板",0,0,t+1,26,2,25),
-    oriented("锁舌",-17.5,0,tongueDepth(spec)+2.25,53,4.5,20,angle),
+    oriented("锁舌",-17.5,0,tongueDepth(spec)+2.25,53,4.5,20,a+turnRadians(m,r,cfg)),
   ];
 }
 
@@ -110,7 +110,20 @@ function cabinetParts(mounts:Mount[]){
   }
   return fixed;
 }
+// Panel editions can be off-centre and rotated onto any face. Their pose is
+// already in the cabinet frame except when the support is a moving door.
+const boardFixture=(m:Mount)=>!!m.pose&&!!m.material.fitting?.datum?.fit&&m.pose.surface!=="door";
 function attachment(m:Mount,gauge:number) {
+  const f=m.material.fitting;
+  if(m.pose&&f?.datum?.fit&&f.bounds){
+    const [lo,hi]=f.bounds;
+    const q=new Quaternion().fromArray(m.pose.rotation);
+    const center=new Vector3(...lo).lerp(new Vector3(...hi),.5)
+      .sub(new Vector3(...f.datum.pin)).applyQuaternion(q).add(new Vector3(...m.pose.at));
+    const box=part(m.material.name,center.x,center.y,center.z,hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],m);
+    box.box.rotation.setFromMatrix4(new Matrix4().makeRotationFromQuaternion(q));
+    return box;
+  }
   const d=m.size[2],depth=m.rule.side==="inside"?gauge+d/2:-d/2;
   return part(m.material.name,m.x,depth,m.y,m.w,d,m.h,m);
 }
@@ -136,7 +149,7 @@ export function checkDoorClearance(mounts:Mount[],spec:Spec) {
   }
   const axis={x:axisOf(spec),y:8.5};
   for(const m of mounts){
-    if(m.hardware&&!m.direction)continue;
+    if(m.hardware&&!m.direction||boardFixture(m))continue;
     const move=leaf(spec,m.hand,0,axis);
     const lock=kindOf(m);
     const steps=m.direction?Math.ceil(defaultMotion.stroke*2):lock==="MS813"?Math.ceil(defaultMotion.turn):0;
@@ -165,7 +178,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   const {width:W,height:H}=spec, {width:w,height:h}=panelSize(spec);
   const dual=spec.model==="AE-202",t=spec.gauge??2,g=spec.frameGauge??1.5;
   const locks=mounts.filter(m=>kindOf(m)||m.direction);
-  const inside=cabinetParts(mounts);
+  const inside=cabinetParts(mounts).concat(mounts.filter(boardFixture).map(m=>attachment(m,t)));
   const core=spec.structure,mount=core?.gauge.mount??2.5;
   const [left,base]=core?.origin??[27.5,17.5],pw=core?.width??W-55,ph=core?.height??H-35;
   const fixed:Part[]=[
@@ -197,7 +210,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     const [x,y,z,X,Y,Z]=q.bounds;
     fixed.push({...part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z),ref:controlRef(spec,q.name)});
   }
-  const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m));
+  const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m)&&!boardFixture(m));
   const pads=core&&dual?fixed.filter(p=>p.item?.hardware==="seal"):[];
   const active=!!locks.length||!!neighbours.length||!!pads.length||!!drive||!!panels?.vents.length;
   const hands:Hand[]=dual?["left","right"]:[spec.hinge];
@@ -292,7 +305,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   function sweep(from:Pose,to:Pose,hits?:Hits):Contact|undefined {
     if(!active)return;
     const d=Math.max(Math.abs(to.left-from.left),Math.abs(to.right-from.right));
-    const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.handle,cfg.stroke*2)),Math.ceil(d*2));
+    const n=Math.max(1,Math.ceil(Math.abs(to.release-from.release)*Math.max(cfg.turn,cfg.stroke*2)),Math.ceil(d*2));
     for(let i=0;i<n;i++) {
       const near=hands.some(hand=>from[hand]!==to[hand] && from[hand]+(to[hand]-from[hand])*i/n<10);
       const steps=near?Math.max(1,Math.ceil(d*w*rad/n/.6)):1;

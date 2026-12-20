@@ -1,0 +1,167 @@
+/* Keep all three directory tabs on the same surface, including when maximized. */
+.mat-dialog.dir-dialog:has(.dir-panel:not([data-view="edit"])):not(:has([hidden] > .dir-panel)) {
+  width: min(1144px, calc(100vw - 28px));
+}
+.mat-dialog.dir-dialog:has(.dir-panel[data-wide]):not(:has([hidden] > .dir-panel)) { width: calc(100vw - 28px); }
+.cm-workspace {
+  grid-area: 3 / 1; display: flex; overflow: clip; min-width: 0; min-height: 0; position: relative;
+  border-block: 1px solid var(--border);
+}
+.cm-scroll {
+  flex: 1 1 0; min-width: 0; min-height: 0; overflow-anchor: none;
+  overflow: auto; overscroll-behavior: contain;
+  scrollbar-gutter: stable; scrollbar-width: thin; scroll-padding: 10px;
+  font-size: max(12px, var(--text-sm));
+}
+.cm-scroll > .dir-empty { min-height: 100%; margin: 0; }
+.cm-forest {
+  position: relative; display: grid; align-items: start; gap: 16px 18px; padding: 16px 8px 24px 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(374px, (100% - 36px) / 3)), 1fr));
+}
+.cm-forest > .dir-item { min-width: 0; }
+.cm-forest > .dir-item:has(.cm-root small) { min-height: 54px; }
+.cm-branch {
+  --cm-tone: var(--tone-teal);
+  --cm-ink: color-mix(in oklab, var(--cm-tone) 76%, var(--foreground));
+  --cm-fill: color-mix(in oklab, var(--cm-tone) 12%, var(--surface-raised));
+  --cm-wire: color-mix(in oklab, var(--cm-tone) 64%, var(--surface-raised));
+  --cm-arm: 17px;
+  display: grid; grid-template-columns: 171px minmax(0,1fr);
+  position: relative; align-items: start;
+  min-height: 32px;
+}
+.cm-branch[data-tone="1"] { --cm-tone: var(--tone-sky); }
+.cm-branch[data-tone="2"] { --cm-tone: var(--tone-violet); }
+.cm-branch[data-tone="3"] { --cm-tone: var(--tone-amber); }
+.cm-branch[data-tone="4"] { --cm-tone: var(--text-secondary); }
+.cm-branch:is(:hover,:focus-within,[data-focus="true"]), .dir-item[data-checked="true"] .cm-branch {
+  --cm-wire: var(--cm-tone);
+  --cm-fill: color-mix(in oklab, var(--cm-tone) 19%, var(--surface-raised));
+}
+.cm-root { display: flex; align-items: center; justify-content: flex-end; position: sticky; top: 8px; min-width: 0; z-index: 1; }
+.cm-root > small { position: absolute; top: 100%; right: 6px; line-height: 21px; color: var(--text-secondary); }
+.cm-pick { position: absolute; top: 1px; right: 128px; display: flex; align-items: center; gap: 1px; --control-height-md: 26px; }
+.cm-scroll .dir-grip { width: 16px; }
+.cm-scroll .dir-grip[data-sortable="false"] { display: none; }
+@media (hover: hover) {
+  .cm-scroll:not(:has([data-checked="true"])) .dir-item:not(:hover,:focus-within) .cm-pick {
+    opacity: 0; pointer-events: none;
+  }
+}
+.cm-label {
+  display: flex; align-items: center; min-height: 32px; width: min(100%, 126px); min-width: 0;
+  gap: 0; background: var(--cm-fill); color: var(--cm-ink); border-radius: 11px;
+}
+.cm-toggle, .cm-leaf button, .cm-more {
+  display: inline-flex; align-items: center; margin: 0; font: inherit; text-align: start;
+  cursor: pointer; border: 0; background: transparent; color: inherit; border-radius: 7px;
+}
+.cm-toggle {
+  flex: 1; padding: 6px 1px 6px 8px; gap: 3px; min-height: 32px; font-weight: 600; font-size: max(12.5px, var(--text-sm));
+  overflow-wrap: anywhere; min-width: 0; line-height: 1.45;
+}
+.cm-toggle:only-child { padding-inline-end: 12px; }
+.cm-toggle:disabled { cursor: default; padding-inline-start: 25px; }
+.cm-toggle svg { flex-shrink: 0; }
+.cm-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.cm-label > .dir-more { color: inherit; width: 25px; height: 27px; margin-right: 3px; }
+.cm-label > .dir-more svg { width: 16px; }
+.cm-label > .dir-more:is(:hover,[aria-expanded="true"]) { background: color-mix(in oklab,var(--cm-tone) 14%,transparent); }
+.cm-scroll :is(.cm-toggle, .cm-leaf button, .cm-more):focus-visible { outline: 2px solid var(--cm-ink); outline-offset: -2px; }
+.cm-crown { min-width: 0; position: relative; }
+.cm-spread { display: grid; grid-template-rows: 1fr; }
+.cm-spread[inert] { grid-template-rows: 0fr; visibility: hidden; }
+.cm-spread > .cm-reveal { min-height: 0; }
+.cm-count { position: absolute; inset: 0 auto auto 0; line-height: 32px; color: var(--text-secondary); padding-inline-start: 14px; font-size: max(11px, var(--text-xs)); }
+.cm-reveal { overflow: clip; }
+.cm-twigs { padding-inline-start: var(--cm-arm); position: relative; }
+.cm-branch[data-open="true"] .cm-root::after {
+  content: ""; position: absolute; top: 15.25px; left: 100%; pointer-events: none;
+  height: 1.5px; width: calc(var(--cm-arm) + 1px); background: var(--cm-wire);
+}
+.cm-path { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+.cm-path path { fill: none; stroke: var(--cm-ink); stroke-width: 2; stroke-linecap: round; }
+:root[data-theme="dark"] .cm-branch {
+  --cm-ink: color-mix(in oklab, var(--cm-tone) 36%, var(--foreground));
+  --cm-wire: color-mix(in oklab, var(--cm-tone) 68%, var(--foreground));
+  --cm-fill: color-mix(in oklab, var(--cm-tone) 21%, var(--surface-raised));
+}
+:root[data-theme="dark"] .cm-branch:is(:hover,:focus-within,[data-focus="true"]) {
+  --cm-fill: color-mix(in oklab, var(--cm-tone) 30%, var(--surface-raised));
+}
+.cm-scroll .dir-item[data-checked="true"] .cm-label { box-shadow: 0 0 0 1.5px var(--cm-wire); }
+.cm-twigs ul { display: block; list-style: none; padding: 0; margin: 0; }
+.cm-leaf { display: flex; align-items: center; position: relative; padding: 0 0 0 calc(var(--cm-arm) + 5px); margin: 0; }
+.cm-leaf::before {
+  content: ""; position: absolute; inset: 0 auto 0 0;
+  width: var(--cm-arm); border-left: 1.5px solid var(--cm-wire);
+}
+.cm-leaf::after {
+  content: ""; position: absolute; left: 0; top: 15.25px;
+  height: 1.5px; width: var(--cm-arm); background: var(--cm-wire);
+}
+.cm-twigs > ul > .cm-leaf:first-child::before { top: 15.25px; }
+.cm-twigs > ul:only-child > .cm-leaf:last-child::before,
+.cm-twigs > .cm-reveal:last-child .cm-leaf:last-child::before {
+  bottom: auto; height: 16.75px; box-sizing: border-box; border-bottom: 1.5px solid var(--cm-wire); border-bottom-left-radius: 8px;
+}
+.cm-twigs > ul:only-child > .cm-leaf:last-child::after,
+.cm-twigs > .cm-reveal:last-child .cm-leaf:last-child::after,
+.cm-twigs > ul:only-child > .cm-leaf:only-child::before { display: none; }
+.cm-twigs > ul:only-child > .cm-leaf:only-child::after { display: block; }
+.cm-leaf button { display: block; min-width: 0; font-weight: 400; padding: 6px 7px; min-height: 32px; line-height: 1.45; overflow-wrap: anywhere; }
+.cm-leaf button::before {
+  content: ""; position: absolute; top: 13.5px; left: calc(var(--cm-arm) - 2px);
+  width: 5px; height: 5px; background: var(--cm-wire); border-radius: 50%;
+}
+.cm-leaf button span { color: var(--text-secondary); font-size: max(11px, var(--text-xs)); }
+.cm-branch mark { color: inherit; border-radius: 3px; font-weight: 600; background: color-mix(in oklab, var(--tone-amber) 24%, transparent); }
+.cm-leaf button:is(:hover,:focus-visible,[aria-pressed="true"]) { color: var(--cm-ink); background: var(--cm-fill); }
+.cm-leaf button[aria-pressed="true"]::before { box-shadow: 0 0 0 3px var(--cm-fill); background: var(--cm-ink); }
+.cm-more { display: flex; position: relative; color: var(--cm-ink); min-height: 27px; gap: 4px; padding: 3px 5px; margin-left: calc(var(--cm-arm) + 5px); font-size: var(--text-xs); font-weight: 500; }
+.cm-more::before {
+  content: ""; position: absolute; left: calc(-1 * var(--cm-arm) - 5px); top: 0; bottom: calc(50% - .75px);
+  width: var(--cm-arm); border: solid var(--cm-wire); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 8px;
+}
+.cm-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cm-more:hover { background: var(--cm-fill); }
+.cm-scroll .dir-item[data-drop]::before { background: var(--accent); }
+.cm-scroll .dir-item[data-drop="after"]::before { bottom: -11px; }
+.cm-scroll .dir-item[data-drop="before"]::before { top: -11px; }
+.dir-filters > button.cm-width { padding: 0; width: var(--control-height-md); }
+@media (max-width: 1000px) {
+  .cm-forest { gap: 14px; }
+  .cm-branch { --cm-arm: 14px; }
+}
+@media (max-width: 544px) {
+  .cm-branch { grid-template-columns: min(145px,48%) minmax(0,1fr); --cm-arm: 11px; }
+  .cm-pick { position: absolute; right: 4px; top: calc(100% + 1px); height: 23px; }
+  .cm-root > small { right: 52px; }
+  .cm-forest { padding-bottom: 30px; row-gap: 29px; }
+  .cm-leaf button { padding: 5px 3px; }
+}
+@media (max-width: 740px) {
+  .dir-dialog .dir-panel[data-view="category"] { --dir-filters: calc(2 * var(--control-height-md) + 8px); }
+  .dir-panel[data-view="category"] .dir-filters { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 8px; }
+  .dir-panel[data-view="category"] .md-search { grid-column: 1 / -1; }
+  .dir-panel[data-view="category"] .dir-filters .md-search + div { width: auto; }
+}
+@media (max-width: 1172px) {
+  .dir-panel .dir-filters > .cm-width { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cm-scroll .dir-item[data-updated="true"] .cm-label { animation: dir-changed 1200ms var(--ease-standard); }
+  .cm-path path { stroke-dasharray: 1; animation: cm-trace 210ms var(--ease-standard); }
+  @keyframes cm-trace { from { stroke-dashoffset: 1; } }
+  .cm-spread { transition: grid-template-rows var(--duration-standard) var(--ease-standard), visibility 0s; }
+  .cm-spread[inert] { transition-duration: var(--duration-fast), 0s; transition-delay: 0s, var(--duration-fast); }
+  .cm-twigs { transition: opacity var(--duration-fast) var(--ease-standard), translate var(--duration-standard) var(--ease-standard); }
+  .cm-spread[inert] .cm-twigs { opacity: 0; translate: -6px 0; }
+  .cm-count { animation: cm-count-in var(--duration-fast) var(--ease-enter) var(--duration-fast) backwards; }
+  @keyframes cm-count-in { from { opacity: 0; } }
+  .cm-label, .cm-pick, .cm-toggle svg, .cm-more svg, .cm-leaf button, .cm-leaf button::before {
+    transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard),
+      opacity var(--duration-fast) var(--ease-standard), transform var(--duration-standard) var(--ease-standard);
+  }
+  .arc-workbench-theme.mat-dialog.dir-dialog:has(.dir-panel:not([data-view="edit"])) { transition: width 240ms var(--ease-standard); }
+}

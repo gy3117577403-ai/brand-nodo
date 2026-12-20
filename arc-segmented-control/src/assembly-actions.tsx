@@ -52,7 +52,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       case "stock":return lockPatch(sheet,d,"stock");
       case "foam":return {assemblyOptions:{...d.assemblyOptions,foam:!foam}};
       case "lock":{
-        if(variant)return lockPatch(sheet,d,variant.kind,variant.count);
+        if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
         return;
       }
       case "restore":return restoreRow(d,action.entry);
@@ -93,10 +93,11 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       closeLabel={type==="lock"?"关闭选择门锁":undefined} title={title} description={summary}
       onOpenAutoFocus={e=>{
         if(type!=="lock"||!(e.target instanceof HTMLElement))return;
-        const button=e.target.querySelector<HTMLElement>('.asm-lock-list button[aria-pressed=true]')??
-          e.target.querySelector<HTMLElement>('.asm-lock-list button[data-current]');
+        const button=e.target.querySelector<HTMLElement>('.asm-lock-row[aria-pressed=true], .asm-lock-modes button[aria-pressed=true]')??
+          e.target.querySelector<HTMLElement>('.asm-lock-search input');
         if(button){e.preventDefault();button.focus({preventScroll:true});}
       }}
+      onEscapeKeyDown={e=>{if(type==="lock"&&e.isComposing)e.preventDefault();}}
       onCloseAutoFocus={e=>{if(type==="lock"){e.preventDefault();restoreLockFocus();}}}>
       <div className="asm-body">
         {type==="lock"&&<LockPicker sheet={sheet} records={records} variants={variants}

@@ -33,7 +33,7 @@ def releases(db, company):
                          ORDER BY revision DESC""", (company,))
     for item, scope, rev, stamp, raw in rows:
         record = json.loads(raw)
-        if record["state"] == "confirmed":
+        if record["state"] == "confirmed" or record.get("placementChange") or record.get("kitChange") or record.get("baseChange") or record.get("poseChange") or record.get("followerChange"):
             yield key_of(scope, item), rev, stamp, record["edition"]
 
 
@@ -213,7 +213,7 @@ def orient(row, spec):
     row["mountEdition"]["native"] = True
 
 
-def attach(db, company, sheet, policy, trial=None):
+def attach(db, company, sheet, policy, trial=None, project_parts=()):
     if not policy and not trial:
         return
     sheet["mountPolicy"] = dict(policy)
@@ -229,6 +229,17 @@ def attach(db, company, sheet, policy, trial=None):
             continue
         rev, entry = selected[key]
         need(row.get("modelVersion") == entry["version"], "「"+row["name"]+"」模型版本已变，请核对原模型和装配版本。", 409)
+        if entry.get("placement", {}).get("kind") == "panel" or entry.get("sites"):
+            # A project override uses the original coordinate system. Never apply it
+            # to another board when a newer library edition is available.
+            from material_fittings import rule_key
+            manual = next((p for p in project_parts if p["id"] == row["id"] and
+                           p.get("version") == row["modelVersion"]), {})
+            local = manual.get("fitOverrides") or {}
+            spec = sheet["spec"]
+            if manual.get("placement") or local.get(rule_key(spec["model"], spec["hinge"], local)):
+                row["mountEdition"] = dict(number=1, version=entry["version"], moves={}, local=True)
+                continue
         row["mountEdition"] = dict(deepcopy(entry), revision=rev)
         original = row["mountEdition"].pop("baseRule", None)
         if original:
@@ -245,6 +256,37 @@ def sync_instances(payload, sheet):
     for part in payload.get("assembly", ()):
         key = part["id"]
         trial = part.get("trialFit")
+        if key in rows and rows[key]["mountEdition"].get("placement", {}).get("kind") == "panel":
+            row = rows[key]
+            definition = row["fitting"]
+            if definition.get("canopy"):
+                # Like a native welded roof, the scene emits this parametric
+                # assembly. Never also insert the fixed catalog mesh.
+                continue
+            if part.get("placement"):
+                continue
+            import material_fittings as fit
+            spec = sheet["spec"]
+            rules = definition["rules"]
+            base = rules[fit.rule_key(spec["model"], spec["hinge"], rules)]
+            if part.get("version") == row["modelVersion"] and fit.applicable(base, spec):
+                from hashlib import sha256
+                instances = [dict(base) for _ in range(int(row["perUnit"]))]
+                if definition["datum"].get("host"):
+                    link = row.get("mountLink") or {}
+                    if link.get("issue") or len(link.get("instances", ())) != len(instances):
+                        part.pop("trialFit", None)
+                        part.update(state="unplaced", note=link.get("issue") or "未定位到父部件")
+                        continue
+                    for record, resolved in zip(instances, link["instances"]):
+                        record.update(frame=resolved["frame"], face=resolved["hand"])
+                elif spec["model"] == "AE-202" and definition["datum"]["surface"] == "door":
+                    for alt in instances[1::2]:
+                        alt["face"] = "left" if base["face"] == "right" else "right"
+                part.update(state="placeable", note="板面试装", partId="fit_"+sha256(key.encode()).hexdigest()[:16],
+                            trialFit={**{k: definition[k] for k in ("template", "size", "revision", "digest", "datum", "bounds")},
+                                      "instances": instances})
+            continue
         if key not in rows or not trial or part.get("placement"):
             continue
         for i, base in enumerate(trial["instances"]):
@@ -266,7 +308,7 @@ def offers(db, company, sheet):
     result = []
     for r in sheet["rows"]:
         key = key_of(scope, r["id"])
-        if r["depth"] or key not in choices:
+        if r["depth"] or key not in choices or r.get("mountEdition", {}).get("local"):
             continue
         rev, entry = choices[key]
         if r.get("modelVersion") == entry["version"]:

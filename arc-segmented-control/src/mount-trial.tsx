@@ -1,8 +1,11 @@
+import type {BaseCheck,BaseInput,View as BaseView} from "./base-rule-data";
 import {useEffect,useMemo,useState,useRef} from "react";
 import {Handles} from "./review-handles";
 import {Box,Check,Eye,Focus,LocateFixed,RefreshCcw} from "lucide-react";
 import Button from "./arc/button/button";
 import {NumberField} from "./arc/number-field/number-field";
+import {FacePicker,type Inspector} from "./mount-face-controls";
+import {doorPanel,openForFace,type BoardFace} from "./mount-faces";
 import {FittingStage} from "./fitting-stage";
 import {outfitCodes} from "./outfit-layout";
 import {ModelViewer} from "./price-model-viewer";
@@ -11,61 +14,114 @@ import {fixedToBody,planAssembly,type Plan} from "./assembly-layout";
 import {materialRequest,type PriceRecord} from "./price-library-api";
 import {type Dim,type Mount,dimLabels,dimensions} from "./fitting-layout";
 import {type Sheet} from "./bom-data";
-import {identity,type Subject,type Dims,example} from "./mount-review";
+import {identity,viewRevision,type Subject,type Dims,example} from "./mount-review";
 import {zero,type Changes,type Correction} from "./review-pose";
+import {RoofLabels,type RoofHandles} from "./mount-roof-labels";
+import type {Parameters} from "./mount-parameter-data";
 import {errorText} from "./standard-config";
 
-type TrialSheet=Sheet & {reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]};
+type TrialSheet=Sheet & {followerCheck?:{token:string;issue:string};baseCheck?:BaseCheck;repair?:string;boards?:import("./mount-registry").Binding[];support?:import("./mount-placement").Support;trialCheck?:string;trialIssues?:string[];scopePlan?:import("./material-management").Proposal["plan"];reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]};
   reviewView?:import("./part-review-data").ReviewView};
 export type Trial={sheet:TrialSheet;plan:Plan;pieces:Mount[];problem:string};
-export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes){
+export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes,publishPreview=false,parameters?:Parameters,restore?:number,sampleParent?:import("./mount-parents").ParentSample,plinth?:BaseInput,surface?:{target:import("./surface-sites").Target;bare:boolean},followers?:import("./ae-linkage").DriveSettings){
   const [retry,again]=useState(0);
-  const token=JSON.stringify([s.key,s.entry.stamp,dims,retry,previewMoves]);
-  const [response,set]=useState<{token:string;data?:Trial;error?:string}>();
+  const previousDrive=useRef<Trial|undefined>(undefined);
+  const sceneKey=JSON.stringify([s.key,s.entry.stamp,dims,retry]);
+  const token=JSON.stringify([sceneKey,s.tryScope&&!publishPreview?null:viewRevision(s),previewMoves,publishPreview,parameters,restore,sampleParent,plinth,surface,followers]);
+  // A size change may take a round trip. Only reuse the canvas for the
+  // identical material, scope and edition, never its save token or verdict.
+  const positionKey=JSON.stringify([s.key,s.entry.stamp,viewRevision(s),previewMoves,restore,surface?.target]);
+  const lastPosition=useRef<{key:string;data:Trial}|null>(null);
+  const [response,set]=useState<{token:string;sceneKey?:string;linked?:boolean;data?:Trial;error?:string}>();
   useEffect(()=>{
     if(!s.ready)return;
     const request=new AbortController();
     const timer=setTimeout(async()=>{
       try{
-        const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),dims,previewMoves},request.signal);
+        const sheet:TrialSheet=s.project?await s.project.preview(s.item,previewMoves??{},request.signal):
+          await materialRequest<TrialSheet>("mount-trial",followers?{...identity(s),dims,operation:"followers",followers,previewMoves}:surface?{...identity(s),dims,operation:"surface",sampleParent,...surface}:plinth?{...identity(s),dims,operation:"baseRule",...plinth}:
+            {...identity(s),dims,previewMoves,publishPreview,parameters,restore,sampleParent,placementTools:!s.tryScope},request.signal);
         if(request.signal.aborted)return;
         const plan=planAssembly(sheet,items);
         const pieces=plan.mounts.filter(m=>m.material.id===s.item.id);
         const error=plan.checks.find(q=>q.row.id===s.item.id)?.reason;
         if(!pieces.length)throw Error(error||"该规格未生成安装位置，请核对尺寸与依赖件。");
         const problem=error||pieces.find(m=>m.issue)?.issue||pieces.find(m=>m.outfit?.warning)?.outfit?.warning||"";
-        set({token,data:{sheet,plan,pieces,problem}});
+        const data={sheet,plan,pieces,problem};
+        if(sheet.linkage?.followers?.parent===s.item.id)previousDrive.current=data;
+        if(sheet.support)lastPosition.current={key:positionKey,data};
+        set({token,sceneKey,linked:!!previewMoves,data});
       }catch(e){if(!request.signal.aborted)set({token,error:errorText(e)});}
-    },70);
+    },followers?150:parameters?115:s.tryScope&&previewMoves?0:70);
     return ()=>{request.abort();clearTimeout(timer);};
   },[token,items]);
   const result=response?.token===token?response:undefined;
   const trial=result?.data;
-  const mounts=trial?.plan.mounts??[];
+  // Keep just the previous canvas while the linked positions are recalculated.
+  // Buttons and review results always require the response for this request.
+  const retain=followers||s.item.modelCode?.startsWith("JN-MS821-")||surface||plinth||s.entry.template||response?.sceneKey===sceneKey||s.tryScope&&parameters;
+  const prior=!result&&retain?response?.data??previousDrive.current:
+    result?.error&&followers?previousDrive.current:undefined;
+  const held=!trial&&lastPosition.current?.key===positionKey?lastPosition.current.data:undefined;
+  const mounts=(trial??prior??held)?.plan.mounts??[];
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const [unavailable,failed]=useState(false);
   const error=result?.error||Object.values(errors)[0]||(unavailable?"三维视图不可用，请重新加载。":"");
   const busy=s.ready&&!error&&(!trial||mounts.some(m=>!assets[m.material.id]));
-  return {trial,assets,token,busy,error,ready:!!trial&&!busy&&!error,
+  return {trial,prior,held,wasLinked:response?.linked,assets,token,busy,error,ready:!!trial&&!busy&&!error,
     retry:()=>{failed(false);reload();again(n=>n+1);},failed:()=>failed(true)};
 }
 
-export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,apply}:{
+export function TrialStage({s,follower,chooseFollower,baseFocus,baseView,boardView,placement,trialData,instance,pick,moves,original,adjust,all,apply,pins,parameterView,label3d}:{
+  follower?:import("./ae-linkage").FollowerRole;chooseFollower?:(v?:import("./ae-linkage").FollowerRole)=>void;
+  baseFocus?:()=>void;baseView?:BaseView;placement?:import("./mount-placement").PlacementEditor;boardView:Inspector;label3d?:RoofHandles;parameterView?:boolean;pins?:{index:number;pick:(index:number)=>void};
   adjust:boolean;all:boolean;apply:(moves:Changes,first:boolean)=>void;
   s:Subject;trialData:ReturnType<typeof useTrialData>;instance:number;pick:(i:number)=>void;moves:Changes;original:boolean
 }){
-  const {trial,assets,error,busy,retry,failed}=trialData;
-  const target=useRef<HTMLDivElement>(null);
-  const parts=trial?.pieces??[],m=parts[instance]??parts[0];
+  const {assets,error,busy,retry,failed}=trialData;
+  const prior=trialData.prior??(placement?.draft?trialData.held:undefined);
+  const [tray,setTray]=useState<HTMLDivElement|null>(null);
+  const trayRoot=tray??placement?.gallery;
+  const measurement=useRef<HTMLDivElement>(null);
+  const trial=placement?.live??trialData.trial??prior;
+  const target=useRef<HTMLDivElement>(null),pinLayer=useRef<HTMLDivElement>(null);
+  const parentPick=placement?.facePick;
+  const rod=follower&&trial?.plan.mounts.find(p=>p.rod?.side===follower&&!p.site);
+  const parts=trial?.pieces??[],m=rod??parts[instance]??parts[0]??trial?.plan.mounts.find(q=>q.id===parentPick?.target);
   const [through,xray]=useState(false),[isolated,isolate]=useState(false),[focus,locate]=useState(0);
   const [camera,see]=useState("");
   const [opened,open]=useState<boolean>();
-  const cam=m?.outfit?.face==="top"||m?.hardware==="ring"||m?.hardware==="plate"?"top":
-    m?.hardware==="wall"?"rear":m?.outfit?"bottom":"auto";
+  useEffect(()=>{if(chooseFollower){
+    open(!!follower);see("");isolate(false);xray(false);if(follower)locate(n=>n+1);
+  }},[follower,rod?.id]);
+  const [manual,setManual]=useState<{face:BoardFace;open:boolean}>();
+  const selectedFace=parentPick?undefined:boardView?.value;
+  const leaf=trayRoot&&trial?.plan.mounts.find(p=>p.inner?.kind==="leaf");
+  const swing=selectedFace&&manual?.face===selectedFace?manual.open:undefined;
+  const cam=rod?"drive":m?.site?"auto":m?.outfit?.face==="top"||m?.hardware==="ring"||m?.hardware==="plate"?"top":
+    m?.hardware==="wall"?"rear":m?.outfit?.side?"window":m?.outfit?"bottom":"auto";
   const needsOpen=m&&(!!m.inner||!!m.interior||!!m.crossbar||m.hardware==="plate"||!!m.direction||
-    m.hardware==="hinge"||m.hardware==="tube"||(!fixedToBody(m)&&m.rule.side==="inside"));
+    m.hardware==="hinge"||m.hardware==="tube"||m.pose?.surface==="mount"||(m.rule.frame?m.rule.frame.side==="inside":(m.pose||!fixedToBody(m))&&m.rule.side==="inside"));
   const preview=useMemo(()=>{
     const shifts:Changes={};
+    if(chooseFollower){
+      // Keep pointer feedback relative to the last solved lock position.
+      // The next response supplies both real lengths and the final shaft.
+      if(prior&&adjust&&m&&!rod){
+        const baked=trial?.sheet.rows.find(r=>r.id===s.item.id&&!r.depth)?.mountEdition?.moves[0]??zero;
+        const next=moves[0]??zero;
+        const delta:Correction=[next[0]-baked[0],0,next[2]-baked[2],0,0,0];
+        for(const part of prior.plan.mounts)if(part===m||part.direction&&!part.site)shifts[part.id]=delta;
+      }
+      return shifts;
+    }
+    if(baseView){
+      // The release pose is already baked into the loaded scene. Only preview
+      // the delta under the pointer while the next set of centres is in flight.
+      const x=moves[0]??zero,a=m?.editionPose??zero;
+      if(prior&&adjust&&m&&x[5]===a[5])shifts[m.id]=[x[0]-a[0],x[1]-a[1],0,0,0,0];
+      return shifts;
+    }
     if(!original)parts.forEach((p,i)=>{if(moves[i])shifts[p.id]=moves[i];});
     const view=trial?.sheet.reviewView;
     if(!original&&view)for(const partner of trial!.plan.mounts){
@@ -78,36 +134,71 @@ export function TrialStage({s,trialData,instance,pick,moves,original,adjust,all,
       if(view.kind==="lock"&&partner.direction)shifts[partner.id]=[move[0],0,move[2],0,0,0];
     }
     return shifts;
-  },[moves,original,trial]);
+  },[moves,original,trial,baseView,adjust,prior,!!chooseFollower,rod]);
   if(!s.ready)return <div className="mr-reference">
     <ModelViewer item={s.item}/>
     <span>原件视图 · {s.type}</span>
   </div>;
-  const aim=()=>locate(n=>n+1);
-  return <div className="mr-scene">
-    {error?<div className="mr-message" role="alert">{error}<Button variant="secondary" onClick={retry}><RefreshCcw/>重试</Button></div>:
-    busy||!trial||!m?<div className="mr-message" role="status"><span className="mr-spin"/>正在试装 {s.item.code===outfitCodes.weld?"防雨顶":s.item.name}</div>:
+  const aim=()=>{baseFocus?.();locate(n=>n+1);};
+  // V1 and direction-only editions use the original centred geometry without a parameter block.
+  const roof=m?.outfit;
+  const surface=label3d&&trial&&roof&&!roof.invalid?{...roof,
+    left:roof.left??(trial.plan.spec.width-roof.width)/2,
+    low:roof.low??s.entry.template?.defaults.formulas.low.add}:undefined;
+  return <div className="mr-scene" inert={!!prior&&!error&&!baseView&&!chooseFollower} aria-busy={busy}>
+    {error&&!prior?<div className="mr-message" role="alert">{error}<Button variant="secondary" onClick={retry}><RefreshCcw/>重试</Button></div>:
+    (busy&&!prior)||!trial||!m?<div className="mr-message" role="status"><span className="mr-spin"/>正在试装 {s.item.code===outfitCodes.weld?"防雨顶":s.item.name}</div>:
     <>
-      <FittingStage spec={trial.plan.spec} mounts={trial.plan.mounts} selected={m} assets={assets} automatic
-        reviewPose={{moves:preview,camera:camera||cam,handles:adjust&&!original?target:undefined,onError:failed}}
-        select={id=>{const i=parts.findIndex(q=>q.id===id);if(i>=0)pick(i);}}
-        inspection={{ids:[m.id],through,isolate:isolated,focus,locate:aim}}
-        open={opened??!!needsOpen} setOpen={open} linkage={trial.sheet.linkage?.settings}/>
+      <FittingStage panelTray={boardView&&trayRoot?{root:trayRoot,extras:leaf?{inner:leaf}:undefined}:undefined}
+        parentPick={parentPick} boardView={parentPick?undefined:boardView} change={placement?.change} windowPick={placement?.windowPick} spec={trial.plan.spec} mounts={trial.plan.mounts} selected={m} assets={assets} automatic
+        reviewPose={{moves:preview,parameterView,roofLabels:!selectedFace&&surface?{target:measurement,part:surface}:undefined,camera:baseView?"plinth-"+baseView:(pins?"roof":camera||(parameterView?"installation":cam)),
+          basePin:baseView?pins?.index:undefined,
+          pins:pins&&m.outfit?{target:pinLayer,points:baseView?m.outfit.points.map(q=>({...q,z:0})):m.outfit.points}:undefined,handles:adjust&&!original?target:undefined,onError:failed}}
+        select={id=>{
+          const child=trial.plan.mounts.find(q=>q.id===id&&!q.site)?.rod?.side;
+          if(chooseFollower&&child){chooseFollower(child);return;}
+          const i=parts.findIndex(q=>q.id===id);
+          if(i>=0){if(follower)chooseFollower?.();pick(i);}
+        }}
+        inspection={{ids:parentPick?parts.map(q=>q.id):[m.id],parent:parentPick?.target??m.rule.frame?.parent,parents:parentPick?.targets,
+          through:parentPick?!!placement?.overview:through&&!placement?.draft,
+          isolate:parentPick?!placement?.overview:isolated&&!placement?.draft,focus,locate:aim}}
+        open={selectedFace?swing??openForFace(selectedFace):opened??(m.rule.frame?.side==="inside"||!!needsOpen)}
+        setOpen={next=>{
+          if(!selectedFace)open(next);
+          else if(!boardView?.moving&&doorPanel(selectedFace.board))boardView?.pick({...selectedFace,inside:next});
+          else setManual({face:selectedFace,open:next});
+        }} linkage={trial.sheet.linkage?.settings}/>
+      {!selectedFace&&label3d&&surface&&surface.low!=null&&
+        <RoofLabels target={measurement} p={surface} pose={m.editionPose}
+          width={trial.plan.spec.width} depth={trial.plan.spec.depth} handles={label3d}/>}
+      {pins&&m.outfit&&<div className="roof-pins" ref={pinLayer}>
+        {m.outfit.points.map((_,i)=><button key={i} type="button" aria-label={"三维 "+(i+1)+" 号孔"}
+          aria-pressed={i===pins.index} data-bad={trial.sheet.reviewPlate?.conflicts.includes(i)||undefined}
+          onClick={()=>pins.pick(i)}>{i+1}</button>)}
+      </div>}
       {adjust&&!original&&<Handles target={target} instance={instance} parts={parts.length} moves={moves} all={all} apply={apply}
-        axes={trial.sheet.reviewView?.seats[instance]?.axes.map(f=>f.axis)}/>}
-      <div className="mr-sights" role="group" aria-label="辅助查看">
-        <button type="button" onClick={aim}><LocateFixed/>定位</button>
+        axes={s.tryScope?[0,1]:trial.sheet.reviewView?.seats[instance]?.axes.map(f=>f.axis)}/>}
+      <div className="mf-bar">
+        {parentPick&&placement?<div className="mr-sights" role="group" aria-label="部件视图">
+          <button type="button" aria-pressed={!placement.overview} onClick={()=>placement.showAll(false)}><Focus/>部件</button>
+          <button type="button" aria-pressed={placement.overview} onClick={()=>placement.showAll(true)}><Box/>整柜</button>
+        </div>:boardView&&<FacePicker root={setTray} boards={trial.sheet.boards} spec={trial.plan.spec} mounts={trial.plan.mounts} view={boardView} back={boardView.close}/>}
+        {!selectedFace&&!placement?.draft&&<div className="mr-sights" role="group" aria-label="辅助查看">
+        <button type="button" onClick={aim}><LocateFixed/>{baseView?"聚焦底座":"定位"}</button>
         <button type="button" aria-pressed={through} onClick={()=>{xray(!through);isolate(false);}}><Eye/>透视</button>
         <button type="button" aria-pressed={isolated} onClick={()=>{isolate(!isolated);xray(false);if(!isolated)aim();}}><Focus/>隔离</button>
+        </div>}
       </div>
-      <div className="mr-camera">
+      {!baseView&&!pins&&!selectedFace&&!placement?.draft&&<div className="mr-camera">
         <Box/><select aria-label="观察方向" value={camera} onChange={e=>see(e.target.value)}>
-          <option value="">推荐视角</option><option value="front">正视</option><option value="side">右视</option>
+          <option value="">{parameterView?"安装视角":"推荐视角"}</option>
+          {parameterView&&<option value="plan">正俯视</option>}<option value="front">正视</option><option value="side">右视</option>
           <option value="top">俯看</option><option value="rear">背面</option><option value="bottom">仰看</option>
         </select>
-      </div>
+      </div>}
       {original&&<span className="mr-original">原始位置</span>}
-      {((m.outfit?.kind==="weld"&&!original)||m.outfit?.kind==="slope")&&
+      {!selectedFace&&!parameterView&&!m.site&&((m.outfit?.kind==="weld"&&!original)||m.outfit?.kind==="slope")&&
         <RoofOrientation weld={m.outfit.kind==="weld"} correction={preview[m.id]??m.editionPose}/>}
     </>}
   </div>;

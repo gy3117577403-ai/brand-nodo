@@ -45,7 +45,8 @@ function Diagram({plate,marks,index,pick}:DiagramProps){
   </svg>;
 }
 
-export function RoofHoles({s,items,dims,moves,initialOriginal,adjust}:{
+export function RoofHoles({s,parameters,items,dims,moves,initialOriginal,adjust}:{
+  parameters?:import("./mount-parameter-data").Parameters;
   s:Subject;items:PriceRecord[];dims:Dims;moves:Changes;initialOriginal:boolean;adjust?:(index:number)=>void
 }){
   const [original,compare]=useState(initialOriginal);
@@ -53,7 +54,8 @@ export function RoofHoles({s,items,dims,moves,initialOriginal,adjust}:{
   const [camera,reset]=useState(0);
   const target=useRef<HTMLDivElement>(null);
   const changed=Object.keys(moves).length>0;
-  const {trial,assets,busy,error,retry,failed}=useTrialData(s,items,dims,original||!changed?undefined:moves);
+  const {trial,assets,busy,error,retry,failed}=useTrialData(parameters?{...s,tryScope:true}:s,items,dims,
+    original||!changed?undefined:moves,false,parameters);
   const m=trial?.pieces[0],part=m?.outfit,plate=trial?.sheet.reviewPlate;
   function content(){
     if(busy)return <div role="status" className="mr-message"><span className="mr-spin"/>正在核对孔位…</div>;
@@ -61,7 +63,7 @@ export function RoofHoles({s,items,dims,moves,initialOriginal,adjust}:{
       {error||"当前规格没有可查看的孔位"}<Button variant="secondary" size="sm" onClick={retry}><RefreshCw/>重试</Button></div>;
     // u is a manufacturing coordinate mirrored for a right hinge. Display distances in the viewer's physical frame.
     const marks=part.points.map(p=>({
-      left:trial.plan.spec.hinge==="right"?plate.width-p.u:p.u,top:p.v,diameter:p.diameter
+      left:trial.sheet.spec.hinge==="right"?plate.width-p.u:p.u,top:p.v,diameter:p.diameter
     }));
     const index=selected??plate.conflicts[0]??0;
     const pt=marks[index];
@@ -106,7 +108,7 @@ export function RoofHoles({s,items,dims,moves,initialOriginal,adjust}:{
   }
   return <>
     <div className="roof-bar">
-      {changed?<Segments label="孔位对比" options={[{value:"base",label:"原位"},{value:"current",label:"校正后"}]}
+      {parameters?<strong>草稿孔位</strong>:changed?<Segments label="孔位对比" options={[{value:"base",label:"原位"},{value:"current",label:"校正后"}]}
         value={original?"base":"current"} onValueChange={v=>{compare(v==="base");pick(selected??plate?.conflicts[0]??0);}}/>:<strong>安装孔位</strong>}
       <small>仅预览 · 未执行开孔</small>
     </div>

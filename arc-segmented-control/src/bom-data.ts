@@ -8,7 +8,9 @@ export type Cabinet = {
 };
 export type Price = string | null;
 export type BomRow = {
-  mountEdition?:{number:number;revision:number;count:number;native?:boolean;moves:import("./review-pose").Changes};
+  modelAsset?:string;
+  mountLink?:import("./mount-parents").LinkResult;
+  mountEdition?:{sites?:import("./surface-sites").Sites;inTransit?:boolean;placement?:import("./mount-placement").Placement;number:number;revision:number;count:number;native?:boolean;moves:import("./review-pose").Changes};
   id: string; kind: ModelKind; path: string; depth: number; name: string; code: string;
   measure: string; unit: string; perUnit: number; quantity: number; factor: number;
   specification: string; modelCode: string; modelVersion?: number; modelStatus: string; drawing: string; material: string;
@@ -89,7 +91,11 @@ export function sections(rows: BomRow[]) {
 }
 import {outfitKind} from "./outfit-layout";
 export function candidate(item: PriceRecord, spec: Cabinet, info: MaterialCatalog) {
-  if(spec.model==="AE-202"&&(outfitKind(item.code)||item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50"))return false;
+  if(spec.model==="AE-202"){
+    const kind=outfitKind(item.code);
+    if(item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50")return false;
+    if(kind&&(kind!=="weld"||item.modelCode!==item.code||item.version!==1||!item.targets?.includes(spec.model)))return false;
+  }
   const model=info.cabinetIndex[spec.model];
   if (!item.selectable || !model?.active || !item.targets?.some(t=>t==="*"||t===model.code||t===model.parent)) return false;
   const all=item.standard?.rules||[];

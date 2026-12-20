@@ -46,7 +46,7 @@ def doors(sheet, row, w, h, dual):
     seats, panels = [], []
     for i, part in enumerate(locks or boxes):
         right = part["hand"] == "right" if locks else part["right"]
-        leaf = ("右门" if right else "左门") if dual else "门板"
+        leaf = ("右门板" if right else "左门板") if dual else "门板"
         start = (w/2 if dual and right else 0)+2.5
         def mark(x, y, name, **detail):
             return point(x, y, start+x, 0, y+3, name, i, **detail)
@@ -108,7 +108,8 @@ def hinges(sheet, tube, w, h, dual):
             prefix = "左" if hand == "left" else "右"
             name = "下" if not rank else "上" if rank == len(hp["levels"])-1 else (
                 "中" if len(hp["levels"]) == 3 else "中"+str(rank))
-            seats.append(seat((prefix if dual else "")+name, prefix+("门折边" if tube else "侧围板"),
+            board = ((prefix if dual else "")+"门板 · 铰链折边" if tube else prefix+"侧板 · 前折边")
+            seats.append(seat((prefix if dual else "")+name, board,
                               axis("中心距柜底", 2, z)))
             edge = 9.1+gauge-2 if tube else hinge.FRAME_X
             x = edge if hand == "left" else w-edge
@@ -152,11 +153,14 @@ def horizontal(sheet, row, w, h, d):
         if not target:
             return
         if kind == "cover":
-            seats.append(seat("盖板","底座"+("前窗" if part["side"]=="front" else "后窗")))
+            binding = part.get("seat", {})
+            title = {"one": "焊件 1 · ", "two": "焊件 2 · "}.get(binding.get("member"), "底座")
+            physical = binding.get("facing", part["side"])
+            seats.append(seat("盖板", title + {"front":"前","back":"后","left":"左","right":"右"}[physical] + "窗"))
         else:
-            seats.append(seat("整件","柜体底部" if kind == "base" else "柜体顶部",
+            seats.append(seat("整件","底板外侧" if kind == "base" else "顶板外侧",
                               axis("左右偏移",0,0),axis("前后偏移",1,0)))
-        related = [p["item"] for p in parts if p["item"] != key]
+        related = list(dict.fromkeys(p["item"] for p in parts if p["item"] != key))
         kits = outfit.get("kits", [])
         stations = target["points"]
         top = target["face"] == "top"
@@ -205,7 +209,7 @@ def inner_door(sheet, key, h, d):
             panels.append(panel(("左" if left else "右")+"侧板 · 立柱", "left" if left else "side", d,h,points,
                                 "距柜前" if left else "距柜后"))
     side = "左" if focus["hand"] == "left" else "右"
-    location = "柜内 · "+side+("开" if focus["kind"] == "leaf" else "侧立柱")
+    location = "内门板 · "+side+"开" if focus["kind"] == "leaf" else side+"侧板内侧 · 立柱"
     return view("inner", "焊接点",[seat("整组",location,axis("内门进深",1,group["config"]["recess"]))],panels,
                 "内门与两侧立柱共用进深。仅定位种焊螺柱，柜板不开孔。",
                 related=[p["item"] for p in parts if p["item"] != key],
@@ -238,8 +242,8 @@ def inside(plan, key, w, h, d):
             continue
         x,y,z = p["centre"]
         points = [point(a,c,a,b,c,"支承点") for a,b,c in p["points"]]
-        return view("bar","定位点",[seat("横装","柜内横装",axis("左右偏移",0,x-w/2),axis("距柜前",1,y),
-                    axis("中心距柜底",2,z))],[panel("柜内 · 正视","front",w,h,points)],
+        return view("bar","定位点",[seat("横装","—",axis("左右偏移",0,x-w/2),axis("距柜前",1,y),
+                    axis("中心距柜底",2,z))],[panel("横装支承点 · 正视","front",w,h,points)],
                     "四点随支架移动，固定支承待核，柜板不开孔。",turn=4)
 
 
@@ -249,7 +253,7 @@ def seals(core, w, h):
     for i, s in enumerate(core["slots"]):
         name = "下" if i else "上"
         z = pad[s["side"]]+pad["sealHeight"]/2
-        seats.append(seat(name,"中缝"+name+"端", axis("左右偏移",0,pad["sealX"]),
+        seats.append(seat(name,("底板" if i else "顶板")+" · 前折边中缝", axis("左右偏移",0,pad["sealX"]),
                           axis("距柜前",1,pad["sealDepth"]),axis("距柜底" if i else "距柜顶",2,pad[s["side"]],1 if i else -1)))
         points.append(point(s["x"],s["z"],s["x"],s["y"],s["z"],name+"槽口",i,
                             width=slot["width"],height=slot["height"],conflict=bool(s["issue"]),
@@ -263,6 +267,15 @@ def describe(sheet, row):
     spec, key, code = sheet["spec"], row["id"], row["code"]
     w,h,d = spec["width"],spec["height"],spec["depth"]
     dual = spec["model"] == "AE-202"
+    location = row.get("mountEdition", {}).get("placement", {})
+    definition = row.get("fitting") or {}
+    if row.get("mountEdition", {}).get("sites") and (row.get("fitting") or {}).get("template")=="lock":
+        return None
+    if (row.get("mountEdition", {}).get("inTransit") or location.get("kind") == "panel" or
+            definition.get("template") == "panel" and definition.get("datum")):
+        # Independent imports can have a registered datum and no fixing kit.
+        # Their position is supplied by the panel solver, not a door fastener.
+        return None
     if code in (hinge.HINGE, hinge.TUBE) and sheet.get("hingePlan"):
         return hinges(sheet,code == hinge.TUBE,w,h,dual)
     if code == linkage.SEAL and sheet.get("structurePlan", {}).get("slots"):

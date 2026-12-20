@@ -1,0 +1,73 @@
+.arc-workbench-theme.md-fly.mg-menu{
+  width:min(346px,calc(100vw - 26px));overflow:hidden;
+  max-height:min(436px,var(--radix-popover-content-available-height))
+}
+.mg-tools{display:flex;align-items:center;gap:7px;padding-inline:2px;flex:none}
+.mg-tools .md-search{min-width:0;flex:1}
+.mg-tools button.mg-many{flex:none;height:32px;min-width:55px;justify-content:center}
+.mg-tools button.mg-many[aria-pressed=true]{color:var(--focus);background:var(--md-selected);border-color:var(--focus)}
+.mg-tiles{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-content:start;
+  gap:7px;overflow:auto;overscroll-behavior:contain;scroll-padding:3px;scrollbar-width:thin;
+  min-width:0;min-height:0;flex:1 1 auto;padding:3px 2px 4px
+}
+.mg-tile{
+  display:flex;min-width:0;position:relative;align-items:center;justify-content:center;flex-direction:column;
+  padding:6px 4px 7px;gap:4px;background:linear-gradient(175deg,var(--surface-muted),var(--surface-raised));
+  color:var(--md-ink);border:1px solid var(--md-rule);border-radius:10px;cursor:pointer;
+  font-size:13px;line-height:18px;min-height:98px;isolation:isolate
+}
+.mg-tile>canvas{display:block;flex:none;width:61px;height:61px;pointer-events:none}
+.mg-tile>svg{color:var(--md-dim);margin-block:21px}
+.mg-tile>span{display:flex;align-items:baseline;justify-content:center;gap:6px;max-width:100%;min-width:0}
+.mg-tile b{font-weight:530;overflow-wrap:anywhere}
+.mg-tile small{font-variant-numeric:tabular-nums;flex:none}
+.mg-tile i{display:grid;place-items:center;position:absolute;right:6px;top:6px;border-radius:50%;
+  height:16px;width:16px;color:var(--surface);background:var(--focus);pointer-events:none}
+.mg-tile:enabled:hover{background:var(--md-hover);border-color:color-mix(in oklab,var(--focus) 37%,var(--md-rule))}
+.mg-tile:disabled{cursor:wait}
+.mg-tile[aria-pressed=true]{border-color:color-mix(in oklab,var(--focus) 60%,transparent);
+  color:var(--focus);background:var(--md-selected)}
+.mg-tile[aria-current=true],.mg-tile[aria-current=true]:enabled:hover{
+  border-color:var(--focus);box-shadow:inset 0 0 0 .5px var(--focus);background:var(--md-selected)
+}
+.mg-tile[aria-pressed=true] b{font-weight:620}
+.mg-tile[aria-pressed=true] small{color:inherit}
+.mg-tile:focus-visible,.mg-support:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.mg-empty{display:flex;justify-content:center;align-items:center;color:var(--md-dim);gap:6px;grid-column:1/-1;padding:18px 0}
+.mg-status{position:absolute;inset:0;display:grid;place-items:center;color:var(--md-dim);background:var(--surface)}
+.mf-side.mg-windows button[data-value]{padding-inline:8px}
+button.mp-support.mg-support{width:100%;font:inherit;border:1px solid transparent;cursor:pointer}
+button.mp-support.mg-support:hover{border-color:var(--mr-main)}
+.mf-picker button.mf-choose{display:flex;align-items:center;justify-content:space-between;gap:4px}
+@media(max-width:740px){
+  .mg-tiles{gap:5px}
+  .mg-tile{font-size:12.5px}
+  .mg-tile>span{gap:4px}
+  .mf-side.mg-windows button[data-value]{padding-inline:6px}
+}
+@media(max-width:665px){
+  .mf-directory .mg-tiles{grid-template-columns:repeat(4,minmax(0,1fr));padding-block:2px}
+  .mg-tile{min-height:74px;gap:1px;padding:4px 2px}
+  .mg-tile>canvas{width:45px;height:45px}
+  .mg-tile>svg{margin-block:11px}
+  .mg-tile i{width:14px;height:14px;top:3px;right:3px}
+  .mg-tile i svg{width:11px}
+}
+@media(max-width:382px){
+  .mf-directory .mg-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mf-side.mg-windows button[data-value]{padding-inline:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .mg-tile,.mg-support{transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+  .mg-tile canvas{transition:transform var(--duration-fast) var(--ease-enter)}
+  .mg-tile:enabled:hover canvas{transform:translateY(-1px) scale(1.045)}
+  .mg-tile:active canvas{transform:scale(.97)}
+  .mg-tile i,.mg-tile canvas[data-painted]{animation:mg-in var(--duration-fast) var(--ease-enter)}
+  .mg-spinner{animation:mg-spin 1s linear infinite}
+  .mg-menu{transform-origin:var(--radix-popover-content-transform-origin)}
+  .mg-menu[data-state=open]{animation:md-board-in var(--duration-fast) var(--ease-enter)}
+  .mg-menu[data-state=closed]{animation:md-board-out var(--duration-instant) var(--ease-standard);pointer-events:none}
+  @keyframes mg-in{from{opacity:0}}
+  @keyframes mg-spin{to{transform:rotate(1turn)}}
+}

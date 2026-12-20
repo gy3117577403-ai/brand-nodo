@@ -274,6 +274,11 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             info["relations"] = {row["id"]: relations[row["id"]] for row in rows if row["id"] in relations}
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
+        if ctx and ctx.get("model") and manager and not scoped:
+            import mount_reviews
+            mount_reviews.confirmed_picks(db, company, ctx["model"], [
+                r for r in rows if r["applicable"] and r["code"] in (mount_reviews.ae_outfit.CODES["weld"], standards.AE_LARGE_LOCK)
+            ])
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):

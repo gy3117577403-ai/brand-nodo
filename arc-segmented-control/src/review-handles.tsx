@@ -14,6 +14,15 @@ export function projectHandles(ref:Target,box:Box3,parent:Object3D,point:(v:Vect
   if(!root||box.isEmpty())return;
   const centre=box.getCenter(new Vector3());
   const [x,y]=point(centre.clone());
+  // On an open left-hand leaf the lock can swing behind the floating zoom rail.
+  // Try the reverse axis before the draggable label goes under that rail.
+  const host=root.parentElement,tools=host?.querySelector(".fit-view-tools");
+  const rail=tools?.getBoundingClientRect(),view=rail?.width?host?.getBoundingClientRect():undefined;
+  const covered=(a:number,b:number)=>{
+    if(!rail||!view)return false;
+    const px=view.left+a*view.width/w,py=view.top+b*view.height/h;
+    return px>rail.left-20&&px<rail.right+20&&py>rail.top-20&&py<rail.bottom+20;
+  };
   root.style.transform="translate("+x+"px,"+y+"px)";
   const endpoints:number[][]=[];
   const scale=Math.hypot(...[0,1,2].map(k=>{
@@ -29,9 +38,15 @@ export function projectHandles(ref:Target,box:Box3,parent:Object3D,point:(v:Vect
     let sign=1,dist=72;
     const invalid=()=>{
       const a=x+sign*dist*dx/length,b=y+sign*dist*dy/length;
-      return a<23||a>w-23||b<24||b>h-24||endpoints.some(([p,q])=>Math.hypot(a-p,b-q)<39);
+      return a<23||a>w-23||b<24||b>h-24||covered(a,b)||endpoints.some(([p,q])=>Math.hypot(a-p,b-q)<39);
     };
-    if(invalid()){sign=-1;if(invalid())dist=44;}
+    if(invalid()){
+      sign=-1;
+      if(invalid()){
+        dist=44;
+        if(invalid())sign=1;
+      }
+    }
     const angle=Math.atan2(sign*dy,sign*dx);
     endpoints.push([x+dist*sign*dx/length,y+dist*sign*dy/length]);
     axis.style.width=dist+"px";

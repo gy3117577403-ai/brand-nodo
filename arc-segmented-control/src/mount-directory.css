@@ -151,6 +151,33 @@ body [data-side]:has(>.md-zoom){z-index:245;max-width:none;background:var(--rais
 .md-condition{gap:16px;justify-content:space-between;padding-inline:6px}
 .md-condition button[data-value]{padding-inline:9px;font-size:12px}
 .md-fly footer{border-top:1px solid var(--md-rule);padding-top:8px;justify-content:space-between}
+/* Board choices stay aligned while the surrounding cabinet and status filters change. */
+.md-bar .md-place-title{display:inline-block;width:5em;text-align:left}
+.md-positions button{border-radius:999px;display:inline-flex;align-items:center;min-height:26px}
+.md-positions button[aria-pressed=true] .md-label{box-shadow:inset 0 0 0 1px color-mix(in oklab,currentColor 48%,transparent)}
+.md-positions button:focus-visible,.md-board:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.md-unspecified{padding-inline:9px;color:var(--md-dim)}
+.md-options.md-boards{width:min(244px,calc(100vw - 56px));padding:3px;scroll-padding:4px}
+.md-board{display:flex;align-items:center;gap:8px;min-height:34px;width:100%;padding:4px 9px;
+  border:none;border-radius:8px;background:transparent;color:var(--md-ink);font:inherit;cursor:pointer}
+.md-board>small{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+.md-board>svg{flex-shrink:0}
+.md-board[data-section]{margin-top:5px;position:relative}
+.md-board[data-section]:not(:first-child)::before{position:absolute;content:"";height:1px;inset:-3px 9px auto;background:var(--md-rule)}
+.md-board[data-leaf]{padding-left:26px}
+.md-board:enabled:hover{background:var(--md-hover)}
+.md-board[aria-pressed=true],.md-board[aria-pressed=true]:hover{background:var(--md-selected);color:var(--focus)}
+.md-board[aria-pressed=true] small{color:inherit;font-weight:600}
+.md-board:disabled{cursor:default;opacity:.57}
+.md-boards>small{display:block;padding:14px 8px;text-align:center}
+@media(prefers-reduced-motion:no-preference){
+  .md-fly:has(.mf-directory){transform-origin:var(--radix-popover-content-transform-origin)}
+  .md-fly:has(.mf-directory)[data-state=open]{animation:md-board-in var(--duration-fast) var(--ease-enter)}
+  .md-fly:has(.mf-directory)[data-state=closed]{animation:md-board-out var(--duration-instant) var(--ease-standard);pointer-events:none}
+  .md-board,.md-positions button{transition:background-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+}
+@keyframes md-board-out{to{opacity:0;transform:scale(.975)}}
+@keyframes md-board-in{from{opacity:0;transform:scale(.975)}to{opacity:1;transform:scale(1)}}
 body>[data-state]:has(+.mr-sub){z-index:220}
 .arc-workbench-theme.mr-sub{z-index:221;display:flex;flex-direction:column;overflow:hidden;width:min(780px,95vw);
   --control-height-md:36px;--control-height-sm:30px;--radius-control:9px}
@@ -208,6 +235,7 @@ body>[data-state]:has(+.mr-sub){z-index:220}
   .md-kind button[data-value],.md-states [data-value]{padding-inline:8px}
   .md-states{padding:9px 10px}
   .md-table table[role=table]{--space-4:10px}
+  .md-positions .md-label{--badge-pad:6px}
   .md-total{display:none}
   .md-nav>button[aria-pressed]{padding-inline:8px;gap:6px}
 }

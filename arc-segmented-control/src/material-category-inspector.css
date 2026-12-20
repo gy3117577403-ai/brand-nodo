@@ -1,0 +1,69 @@
+.cm-slot { flex: 0 0 310px; min-width: 0; min-height: 0; }
+.cm-slot:has(> .cm-inspector[inert]) { pointer-events: none; }
+.cm-inspector {
+  box-sizing: border-box; height: 100%; min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; border-inline-start: 1px solid var(--border); padding: 16px 4px 20px 18px;
+  color: var(--foreground); background: var(--surface-raised); overflow-wrap: anywhere;
+  font-size: max(var(--text-sm),12px); line-height: 1.55;
+}
+.cm-inspector header, .ci-identity, .ci-footer, .ci-route, .ci-actions > div {
+  display: flex; gap: 8px; align-items: center;
+}
+.cm-inspector header { margin-bottom: 14px; justify-content: space-between; }
+.ci-title { margin: 0; font-size: inherit; font-weight: 500; color: var(--text-secondary); outline: none; }
+.ci-body { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.ci-identity { align-items: flex-start; justify-content: space-between; }
+.ci-identity > strong { font-size: var(--text-base); font-weight: 600; line-height: 1.55; }
+.ci-identity span, .ci-totals span {
+  --ci-tone: var(--dir-teal);
+  display: inline-flex; flex: none; align-items: center; border-radius: 999px; padding: 2px 9px;
+  font-weight: 500; color: color-mix(in srgb, var(--ci-tone) 80%, var(--foreground));
+  background: color-mix(in srgb, var(--ci-tone) 10%, var(--surface-raised));
+}
+.ci-body [data-kind="auxiliary"] { --ci-tone: var(--dir-violet); }
+.ci-body [data-kind="disabled"] { --ci-tone: var(--text-secondary); }
+.ci-totals { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ci-totals span { gap: 6px; padding: 7px 10px; border-radius: var(--radius-control); }
+.ci-totals b { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.cm-inspector dl { display: grid; gap: 11px; margin: 0; }
+.cm-inspector dl > div { display: grid; grid-template-columns: 5.5em minmax(0,1fr); gap: 10px; }
+.cm-inspector dt { color: var(--text-secondary); }
+.cm-inspector dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ci-body > button, .ci-actions > button, .ci-footer button { min-height: var(--control-height-md); gap: 7px; }
+.ci-body button.ci-main { background: var(--eng-action, var(--action-bottom)); color: var(--eng-action-ink, var(--action-ink)); }
+.ci-actions { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
+.ci-actions > button { justify-content: start; gap: 9px; }
+.ci-actions .dir-remove { color: var(--overdue, #b63b32); }
+.ci-actions > div { flex-wrap: wrap; gap: 2px; justify-content: space-between; padding-block-start: 4px; }
+.ci-actions > div button { padding-inline: 6px; gap: 3px; }
+.ci-footer { justify-content: flex-end; padding-top: 2px; }
+.ci-impact { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
+.ci-route, .ci-delta { padding: 10px 12px; border-radius: var(--radius-control); background: var(--dir-muted); }
+.ci-route svg { color: var(--text-secondary); flex: none; }
+.ci-route strong { color: var(--dir-teal); }
+.ci-delta { display: grid; gap: 4px; }
+.ci-delta span { color: var(--text-secondary); }
+.ci-affected { min-width: 0; }
+.ci-affected summary { cursor: pointer; font-weight: 500; color: var(--dir-teal); }
+.ci-affected ul { list-style: none; margin: 5px 0 0; padding: 0; }
+.ci-affected li { padding-block: 6px; border-bottom: 1px solid var(--border); }
+.ci-popup [role="option"] { white-space: normal; overflow-wrap: anywhere; padding-block: 6px; box-sizing: border-box; }
+.cm-inspector [role="combobox"] > span > span { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.dir-panel[data-locked] :is(.cm-scroll, .dir-filters, .dir-batch) { opacity: .78; }
+@media (max-width: 769px) {
+  .cm-workspace:has(.cm-inspector:not([inert])) .cm-scroll { visibility: hidden; }
+  .cm-slot { position: absolute; inset: 0; }
+  .cm-inspector { border: none; padding: 10px 6px 16px; }
+  .ci-body { gap: 12px; }
+  .cm-inspector header { margin-bottom: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dir-panel:not([data-view="edit"]) > :is(.dir-list, .cm-workspace) {
+    transition: none; translate: none;
+    animation: dir-tab-in 150ms var(--ease-standard);
+  }
+  @keyframes dir-tab-in { from { opacity: .82; } }
+  .ci-body { animation: ci-content var(--duration-fast) var(--ease-enter); }
+  @keyframes ci-content { from { opacity: .5; translate: 0 3px; } }
+  .cm-scroll, .dir-filters { transition: opacity var(--duration-fast) var(--ease-standard); }
+}

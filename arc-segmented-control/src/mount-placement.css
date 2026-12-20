@@ -1,0 +1,63 @@
+.mp-editor{flex:1;display:flex;flex-direction:column;min-height:0;color:var(--mr-ink);font:13px/1.5 var(--workspace-font-body);font-variant-numeric:tabular-nums}
+.mp-editor>.part-head{padding-inline:0}
+.mp-scroll{--number-field-width:100%;display:flex;flex-direction:column;gap:9px;padding:4px 3px 16px;margin-inline:-3px;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-gutter:stable}
+.mp-scroll>*{flex:none}
+.mp-support,.mp-line,.mp-line strong{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.mp-support{border-radius:10px;padding:10px 12px;color:var(--mr-main);background:var(--mr-mark);margin-bottom:2px}
+.mp-support strong{margin-left:auto;white-space:nowrap}
+.mp-editor strong{font-weight:590}
+.mp-row,.mp-axis{display:grid;align-items:center;gap:8px;min-height:32px}
+.mp-row{grid-template-columns:minmax(66px,1fr) minmax(176px,2.35fr)}
+.mp-axis{grid-template-columns:32px minmax(94px,1fr) minmax(126px,1.42fr)}
+.mp-row>*,.mp-axis>*,.mp-amount>div{min-width:0}
+.mp-amount>div>div:has(>label){position:absolute;margin:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mp-scroll button[role=combobox]{padding-inline:9px;gap:4px;min-height:32px;font-size:13px}
+.mp-scroll [data-full-width] button{padding-inline:6px;font-size:13px;min-height:27px}
+.mp-divider{border-top:1px solid var(--mr-line);padding-top:11px;margin-top:2px}
+.mp-readout{background:var(--mr-pale);border-radius:10px;padding:10px 12px;margin-top:3px}
+.mp-readout .mp-line{font-size:12px;color:var(--mr-sub)}
+.mp-readout dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:8px 0 0}
+.mp-readout dl>div{text-align:center;min-width:0}
+.mp-readout dl>div+div{border-inline-start:1px solid var(--mr-line)}
+.mp-readout dt{font-size:12px;color:var(--mr-sub)}
+.mp-readout dd{margin:2px 0 0;font-size:13px;font-weight:580;overflow-wrap:anywhere}
+.mp-readout [data-out] dd{color:var(--danger,#ad3f28)}
+.mr-foot.mp-foot{flex-wrap:nowrap}
+.mp-issue{flex:1;min-width:0;color:var(--danger,#ad3f28);font:13px/1.45 var(--workspace-font-body);overflow-wrap:anywhere}
+@media(max-height:790px){
+  .mp-editor>.part-head{min-height:46px}
+  .mp-scroll{gap:7px;padding-block:2px 8px}
+  .mp-divider{padding-top:8px;margin-top:0}
+  .mp-readout{padding-block:8px}
+  .mp-readout dl{margin-top:4px}
+}
+@media(max-width:1120px){
+  .mp-axis{gap:6px;grid-template-columns:30px minmax(98px,1fr) minmax(122px,1.4fr)}
+  .mp-axis button[role=combobox]{padding-inline:6px;gap:2px}
+}
+@media(max-width:720px){
+  .mp-scroll{gap:7px;padding-block:2px 8px}
+  .mp-support{padding:9px 12px}
+  .mp-row,.mp-axis{gap:5px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .mp-editor{animation:mp-show var(--duration-fast) var(--ease-enter)}
+  @keyframes mp-show{from{opacity:0;transform:translateX(5px)}}
+}
+
+.mp-roof-location{display:inline-flex;max-width:100%;min-width:0;align-items:center;gap:6px;justify-content:flex-end;min-height:30px;padding:4px 8px;border-radius:8px;background:var(--mr-mark);color:var(--mr-main);border:1px solid transparent;cursor:pointer;font:inherit;font-weight:550;text-align:right}
+.mp-roof-location span{white-space:normal;overflow-wrap:anywhere}
+.mp-roof-location svg{flex:none}
+.mp-roof-location:hover,.mp-roof-location[data-state=open]{border-color:currentColor}
+.mp-roof-location:focus-visible{outline:2px solid var(--mr-main);outline-offset:1px}
+.mp-roof-location[data-state=open] svg{transform:rotate(180deg)}
+.mp-top-original{color:var(--mr-sub);padding-inline:6px}
+@media(prefers-reduced-motion:no-preference){
+ .mp-roof-location{transition:border-color var(--duration-fast) var(--ease-standard)}
+ .mp-roof-location svg{transition:transform var(--duration-fast) var(--ease-standard)}
+}
+
+.mr-detailbar.site-bar>b{min-width:0;max-width:36%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mr-detailbar.site-bar>b+span{font-size:12px;white-space:nowrap;color:var(--muted-foreground);padding-inline:6px}
+.mr-detail .br-status>span[title]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mr-detail .br-fields>.ur-placement+.br-section{margin-top:12px}

@@ -95,7 +95,7 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   const editable=draft&&!readOnly;
   return <AssemblyScene sheet={preview} refreshing={!sheet} items={items} records={records} status={status}
     engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
-      notice,dismiss:()=>notify(undefined)}}
+      revision:draft?undefined:revision,frozen:!!frozen&&!draft,notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}
     fixingSettings={draft?.fixingSettings} onFixing={editable?onFixing:undefined}

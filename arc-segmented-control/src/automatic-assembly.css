@@ -9,11 +9,11 @@
   overflow:hidden; border:1px solid var(--assembly-line); border-radius:15px; background:white; }
 .auto-split[data-folded] { grid-template-columns:1fr; grid-template-rows:1fr; }
 .auto-split .auto-canvas { min-height:0; border-radius:0; min-width:0; }
-.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select)) { font:inherit; color:inherit; margin:0; display:flex; gap:6px; align-items:center;
+.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select,.ex-layout button)) { font:inherit; color:inherit; margin:0; display:flex; gap:6px; align-items:center;
   border:0; background:none; padding:6px; border-radius:8px; line-height:1.4; cursor:pointer; }
 .auto-shell button svg { height:16px; width:16px; flex:none; }
-.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select)):hover:not(:disabled) { background-color:#eaf4f5; color:var(--assembly-ink); }
-.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select)):disabled { opacity:1; cursor:default; }
+.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select,.ex-layout button)):hover:not(:disabled) { background-color:#eaf4f5; color:var(--assembly-ink); }
+.auto-shell button:not(.fit-stage button):not(:where(.asm-members button,.asm-distance button,.asm-select,.ex-layout button)):disabled { opacity:1; cursor:default; }
 .auto-shell button:focus-visible { outline:2px solid #177d81; outline-offset:-2px; }
 .auto-meta,.auto-caption,.auto-shell .auto-canvas button.auto-fold { position:absolute; display:flex; align-items:center; gap:7px;
   font-size:12px; color:#435e71; line-height:1.5; }

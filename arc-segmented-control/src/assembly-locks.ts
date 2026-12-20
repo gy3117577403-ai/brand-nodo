@@ -10,6 +10,7 @@ export type LockOption = {
   label: string;
   caption: string;
   value: string;
+  article?: PriceRecord;
 };
 
 export const isDrawingLock = (kind: LockKind): kind is keyof typeof drawings.templates =>
@@ -34,23 +35,45 @@ export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
       const scope = exact.length ? exact : rules.filter(r => r.target === "AE");
       return !scope.length || scope.some(r => !r.variant || r.variant === material);
     });
-    if (candidates.length !== 1) return false;
+    if (candidates.length !== 1) return;
     const item = candidates[0];
     const row = rootsOf(sheet).find(r => r.id === item.id);
     const fitting = row?.fitting ?? item.fitting;
     const rule = fitting && baseRule(spec, fitting.rules, 0);
-    return item.meshUrl && fitting?.template === "lock" && fitting.size && rule && eligible(rule, spec);
+    if (item.meshUrl && fitting?.template === "lock" && fitting.size && rule && eligible(rule, spec)) return item;
   }
   const choices: LockOption[] = [];
-  if (matches("30102000002", "MS813", "ZINC")) {
-    choices.push(option("MS813", "MS813", "单锁"), option("MS813", "MS813", "上下双锁", 2));
+  const small = matches("30102000002", "MS813", "ZINC");
+  if (small) {
+    choices.push({...option("MS813", "MS813", "单锁"), article:small},
+      {...option("MS813", "MS813", "上下双锁", 2), article:small});
   }
-  if (matches("30104000002", "MS821", "PLASTIC")) choices.push(option("MS821", "MS821", "大锁与上下杆"));
+  const large = matches("30104000002", "MS821", "PLASTIC");
+  if (large) choices.push({...option("MS821", "MS821", "大锁与上下杆"), article:large});
   for (const kind of Object.keys(drawings.templates) as (keyof typeof drawings.templates)[]) {
     choices.push(option(kind, kind, "图纸试装"));
   }
   choices.push(option("stock", "随规格", "按本柜规则选锁"), option("none", "本柜不装锁", "改尺寸也不装"));
   return choices;
+}
+
+export type LockFilter = "all" | "catalog" | "drawing";
+const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[-\s]/g, "");
+
+// Browse the already eligible options only. A search must never add an
+// incompatible material, or turn a drawing into a purchasable part.
+export function lockDirectory(variants: LockOption[], query: string, filter: LockFilter) {
+  const words = query.trim().split(/\s+/).map(normalize);
+  const results = variants.filter(v => {
+    if (v.kind === "none" || v.kind === "stock") return false;
+    const item = v.article;
+    const text = normalize([v.label, v.caption, item?.name, item?.code, item?.specification].join(" "));
+    return words.every(word => text.includes(word));
+  });
+  const drawing = results.filter(v => isDrawingLock(v.kind)).length;
+  const counts = {all:results.length, drawing, catalog:results.length - drawing};
+  const rows = filter === "all" ? results : results.filter(v => isDrawingLock(v.kind) === (filter === "drawing"));
+  return {rows, counts};
 }
 
 export function installedLock(sheet: Sheet) {

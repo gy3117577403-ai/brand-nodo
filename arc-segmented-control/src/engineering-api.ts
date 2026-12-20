@@ -110,6 +110,7 @@ export interface CabinetPartInput {
   perUnit: number;
   placement?: { u: number; v: number };
   fitOverrides?: import("./fitting-layout").Adjustments;
+  cabinetMount?: {model:string;moves:import("./review-pose").Changes};
 }
 
 export interface CabinetPart extends CabinetPartInput {

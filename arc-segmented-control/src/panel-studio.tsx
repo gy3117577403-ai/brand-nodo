@@ -31,7 +31,7 @@ const mmField=(title:string,n:number,set:(n:number)=>void,min=0,max=5000)=>
   <label>{title}<Value value={mm(n)} label={title} change={set} min={min} max={max}/>mm</label>;
 
 function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],assembly:Mount[],plan:ReturnType<typeof layout>){
-  if(c.lock.kind==="stock"&&(!source.structurePlan?.config.panels||source.structurePlan.config.panels.lock.kind==="stock"))
+  if(c.lock.followAssembly||c.lock.kind==="stock"&&(!source.structurePlan?.config.panels||source.structurePlan.config.panels.lock.kind==="stock"))
     return assembly.filter(m=>m.profile==="lock"||m.direction);
   const k=plan.lock.kind;
   if(k!=="MS813"&&k!=="MS821")return [];

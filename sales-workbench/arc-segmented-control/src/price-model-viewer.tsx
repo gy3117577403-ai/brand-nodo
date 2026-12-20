@@ -46,11 +46,25 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
   poster?: string;
   traveling?: boolean;
 }) {
+  return <MeshViewport name={item.name} meshUrl={item.meshUrl} poster={poster}
+    emptyLabel={modelStatus[item.modelStatus] || "暂无三维"} viewportRef={viewportRef} traveling={traveling}/>;
+}
+
+// Directory details already read the mesh to derive dimensions. Use those same
+// parts for the preview, keeping the existing item viewer's lazy path intact.
+export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false }: {
+  name: string;
+  meshUrl: string | null;
+  mesh?: Mesh;
+  emptyLabel: string;
+  viewportRef?: Ref<HTMLDivElement>;
+  poster?: string;
+  traveling?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{ viewer: ActiveViewer; mesh: Mesh; reset: number } | null>(null);
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(item.meshUrl) });
-  const url = item.meshUrl;
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
   const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
@@ -62,7 +76,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
       try {
         const [runtime, mesh] = await Promise.all([
           loadViewer(),
-          fetch(assetUrl(url!), { signal: request.signal }).then(async (response) => {
+          suppliedMesh ?? fetch(assetUrl(url!), { signal: request.signal }).then(async (response) => {
             if (!response.ok) throw new Error("此版三维网格暂不可读取。");
             const data: Mesh = await response.json();
             if (!Array.isArray(data.parts) || !data.parts.length) throw new Error("三维网格无可显示的零件。");
@@ -86,10 +100,10 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
       live.current?.viewer.dispose();
       live.current = null;
     };
-  }, [url, retry]);
+  }, [url, retry, suppliedMesh]);
 
   return <div className="price-model-block">
-    <div className="price-viewport" ref={viewportRef} aria-label={item.name + " 三维视口"}>
+    <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
       {poster && <img className="price-model-poster" src={poster} alt=""
         data-visible={covering || undefined} data-flying={traveling || undefined} aria-hidden="true" />}
       {url ? <>
@@ -102,7 +116,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
         </div>}
       </> : <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}>
         <Box size={28} aria-hidden="true" />
-        <span>{modelStatus[item.modelStatus] || "暂无三维"}</span>
+        <span>{emptyLabel}</span>
       </div>}
     </div>
     {url && <div className="price-viewport-actions">

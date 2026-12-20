@@ -102,6 +102,16 @@
     "bend": 10.5, "strapThickness": 3, "strapWidth": 13,
     "width": 19.7, "depth": 33.4, "length": 64.35, "stroke": 12
   },
+  "followerFamilies": [
+    {
+      "key": "MS821", "mechanism": "opposedRods", "code": "30104000002", "models": ["JN-MS821-PLASTIC","JN-MS821-STAINLESS"],
+      "version": 1, "name": "MS821 大锁总成", "anchor": "传动轴",
+      "slots": [
+        {"role":"top","name":"上锁杆","code":"30199000155","model":"AE-PUR-30199000155","version":1},
+        {"role":"bottom","name":"下锁杆","code":"30199000156","model":"AE-PUR-30199000156","version":1}
+      ]
+    }
+  ],
   "rods": {
     "30199000155": { "stock": 520.6, "start": 149.58, "end": 446, "reach": 26.3 },
     "30199000156": { "stock": 854.6, "start": 149.58, "end": 780, "reach": 26.15 }

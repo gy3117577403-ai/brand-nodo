@@ -5,13 +5,14 @@ import {innerMesh,placeInner} from "./inner-door-geometry";
 import {positionInside} from "./interior-geometry";
 import * as T from "three";
 import {seatCrossbar} from "./crossbar-geometry";
+import {memberPositions,seatMatrix,roleOf} from "./surface-sites";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
 import {braces,frame,hardware,wrapPanel} from "./panel-geometry";
 import type {Face} from "./panel-layout";
 import { piercedPanel } from "./fitting-panel";
 import { prepareDrive } from "./lock-rig";
-import { defaultMotion, rodPosition, tongueDepth } from "./lock-motion";
+import { rodSeat, tongueDepth } from "./lock-motion";
 import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { splitReturns } from "./hinge-geometry";
@@ -46,9 +47,9 @@ function pin(group: T.Object3D, x: number, y: number, z: number, r: number, h: n
 function geometry(part: MeshData["parts"][number], rod?:Mount) {
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(part.vertices!.flat(), 3));
-  if (rod?.rod) {
+  if (rod?.rod||rod?.siteRod) {
     const pos=g.getAttribute("position");
-    for (let i=0;i<pos.count;i++) pos.setX(i,axialPosition(pos.getX(i),rod.material.code,rod.h));
+    for (let i=0;i<pos.count;i++) pos.setX(i,axialPosition(pos.getX(i),rod.material.code,rod.siteRod??rod.h));
   }
   g.setIndex(part.triangles!.flat());
   g.computeVertexNormals();
@@ -97,7 +98,7 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   if(spec.structure){
     mounting(root,spec,spec.structure);posts(root,spec,spec.structure);
   }else{
-    plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38);
+    plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38).userData.surface="mount";
     for (const x of [47, w-47]) for (const z of [45, h-45]) {
       pin(root, x,d-26,z,9,3,dark);
       pin(root, x,d-30,z,6,6,cover);
@@ -113,7 +114,7 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
   const t = spec.gauge ?? 2;
   group.userData.sheet=plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
   if (spec.model==="AE-202" && hand==="left" && h>53) {
-    plate(group,[w+7.5,19.5+t/2,h/2],[15,t,h-52.55],fold);
+    plate(group,[w+7.5,19.5+t/2,h/2],[15,t,h-52.55],fold).userData.feature="lip";
     plate(group,[w-t/2,17,h/2],[t,5,h-52.55],fold);
   }
   for (const s of [0,1]) {
@@ -245,6 +246,7 @@ export function foamGeometry(width:number,height:number,gauge:number,c:LinkSetti
   }
   const shape=new T.BufferGeometry();
   shape.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
+  shape.userData.foamSection=stride;
   shape.setIndex(triangles);
   shape.computeVertexNormals();
   return shape;
@@ -267,8 +269,29 @@ export function sizeOf(mesh: MeshData): Size {
   return bounds.getSize(new T.Vector3()).toArray();
 }
 export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
+  if(m.siteInner){
+    const root=innerMesh(mesh,m.siteInner,m.id),[local,marks]=root.children;
+    local.rotation.set(0,0,0);
+    local.position.fromArray(m.material.fitting!.datum!.pin).negate();
+    marks.visible=false;
+    return root;
+  }
   if(m.inner)return innerMesh(mesh,m.inner,m.id);
-  if(m.outfit&&spec)return outfitMesh(m,spec);
+  if(m.outfit&&spec){
+    const group=outfitMesh(m,spec);
+    if(m.site?.role&&!m.site.role.startsWith("window/"))for(const node of group.children)node.visible=roleOf(node)===m.site.role;
+    return group;
+  }
+  const cover=m.material.fitting?.canopy;
+  if(cover&&spec&&m.pose){
+    // The original generator draws from the cabinet corner. Build it in the
+    // part frame so the common seat solver can rotate and translate it once.
+    const body=new T.Group();
+    const shape=outfitMesh({...m,outfit:{...cover,left:0,front:0}},{...spec,height:0});
+    shape.position.fromArray(m.material.fitting!.datum!.pin).negate();
+    body.add(shape);body.userData.item=m.id;
+    return body;
+  }
   const root = new T.Group(), local = new T.Group();
   root.add(local);
   const bounds = new T.Box3();
@@ -277,10 +300,12 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const [w,h,d]=m.size;
     const pad=body(local,new RoundedBoxGeometry(w,d,h,3,Math.min(3,h/3,d/3,w/3)),"#334453",.2);
     pad.userData.color="#334453";
+    if(m.site)local.position.fromArray(m.material.fitting!.datum!.pin).negate();
     root.userData.item=m.id;
     return root;
   }
   const lock = m.profile === "lock";
+  let faceStart=0;
   for (const part of mesh.parts) {
     if (!part.vertices || !part.triangles) continue;
     const big=kindOf(m)==="MS821", small=kindOf(m)==="MS813";
@@ -289,6 +314,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const core=name.includes("锁芯_工具孔"), tongue=small && name.startsWith("R_锁舌");
     const color=lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    object.userData.catalogPart=part.id;
+    object.userData.faceStart=faceStart;faceStart+=part.triangles.length;
     object.name=name;
     if (lock) {
       // Front face Z=0 seats on the outer surface. Move only the schematic
@@ -363,7 +390,9 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     delete object.userData.editionApplied;
   }
   const inside = !kindOf(m) && m.rule.side === "inside";
-  if(m.pose) {
+  if(m.carrier||m.site&&m.outfit){
+    seatMatrix(m.carrier??m).decompose(object.position,object.quaternion,object.scale);
+  }else if(m.pose) {
     object.position.fromArray(m.pose.at);
     object.quaternion.fromArray(m.pose.rotation);
   }
@@ -392,7 +421,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.position.set(m.x,8.5,m.y);
     object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
-    object.position.set(m.x,rodPosition(spec,m,0,defaultMotion).y,m.y);
+    object.position.set(m.x,rodSeat(spec,m),m.y);
     // Catalog X -> ±door Z, Y -> ±door X, Z -> door Y. Both mounting
     // faces (-Z) point at the sheet and the 13 mm strap stands on its edge.
     object.rotation.set(-Math.PI/2,0,-m.direction*Math.PI/2);
@@ -402,6 +431,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.rotation.set(Math.PI/2, inside ? Math.PI : 0, 0);
     object.rotateOnWorldAxis(new T.Vector3(0,1,0), -m.rotation * Math.PI / 2);
   }
+  memberPositions(object,m,spec);
   if(m.editionPose&&!m.outfit){
     reviewBase(object,m);
     adjustPose(object,m.editionPose);

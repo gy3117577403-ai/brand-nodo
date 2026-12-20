@@ -1,0 +1,137 @@
+/* Welded assembly branches are view instances, not new catalog rows. */
+.md-item .rk-toggle,.md-item.rk-child,.rk-crumbs button,.rk-zoom button,.rk-subhead button{
+  border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0
+}
+.md-item button.rk-toggle{display:grid;place-items:center;flex:none;width:24px;height:26px;border-radius:7px;margin-inline:-6px;transition:background .16s}
+.md-item .rk-toggle:hover,.md-item .rk-toggle[aria-expanded=true]{background:var(--mr-mark);color:var(--mr-main)}
+.rk-toggle svg,.rk-detail [aria-expanded] svg,.rk-extra summary svg{transition:transform .2s ease}
+.rk-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.rk-tag{font-size:11px;line-height:18px;font-weight:550;color:var(--mr-main);background:var(--mr-mark);border-radius:5px;margin-inline-start:6px;padding:2px 5px}
+.md-table button.md-item.rk-child{display:flex;align-items:center;gap:11px;text-align:left;width:100%;animation:rk-enter .2s ease-out}
+.md-table .rk-child .md-name{min-width:0}
+.md-table .rk-child .md-name small{font-size:11px;letter-spacing:.025em}
+.md-table tr:has(.rk-child) td{background:color-mix(in oklab,var(--mr-base),var(--mr-main) 2.5%)}
+.rk-joint{position:relative;display:block;flex:none;width:23px;height:38px;margin-left:6px}
+.rk-joint:before,.rk-joint:after{content:"";position:absolute;left:0;width:17px}
+.rk-joint:before{border:solid var(--mr-line);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:7px;bottom:50%;height:46px}
+tr:has(.rk-child)+tr:has(.rk-child) .rk-joint:before{height:75px}
+.rk-mini{display:grid;place-items:center;flex:none;width:37px;height:32px;background:var(--mr-mark);border-radius:7px}
+.rk-mini i{display:block;background:#a5b5c3;box-shadow:inset 3px 0 #077c77,0 2px 0 #60798b;width:24px;height:13px;transform:skewY(-13deg) rotate(23deg);border-radius:2px}
+.rk-mini[data-role=right] i{box-shadow:inset -3px 0 #077c77,0 2px 0 #60798b}
+.rk-mini[data-role=lid] i{background:#3ea29a;box-shadow:0 3px 0 #126e75}
+.rk-inherit,.md-table .rk-link{font-size:13px;color:var(--mr-sub)}
+.md-table .rk-link{color:var(--mr-main);gap:4px}
+.mr-body .rk-crumbs,.rk-subhead,.rk-zoom,.rk-zoom button,.rk-caption,.rk-status,.rk-status span,.rk-viewbar,.rk-extra summary,.rk-value,.rk-fields .rk-subhead button{display:flex;align-items:center;gap:8px}
+.rk-crumbs,.rk-detail{font-size:13px}
+.rk-crumbs strong,.rk-fields strong,.rk-caption strong,.rk-status b{font-weight:600}
+.rk-crumbs button,.rk-fields .rk-subhead button{color:var(--mr-main);font-weight:540}
+.rk-crumbs button:hover:enabled:hover,.rk-fields .rk-subhead button:enabled:hover{text-decoration:underline;text-underline-offset:3px}
+.rk-crumbs svg,.rk-detail .rk-caption span{color:var(--mr-sub)}
+.rk-crumbs small{font-size:12px;padding:2px 7px;border-radius:6px;background:var(--mr-pale)}
+.rk-detail .mr-detailbar [aria-expanded=true] svg,.rk-extra[open] summary svg{transform:rotate(-180deg)}
+.rk-detail .mr-split{grid-template-columns:minmax(0,1fr) clamp(336px,30vw,378px)}
+.rk-stage{min-height:0;min-width:0;display:flex;flex-direction:column;position:relative;isolation:isolate;
+  background:radial-gradient(circle,color-mix(in srgb,var(--mr-sub) 15%,transparent) .8px,transparent 1px) 0 0/18px 18px,
+    linear-gradient(145deg,var(--mr-base),var(--mr-pale))}
+.rk-viewbar{padding:16px 18px 0;justify-content:space-between}
+.rk-zoom{gap:1px;padding:3px;border:1px solid var(--mr-line);border-radius:11px;background:var(--mr-base);box-shadow:0 1px 4px #24394609}
+.rk-zoom button{justify-content:center;color:var(--mr-sub);width:30px;height:28px;border-radius:8px;transition:background .16s}
+.rk-zoom button:hover{background:var(--mr-mark);color:var(--mr-main)}
+.rk-viewport{flex:1;position:relative;min-height:0;isolation:isolate;overflow:hidden}
+.rk-viewport canvas,.mr-body .rk-viewport svg.rk-dims{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+.rk-viewport canvas:active{cursor:grabbing}
+.rk-dims{pointer-events:none;font-size:12px;font-weight:550}
+.rk-dims path{fill:none;stroke:#398782;stroke-width:1.2}
+.rk-dims rect{fill:var(--mr-base);stroke:color-mix(in oklab,var(--mr-main) 42%,var(--mr-base));stroke-width:1}
+.rk-dims text{fill:var(--mr-main)}
+.rk-pin circle{fill:var(--mr-base);stroke:#216a68;stroke-width:1.2}
+.rk-caption{font-size:13px;gap:13px;padding:0 23px 17px}
+.rk-caption:before,.rk-dot{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:#19928e}
+.rk-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.rk-panel{min-height:0;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--mr-line);background:var(--mr-base)}
+.rk-tabs{padding:16px 18px 12px}
+.rk-tabs [data-full-width] button{padding-inline:6px;font-size:13px}
+.rk-rules{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;flex:1}
+.rk-fields{padding:2px 19px 18px;animation:rk-enter .18s ease-out}
+.rk-canvas{position:relative;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.rk-await{width:min(390px,100%);align-self:center;justify-self:center;display:grid;gap:9px;padding:16px;max-height:100%;overflow:auto}
+.rk-await>strong{font-size:15px;margin-bottom:4px;font-weight:580}
+.rk-await>button[aria-pressed]{display:flex;align-items:center;gap:10px;padding:12px;background:var(--mr-base);color:var(--mr-ink);border:1px solid var(--mr-line);border-radius:11px;font:inherit;cursor:pointer;transition:background-color .18s}
+.rk-await>button[aria-pressed=true],.rk-await>button[aria-pressed]:hover{background:var(--mr-mark);color:var(--mr-main)}
+.rk-await>button[aria-pressed] b{font-weight:580}
+.rk-await>button[aria-pressed] span{margin-left:auto;color:var(--mr-sub)}
+.rk-await>button:last-child{justify-self:start;margin-top:8px}
+.rk-print{background:var(--mr-mark);border-radius:10px;font-size:13px;color:var(--mr-ink)}
+.rk-print summary{display:flex;align-items:center;list-style:none;cursor:pointer;padding:10px 12px;gap:8px}
+.rk-print summary::-webkit-details-marker{display:none}
+.rk-print summary span{color:var(--mr-sub);margin-left:auto;font-size:12px}
+.rk-print summary svg{transition:transform .2s}
+.rk-print[open] summary svg{transform:rotate(-180deg)}
+.rk-print-body{padding:0 12px 12px;font-size:12px}
+.rk-print-body button{cursor:pointer;background:none;border:none;color:var(--mr-main);font:inherit;padding:6px 0 0}
+.rk-print-body button:disabled{display:none}
+.rk-fields [data-needed] button[role=combobox]{border-color:var(--mr-main);background:var(--mr-mark)}
+.rk-fields [data-needed]>span{color:var(--mr-main);font-weight:560}
+.rk-detail .mr-detailbar{flex-wrap:wrap}
+.rk-detail .mr-foot{flex-wrap:wrap;row-gap:6px}
+.rk-detail .rk-status{font-size:13px}
+@media (max-width:1040px){.rk-detail .rk-crumbs>svg,.rk-detail .rk-crumbs>strong{display:none}}
+@media (max-width:780px){.rk-detail .mr-detailbar>span.mr-spacer{display:none}.rk-await{padding:6px;gap:4px}.rk-await>button[aria-pressed]{padding:8px}}
+.rk-fields .rk-subhead button{gap:4px;font-size:12px}
+.rk-fields .rk-subhead button:disabled{cursor:default;color:var(--mr-sub)}
+.rk-group{display:grid;gap:9px;padding:14px 0}
+.rk-group:first-child{padding-top:6px}
+.rk-group+.rk-group,.rk-extra{border-top:1px solid var(--mr-line)}
+.rk-group>.mp-row{grid-template-columns:86px minmax(0,1fr)}
+.rk-group button[role=combobox]{width:100%;padding-inline:12px;min-height:32px;font-size:13px}
+.rk-group .mp-amount{--number-field-width:100%;min-width:0}
+.rk-value{min-height:25px;color:var(--mr-sub)}
+.rk-value strong{color:var(--mr-ink);font-weight:500}
+.rk-extra summary{cursor:pointer;list-style:none;min-height:42px;font-weight:560}
+.rk-extra summary::-webkit-details-marker{display:none}
+.rk-extra summary span{margin-left:auto;font-weight:450;color:var(--mr-sub)}
+.rk-extra summary:hover{color:var(--mr-main)}
+.rk-extra[open] .rk-group{padding-top:2px;animation:rk-enter .2s ease-out}
+.rk-status{color:var(--mr-sub);gap:14px;flex-wrap:wrap;row-gap:4px}
+.rk-status b,.rk-status span{white-space:nowrap}
+.rk-status b{color:var(--mr-ink)}
+.rk-status span+span{border-inline-start:1px solid var(--mr-line);padding-inline-start:14px}
+.rk-status[data-problem]{color:var(--danger,#b44e2a);gap:6px}
+.rk-detail .mr-foot>button{flex:none}
+@keyframes rk-enter{from{opacity:.25;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media(max-width:1030px),(max-height:780px){
+  .rk-tabs{padding:10px 13px}
+  .rk-fields{padding-inline:14px}
+  .rk-group{padding-block:10px;gap:6px}
+  .rk-detail .mr-foot{min-height:52px;padding:8px 14px}
+  .rk-extra summary{min-height:38px}
+  .rk-crumbs small{display:none}
+}
+@media(max-width:890px){
+  .rk-detail .mr-detailbar{flex-wrap:wrap;gap:6px}
+  .rk-detail .rk-crumbs{display:none}
+  .rk-detail .mr-split{grid-template-columns:minmax(0,1fr) 314px}
+  .rk-viewbar{padding:9px 10px 0}
+  .rk-status{gap:7px}
+  .rk-status span+span{padding-inline-start:7px}
+}
+@media(max-width:680px){
+  .rk-detail .mr-split{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(235px,45%) minmax(160px,1fr);overflow:auto}
+  .rk-panel{border-left:0;border-top:1px solid var(--mr-line)}
+  .rk-detail .mr-foot{flex-wrap:wrap;gap:6px}
+  .rk-status{font-size:12px}
+  .rk-caption{padding-bottom:6px}
+}
+@media(prefers-reduced-motion:reduce){
+  .rk-detail *,.md-table button.md-item.rk-child,.mr-body .rk-toggle svg{animation:none!important;transition:none!important}
+}
+
+/* Paired returns in the unrotated base frame */
+.rk-mini:is([data-role=one],[data-role=two]) i{width:22px;height:16px;background:transparent;box-shadow:none;border:0 solid var(--mr-main);border-width:0 5px 5px 0;transform:skewY(-12deg)}
+.rk-mini[data-role=two] i{transform:skewY(-12deg) rotate(180deg)}
+.br-editor .bm-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.br-editor .bm-head h4{margin:0}
+.br-editor .bm-tabs{border-bottom:1px solid var(--mr-line);padding-block:0 12px}
+.br-editor .rk-caption,.br-editor .rk-viewbar,.br-editor .rk-zoom{display:flex;align-items:center}
+.br-editor .rk-stage{color:var(--mr-ink)}
+.br-editor .rk-caption span{color:var(--mr-sub)}

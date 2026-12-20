@@ -1,4 +1,4 @@
-import {useId,useState,type ReactNode} from "react";
+import {useId,useMemo,useState,type ReactNode} from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {BookOpenCheck,Box,Boxes,Check,ChevronDown,Columns2,DoorOpen,Fan,Folder,FolderCog,FolderOpen,
   GripHorizontal,Layers,Lightbulb,PanelBottom,PanelLeft,PanelTop,Plus,Settings2,SlidersHorizontal,
@@ -10,7 +10,15 @@ import Segments from "./arc/segmented-control/segmented-control";
 import {states,isMain,type Data,type Subject,type State} from "./mount-review";
 import {basicStates,moreStates,criteria,clearFilter,modelCode,tidy,unique,
   type View,type Type,type Filter,type Facet} from "./mount-directory-data";
-import {Location,Cabinet} from "./mount-directory-parts";
+import {Models} from "./mount-registry-browser";
+import {BoardTiles,type Tile} from "./mount-board-picker";
+import {useSampleHosts} from "./mount-sample-hosts";
+import {isAE,presets} from "./fitting-layout";
+import {accepts,firstFace} from "./mount-registry";
+import {DirectoryModel} from "./mount-face-controls";
+import {isBoard,type BoardFace} from "./mount-faces";
+import {Cabinet} from "./mount-directory-parts";
+import {cabinetShortName,isAeDoor} from "./material-zone";
 
 export type Change=(f:Partial<Filter>)=>void;
 export type Manage=(t:Type,mode?:"add"|"assign")=>void;
@@ -54,6 +62,8 @@ function Scopes({list,data,f,update}:Props){
     return options.length?[{g,options}]:[];
   });
   const choose=(scopes:string[])=>update({scopes:scopes.filter(x=>x!=="unbound"),
+    ...(scopes.length&&!scopes.includes("AE-202")&&!scopes.includes("*")?
+      {places:unique(f.places.map(v=>v.startsWith("door:")?"door":v))}:{}),
     ...(f.group==="related"?{group:"",status:""}:{})});
   return <>
     <strong>适用柜型</strong>
@@ -62,8 +72,8 @@ function Scopes({list,data,f,update}:Props){
         <summary>{g.name}<ChevronDown/></summary>
         <Choose label={g.name+" 全系列"} keys={options.flatMap(q=>q.keys)} values={f.scopes} change={choose}>全系列</Choose>
         {options.map(({model,keys})=><div key={model.code}>
-          <Choose label={model.displayCode} keys={keys} values={f.scopes} change={choose}>
-            <Cabinet code={model.code} label={model.displayCode}/>{model.name}
+          <Choose label={cabinetShortName(model)} keys={keys} values={f.scopes} change={choose}>
+            <Cabinet code={model.code} label={cabinetShortName(model)}/>{!isAeDoor(model.code)&&model.name}
           </Choose>
           {keys.length>1&&<div className="md-hands">{keys.map(k=><Choose key={k} label={k.endsWith(":left")?"左开门":"右开门"}
             keys={[k]} values={f.scopes} change={choose}>{k.endsWith(":left")?"左开门":"右开门"}</Choose>)}</div>}
@@ -76,19 +86,86 @@ function Scopes({list,data,f,update}:Props){
     <PickFooter reset={()=>choose([])}/>
   </>;
 }
-function Positions({data,f,update}:Props){
+function Positions({f,view,update,data,list}:Props){
+  const [mode,choose]=useState("position");
   const [q,set]=useState("");
-  const entries=data.directory.places.filter(r=>tidy(r.name).includes(tidy(q))&&
-    (r.active||Object.values(data.directory.links.places).includes(r.id)));
-  return <>
-    <div className="md-search"><SearchField label="搜索安装位置" placeholder="搜索安装位置" value={q} onValueChange={set} clearLabel="清空位置搜索"/></div>
-    <div className="md-options">
-      {entries.map(r=><Choose label={r.name} key={r.id} keys={[r.id]} values={f.places}
-        change={places=>update({places})}><Location entry={r}/></Choose>)}
-      {!entries.length&&<small>没有这个位置</small>}
-    </div>
-    <PickFooter reset={()=>update({places:[]})}/>
-  </>;
+  const [tray,bind]=useState<HTMLDivElement|null>(null);
+  const chosen=f.places,current=chosen.at(-1);
+  const [multi,more]=useState(chosen.length>1);
+  const [manual,show]=useState<BoardFace>();
+  const [side,switchSide]=useState("");
+  const {design,sample}=view;
+  const bindings=design?.boards;
+  const left=f.scopes.length===1&&f.scopes[0].endsWith(":left");
+  const spec=useMemo(()=>{
+    const key=sample??"AE-101";
+    if(!isAE(key)||data.directory.registry&&!design)return;
+    return {...presets[key],hinge:left?"left" as const:"right" as const};
+  },[sample,left,design,data.directory.registry]);
+  const hosts=useSampleHosts(data,list,spec,design);
+  const physical=(id:string)=>!!spec&&(bindings?bindings.some(b=>b.id===id||b.type===id):isBoard(id))&&
+    (id!=="inner"||!!hosts.sources.inner);
+  const face=useMemo(()=>current&&isBoard(current)&&physical(current)?
+    manual?.board===current?manual:firstFace(current,bindings?.find(b=>b.id===current||b.type===current)):undefined,
+    [current,manual,bindings,spec,hosts.sources]);
+  const activate=(id:string,point?:BoardFace)=>{
+    if(id==="all"){show(undefined);set("");update({places:[]});return;}
+    if(!point&&chosen.includes(id)){
+      show(undefined);
+      update({places:chosen.filter(key=>key!==id)});
+      return;
+    }
+    // A click on a model changes the active sheet, never a saved rule.
+    const keep=multi?chosen.filter(v=>v!==id&&!(id==="door"&&v.startsWith("door:")||id.startsWith("door:")&&v==="door")):[];
+    show(point);
+    if(point)set("");
+    if(id!==current)update({places:[...keep,id]});
+  };
+  const pick=(v:BoardFace)=>{
+    if(!physical(v.board)||!view.options.some(r=>r.id===v.board&&(r.active||r.count||chosen.includes(r.id))))return;
+    if(v.board==="door"&&design&&design.leaves>1){
+      if(!design.boards.filter(b=>b.type==="door").every(b=>isBoard(b.id)&&accepts(bindings,{...v,board:b.id})))return;
+    }else if(!accepts(bindings,v))return;
+    activate(v.board,v);
+  };
+  const rows:Tile[]=[],other:Tile[]=[];
+  if(!q)rows.push({id:"all",name:"全部位置",active:!chosen.length,plain:!spec});
+  for(const r of view.options){
+    if(!r.active&&!r.count&&!chosen.includes(r.id))continue;
+    const model=hosts.sources[r.id];
+    const item=model&&data.items.find(p=>p.id===model);
+    if(!tidy([r.name,item&&item.name,item&&item.code].join(" ")).includes(tidy(q)))continue;
+    const active=chosen.includes(r.id);
+    const tile={id:r.id,name:r.name,count:r.count,active};
+    if(physical(r.id)||model)rows.push({...tile,pending:hosts.loading.includes(r.id),failed:hosts.failed.includes(r.id)});
+    else if(r.count||active)other.push({...tile,plain:true});
+  }
+  // Keep sibling leaves together at the front of the three-column grid.
+  const hands=bindings?.filter(b=>b.type==="door"&&b.hand)??[];
+  if(hands.length===2&&rows[0]?.id==="all"&&rows[1]?.id==="door"&&
+     hands.every((b,i)=>rows[i+2]?.id===b.id)){
+    const group=rows.splice(1,1)[0];
+    rows.splice(3,0,group);
+  }
+  return <div className="mf-directory">
+    {data.directory.registry&&<div className="mb-tabs"><Segments label="安装位置视图" fullWidth
+      value={mode} onValueChange={choose} options={[{value:"position",label:"三维选板"},{value:"model",label:"板型与部件"}]}/></div>}
+    {mode==="model"?<Models data={data} list={list} related={current}/>:<>
+      <div className="mf-list">
+        <div className="mg-tools">
+          <div className="md-search"><SearchField label="搜索安装位置" placeholder="搜索板件或部件" value={q}
+            onValueChange={set} clearLabel="清空位置搜索"/></div>
+          <Button type="button" size="sm" variant="secondary" aria-pressed={multi} className="mg-many"
+            onClick={()=>{if(multi&&current&&chosen.length>1)update({places:[current]});more(!multi);}}>
+            多选{multi&&!!chosen.length?" "+chosen.length:""}</Button>
+        </div>
+        <BoardTiles root={bind} key={sample} label="按安装位置筛选" rows={[...rows,...other]}
+          current={current??"all"} pick={activate} retry={hosts.retry}/>
+      </div>
+      <DirectoryModel design={design} spec={spec} data={data} view={{value:face,pick}} hosts={hosts}
+        current={current} tray={tray} side={side} switchSide={switchSide}/>
+    </>}
+  </div>;
 }
 function Advanced({f,update}:Props){
   return <>
@@ -111,7 +188,7 @@ function Advanced({f,update}:Props){
   </>;
 }
 export function Toolbar(props:Props){
-  const {f,view,list,data,update,folded,fold,manage,refresh}=props;
+  const {f,view,list,update,folded,fold,manage,refresh}=props;
   const names=unique(f.scopes.map(v=>{
     if(v==="*")return "通用";
     if(v==="unbound")return "未绑定";
@@ -120,16 +197,16 @@ export function Toolbar(props:Props){
       scopeName+(v.endsWith(":left")?" 左开":" 右开"):scopeName;
   }));
   const short=(a:string[],fallback:string)=>a.length?a[0]+(a.length>1?" +"+(a.length-1):""):fallback;
-  const places=data.directory.places.filter(r=>f.places.includes(r.id)).map(r=>r.name);
+  const places=view.options.filter(r=>f.places.includes(r.id)).map(r=>r.name);
   const n=Object.keys(f.advanced).length;
   return <div className="md-bar">
     <Button size="sm" variant="ghost" className="md-icon" aria-label={folded?"展开分类":"折叠分类"} title={folded?"展开分类":"折叠分类"} onClick={fold}><PanelLeft/></Button>
     <Menu title="适用柜型" active={!!names.length} trigger={<span>{short(names,"全部柜型")}</span>}><Scopes {...props}/></Menu>
-    <Menu title="安装位置" active={!!places.length} trigger={<span>{short(places,"全部位置")}</span>}><Positions {...props}/></Menu>
+    <Menu title="安装位置" active={!!places.length} trigger={<span className="md-place-title" title={places.join("、")||"安装位置"}>{short(places,"全部位置")}</span>}><Positions {...props}/></Menu>
     <Segments className="md-kind" label="物料类型" value={f.kind} onValueChange={kind=>update({kind})}
       options={[{value:"",label:"全部"},{value:"accessory",label:"自制件"},{value:"auxiliary",label:"采购件"}]}/>
     <span className="mr-spacer"/>
-    <div className="md-search"><SearchField label="搜索装配规则" placeholder="搜索名称、型号、编码或备注"
+    <div className="md-search"><SearchField label="搜索装配规则" placeholder="搜索物料、编码或板件"
       clearLabel="清空搜索" value={f.query} onValueChange={query=>update({query})}/></div>
     <Menu title="高级筛选" align="end" active={!!n} trigger={<><SlidersHorizontal/><span>筛选{n?" "+n:""}</span></>}><Advanced {...props}/></Menu>
     <Menu title="目录设置" align="end" icon trigger={<><Settings2/><span className="md-config">目录设置</span></>}>

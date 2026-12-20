@@ -1,13 +1,68 @@
+import {assemblyIndex,type Child} from "./welded-assemblies";
 import {useEffect, useMemo, useState} from "react";
 import {materialRequest, type MaterialCatalog} from "./price-library-api";
+import {cabinetShortName} from "./material-zone";
 import {example, identity, isMain, labels, states, type Subject, type State} from "./mount-review";
+import {isLeaf as leafId,knownSupport,leafNames,type Design,type MountRegistry} from "./mount-registry";
+import {hardware} from "./assembly-layout";
 import {partTitle} from "./part-review-data";
 import {errorText} from "./standard-config";
 import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sortable-data-table";
 
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
-export type Directory = Record<Type, Entry[]> & {links:Record<Type,Record<string,string>>; revision:string; preferenceKey?:string};
+export type Directory = Record<Type, Entry[]> & {
+  links:Record<Type,Record<string,string>>&{boards?:Record<string,string[]>};
+  registry?:MountRegistry;formerPlaces?:Record<string,string[]>;revision:string;preferenceKey?:string
+};
+export const boardIds=(d:Directory,key:string)=>d.links.boards?.[key]??[d.links.places[key]??"unset"];
+function leafRows(design?:Design):Entry[]{
+  const list=design?design.boards.filter(b=>b.type==="door"&&b.hand):
+    Object.entries(leafNames).map(([hand,name])=>({id:"door:"+hand,name}));
+  return list.map(({id,name})=>({id,name,active:true}));
+}
+export function divided(d:Directory,scope:string){
+  return (d.registry?.cabinets[scope.split(":")[0]]?.leaves??(scope==="AE-202"?2:1))>1;
+}
+
+// The directory holds material/hand labels. Leaf names only narrow the double-door views.
+// Do not infer a door hand from a rod code or from an unbound reference.
+export function boardEntries(d:Directory,s:Subject):Entry[]{
+  const active=s.entry.active;
+  if(active?.sites){
+    const original=boardEntries(d,{...s,entry:{...s.entry,active:{...active,sites:undefined}}});
+    const all=Object.values(active.sites);
+    const entries=Object.keys(active.sites).filter(k=>/^\d+$/.test(k)).length<all[0].count?[...original]:[];
+    for(const {placement:p} of all){
+      if(p.host)entries.push({id:"parent:"+p.host.id,name:p.host.name,active:true,color:"#0f766e"});
+      else{
+        entries.push(...d.places.filter(r=>r.id===(leafId(p.board)?"door":p.board)));
+        if(leafId(p.board))entries.push(...leafRows(d.registry?.cabinets[s.scope.split(":")[0]])
+          .filter(l=>l.id===p.board).map(l=>({...l,color:"#0f766e",active:true})));
+      }
+    }
+    return [...new Map(entries.map(e=>[e.id,e])).values()];
+  }
+  const target=active?.placement;
+  // Keep manual directory labels intact. A released installation takes precedence
+  // only for the matching model, hand and version while it remains current.
+  if(target?.kind==="panel"&&target.host)
+    return [{id:"parent:"+target.host.id,name:target.host.name,active:true,color:"#0f766e"}];
+  const ids=target?.kind==="panel"?[leafId(target.board)?"door":target.board]:
+    target?.kind==="window"?["baseKit"]:boardIds(d,s.key);
+  const entries=d.places.filter(r=>ids.includes(r.id));
+  const door=entries.find(r=>r.id==="door");
+  if(!door||!divided(d,s.scope))return entries;
+  const leaves=leafRows(d.registry?.cabinets[s.scope.split(":")[0]]);
+  const both=hardware(s.item)==="tube";
+  const faces=leaves.filter(l=>both||l.id==="door:"+s.rule?.face);
+  return [...entries,...faces.map(l=>({...l,color:door.color,active:door.active}))];
+}
+export function displayBoards(entries:Entry[],dual:boolean){
+  const specific=dual&&entries.some(e=>leafId(e.id));
+  return entries.filter(e=>specific?e.id!=="door":!leafId(e.id));
+}
+
 export const criteria = {
   model:"三维模型", drawing:"原始图纸", holes:"联动孔位", kit:"配套件",
   standalone:"可独立装配", revised:"未生效校正", complete:"已核对全部柜型"
@@ -23,7 +78,8 @@ export const basicStates = ["","pending","draft","confirmed","issue"];
 export const moreStates = ["missing","undefined","disabled","reference"] as const;
 export function cleanFilter(f:Filter,d:Directory) {
   return {...f,group:["","related","reference",...d.groups.map(v=>v.id)].includes(f.group)?f.group:"",
-    places:f.places.filter(id=>d.places.some(r=>r.id===id))};
+    places:unique(f.places.flatMap(id=>d.formerPlaces?.[id]??[id])).filter(id=>
+      id.startsWith("parent:")||d.places.some(r=>r.id===(leafId(id)?"door":id)))};
 }
 export const modelCode=(s:Subject)=>s.scope.split(":")[0];
 export const itemKey=(s:Subject,t:Type)=>t==="places"?s.key:s.item.id;
@@ -85,14 +141,20 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   evidence:ReturnType<typeof useEvidence>,sort?:SortState){
   const all=groupItems(list),catalog=info.cabinetIndex;
   const group=(s:Subject)=>d.groups.find(r=>r.id===d.links.groups[s.item.id]);
-  const position=(s:Subject)=>d.places.find(r=>r.id===d.links.places[s.key])??d.places.find(r=>r.id==="unset")!;
-  const name=(c:string)=>catalog[c]?.displayCode||c;
+  const byKey=new Map(list.map(s=>[s.key,boardEntries(d,s)]));
+  const positions=(s:Subject)=>byKey.get(s.key)!;
+  const name=(c:string)=>catalog[c]?cabinetShortName(catalog[c]):c;
   const related=f.group==="related";
   const query=tidy(f.query);
-  const candidates=list.filter(s=>{
+  const {byParent,hidden}=assemblyIndex(list);
+  const matchesChild=new Set<string>();
+  if(query)for(const [key,children] of byParent){
+    if(children.some(c=>tidy([c.name,c.alias,c.item?.name,c.item?.code,c.item?.modelCode].join(" ")).includes(query)))matchesChild.add(key);
+  }
+  const eligible=list.filter(s=>{
+    if(hidden.has(s.item.id))return false;
     const item=s.item, cases=all.get(item.id)!;
     if(f.kind&&item.kind!==f.kind)return false;
-    if(f.places.length&&!f.places.includes(position(s).id))return false;
     const facts=evidence.facts?.[s.key];
     const available:Record<Facet,boolean|undefined>={
       model:!!item.meshUrl,drawing:evidence.drawings?.includes(item.id),standalone:s.ready,
@@ -100,16 +162,45 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       holes:s.ready?facts?.holes:false,kit:s.ready?facts?.kit:false
     };
     if(Object.entries(f.advanced).some(([key,value])=>value!==available[key as Facet]))return false;
-    return !query||tidy([partTitle(item),item.code,item.name,item.specification,item.modelCode,item.category,
-      item.purpose,group(s)?.name,position(s).name,s.area,s.place,s.current?.note,name(modelCode(s)),labels[s.scope]].join(" ")).includes(query);
+    return !query||matchesChild.has(item.id)||tidy([partTitle(item),item.code,item.name,item.specification,item.modelCode,item.category,
+      item.purpose,group(s)?.name,...positions(s).map(r=>r.name),s.area,s.place,s.current?.note,modelCode(s),name(modelCode(s)),labels[s.scope]].join(" ")).includes(query);
   });
-  const matches=candidates.filter(s=>!f.scopes.length||f.scopes.includes(s.scope)||
+  const fitsScope=(s:Subject)=>!f.scopes.length||f.scopes.includes(s.scope)||
       (f.scopes.includes("*")&&s.item.targets?.includes("*"))||
-      (f.scopes.includes("unbound")&&!s.item.targets?.length));
+      (f.scopes.includes("unbound")&&!s.item.targets?.length);
+  const candidates=eligible.filter(s=>!f.places.length||positions(s).some(r=>f.places.includes(r.id)));
+  const matches=candidates.filter(fitsScope);
   const withState=(s:Subject)=>!f.status||f.status===s.state;
   const inGroup=(s:Subject)=>related?!isMain(s):isMain(s)&&(!f.group||
     (f.group==="reference"?s.item.selectable===false:group(s)?.id===f.group));
   const count=(rows:Subject[])=>unique(rows.map(r=>r.item.id)).length;
+  // A filter count is the number of distinct materials, never seats or door variants.
+  // Leave the position selection itself out so other options do not disappear mid-pick.
+  const atBoard=new Map<string,Set<string>>();
+  for(const s of eligible){
+    if(!fitsScope(s)||!withState(s)||!inGroup(s))continue;
+    for(const entry of positions(s)){
+      const set=atBoard.get(entry.id)??new Set<string>();
+      set.add(s.item.id);atBoard.set(entry.id,set);
+    }
+  }
+  const selectedModels=unique(f.scopes.filter(x=>x!=="*"&&x!=="unbound").map(s=>s.split(":")[0]));
+  const designs=Object.entries(d.registry?.cabinets??{}).filter(([key])=>!selectedModels.length||selectedModels.includes(key));
+  const dual=selectedModels.length===1&&divided(d,selectedModels[0]);
+  const showLeaves=dual||f.places.some(leafId);
+  const model=designs.find(([,v])=>showLeaves?v.leaves>1:v.leaves===1)??designs[0];
+  const allowed=new Set(designs.flatMap(([,v])=>[...v.boards.map(b=>b.type),...Object.keys(v.hosts)]));
+  const leaves=model||!d.registry?leafRows(model?.[1]):[];
+  const sample=model?.[0]??(d.registry?selectedModels[0]??"":undefined);
+  // An assigned historical label stays searchable even if a newer cabinet has
+  // no such surface. Labels are filters, never permission to place a component.
+  const parents=new Map(Array.from(byKey.values()).flat().filter(x=>x.id.startsWith("parent:")).map(x=>[x.id,x]));
+  const options=[...d.places,...parents.values()].filter(r=>f.places.includes(r.id)||atBoard.has(r.id)||
+      ((!r.targets?.length||!selectedModels.length||selectedModels.some(k=>r.targets!.includes(k)))&&
+      (!designs.length||!knownSupport(r.id)||allowed.has(r.id))))
+    .flatMap(r=>r.id==="door"&&showLeaves?
+      [r,...leaves.map(l=>({...l,color:r.color,active:r.active}))]:[r])
+    .map(r=>({...r,count:atBoard.get(r.id)?.size??0}));
   const counts:Record<string,number>={};
   const counted=related?candidates.filter(isMain):matches.filter(withState);
   for(const g of d.groups)counts[g.id]=count(counted.filter(s=>isMain(s)&&group(s)?.id===g.id));
@@ -123,7 +214,8 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
     const cases=all.get(id)!;
     const first=[...visible].sort((a,b)=>stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
     const p=first.item;
-    const locations=unique(visible.map(position));
+    const boards=new Map(visible.flatMap(positions).map(e=>[e.id,e]));
+    const locations=displayBoards([...boards.values()],visible.every(s=>divided(d,s.scope)));
     // Always obtain the complete applicable range, independently of the active queue.
     const models=unique(cases.filter(isMain).map(modelCode));
     const badges=p.targets?.includes("*")?["*",...models]:models;
@@ -131,7 +223,6 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
     const problems:string[]=[];
     if(!p.meshUrl)problems.push("缺少三维模型");
     if(isMain(first)&&p.selectable!==false){
-      if(locations.some(v=>v.id==="unset"))problems.push("安装位置待定义");
       if(evidence.drawings&&!evidence.drawings.includes(id)&&p.kind==="accessory")problems.push("尚未匹配原始图纸");
       if(first.state==="undefined"||first.state==="disabled")problems.push(first.reason);
       if(first.state==="issue"||first.state==="missing")problems.push(first.current?.note||states[first.state]);
@@ -139,13 +230,14 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       if(evidence.facts?.[first.key]?.error)problems.push(evidence.facts[first.key].error!);
     }
     return {id,first,p,cases,visible,confirmed,locations,badges,problems,
+      kit:first.ready?byParent.get(p.id):undefined,child:undefined as Child|undefined,
       title:partTitle(p),place:locations.map(x=>x.name).join(" / "),
       cabinet:models.map(name).join(" / "),status:states[first.state]};
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
   const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
-    counts,totals,name,related,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
+  return {rows,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
+    counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;
 export type Row=View["rows"][number];

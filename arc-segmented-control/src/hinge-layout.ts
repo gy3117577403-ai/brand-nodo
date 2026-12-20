@@ -9,6 +9,9 @@ export type HingeView="cabinet"|"joint"|"holes"|"axis";
 export type HingeEnd = "hingeTop" | "hingeBottom";
 export const isJoint=(m?:Mount)=>m?.hardware==="hinge"||m?.hardware==="tube";
 export const axisOf=(s:Spec)=>9.1+(s.gauge??2)-2;
+// AE return drilling drawing. These are nominal dimensions, not fit tolerances.
+export const returnBores={edge:10.5,front:20,diameter:5,pitch:17.5} as const;
+export const returnPattern="2 × Ø"+returnBores.diameter+" · 孔距 "+returnBores.pitch+" mm";
 export const positionName=(i:number,n:number)=>i===0?"下":i===n-1?"上":n===3?"中":"中"+i;
 export const limits=(height:number,n:number,opposite:number)=>Math.min(5000,height-opposite-60*(n-1));
 export function stations(spec:Spec, count:number, gaps: HingeSettings) {

@@ -84,11 +84,15 @@ def plan(sheet, override=None):
         layout["middle"] = levels[1:-1]
     if not problem and any(r.get("mountEdition", {}).get("moves") for r in hinges+tubes):
         layout["levels"], layout["issue"] = mount_editions.hinge_levels(hinges, tubes, levels, dual, spec["height"])
+    if any(r.get("mountEdition", {}).get("sites") for r in hinges+tubes):
+        # The unmodified occurrences still use their original station pattern.
+        # A changed station may no longer reuse the prior machining approval.
+        layout["detached"] = True
     return layout
 
 
 def review(layout, spec, stock, override=None, structure=None):
-    if not layout or not layout["tubeCount"] or layout["issue"]:
+    if not layout or layout.get("detached") or not layout["tubeCount"] or layout["issue"]:
         return layout
     # A different stock selection, door hand, set of stations or quantity needs a new review.
     key = [spec["model"], spec["hinge"], *[float(spec[k]) for k in ("width","height","depth")],

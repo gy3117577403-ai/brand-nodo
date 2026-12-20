@@ -175,6 +175,10 @@ def plan(sheet, manual=(), override=None, stock=None):
                 dia = section["diameter"]
                 at = dict(kind=category, item=row["id"], index=i, x=x, y=y, z=z, turn=p["turn"],
                           face=face, u=u, v=v, diameter=dia, source="off", issue="")
+                if str(i) in row.get("mountEdition", {}).get("sites", {}):
+                    at["detached"] = True
+                    stations.append(at)
+                    continue
                 if any(shift):
                     at["offset"] = shift[:3]
                 def fail(message):
@@ -187,7 +191,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                 elif min(u, w-2*t-u, v, d-22.6-t-v) < 27:
                     fail("吊装位置过于靠近折边")
                 for other in stations:
-                    if other["face"] == face and abs(other["u"]-u) < (59 if wall else 52) and abs(other["v"]-v) < (59 if wall else 50):
+                    if not other.get("detached") and other["face"] == face and abs(other["u"]-u) < (59 if wall else 52) and abs(other["v"]-v) < (59 if wall else 50):
                         fail("安装件相互重叠")
                         other["issue"] = other["issue"] or "安装件相互重叠"
                 stations.append(at)
@@ -215,7 +219,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     extra = {}
     if any(groups[key] for key in ae_outfit.CODES):
         outfit, cuts, faults = ae_outfit.arrange(
-            groups, spec, config, stock, t, manual, stations, available,
+            groups, spec, config, stock, t, manual, stations, available, installed=sheet["rows"],
             wall_offset=40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
         extra["outfit"] = outfit
         holes.extend(cuts)

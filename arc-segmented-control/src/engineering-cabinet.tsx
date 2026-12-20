@@ -302,7 +302,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if(!canReplay)return;
     function shortcut(e:KeyboardEvent){
       if(e.defaultPrevented||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey)||
-          document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"]')||
+          document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],.auto-shell[data-exploding]')||
           (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
       const key=e.key.toLowerCase();
       if(key!=="z"&&key!=="y")return;
@@ -1119,7 +1119,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
+          <CabinetParts replaceRef={replaceRef} localTrial={local&&editing&&visibleDraft?{project:taskId,draft:visibleDraft}:undefined} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
@@ -1131,7 +1131,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               setDoorsOpen(inside);
               if (inside) setInspectDoor(value => value+1);
             }}
-            onRequest={startChange} onChange={parts => edit({ parts })} />
+            onRequest={startChange} onChange={(parts,releases) => edit(releases?
+              {parts,mountUpdates:{...releases,...visibleDraft?.mountUpdates}}:{parts})} />
         </>}
         {workflow}
       </div>}

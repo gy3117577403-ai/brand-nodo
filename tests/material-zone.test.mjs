@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inZone, progress } from "../arc-segmented-control/src/material-zone.ts";
+import { directoryTotals, inZone, progress } from "../arc-segmented-control/src/material-zone.ts";
 
 const model = (code, parent = "") => ({ code, parent, active: true });
 const ae = { ...model("AE"), models: [model("AE-101", "AE"), model("AE-202", "AE")] };
@@ -21,6 +21,33 @@ test("专区按物料档案计数，双门专用、通用和待分类各自匹�
   assert.deepEqual(["", "AE", "AE-101", "AE-202", "*", "pending", "single", "multiple", "JA"].map(count),
     [6, 4, 3, 4, 1, 1, 2, 2, 2]);
   assert.equal(inZone({ targets: ["AE"] }, info, "JA"), false);
+});
+
+test("目录数量和两库的柜型筛选一致，系列按档案去重，分类不受柜型限制", () => {
+  const disabled = { ...model("AE-old", "AE"), active: false };
+  const catalog = { ...info, cabinetIndex: { ...info.cabinetIndex, [disabled.code]: disabled } };
+  const entries = Object.values(catalog.cabinetIndex).map(c => ({
+    key: c.code, name: c.code, parent: c.parent, kind: c.parent ? "model" : "family",
+    status: c.active ? "active" : "disabled"
+  }));
+  entries.push({key:"lock", name:"门锁", kind:"category", status:"active", parent:""});
+  const rows = [
+    {kind:"accessory", targets:["AE-101", "AE-202"], category:"门锁"},
+    {kind:"accessory", targets:["AE-101"], category:"附件"},
+    {kind:"accessory", targets:["AE"], category:"附件"},
+    {kind:"accessory", targets:["AE-old"], category:"附件"},
+    {kind:"auxiliary", targets:["*"], category:"门锁"},
+    {kind:"auxiliary", targets:["AE-202"], category:"附件"},
+    {kind:"auxiliary", targets:[], category:"门锁"}
+  ];
+  const counts = directoryTotals(entries, rows);
+  assert.deepEqual(counts.AE, {accessory:3, auxiliary:2});
+  assert.deepEqual(counts.lock, {accessory:1, auxiliary:2});
+  for (const scope of Object.keys(catalog.cabinetIndex)) {
+    for (const kind of ["accessory", "auxiliary"]) {
+      assert.equal(counts[scope][kind], rows.filter(p => p.kind === kind && inZone(p,catalog,scope)).length);
+    }
+  }
 });
 
 test("示例、部分配置和停用的铰链方向均不能认定为已完成", () => {

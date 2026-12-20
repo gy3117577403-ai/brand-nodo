@@ -1,3 +1,4 @@
+import {resolveParents} from "./mount-parents";
 import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
@@ -38,7 +39,7 @@ export function hardware(m:PriceRecord):Mount["hardware"] {
     case "30199000156": return "long";
   }
 }
-export const fixedToBody = (m:Mount) => m.pose ? m.pose.surface!=="door" : !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
+export const fixedToBody = (m:Mount):boolean => m.carrier?fixedToBody(m.carrier):m.pose ? m.pose.surface!=="door" : !!m.crossbar || !!m.inner || !!m.interior || !!m.fix || !!m.outfit || m.hardware === "ring" || m.hardware === "hinge" || m.hardware==="seal";
 
 export function fixture(material:PriceRecord, index:number, kind:NonNullable<Mount["hardware"]>, hand:Hand,
   x:number, y:number, size:Size, issue="", direction?:1|-1):Mount {
@@ -120,7 +121,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     }
     const fitting=row.fitting ?? live.fitting;
     const material={...live, fitting, name:row.name};
-    const kind=hardware(material);
+    const kind=fitting?.canopy?undefined:hardware(material);
     if(kind==="crossbar"){
       const group=fix?.crossbars?.parts.filter(p=>p.item===row.id&&p.code===row.code);
       if(!group||group.length!==count){fail("此版本没有对应的面板与支架定位");continue;}
@@ -146,7 +147,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if(kind==="base"||kind==="cover"||kind==="weld"||kind==="slope"){
       const parts=fix?.outfit?.parts??[];
       const mounted=parts.filter(p=>p.item===row.id && p.kind===kind);
-      if(s.model!=="AE-101" || mounted.length!==count){
+      if((s.model!=="AE-101"&&!(s.model==="AE-202"&&kind==="weld")) || mounted.length!==count){
         fail(fix?.issues[0]||"此版本没有外装定位");continue;
       }
       const invalid=mounted.find(p=>p.invalid);
@@ -154,7 +155,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       for(const p of mounted){
         const base=parts.find(b=>b.kind==="base");
         const z=p.face==="top"?s.height+p.height/2:-(base?.height??0)/2;
-        const m=fixture(material,p.index,kind,spec.hinge,s.width/2,z,[p.width,p.height,p.depth],p.issue);
+        const center=p.left===undefined?s.width/2:p.left+p.width/2;
+        const m=fixture(material,p.index,kind,spec.hinge,center,z,[p.width,p.height,p.depth],p.issue);
         m.outfit=p;m.baseHeight=base?.height;m.wrap=fix?.wrap;
         mounts.push(m);
       }
@@ -245,7 +247,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
         m.x=archived.x;m.y=archived.y;
       }
       if (!eligible(chosen,spec)) m.issue="工程定位不适用";
-      if (kindOf(m) && sheet.lockPlan) {
+      if (kindOf(m) && sheet.lockPlan&&!row.mountEdition?.sites?.[i]) {
         m.issue ||= lockFit(m,spec,config).issue;
         // A plate conflict must not hide otherwise valid upper/lower rods.
         const pattern=lockPattern(m,spec);
@@ -290,8 +292,18 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if(a[3]||a[4]||a[5])m.editionPose=[0,0,0,a[3],a[4],a[5]];
     }else m.editionPose=a;
   }
-  checkDoorClearance(mounts,spec);
-  const moving=mounts.filter(m=>m.pose||(!fixedToBody(m)&&m.hardware!=="tube"));
+  // A versioned window is local to its base. The cover turns and translates
+  // about that base's centre, not about the cover's own bounding box.
+  for(const m of mounts)if(m.outfit?.parent){
+    const host=mounts.find(x=>x.material.id===m.outfit!.parent&&x.outfit?.kind==="base");
+    if(host)m.editionPose=host.editionPose;
+    else m.issue="缺少对应的底座";
+  }
+  resolveParents(spec,mounts,sheet.rows,checks);
+  const movingId=sheet.rows.find(r=>r.mountEdition?.inTransit)?.id;
+  const seated=movingId?mounts.filter(m=>m.material.id!==movingId):mounts;
+  checkDoorClearance(seated,spec);
+  const moving=seated.filter(m=>m.pose||(!fixedToBody(m)&&m.hardware!=="tube"));
   for (const m of moving) {
     const other=moving.find(p=>!(p.direction && m.direction) && overlaps(m,p));
     if (!m.issue && other) m.issue="与"+other.material.name+"重叠";

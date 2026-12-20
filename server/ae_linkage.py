@@ -5,6 +5,7 @@ import math
 import material_fittings as fitting
 import ae_fixings
 import ae_panels
+import mount_followers
 from workspace_common import encoded, need
 
 PROFILE = fitting.AE_PROFILE
@@ -18,7 +19,7 @@ def mm(value):
 
 
 def settings(raw):
-    need(isinstance(raw, dict) and set(raw)-{"fixing"} <= DEFAULTS.keys(), "请核对联动参数。")
+    need(isinstance(raw, dict) and set(raw)-{"fixing"}-mount_followers.MODES <= DEFAULTS.keys(), "请核对联动参数。")
     result = dict(DEFAULTS)
     for name, value in raw.items():
         if name == "fixing":
@@ -28,7 +29,7 @@ def settings(raw):
             result[name].get("outfit", {}).pop("approved", None)
             for section in ("panels","controls","entry","fastening"):
                 result[name].get("structure",{}).get(section,{}).pop("approved",None)
-        elif type(DEFAULTS[name]) is bool:
+        elif name in mount_followers.MODES or type(DEFAULTS[name]) is bool:
             need(type(value) is bool, "请核对联动方式。")
             result[name] = value
         else:
@@ -118,7 +119,7 @@ def rod(code, lock, config, width, height, depth):
         return dict(result, issue="需一把有效的竖装 MS821")
     span = height-lock["shaft"] if upper else lock["shaft"]
     target = mm(span-config[side+"Gap"]+PROFILE["pin"]+config[side+"Extra"])
-    length = target if config["automatic"] else config[side+"Length"]
+    length = target if config.get(side+"Automatic", config["automatic"]) else config[side+"Length"]
     result.update(length=length, target=target)
     if length <= mm(stock-(source["end"]-source["start"])):
         result["issue"] = "直杆段不足，无法保留两端"
@@ -152,10 +153,17 @@ def attach(sheet, current, parts=(), options=None, fixing=None):
     width = (spec["width"]-10)/2 if double else spec["width"]-5
     height = spec["height"]-6
     rows = [r for r in sheet["rows"] if not r["depth"]]
+    # A local linkage edit wins over library settings. Editing a different
+    # system (hinges, seal, etc.) with stock values need not suppress a new lock.
+    local = bool(edit and any(config.get(k) != current["settings"].get(k)
+                              for k in mount_followers.DRIVE_FIELDS | {"automatic"}))
+    group = mount_followers.configure(rows, config, local)
     panel = (fixing or config.get("fixing",{})).get("structure",{}).get("panels")
     lock = drive(rows, spec, config, width, height, parts, options, panel)
     sheet["linkage"] = dict(version=VERSION, revision=current["revision"], settings=config, drive=lock,
                             foam=perimeter(width, height, 2 if double else 1, sheet["units"], config))
+    if group:
+        sheet["linkage"]["followers"] = group
     for row in rows:
         code = row["code"]
         if row.get("modelVersion") != 1 or (row.get("fitting") or {}).get("revision"):

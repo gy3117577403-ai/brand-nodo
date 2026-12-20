@@ -99,6 +99,7 @@ export function socket(root:T.Group,s:Spec,p:Structure,upper:boolean,span=s.widt
   hole.moveTo(-a,c-b);hole.lineTo(-a,c+b);hole.lineTo(a,c+b);hole.lineTo(a,c-b);hole.closePath();
   face.holes.push(hole);
   const panel=solid(root,press(face,t),[mid,y+t,z(0)],base,"slot",.56);
+  panel.userData.feature=upper?"slot-top":"slot-bottom";
   panel.rotation.x=Math.PI/2;panel.scale.y=side;
   const front=slot.tip+1.5-t;
   box(root,[mid,(front+y)/2,z(22-t/2)],[span,y-front,t],steel,"slot");

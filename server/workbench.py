@@ -2616,9 +2616,9 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "mount-features":
                         result = mount_directory.features(db, COMPANY, data)
                     elif action == "mount-trial":
-                        result = mount_reviews.trial(db, COMPANY, data)
+                        result = mount_reviews.trial(db, COMPANY, data, self.catalog_assets)
                     elif action == "mount-reviews":
-                        result = mount_reviews.save(db, COMPANY, data, actor, now())
+                        result = mount_reviews.save(db, COMPANY, data, actor, now(), self.catalog_assets)
                     elif action == "model-mount":
                         import fitting_models
                         result = fitting_models.save(db, COMPANY, data, actor, now(), self.catalog_assets)

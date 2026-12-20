@@ -1,8 +1,12 @@
-import type { CabinetTarget, MaterialCatalog, PriceRecord } from "./price-library-api";
+import type { CabinetTarget, MaterialCatalog, ModelKind, PriceRecord } from "./price-library-api";
+
+// Stable AE keys still drive assignments, door hands, rule versions and historical documents.
+export const isAeDoor = (code: string) => code === "AE-101" || code === "AE-202";
+export const cabinetShortName = (item: CabinetTarget) => isAeDoor(item.code) ? item.name : item.displayCode;
 
 /** Keep catalog browsing separate from the server's quote and engineering eligibility checks. */
 export function cabinetName(item: CabinetTarget) {
-  return (!item.parent && item.code === item.displayCode) || item.name.includes(item.displayCode)
+  return isAeDoor(item.code) || (!item.parent && item.code === item.displayCode) || item.name.includes(item.displayCode)
     ? item.name : item.displayCode + " " + item.name;
 }
 
@@ -21,11 +25,36 @@ export function inZone(item: PriceRecord, info: MaterialCatalog, scope: string) 
       return scope === "single" ? count === 1 : count > 1;
     }
   }
-  const cabinet = info.cabinetIndex[scope];
+  return matchesCabinet(tags, info.cabinetIndex, scope);
+}
+
+type CabinetIndex = Record<string, Pick<CabinetTarget, "active" | "parent">>;
+function matchesCabinet(tags: string[], index: CabinetIndex, scope: string) {
+  const cabinet = index[scope];
   if (!cabinet?.active) return false;
   return tags.includes("*") || tags.includes(scope) || (cabinet.parent
     ? tags.includes(cabinet.parent)
-    : tags.some(tag => info.cabinetIndex[tag]?.parent === scope && info.cabinetIndex[tag].active));
+    : tags.some(tag => index[tag]?.parent === scope && index[tag].active));
+}
+
+// Count each catalog record once per visible scope, regardless of how many doors it fits.
+// Build from the directory's own revision so refresh does not depend on an older price tab.
+export function directoryTotals(
+  entries: { key: string; name: string; kind: "family" | "model" | "category"; parent: string; status: string }[],
+  items: { kind: ModelKind; targets: string[]; category: string }[],
+): Record<string, Record<ModelKind, number>> {
+  const active = new Set(entries.filter(e => e.status === "active").map(e => e.key));
+  const index: CabinetIndex = Object.fromEntries(entries.filter(e => e.kind !== "category").map(e =>
+    [e.key, { parent: e.parent, active: active.has(e.key) && (!e.parent || active.has(e.parent)) }]));
+  return Object.fromEntries(entries.map(e => {
+    const count = { accessory: 0, auxiliary: 0 };
+    for (const item of items) {
+      const matches = e.kind === "category" ? item.category === e.name
+        : matchesCabinet(item.targets, index, e.key);
+      if (matches) count[item.kind]++;
+    }
+    return [e.key, count];
+  }));
 }
 
 export const progressOptions = ["待建模", "待定价", "待配置", "待核对", "已完成"] as const;

@@ -262,7 +262,9 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         active=(prior or {}).get("lockPlan") or []
         if active and choice(panel)==(active[0]["kind"],len(active)):
             reselect=False
-    if prior and not options and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
+    local_mount = any(p.get("cabinetMount") for p in parts) or any(
+        (r.get("mountEdition") or {}).get("local") for r in (prior or {}).get("rows", []))
+    if prior and not local_mount and not options and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
         # A moved MS821 can change rod lengths without changing the sales selection or its prices.
         linkage = prior.get("linkage")
         if not linkage:

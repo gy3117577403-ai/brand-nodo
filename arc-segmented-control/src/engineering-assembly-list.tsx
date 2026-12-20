@@ -1,3 +1,4 @@
+import {hostTitle} from "./mount-parents";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -20,7 +21,7 @@ import {mm} from "./ae-linkage";
 import {describeRule} from "./standard-config";
 import "./engineering-assembly-list.css";
 
-export type Editor=CabinetEditor & {notice?:string[];dismiss:()=>void};
+export type Editor=CabinetEditor & {notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
 type Props={
   fit:import("./fit-review").FitReview;
   panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
@@ -29,7 +30,7 @@ type Props={
   mode:"normal"|"through"|"solo";modeTo:(m:Props["mode"])=>void;locate:()=>void;
   issue:(id:string)=>string|undefined;foam?:{issue?:string;length:number};
   positioning?:boolean;adjust?:(m:Mount)=>void;linked:boolean;total:ReactNode;links:ReactNode;notices:ReactNode;
-  settings:ReactNode;retry:ReactNode;alignLock?:()=>void;
+  settings:ReactNode;retry:ReactNode;alignLock?:()=>void;explosion?:ReactNode;
 };
 import {useWork} from "./ae-workflow";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -64,7 +65,7 @@ function Line({entry,selected,choose,hover,actions,parent,review,paused,secondar
   const menuClass="arc-workbench-theme eng-theme asm-menu";
   return <ContextMenu.Root onOpenChange={open}>
     <ContextMenu.Trigger className="asm-row" data-selected={selected||undefined} data-risk={!!risk||undefined}
-      data-peer={secondary||undefined} data-paused={paused||undefined} data-child={related||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
+      data-peer={secondary||undefined} data-paused={paused||undefined} data-child={related||!!row?.mountLink?.instances?.some(i=>i.frame)||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
       <button type="button" className="asm-pick" aria-pressed={selected}
         aria-keyshortcuts={del?"Delete Shift+F10":"Shift+F10"}
         title={[name,row?.specification,risk].filter(Boolean).join(" · ")} onClick={choose}
@@ -268,6 +269,8 @@ export function AssemblyList(p:Props){
   }
 
   function owner(e:Entry){
+    const p=e.row?.mountEdition?.placement;
+    if(p?.kind==="panel"&&p.host)return entries.find(v=>v.row?.id===p.host!.id);
     if(!e.related)return;
     return e.row?.innerFollower?entries.find(v=>v.row?.code===inner.codes.leaf):entries.find(v=>v.lock);
   }
@@ -304,6 +307,7 @@ export function AssemblyList(p:Props){
       close={()=>{openRule("");editor.refreshMounts?.();}}/>}
     <div className="asm-title"><strong>装配清单</strong>
       <div className="asm-count" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
+      {p.explosion}
       {p.links&&<ConfigMenu>{d&&fit.mode&&<div className="fr-switch"><span>装配与开孔检查</span>
         <SegmentedControl label="装配检查模式" fullWidth value={fit.mode} onValueChange={v=>fit.changeMode?.(v as NonNullable<typeof fit.mode>)}
           options={[{value:"free",label:"自由设计"},{value:"smart",label:"智能检查"},{value:"release",label:"加工复核"}]}/></div>}{p.links}</ConfigMenu>}
@@ -393,6 +397,10 @@ export function AssemblyList(p:Props){
       {row&&!multi&&!entry.lock&&!current?.rod&&<div className="asm-pair"><span>本柜用量</span><span>{row.perUnit} {row.unit}</span></div>}
       {row&&<details className="asm-basis"><summary>{showRule?"物料与标配依据":"物料信息"}</summary>
         <div>{row.name} · {row.code}</div>
+        {current?.site?<div>安装面 · {assemblySide(current)}{row.mountLink?.issue?" · "+row.mountLink.issue:""}</div>:
+          row.mountEdition?.placement?.kind==="panel"&&row.mountEdition.placement.host&&<div>
+          装于 {hostTitle(row.mountEdition.placement.host)}{row.mountLink?.issue?" · "+row.mountLink.issue:""}
+        </div>}
         {row.specification&&<div>{row.specification}</div>}
         {rule&&<div>{rule}</div>}
         {entry.custom&&<div>本柜已手动调整</div>}

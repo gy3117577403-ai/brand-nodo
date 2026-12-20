@@ -5,7 +5,7 @@ import {kindOf,lockPattern} from "./lock-pattern";
 import type {Doors} from "./fitting-geometry";
 
 export type Inspection = {
-  ids:string[]; hover?:string; through:boolean; isolate:boolean; focus:number; minimized?:boolean;
+  ids:string[]; parent?:string;parents?:string[];hover?:string; through:boolean; isolate:boolean; focus:number; minimized?:boolean;
   locate:()=>void;
 };
 
@@ -14,6 +14,7 @@ export type Inspection = {
 export function selectionPass(){
   const tint=(color:number)=>new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.29,
     metalness:.08,roughness:.63,side:T.DoubleSide});
+  const parentInk=tint(0x36a7a3);
   const violet=tint(0x7338ef), lilac=tint(0xad81fc), hover=tint(0x9859ff);
   const veil=new T.MeshBasicMaterial({color:0xa5b4c5,opacity:.105,transparent:true,depthWrite:false,side:T.DoubleSide});
   const glow=new T.MeshBasicMaterial({color:0x8b48ff,transparent:true,opacity:.22,depthWrite:false,depthFunc:T.GreaterDepth});
@@ -36,6 +37,7 @@ export function selectionPass(){
     for(const m of mounts){
       const root=pieces.get(m.id)?.object;
       if(!root)continue;
+      if(state.parent===m.id||state.parents?.includes(m.id)){add(root,parentInk,true);continue;}
       const main=state.ids.includes(m.id);
       const linked=m.direction&&!state.isolate&&locks.some(l=>l.hand===m.hand);
       if(main||linked||!state.isolate&&m.material.id===state.hover) {
@@ -76,6 +78,8 @@ export function selectionPass(){
         else if(o instanceof T.Mesh){restore.set(o,o.material);o.material=veil;}
       }
       if(!selected||!(o instanceof T.Mesh))return;
+      // Keep the original slot and chrome ring legible inside a highlighted lock.
+      if(o.userData.lockInsert&&selected!==line)return;
       if(selected!==line){restore.set(o,o.material);o.material=selected;}
       // Keep a silhouette for parts behind opaque doors, and the risk colour for contacts.
       if(!isolate&&!through)overlay(new T.Mesh(o.geometry,glow),o,10);
@@ -109,7 +113,7 @@ export function selectionPass(){
       for(const o of hidden)o.visible=true;
     }
   }
-  return {collect,draw,dispose(){
+  return {collect,draw,dispose(){parentInk.dispose();
     for(const m of [violet,lilac,hover,veil,line,alertLine,glow,cut,...outlines.values(),...loops.values()])m.dispose();
   }};
 }

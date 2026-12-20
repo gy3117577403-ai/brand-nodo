@@ -1,0 +1,45 @@
+@media (min-width: 1270px) {
+  .dir-panel[data-wide] .cm-slot:has(.ms-specs) { flex-basis: clamp(335px, 23vw, 400px); }
+}
+.cm-inspector:has(.ms-specs) { padding-block-start: 9px; }
+.cm-inspector:has(.ms-specs) header { margin-bottom: 6px; }
+.ci-body:has(.ms-specs) { gap: 10px; }
+.ms-specs {
+  --ms-height: clamp(164px, 22dvh, 245px); display: grid; gap: 10px;
+  grid-template-columns: minmax(0, 1fr); font-size: max(12px, var(--text-sm)); overflow-wrap: anywhere;
+}
+.ms-model { min-height: var(--ms-height); min-width: 0; position: relative; }
+.ms-source {
+  position: absolute; inset: 7px auto auto 7px; z-index: 1; pointer-events: none;
+  font-size: max(11px,var(--text-xs)); color: var(--text-secondary); padding: 2px 6px;
+  border-radius: 6px; background: color-mix(in srgb, var(--dir-muted) 88%, transparent);
+}
+.cm-inspector:has(.ms-specs) { scrollbar-gutter: stable; }
+.ms-state, .ms-specs .price-viewport {
+  height: var(--ms-height); border: 1px solid var(--border); border-radius: var(--radius-control);
+  box-sizing: border-box;
+}
+.ms-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-secondary); background: var(--dir-muted); }
+.ms-model .price-viewport-actions { padding: 4px 1px 0; font-size: max(11px,var(--text-xs)); }
+.ms-model .price-viewport-actions button { min-height: 26px; padding-inline: 7px; }
+.ms-model .price-viewport-overlay { font-size: var(--text-sm); }
+.ms-specs table {
+  border: 1px solid var(--border); border-spacing: 0; border-collapse: separate; width: 100%;
+  min-width: 0; table-layout: fixed; border-radius: var(--radius-control); overflow: hidden; color: var(--foreground);
+}
+.ms-specs tr:not(:first-child) > * { border-top: 1px solid var(--border); }
+.ms-specs th, .ms-specs td { position: static; height: auto; border-bottom: 0; padding: 6px 9px; white-space: normal; line-height: 1.5; text-align: left; vertical-align: middle; font-weight: 400; }
+.ms-specs th { width: 6.9em; box-sizing: border-box; background: var(--dir-muted); color: var(--text-secondary); font-weight: 500; border-inline-end: 1px solid var(--border); }
+.ms-specs td { font-variant-numeric: tabular-nums; }
+.ms-specs td small { display: block; font-size: max(11px, var(--text-xs)); color: var(--text-secondary); }
+.ms-assigned { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.ms-assigned button { min-height: 25px; padding-inline: 5px; color: var(--dir-teal); }
+.ms-calc summary { color: var(--dir-teal); cursor: pointer; font-weight: 500; }
+.ms-calc[open] summary { margin-bottom: 6px; }
+.ms-calc small { margin-top: 5px; }
+.ms-calc > div { min-width: 0; }
+.ms-calc input { width: 100%; }
+.ms-specs tr:has(.ms-assigned) td { padding-block: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ms-specs .price-model-block { animation: dir-reveal var(--duration-fast) var(--ease-standard); }
+}

@@ -9,7 +9,7 @@ export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
 export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair"};
 export type LockKind="stock"|"none"|"MS813"|"MS821"|keyof typeof drawings.templates;
-export type Lock=typeof drawings.lock & {kind:LockKind;keeper?:number;drive?:typeof drawings.transmission};
+export type Lock=typeof drawings.lock & {kind:LockKind;followAssembly?:boolean;keeper?:number;drive?:typeof drawings.transmission};
 // Trial contact footprint on the passive 15 mm return, never a cutting template.
 export function keepers(s:Spec,lock:Lock){
   const width=lock.keeper;
@@ -45,7 +45,7 @@ export const stock=(s:Spec,k:LockKind,count=1):Lock=>({...drawings.lock,kind:k,c
   edge:k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-"),
   top:count===2?75:50});
 export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
-  if(lock.kind!=="stock")return lock;
+  if(lock.kind!=="stock"&&!lock.followAssembly)return lock;
   const item=rows?.[0],h=s.height-6;
   if(!item?.rule)return stock(s,rows?"none":s.height>800?"MS821":"MS813");
   return {...stock(s,item.kind,rows!.length),edge:item.edge,top:pct(item.y-(item.kind==="MS821"?lift:0),h),bottom:rows?.[1]?pct(rows[1].y,h):25,cut:item.rule.cut!==false};

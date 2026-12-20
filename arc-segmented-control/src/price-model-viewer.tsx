@@ -1,3 +1,4 @@
+import {drawingPreview} from "./roof-drawing-mesh";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
@@ -136,7 +137,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       try {
         const [runtime, mesh] = await Promise.all([
           loadViewer(),
-          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal),
+          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal).then(drawingPreview),
         ]);
         if (request.signal.aborted) return;
         const viewer = runtime.mount(element);

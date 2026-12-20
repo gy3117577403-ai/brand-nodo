@@ -22,8 +22,10 @@ export function playback(report:(r:Reading)=>void) {
     independent=!!angles&&!sequence;
     hasLocks=!!spec.structure?.panels?.config.lock.drive||mounts.some(m=>kindOf(m));
     const inspect=hasLocks||!!spec.structure?.panels?.config.vents.length||mounts.some(m=>!m.hardware);
-    const key=inspect?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,
-      m.h,m.w,m.size,m.direction,m.rule.side,m.sealDepth,m.material.modelCode,m.interior?.bounds??m.inner?.bounds??m.crossbar?.bounds])]):"";
+    const key=inspect?JSON.stringify([spec,axis,trial,mounts.map(m=>[m.id,m.hand,m.x,m.y,m.rotation,m.direction?m.editionPose:undefined,
+      m.h,m.w,m.size,m.direction,m.rule.side,m.sealDepth,
+      m.material.fitting?.datum?.fit?[m.pose?.surface,m.pose?.at,m.pose?.rotation,m.material.fitting.datum.pin]:null,
+      m.material.modelCode,m.interior?.bounds??m.inner?.bounds??m.crossbar?.bounds])]):"";
     if(!samePose(next,goal)){
       // A continuous drag emits many consecutive targets. Retain a brief strike
       // until the user reverses or starts a new movement.

@@ -1,0 +1,73 @@
+/* Shared with the plinth. Keep the canvas and separator fixed across every solver. */
+.mr-dialog .br-editor .mr-split{grid-template-columns:minmax(0,1fr) clamp(350px,31vw,392px)}
+.ur-editor .br-panel{color:var(--mr-ink);--number-field-width:100%;font:13px/1.5 var(--workspace-font-body);font-variant-numeric:tabular-nums}
+.ur-editor .br-meta{gap:4px;flex-wrap:wrap}
+.ur-editor .br-meta>span{margin-right:auto}
+.ur-editor .br-tools:empty,.ur-editor .br-status:empty{display:none}
+.ur-editor .mr-detailbar{padding:10px 17px;gap:9px;flex-wrap:wrap}
+.ur-editor .mr-detailbar .msr-link{background:var(--mr-pale);border-radius:8px;max-width:none}
+.ur-editor .mr-detailbar button,.ur-editor .mr-foot button{font-size:13px;flex-shrink:0}
+.ur-editor .mr-foot .br-status{line-height:1.45}
+.ur-editor .br-content .rk-fields{padding:0;animation:none}
+.ur-editor .rk-tabs{padding:0 18px 10px}
+.ur-editor .br-fields{min-width:0;overflow-wrap:anywhere}
+.ur-part{padding-block:1px 10px}
+.ur-part .part-picker{margin:8px 0 3px}
+.ur-part .part-picker [data-full-width] button,.ur-placement [data-full-width] button{padding-inline:5px;font-size:13px}
+.ur-part .br-section{gap:10px}
+.ur-part .br-section h4,.ur-matrix h4{font-size:13px;color:var(--mr-ink)}
+.ur-part .br-section h4:only-child{margin-bottom:0}
+.rule-value>div{min-width:0;text-align:right;color:var(--mr-ink);font-variant-numeric:tabular-nums}
+.rule-value .roof-number,.rule-value .roof-number>div{width:100%;min-width:0;max-width:none}
+.ur-part .roof-number>div>div:has(>label){position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
+.ur-part .part-sync{justify-self:start;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mr-sub)}
+.ur-part summary{cursor:pointer;font-size:13px;color:var(--mr-sub)}
+.ur-part details{margin:5px 0}
+.ur-part .ur-note{font-size:12px;line-height:1.6;color:var(--mr-sub);overflow-wrap:anywhere}
+.ur-placement{display:flex;flex-direction:column;gap:10px;padding:8px 0;--number-field-width:100%}
+.ur-placement:empty{display:none}
+.ur-placement>.mp-support{width:100%;box-sizing:border-box;font-size:13px;min-height:38px}
+.ur-placement .mp-support strong{max-width:68%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+.ur-placement .mp-row button[role=combobox],.ur-placement .mp-axis button[role=combobox]{width:100%;gap:4px;font-size:13px;padding-inline:8px}
+.ur-placement .mp-amount,.ur-placement .mp-amount>div{width:100%}
+.ur-placement .mp-divider:first-child{padding-top:0;border:0}
+.ur-placement .mp-row:has([aria-label="尺寸适配"]){grid-template-columns:minmax(0,1fr)}
+.ur-roof .par-line{grid-template-columns:minmax(65px,1fr) minmax(86px,1.25fr) minmax(117px,1.65fr);gap:6px}
+.ur-roof .par-line [role=combobox]{padding-inline:7px;font-size:13px;gap:2px}
+.ur-roof .par-line .par-name{font-size:13px}
+.ur-roof .par-flush{font-size:13px}
+.ur-roof .par-direction{grid-template-columns:96px minmax(0,1fr)}
+.ur-roof .par-positions{min-width:0;flex-wrap:wrap}
+.ur-roof .par-positions button{padding-inline:5px;font-size:12px}
+.ur-roof .par-exclude{margin:0 4px 7px 0;white-space:normal;height:auto;overflow-wrap:anywhere}
+.ur-matrix .br-section{border-top:1px solid var(--mr-line);padding-top:15px}
+.ur-matrix .br-section h4{margin:0}
+.ur-matrix .par-matrix :is(.par-legend,.par-result){grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) auto;gap:4px;padding-inline:8px 28px;font-size:12px}
+.ur-matrix .par-matrix .par-result strong{font-weight:540}
+.ur-journal .mr-report{padding:0}
+.ur-journal .mr-log{border-bottom:1px solid var(--mr-line);padding:12px 0}
+.ur-journal .mr-log p{margin:3px 0}
+.ur-head{display:flex;align-items:center;justify-content:space-between;margin:7px 0}
+.ur-editor .br-status[data-warn]{color:var(--br-alert)}
+.ur-editor .br-status button{font-size:12px}
+@media(max-width:1120px){
+  .mr-dialog .br-editor .mr-split{grid-template-columns:minmax(0,1fr) 342px}
+  .ur-editor .mr-detailbar{padding-inline:12px;gap:6px}
+  .ur-editor .br-nav button{font-size:0;gap:0}
+  .ur-editor .mr-detailbar button{padding-inline:7px}
+}
+@media(max-width:930px){
+  .ur-editor .mr-detailbar,.ur-editor .mr-foot{padding-inline:10px;gap:5px}
+  .ur-editor .br-tools button{padding-inline:6px}
+}
+@media(max-width:780px){
+  .mr-dialog .br-editor .mr-split{grid-template-columns:1fr;grid-template-rows:minmax(155px,40%) minmax(0,1fr)}
+  .ur-editor .mr-foot{flex-wrap:wrap}
+  .ur-editor .mr-detailbar{padding-block:6px}
+  .ur-editor .br-fields{padding-inline:12px 8px}
+  .ur-editor .br-meta{padding-inline:12px}
+}
+@media(max-width:480px){
+  .ur-roof .par-line{grid-template-columns:minmax(57px,1fr) minmax(72px,1.24fr) minmax(105px,1.45fr)}
+  .ur-placement .mp-axis{grid-template-columns:28px minmax(82px,1fr) minmax(112px,1.32fr);gap:5px}
+}

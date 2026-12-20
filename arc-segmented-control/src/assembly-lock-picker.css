@@ -1,130 +1,291 @@
 .asm-dialog.eng-config-dialog.arc-workbench-theme[data-lock-picker] {
-  width:min(840px,calc(100vw - 28px));
+  width:min(1080px,calc(100vw - 28px));
 }
-.asm-dialog[data-lock-picker] p[id] {text-wrap:balance}
 .asm-dialog[data-lock-picker] .asm-body {
   grid-template-columns:minmax(0,1fr);
-  max-height:max(125px,calc(100dvh - 225px));
+  grid-auto-rows:max-content;
+  max-height:max(150px,calc(100dvh - 216px));
   overscroll-behavior:contain;
 }
 .asm-lock-picker {
   display:grid;
-  grid-template-columns:minmax(285px, .83fr) minmax(0,1.25fr);
+  grid-template-columns:clamp(272px,28vw,322px) minmax(0,1fr);
+  height:clamp(330px,calc(100dvh - 310px),494px);
   gap:20px;
   color:var(--foreground);
+  font-size:13px;
+  line-height:1.4;
+  font-variant-numeric:tabular-nums;
 }
 .asm-lock-picker button {
   display:flex;
+  box-sizing:border-box;
   align-items:center;
   justify-content:center;
-  gap:7px;
+  gap:6px;
   padding:0 9px;
   min-width:0;
-  min-height:44px;
+  min-height:36px;
   border:1px solid var(--border);
-  border-radius:9px;
+  border-radius:8px;
   background:var(--surface-raised);
   color:inherit;
   font:inherit;
-  font-size:13px;
-  line-height:1.4;
   cursor:pointer;
 }
 .asm-lock-picker button:hover:not(:disabled) {background:var(--surface-muted);border-color:var(--accent)}
-.asm-lock-picker button:focus-visible {outline:2px solid var(--focus-outline);outline-offset:2px}
-.asm-lock-picker button:disabled {cursor:default;opacity:.48}
+.asm-lock-picker button:focus-visible {outline:2px solid var(--focus-outline);outline-offset:1px}
+.asm-lock-picker button:disabled {cursor:default;opacity:.52}
 .asm-lock-picker button[aria-pressed="true"],
 .asm-lock-picker button[aria-pressed="true"]:hover:not(:disabled) {
   border-color:var(--accent);
-  box-shadow:inset 0 0 0 1px var(--accent);
   color:var(--accent);
   background:var(--selected);
 }
-.asm-lock-picker button svg {width:16px;height:16px;flex:none}
-.asm-lock-picker b, .asm-lock-picker strong {font-weight:600}
-.asm-lock-list {display:grid;gap:18px;align-content:start}
-.asm-lock-list>div {display:grid;gap:8px}
-.asm-lock-list strong {grid-column:1/-1;font-size:13px;line-height:20px}
-.asm-lock-options button {justify-content:flex-start;padding:0 14px;min-height:52px;gap:10px;font-size:14px}
-.asm-lock-options b {font-variant-numeric:tabular-nums}
-.asm-lock-options span {margin-right:auto;color:var(--text-secondary);font-size:13px}
-.asm-lock-options small {
+.asm-lock-picker svg {width:16px;height:16px;flex:none}
+.asm-lock-picker b {font-weight:600}
+.asm-lock-list {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px;min-height:0}
+.asm-lock-search {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:0 4px 0 12px;
+  min-height:40px;
+  color:var(--text-secondary);
+  border:1px solid var(--border);
+  border-radius:9px;
+}
+.asm-lock-search:focus-within {border-color:var(--accent);box-shadow:0 0 0 2px var(--selected)}
+.asm-lock-search input {
+  flex:1;
+  min-width:0;
+  padding:0;
+  border:none;
+  outline:none;
+  font:inherit;
+  color:var(--foreground);
+  background:transparent;
+}
+.asm-lock-search input::placeholder {color:var(--text-muted)}
+.asm-lock-search button {border:0;min-height:32px}
+.asm-lock-tabs {
+  display:flex;
+  align-items:center;
+  padding:3px;
+  gap:2px;
+  background:var(--surface-muted);
+  border-radius:9px;
+}
+.asm-lock-tabs button {
+  flex:auto;
+  gap:5px;
+  min-height:32px;
+  padding-inline:8px;
+  border-color:transparent;
+  background:transparent;
+  border-radius:7px;
+  color:var(--text-secondary);
+  white-space:nowrap;
+}
+.asm-lock-tabs button span {font-size:12px}
+.asm-lock-tabs button[aria-pressed="true"],
+.asm-lock-tabs button[aria-pressed="true"]:hover:not(:disabled) {
+  color:var(--accent);
+  background:var(--surface-raised);
+  font-weight:600;
+  border-color:var(--border-subtle);
+  box-shadow:0 1px 3px rgb(var(--shadow-rgb,35 44 58) / .09);
+}
+.asm-lock-results {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.asm-lock-results .asm-lock-row {
+  position:absolute;
+  left:1px;
+  width:calc(100% - 2px);
+  text-align:left;
+  justify-content:flex-start;
+  gap:10px;
+  padding:0 11px 0 7px;
+  border-color:transparent;
+}
+.asm-lock-picker .asm-lock-row:focus-visible {outline-offset:-3px}
+.asm-lock-cover {
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:38px;
+  height:38px;
+  border-radius:7px;
+  background:var(--surface-muted);
+  color:var(--text-secondary);
+  overflow:hidden;
+}
+.asm-lock-cover img {width:100%;height:100%;object-fit:contain}
+.asm-lock-cover svg {width:19px;height:19px}
+.asm-lock-label {display:flex;align-items:baseline;gap:9px;min-width:0;margin-right:auto}
+.asm-lock-label b {font-size:14px;white-space:nowrap}
+.asm-lock-label span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
+.asm-lock-row small {
+  flex:none;
   color:var(--eng-operation,var(--accent));
   background:var(--eng-operation-fill,var(--selected));
-  padding:2px 7px;
+  padding:2px 6px;
   border-radius:5px;
   font-size:12px;
 }
-.asm-lock-drawings {grid-template-columns:1fr 1.12fr 1fr}
-.asm-lock-modes {grid-template-columns:1fr 1.2fr;border-top:1px solid var(--border-subtle);padding-top:15px}
-.asm-lock-list .asm-lock-modes b {font-weight:500}
+.asm-lock-empty {height:100%;display:grid;justify-items:center;align-content:center;gap:10px;color:var(--text-secondary)}
+.asm-lock-modes {display:grid;grid-template-columns:1fr 1.15fr;gap:8px;border-top:1px solid var(--border-subtle);padding-top:12px}
+.asm-lock-modes button {min-height:40px}
+
 .asm-lock-view {
   display:grid;
-  grid-template-rows:auto minmax(205px,1fr) auto 25px;
+  grid-template-rows:auto minmax(0,1fr) auto auto;
+  min-width:0;
   min-height:0;
+  overflow:hidden;
   border:1px solid var(--border);
   border-radius:12px;
-  background:radial-gradient(ellipse at center,var(--surface-raised),var(--surface-muted));
+  background:var(--surface-raised);
 }
-.asm-lock-heading {padding:13px 15px 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px}
-.asm-lock-heading b {font-size:15px}
-.asm-lock-heading span, .asm-lock-view small {font-size:12px;color:var(--text-secondary)}
-.asm-lock-stage {position:relative;min-width:0}
+.asm-lock-heading,.asm-lock-location,.asm-lock-tools {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding-inline:16px;
+}
+.asm-lock-heading {padding-block:12px;justify-content:space-between}
+.asm-lock-heading>div:first-child {display:grid;gap:2px}
+.asm-lock-heading b {font-size:16px}
+.asm-lock-heading span,.asm-lock-tools small {font-size:12px;color:var(--text-secondary)}
+.asm-lock-heading .asm-lock-tabs button {min-width:54px}
+.asm-lock-stage {
+  display:grid;
+  grid-template-columns:54% 46%;
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-height:0;
+  background-color:var(--surface-muted);
+  background-image:radial-gradient(circle,color-mix(in srgb,var(--text-secondary) 12%,transparent) .7px,transparent .85px);
+  background-size:16px 16px;
+  border-block:1px solid var(--border-subtle);
+}
+.asm-lock-stage::before {
+  content:"";
+  position:absolute;
+  inset:0 0 0 54%;
+  background:color-mix(in srgb,var(--surface-raised) 56%,transparent);
+  border-left:1px solid var(--border);
+}
 .asm-lock-stage canvas {
   position:absolute;
   inset:0;
-  display:block;
   width:100%;
   height:100%;
-  touch-action:none;
-  cursor:grab;
+  pointer-events:none;
 }
-.asm-lock-stage canvas:active {cursor:grabbing}
-.asm-lock-stage canvas[aria-hidden="true"] {visibility:hidden;pointer-events:none}
+.asm-lock-port {
+  position:relative;
+  min-width:0;
+  overflow:hidden;
+  cursor:grab;
+  touch-action:none;
+  user-select:none;
+}
+.asm-lock-orbit {position:absolute;inset:0}
+.asm-lock-port:active {cursor:grabbing}
+.asm-lock-port>span {
+  position:absolute;
+  top:10px;
+  left:12px;
+  font-size:12px;
+  line-height:1.5;
+  padding:1px 5px;
+  color:var(--text-secondary);
+  border-radius:5px;
+  background:color-mix(in srgb,var(--surface-raised) 85%,transparent);
+  pointer-events:none;
+}
+.asm-lock-stage[data-single] {grid-template-columns:100%}
+.asm-lock-stage[data-single]::before,.asm-lock-stage[data-single] .asm-lock-port:last-of-type {display:none}
+.asm-lock-stage[data-ready="false"] :is(canvas,.asm-lock-port) {visibility:hidden}
+.asm-lock-port button[data-lock-pin] {
+  position:absolute;
+  transform:translate(-50%,-50%);
+  padding:0;
+  width:40px;
+  height:40px;
+  border:0;
+  border-radius:50%;
+  background:transparent!important;
+}
+.asm-lock-port button[data-lock-pin][hidden] {display:none}
+.asm-lock-port button[data-lock-pin]::before {
+  content:"";
+  width:25px;
+  height:25px;
+  border-radius:50%;
+  border:2px solid var(--eng-action,var(--accent));
+  box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1px #fff;
+}
+.asm-lock-port button[data-lock-pin]:is([aria-pressed=true],:hover)::before {
+  border-color:var(--asm-violet);
+  box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1px #fff,0 0 0 6px color-mix(in srgb,var(--asm-violet) 17%,transparent);
+}
 .asm-lock-message {
   position:absolute;
   inset:0;
-  display:flex;
-  flex-direction:column;
-  gap:12px;
-  align-items:center;
-  justify-content:center;
-  padding:12px;
-  font-size:13px;
+  display:grid;
+  align-content:center;
+  justify-items:center;
+  gap:10px;
   color:var(--text-secondary);
 }
-.asm-lock-tools {display:flex;justify-content:center;gap:6px;padding:3px 0}
-.asm-lock-tools button {min-width:38px;min-height:36px}
-.asm-lock-tools button:nth-child(3) {margin-left:6px}
-.asm-lock-view small {align-self:center;text-align:center}
+.asm-lock-location {
+  justify-content:center;
+  min-height:46px;
+  color:var(--foreground);
+  background:var(--surface-muted);
+  font-size:13px;
+}
+.asm-lock-location:has(>span:only-child:empty) {display:none}
+.asm-lock-location .asm-lock-tabs {background:var(--surface-raised);padding:1px}
+.asm-lock-location .asm-lock-tabs button[aria-pressed=true] {background:var(--selected)}
+.asm-lock-tools {padding-block:9px;gap:6px}
+.asm-lock-tools small {flex:1}
+.asm-lock-tools button {min-width:36px}
 .asm-dialog[data-lock-picker] .asm-impact {
   display:flex;
   flex-wrap:wrap;
   align-items:center;
   align-content:center;
   gap:4px 16px;
-  min-height:70px;
+  min-height:52px;
 }
 .asm-dialog[data-lock-picker] .asm-impact p {flex-basis:100%}
-@media (pointer:coarse) {
-  .asm-lock-tools button {min-width:44px;min-height:44px}
+@media (max-width:925px) {
+  .asm-lock-picker {gap:12px}
+  .asm-lock-heading,.asm-lock-location,.asm-lock-tools {padding-inline:10px}
+  .asm-lock-heading .asm-lock-tabs button {min-width:0}
+  .asm-lock-label {display:grid;gap:0}
+  .asm-lock-label span {font-size:12px}
 }
-@media (max-width:690px) {
-  .asm-lock-picker {grid-template-columns:minmax(0,1fr);gap:12px}
-  .asm-lock-view {grid-row:1;grid-template-rows:auto clamp(138px,20dvh,200px) auto 22px}
-  .asm-lock-heading {padding:8px 10px 0;gap:2px 7px}
-  .asm-lock-list {gap:9px}
-  .asm-lock-list>div {gap:5px}
-  .asm-lock-options {grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
-  .asm-lock-options button {flex-direction:column;justify-content:center;padding:6px 1px;gap:2px}
-  .asm-lock-options span {margin:0;font-size:12px}
-  .asm-lock-options button svg,.asm-lock-options small {display:none}
-  .asm-lock-options p {grid-column:1/-1}
+@media (max-width:760px) {
+  .asm-lock-picker {grid-template-columns:minmax(0,1fr);height:auto;gap:10px}
+  .asm-lock-view {grid-row:1;height:clamp(268px,36dvh,350px)}
+  .asm-lock-list {height:255px;gap:6px}
+  .asm-lock-tabs button {padding-inline:6px}
+  .asm-lock-heading {padding-block:7px}
+  .asm-lock-heading b {font-size:14px}
+  .asm-lock-location {font-size:12px;min-height:36px;padding-inline:3px;gap:4px}
+  .asm-lock-location .asm-lock-tabs button {min-height:29px;padding-inline:5px}
+  .asm-lock-port>span {top:4px;left:4px;font-size:11px}
+  .asm-lock-tools {padding-block:4px}
+  .asm-lock-tools button {padding:0 6px;min-width:32px;min-height:32px}
+  .asm-lock-modes {padding-top:6px}
   .asm-dialog[data-lock-picker] .asm-impact {gap:2px 9px;padding:8px 10px}
-  .asm-lock-modes {padding-top:8px}
-  .asm-lock-picker button {padding-inline:4px}
-  .asm-lock-tools {gap:4px}
-  .asm-lock-tools button {min-width:40px}
-  .asm-lock-tools button:nth-child(3) {margin-left:2px}
-  .asm-lock-picker button[aria-pressed="true"] b {text-decoration:underline;text-underline-offset:3px}
+}
+@media (max-width:380px) {
+  .asm-lock-list .asm-lock-tabs button {font-size:12px;padding-inline:3px;gap:3px}
+  .asm-lock-view .asm-lock-tabs button {font-size:12px;padding-inline:4px}
+  .asm-lock-heading {gap:4px}
 }

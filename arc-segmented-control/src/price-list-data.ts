@@ -1,5 +1,5 @@
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
-import { cabinetName } from "./material-zone";
+import { cabinetName, cabinetShortName } from "./material-zone";
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
@@ -14,7 +14,7 @@ export const otherScopes:Record<string,string> = {
 export function targetName(info:MaterialCatalog,code:string,full=false) {
   const entry=info.cabinetIndex[code];
   if (!entry) return otherScopes[code] || code || "全部柜型";
-  return (full || !entry.parent ? cabinetName(entry) : entry.displayCode)+(entry.active?"":"（停用）");
+  return (full || !entry.parent ? cabinetName(entry) : cabinetShortName(entry))+(entry.active?"":"（停用）");
 }
 
 export type Query = {text:string;category:string;config:string;rate:string;mesh:string;progress:string[]};

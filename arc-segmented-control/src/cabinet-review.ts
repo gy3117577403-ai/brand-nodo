@@ -6,6 +6,7 @@ import {checkPatterns,crosses} from "./cut-audit";
 import {mm} from "./ae-linkage";
 import {isPunch} from "./engineering-hole-placement";
 import {sizing,slot} from "./structure-layout";
+import {returnBores} from "./hinge-layout";
 import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {drop,switchZ} from "./door-motion";
@@ -109,9 +110,10 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const x of [20,w-20])for(const z of [20,h-20])add("原图","back","背板压型",x,z,"Ø8.5",false,"",8.5,8.5,"circle");
   for(const q of f?.stations??[])owner(q.face,q.u,q.v,q.kind==="wall"?"壁挂件":"吊环");
   for(const q of f?.outfit?.parts??[])for(const pt of q.points)owner(q.face,pt.u,pt.v,q.face==="top"?"防雨顶":"底座");
-  const rails=hp?.sides==="none"?[]:hp?.sides==="installed"&&!dual?[s.hinge==="left"?10.5:w-10.5]:[10.5,w-10.5];
-  for(const z of hp?.levels??[])for(const x of rails)for(const dz of [-8.75,8.75])
-    add("开孔","returns",dual||(x<w/2)===(s.hinge==="left")?"铰链":"换向预留",x,z+dz,"Ø5",false,"",5,5,"circle");
+  const {edge,pitch,diameter}=returnBores;
+  const rails=hp?.sides==="none"?[]:hp?.sides==="installed"&&!dual?[s.hinge==="left"?edge:w-edge]:[edge,w-edge];
+  for(const z of hp?.levels??[])for(const x of rails)for(const dz of [-pitch/2,pitch/2])
+    add("开孔","returns",dual||(x<w/2)===(s.hinge==="left")?"铰链":"换向预留",x,z+dz,"Ø"+diameter,false,"",diameter,diameter,"circle");
   if(dual)for(const z of [slot.base,h-slot.base])add("原图","seam","密封胶槽",w/2,z,"槽口 "+slot.width+" × "+slot.height,false,"",slot.width,slot.height,"rectangle");
   for(const [x,z] of c?.studs??[]){
     add("种焊","back","安装板",mirror?w-x:x,z,"M8×32");
@@ -201,7 +203,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   if(e?.pending)report("待核","底部进线口与紧固点",undefined,"bottom");
   if(a?.pending)report("待核","内门或资料盒固定点");
   if(f?.outfit?.pending)report("待核","外装件孔组");
-  if(f?.outfit?.parts.some(q=>q.kind==="weld"))report("待核","焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
+  const canopy=f?.outfit?.parts.find(q=>q.kind==="weld");
+  if(canopy)report("待核",canopy.left!=null?"焊接防雨顶按参数规则定位，安装孔待独立核对":"焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
   for(const v of [...l?.notes??[],...f?.outfit?.notes??[]])report("待核",v);
   for(const q of f?.crossbars?.parts??[])report("待核",q.name+(q.supports?" 侧支承试装":" 仅设安装点")+" · 高 "+q.centre[2]+" mm");
   const {suggested,minimum}=sizing(s);

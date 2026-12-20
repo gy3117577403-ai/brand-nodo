@@ -3,6 +3,7 @@ import type {BomRow,Sheet} from "./bom-data";
 import {defaultFixing} from "./fixing-layout";
 import {defaults,stock,type LockKind} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
+import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
 import {outfitCodes} from "./outfit-layout";
 
@@ -12,7 +13,8 @@ export type CabinetEditor={
   replace:(id:string)=>void; startEdit?:()=>void; undo?:()=>void;
 };
 export const isLock=(code:string)=>["30102000002","30104000002"].includes(code);
-export const lockSet=(code:string)=>isLock(code)||["30199000155","30199000156"].includes(code);
+const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));
+export const lockSet=(code:string)=>isLock(code)||lockFollowers.has(code);
 export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth);
 export const dropLockChoices=(opts?:AssemblyOptions)=>opts?.actions?.some(a=>a.lock)
   ?{...opts,actions:opts.actions.filter(a=>!a.lock)}:opts;
@@ -39,10 +41,21 @@ export function removals(s:Sheet,d:CabinetDraft){
   return list;
 }
 
-export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:string):Partial<CabinetDraft>{
+export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
   const spec=getSpec({model:s.spec.model,dimensions:s.spec,doorHinge:s.spec.hinge});
   const core=s.structurePlan!.config;
   const panels={...(core.panels??defaults),approved:undefined,lock:kind==="stock"?defaults.lock:stock(spec,kind,count)};
+  // Picking a lock does not specify a new height or authorize machining.
+  // Keep existing cabinet edits and explicit pins when revisiting this choice.
+  let pins:Record<string,number>|undefined;
+  if(kind==="MS821"&&article&&article.code==="30104000002"){
+    const existing=rootsOf(s).some(r=>r.id===article.id);
+    if(existing&&core.panels?.lock.kind===kind)panels.lock=core.panels.lock;
+    else panels.lock={...panels.lock,followAssembly:true};
+    if(!existing&&article.confirmedMounts){
+      pins={...Object.fromEntries(Object.entries(article.confirmedMounts).map(([scope,rev])=>[scope+"|"+article.id,rev])),...d.mountUpdates};
+    }
+  }
   const opts=omit?d.assemblyOptions:dropLockChoices(d.assemblyOptions);
   const actions=[...(opts?.actions??[]).filter(a=>a.id!==omit)];
   if(omit)actions.push({id:omit,type:"remove",lock:true});
@@ -50,7 +63,7 @@ export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:str
     rootsOf(s).some(r=>isLock(r.code)&&(r.id===e.id||r.id===e.target)));
   const restore=new Set(opts?.restore);
   for(const e of prior)if(!d.fixingSettings?.structure?.panels&&!opts?.actions?.some(a=>a.id===e.id))restore.add(e.slot);
-  return {parts:d.parts.filter(p=>!lockSet(p.code)),lockRules:{},
+  return {parts:d.parts.filter(p=>!lockSet(p.code)),lockRules:{},...(pins?{mountUpdates:pins}:{}),
     assemblyOptions:actions.length||restore.size||opts?{...opts,actions,restore:[...restore]}:undefined,
     fixingSettings:{...(d.fixingSettings??s.fixingPlan?.settings??defaultFixing),structure:{...core,panels}}};
 }

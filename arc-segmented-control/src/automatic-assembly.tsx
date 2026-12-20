@@ -8,6 +8,9 @@ import { useEffect, useRef, useState } from "react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {AssemblyList,type Editor} from "./engineering-assembly-list";
+import {AssemblyExplosion} from "./assembly-explosion";
+import type {AssemblySource} from "./explosion-scene";
+import type {CheckInput} from "./explosion-check";
 import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
 import {ReviewStudio} from "./cabinet-review-studio";
@@ -20,7 +23,7 @@ import {InnerDoorStudio,type ApplyInner} from "./inner-door-studio";
 import {innerAvailable} from "./inner-door-layout";
 import {InteriorStudio,type ApplyInside} from "./interior-studio";
 import {availableInside} from "./interior-layout";
-import {OutfitDetails} from "./outfit-controls";
+import {OutfitDetails,moveCover} from "./outfit-controls";
 import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
 import type {FixView} from "./fixing-geometry";
@@ -151,6 +154,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const outfit=sheet.fixingPlan?.outfit;
   const external=!!selected?.outfit&&!!outfit&&!editing;
   const fixed=(external||!!selected?.fix)&&!!fixing&&!editing;
+  const windowHost=external&&fixed&&selected?.hardware==="cover"&&!browse&&!refreshing&&(onFixing||onOutfit)?
+    mounts.find(m=>m.hardware==="base"):undefined;
   const fixProblem=mounts.find(m=>m.fix&&m.issue)?.issue;
   const pick=(key:string,multiple=false)=>{
     const m=mounts.find(m=>m.id===key);
@@ -177,7 +182,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     const cancel=(e:KeyboardEvent)=>{
       if(e.key!=="Escape"||e.defaultPrevented||document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')||
         (e.target instanceof Element&&e.target.closest("input,textarea,select,[contenteditable]")))return;
-      if(position.active)position.cancel();else if(fit.active)fit.exit();else pick("");
+      if(exploded)exitExplosion();
+      else if(position.active)position.cancel();else if(fit.active)fit.exit();else pick("");
     };
     window.addEventListener("keydown",cancel);
     return ()=>window.removeEventListener("keydown",cancel);
@@ -238,6 +244,23 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     workflow?.track();pick(id,multiple);setMode("normal");
   }
   const sceneRef=useRef<HTMLElement>(null);
+  const source=useRef<AssemblySource["current"]>(null);
+  const [exploded,showExplosion]=useState<CheckInput>();
+  const [sceneError,reportScene]=useState(false);
+  const showing=exploded?.sheet===sheet&&!!exploded&&!!engineering&&!!source.current;
+  function exitExplosion(){
+    showExplosion(undefined);
+    requestAnimationFrame(()=>sceneRef.current?.querySelector<HTMLButtonElement>(".ex-launch")?.focus({preventScroll:true}));
+  }
+  function explode(){
+    const reading=source.current?.read();
+    reportScene(!reading);
+    if(!reading||!engineering)return;
+    showExplosion({sheet,plan:{...plan,mounts:renderMounts},reading,assets,errors,paused:fit.paused,
+      items,holes:manualHoles??savedHoles,locks:lockRules,foam,revision:engineering.revision,
+      frozen:engineering.frozen,settings:engineering.draft,issues:workflow?.issues});
+  }
+  useEffect(()=>{showExplosion(undefined);},[sheet,engineering?.project]);
   const [approval,review]=useState<{sheet:Sheet;title:string;text:string;adjust:()=>void;apply:()=>void}>();
   useEffect(()=>{review(undefined);},[sheet]);
   useEffect(()=>{if(position.active&&workflow){workflow.moving(true);return ()=>workflow.moving(false);}},[position.active,workflow?.moving]);
@@ -380,7 +403,9 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     </div>}
   </>;
   const retry=!!Object.keys(errors).length&&<button type="button" className="auto-swap" onClick={reload}><RotateCcw/>重新加载模型</button>;
-  return <section ref={sceneRef} className="auto-shell" data-engineering={!!engineering||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
+  return <section ref={sceneRef} className="auto-shell" data-engineering={!!engineering||undefined} data-exploding={showing||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
+    {showing&&<AssemblyExplosion input={exploded} connect={source.current!.explode} initialKey={key} initialGroup={group?ids:[]}
+      close={exitExplosion} back={target=>{showExplosion(undefined);pick(target);setMode("normal");locate();}}/>}
     {approval&&approval.sheet===sheet&&<Dialog open onOpenChange={v=>{if(!v)review(undefined);}}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog ae-process-dialog"
         title={approval.title} closeLabel="关闭工艺核对" description="仅确认当前柜体和本版安装位置">
@@ -395,8 +420,14 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     </Dialog>}
     <div className="auto-split" data-placing={position.active||undefined} inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage inspection={inspection} spotlight={fit.spotlight} hiddenTrial={fit.paused} innerView={fit.inner}
+        <FittingStage assemblySource={engineering?source:undefined} inspection={inspection} spotlight={fit.spotlight} hiddenTrial={fit.paused} innerView={fit.inner}
           hideDoorButton={fit.active} spec={display?.spec??spec} cabinet={display||onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={display?{...assets,...fit.extra}:assets} mounts={fit.paused.length?trialMounts.filter(m=>!fit.paused.includes(m.id)):trialMounts} selected={trialSelection}
+          windowPick={windowHost&&selected&&fixView==="whole"&&!fit.active?{
+            parent:windowHost.id,turn:windowHost.editionPose?.[5]??0,apertureOnly:true,pick:side=>{
+              const settings=sheet.fixingPlan!.settings,next=moveCover(settings,mounts,selected,side);
+              if(next!==settings)(onFixing??onOutfit)?.(next);
+            }
+          }:undefined}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
           onFix={!fit.comparing&&fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
           onFace={face=>{
@@ -428,12 +459,16 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
         <AssemblyList fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+          explosion={<><button type="button" className="ex-launch" onClick={explode}
+            disabled={loading||!!refreshing||!!display||position.active||fit.comparing||fit.active}
+            title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>
+            {sceneError&&<span role="alert">三维场景未就绪</span>}</>}
           minimized={minimized} toggle={()=>minimize(!minimized)}
           total={<>{loading?"装配中…":placed+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
             {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}
-          panels={()=>showPanels(true)} disabled={!!refreshing}
+          panels={()=>showPanels(true)} disabled={!!refreshing||showing}
           active={showFoam?"foam":selected?.id??key} group={group} hover={preview} select={pickReview}
           issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
             .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}

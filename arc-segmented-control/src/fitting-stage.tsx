@@ -1,3 +1,5 @@
+import {pickParent,frameOverlay,type FaceHit,type FacePick} from "./mount-parent-pick";
+import {projectRoof} from "./mount-roof-labels";
 import {useWork,type CameraState} from "./ae-workflow";
 import {adjustPose,reviewBase,type Changes} from "./review-pose";
 import {projectHandles} from "./review-handles";
@@ -14,7 +16,7 @@ import {insideMarkers,insidePlane,insideShell,type InsideView} from "./interior-
 import {side,atFace} from "./interior-layout";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
-import { DoorClosed, DoorOpen, Focus, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
+import { DoorClosed, DoorOpen, Focus, LockKeyhole, LockKeyholeOpen, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
 import type { LinkSettings } from "./ae-linkage";
 import { isJoint, type HingeView, type Angles } from "./hinge-layout";
 import { isolateJoint, jointGeometry } from "./hinge-geometry";
@@ -28,14 +30,24 @@ import { playback, type Reading } from "./lock-playback";
 import { paintSection } from "./lock-section";
 import { LockTools, Risk, type LockView } from "./lock-motion-controls";
 import { kindOf } from "./lock-pattern";
+import {readAssembly,rememberPiece,type Piece,type AssemblySource} from "./explosion-scene";
+import {explosionViewer,type Connect} from "./explosion-viewer";
 import { accessory, disposeTree, enclosure, locate, lockDoors, sealPaths, type Doors } from "./fitting-geometry";
+import {paintBoards,type Tray} from "./mount-board-thumbs";
+import {boardCamera,installedFace,doorPanel,faceLayer,hitBoard,pickBoard,windowAt,type BoardView,type BoardFace} from "./mount-faces";
 import {mountingFace} from "./datum-layout";
 import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;
   contact?:import("./lock-clearance").Contact;previewPose?:import("./lock-motion").Pose;wide?:boolean};
 export type SceneProps = {
-  reviewPose?:{moves:Changes;camera:string;handles?:Parameters<typeof projectHandles>[0];onError:()=>void;
+  assemblySource?:AssemblySource;
+  boardView?:BoardView;
+  panelTray?:Tray;
+  parentPick?:FacePick;
+  windowPick?:import("./mount-placement").WindowPick;
+  reviewPose?:{basePin?:number;parameterView?:boolean;roofLabels?:{target:{readonly current:HTMLDivElement|null};part:import("./outfit-layout").OutfitPart};
+    moves:Changes;camera:string;handles?:Parameters<typeof projectHandles>[0];onError:()=>void;
     pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number;z?:number}[];margin?:number}};
   spotlight?:Spotlight;
   inspection?:Inspection;
@@ -53,7 +65,7 @@ export type SceneProps = {
   linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
 };
-type Pointer = { x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
+type Pointer = { parentHit?:FaceHit;windowSide?:string;board?:BoardFace; x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
   device?:Spot;surface?:string; item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
 
 type StageInput=SceneProps & {references:Library;trial:TrialMotion;lockView:LockView;released:boolean};
@@ -85,7 +97,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const center = new T.Vector3(), pan = new T.Vector3();
   let props = first;
   let base: T.Group | undefined, doors: Doors = {},sample:T.Group|undefined;
-  const pieces = new Map<string, { object: T.Group; mesh: MeshData; shape:string }>();
+  const pieces = new Map<string,Piece>();
   let rig:ReturnType<typeof buildRig>|undefined, rigKey="",wasPose="";
   let joints:T.Group[]=[], jointsKey="";
   const canShift=(m?:Mount)=>!!props.onShiftHinge && !!m && (!!m.end||!!props.inspection) && m.hardware==="hinge";
@@ -97,11 +109,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const colors=selectionPass();
   let closeUp=false;
   const originals=new Map<string,()=>void>();
-  const shape=(m:Mount)=>m.pose?JSON.stringify(m.material.fitting?.datum):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
-  const canMove=(m?:Mount)=>!!props.change && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
+  const shape=(m:Mount)=>m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?String(m.h):"";
+  const canMove=(m?:Mount)=>!!props.change && (!props.parentPick||m?.id===props.selected?.id&&!props.parentPick.point)&& (!props.boardView?.moving||m?.id===props.boardView.moving) && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
   let drag: Pointer | undefined, frame = 0, last = 0, disposed = false;
+  let exploded:ReturnType<Connect>|undefined;
   // Pin the close-up camera to the point picked at zoom time. Dragging a part must not move its own coordinate frame.
   let focus: Pick<Mount,"x"|"y"> | undefined;
   const point = (v: T.Vector3) => {
@@ -109,24 +122,67 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     return [(1+q.x)*w/2, (1-q.y)*h/2];
   };
   const hand = () => props.selected?.hand ?? props.spec.hinge;
+  let previousView:{az:number;pitch:number;pan:T.Vector3;zoom:number;closeUp:boolean}|undefined;
+  let windowSide:string|undefined,parentHit:FaceHit|undefined;
+  let datumOverlay:ReturnType<typeof frameOverlay>|undefined;
+  let faces:ReturnType<typeof faceLayer>|undefined,hoverBoard:BoardFace|undefined;
+  let turn:{start:number;az:number;pitch:number;dx:number;dy:number}|undefined;
   function home() {
+    turn=undefined;
     closeUp=false;
     az = props.spec.model === "AE-202" ? -.115 : (hand() === "right" ? -.32 : .32);
     pitch = .175;
     magnification = 1;
     focus = undefined;
     pan.set(0,0,0);
+    const localFace=props.parentPick&&props.selected?.rule.frame;
+    if(localFace){
+      const [x,y,z]=localFace.n;
+      az=Math.atan2(x,-y)+.23;pitch=T.MathUtils.clamp(Math.asin(T.MathUtils.clamp(z,-1,1))+.12,-1.23,1.23);
+      closeUp=!!props.inspection?.isolate;
+      return;
+    }
+    if(props.windowPick?.side){
+      const {side,turn}=props.windowPick;
+      az=(["front","right","back","left"].indexOf(side)+turn)*Math.PI/2+.36;pitch=.12;
+      return;
+    }
+    if(props.boardView?.value){
+      [az,pitch]=boardCamera(props.boardView.value,props.spec,props.open);
+      return;
+    }
+    if(props.boardView?.mini){az=.55;pitch=props.boardView.assembly ? .58 : .35;return;}
     if(props.sample){az=props.sample.rear?Math.PI-.3:.23;pitch=.12;}
     if(props.reviewPose){
       const mode=props.reviewPose.camera;
+      const item=props.selected;
+      if(mode==="window"&&item?.outfit?.side){
+        az=(["front","right","back","left"].indexOf(item.outfit.side)+(item.editionPose?.[5]??0))*Math.PI/2+.44;
+        pitch=-.22;
+      }
+      if(mode==="auto"&&item?.pose){
+        const face=installedFace(item,props.spec);
+        if(face&&!doorPanel(face.board)){
+          [az,pitch]=boardCamera(face,props.spec,props.open);
+          if(face.inside){az*=.35;pitch*=.35;}
+        }
+      }
+      if(mode==="drive"){closeUp=true;az=(item?.hand==="right"?-1:1)*.58;pitch=.07;}
       if(mode==="rear"){az=Math.PI+.37;pitch=.22;}
       if(mode==="top"){az=.82;pitch=.49;}
-      if(mode==="roof"){az=.32;pitch=1.06;}
+      if(mode==="installation"){az=.34;pitch=.88;}
+      if(mode==="plan"){az=0;pitch=Math.PI/2-.00001;}
+      if(mode==="roof"){az=props.reviewPose.parameterView ? .16 : .32;pitch=1.06;}
       if(mode==="side"){az=Math.PI/2-.14;pitch=.1;}
       if(mode==="left"){az=-Math.PI/2+.14;pitch=.1;}
       if(mode==="under"){az=.32;pitch=-1.06;}
       if(mode==="oblique"){az=.29;pitch=.16;}
       if(mode==="bottom"){az=.55;pitch=-.38;}
+      if(mode==="plinth-mount"){az=.48;pitch=-.57;}
+      if(mode==="plinth-width"){az=.04;pitch=-.32;}
+      if(mode==="plinth-depth"){az=1.45;pitch=-.36;}
+      if(mode==="plinth-full"){az=.38;pitch=-.17;}
+      if(mode==="plinth-holes"){az=0;pitch=-Math.PI/2+.00001;}
       if(mode==="front"){az=0;pitch=0;}
       return;
     }
@@ -166,7 +222,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(props.fixView&&selected?.outfit){
       const top=selected.outfit.face==="top",holes=props.fixView==="holes";
       const side=selected.outfit.side;
-      az=holes?0:(side?["front","right","back","left"].indexOf(side)*Math.PI/2:0)+.48;
+      az=holes?0:(side?(["front","right","back","left"].indexOf(side)+(selected.editionPose?.[5]??0))*Math.PI/2:0)+.48;
       pitch=holes?(top?1:-1)*(Math.PI/2-.0001):top?.49:props.fixView==="split"?-.37:.16;
       if(props.fixView!=="whole")focus={x:selected.x,y:selected.y};
     }
@@ -197,7 +253,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       dot.children[0].setAttribute("d","");
       return;
     }
-    const visible = props.lockView!=="inside" && props.lockView!=="section" && !!m && !m.pose && !m.hardware && group && guides &&
+    const visible = props.lockView!=="inside" && props.lockView!=="section" && !!m && !m.pose && !m.hardware && group && guides && !props.boardView?.value &&
       !props.bare && (props.lockView==="front" || (m.rule.side === "inside" ? door > .84 : door < .3));
     overlay.style.visibility = visible ? "visible" : "hidden";
     if (!visible || !group || !m) return;
@@ -252,10 +308,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       const rod=props.mounts.find(p=>p.direction===dir && p.hand===m.hand);
       tag.hidden=!rod||!pieces.has(rod.id);
       if(!rod||tag.hidden)continue;
-      const {y,z}=rodPosition(props.spec,rod,release,props.trial);
+      const {x,y,z}=rodPosition(props.spec,rod,release,props.trial);
       const height=z+dir*(40.5-rod.h/2);
       const [px,py]=cut?[cut.x+y*cut.scale,cut.y+(m.y-height)*cut.scale]:
-        point(doors[rod.hand]!.localToWorld(new T.Vector3(rod.x,y,height)));
+        point(doors[rod.hand]!.localToWorld(new T.Vector3(x,y,height)));
       const left=dir===1;
       const span=left?px:w-px;
       if(py<61 || py>h-60 || span<94){tag.hidden=true;continue;}
@@ -308,12 +364,19 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const radius=p.contact?.spot?(p.review?Math.min(245,Math.max(125,bounds.getSize(new T.Vector3()).length()*.57)):92):Math.min(Math.max(85,bounds.getSize(new T.Vector3()).length()*.52),Math.max(props.spec.height,props.spec.width)*.58);
     return !primary.size&&!secondary.size&&!p.contact?.spot?undefined:{primary,secondary,center,radius,pin:overlap.isEmpty()?center:overlap.getCenter(new T.Vector3())};
   }
+  let painted:Tray|undefined;
   function render(time: number) {
     frame = 0;
-    if (disposed || !base) return;
+    if (disposed || !base || exploded) return;
     const { spec, selected } = props;
     const { width, height, depth } = spec;
     const instant=!last || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(turn){
+      const t=instant?1:T.MathUtils.clamp((time-turn.start)/295,0,1);
+      const eased=t*t*(3-2*t);
+      az=turn.az+turn.dx*eased;pitch=turn.pitch+turn.dy*eased;
+      if(t<1)draw();else turn=undefined;
+    }
     const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
     const pose=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
     if(changed||props.spotlight?.previewPose)renderer.shadowMap.needsUpdate=true;
@@ -353,7 +416,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const follow=spot?.item==="lift"?props.controls!.plan.leaves[spot.index].hand:undefined;
     const wide=props.spotlight?.wide;
     const onDoor=!wide&&props.spotlight?.review&&!props.spotlight.contact&&selected&&!fixedToBody(selected)&&props.spotlight.key===selected.id;
-    const yaw=az+(onDoor?doors[selected.hand]?.parent?.rotation.z??0:follow?doors[follow]?.parent?.rotation.z??0:props.lockView==="whole"?0:doors[hand()]?.parent?.rotation.z??0);
+    const yaw=az+(props.parentPick?(selected?.rule.frame?.surface==="door"?doors[selected.hand]?.parent?.rotation.z??0:0):onDoor?doors[selected.hand]?.parent?.rotation.z??0:follow?doors[follow]?.parent?.rotation.z??0:props.lockView==="whole"?0:doors[hand()]?.parent?.rotation.z??0);
     const dir = new T.Vector3(Math.sin(yaw)*Math.cos(pitch), -Math.cos(yaw)*Math.cos(pitch), Math.sin(pitch));
     const right = new T.Vector3().crossVectors(camera.up,dir).normalize();
     const up = new T.Vector3().crossVectors(dir,right);
@@ -362,16 +425,59 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       extents.expandByPoint(new T.Vector3(right.dot(p), up.dot(p), dir.dot(p)));
     }
     const highlight=props.spotlight&&highlighted(props.spotlight);
-    const selection=props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
+    const board=props.boardView?.value;
+    const selection=!board&&props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
     const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
-    if(props.reviewPose?.pins){
+    const fitting=props.reviewPose?.roofLabels?.part;
+    const frameRoof=fitting&&["installation","plan"].includes(props.reviewPose!.camera)&&!closeUp;
+    const plinth=!board&&selected?.outfit?.kind==="base"&&props.reviewPose?.camera.startsWith("plinth-")&&
+      props.reviewPose.camera!=="plinth-full"?selected.outfit:undefined;
+    if(plinth){
+      const pin=plinth.points[props.reviewPose?.basePin??-1];
+      if(pin){
+        const pt=new T.Vector3(pin.x,pin.y,0);
+        for(const a of [-1,1])for(const b of [-1,1])include(pt.clone().addScaledVector(right,80*a).addScaledVector(up,75*b));
+      }else{
+        const pose=selected!.editionPose,odd=!!((pose?.[5]??0)%2);
+        const x=(plinth.left??(width-plinth.width)/2)+plinth.width/2+(pose?.[0]??0);
+        const y=plinth.front+plinth.depth/2+(pose?.[1]??0);
+        const hx=(odd?plinth.depth:plinth.width)/2,hy=(odd?plinth.width:plinth.depth)/2;
+        const span=props.reviewPose?.pins||closeUp?0:Math.min(height,Math.max(width,depth)*.28);
+        for(const u of [Math.min(0,x-hx),Math.max(width,x+hx)])
+          for(const v of [Math.min(0,y-hy),Math.max(depth,y+hy)])
+            for(const z of [-plinth.height,span])include(new T.Vector3(u,v,z));
+      }
+    }else if(props.windowPick?.side&&selected){
+      const span=Math.max(width,depth)*.18;
+      for(const x of [0,width])for(const y of [0,depth])
+        for(const z of [-(selected.baseHeight??0)-15,span])include(new T.Vector3(x,y,z));
+    }else if(fitting&&frameRoof&&selected){
+      const x0=(fitting.left??0)+(selected.editionPose?.[0]??0),y0=fitting.front+(selected.editionPose?.[1]??0);
+      const baseZ=height-Math.min(height,Math.max(width,depth)*.46);
+      for(const x of [Math.min(x0,0),Math.max(width,x0+fitting.width)])
+        for(const y of [Math.min(y0,0),Math.max(depth,y0+fitting.depth)])
+          for(const z of [baseZ,height+fitting.height])include(new T.Vector3(x,y,z));
+    }else if(props.reviewPose?.pins){
       const {points,margin}=props.reviewPose.pins;
-      if(!margin)for(const x of [0,width])for(const y of [0,depth])for(const z of [height-70,height+55])include(new T.Vector3(x,y,z));
+      if(!margin){
+        const roof=selected?.outfit,baseZ=props.reviewPose.parameterView?height:height-70;
+        const x0=(roof?.left??0)+(selected?.editionPose?.[0]??0);
+        const y0=(roof?.front??0)+(selected?.editionPose?.[1]??0);
+        const xs=roof?.left!=null?[Math.min(0,x0),Math.max(width,x0+roof.width)]:[0,width];
+        const ys=roof?.left!=null?[Math.min(0,y0),Math.max(depth,y0+roof.depth)]:[0,depth];
+        for(const x of xs)for(const y of ys)for(const z of [baseZ,height+Math.max(55,roof?.height??0)])include(new T.Vector3(x,y,z));
+      }
       for(const p of points){
         const centre=new T.Vector3(p.x,p.y,p.z??height);
         if(margin)for(const r of [-margin,margin])include(centre.clone().addScaledVector(right,r).addScaledVector(up,r));
         else include(centre);
       }
+    }else if(!highlight&&closeUp&&selection?.parent&&box&&!box.isEmpty()){
+      // Use the projected assembly extent. A sphere around both open doors
+      // would make two small mounted parts shrink to a fraction of the viewport.
+      const bounds=box.clone().expandByScalar(Math.max(2,box.getSize(new T.Vector3()).length()*.025));
+      for(const x of [bounds.min.x,bounds.max.x])for(const y of [bounds.min.y,bounds.max.y])
+        for(const z of [bounds.min.z,bounds.max.z])include(new T.Vector3(x,y,z));
     }else if(!highlight&&closeUp&&box&&!box.isEmpty()){
       const at=box.getCenter(new T.Vector3()),radius=Math.max(55,box.getSize(new T.Vector3()).length()*.58);
       for(const sign of [-1,1])include(at.clone().addScaledVector(right,sign*radius).addScaledVector(up,sign*radius));
@@ -427,8 +533,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       for (const x of [0,width]) for (const y of [0,depth]) for (const z of [0,height]) include(new T.Vector3(x,y,z));
       for (const m of props.mounts) {
         if(m.outfit && !m.outfit.invalid && !m.outfit.side){
-          for(const i of [-1,1])for(const j of [-1,1])include(new T.Vector3((width+i*m.outfit.width)/2,
-            (depth+20+j*m.outfit.depth)/2,m.outfit.face==="top"?height+m.outfit.height:-m.outfit.height));
+          const p=m.outfit;
+          const cx=p.left==null?width/2:m.x+(m.editionPose?.[0]??0);
+          const cy=p.left==null?(depth+20)/2:p.front+p.depth/2+(m.editionPose?.[1]??0);
+          for(const i of [-1,1])for(const j of [-1,1])include(new T.Vector3(cx+i*p.width/2,
+            cy+j*p.depth/2,p.face==="top"?height+p.height:-p.height));
         }
         if(m.fix?.kind==="wall")for(const side of [-1,1])include(new T.Vector3(m.x+side*50,depth+47,m.y+side*50));
         if (m.hardware === "ring") include(new T.Vector3(m.x,(depth+20)/2,height+57));
@@ -454,11 +563,20 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const size = extents.getSize(new T.Vector3()), mid = extents.getCenter(new T.Vector3());
     // Leave room for the lock controls and the vertical tool rail in narrow views.
     const lockTools=!!kindOf(selected);
-    const bottomDock = !!props.crossView || !!props.innerView || !!props.insideView || lockTools || !!props.fixView || !props.compact && w<=h*1.2;
+    // The narrow review stacks its toolbar below the cabinet, regardless of canvas aspect ratio.
+    const roofDock=props.reviewPose&&!props.compact&&props.spec.model==="AE-202"&&
+      selected?.outfit?.kind==="weld"&&window.matchMedia("(max-width:780px)").matches;
+    const bottomDock = roofDock || !!props.crossView || !!props.innerView || !!props.insideView || lockTools || !!props.fixView || !props.compact && w<=h*1.2;
     const gutter=lockTools && !focus && w<880 ? 47 : 0;
     const freeWidth = props.crossView==="points"&&w>730 ? w-145 : bottomDock ? Math.max(w*.65,w*.93-gutter*1.6) : Math.min(w*.87,Math.max(w*.72,w-122));
-    const freeHeight = bottomDock ? Math.max(80,h-140) : h*.83;
-    let unit = Math.max(size.x / freeWidth, size.y / freeHeight, .02) / magnification;
+    const paramDock=props.reviewPose?.parameterView&&window.matchMedia("(max-width:780px)").matches;
+    const freeHeight = paramDock?Math.max(72,h-(props.reviewPose?.pins?116:94)):
+      bottomDock ? Math.max(80,h-140) : h*.83;
+    const mini=props.boardView?.mini;
+    const roomW=mini?w*.86:frameRoof?Math.max(w*.54,w-204):freeWidth;
+    const toolSpace=props.boardView&&!props.reviewPose?.parameterView&&w<=560?Math.max(80,h-110):freeHeight;
+    const roomH=mini?h*.88:board?Math.max(70,h-120):frameRoof?Math.max(h*.48,h-172):Math.min(freeHeight,toolSpace);
+    let unit = Math.max(size.x / roomW, size.y / roomH, .02) / magnification;
     center.copy(pan).addScaledVector(right, mid.x-gutter*.5*unit).addScaledVector(up,mid.y).addScaledVector(dir,mid.z);
     if(frameFrom){
       const progress=Math.max(0,Math.min(1,(time-frameFrom.start)/245));
@@ -478,6 +596,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    const layer=props.reviewPose?.roofLabels?.target.current;
+    if(layer&&fitting&&selected)projectRoof(layer,fitting,selected.editionPose,height,w,h,
+      (x,y,z)=>point(new T.Vector3(x,y,z)));
     const pins=props.reviewPose?.pins;
     if(pins?.target.current){
       const tags=pins.target.current.children;
@@ -511,14 +632,23 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       target.style.left=((p.x+1)*w/2)+"px";target.style.top=((1-p.y)*h/2)+"px";
       target.dataset.approx=props.spotlight?.contact?.spot?"no":"yes";
     }
-    if(highlight){
+    if(props.panelTray?.root&&painted!==props.panelTray){
+      painted=props.panelTray;
+      paintBoards(renderer,spec,painted,props.assets);
+    }
+    const parent=props.boardView?.assembly&&pieces.get(props.boardView.assembly);
+    if(parent){
+      (faces??=faceLayer()).host(parent.object,props.windowPick?.side,()=>renderer.render(scene,camera));
+    }else if(highlight){
       // Scope temporary materials to one frame so selecting, exporting and disposal see the originals.
       const restore=new Map<T.Mesh,T.Mesh["material"]>(),lines:T.Object3D[]=[];
       base.traverseVisible(o=>{
         if(o instanceof T.Mesh){
           restore.set(o,o.material);
-          if(highlight.primary.has(o))o.material=props.spotlight?.clear?passed:props.spotlight?.review?violet:red;
-          else if(highlight.secondary.has(o))o.material=props.inspection?.through?secondaryInk:amber;
+          if(highlight.primary.has(o)){
+            if(!o.userData.lockInsert||!props.spotlight?.review||props.spotlight.contact)
+              o.material=props.spotlight?.clear?passed:props.spotlight?.review?violet:red;
+          }else if(highlight.secondary.has(o))o.material=props.inspection?.through?secondaryInk:amber;
           else if(props.inspection?.isolate){lines.push(o);o.visible=false;}
           else if(!props.spotlight?.review||props.inspection?.through)o.material=mist;
         }else if(o instanceof T.LineSegments&&(!props.spotlight?.review||props.inspection?.through||props.inspection?.isolate)&&!highlight.primary.has(o)&&!highlight.secondary.has(o)){
@@ -546,8 +676,15 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         renderer.localClippingEnabled=false;
         restore.forEach((m,o)=>{o.material=m;});for(const o of lines)o.visible=true;
       }
+    }else if(board){
+      const moving=props.boardView?.moving;
+      (faces??=faceLayer()).draw(base,spec,board,()=>renderer.render(scene,camera),moving?pieces.get(moving)?.object:undefined);
     }else if(selection)colors.draw(renderer,scene,camera,base,doors,spec,props.mounts,selection);
     else renderer.render(scene, camera);
+    if(props.parentPick&&selected?.rule.frame){
+      const space=fixedToBody(selected)?base:doors[selected.hand];
+      if(space)(datumOverlay??=frameOverlay()).draw(renderer,camera,space,selected.rule.frame);
+    }
     rodMarks(pose.release);
     guideLines();
   }
@@ -556,7 +693,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if (!frame && !disposed) frame = requestAnimationFrame(render);
   }
   function setProps(next: StageInput) {
+    if(exploded)return;
     const old = props;
+    const priorAz=az,priorPitch=pitch;
+    const nextFace=next.boardView?.value,priorFace=old.boardView?.value;
+    const windowChanged=next.windowPick?.side!==old.windowPick?.side||
+      next.boardView?.assembly!==old.boardView?.assembly;
+    if((nextFace&&!priorFace||next.windowPick?.side&&!old.windowPick?.side)&&next.reviewPose)previousView={az,pitch,pan:pan.clone(),zoom:magnification,closeUp};
     if(old.reviewPose){
       originals.forEach(restore=>restore());
       originals.clear();
@@ -596,7 +739,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     floor.position.z=-Math.max(mounts.find(m=>m.hardware==="base")?.baseHeight??0,
       ...spec.structure?.entry?.config.plates.map(p=>Math.max(16,p.boss+p.gauge+2))??[])-4;
-    floor.visible=(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
+    // A translucent enclosure must not project an opaque door shadow onto
+    // the mounting surface. Restore normal scene lighting on leaving inspection.
+    const inspecting=!!(props.boardView?.mini||props.boardView?.value);
+    renderer.shadowMap.enabled=!inspecting;
+    floor.visible=!inspecting&&(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
     const hinges=linked.filter(m=>m.hardware==="hinge");
     const k=props.linked?JSON.stringify([spec.hingeSides,spec.hinge,hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])]):"";
@@ -638,6 +785,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (piece.object.parent !== door) door.add(piece.object);
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
       locate(piece.object, m, spec, !props.inspection&&(selected?.id === m.id || !!coupled));
+      if(props.assemblySource)rememberPiece(piece,m,props.fixView==="split");
       const swing=props.innerView??props.controls?.swing;
       if(m.inner&&swing)placeInner(piece.object,m.inner,swing);
       if(props.reviewPose)originals.set(m.id,reviewBase(piece.object,m));
@@ -772,7 +920,42 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(closeUp){magnification=1;pan.set(0,0,0);}
       closeUp=false;
     }
-    if(props.reviewPose && old.reviewPose?.camera!==props.reviewPose.camera)home();
+    if(props.reviewPose && (old.reviewPose?.camera!==props.reviewPose.camera||
+      !nextFace&&!props.windowPick?.side&&(old.selected?.pose?.surface!==selected?.pose?.surface||
+      old.selected?.outfit?.side!==selected?.outfit?.side)))home();
+    const baseViewChanged=props.reviewPose?.camera.startsWith("plinth-")&&
+      (old.reviewPose?.camera!==props.reviewPose.camera||old.reviewPose?.basePin!==props.reviewPose.basePin);
+    if(baseViewChanged||windowChanged||nextFace!==priorFace||nextFace&&old.open!==props.open){
+      home();
+      if(!nextFace&&!props.windowPick?.side&&previousView){
+        if(props.selected?.id===old.selected?.id&&props.reviewPose?.camera===old.reviewPose?.camera){
+          az=previousView.az;pitch=previousView.pitch;pan.copy(previousView.pan);
+          magnification=previousView.zoom;closeUp=previousView.closeUp;
+        }
+        previousView=undefined;
+      }
+      if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        const start=performance.now(),delta=az-priorAz;
+        turn={start,az:priorAz,pitch:priorPitch,dx:Math.atan2(Math.sin(delta),Math.cos(delta)),dy:pitch-priorPitch};
+        frameFrom={at:center.clone(),unit:priorUnit,start};
+        az=priorAz;pitch=priorPitch;
+      }
+    }
+    const parentChanged=props.parentPick&&(old.parentPick?.target!==props.parentPick.target||
+      old.selected?.material.fitting?.datum?.host?.face!==selected?.material.fitting?.datum?.host?.face||
+      old.selected?.material.fitting?.datum?.host?.reverse!==selected?.material.fitting?.datum?.host?.reverse);
+    if(parentChanged){
+      home();
+      if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        const start=performance.now(),delta=az-priorAz;
+        turn={start,az:priorAz,pitch:priorPitch,dx:Math.atan2(Math.sin(delta),Math.cos(delta)),dy:pitch-priorPitch};
+        frameFrom={at:center.clone(),unit:priorUnit,start};az=priorAz;pitch=priorPitch;
+      }
+    }
+    if((props.parentPick||old.parentPick)&&(props.inspection?.parent!==old.inspection?.parent||
+      old.inspection?.isolate!==props.inspection?.isolate||props.inspection?.ids.join()!==old.inspection?.ids.join())){
+      closeUp=!!props.parentPick&&!!props.inspection?.isolate;pan.set(0,0,0);magnification=1;
+    }
     if(props.inspection&&props.inspection.focus!==old.inspection?.focus){
       closeUp=true;pan.set(0,0,0);magnification=1;
     }
@@ -783,7 +966,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     draw(true);
   }
   const resize=()=>{
-    if (disposed || !canvas.clientWidth || !canvas.clientHeight) return;
+    if (disposed || exploded || !canvas.clientWidth || !canvas.clientHeight) return;
     if (canvas.clientWidth===w && canvas.clientHeight===h) return;
     w=canvas.clientWidth; h=canvas.clientHeight;
     // Resizing clears the WebGL drawing buffer. Repopulate it before the browser paints.
@@ -798,7 +981,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   }
   function onPanel(m:Mount){
     if(!m.pose)return doors[m.hand]&&onDoor(doors[m.hand]!);
-    const {n,u,v}=mountingFace(props.spec,m.pose.surface);
+    const f=m.rule.frame;
+    const {n,u,v}=f?{n:new T.Vector3(...f.n),u:new T.Vector3(...f.u),v:new T.Vector3(...f.v)}:mountingFace(props.spec,m.pose.surface);
     const group=fixedToBody(m)?base:doors[m.hand];
     if(!group)return null;
     const plane=new T.Plane().setFromNormalAndCoplanarPoint(n,new T.Vector3(...m.pose.at)).applyMatrix4(group.matrixWorld);
@@ -813,6 +997,38 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     return intersection && group.worldToLocal(intersection);
   }
   function pickAt(e:PointerEvent) {
+    hoverBoard=undefined;windowSide=undefined;parentHit=undefined;
+    if(props.parentPick){
+      const tool=props.parentPick;
+      const parent=pieces.get(tool.target)?.object;
+      const child=props.selected&&pieces.get(props.selected.id)?.object;
+      if(child&&!props.parentPick.point&&props.selected?.rule.frame){
+        const hit=ray.intersectObject(child,true).find(h=>h.object instanceof T.Mesh&&h.object.visible);
+        if(hit)return hit.object;
+      }
+      if(tool.targets&&tool.targets.length>1){
+        let nearest=Infinity;
+        for(const id of tool.targets){
+          const root=pieces.get(id)?.object;
+          if(!root)continue;
+          const hit=ray.intersectObject(root,true).find(h=>h.object instanceof T.Mesh&&h.object.visible);
+          if(!hit||hit.distance>=nearest)continue;
+          nearest=hit.distance;
+          const framed=props.mounts.find(m=>m.rule.frame?.parent===id);
+          parentHit=pickParent(tool,root,ray,framed?.rule.frame);
+        }
+      }else if(parent)parentHit=pickParent(tool,parent,ray,props.selected?.rule.frame);
+      return;
+    }
+    if(props.boardView?.value){
+      const moving=props.boardView.moving&&pieces.get(props.boardView.moving);
+      if(moving&&moving.object.visible){
+        const onPart=ray.intersectObject(moving.object,true).find(h=>h.object instanceof T.Mesh&&h.object.visible);
+        if(onPart)return onPart.object;
+      }
+      hoverBoard=hitBoard(ray.intersectObject(base!,true),ray.ray,props.spec,props.boardView.value);
+      return;
+    }
     if(props.insideView){
       const rect=canvas.getBoundingClientRect();
       for(const m of props.mounts){
@@ -874,7 +1090,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       return;
     }
     const solo=props.inspection?.isolate&&props.inspection.ids.length;
-    return ray.intersectObject(base!,true).find(hit=>{
+    const firstHit=ray.intersectObject(base!,true).find(hit=>{
       if(!(hit.object instanceof T.Mesh))return false;
       let target="";
       for(let obj:T.Object3D|null=hit.object;obj;obj=obj.parent){
@@ -884,7 +1100,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         if(/^v\d+$/.test(obj.userData.pick))target="panel/"+obj.userData.pick;
       }
       return !solo||!!props.inspection?.ids.includes(target);
-    })?.object;
+    });
+    if(props.boardView&&firstHit&&!solo)hoverBoard=pickBoard(firstHit,ray.ray,props.spec);
+    if(props.windowPick&&!solo){
+      const host=pieces.get(props.windowPick.parent)?.object;
+      if(host)windowSide=windowAt(host,ray.ray,firstHit?.distance??Infinity,props.windowPick.apertureOnly);
+    }
+    return firstHit?.object;
   }
   function down(e: PointerEvent) {
     if (!base || drag || !e.isPrimary) return;
@@ -922,8 +1144,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     const local = item?.crossbar?new T.Vector3():item?.interior&&props.onInside?insidePlane(ray.ray,item.interior):canFix(item)&&item ? fixingPlane(ray.ray,item) : canShift(item)?new T.Vector3() : item && onPanel(item);
     const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item) || canFix(item)) && item && local ? "move" : props.insideView?.flat||props.crossView==="front"||props.crossView==="side" ? "pan" : "rotate";
-    drag = { x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
-    if (item && (props.inspection?.minimized || !kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
+    drag = { parentHit,windowSide,board:hoverBoard, x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
+    if (!windowSide && !hoverBoard && item && (props.inspection?.minimized || !kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
     if(hit==="foam"||hit==="diagram"||hit?.startsWith("panel/v"))props.select(hit);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
   }
@@ -932,7 +1154,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (!base || e.pointerType==="touch") return;
       cast(e);
       let node:T.Object3D|null=pickAt(e)??null;
-      let cursor="grab";
+      let cursor=hoverBoard||windowSide?"pointer":"grab";
       while(node) {
         if (node.userData.item) { const m=props.mounts.find(m=>m.id===node!.userData.item); cursor=canMove(m) || canLift(m) || canShift(m) || canFix(m) ? "move":"pointer"; break; }
         if (node.userData.control){cursor=props.controls?.drag?"move":"pointer";break;}
@@ -952,6 +1174,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       props.controls.drag(drag.device,dx*unit,-dy*unit*factor,!drag.moved);
       drag.x=e.clientX;drag.y=e.clientY;drag.moved=true;return;
     }
+    if((props.boardView||props.windowPick)&&turn){turn=undefined;frameFrom=undefined;}
     drag.moved = true;
     const { item, local } = drag;
     if (drag.mode === "move" && item && local && (canMove(item) || canLift(item) || canShift(item) || canFix(item))) {
@@ -983,7 +1206,14 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       const clamp = (value: number, total: number, extent: number) =>
         Math.abs(value-total/2) <= 5 && !e.altKey ? total/2 : T.MathUtils.clamp(value,extent/2,total-extent/2);
       if (canLift(item)) props.onLift?.(clamp(item.y+delta.z,height,item.h));
-      else props.change?.(positionRule(props.spec,item,clamp(item.x+delta.x,width,item.w),clamp(item.y+delta.z,height,item.h)));
+      else if(item.pose?.anchorShift){
+        // Asymmetric pins move with the footprint. Clamping the pin as if
+        // it were the centre would let half the part leave the panel.
+        const [l,b,r,t]=item.pose.rect,dx=item.x-(l+r)/2,dy=item.y-(b+t)/2;
+        const pad=item.material.fitting?.datum?.fit?.clearance??0;
+        props.change?.(positionRule(props.spec,item,clamp(item.x+delta.x-dx,width,item.w+2*pad)+dx,
+          clamp(item.y+delta.z-dy,height,item.h+2*pad)+dy));
+      }else props.change?.(positionRule(props.spec,item,clamp(item.x+delta.x,width,item.w),clamp(item.y+delta.z,height,item.h)));
     } else if (drag.mode === "pan") {
       const unit = 2*camera.right/w;
       pan.copy(drag.center).addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),-dx*unit)
@@ -997,7 +1227,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   function finish(e: PointerEvent) {
     if (!drag) return;
     const d = drag; drag = undefined;
-    if(props.inspection&&e.type==="pointerup"&&!d.moved&&d.mode!=="pan"&&!d.hit&&!d.surface&&!d.hand)props.select("");
+    if(e.type==="pointerup"&&!d.moved&&d.mode!=="pan"){
+      if(d.parentHit)props.parentPick?.pick(d.parentHit.id,d.parentHit.at);
+      else if(d.windowSide)props.windowPick?.pick(d.windowSide);
+      else if(d.board)props.boardView?.pick(d.board);
+      else if(props.inspection&&!d.hit&&!d.surface&&!d.hand)props.select("");
+    }
     delete canvas.dataset.tool;
     const m=props.selected;
     if(!d.moved&&d.surface&&!d.hit&&d.mode!=="pan")props.onFace?.(d.surface);
@@ -1006,7 +1241,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         (canShift(m)||Math.max(Math.abs(focus.x-m.x),Math.abs(focus.y-m.y))>14/magnification)) {
       focus={x:m.x,y:m.y}; draw();
     }
-    if (e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected && !kindOf(props.selected)) {
+    if (!props.boardView && e.type === "pointerup" && !d.moved && !d.hit && d.hand && d.mode !== "pan" && props.spec.model === "AE-202" && props.selected && !kindOf(props.selected)) {
       props.change?.({ ...props.selected.rule, face:d.hand });
     }
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -1067,7 +1302,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   }
   home(); setProps(first);
   const double=(event:MouseEvent)=>{
-    if(!props.inspection||event.button!==0)return;
+    if(!props.inspection||props.boardView?.value||event.button!==0)return;
     cast(event as PointerEvent);
     let o:T.Object3D|null=pickAt(event as PointerEvent)??null;
     while(o){
@@ -1083,8 +1318,21 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   canvas.addEventListener("lostpointercapture",finish);
   canvas.addEventListener("wheel",wheel,{passive:false});
   canvas.addEventListener("keydown",key);
+  const explode:Connect=(tree,pick,hover)=>{
+    const viewer=explosionViewer(renderer,camera,center,tree,pick,hover);
+    exploded=viewer;
+    const tabIndex=canvas.tabIndex;
+    canvas.tabIndex=-1;
+    return {...viewer,dispose(){
+      if(exploded!==viewer)return;
+      viewer.dispose();exploded=undefined;canvas.tabIndex=tabIndex;
+      // A view change can leave the element size intact but change the drawing buffer.
+      if(!disposed){renderer.setSize(w,h,false);last=0;draw(true);}
+    }};
+  };
   return {
-    update:setProps, zoom,
+    update:setProps, zoom,explode,
+    read:()=>base?readAssembly(base,doors,pieces,!!props.cabinet,[inspectionPlate,outline]):undefined,
     capture:():CameraState=>({az,pitch,zoom:magnification,x:pan.x,y:pan.y,z:pan.z,focus:focus&&{...focus}}),
     restore(v:CameraState){az=v.az;pitch=v.pitch;magnification=v.zoom;pan.set(v.x,v.y,v.z);focus=v.focus;draw();},
     reset() { home(); draw(); },
@@ -1129,10 +1377,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     guides(active: boolean) { guides = active; draw(); },
     dispose() {
       disposed = true;
+      exploded?.dispose();
       cancelAnimationFrame(frame); observer.disconnect();
       canvas.removeEventListener("pointerdown",down);
       canvas.removeEventListener("dblclick",double);
-      colors.dispose();
+      datumOverlay?.dispose();colors.dispose();faces?.dispose();
       canvas.removeEventListener("pointermove",move);
       canvas.removeEventListener("pointerup",finish);
       canvas.removeEventListener("lostpointercapture",finish);
@@ -1155,19 +1404,29 @@ export function FittingStage(props: SceneProps) {
   const marks=useRef<HTMLDivElement>(null);
   const [inspect,setInspect]=useState<{id:string;side:LockView}>();
   const lock=props.spotlight||props.reviewPose?undefined:kindOf(props.selected);
+  // Hold the closed door for a close-up of the insert and rods in the rule editor.
+  const inspectDrive=!!props.reviewPose&&!props.spotlight&&!props.boardView?.value&&
+    !props.boardView?.mini&&!props.parentPick&&(kindOf(props.selected)==="MS821"||
+      !!props.selected?.direction&&props.mounts.some(m=>kindOf(m)==="MS821"));
   const view=lock && inspect?.id===props.selected?.id ? inspect?.side??"whole" : "whole";
   const [request,aim]=useState(0);
   const [trial,setTrial]=useState(defaultMotion);
   const [freeId,release]=useState<string>();
   const [reading,setReading]=useState<Reading>({phase:"已锁闭"});
   const {onOuterReady}=props;
+  useLayoutEffect(()=>{
+    const source=props.assemblySource;
+    if(!source)return;
+    source.current={read:()=>live.current?.read(),explode:(...args)=>live.current!.explode(...args)};
+    return ()=>{source.current=null;};
+  },[props.assemblySource]);
   useLayoutEffect(()=>onOuterReady?.(reading.phase==="已开门"),[reading.phase,onOuterReady]);
   const controlPlan=props.controls?.plan??props.spec.structure?.controls;
   const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","));
   const reportRefs=props.controls?.loaded;
   useLayoutEffect(()=>{reportRefs?.(references);},[references,reportRefs]);
   const input:StageInput={...props,references,bare:view==="holes",trial,lockView:view,
-    released:!!lock&&!!freeId&&props.selected?.id===freeId};
+    released:!!(lock||inspectDrive)&&!!freeId&&props.selected?.id===freeId};
   const [error,setError] = useState(false);
   useLayoutEffect(() => {
     try { live.current = renderStage(canvas.current!,overlay.current!,section.current!,input,setReading,marks.current!); }
@@ -1191,13 +1450,13 @@ export function FittingStage(props: SceneProps) {
     [view,request,props.cabinet,props.spec.model,props.spec.hinge,props.spec.width,props.spec.height,props.spec.depth]);
   useLayoutEffect(()=>{ if (!lock||inspect?.id!==props.selected?.id)setInspect(undefined); },
     [lock,props.selected?.id]);
-  useLayoutEffect(()=>release(undefined),[props.selected?.id,props.spec.model,props.open]);
+  useLayoutEffect(()=>release(undefined),[props.selected?.id,props.spec.model,props.spec.hinge,props.open,inspectDrive]);
   function choose(side:LockView) {
     setInspect(side==="whole"?undefined:{id:props.selected!.id,side});
     if(side==="whole")live.current?.reset();
     aim(n=>n+1);
   }
-  const instructions = props.controls?"门控与照明三维试装，拖动部件定位，方向键微调，拖空白旋转":props.crossView?"上下拖动调高度，侧看时左右调进深，方向键微调":props.insideView?"拖动柜内件定位，方向键微调，点板面换位":props.onFix?"拖动安装点，方向键微调，拖动空白处旋转":props.onShiftHinge?"铰链试装，拖动上下铰链或按上下键微调":
+  const instructions = props.parentPick?"三维部件试装，点击父件选面，拖动配件定位":props.windowPick?"三维试装，点击底座窗口切换盖板，拖动旋转":props.boardView?"三维选板，点击安装面，拖动旋转，滚轮缩放":props.controls?"门控与照明三维试装，拖动部件定位，方向键微调，拖空白旋转":props.crossView?"上下拖动调高度，侧看时左右调进深，方向键微调":props.insideView?"拖动柜内件定位，方向键微调，点板面换位":props.onFix?"拖动安装点，方向键微调，拖动空白处旋转":props.onShiftHinge?"铰链试装，拖动上下铰链或按上下键微调":
     props.onLift ? "三维试装，拖动大锁或按上下键调节高度，拖动空白处旋转" :
     props.change ? "三维试装，拖动零件定位，方向键微调，拖动空白处旋转" : "三维试装，拖动旋转，滚轮缩放";
   return <div className="fit-stage" data-lock-view={lock?view:undefined}>
@@ -1219,7 +1478,7 @@ export function FittingStage(props: SceneProps) {
     <div className="fit-view-tools" aria-label="视图工具">
       <button type="button" aria-label="放大" title="放大" onClick={() => live.current?.zoom(1.24)}><Plus/></button>
       <button type="button" aria-label="缩小" title="缩小" onClick={() => live.current?.zoom(1/1.24)}><Minus/></button>
-      {!props.controls&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&<><button type="button" aria-label="正视" title="正视" onClick={() => {if(lock)choose("whole");else setInspect(undefined);live.current?.front();}}><Maximize/></button>
+      {!props.windowPick?.side&&!props.boardView?.value&&!props.boardView?.mini&&!props.controls&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&<><button type="button" aria-label="正视" title="正视" onClick={() => {if(lock)choose("whole");else setInspect(undefined);live.current?.front();}}><Maximize/></button>
       <button type="button" aria-label="定位零件" title="定位零件" disabled={!props.selected}
         onClick={() => lock?choose(view==="whole"?"front":"whole"):live.current?.focus()}><Focus/></button>
       <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={view==="inside"||view==="holes"||props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
@@ -1253,7 +1512,15 @@ export function FittingStage(props: SceneProps) {
     {view!=="holes"&&!props.spotlight?.review&&<Risk reading={reading}/>}
     {view==="holes"&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
-    {!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
-      {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>}
+    {!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&
+      (inspectDrive?<div className="fit-door-btn ms821-actions" role="group" aria-label="门锁联动">
+        {props.open?<span title="关门后自动锁闭"><LockKeyholeOpen/>{reading.phase==="解锁中"?"解锁中":"已解锁"}</span>:
+          <button type="button" title={input.released?"锁闭":"保持关门，单独解锁"}
+            onClick={()=>release(input.released?undefined:props.selected?.id)}>
+            {input.released?<LockKeyhole/>:<LockKeyholeOpen/>}{input.released?"锁闭":"解锁"}</button>}
+        <button type="button" onClick={()=>props.setOpen(!props.open)}>
+          {props.open?<DoorClosed/>:<DoorOpen/>}{props.open?"关门":"开门"}</button>
+      </div>:<button type="button" className="fit-door-btn" onClick={() => {setInspect(undefined);props.setOpen(!props.open);}}>
+        {props.open ? <DoorClosed/> : <DoorOpen/>}{props.open ? "关门" : "开门"}</button>)}
   </div>;
 }

@@ -31,7 +31,7 @@ def options(raw):
     need(isinstance(raw,dict) and raw.keys()-{"approved"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
-    need(isinstance(lock,dict) and lock.keys()-{"drive","keeper"}==RULE["lock"].keys(), MESSAGE)
+    need(isinstance(lock,dict) and lock.keys()-{"drive","keeper","followAssembly"}==RULE["lock"].keys(), MESSAGE)
     need(lock["kind"] in ("stock","none","MS813","MS821",*TEMPLATES)
          and type(lock["count"]) is int and lock["count"] in (1,2)
          and (lock["count"]==1 or lock["kind"]=="MS813")
@@ -39,6 +39,8 @@ def options(raw):
     out = dict(brace=dict(inset=number(b["inset"],26,500),end=number(b["end"],20,500)),
                lock=dict(lock,edge=number(lock["edge"],0,5000),top=number(lock["top"],0,100),
                          bottom=number(lock["bottom"],0,100)),vents=[])
+    if "followAssembly" in lock:
+        need(lock["followAssembly"] is True and lock["kind"] == "MS821", MESSAGE)
     if "keeper" in lock:
         need(lock["kind"]=="MS813", MESSAGE)
         out["lock"]["keeper"]=number(lock["keeper"],1,15)
@@ -74,6 +76,8 @@ def selected(sheet):
 def lock_rule(rule, kind, index, count, cfg):
     lock = cfg["lock"]
     if lock["kind"] == kind and lock["count"]==count:
+        if lock.get("followAssembly") and kind == "MS821":
+            return dict(rule, cut=lock["cut"])
         y = lock["bottom" if index else "top"]
         return dict(rule,face="right",side="outside",across="latch",x=lock["edge"],
                     vertical="ratio",y=round(y,3),turn=0,cut=lock["cut"],allowance=rule.get("allowance",0))

@@ -20,7 +20,7 @@ export type Option={id:string;index:number;version:number;mode:Mode;count:number
 export type Config={mark:boolean;ground:Ground;boxes:Option[];approved?:string;access?:number};
 export type Point={face:"door"|"door_right";u:number;v:number};
 export type Contact={marks?:{face:Hand;depth:number;v:number}[];x:number;y:number;length:number;issue:string};
-export type Plan={config:Config;boxes:{code:Code;option:Option;issue:string;points:Point[]}[];ground:Contact|null;
+export type Plan={config:Config;boxes:{code:Code;option:Option;issue:string;points:Point[];reused?:string[]}[];ground:Contact|null;
   kits:{name:string;unit:string;perUnit:number}[];issues:string[];holes:CabinetHole[];marks:Point[];pending:boolean;check:string};
 export type DraftPoints={cfg:Config;inner?:InnerConfig;selected:number};
 export type Mounted={mount:Mount;option:Option;points:Point[];issue:string;index:number};

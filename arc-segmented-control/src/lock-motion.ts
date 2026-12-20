@@ -4,8 +4,8 @@ import { kindOf } from "./lock-pattern";
 import { rodGuide, rodProfile } from "./ae-linkage";
 
 // Presentation only. Neither the mechanism travel nor the guides are machining dimensions.
-export type TrialMotion = { turn: number; down: boolean; stroke: number; handle: number };
-export const defaultMotion:TrialMotion = {turn:90, down:false, stroke:rodGuide.stroke, handle:90};
+export type TrialMotion = { turn: number; down: boolean; stroke: number };
+export const defaultMotion:TrialMotion = {turn:90, down:false, stroke:rodGuide.stroke};
 export type Pose = Angles & { release:number };
 export const closed:Pose = {left:0,right:0,release:0};
 export const swing = 147.6;
@@ -56,14 +56,16 @@ export function advance(p:Pose, goal:Pose, ms:number, independent=false):Pose[] 
 
 export const tongueDepth=(s:Spec)=>(s.model==="AE-202"?19.5+(s.gauge??2):20+(s.frameGauge??1.5))+.5;
 export function turnRadians(m:Mount, release:number, cfg:TrialMotion) {
-  const big=kindOf(m)==="MS821";
-  const degrees=big?cfg.handle:cfg.turn;
-  const sign=(m.hand==="right"?-1:1)*(big?m.rotation===2?-1:1:cfg.down?-1:1);
-  return sign*degrees*release*Math.PI/180;
+  // The MS821 tool slot has two equivalent ends. A quarter turn either way
+  // gives the same perpendicular slot. Never infer a signed arc from the hinge.
+  if(kindOf(m)==="MS821")return release<.5?0:Math.PI/2;
+  const sign=(m.hand==="right"?-1:1)*(cfg.down?-1:1);
+  return sign*cfg.turn*release*Math.PI/180;
 }
+export const rodSeat=(s:Spec,m:Mount)=>(s.gauge??2)+rodProfile(m.material.code).reach;
 export const rodPosition=(s:Spec,m:Mount,release:number,cfg:TrialMotion)=>({
-  // Seat the nearest point of the unmodified fitting against the inner skin.
-  // Reach belongs to the part, not its upper/lower assignment.
-  y:(s.gauge??2)+rodProfile(m.material.code).reach,
-  z:m.y-(m.direction??0)*cfg.stroke*release,
+  // Keep the published correction while moving from the installed location.
+  x:m.x+(m.editionPose?.[0]??0),
+  y:rodSeat(s,m)+(m.editionPose?.[1]??0),
+  z:m.y+(m.editionPose?.[2]??0)-(m.direction??0)*cfg.stroke*release,
 });

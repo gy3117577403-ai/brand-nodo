@@ -1,9 +1,16 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type { Rule } from "./fitting-layout";
 
-export type LinkSettings = typeof profile.defaults & {fixing?:import("./fixing-layout").Fixing};
+export type LinkSettings = typeof profile.defaults & {topAutomatic?:boolean;bottomAutomatic?:boolean;fixing?:import("./fixing-layout").Fixing};
 export type DimensionKey = keyof typeof profile.ranges;
+export const followerFamilies=profile.followerFamilies;
+export type FollowerRole="top"|"bottom";
+export type DriveSettings=Partial<Pick<LinkSettings,"reverse"|`${FollowerRole}${"Gap"|"Length"|"Extra"|"Automatic"}`>>;
+export type FollowerSlot={role:FollowerRole;code:string;id?:string;version?:number;revision?:number;issue?:string};
+export type FollowerSet={family:string;slots:FollowerSlot[]};
+export const automaticRod=(c:LinkSettings,side:FollowerRole)=>c[`${side}Automatic`]??c.automatic;
 export type Linkage = {
+  followers?:FollowerSet&{parent:string;local:boolean;issue?:string};
   version:number; revision:number; settings:LinkSettings;
   foam?:{loops?:number;perDoor?:number;perUnit?:number;totalLength?:number;issue?:string}|null;
   drive?:{id:string;rule:Rule;x:number;y:number;shaft:number}|null;
@@ -44,7 +51,7 @@ export function rodSize(code:string,shaft:number,height:number,c:LinkSettings):R
   const source=rodProfile(code), stock=source.stock;
   const span=top ? height-shaft : shaft;
   const target=mm(span+pin+(top ? c.topExtra-c.topGap : c.bottomExtra-c.bottomGap));
-  const length=c.automatic?target:top?c.topLength:c.bottomLength;
+  const length=automaticRod(c,top?"top":"bottom")?target:top?c.topLength:c.bottomLength;
   const result:RodResult={side:top?"top":"bottom",stock,length,target};
   if(length<=mm(stock-source.end+source.start)) result.issue="直杆段不足，无法保留两端";
   else if(length>span+pin+.001) result.issue="超出门板";
@@ -52,9 +59,31 @@ export function rodSize(code:string,shaft:number,height:number,c:LinkSettings):R
   if(length!==target)result.deviation=mm(length-target);
   return result;
 }
+// Reconstruct the closed datum from the pinned snapshot, never the current
+// animation frame. Matching its stored precision is not a fit tolerance.
+export function rodReference(sheet:import("./bom-data").Sheet,row:import("./bom-data").BomRow,
+    m:import("./fitting-layout").Mount,height:number){
+  const link=sheet.linkage,drive=link?.drive,binding=link?.followers,stored=row.rod;
+  const side=m.direction===1?"top":"bottom",slot=binding?.slots.find(r=>r.role===side);
+  const locks=sheet.lockPlan?.filter(v=>v.id===drive?.id+"/0");
+  if(!drive||!link||!stored?.length||locks?.length!==1||!m.direction||!rodProfile(row.code))
+    return "缺少传动轴或锁杆尺寸快照";
+  if(binding&&(binding.issue||binding.parent!==drive.id||slot?.issue||slot?.id!==row.id||
+    slot.version!==row.modelVersion||slot.code!==row.code||slot.revision!==(row.mountEdition?.revision??0)))
+    return binding.issue||slot?.issue||"锁杆与总成版本不匹配";
+  const expected=rodSize(row.code,drive.shaft,height,link.settings);
+  const lock=locks[0],length=stored.length;
+  if(!lock.rule||lock.kind!=="MS821"||lock.rule.turn%2||expected.issue||stored.issue||stored.side!==side||
+    expected.side!==side||length!==expected.length||m.size[1]!==length||drive.x!==mm(lock.x)||drive.y!==mm(lock.y)||
+    drive.shaft!==mm(lock.y+(lock.rule.turn===2?station:-station)))
+    return stored.issue||expected.issue||"杆长、方向或轴位与快照不符";
+  return {hand:lock.hand,x:drive.x,y:drive.shaft+m.direction*(length/2-pin),h:length,rotation:0,
+    manual:!!binding?.local||!automaticRod(link.settings,side),shaft:drive.shaft};
+}
+
 // Preview a feasible shaft position without shortening rigid ends or changing the saved gaps.
 export function balancedLift(y:number,turn:number,height:number,c:LinkSettings){
-  if(!c.automatic || turn%2)return;
+  if(!automaticRod(c,"top")||!automaticRod(c,"bottom")||turn%2)return;
   const shaft=mm(y+(turn===2?station:-station));
   const codes=Object.keys(profile.rods);
   if(!codes.some(code=>rodSize(code,shaft,height,c).issue?.includes("直杆段不足")))return;

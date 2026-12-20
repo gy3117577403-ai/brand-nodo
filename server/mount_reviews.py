@@ -13,8 +13,15 @@ import material_catalog as catalog
 import material_fittings as fit
 import material_standards as standards
 import mount_editions as editions
+import mount_followers
 import mount_review_views
-from workspace_common import encoded, need
+import mount_parameters
+import mount_supports
+import mount_parents
+import mount_canopy
+import mount_roof_kit
+import mount_registry
+from workspace_common import Problem, encoded, need
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS material_mount_reviews(
@@ -37,7 +44,7 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def subjects(db, company):
+def subjects(db, company, offer=None):
     states = catalog.assignments(db, company)
     rules = fit.latest(db, company)
     usage = standards.latest(db, company)
@@ -48,6 +55,14 @@ def subjects(db, company):
         key = row["id"]
         item = catalog.describe(dict(json.loads(row["metadata"]), id=key, kind=row["kind"]), states)
         targets = [scope for scope, (model, _) in SCOPES.items() if standards.available(item, model, info)]
+        if offer and offer[0] == key:
+            scope = offer[1]
+            model = SCOPES[scope][0]
+            need(ae_outfit.supports(item, model) and info["cabinetIndex"].get(model, {}).get("active")
+                 and not (rules.get((key, item["version"])) or {}).get("revision"),
+                 "该柜型或物料版本缺少试装基准。", 409)
+            if scope not in targets:
+                targets.append(scope)
         if not targets and item["code"] not in REFERENCES:
             continue
         v = item.get("version")
@@ -62,12 +77,26 @@ def subjects(db, company):
             link = rules.get((ae_linkage.slot(model), ae_linkage.VERSION), {}) if model else {}
             cases[scope] = dict(stamp=digest([source, link, scope]), version=v, rule=definition.get("revision", 0),
                                 link=link.get("revision", 0), revision=0, history=[])
+            if item["code"] == standards.AE_LARGE_LOCK and model:
+                cases[scope]["followerReverse"] = link.get("settings", {}).get("reverse", False)
+            # An unconfigured solid may start a scope-local panel rule. Do not
+            # reinterpret dedicated hardware, references, disabled or saved rules.
+            if (model and definition.get("template") == "panel" and not definition.get("revision")
+                    and not definition.get("rules") and not definition.get("size") and not definition.get("datum")
+                    and not definition.get("placeholder") and item.get("modelFormat") not in ("block", "cylinder")
+                    and item.get("selectable") is True
+                    and item["code"] not in REFERENCES | LOCKS | RODS | {hinges.HINGE, hinges.TUBE, ae_linkage.SEAL}
+                    and not fix.kind(dict(item, modelVersion=v))):
+                cases[scope]["newPanel"] = True
+            if ae_outfit.supports(item, model) and not definition.get("revision"):
+                cases[scope]["template"] = mount_parameters.TEMPLATE
         records[key] = cases
     return records
 
 
-def index(db, company):
-    result = subjects(db, company)
+def index(db, company, offer=None):
+    result = subjects(db, company, offer)
+    parameter_heads = set()
     for row in db.execute("SELECT * FROM material_mount_reviews WHERE company=? ORDER BY revision DESC", (company,)):
         case = result.get(row["item"], {}).get(row["scope"])
         if not case:
@@ -75,18 +104,70 @@ def index(db, company):
         case["revision"] = max(case["revision"], row["revision"])
         current = case["stamp"] == row["fingerprint"]
         detail = json.loads(row["detail"])
+        # A separate position review must not bury the latest unfinished parameter work.
+        stream = (row["item"], row["scope"])
+        draft = detail if detail.get("parameterDraft") else detail.get("remainingDraft")
+        if current and (draft or detail.get("selected") or detail.get("parameters")):
+            if draft:
+                entry = dict(draft, revision=row["revision"], created=row["created"])
+                if stream not in parameter_heads:
+                    case["parameterDraft"] = dict(entry, actor=row["actor"], matches=True)
+                if len(case.setdefault("parameterHistory", [])) < 10:
+                    case["parameterHistory"].append(entry)
+            parameter_heads.add(stream)
+        if detail.get("parameterDraft"):
+            continue
         if current and "edition" in detail and "active" not in case:
             case["active"] = detail["edition"]
-        if len(case["history"]) < 30 or (current and "edition" in detail):
+        if (len(case["history"]) < 30 or (current and ("edition" in detail or "confirmedRelease" in detail
+                or "kitCheck" in detail or "memberCheck" in detail or not detail.get("kitChange") and not any(
+                    not log.get("kitChange") for log in case["history"])))):
             case["history"].append(dict(detail, actor=row["actor"], created=row["created"],
                                         revision=row["revision"], matches=current))
+    for item, scopes in result.items():
+        for scope, case in scopes.items():
+            for entry in case["history"]:
+                if entry.get("parents") and entry["matches"]:
+                    entry["matches"] = entry["parents"] == mount_parents.evidence(
+                        result, scope, item, mount_parents.host_of(case.get("active")))
     return result
+
+
+def confirmed_picks(db, company, model, items):
+    """A new manual pick can pin an existing release even in an older project."""
+    if not items or not db.execute("SELECT 1 FROM sqlite_master WHERE name='material_mount_reviews'").fetchone():
+        return
+    records = index(db, company)
+    for item in items:
+        for scope, case in records.get(item["id"], {}).items():
+            if SCOPES.get(scope, (None,))[0] != model or not case["history"]:
+                continue
+            active = case.get("active")
+            review = next((log for log in case["history"] if not log.get("kitChange")), {})
+            release = next((log for log in case["history"] if log["matches"] and
+                            log.get("edition") and log["edition"] == active), None)
+            if not release:
+                continue
+            if any(release.get(k) for k in ("kitChange", "baseChange", "directRelease", "poseChange")):
+                # Saving editable geometry publishes an edition, separate from a technical confirmation.
+                # Respect a later rejection or explicit return to pending review.
+                if (review.get("revision", 0) > release["revision"] and
+                        review.get("state") != "confirmed"):
+                    continue
+                revision = release["revision"]
+            else:
+                revision = review.get("confirmedRelease")
+                if not revision or not review["matches"] or review["state"] != "confirmed":
+                    continue
+            if active["version"] == item.get("version") and revision == release["revision"]:
+                item.setdefault("confirmedMounts", {})[scope] = revision
 
 
 def target(db, company, data):
     key, scope = data.get("id"), data.get("scope")
     need(isinstance(key, str) and isinstance(scope, str), "请选择物料及柜型。")
-    case = subjects(db, company).get(key, {}).get(scope)
+    offer = (key, scope) if data.get("tryScope") is True and scope in SCOPES else None
+    case = subjects(db, company, offer).get(key, {}).get(scope)
     need(case and case["stamp"] == data.get("stamp"), "物料、规则或适用柜型已变化，请重新读取。", 409)
     return key, scope, case
 
@@ -119,6 +200,7 @@ def original_files(roots, item, meta):
 def review_sheets(db, company, query, roots, roof_only=False):
     """Resolve just this reviewed assembly's original sheets, never a client-supplied path."""
     data = {k: values[0] for k, values in query.items() if values}
+    data["tryScope"] = data.get("tryScope") == "1"
     key, scope, case = target(db, company, data)
     weld, base = ae_outfit.CODES["weld"], ae_outfit.CODES["base"]
     primary = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
@@ -127,7 +209,7 @@ def review_sheets(db, company, query, roots, roof_only=False):
     meta = json.loads(primary[0])
     code = meta.get("code", "")
     if roof_only:
-        need(scope.startswith("AE-101:") and case["version"] and code == weld, "请选择 AE-101 防雨顶。", 404)
+        need(scope in SCOPES and case["version"] and code == weld, "请选择焊接式防雨顶。", 404)
     children = {weld: (("顶板", 1), ("固定板", 2)), base: (("焊件 1", 1), ("焊件 2", 1))}.get(code, ())
     entries = {code: (key, meta)}
     for row in db.execute("SELECT id,metadata FROM price_catalog WHERE company=? AND archived=0 "
@@ -182,11 +264,13 @@ def has_rule(row, scope, spec):
     return True
 
 
-def build(db, company, key, scope, dims, correction=None):
+def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None):
     """Resolve the selected SKU and its real parent/mating parts through the normal calculation."""
     need(scope in SCOPES, "候选模型尚未绑定 AE 装配规则。")
     model, hand = SCOPES[scope]
     info, items = catalog.catalog(db, company), standards.inventory(db, company)
+    if proposed:
+        ae_outfit.prepare_trial(items, info, key, model)
     item = items.get(key)
     need(item and item.get("version"), "参考件或未绑定模型的物料不能确认独立装配。")
     code = item["code"]
@@ -202,9 +286,31 @@ def build(db, company, key, scope, dims, correction=None):
         return matches[0]
 
     def add(k, qty=1):
-        if k not in rows:
+        if k not in rows and not any(a["type"] == "add" and a["id"] == k for a in steps):
             steps.append(dict(type="add", id=k, qty=qty))
 
+    policy = editions.current(db, company)
+    host = mount_parents.host_of(correction)
+    if sample_parent:
+        # The selected child is being lifted off the previous support. Do not
+        # test its old door holes against the trial parent.
+        if code == ae_outfit.CODES["weld"]:
+            correction = mount_canopy.native(correction)
+        else:
+            seed = correction.get("baseRule") if correction and correction["number"] == 0 else None
+            correction = dict(number=0, inTransit=True, version=item["version"], moves={}, count=1)
+            if seed:
+                correction["baseRule"] = seed
+    # Resolve every actual ancestor in the temporary trial only. Never add
+    # parts while composing a customer/project BOM.
+    import mount_surfaces
+    path = mount_surfaces.dependencies(db, company, key, scope, correction, policy, sample_parent or surface_parent)
+    for parent, link in path:
+        parent_item = items.get(parent)
+        need(parent_item and bom.compatible(parent_item, spec, info), "父部件不适用当前柜型或材质。")
+        if parent_item["code"] in (ae_outfit.CODES["weld"], ae_outfit.CODES["slope"]):
+            steps.extend(dict(type="remove", id=k) for k, r in rows.items() if r["code"] == fix.RING)
+        add(parent, link["count"])
     if code in LOCKS | RODS:
         wanted = find(standards.AE_LARGE_LOCK) if code in RODS else key
         old = next((k for k, r in rows.items() if r["code"] in LOCKS), None)
@@ -224,11 +330,16 @@ def build(db, company, key, scope, dims, correction=None):
         qty = 4 if code in fix.WALL else 2 if code == ae_linkage.SEAL else 1
         if code == hinges.TUBE:
             qty = next((r["perUnit"] for r in rows.values() if r["code"] == hinges.HINGE), 1)
-        add(key, qty)
-    policy = editions.current(db, company)
+        add(key, host["count"] if host and host["mode"] == "each" else qty)
+    if covers and covers["seats"]:
+        need(code == ae_outfit.CODES["base"] and find(ae_outfit.CODES["cover"]) == covers["id"],
+             "底座盖板不适用于当前规格。")
+        add(covers["id"], len(covers["seats"]))
+        correction = dict(correction, _trialWindows=dict(seats=covers["seats"], rule=covers["rule"]))
     policy.pop(editions.key_of(scope, key), None)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
-                        None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None)
+                        None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None,
+                        trial_item=key if proposed else None)
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -237,32 +348,268 @@ def build(db, company, key, scope, dims, correction=None):
                                   "lockPlan", "warnings", "units") if k in sheet}
     # Keep review-only dimensions outside the production plan and its approval token.
     if actual["code"] == ae_outfit.CODES["weld"]:
-        fixing = sheet.get("fixingPlan", {})
-        wrap = fixing.get("wrap", spec["thickness"])
-        w, d = spec["width"], spec["depth"]
-        for part in fixing.get("outfit", {}).get("parts", []):
-            if part["item"] == key:
-                kept["reviewPlate"] = dict(width=round(w-2*wrap, 4), depth=round(d-22.6-wrap, 4),
-                    clearance=ae_outfit.FOLD_CLEARANCE,
-                    conflicts=[i for i, p in enumerate(part["points"])
-                               if ae_outfit.near_fold(w,d,wrap,p["u"],p["v"],p["diameter"])])
+        kept["reviewPlate"] = ae_outfit.review_plate(sheet, key)
     else:
         kept["reviewView"] = mount_review_views.describe(sheet, actual)
     return bom.visible(kept, False)
 
 
-def trial(db, company, data):
+def prepare(db, company, data):
+    """Read an unassigned case without publishing it to the directory or the BOM."""
+    key, scope = data.get("id"), data.get("scope")
+    need(isinstance(key, str) and isinstance(scope, str) and scope in SCOPES, "请选择试装柜型。")
+    case = index(db, company, (key, scope)).get(key, {}).get(scope)
+    need(case, "物料已变化，请重新读取。", 409)
+    state = catalog.assignments(db, company).get(key, {})
+    need(state.get("version", 0) == data.get("managementVersion"), "物料范围已更新，请重新读取。", 409)
+    model = SCOPES[scope][0]
+    return dict(entry=case, assigned=scope in subjects(db, company).get(key, {}),
+                model=model, targets=state.get("targets", []))
+
+
+def scope_change(db, company, key, model):
+    old = catalog.assignments(db, company).get(key, {}).get("targets", [])
+    info = catalog.catalog(db, company)
+    family = info["cabinetIndex"][model]["parent"]
+    need("*" not in old, "请先在物料库指定具体柜型，保留原有通用范围。", 409)
+    # Keep all existing children of a historic family selection.
+    targets = set(old)
+    if family in targets:
+        targets.remove(family)
+        targets.update(k for k, m in info["cabinetIndex"].items() if m["parent"] == family and m["active"])
+    targets.add(model)
+    return dict(action="scope", ids=[key], mode="replace", targets=sorted(targets))
+
+
+def parameter_set(db, company, key, scope, case, data):
+    if "parameters" in data:
+        need(case.get("template") and data.get("tryScope") is True, "该物料尚无可编辑的参数模板。")
+        params = mount_parameters.validate(data["parameters"], case["template"])
+        if params["excludes"]:
+            inventory = standards.inventory(db, company)
+            need(all(i in inventory and i != key for i in params["excludes"]), "互斥物料已变化，请重新选择。")
+        return params
+    if not case.get("template"):
+        return None
+    restore = data.get("restore")
+    if restore == 1:
+        return None
+    for name, _, stamp, edition in editions.releases(db, company):
+        if name == editions.key_of(scope, key) and stamp == case["stamp"] and (not restore or restore == edition["number"]):
+            return edition.get("parameters")
+    need(not restore, "原版规则已变化，请刷新后重试。", 409)
+
+
+def parameter_check(db, company, data, state):
+    key, scope, case = data["id"], data["scope"], state["entry"]
+    need(data.get("revision") == case["revision"], "本条规则已有新版本，请重新读取。", 409)
+    need("parameters" in data and case.get("template"), "请选择可编辑的参数规则。")
+    params = parameter_set(db, company, key, scope, case, data)
+    samples = data.get("samples")
+    need(isinstance(samples, list) and 1 <= len(samples) <= 12, "请提供 1–12 个试装规格。")
+    dims = [dimensions(dict(dims=d)) for d in samples]
+    need(len({tuple(d[k] for k in ("width", "height", "depth")) for d in dims}) == len(dims),
+         "核对列表中有重复规格，请调整。")
+    moves = data.get("moves")
+    row = dict(modelVersion=case["version"], perUnit=1, code=ae_outfit.CODES["weld"])
+    check_moves(row, moves, case)
+    need(not moves or moves["0"][2:5] == [0, 0, 0] and moves["0"][5] in (0, 2), "参数化防雨顶须贴合柜顶，请核对方向。")
+    preview = data.get("previewOnly") is True
+    if preview:
+        need(not data.get("selected"), "试装预览不能指定生效项。")
+        correction = dict(parameters=params, moves=moves, version=case["version"], count=1, number=0)
+        selected, remaining = [], False
+    else:
+        correction, selected, remaining = mount_parameters.merge_selection(case, data.get("selected"), params, moves)
+    mount_roof_kit.inherit(correction, case.get("active"))
+    moves = correction["moves"]
+    effective = correction.get("parameters")
+    results = []
+    for d in dims:
+        result = dict(dims=d)
+        try:
+            editions.validate(row, scope, moves, dict(spec=d))
+            sheet = build(db, company, key, scope, d, correction, proposed=True)
+            issues = ae_outfit.installation_check(sheet, key)
+            p = next((p for p in sheet.get("fixingPlan", {}).get("outfit", {}).get("parts", []) if p["item"] == key), None)
+            if p:
+                result.update({k:p[k] for k in ("width","height","depth","pitchX","pitchY","front","points")})
+                if sheet.get("reviewPlate"):
+                    result["clearance"] = sheet["reviewPlate"]["clearance"]
+                if "left" in p:
+                    dx, dy = moves.get("0", [0, 0])[:2]
+                    x, y = p["left"]+dx, p["front"]+dy
+                    # A measured setback, not an assumed engineering tolerance.
+                    edges = (-x, x+p["width"]-d["width"], -y, y+p["depth"]-d["depth"])
+                    result["edges"] = [ae_outfit.mm(n) for n in edges]
+                if p.get("warning"):
+                    issues.append(p["warning"])
+            result["issues"] = list(dict.fromkeys(issues))
+        except Problem as exc:
+            if exc.status != 422:
+                raise
+            result["issues"] = [exc.message]
+        results.append(result)
+    plan = None
+    if not state["assigned"]:
+        plan = catalog.plan(db, company, scope_change(db, company, key, state["model"]), False)
+    # Bind the explicit selection, source draft, effective values and reports to this revision.
+    signature = digest([key, scope, data["stamp"], case["revision"], selected, params, data["moves"],
+                        correction, results, state["targets"], plan and plan["check"]])
+    missing = mount_parameters.uncovered(case["template"], effective, dims) if effective else []
+    return dict(results=results, missing=missing, check="" if preview else signature, change=bool(plan), scopePlan=plan,
+                candidate=correction, selected=selected, remaining=remaining)
+
+
+def save_parameters(db, company, data, actor, now):
+    # Independent drafts share the revision lock, but never change the existing technical verdict.
+    need(db.in_transaction and data.get("tryScope") is True and "parameters" in data, "请从参数编辑页保存。")
+    key, scope, _ = target(db, company, data)
+    prepared = prepare(db, company, data)
+    case = prepared["entry"]
+    need(data.get("state") == "draft" or "roofTop" not in case.get("active", {}),
+         "当前位置使用自定义安装面，请先切回顶板外侧再发布顶板专用参数。")
+    need(type(data.get("revision")) is int and data["revision"] == case["revision"], "参数已更新，请重新读取。", 409)
+    params = parameter_set(db, company, key, scope, case, data)
+    moves, note, state = data.get("moves"), data.get("note"), data.get("state")
+    check_moves(dict(modelVersion=case["version"], perUnit=1), moves, case)
+    need(not moves or moves["0"][2:5] == [0, 0, 0] and moves["0"][5] in (0, 2), "请保持贴顶，只能平移或前后调转。")
+    need(state in ("draft","confirmed") and isinstance(note, str) and len(note) <= 600, "请检查规则状态和依据。")
+    samples = data.get("samples")
+    need(isinstance(samples, list) and 1 <= len(samples) <= 12, "请保留 1–12 个规格。")
+    revision = case["revision"] + 1
+    detail = dict(state=state, moves=moves, note=note.strip(), dims=dimensions(data),
+                  samples=[dimensions(dict(dims=d)) for d in samples], parameters=params,
+                  version=case["version"], rule=case["rule"], link=case["link"])
+    if state == "draft":
+        detail["parameterDraft"] = True
+    else:
+        need(not data.get("previewOnly"), "试装预览不可直接生效。")
+        need(data.get("acknowledged") is True and note.strip(), "请填写参数依据并确认本次规则变更。")
+        need(len(samples) >= 2 and detail["dims"] in samples, "请核对当前尺寸和至少一个其他规格。")
+        verified = parameter_check(db, company, data, prepared)
+        need(verified["check"] == data.get("check"), "规则或核对结果已变化，请重新核对。", 409)
+        need(all(not r["issues"] for r in verified["results"]), "请先处理选定规格的装配异常。")
+        need(not verified["missing"], "请补齐分段核对规格。" + " · ".join(verified["missing"]))
+        if verified["change"]:
+            need(data.get("syncScope") is True, "请确认同步新增适用柜型。")
+            request = scope_change(db, company, key, prepared["model"])
+            batch = catalog.apply(db, company, dict(request, check=verified["scopePlan"]["check"]), False, actor, now)
+            detail["scopeBatch"] = batch["id"]
+            target(db, company, dict(data, tryScope=False))
+        edition = verified["candidate"]
+        # Keep unselected edits in a separate draft, never in the released pose or BOM.
+        if verified["remaining"]:
+            detail["remainingDraft"] = dict(detail, parameterDraft=True, state="draft", note="")
+            detail["remainingDraft"].pop("scopeBatch", None)
+        detail.pop("parameters")
+        if "parameters" in edition:
+            detail["parameters"] = edition["parameters"]
+        detail.update(edition=edition, moves=edition["moves"], selected=verified["selected"])
+        detail["checkedSizes"] = verified["results"]
+    db.execute("INSERT INTO material_mount_reviews VALUES (?,?,?,?,?,?,?,?)",
+               (company, key, scope, revision, case["stamp"], actor, now, encoded(detail)))
+    return dict(detail, actor=actor, created=now, revision=revision, matches=True)
+
+
+def trial(db, company, data, roots=None):
+    if data.get("operation") == "followers":
+        return mount_followers.review(db, company, data)
+    if data.get("operation") == "surface":
+        import mount_surfaces
+        return mount_surfaces.review(db, company, data, roots)
+    if data.get("operation") == "baseRule":
+        import mount_base_rule
+        return mount_base_rule.review(db,company,data,roots)
+    if data.get("operation") == "roofKit":
+        return mount_roof_kit.review(db, company, data, roots)
+    if data.get("operation") == "prepare":
+        return prepare(db, company, data)
     key, scope, case = target(db, company, data)
     dims = dimensions(data)
-    sheet = build(db, company, key, scope, dims)
-    if "previewMoves" not in data:
-        return sheet
+    proposed = data.get("tryScope") is True
+    if proposed:
+        state = prepare(db, company, data)
+    if data.get("operation") == "parameterCheck":
+        need(proposed and "parameters" in data, "请先选择参数化规则。")
+        return parameter_check(db, company, data, state)
+    params = parameter_set(db, company, key, scope, case, data)
+    base = dict(parameters=params, moves={}, version=case["version"], count=1, number=0) if params else None
+    versions = mount_supports.published(db, company, key, scope, case) if not proposed else {}
+    restore = data.get("restore")
+    need(restore is None or type(restore) is int and (restore == 1 or restore in versions or params),
+         "请重新选择本模型的历史版本。", 409)
+    active = versions.get(restore or max(versions, default=1))
+    if active and (active.get("sites") or active.get("followers")) and not params:
+        base = active
+    if base is not None and base is not active:
+        mount_roof_kit.inherit(base, state["entry"].get("active") if proposed else active)
+    placed = active if active and (active.get("placement") or "windowRule" in active) else None
+    request = mount_parents.sample(data)
+    need(not request or (not proposed and roots and data.get("placementTools")), "请在装配规则库试装父部件。")
+    if case.get("template") and not proposed and data.get("placementTools"):
+        # Keep the published direction, dimensions and part revision together.
+        # A transient correction is still previewed without changing the release.
+        if request:
+            base = mount_canopy.native(active)
+        elif not params and active and not placed and (data.get("previewMoves") == active["moves"] or "previewMoves" not in data):
+            base = active
+    if request:
+        placed = None
+
+    initialize = case.get("newPanel") and not placed and not proposed and data.get("placementTools")
+    if initialize:
+        need(not restore and not data.get("previewMoves"), "请先选择安装位置。")
+        base = mount_supports.first_panel(db, company, key, scope, case, roots)
+
+    def with_tools(result):
+        if data.get("placementTools"):
+            result["boards"] = mount_registry.trial_boards(result)
+        if roots and data.get("placementTools") and not proposed:
+            offer = mount_supports.tools(result, key, roots, request)
+            if offer:
+                result["support"] = offer
+        return result
+    try:
+        sheet = build(db, company, key, scope, dims, placed or base, proposed=proposed, sample_parent=request)
+        if mount_parents.host_of(placed):
+            result = mount_supports.row_of(sheet, key).get("mountLink", {})
+            need(result.get("instances") and not result.get("issue"), result.get("issue") or "父部件基准缺失。")
+        if (initialize or request or "previewMoves" not in data or placed and not data["previewMoves"] or
+                base is not None and base is active and data["previewMoves"] == active["moves"]):
+            return with_tools(sheet)
+    except Problem as exc:
+        if not (roots and data.get("placementTools") and not restore and mount_parents.host_of(placed)):
+            raise
+        # Repair is a labelled catalog preview only. Never substitute this pose
+        # into a project, a historical release or a technical confirmation.
+        baseline = mount_canopy.native(placed) if case.get("template") else None
+        if case.get("newPanel"):
+            baseline = mount_supports.first_panel(db, company, key, scope, case, roots)
+        sheet = build(db, company, key, scope, dims, baseline)
+        sheet["repair"] = exc.message
+        return with_tools(sheet)
+    need(not placed, "请在安装位置中调整偏移。")
     row = next(r for r in sheet["rows"] if r["id"] == key and not r["depth"])
     moves = data["previewMoves"]
     check_moves(row, moves, case)
     editions.validate(row, scope, moves, sheet)
     correction = dict(moves=moves, version=case["version"], count=int(row["perUnit"]), number=0)
-    return build(db, company, key, scope, dims, correction)
+    if params:
+        correction["parameters"] = params
+    if active and active.get("followers"):
+        correction["followers"] = active["followers"]
+    mount_roof_kit.inherit(correction, state["entry"].get("active") if proposed else active)
+    result = build(db, company, key, scope, dims, correction, proposed=proposed)
+    if proposed:
+        result["trialIssues"] = ae_outfit.installation_check(result, key)
+        if data.get("publishPreview"):
+            need(data.get("revision") == state["entry"]["revision"], "这条试装已有更新，请重新读取。", 409)
+            if not state["assigned"]:
+                request = scope_change(db, company, key, state["model"])
+                result["scopePlan"] = catalog.plan(db, company, request, False)
+            result["trialCheck"] = digest([data["stamp"], data["revision"], dims, moves, result])
+    return with_tools(result)
 
 
 def check_moves(row, moves, case):
@@ -277,8 +624,47 @@ def check_moves(row, moves, case):
             and all(type(v) is int and 0 <= v < 4 for v in values[3:]), "请核对位置偏移及旋转角度。")
 
 
-def save(db, company, data, actor, now):
+def save(db, company, data, actor, now, roots=None):
+    if data.get("operation") == "followers":
+        return mount_followers.review(db, company, data, actor, now)
+    if data.get("operation") == "surface":
+        import mount_surfaces
+        return mount_surfaces.review(db, company, data, roots, actor, now)
+    if data.get("operation") == "baseRule":
+        import mount_base_rule
+        return mount_base_rule.review(db,company,data,roots,actor,now)
+    if data.get("operation") == "roofKit":
+        return mount_roof_kit.review(db, company, data, roots, actor, now)
+    if data.get("operation") == "place":
+        return mount_supports.save(db, company, data, actor, now, roots)
+    need("placement" not in data, "请在安装位置内保存。")
+    if data.get("operation") == "parameters":
+        return save_parameters(db, company, data, actor, now)
+    need("parameters" not in data, "请在安装规则中保存。")
     key, scope, case = target(db, company, data)
+    proposed = data.get("tryScope") is True
+    batch = None
+    publish_pose = data.get("operation") == "releasePose"
+    confirming = "confirmRelease" in data
+    if publish_pose:
+        need(not proposed and not confirming and data.get("state") == "confirmed" and
+             not case.get("newPanel") and not case.get("template") and "restore" not in data,
+             "请在当前安装位置保存校正。")
+    if confirming:
+        need(not proposed and data.get("state") == "confirmed" and case.get("template") and
+             type(data["confirmRelease"]) is int and data.get("restore") is None,
+             "请在生效规则中确认当前版本。")
+    if proposed:
+        need(db.in_transaction and data.get("state") in ("draft", "confirmed"), "请先保存试装或预览柜型规则。")
+        state = prepare(db, company, data)
+        if data["state"] == "confirmed":
+            check = trial(db, company, dict(data, operation=None, previewMoves=data.get("moves"), publishPreview=True))
+            need(check["trialCheck"] == data.get("trialCheck"), "试装或适用范围已变化，请重新预览。", 409)
+            need(not check["trialIssues"], "请先处理装配异常。" + " · ".join(check["trialIssues"]))
+            if not state["assigned"]:
+                change = scope_change(db, company, key, state["model"])
+                batch = catalog.apply(db, company, dict(change, check=check["scopePlan"]["check"]), False, actor, now)
+            target(db, company, dict(data, tryScope=False))
     last = db.execute("SELECT MAX(revision) FROM material_mount_reviews WHERE company=? AND item=? AND scope=?",
                       (company, key, scope)).fetchone()[0] or 0
     need(type(data.get("revision")) is int and data["revision"] == last, "同事已更新本条核对，请重新读取。", 409)
@@ -290,31 +676,94 @@ def save(db, company, data, actor, now):
     moves = data.get("moves")
     need(isinstance(moves, dict) and len(moves) <= 12, "校正数量无效。")
     if state in ("confirmed", "draft") or moves:
-        sheet = build(db, company, key, scope, dims)
+        existing = None
+        if case.get("newPanel"):
+            known = mount_supports.published(db, company, key, scope, case)
+            existing = known.get(max(known, default=0))
+            need(existing and existing.get("placement") and not moves, "请先保存安装位置。")
+            need(data.get("restore") != 1, "该配件没有初始装配位置。")
+        sheet = build(db, company, key, scope, dims, existing, proposed=proposed)
         row = next(r for r in sheet["rows"] if r["id"] == key and not r["depth"])
         check_moves(row, moves, case)
     revision = last + 1
     detail = dict(state=state, note=note.strip(), dims=dims, moves=moves, version=case["version"],
                   rule=case["rule"], link=case["link"])
+    if batch:
+        detail["scopeBatch"] = batch["id"]
     if state == "confirmed":
+        if not proposed and scope == "AE-202" and row["code"] == ae_outfit.CODES["weld"]:
+            checked = trial(db, company, dict(data, operation=None, publishPreview=False, tryScope=False, previewMoves=moves))
+            faults = ae_outfit.installation_check(checked, key)
+            need(not faults, "请先处理装配异常。" + " · ".join(faults))
         # Drafts, issue reports and pre-edition review history are not releases.
-        published = {v["number"]: v for k, _, stamp, v in editions.releases(db, company)
-                     if k == editions.key_of(scope, key) and stamp == case["stamp"]}
+        releases = [(rev, v) for k, rev, stamp, v in editions.releases(db, company)
+                    if k == editions.key_of(scope, key) and stamp == case["stamp"]]
+        published = {v["number"]: v for _, v in releases}
         active = published.get(max(published, default=1), {"number": 1, "moves": {}})
+        need("plinth" not in active, "请使用底座规则编辑器核对并保存新版本。",409)
         restore = data.get("restore")
         clean = {i: a for i, a in moves.items() if any(a)}
         if restore is not None:
             need(type(restore) is int and (restore == 1 or restore in published) and
                  clean == published.get(restore, {"moves": {}})["moves"], "请重新选择本模型的历史版本。", 409)
-        if active["moves"] != clean:
+        if restore and any(v.get("sites") or v.get("placement") or "windowRule" in v for v in (active, published.get(restore, {}))):
+            return mount_supports.restore(db, company, key, scope, case, last, actor, now, dims, published, restore, roots)
+        need("roofTop" not in active, "新安装面尚无独立孔位依据，可保存位置，不能确认原顶板孔位。")
+        host = mount_parents.host_of(active)
+        if host:
+            checked = build(db, company, key, scope, dims, active)
+            mount_supports.validate(checked, key, active["placement"])
+            actual = mount_supports.tools(checked, key, roots)
+            need(actual and actual["token"] == data.get("supportToken"), "父部件基准已变化，请重新试装。", 409)
+            detail["parents"] = mount_parents.evidence(index(db, company), scope, key, host)
+            need(detail["parents"], "请先补齐父部件。")
+        need(not active.get("placement") or not clean, "请在安装位置中调整偏移。")
+        params = published.get(restore, {}).get("parameters") if restore else active.get("parameters")
+        need(not active.get("sites") or restore, "安装面已变更，请在安装位置中调整，原孔位不能沿用确认。")
+        if confirming:
+            # A review points at the immutable release used by project selection.
+            # Never promote a draft, change the pose or manufacture a new edition.
+            parent_release = active.get("roofKit", {}).get("parentRelease")
+            need(releases and data["confirmRelease"] in (releases[0][0], parent_release)
+                 and data["confirmRelease"] > 0 and releases[0][1] == active
+                 and not active.get("placement") and moves == clean == active["moves"],
+                 "生效规则已变化，请刷新后重新确认。", 409)
+            detail["confirmedRelease"] = data["confirmRelease"]
+        if params or confirming:
+            preview = trial(db, company, dict(data, operation=None, publishPreview=False, previewMoves=moves))
+            need(not ae_outfit.installation_check(preview, key), "当前参数规则存在装配异常，请重新核对。")
+        if (active["moves"] != clean or params != active.get("parameters") or
+                restore and any(published.get(restore, {}).get(k) != active.get(k) for k in ("roofKit", "followers"))):
             editions.validate(row, scope, clean, sheet)
             detail["edition"] = dict(number=active["number"]+1, moves=clean, version=case["version"],
                                      count=int(row["perUnit"]), **({"restore": restore} if restore else {}))
+            if params:
+                detail["edition"]["parameters"] = params
+            # A rollback restores that edition's evidence. A position change invalidates
+            # only the individual pose fields it actually replaces.
+            source = published.get(restore, {}) if restore else active
+            if source.get("followers"):
+                detail["edition"]["followers"] = source["followers"]
+            mount_roof_kit.inherit(detail["edition"], source)
+            if "fieldVersions" in source:
+                before = source["moves"].get("0", editions.ZERO)
+                after = clean.get("0", editions.ZERO)
+                detail["edition"]["fieldVersions"] = {
+                    k: v for k, v in source["fieldVersions"].items()
+                    if mount_parameters.pose_kept(k, before, after)}
             if row.get("fitting"):
                 detail["edition"]["baseRule"] = row["fitting"]
             candidate = build(db, company, key, scope, dims, detail["edition"])
+            if source.get("followers"):
+                issue = mount_followers.check(candidate, key)
+                need(not issue, issue)
+            if restore and (active.get("followers") or source.get("followers")):
+                detail.update(state="pending", followerChange=True, directRelease=True)
             added = [w for w in candidate.get("warnings", []) if w not in sheet.get("warnings", [])]
             need(not added, "校正后需要复核，可先保存校正。" + " · ".join(added[:2]))
+        if publish_pose:
+            need(detail.get("edition"), "位置未变化。")
+            detail.update(state="pending", poseChange=True)
     db.execute("INSERT INTO material_mount_reviews VALUES (?,?,?,?,?,?,?,?)",
                (company, key, scope, revision, case["stamp"], actor, now, encoded(detail)))
     return dict(detail, actor=actor, created=now, revision=revision, matches=True)

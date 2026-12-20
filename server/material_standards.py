@@ -29,7 +29,10 @@ GROUPS = {"30102000002": "门锁", "30104000002": "门锁", "30209000001": "铰�
 
 def available(item, code, info):
     if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE, *fix.ae_outfit.KINDS, *inner.KINDS):
-        return False
+        # An explicit assignment enables the new double-door adapter without
+        # widening historic AE / universal tags, including reference models.
+        if code not in (item.get("targets") or []) or not fix.ae_outfit.supports(item, code):
+            return False
     entry = info["cabinetIndex"].get(code)
     if not entry or not entry["active"]:
         return False
@@ -293,8 +296,21 @@ def parameters(info, data):
     return dict(spec, model=model)
 
 
-AE_LARGE_LOCK = "30104000002"
-AE_RODS = {"30199000155", "30199000156"}
+FAMILIES = {f["key"]: f for f in catalog.fittings.AE_PROFILE["followerFamilies"]}
+AE_LARGE_LOCK = FAMILIES["MS821"]["code"]
+AE_RODS = {s["code"] for s in FAMILIES["MS821"]["slots"]}
+
+
+def follower_sources(items, eligible, model):
+    # The price-only catalog need not have a mesh. A physical assembly will
+    # separately bind the exact model and edition of each selected article.
+    sources = defaultdict(set)
+    if model in AE["doors"]:
+        for family in FAMILIES.values():
+            owners = {k for k in eligible if items[k]["code"] == family["code"]}
+            for slot in family["slots"]:
+                sources[slot["code"]].update(owners)
+    return sources
 
 
 def catalog_relations(info, items):
@@ -314,14 +330,13 @@ def catalog_relations(info, items):
         if not entry["active"] or not entry["parent"]:
             continue
         active = {i: rules_for(item, model, info) for i, item in items.items()}
-        locks = [i for i in items if items[i]["code"] == AE_LARGE_LOCK and active[i]]
+        sources = follower_sources(items, [i for i in items if active[i]], model)
         for i, rules in active.items():
             for source in set(dependencies(rules)):
                 link(source, i, model)
-            # The built-in BOM pair stops following the lock once a rod has its own saved rules.
-            if rules and model in AE["doors"] and items[i]["code"] in AE_RODS and not items[i]["standard"]["revision"]:
-                for lock in locks:
-                    link(lock, i, model)
+            if rules and not items[i]["standard"]["revision"]:
+                for owner in sorted(sources.get(items[i]["code"], ())):
+                    link(owner, i, model)
         if model == "AE-101":
             members = [i for i in items if inner.catalog_part(items[i]) and available(items[i], model, info)]
             for code in inner.POSTS:
@@ -364,12 +379,11 @@ def resolve(info, items, data, show_price, *, changes=None):
                     if key not in selected and not items[key]["standard"]["revision"]:
                         posts.add(key)
                         pending.setdefault(key, set()).update(leaves)
-    # The built-in 155/156 pair belongs to the actual MS821. Explicit library rules take precedence.
-    locks = {i for i in pending if items[i]["code"] == AE_LARGE_LOCK}
-    followers = {i for i in pending if bom and model in AE["doors"] and items[i]["code"] in AE_RODS
+    sources = follower_sources(items, pending, model) if bom else {}
+    followers = {i: sources[items[i]["code"]] for i in pending if items[i]["code"] in sources
                  and not items[i]["standard"]["revision"] and active[i]}
-    for i in followers:
-        pending[i].update(locks)
+    for i, owners in followers.items():
+        pending[i].update(owners)
     groups = defaultdict(list)
     variants = defaultdict(list)
     while pending:
@@ -388,9 +402,9 @@ def resolve(info, items, data, show_price, *, changes=None):
                     and (not r["groups"] or any(all(matches(c, spec, amounts) for c in clause)
                                                   for clause in r["groups"]))
                     and (r["qty"]["type"] != "follow" or r["qty"]["source"] in amounts)]
-            lock_count = sum(amounts.get(i, 0) for i in locks) if key in followers else 0
+            parent_count = sum(amounts.get(i, 0) for i in followers.get(key, ()))
             if key in followers:
-                hits = candidates[:1] if lock_count else []
+                hits = candidates[:1] if parent_count else []
             if len(hits) > 1:
                 warnings.append(name + " 同时命中多条用量规则。")
                 continue
@@ -408,7 +422,7 @@ def resolve(info, items, data, show_price, *, changes=None):
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
             if model == "AE-101" and item["code"] == fix.RING and not rule and not item["standard"]["revision"]:
                 qty = dict(type="fixed", value=2)
-            count = overrides.get(key, quantity(qty, spec, amounts) * (lock_count or 1))
+            count = overrides.get(key, quantity(qty, spec, amounts) * (parent_count or 1))
             metre = item["measure"] == "metre"
             if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):
                 warnings.append(name + " 的用量或计量单位不匹配。")
@@ -423,7 +437,7 @@ def resolve(info, items, data, show_price, *, changes=None):
                           version=item["standard"]["revision"])
             if bom:
                 result.update(group=label, exclusive=bool(assigned and assigned["exclusive"]),
-                              lockFollower=bool(lock_count))
+                              lockFollower=bool(parent_count))
             if follow_leaf:
                 result.update(innerFollower=True, manual=False)
             if show_price:
@@ -446,8 +460,8 @@ def resolve(info, items, data, show_price, *, changes=None):
     if model in AE["doors"]:
         for part in policy_rows():
             expected = applies_at(part, spec["height"])
-            if bom and part["code"] in AE_RODS:
-                expected = bool(locks.intersection(rows))
+            if part["code"] in sources:
+                expected = bool(sources[part["code"]].intersection(rows))
             if door not in part or not expected or GROUPS.get(part["code"]) in disabled:
                 continue
             same = [i for i, item in items.items() if item["code"] == part["code"] and available(item, model, info)]

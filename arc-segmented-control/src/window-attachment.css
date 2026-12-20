@@ -1,0 +1,31 @@
+.br-editor .wc-faces{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--mr-line);padding:0 18px 13px;min-height:44px}
+.wc-faces button,.wc-tree button,.wc-stage .wc-pin{display:flex;align-items:center;justify-content:center;gap:5px;border:0;cursor:pointer;background:none;font:inherit;color:inherit;transition:background-color .16s,color .16s,box-shadow .16s}
+.wc-faces button{border-radius:8px;height:32px;flex:1;background:var(--mr-base);color:var(--mr-sub);font-size:12px;box-shadow:inset 0 0 0 1px var(--mr-line);padding:0}
+.wc-faces button[aria-pressed=true],.wc-tree .wc-child[aria-current=true]{color:var(--mr-main);background:var(--mr-mark)}
+.wc-faces button[aria-current=true]{box-shadow:inset 0 0 0 1px var(--mr-main);font-weight:600}
+.wc-faces button:hover,.wc-tree button:hover{color:var(--mr-main);background:var(--mr-mark)}
+.wc-faces .wc-del{flex:none;width:30px;background:transparent;box-shadow:none}
+.wc-faces .wc-del:hover{background:color-mix(in srgb,var(--br-alert) 10%,transparent);color:var(--br-alert)}
+.wc-faces button:focus-visible,.wc-stage button:focus-visible{outline:2px solid var(--mr-main);outline-offset:2px}
+.wc-tree .wc-branch{display:grid;gap:4px}
+.wc-tree button{justify-content:flex-start;gap:9px;font-size:13px;border-radius:8px;padding:0 10px;min-height:32px;color:var(--mr-sub)}
+.wc-tree .wc-parent svg:last-child,.wc-tree .wc-child span{margin-left:auto}
+.wc-tree .wc-child{margin-left:21px;position:relative;min-height:34px}
+.wc-child:before{content:"";position:absolute;left:-5px;width:11px;height:calc(100% + 5px);top:calc(-50% - 5px);border:solid var(--mr-line);border-width:0 0 1px 1px;border-radius:0 0 0 6px}
+.wc-child span,.br-editor .wc-panel h4>span{font-size:12px;color:var(--mr-sub);font-weight:500}
+.br-editor .wc-panel h4>span[data-warn],.wc-tree .wc-child[data-bad] span{color:var(--br-alert)}
+.wc-tree .wc-child[aria-current=true] strong,.wc-tree .wc-child[aria-current=true] span{color:inherit}
+.wc-panel .wc-margins{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wc-margins>div{min-width:0}
+.wc-margins label{font-size:12px;color:var(--mr-sub)}
+.wc-margins input{width:100%;height:34px;font-size:13px;padding-inline:10px}
+.wc-stage .wc-pin{position:absolute;top:0;left:0;z-index:1;width:29px;height:29px;padding:0;border-radius:50%;background:#047570;color:#fff;box-shadow:0 0 0 2px #fff,0 2px 9px #09204435}
+.wc-stage .wc-pin:hover{background:#005956;box-shadow:0 0 0 3px #fff,0 0 0 7px #04757038}
+.wc-stage .wc-pin[hidden]{display:none}
+.wc-panel .br-line>strong{font-variant-numeric:tabular-nums}
+.br-editor .wc-panel .br-line{grid-template-columns:105px minmax(0,1fr)}
+.br-editor .wc-panel .br-section>h4 button{display:flex;gap:4px;align-items:center;font-size:12px}
+.wc-child{animation:wc-appear .18s ease-out}
+@keyframes wc-appear{from{opacity:0;transform:translateY(-3px)}}
+@media(max-width:1100px){.br-editor[data-windows] .br-nav button{font-size:0;gap:0;padding-inline:6px}.wc-stage .rk-viewbar{padding-inline:12px}.wc-stage .rk-viewbar button{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.wc-faces button,.wc-tree button,.wc-stage .wc-pin{animation:none;transition:none}}

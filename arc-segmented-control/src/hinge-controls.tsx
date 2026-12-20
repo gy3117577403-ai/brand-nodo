@@ -4,7 +4,7 @@ import { Millimetres } from "./assembly-inspector";
 import { leftRight, type Hand, type Mount } from "./fitting-layout";
 import { mm } from "./ae-linkage";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { moveMiddle,positionName, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
+import { moveMiddle,positionName,returnPattern, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
 import type { Plan } from "./assembly-layout";
 import "./hinge.css";
 
@@ -57,7 +57,7 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
         <span>{positionName(m.rank!,n)}</span><b>{mm(m.y)}</b>
       </button>)}</div>}
     <div className="hinge-current"><ScanLine/>
-      <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?"2 × Ø5 · 孔距 17.5 mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
+      <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?returnPattern:active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>
     {issue&&<small className="link-alert" role="status">{issue}</small>}
     {clip&&<div className="hinge-weld">

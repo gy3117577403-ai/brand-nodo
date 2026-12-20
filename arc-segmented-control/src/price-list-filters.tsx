@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEventHandler, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Box, Boxes, Check, Columns3, FileStack, Folder, FolderCog, FolderOpen, FolderSearch, History,
   House, ListChecks, PanelLeft, Plus, RotateCcw, Settings2, SlidersHorizontal, Table2, Tag } from "lucide-react";
@@ -19,7 +19,7 @@ type Props={
   list:boolean;showList:(on:boolean)=>void;rows:PriceRecord[];categories:string[];reset:()=>void;
   order:string;orderBy:(byCode:boolean)=>void;
 };
-export function Command({children,onClick,active,disabled}:{children:ReactNode;onClick:()=>void;active?:boolean;disabled?:boolean}){
+export function Command({children,onClick,active,disabled}:{children:ReactNode;onClick:MouseEventHandler<HTMLButtonElement>;active?:boolean;disabled?:boolean}){
   return <Popover.Close asChild>
     <Button type="button" size="sm" variant="ghost" disabled={disabled} data-current={active||undefined} onClick={onClick}>
       {children}{active&&<Check size={14}/>}
@@ -51,7 +51,7 @@ export function Categories({categories,query,update,manager:m,manage,kind}:Props
     </div>
     {categories.map(c=>group(c,c,query.category===c?<FolderOpen/>:<Folder/>))}
     {manage&&<><hr/><Button type="button" size="sm" variant="ghost"
-      onClick={()=>m.edit("configure",undefined,{tab:"category",scope:kind})}><FolderCog size={15}/>分类管理</Button></>}
+      onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog size={15}/>分类管理</Button></>}
   </nav>;
 }
 function CabinetMenu({info,manager:m}:Props){
@@ -122,8 +122,8 @@ function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
     {manage&&<>
       <Command onClick={m.test}><Box/>装配试装</Command>
       <Command onClick={()=>m.edit("history")}><History/>变更记录</Command>
-      <Command onClick={()=>m.edit("configure",undefined,{tab:"category",scope:kind})}><FolderCog/>分类管理</Command>
-      <Command onClick={()=>m.edit("configure")}><Settings2/>目录管理</Command>
+      <Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>分类管理</Command>
+      <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command>
     </>}
   </Menu>;
 }

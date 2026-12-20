@@ -1,0 +1,58 @@
+/* Keep the popover and its tab focus stable while the content changes. */
+.mf-directory:has(.mb-tabs){grid-template-rows:auto minmax(0,1fr);row-gap:8px}
+.mf-directory .mb-tabs{grid-area:1/1;min-width:0}
+.mf-directory .mb-tabs button[data-value]{padding-inline:6px;font-size:13px}
+.mf-directory:has(.mb-tabs) .mf-list{grid-area:2/1}
+.mf-directory:has(.mb-tabs) :is(.mf-model,.mb-source,.mb-empty){grid-area:1/2/3/3}
+.mb-plane,.mb-source header,.mb-source dl>div,.mb-group,.mb-inventory button{
+  display:flex;align-items:center;justify-content:space-between;gap:8px
+}
+.mb-plane{padding:9px 13px;flex:none;color:var(--md-dim);border-top:1px solid var(--md-rule);font-size:12px}
+.mb-plane b{font-weight:550;font-variant-numeric:tabular-nums;color:var(--md-ink)}
+.mb-inventory{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;min-height:0;flex:1;padding:0 2px 2px}
+.mb-group{gap:6px;justify-content:start;font-size:12px;font-weight:560;color:var(--md-dim);padding:9px 8px 6px}
+.mb-group span{margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.mb-inventory section+section{margin-top:6px;border-top:1px solid var(--md-rule)}
+.mb-inventory button{width:100%;padding:8px 9px;min-height:42px;background:transparent;color:var(--md-ink);
+  border:0;border-radius:8px;text-align:left;cursor:pointer;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.mb-inventory button svg,.mb-source svg{flex:none}
+.mb-inventory button small{display:block;font-size:11.5px;line-height:1.4;margin-top:2px;font-variant-numeric:tabular-nums}
+.mb-inventory button:hover{background:var(--md-hover)}
+.mb-inventory button[aria-pressed=true]{box-shadow:inset 2px 0 var(--focus);
+  color:var(--focus);background:color-mix(in oklab,var(--focus) 10%,var(--surface));font-weight:580}
+.mb-inventory button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.mb-source,.mb-empty{min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:10px;
+  border:1px solid var(--md-rule);padding:12px;background:var(--surface);color:var(--md-ink);gap:9px;overflow:auto;scrollbar-width:thin}
+.mb-empty{align-items:center;justify-content:center;gap:8px;color:var(--md-dim)}
+.mb-source header{font-size:14px;padding-inline:2px}
+.mb-source header strong{font-weight:600;overflow-wrap:anywhere}
+.mb-source header span{font-size:12px;white-space:nowrap;color:var(--md-dim);font-variant-numeric:tabular-nums}
+.mb-mesh{position:relative;flex:1;min-height:180px}
+.mb-mesh .price-model-block{height:100%;display:flex;flex-direction:column;gap:0;padding:0}
+.mb-mesh .price-viewport{flex:1;min-height:0;height:auto;border-radius:8px;background:var(--surface-muted)}
+.mb-mesh .price-viewport-actions{position:absolute;bottom:6px;right:6px;padding:0;color:var(--md-dim)}
+.mb-mesh .price-viewport-actions>span{display:none}
+.mb-mesh .price-viewport-actions button{min-height:26px;padding-inline:8px;font-size:12px}
+.mb-mesh .price-viewport-overlay{font-size:13px}
+.mb-source dl{margin:0;font-size:12.5px;line-height:1.4;flex:none}
+.mb-source dl>div{border-top:1px solid var(--md-rule);padding:7px 2px}
+.mb-source dl>div:last-child{padding-bottom:0}
+.mb-source dt{color:var(--md-dim);flex:none}
+.mb-source dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:665px){
+  .mf-directory:has(.mb-tabs){grid-template-rows:auto minmax(0,1.17fr) minmax(0,1fr);gap:7px}
+  .mf-directory:has(.mb-tabs) .mf-list{grid-area:3/1}
+  .mf-directory:has(.mb-tabs) :is(.mf-model,.mb-source,.mb-empty){grid-area:2/1}
+  .mb-source{padding:9px;gap:5px}
+  .mb-plane{padding:6px 10px}
+  .mb-mesh{min-height:150px}
+  .mb-mesh .price-viewport-actions button{font-size:0;gap:0;min-height:30px}
+  .mb-source dl>div{padding-block:3px}
+  .mb-inventory section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+  .mb-inventory button{padding:6px;gap:4px;min-width:0}
+  .mb-group{grid-column:1/-1;padding:3px 6px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .mb-source,.mb-empty,.mb-inventory,.mf-directory>.mf-model{animation:mf-arrive var(--duration-fast) var(--ease-enter)}
+  .mb-inventory button{transition:background-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+}

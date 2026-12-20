@@ -439,7 +439,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
 
 
 def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-            sales_trial=False, mount_policy=None, mount_trial=None):
+            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -453,6 +453,15 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if key in items and part.get("mountRevision") and items[key].get("version")==part.get("version"):
             items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
+    for part in project_parts:
+        local = ae_fixings.ae_outfit.cabinet_install(part, spec["model"])
+        if local:
+            need(trial_item is None and mount_trial is None and items.get(part["id"], {}).get("code") == part["code"],
+                 "请核对本柜试装物料及版本。", 409)
+            trial_item = part["id"]
+            mount_trial = (trial_item, dict(number=0, local=True, moves=local["moves"], version=part["version"], count=1))
+    if trial_item is not None:
+        ae_fixings.ae_outfit.prepare_trial(items, info, trial_item, spec["model"])
     if spec["model"] in standards.AE["doors"]:
         if mount_policy is None:
             mount_policy = prior.get("mountPolicy", {}) if prior else mount_editions.current(db, company)
@@ -505,7 +514,11 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                   cabinet=cabinet)
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
-        mount_editions.attach(db, company, result, mount_policy, mount_trial)
+        if trial_item:
+            for r in result["rows"]:
+                if r["id"] == trial_item and not r["depth"]:
+                    need(ae_fixings.kind(r) == "weld" and r["perUnit"] == 1, "安装基准或数量已变化，请重新试装。", 409)
+        mount_editions.attach(db, company, result, mount_policy, mount_trial, project_parts)
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
         modeled = any(r.get("modelCode") for r in items.values())
@@ -547,5 +560,9 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             # Conflicts block freezing. Keep the existing priced subtotal visible for comparison.
             if work["kits"] or controls.get("kits") or entry.get("kits") or points.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
+    if any(r.get("mountEdition", {}).get("placement", {}).get("host") or
+           r.get("mountEdition", {}).get("sites") for r in result["rows"]):
+        import mount_parents
+        mount_parents.resolve(result, project_parts)
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()
     return result

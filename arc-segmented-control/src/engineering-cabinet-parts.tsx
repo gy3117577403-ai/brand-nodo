@@ -10,7 +10,10 @@ import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer } from "./arc/drawer/drawer";
 import { Input } from "./arc/input/input";
-import type { CabinetPart, EngineeringTask } from "./engineering-api";
+import {previewAssembly,type CabinetDraft,type CabinetPart,type EngineeringTask} from "./engineering-api";
+import {MountReviewLibrary} from "./mount-review-library";
+import type {ProjectTrial} from "./mount-review";
+import type {Changes} from "./review-pose";
 import { modelKinds, type ModelKind, type PricePart, type PriceRecord } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
@@ -20,8 +23,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
+  localTrial?:{project:string;draft:CabinetDraft};
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
@@ -35,9 +39,10 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
   selectedPart: string | null;
   onSelect: (part: string) => void;
   onRequest: () => void;
-  onChange: (parts: CabinetPart[]) => void;
+  onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
-  const compatibility = useCompatibility({ model }, items, editing);
+  const compatibility = useCompatibility({ model }, items.filter(p=>!p.cabinetMount||p.cabinetMount.model!==model), editing);
+  const [nonstandard,tryOn]=useState(false);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const sequence = useRef(0);
@@ -78,7 +83,11 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
         chosen.push({id,kind,code,name,version,unit,specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""});
       }
     }
-    onChange(chosen);
+    // Pin each confirmed hand independently on a new pick only. A quantity
+    // edit must never rebase an installed part or override a local adjustment.
+    const picked=!existing&&(choice.code===outfitCodes.weld||choice.code==="30104000002")?catalog.find(row=>row.id===choice.id&&row.version===choice.version):undefined;
+    const revisions=picked?.confirmedMounts;
+    onChange(chosen,revisions?Object.fromEntries(Object.entries(revisions).map(([scope,rev])=>[scope+"|"+choice.id,rev])):undefined);
     if (isAE(model) && [...crossCodes,...innerCodes,...insideCodes,...wallCodes,eyeCode,plateCode,...Object.values(outfitCodes)].includes(choice.code)) onLocateFix(trialId(choice.id,0));
     else if (isAE(model) && fitting && Object.keys(fitting.rules).some(key=>key.split(":")[0]===model)) onTrial(choice.id);
     setPicking(undefined);
@@ -89,7 +98,8 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
       <span><strong>{item.name}</strong>
-        {"part" in value && compatibility.invalid.includes(value.part.id) &&
+        {"part" in value && value.part.cabinetMount&&<small>仅本柜</small>}
+        {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
           <strong className="mat-warning">不适用，请更换或移除</strong>}<small>{item.code || "—"}</small></span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
     </button>;
@@ -100,10 +110,33 @@ export function CabinetParts({ onTrial, onLocateFix, model, items, standard, sta
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
+  const roof=items.find(i=>i.code===outfitCodes.weld);
+  function withRoof(i:PriceRecord,moves:Changes):CabinetPart[]{
+    const next:CabinetPart={id:i.id,code:i.code,kind:i.kind as ModelKind,version:i.version??null,
+      name:i.name,unit:i.unit,specification:i.specification,perUnit:1,origin:"engineering",
+      note:"",state:"draft",partId:null,...roof,cabinetMount:{model,moves}};
+    return roof?items.map(p=>p.id===roof.id?next:p):[...items,next];
+  }
+  const project:ProjectTrial|undefined=localTrial&&model==="AE-202"?{
+    scope:model,itemId:roof?.id,initial:roof?.cabinetMount?.moves,
+    dims:{width:Number(localTrial.draft.dimensions.width),height:Number(localTrial.draft.dimensions.height),
+      depth:Number(localTrial.draft.dimensions.depth)},
+    preview:async(i,moves,signal)=>{
+      if(roof&&roof.version!==i.version)throw Error("本柜保留原模型版本，请先核对防雨顶版本。");
+      if(items.some(p=>p.code===outfitCodes.slope))throw Error("本柜已有 FJD1，请先核对并移出原顶盖。");
+      return previewAssembly(localTrial.project,{...localTrial.draft,parts:withRoof(i,moves)},signal);
+    },
+    apply:(i,moves)=>{
+      onChange(withRoof(i,moves));tryOn(false);onLocateFix(trialId(i.id,0));
+    },
+  }:undefined;
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
         disabled={disabled} onClick={()=>onTrial()}><Box size={15}/>试装</Button>}</header>
+    {project&&editing&&<Button type="button" size="sm" variant="secondary" disabled={disabled}
+      onClick={()=>tryOn(true)}><Box size={15}/>防雨顶试装</Button>}
+    {nonstandard&&project&&editing&&<MountReviewLibrary open start={{project}} close={()=>tryOn(false)}/>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);

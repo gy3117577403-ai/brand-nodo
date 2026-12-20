@@ -6,7 +6,7 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, preferences } =
+const { describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
 hook.deregister();
 
@@ -19,6 +19,19 @@ const p={name:"门锁",id:"lock",code:"A",modelCode:"MS821",specification:"不�
   price:"12.5000",basis:"参考价",editable:true,selectable:true,modelStatus:"pending",meshUrl:"/mesh",
   standard:{revision:1,rules:[{mode:"conditional",target:"AE",groups:[[{field:"height",op:">",value:800}]],
     qty:{type:"fixed",value:1},variant:"stainless"}]}};
+
+test("AE uses the directory name, keeping cabinet keys for filtering and historical searches",()=>{
+  const doors=["AE-101","AE-202"];
+  const row=describe({...p,targets:doors},info,"AE");
+  assert.deepEqual(doors.map(key=>targetName(info,key)),["单开门","双开门"]);
+  assert.equal(row.cabinet,"单开门、双开门");
+  assert.ok(matches(row,emptyQuery,["ae-101"]));
+  assert.deepEqual(row.p.targets,["AE-101","AE-202"]);
+  const changed={cabinetIndex:{"AE-101":{...info.cabinetIndex["AE-101"],name:"单门",displayCode:"NEW",active:false},
+    "OTHER":cabinet("OTHER","样品","OTHER-SERIES")}};
+  assert.equal(targetName(changed,"AE-101",true),"单门（停用）");
+  assert.equal(targetName(changed,"OTHER"),"OTHER");
+});
 
 test("scope-specific links and material variants never collapse into one price tier",()=>{
   const row=describe(p,info,"AE-101");

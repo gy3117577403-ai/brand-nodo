@@ -14,7 +14,7 @@ type Controls={
 export function LockTools({kind,rods,view,choose,reading,trial,change,open,released,action}:Controls) {
   const [tune,setTune]=useState(false);
   const large=kind==="MS821", unlocked=open||released;
-  const slider=(key:"turn"|"handle"|"stroke",label:string,max:number)=>
+  const slider=(key:"turn"|"stroke",label:string,max:number)=>
     <label><span>{label}</span>
       <input type="range" aria-label={label} min={key==="turn"?0:1} max={max} value={trial[key]}
         onChange={e=>change({...trial,[key]:Number(e.target.value)})}/>
@@ -31,12 +31,12 @@ export function LockTools({kind,rods,view,choose,reading,trial,change,open,relea
           <button type="button" onClick={()=>change(defaultMotion)} title="恢复试装值" aria-label="恢复试装值"><RotateCcw/></button>
           <button type="button" onClick={()=>setTune(false)} aria-label="收起试装参数"><X/></button>
         </div>
-        {large?<>{slider("handle","把手转角",100)}
+        {large?<><div><span>锁芯转角</span><output>90°</output></div>
           {rods>0?slider("stroke","单杆行程",24):<p>当前无锁杆</p>}</>:
           <>{slider("turn","锁舌转角",110)}
             <div><span>收舌方向</span>{["向上","向下"].map((d,i)=><button key={d} type="button"
               aria-pressed={trial.down===!!i} onClick={()=>change({...trial,down:!!i})}>{d}</button>)}</div></>}
-        <small>{large?"把手与传动为示意":"转角为试装值"} · 不写入工程或图纸</small>
+        <small>{large?"锁芯仅显示起止位 · 行程为试装值":"转角为试装值 · 不写入工程或图纸"}</small>
       </div>}
       <div className="lock-play" role="group" aria-label="锁具联动">
         <span role="status" className="lock-phase">{reading.phase}</span>

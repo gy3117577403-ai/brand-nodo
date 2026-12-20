@@ -391,7 +391,7 @@ def preview_mesh(model, assembly, root, locks=(), structure=None):
             right = (rule["face"] if double else model.get("doorHinge")) == "right"
             if fit.get("datum"):
                 mat = next(transforms)
-                door = fit["datum"]["surface"] == "door"
+                door = (rule.get("frame") or fit["datum"])["surface"] == "door"
                 panel = faces["door_right" if double and right else "door"]
                 dx = min(panel["origin"][0], panel["origin"][0]+panel["uAxis"][0]*panel["width"]) if door else 0
                 offset = (dx, panel["origin"][1], panel["origin"][2]) if door else (0,0,0)

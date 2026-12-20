@@ -11,6 +11,8 @@ from test_material_standards import SPEC
 from workspace_common import Problem
 import ae_linkage as link
 import quote_bom as quotes
+import mount_reviews as reviews
+import mount_editions as editions
 
 DOUBLE = dict(SPEC, model="AE-202", height=1100, width=1000)
 SHORT, LONG = "30199000155", "30199000156"
@@ -76,6 +78,93 @@ class LinkageTests(unittest.TestCase):
         self.assertEqual(by_code(flipped,SHORT)["rod"]["side"],"bottom")
         self.assertFalse(self.sheet(spec=SPEC)["linkage"]["drive"])
         self.assertFalse(any(r.get("rod") for r in self.sheet(spec=SPEC)["rows"]))
+
+    def test_follower_release_is_scoped_pinned_and_does_not_duplicate_priced_rods(self):
+        self.db.executescript(reviews.SCHEMA)
+        host = by_code(self.sheet(), "30104000002")["id"]
+        small = by_code(self.sheet(spec=SPEC), "30102000002")["id"]
+        choose = dict(type="replace", id=small, target=host, qty=1)
+        plain = self.sheet(choose, spec=SPEC)
+        self.assertEqual(rod_lengths(plain), [370.5, 340.5])
+        scope = "AE-101:left"
+        first = reviews.index(self.db, COMPANY)[host][scope]
+        request = dict(id=host, scope=scope, stamp=first["stamp"], revision=first["revision"],
+                       dims={k: SPEC[k] for k in ("width", "height", "depth")}, operation="followers",
+                       previewMoves={"0": [0, 0, 10, 0, 0, 0]}, followers={"topGap": 60})
+        def preview(**args):
+            return reviews.trial(self.db, COMPANY, dict(request, **args))
+        def publish(data):
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                return reviews.save(self.db, COMPANY, data, "Tester", "2026-12-20T10:00:00Z")
+        self.assertEqual(rod_lengths(preview(followers={})), [360.5, 350.5])
+        trial = preview()
+        self.assertEqual(rod_lengths(trial), [350.5, 350.5])
+        with self.assertRaises(Problem):
+            publish(dict(request, token=trial["followerCheck"]["token"], followers=dict(topGap=61)))
+        invalid = dict(topAutomatic=False, topLength=220)
+        problem = preview(followers=invalid)["followerCheck"]
+        self.assertIn("直杆段", problem["issue"])
+        with self.assertRaises(Problem):
+            publish(dict(request, followers=invalid, token=problem["token"]))
+        saved = publish(dict(request, token=trial["followerCheck"]["token"]))
+        self.assertEqual(saved["state"], "pending")
+        self.assertEqual(saved["edition"]["followers"]["settings"], {"topGap": 60})
+        pin = editions.current(self.db, COMPANY)
+        self.assertEqual(pin, {scope+"|"+host: saved["revision"]})
+        article = dict(id=host, version=first["version"])
+        reviews.confirmed_picks(self.db, COMPANY, SPEC["model"], [article])
+        self.assertEqual(article["confirmedMounts"], {scope: saved["revision"]})
+        self.assertEqual(rod_lengths(self.sheet(choose, spec=SPEC)), [350.5, 350.5])
+        self.assertEqual(rod_lengths(self.sheet(choose, spec=dict(SPEC, hinge="right"))), [370.5, 340.5])
+        self.assertEqual(rod_lengths(self.sheet()), [520.5, 490.5])
+        request.update(revision=saved["revision"], followers=dict(reverse=True, topGap=60, bottomAutomatic=False, bottomLength=335))
+        swapped = preview()
+        self.assertEqual(rod_lengths(swapped), [335, 350.5])
+        second = publish(dict(request, token=swapped["followerCheck"]["token"]))
+        live = self.sheet(choose, spec=SPEC)
+        self.assertEqual(rod_lengths(live), [335, 350.5])
+        self.assertEqual(rod_lengths(self.sheet(spec=dict(SPEC,height=1000))), [335,450.5])
+        self.assertEqual(rod_lengths(self.sheet(choose, step(topGap=80), spec=SPEC)), [330.5,350.5])
+        self.assertEqual([(r["id"], r["quantity"], r["total"]) for r in plain["rows"]],
+                         [(r["id"], r["quantity"], r["total"]) for r in live["rows"]])
+        self.assertFalse(any(r.get("rod") for r in self.sheet(dict(type="replace", id=host, target=small, qty=1))["rows"]))
+        self.assertFalse(any(r.get("rod") for r in self.sheet(dict(type="group", id=host))["rows"]))
+        frozen = wb.material_bom.compose(self.db, COMPANY, "", "old", 0, dict(units=1, spec=SPEC, steps=[choose]),
+                                         None, False, mount_policy=pin)
+        self.assertEqual(rod_lengths(frozen), [350.5, 350.5])
+        restored = publish(dict(id=host, scope=scope, stamp=first["stamp"], revision=second["revision"], restore=2,
+                                state="confirmed", note="", dims=request["dims"], moves=saved["moves"]))
+        self.assertEqual(restored["state"], "pending")
+        self.assertEqual(restored["edition"]["followers"], saved["edition"]["followers"])
+        self.assertEqual(reviews.index(self.db, COMPANY)[host][scope]["history"][-1]["edition"], saved["edition"])
+
+    def test_engineering_picker_keeps_parent_datum_without_enabling_cuts(self):
+        import price_library
+        from test_ae_panels import choose
+        self.db.executescript(reviews.SCHEMA)
+        key = by_code(self.sheet(), "30104000002")["id"]
+        scope = "AE-101:left"
+        case = reviews.index(self.db, COMPANY)[key][scope]
+        request = dict(id=key, scope=scope, stamp=case["stamp"], revision=0,
+                       dims=dict(width=600, height=800, depth=250), operation="followers",
+                       previewMoves={"0":[0,0,10,0,0,0]}, followers=dict(topGap=60))
+        request["token"] = reviews.trial(self.db, COMPANY, request)["followerCheck"]["token"]
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            reviews.save(self.db, COMPANY, request, "Tester", "2026-12-20T10:00:00Z")
+        pick = price_library.directory(self.db, COMPANY, "auxiliary", "engineering", None, None,
+                                       office=True, picking=dict(model="AE-101"))
+        article = next(p for p in pick["items"] if p["id"] == key)
+        self.assertEqual(article["confirmedMounts"], {scope:1})
+        panel = choose("MS821", edge=56, top=50, cut=False, followAssembly=True)
+        sheet = self.sheet(panel, spec=SPEC)
+        self.assertEqual(sheet["lockPlan"][0]["y"], 407)
+        self.assertEqual(sheet["lockPlan"][0]["holes"], [])
+        self.assertEqual(rod_lengths(sheet), [350.5,350.5])
+        manual = self.sheet(choose("MS821", edge=56, top=50, cut=False), spec=SPEC)
+        self.assertEqual(manual["lockPlan"][0]["y"],397)
+        self.assertEqual(rod_lengths(manual),[360.5,340.5])
 
     def test_fixed_stock_and_invalid_motion(self):
         extension = self.sheet(spec=dict(DOUBLE,height=1200))

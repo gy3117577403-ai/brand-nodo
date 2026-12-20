@@ -62,6 +62,7 @@ export type PriceRecord = {
   targets?: string[];
   managementVersion?: number;
   applicable?: boolean;
+  confirmedMounts?: Record<string,number>;
   thicknessMm?: string;
   supplyCondition?: string;
 };

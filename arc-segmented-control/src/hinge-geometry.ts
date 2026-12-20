@@ -1,5 +1,5 @@
 import * as T from "three";
-import { axisOf, type HingeView } from "./hinge-layout";
+import { axisOf, returnBores, type HingeView } from "./hinge-layout";
 import { panelSize, type Mount, type Spec, type MeshData } from "./fitting-layout";
 import type { Doors } from "./fitting-geometry";
 
@@ -39,13 +39,14 @@ function face(spec:Spec,levels:number[],profile?:ReturnProfile) {
   const path=new T.Shape();
   path.moveTo(near,low);path.lineTo(far,high);path.lineTo(far,spec.height-high);
   path.lineTo(near,spec.height-low);path.closePath();
-  for (const h of levels) for (const offset of [-8.75,8.75]) {
+  const {pitch,edge,diameter,front}=returnBores;
+  for (const h of levels) for (const offset of [-pitch/2,pitch/2]) {
     const cut=new T.Path();
-    cut.absarc(10.5,h+offset,2.5,0,2*Math.PI,true);
+    cut.absarc(edge,h+offset,diameter/2,0,2*Math.PI,true);
     path.holes.push(cut);
   }
   const g=new T.ExtrudeGeometry(path,{depth:gauge,bevelEnabled:false,curveSegments:26});
-  g.rotateX(Math.PI/2);g.translate(0,20+gauge,0);
+  g.rotateX(Math.PI/2);g.translate(0,front+gauge,0);
   return g;
 }
 
@@ -68,6 +69,7 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
   for(const right of [false,true]) {
     const drilled=spec.hingeSides!=="none"&&(spec.hingeSides!=="installed"||spec.model==="AE-202"||right===(spec.hinge==="right"));
     const rail=solid(root,face(spec,drilled?safe:[],base.userData.returnProfile),"#c5d2df");
+    rail.userData.feature=right?"return-right":"return-left";
     if(right){rail.scale.x=-1;rail.position.x=spec.width;}
   }
   root.userData.cad=cad&&!base.userData.returnProfile;

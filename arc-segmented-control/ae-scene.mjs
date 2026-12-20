@@ -11,7 +11,7 @@ import {buildRig} from "./src/control-rig";
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
 import {solveMount} from "./src/datum-layout";
 import {Matrix4,Quaternion} from "three";
-if(process.argv[2]==="--mount-check"){
+if(process.argv[2]==="--mount-check"||process.argv[2]==="--mount-links"){
   const {sheet,parts}=JSON.parse(readFileSync(0,"utf8"));
   const core=sheet.structurePlan,link=sheet.linkage?.settings;
   const records=sheet.rows.filter(r=>!r.depth).map(r=>({...r,version:r.modelVersion,meshUrl:r.modelAsset?"model":""}));
@@ -31,7 +31,21 @@ if(process.argv[2]==="--mount-check"){
   }
   for(const {row,reason} of checks)if(row.fitting?.datum)
     findings.push({id:row.id,name:row.name,index:0,face:row.fitting.datum.surface,rect:[],issue:reason,offer:row.fitting});
-  process.stdout.write(JSON.stringify(findings));
+  if(process.argv[2]==="--mount-links"){
+    const results=Object.create(null);
+    for(const row of sheet.rows)if(row.mountEdition?.placement?.host||row.mountEdition?.sites){
+      const pieces=mounts.filter(m=>m.material.id===row.id&&(row.mountEdition.sites||m.rule.frame));
+      const placed=pieces.flatMap(m=>[...(m.site?[m]:[]),...Object.values(m.memberSites??{})]);
+      const seats=Object.fromEntries(placed.map(m=>[m.site.role||String(m.index),{
+        at:m.pose.at,rotation:m.pose.rotation,rect:m.pose.rect,span:[m.pose.width,m.pose.height],
+        surface:m.pose.surface,hand:m.hand,parent:m.rule.frame?.parent
+      }]));
+      const issue=checks.find(c=>c.row.id===row.id)?.reason||pieces.find(p=>p.issue)?.issue||
+        (pieces.length!==row.perUnit?"配件数量与可用安装面不符":"");
+      results[row.id]={issue,...(row.mountEdition.sites?{sites:Object.keys(seats),seats}:{}),instances:pieces.map(m=>({frame:m.rule.frame,hand:m.hand}))};
+    }
+    process.stdout.write(JSON.stringify(results));
+  }else process.stdout.write(JSON.stringify(findings));
 }else if(process.argv[2]==="--mount-poses"){
   const {spec,instances}=JSON.parse(readFileSync(0,"utf8"));
   const matrices=instances.map(({datum,rule,bounds,index})=>{
@@ -92,7 +106,7 @@ for(const m of mounts){
   parent.add(piece);
   locate(piece,m,spec,false);
   drive(piece,m,spec,0,defaultMotion);
-  const type=m.hardware||m.profile;
+  const type=m.material.fitting?.canopy?"weld":m.hardware||m.profile;
   const data={item:m.material.id,id:m.id,side:assemblySide(m),type,index:m.index,
     edition:m.editionNumber,
     direction:m.direction,length:m.direction?mm(m.h):undefined,seat:m.fix||undefined,
@@ -100,7 +114,7 @@ for(const m of mounts){
     size:m.size,issue:m.issue||m.collision||"",face:fixedToBody(m)?"body":m.hand};
   if(m.hardware==="tube")continue; // already present in the archived hinge machining
   capture(piece,data);
-  if(m.editionNumber && m.outfit && !m.outfit.side && data.solids){
+  if(m.editionNumber!==undefined && !m.site && m.outfit && !m.outfit.side && data.solids){
     // Generated covers use world-coordinate geometry. Report their physical datum,
     // not the translation component of a rotation about the cabinet top.
     data.point=piece.localToWorld(new Vector3(m.x,m.outfit.front+m.outfit.depth/2,m.y)).toArray().map(mm);

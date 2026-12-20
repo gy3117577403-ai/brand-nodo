@@ -1,3 +1,7 @@
+import {seatName,memberLocation} from "./window-attachment";
+import {originalPair} from "./base-rule-data";
+import {boardNames,faceTitle} from "./mount-faces";
+import {hostTitle} from "./mount-parents";
 import { rodNote } from "./ae-linkage";
 import { Fragment } from "react";
 import { ArrowLeftRight, ChevronRight, Layers3, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -32,31 +36,58 @@ import {sides} from "./outfit-layout";
 function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet}){
   const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
   const p=parts?.[0];
+  const titles:Record<string,string>={lid:"防雨顶板",left:"左固定板",right:"右固定板",one:"焊件 1",two:"焊件 2",
+    "window/front":"前窗","window/back":"后窗","window/left":"左窗","window/right":"右窗"};
+  const sites=Object.entries(r.mountEdition?.sites??{}).filter(([slot])=>
+    !slot.startsWith("window/")||parts?.some(p=>"window/"+p.side===slot)).map(([k,{placement:v}])=>
+    [(titles[k]??(r.perUnit>1?(Number(k)+1)+" 号":""))+"安装面",v.host?hostTitle(v.host):boardNames[v.board]+faceTitle(v)]);
+  const custom=!!sites.length;
+  const turn=(id?:string)=>sheet.rows.find(a=>!a.depth&&a.id===id)?.mountEdition?.moves?.[0]?.[5]??0;
+  const canopy=p?.kind==="weld"?p:r.fitting?.canopy;
   const inside=!r.depth?sheet.fixingPlan?.interior?.parts.filter(v=>v.item===r.id):undefined;
   const bars=!r.depth?sheet.fixingPlan?.crossbars?.parts.filter(v=>v.item===r.id):undefined;
   const door=sheet.fixingPlan?.innerDoor;
   const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
-  const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>sides[a.side!]).join("、"):
+  const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>a.seat?seatName(a.seat.side,turn(a.seat.host)):sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const explanation=r.innerFollower?"随内门板带入":r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ...(r.mountEdition?[["装配规则","V"+r.mountEdition.number+" · "+(sheet.spec.model==="AE-202"?"双门":sheet.spec.hinge==="left"?"单门左开":"单门右开")]]:[]),
+    ...sites,
+    ...(p?.kind==="base"&&!p.invalid?[["总成内含","底座焊件 1 × 1 · 底座焊件 2 × 1"],
+      ...(["one","two"] as const).map((role,i)=>{
+        const pair=p.members??originalPair,v=pair[role];
+        return ["焊件 "+(i+1),(r.mountEdition?.sites?.[role]?"自定义":memberLocation(pair.front===role,turn(r.id)))+
+          " · 窗口 "+v.windowWidth+" × "+v.windowHeight+" mm · 翻边 "+v.flange+" mm"];
+      })]:[]),
+    ...(p?.kind==="cover"?parts!.flatMap(panel=>{
+      const s=panel.seat;
+      return s&&!r.mountEdition?.sites?.["window/"+s.side]?[["焊件 "+(s.member==="one"?1:2)+" · "+seatName(s.side,turn(s.host)),
+        [panel.width,panel.height,panel.depth].join(" × ")+" mm"+(panel.issue?" · "+panel.issue:"")]]:[];
+    }):[]),
+    ...(canopy&&!canopy.invalid?[["总成内含","防雨顶板 × 1 · 顶盖固定板 × 2（左、右各 1）"],
+      ...(canopy.structure?.plates.map(q=>[q.role==="left"?"左固定板":"右固定板",
+        [q.length,q.width,q.height].join(" × ")+" mm · 侧边距 "+Number(q.edge.toFixed(3))+" mm"])??[])]:[]),
     ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
-    ...(bars?.length?[["柜内横装",bars.map(b=>crossLabel(b)+(b.issue?" · "+b.issue:"")).join("、")],
+    ...(!custom&&bars?.length?[["柜内横装",bars.map(b=>crossLabel(b)+(b.issue?" · "+b.issue:"")).join("、")],
       ["安装点","每件 4 处 · 476 × 25 mm · 固定支承待核，柜板不开孔"]]:[]),
-    ...(inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
+    ...(!custom&&inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
       inner.kind==="leaf"?["四窗","362 × 48 mm · 距顶 46 mm"]:["种焊定位",inner.studs.map(v=>v[2]).join(" / ")+" mm（距底）"]]:[]),
-    ...(inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],
+    ...(!custom&&inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],
       ...(r.code===kit.lamp?[["固定点","每件两处 · 间距 367 mm · 焊钉待核"]]:[])]:[]),
     ...(r.priceVersion?[["价格",money(r.price)+" / "+r.unit+" · "+r.basis+" · V"+r.priceVersion]]:[]),
+    ...(!custom&&r.mountEdition?.placement?.kind==="panel"&&r.mountEdition.placement.host?[
+      ["安装到",hostTitle(r.mountEdition.placement.host)],
+      ["父件实例",r.mountLink?.issue||r.mountLink?.instances?.map(a=>"第 "+(Number(a.frame.parent.split("/").at(-1))+1)+" 件").join("、")||"待定位"]
+    ]:[]),
     ...(r.depth?[["每套用量",r.factor+" "+r.unit]]:[]),
     ...(r.mode==="children"&&r.fee?[["每套加工费",money(r.fee)]]:[]),
     ...(explanation?[["带入依据",explanation]]:[]),
   ];
   return <details className="bom-row-detail">
-    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{fitted||r.specification||r.code}
+    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{custom?r.mountLink?.issue||sites.map(([k,v])=>k+" · "+v).join("、"):r.mountEdition?.placement?.kind==="panel"&&r.mountEdition.placement.host?r.mountLink?.issue||"装于 "+hostTitle(r.mountEdition.placement.host):fitted||r.specification||r.code}
       {r.modelStatus==="unmatched"?" · 模型待核对":""}</small></span></summary>
     <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
   </details>;

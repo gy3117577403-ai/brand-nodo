@@ -12,7 +12,7 @@ import {partTitle} from "./part-review-data";
 import {errorText} from "./standard-config";
 import {labels,type Subject,type Data} from "./mount-review";
 import {Location,tint,tones} from "./mount-directory-parts";
-import {groupItems,itemKey,modelCode,tidy,unique,type Directory,type Entry,type Type} from "./mount-directory-data";
+import {boardIds,groupItems,itemKey,modelCode,tidy,unique,type Directory,type Entry,type Type} from "./mount-directory-data";
 
 export type EditTarget={kind:Type;mode?:"add"|"assign"};
 type Props={data:Data;selected:EditTarget;list:Subject[];visible:Subject[];close:()=>void;change:(d:Directory)=>void};
@@ -42,8 +42,8 @@ export function DirectoryEditor({data,selected,list,visible,close,change}:Props)
     if(busy||leave)return;
     if(modifications)ask({run});else run();
   };
-  const assignments=d.links[kind];
-  const count=(id:string)=>unique(list.filter(s=>assignments[itemKey(s,kind)]===id).map(s=>s.item.id)).length;
+  const assignments=(key:string)=>isPlace?boardIds(d,key):[d.links.groups[key]];
+  const count=(id:string)=>unique(list.filter(s=>assignments(itemKey(s,kind)).includes(id)).map(s=>s.item.id)).length;
   const reset=(entry:Entry,action:Mode="edit")=>{
     set(entry);setMode(action);fail("");say("");target("");search("");mark([]);restrict("");
     if(form.current)form.current.scrollTop=0;
@@ -117,7 +117,7 @@ export function DirectoryEditor({data,selected,list,visible,close,change}:Props)
                   onCheckedChange={v=>check(allKeys,v===true)}/>
                 {[...choices].map(([id,rows])=>{
                   const p=rows[0].item,subset=unique(rows.map(s=>itemKey(s,kind)));
-                  const from=unique(subset.map(k=>entries.find(e=>e.id===assignments[k])?.name)).join("、");
+                  const from=unique(subset.flatMap(assignments).map(k=>entries.find(e=>e.id===k)?.name)).join("、");
                   return <Checkbox key={id} checked={checked(subset)}
                     label={partTitle(p)+(p.specification?.includes("钢")?" · "+p.specification:"")}
                     description={from+(isPlace?"　"+rows.map(r=>labels[r.scope]).join("、"):"")}

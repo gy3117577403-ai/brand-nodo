@@ -83,6 +83,8 @@ def boxes(sheet, parts, core):
     wanted = {(b["id"],b["index"]):b for b in cfg["boxes"]}
     for row in sheet["rows"]:
         definition = row.get("fitting") or {}
+        if row.get("mountEdition",{}).get("inTransit"):
+            continue
         if row.get("depth") or definition.get("template")!="box" or not definition.get("size"):
             continue
         rules = definition["rules"]

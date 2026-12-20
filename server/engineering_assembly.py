@@ -91,10 +91,11 @@ def selections(db, task, initial, saved, raw, *, saved_draft=False):
         custom = material_fittings.overrides(choice.get("fitOverrides"))
         need(not (custom and offset), "请只使用一种安装定位方式。")
         clean = {field: value for field, value in record.items()
-                 if field not in ("placement", "fitOverrides", "trialFit", "partId", "state", "note")}
+                 if field not in ("placement", "fitOverrides", "trialFit", "partId", "state", "note", "cabinetMount")}
         result.append({
             **clean, "perUnit": float(quantity) if by_length else int(quantity),
             "origin": "sales" if inherited and not offset and not custom else "engineering",
+            **({"cabinetMount": choice["cabinetMount"]} if choice.get("cabinetMount") is not None else {}),
             **({"fitOverrides": custom} if custom else {}),
             **({"placement": offset} if offset and any(offset.values()) else {}),
         })

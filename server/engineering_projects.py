@@ -290,6 +290,7 @@ def clean_draft(value):
              and type(part.get("perUnit")) in (int, float) and 0 < part["perUnit"] <= 10000,
              "草稿选配明细无效。")
         material_catalog.fittings.overrides(part.get("fitOverrides"))
+        ae_fixings.ae_outfit.cabinet_install(part, model)
     holes = openings.normalize(value.get("holes", []), keep_source=True, limit=hole_checks.DRAFT_LIMIT)
     options = choices.options(value.get("assemblyOptions"))
     return {"model": model, "doorHinge": side, "dimensions": {key: dimensions[key] for key in cabinet.DIMENSIONS},
@@ -587,6 +588,9 @@ def draft_inputs(db, row, task, active, draft):
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
     selected = assembly.selections(db, row, source_parts, previous, draft["parts"], saved_draft=True)
+    for part in selected:
+        if ae_fixings.ae_outfit.cabinet_install(part, draft["model"]):
+            need(task is None, "本柜试装仅用于独立工程，不能直接写入报价交接。")
     # Resolve archived rules from the server copy for both live preview and the final CAD job.
     if selected:
         prior = json.loads(row["draft"]).get("_mountRules", []) if "draft" in row.keys() and row["draft"] else []
@@ -610,7 +614,7 @@ def preview_assembly(db, company, member, reference, data):
     manual = hole_checks.active(draft)
     active = active_model(db, row, task)
     _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
-    material_catalog.validate_parts(db, company, proposal, parts)
+    material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")])
     original = {}
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
@@ -652,6 +656,10 @@ def preview_assembly(db, company, member, reference, data):
         answer["fitFindings"] = list(audit.gaps.values())
     if audit.rows:
         answer["holeFindings"] = list(audit.rows.values())
+    for part in parts:
+        if part.get("cabinetMount"):
+            answer["reviewPlate"] = ae_fixings.ae_outfit.review_plate(sheet, part["id"])
+            answer["trialIssues"] = ae_fixings.ae_outfit.installation_check(answer, part["id"])
     return answer
 
 
@@ -672,7 +680,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     baseline, orig, dims, proposal, selected = draft_inputs(db, row, task, active, draft)
     parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db,
                                boxes=(draft.get("fixingSettings") or {}).get("structure", {}).get("fastening", {}).get("boxes", ()))
-    material_catalog.validate_parts(db, row["company"], proposal, parts)
+    material_catalog.validate_parts(db, row["company"], proposal, [p for p in parts if not p.get("cabinetMount")])
     holes = hole_checks.active(draft)
     need(len(holes) <= hole_checks.CAD_LIMIT, "本次加工超过 300 孔，请停用部分孔位后继续。")
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)
@@ -717,6 +725,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             need(not sheet["warnings"], "请核对工程物料 BOM。" + " ".join(sheet["warnings"][:3]))
     else:
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
+    from mount_surfaces import guard_machining
+    guard_machining(sheet)
     with hole_checks.checking(proposal, draft) as audit:
         ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
         ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))

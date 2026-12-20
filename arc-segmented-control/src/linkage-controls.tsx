@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDownUp, ArrowUpDown, Check, RotateCcw } from "lucide-react";
-import { balancedLift, defaultLink, foamPath, mm, ranges, rodNote, type DimensionKey, type LinkSettings } from "./ae-linkage";
+import { automaticRod, balancedLift, defaultLink, foamPath, mm, ranges, rodNote, type DimensionKey, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Mount } from "./fitting-layout";
 import { Switch } from "./fitting-controls";
 import type { Plan } from "./assembly-layout";
@@ -42,7 +42,7 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
       const group=key.startsWith("hinge")?"hinges":key.startsWith("seal")?"seal":["inset","radius","corner","foam"].includes(key)?"foam":"rods";
       return group===page;
     });
-    patch(Object.fromEntries(entries));
+    patch({...Object.fromEntries(entries),...(page==="rods"?{topAutomatic:undefined,bottomAutomatic:undefined}:{})});
   }
   const field=(key:DimensionKey,label:string)=><NumberField key={key} field={key} value={c[key]} label={label} update={v=>patch({[key]:v})}/>;
   const geometryIssue=plan.mounts.find(m=>m.hardware==="hinge"&&m.issue)?.issue;
@@ -60,11 +60,16 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
           <button type="button" className="link-swap" onClick={()=>patch({reverse:!c.reverse})}>
             <ArrowDownUp/>互换上下杆</button>
         </div>
-        <Switch items={[["auto","自动适配"],["manual","手动指定"]]} label="锁杆长度" active={c.automatic?"auto":"manual"}
-          pick={v=>{if (v==="auto") patch({automatic:true}); else if(c.automatic)patch({automatic:false,
-            topLength:nextLength(1,c.topLength),bottomLength:nextLength(-1,c.bottomLength)});}}/>
-        <div className="link-grid">{c.automatic?<>{field("topGap","距门顶")}{field("bottomGap","距门底")}</>
-          :<>{field("topLength","上杆长度")}{field("bottomLength","下杆长度")}</>}</div>
+        {(["top","bottom"] as const).map(side=>{
+          const auto=automaticRod(c,side),top=side==="top",name=top?"上杆":"下杆";
+          const key=`${side}Length` as const;
+          return <div key={side}>
+            <Switch items={[["auto",name+"随动"],["manual",name+"固定"]]} label={name+"长度"} active={auto?"auto":"manual"}
+              pick={v=>{if((v==="auto")!==auto)patch({[`${side}Automatic`]:v==="auto",
+                ...(auto?{[key]:nextLength(top?1:-1,c[key])}:{})});}}/>
+            {auto?field(`${side}Gap`,top?"距门顶":"距门底"):field(key,name+"长度")}
+          </div>;
+        })}
         {note(lock?.issue || (!lock?"需一把 MS821 · 高于 800 mm 标配大锁":undefined))}
         {lock&&!rods.length&&!failures.length&&note("清单无联动锁杆")}
         {failures.map(f=><div key={f.row.id}>{note(f.row.code.slice(-3)+" · "+f.reason)}</div>)}
@@ -77,8 +82,8 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
           </button>
           {note(m.issue||rodNote(m.rod))}
         </div>)}
-        {c.automatic&&<details><summary>长度补偿</summary>
-          <div className="link-grid">{field("topExtra","上杆补偿")}{field("bottomExtra","下杆补偿")}</div></details>}
+        {(automaticRod(c,"top")||automaticRod(c,"bottom"))&&<details><summary>长度补偿</summary>
+          <div className="link-grid">{automaticRod(c,"top")&&field("topExtra","上杆补偿")}{automaticRod(c,"bottom")&&field("bottomExtra","下杆补偿")}</div></details>}
       </>:page==="seal"?<>
         <div className="link-title"><b>双门中缝</b><span>示意 · mm</span></div>
         <div className="link-grid">{seals.map(m=><button type="button" className="link-part" key={m.id}

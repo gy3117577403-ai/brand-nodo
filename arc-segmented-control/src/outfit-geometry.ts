@@ -1,6 +1,8 @@
 import * as T from "three";
 import type {Mount,Spec} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
+import {memberAt,faces} from "./window-attachment";
+import {originalPair} from "./base-rule-data";
 import {piercedPanel} from "./fitting-panel";
 
 type XY=[number,number];
@@ -29,6 +31,28 @@ function sheet(root:T.Group,outline:XY[],holes:T.Path[],thickness:number,pos:XYZ
   return mesh;
 }
 const half=Math.PI/2,flat:XYZ=[0,0,0];
+// The high-side relief and the lip radius are drawn in the same sketch frame
+// as the .02 print. Old editions keep their earlier straight cuts.
+function lipProfile(l:number,h:number,r:number,upper:boolean):XY[]{
+  if(!r||r>Math.min(l,h))return rect(l,h);
+  const arc=Array.from({length:13},(_,i):XY=>{
+    const a=-Math.PI/2+i*Math.PI/24;
+    return [l-r+r*Math.cos(a),r+r*Math.sin(a)];
+  });
+  const outline:XY[]=[[0,0],...arc,[l,h],[0,h]];
+  return upper?outline:outline.reverse().map(([x,y])=>[x,h-y]);
+}
+
+function sideProfile(d:number,notch:number,rise:number,h:number,low:number,t:number,r:number,upper:number):XY[]{
+  const x=d-notch;
+  const arc=(cx:number,cy:number,start:number,end:number)=>Array.from({length:13},(_,i):XY=>{
+    const a=start+(end-start)*i/12;
+    return [cx+r*Math.cos(a),cy+r*Math.sin(a)];
+  });
+  // A-A: relief at 230 from low end, lower R4.5, upper tangent near 21.07.
+  return [[0,0],...arc(x-r,r,-Math.PI/2,0),...arc(x+r,upper,Math.PI,Math.PI/2+Math.atan2(rise,d)),
+    [d,rise],[d,h-t],[0,low-t]];
+}
 const sign=[-1,1];
 const bores=(width:number,height:number,r:number)=>sign.flatMap(i=>sign.map(j=>circle(width/2+i*80,height/2+j*30,r)));
 
@@ -36,18 +60,26 @@ export function outfitMesh(m:Mount,spec:Spec){
   const root=new T.Group(),p=m.outfit!;
   root.userData.item=m.id;
   const {width:w,depth:d,height:h,pitchX:px,pitchY:py}=p;
-  const x0=(spec.width-w)/2,y0=p.front??(spec.depth+20-d)/2;
+  const x0=p.left??(spec.width-w)/2,y0=p.front??(spec.depth+20-d)/2;
   if(p.invalid)return root;
   if(p.kind==="base"){
-    // Four 2 mm sides, fixed 150×50 service openings and mitred returns on both edges.
+    // In the V1 assembly the low-depth wall and the right return are one L,
+    // and the high-depth wall and left return are the other. Attach identities
+    // before the parent pose is applied, so rotation never swaps the two IDs.
+    const pair=p.members??originalPair;
     for(let n=0;n<4;n++){
       const span=n%2?d:w, start:XYZ=[[x0,y0,-h],[x0+w,y0,-h],[x0+w,y0+d,-h],[x0,y0+d,-h]][n] as XYZ;
       const side=new T.Group();
       side.position.set(...start);side.rotation.z=n*half;root.add(side);
-      const wall=rect(span-4,h,2);
-      const window=polygon(rect(150,50,span/2-75,h/2-25));
-      sheet(side,wall,[window,...bores(span,h,2.1)],2,[0,2,0],[half,0,0]);
-      const rim:XY[]=[[2,2],[span-2,2],[span-50,50],[50,50]];
+      const key=memberAt(p,faces[n]);
+      side.userData.weldment=key;
+      const {flange:f,windowWidth:a,windowHeight:b}=pair[key];
+      side.userData.windowFace={name:faces[n],span,height:h,width:a,opening:b};
+      const wall=n%2?rect(span-4,h,2):rect(span,h);
+      const window=polygon(rect(a,b,(span-a)/2,(h-b)/2));
+      sheet(side,wall,[window,...bores(span,h,2.1)],2,[0,2,0],[half,0,0]).userData.feature="window/"+faces[n];
+      const relief=n%2 ? .15 : 0; // Short-edge mitre relief measured in both part meshes.
+      const rim:XY[]=[[2+relief,2],[span-2-relief,2],[span-f-relief,f],[f+relief,f]];
       for(const z of [0,h-2]){
         const squares=n%2||p.issue&&!(px>=100&&px<=w-100&&d-py>=20&&d-py<=80)?[]:
           sign.map(i=>polygon(rect(14,14,(span+i*px)/2-7,(d-py)/2-7)));
@@ -57,22 +89,50 @@ export function outfitMesh(m:Mount,spec:Spec){
   }else if(p.kind==="cover"){
     const n=["front","right","back","left"].indexOf(p.side!);
     const side=new T.Group();root.add(side);
-    side.position.set(spec.width/2,(spec.depth+20)/2,-m.baseHeight!/2);
+    const {frame}=p;
+    if(frame)side.position.set(frame.left+frame.width/2,frame.front+frame.depth/2,-m.baseHeight!/2);
+    else side.position.set(spec.width/2,(spec.depth+20)/2,-m.baseHeight!/2);
+    if(p.parent)root.userData.reviewPivot=side.position.clone();
     side.rotation.z=n*half;
-    sheet(side,rect(180,80),bores(180,80,3),1.5,[-90,-(n%2?spec.width-1:spec.depth-20)/2,-40],[half,0,0],"#b7c7d4");
+    // Original cover: R3 outside, Ø6 holes, the bore pattern stays at 160 × 60.
+    const r=Math.min(3,w/2,h/2),shape=new T.Shape();
+    shape.moveTo(r,0).lineTo(w-r,0).absarc(w-r,r,r,-half,0,false).lineTo(w,h-r)
+      .absarc(w-r,h-r,r,0,half,false).lineTo(r,h).absarc(r,h-r,r,half,Math.PI,false)
+      .lineTo(0,r).absarc(r,r,r,Math.PI,3*half,false);
+    if(w>166&&h>66)shape.holes=bores(w,h,3);
+    const cap=surface(side,new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:12}),"#b7c7d4");
+    cap.position.set(-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,-h/2);
+    cap.rotation.x=half;cap.userData.feature="cover/"+p.side;
   }else if(p.kind==="weld"){
-    const rise=h-25,angle=Math.atan2(rise,d),t=1.5,z=spec.height;
-    sheet(root,rect(w,Math.hypot(d,rise)),[],t,[x0,y0,z+25-t],[angle,0,0]);
-    for(const x of [x0,x0+w-t])
-      sheet(root,[[0,0],[d-45,0],[d-37,18],[d,h-25],[d,h-t],[0,25-t]],[],t,[x,y0,z],[half,0,half]);
+    const low=p.low??25,rise=h-low,angle=Math.atan2(rise,d),t=p.structure?.skin??p.skin??1.5,z=spec.height,notch=p.structure?.notch??45;
+    // Clip the sloped sheet to the nominal end planes, keeping its gauge normal
+    // to the roof. Rotating a flat rectangle around its underside overhangs the datum.
+    const drawn=p.structure?.schema===2;
+    const wall=drawn?t/Math.cos(angle):t;
+    if(drawn)sheet(root,[[0,low-wall],[d,h-wall],[d,h],[0,low]],[],w,[x0,y0,z],[half,0,half]);
+    else sheet(root,rect(w,Math.hypot(d,rise)),[],t,[x0,y0,z+low-t],[angle,0,0]);
+    const side:XY[]=drawn?sideProfile(d,notch,rise,h,low,wall,p.structure!.notchRadius!,p.structure!.notchCenter!):
+      [[0,0],[d-notch,0],[d-notch+8,18],[d,rise],[d,h-t],[0,low-t]];
+    for(const x of [x0,x0+w-t])sheet(root,side,[],t,[x,y0,z],[half,0,half]);
     for(const back of [false,true])
-      sheet(root,rect(w-2*t,25-t),[],t,[x0+t,y0+(back?d:t),z+(back?rise:0)],[half,0,0]);
-    for(const i of sign){
-      const x=spec.width/2+i*px/2, length=d-48;
+      sheet(root,rect(w-2*t,low-wall),[],t,[x0+t,y0+(back?d:t),z+(back?rise:0)],[half,0,0]);
+    if(p.structure)for(const q of p.structure.plates){
+      if(q.length<=0||q.width<=q.gauge||q.height<=q.gauge)continue;
+      const x=x0+q.left,y=y0+q.front,sw=q.slotWidth,sl=q.slotLength;
+      const holes=[q.localFirst,q.localFirst+q.pitch]
+        .filter(a=>a>sl/2&&a<q.length-sl/2&&q.slotX>sw/2&&q.slotX<q.width-sw/2&&sl<q.pitch)
+        .map(a=>polygon(rect(sw,sl,q.slotX-sw/2,a-sl/2)));
+      const upper=q.bearing==="top";
+      const base=sheet(root,rect(q.width,q.length),holes,q.gauge,[x,y,z+(upper?q.height-q.gauge:0)],flat,"#526d82");
+      const lip=sheet(root,lipProfile(q.length,q.height-q.gauge,q.radius??0,upper),[],q.gauge,
+        [x+(q.lip>0?q.width-q.gauge:0),y,z+(upper?0:q.gauge)],[half,0,half],"#526d82");
+      base.userData.support=lip.userData.support=q.role;
+    }else for(const i of sign){
+      const x=x0+w/2+i*px/2,length=p.supportLength??d-48,sy=y0+(d-length)/2,g=p.supportGauge??t;
       const holes=py>=30&&py<=length-27?sign.map(j=>polygon(rect(10.5,12.5,12.75,(length+j*py)/2-6.25))):[];
-      const support=sheet(root,rect(36,length),holes,t,[x-18,y0+24,z],flat,"#526d82");
-      const lip=sheet(root,rect(length,15.5),[],t,[x+(i>0?16.5:-18),y0+24,z+t],[half,0,half],"#526d82");
-      support.userData.support=lip.userData.support=true;
+      const support=sheet(root,rect(36,length),holes,g,[x-18,sy,z],flat,"#526d82");
+      const lip=sheet(root,rect(length,17-g),[],g,[x+(i>0?18-g:-18),sy,z+g],[half,0,half],"#526d82");
+      support.userData.support=lip.userData.support=(m.editionPose?.[5]===2?-i:i)<0?"left":"right";
     }
   }else{
     const z=spec.height,t=1.5,slant=Math.hypot(60,30),angle=Math.atan2(30,60);
@@ -108,7 +168,7 @@ export function positionOutfit(root:T.Group,m:Mount,split:boolean){
     adjustPose(root,m.editionPose);
   }
   if(split&&p.side)root.position.add(new T.Vector3(0,-60,0).applyAxisAngle(new T.Vector3(0,0,1),
-    half*["front","right","back","left"].indexOf(p.side)));
+    half*(["front","right","back","left"].indexOf(p.side)+(m.editionPose?.[5]??0))));
   for(const child of root.children)if(child.userData.support)child.position.z=Number(child.userData.start??=child.position.z)-(split?45:0);
 }
 

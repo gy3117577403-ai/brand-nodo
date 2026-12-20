@@ -39,7 +39,7 @@ function panel(local:T.Group,p:InnerPart,mesh:MeshData){
     const lock=new T.Path([...contour.values()].sort((a,b)=>phase(b)-phase(a)));
     lock.closePath();shape.holes.push(lock);
   }
-  metal(local,new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false}),"#d2e1ec");
+  metal(local,new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false}),"#d2e1ec").userData.innerSheet=true;
   for(const x of [t/2,w-t/2])box(local,x,h/2,(t+fold)/2,t,h,fold-t);
   for(const y of [t/2,h-t/2])box(local,w/2,y,(t+fold)/2,w-2*t-.4,t,fold-t);
 }

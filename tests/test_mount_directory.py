@@ -32,7 +32,7 @@ class DirectoryTests(unittest.TestCase):
         changes = self.db.total_changes
         data = self.current()
         self.assertEqual(data["links"]["groups"]["weld"], "roof")
-        self.assertEqual(data["links"]["places"]["weld@" + LEFT], "roof")
+        self.assertEqual(data["links"]["places"]["weld@" + LEFT], "top")
         stamp = reviews.index(self.db, COMPANY)["weld"][LEFT]["stamp"]
         row = dict(id="weld", scope=LEFT, stamp=stamp, dims=dict(width=600, height=800, depth=250))
         facts = directory.features(self.db, COMPANY, dict(cases=[row]))
@@ -72,14 +72,41 @@ class DirectoryTests(unittest.TestCase):
         added = self.edit("add", kind="places", name="前上方", targets=["AE-101"], color="rose")
         key = next(r["id"] for r in added["places"] if r["name"] == "前上方")
         updated = self.edit("assign", key, "places", keys=["weld@" + RIGHT])
-        self.assertEqual(updated["links"]["places"]["weld@" + LEFT], "roof")
+        self.assertEqual(updated["links"]["places"]["weld@" + LEFT], "top")
         self.assertEqual(updated["links"]["places"]["weld@" + RIGHT], key)
         with self.assertRaises(Problem):
             self.edit("edit", key, "places", name="前上方", targets=["AE-202"], color="sky")
         self.assertEqual(updated, self.current())
-        self.edit("merge", key, "places", to="topOut")
-        self.assertEqual(self.current()["links"]["places"]["weld@" + RIGHT], "topOut")
-        self.assertEqual(self.current()["links"]["places"]["weld@" + LEFT], "roof")
+        self.edit("merge", key, "places", to="back")
+        self.assertEqual(self.current()["links"]["places"]["weld@" + RIGHT], "back")
+        self.assertEqual(self.current()["links"]["places"]["weld@" + LEFT], "top")
+
+    def test_panel_links_and_previous_assignments(self):
+        from json import dumps
+        old = directory.defaults()
+        del old["placeVersion"]
+        old["places"] = [dict(id=k, name=n, color=c, targets=[], active=True)
+                         for k, n, c in directory.LEGACY_PLACES]
+        old["overrides"]["places"] = {"weld@" + RIGHT: "frame", "weld@" + LEFT: "seam"}
+        with self.db:
+            self.db.execute(directory.SCHEMA)
+            self.db.execute("INSERT INTO mount_review_directory VALUES(?,?,?,?)",
+                            (COMPANY, dumps(old), "test", "2026-01-01"))
+        before = reviews.index(self.db, COMPANY)
+        changes = self.db.total_changes
+        data = self.current()
+        self.assertEqual(self.db.total_changes, changes)
+        self.assertFalse({"柜顶", "柜底", "柜内", "侧板", "门板内侧", "顶板外侧"} &
+                         {r["name"] for r in data["places"]})
+        self.assertEqual(data["links"]["boards"]["weld@" + RIGHT], ["right"])
+        self.assertEqual(data["links"]["boards"]["weld@" + LEFT], ["top", "bottom"])
+        self.assertEqual(directory.supports("frame", "AE-202"), ["left", "right"])
+        with self.assertRaises(Problem):
+            self.edit("delete", "bottom", "places")
+        data = self.edit("reset", "top", "places", keys=["weld@" + LEFT])
+        self.assertEqual(data["links"]["boards"]["weld@" + LEFT], ["top"])
+        self.assertEqual(data["links"]["boards"]["weld@" + RIGHT], ["right"])
+        self.assertEqual(reviews.index(self.db, COMPANY), before)
 
     def test_stale_invalid_and_empty_group(self):
         initial = self.current()

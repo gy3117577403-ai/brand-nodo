@@ -1,6 +1,19 @@
 .fit-stage .lock-section { cursor:default; background:#f2f7fa;
   background-image:radial-gradient(#cfdde7 .75px,transparent .9px); background-size:18px 18px; }
 .fit-stage .lock-section[hidden],.fit-stage[data-lock-view=section] .fit-view-tools { display:none; }
+.fit-stage .fit-door-btn.ms821-actions { padding:3px; gap:2px; font-size:13px; }
+.fit-stage .ms821-actions button { min-height:30px; padding:5px 10px; }
+.fit-stage .ms821-actions > :first-child { width:82px; }
+.fit-stage .ms821-actions span { display:inline-flex; align-items:center; justify-content:center; gap:5px; color:var(--mr-sub,#476675); }
+.fit-stage .ms821-actions button:hover:enabled { background:var(--mr-mark,#edf5f5); color:var(--mr-ink,#126d70); }
+@container lockstage (max-width:610px) {
+  .fit-stage .ms821-actions button { padding:4px 8px; font-size:12px; }
+  .fit-stage .ms821-actions > :first-child { width:54px; }
+  .fit-stage .fit-door-btn.ms821-actions svg { display:none; }
+}
+@container lockstage (max-width:470px) {
+  .mr-scene .fit-stage .fit-door-btn.ms821-actions { top:53px; }
+}
 .fit-stage[data-lock-view=section] canvas:first-child { visibility:hidden; }
 .fit-stage[data-lock-view] .lock-legend { bottom:67px; max-width:calc(100% - 16px); }
 .fit-stage[data-lock-view] .fit-view-tools { top:50%; left:12px; bottom:auto; transform:translateY(-50%); flex-direction:column; }

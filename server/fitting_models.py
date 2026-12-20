@@ -257,12 +257,11 @@ def matrices(model, assembly, faces, structure):
         raise ValueError("装配基准计算失败") from exc
 
 
-def review(sheet, parts, *, audit):
-    """Run the same anchor, tolerance and overlap checks for preview and production requests."""
+def mount_findings(sheet, parts):
+    """Use the same anchor and overlap checks for a library release and project production."""
     rows = [r for r in sheet.get("rows", []) if not r.get("depth")]
     if not any((r.get("fitting") or {}).get("datum") for r in rows):
-        return
-    from engineering_hole_checks import fit_gap
+        return []
     try:
         job = dict(sheet=dict(sheet,rows=rows), parts=parts)
         proc = subprocess.run(["node",str(Path(__file__).with_name("ae-scene.cjs")),"--mount-check"],
@@ -271,10 +270,18 @@ def review(sheet, parts, *, audit):
         findings = json.loads(proc.stdout)
     except (subprocess.SubprocessError, OSError, ValueError):
         need(False, "装配核对没有完成，请检查三维服务并重试。", 409)
-    for item in findings:
+    return findings
+
+
+def review(sheet, parts, *, audit):
+    from engineering_hole_checks import fit_gap
+    for item in mount_findings(sheet, parts):
         option = dict(id=item["id"],index=item["index"])
         panel = dict(door="门板",back="背板",mount="安装板",left="左侧板",right="右侧板",
                      top="顶板",bottom="底板")[item["face"]]
+        host = ((item.get("offer") or {}).get("datum") or {}).get("host")
+        if host:
+            panel = host["name"] + " · " + host["label"]
         label = panel + " · " + item["issue"]
         accepted = fit_gap(dict(option=option, bounds=item["rect"], face=item["face"]),
                            label, item, item.get("other"))
