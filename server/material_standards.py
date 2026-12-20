@@ -384,6 +384,8 @@ def resolve(info, items, data, show_price, *, changes=None):
                  and not items[i]["standard"]["revision"] and active[i]}
     for i, owners in followers.items():
         pending[i].update(owners)
+    import mount_profiles
+    related = mount_profiles.graph(items, spec, pending, changes.get('assemblies')) if bom else {}
     groups = defaultdict(list)
     variants = defaultdict(list)
     while pending:
@@ -409,7 +411,12 @@ def resolve(info, items, data, show_price, *, changes=None):
                 warnings.append(name + " 同时命中多条用量规则。")
                 continue
             follow_leaf = key in posts and any(i in amounts for i in leaves)
-            if not hits and key not in selected and not follow_leaf:
+            paired = mount_profiles.required(related.get(key, ()), amounts)
+            auto = paired and not (hits or key in followers or key in posts or item["standard"]["revision"])
+            if auto and (not available(item, model, info) or item["measure"] != "piece" or
+                         any(r["version"] != item.get("version") for _,r,_ in related[key])):
+                auto = False
+            if not hits and key not in selected and not follow_leaf and not auto:
                 continue
             if not candidates and active[key]:
                 warnings.append(name + " 与柜体材质不匹配。")
@@ -422,7 +429,8 @@ def resolve(info, items, data, show_price, *, changes=None):
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
             if model == "AE-101" and item["code"] == fix.RING and not rule and not item["standard"]["revision"]:
                 qty = dict(type="fixed", value=2)
-            count = overrides.get(key, quantity(qty, spec, amounts) * (parent_count or 1))
+            required = sum(n for _,n in paired) if auto else quantity(qty, spec, amounts) * (parent_count or 1)
+            count = overrides.get(key, required)
             metre = item["measure"] == "metre"
             if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):
                 warnings.append(name + " 的用量或计量单位不匹配。")
@@ -438,6 +446,10 @@ def resolve(info, items, data, show_price, *, changes=None):
             if bom:
                 result.update(group=label, exclusive=bool(assigned and assigned["exclusive"]),
                               lockFollower=bool(parent_count))
+            if paired:
+                result["companions"] = [dict(id=k, count=n) for k,n in paired]
+                if auto and key not in selected:
+                    result.update(manual=False)
             if follow_leaf:
                 result.update(innerFollower=True, manual=False)
             if show_price:
@@ -445,6 +457,7 @@ def resolve(info, items, data, show_price, *, changes=None):
                 result.update(price=price, subtotal=None if price is None else
                               str((Decimal(price) * Decimal(str(count))).quantize(Decimal(".0001"), ROUND_HALF_UP)))
             rows[key] = result
+    mount_profiles.conflicts(related, items, amounts, warnings)
     if any(i in amounts for i in leaves):
         for code in inner.POSTS:
             if sum(items[i]["code"] == code for i in amounts) != 1:

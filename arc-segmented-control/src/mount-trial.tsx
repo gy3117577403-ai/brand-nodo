@@ -20,14 +20,14 @@ import {RoofLabels,type RoofHandles} from "./mount-roof-labels";
 import type {Parameters} from "./mount-parameter-data";
 import {errorText} from "./standard-config";
 
-type TrialSheet=Sheet & {followerCheck?:{token:string;issue:string};baseCheck?:BaseCheck;repair?:string;boards?:import("./mount-registry").Binding[];support?:import("./mount-placement").Support;trialCheck?:string;trialIssues?:string[];scopePlan?:import("./material-management").Proposal["plan"];reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]};
+type TrialSheet=Sheet & {profileCheck?:import("./profile-geometry").Verification;followerCheck?:{token:string;issue:string};baseCheck?:BaseCheck;repair?:string;boards?:import("./mount-registry").Binding[];support?:import("./mount-placement").Support;trialCheck?:string;trialIssues?:string[];scopePlan?:import("./material-management").Proposal["plan"];reviewPlate?:{width:number;depth:number;clearance:number;conflicts:number[]};
   reviewView?:import("./part-review-data").ReviewView};
 export type Trial={sheet:TrialSheet;plan:Plan;pieces:Mount[];problem:string};
-export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes,publishPreview=false,parameters?:Parameters,restore?:number,sampleParent?:import("./mount-parents").ParentSample,plinth?:BaseInput,surface?:{target:import("./surface-sites").Target;bare:boolean},followers?:import("./ae-linkage").DriveSettings){
+export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes,publishPreview=false,parameters?:Parameters,restore?:number,sampleParent?:import("./mount-parents").ParentSample,plinth?:BaseInput,surface?:{target:import("./surface-sites").Target;bare:boolean},followers?:import("./ae-linkage").DriveSettings,profile?:{profile:import("./profile-geometry").Profile;samples:Dims[]}){
   const [retry,again]=useState(0);
   const previousDrive=useRef<Trial|undefined>(undefined);
   const sceneKey=JSON.stringify([s.key,s.entry.stamp,dims,retry]);
-  const token=JSON.stringify([sceneKey,s.tryScope&&!publishPreview?null:viewRevision(s),previewMoves,publishPreview,parameters,restore,sampleParent,plinth,surface,followers]);
+  const token=JSON.stringify([sceneKey,s.tryScope&&!publishPreview?null:viewRevision(s),previewMoves,publishPreview,parameters,restore,sampleParent,plinth,surface,followers,profile]);
   // A size change may take a round trip. Only reuse the canvas for the
   // identical material, scope and edition, never its save token or verdict.
   const positionKey=JSON.stringify([s.key,s.entry.stamp,viewRevision(s),previewMoves,restore,surface?.target]);
@@ -39,7 +39,7 @@ export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMove
     const timer=setTimeout(async()=>{
       try{
         const sheet:TrialSheet=s.project?await s.project.preview(s.item,previewMoves??{},request.signal):
-          await materialRequest<TrialSheet>("mount-trial",followers?{...identity(s),dims,operation:"followers",followers,previewMoves}:surface?{...identity(s),dims,operation:"surface",sampleParent,...surface}:plinth?{...identity(s),dims,operation:"baseRule",...plinth}:
+          await materialRequest<TrialSheet>("mount-trial",profile?{...identity(s),dims,operation:"profile",...profile}:followers?{...identity(s),dims,operation:"followers",followers,previewMoves}:surface?{...identity(s),dims,operation:"surface",sampleParent,...surface}:plinth?{...identity(s),dims,operation:"baseRule",...plinth}:
             {...identity(s),dims,previewMoves,publishPreview,parameters,restore,sampleParent,placementTools:!s.tryScope},request.signal);
         if(request.signal.aborted)return;
         const plan=planAssembly(sheet,items);
@@ -52,14 +52,14 @@ export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMove
         if(sheet.support)lastPosition.current={key:positionKey,data};
         set({token,sceneKey,linked:!!previewMoves,data});
       }catch(e){if(!request.signal.aborted)set({token,error:errorText(e)});}
-    },followers?150:parameters?115:s.tryScope&&previewMoves?0:70);
+    },profile?230:followers?150:parameters?115:s.tryScope&&previewMoves?0:70);
     return ()=>{request.abort();clearTimeout(timer);};
   },[token,items]);
   const result=response?.token===token?response:undefined;
   const trial=result?.data;
   // Keep just the previous canvas while the linked positions are recalculated.
   // Buttons and review results always require the response for this request.
-  const retain=followers||s.item.modelCode?.startsWith("JN-MS821-")||surface||plinth||s.entry.template||response?.sceneKey===sceneKey||s.tryScope&&parameters;
+  const retain=profile||followers||s.item.modelCode?.startsWith("JN-MS821-")||surface||plinth||s.entry.template||response?.sceneKey===sceneKey||s.tryScope&&parameters;
   const prior=!result&&retain?response?.data??previousDrive.current:
     result?.error&&followers?previousDrive.current:undefined;
   const held=!trial&&lastPosition.current?.key===positionKey?lastPosition.current.data:undefined;

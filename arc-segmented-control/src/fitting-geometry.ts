@@ -44,9 +44,17 @@ function pin(group: T.Object3D, x: number, y: number, z: number, r: number, h: n
   if (upright) mesh.rotation.x = Math.PI/2;
   return mesh;
 }
+import {coordinate,featureOverlay} from "./profile-geometry";
+
 function geometry(part: MeshData["parts"][number], rod?:Mount) {
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(part.vertices!.flat(), 3));
+  if(rod?.pose?.profile){
+    const pos=g.getAttribute("position");
+    for(const s of rod.pose.profile.stretch){
+      for(let i=0;i<pos.count;i++)pos.setComponent(i,s.axis,coordinate(pos.getComponent(i,s.axis),s));
+    }
+  }
   if (rod?.rod||rod?.siteRod) {
     const pos=g.getAttribute("position");
     for (let i=0;i<pos.count;i++) pos.setX(i,axialPosition(pos.getX(i),rod.material.code,rod.siteRod??rod.h));
@@ -339,6 +347,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   if (lock && m.material.modelCode?.startsWith("JN-MS821-")) local.position.y = -center.y;
   if (lock) prepareDrive(root,local,m,spec);
   if (m.pose) {
+    featureOverlay(root,m.pose);
     local.position.fromArray(m.material.fitting!.datum!.pin).negate();
     root.userData.item=m.id;
     return root;

@@ -17,11 +17,13 @@ type Source={kind:"mesh"|"rail"|"weld"|"base";bounds?:[Size,Size];asset:string};
 export type HostOffer=Source&Pick<ParentChoice,"id"|"name"|"version"|"digest"|"count">&{faces:FaceChoice[]};
 export type ParentRule=Source&ParentChoice&{plane:FaceChoice};
 export type Frame=PlaneData&{surface:Surface;parent:string;side:"inside"|"outside";depth:number;path:string[];point?:[number,number]};
-export type LinkResult={seats?:Record<string,Pick<NonNullable<Mount["pose"]>,"at"|"rotation"|"rect"|"surface">&{hand:Hand;parent?:string}>;sites?:string[];issue?:string;instances?:{hand:Hand;frame:Frame}[]};
+export type LinkResult={seats?:Record<string,Pick<NonNullable<Mount["pose"]>,"at"|"rotation"|"rect"|"surface">&{hand:Hand;parent?:string}>;sites?:string[];issue?:string;instances?:{hand:Hand;frame:Frame;profile?:import("./profile-geometry").Reading}[]};
 export const modes={single:"指定实例",each:"每件一个",top:"最上方",bottom:"最下方"};
 export const hostTitle=(h:ParentChoice)=>h.name+" · "+h.label+(h.mode!=="single"?" · "+modes[h.mode]:h.count>1?" · "+(h.index+1)+" 号":"");
 const vec=(p:Size)=>new Vector3(...p);
 const plane=(origin:Size,u:Size,v:Size,n:Size,width:number,height:number):PlaneData=>({origin,u,v,n,width,height});
+
+import {deform} from "./profile-geometry";
 
 // The geometry reference is local to the ORIGINAL parent mesh. A change of its
 // own registration moves the mesh and every child together. Never keep a world
@@ -73,6 +75,17 @@ function parentFrame(parent:Mount,link:ParentRule,s:Spec):Frame|undefined{
   root.updateMatrixWorld(true);
   const matrix:Matrix4=p&&parent.site&&!canopy?seatMatrix(parent):local.matrixWorld;
   const dir=(axis:Size)=>vec(axis).transformDirection(matrix);
+  const changes=parent.pose?.profile?.stretch;
+  if(changes?.length&&link.kind==="mesh"){
+    // Keep a child on the same physical face. A warped/non-planar support needs re-selection.
+    const map=(x:number,y:number)=>vec(deform(vec(face.origin).addScaledVector(vec(face.u),x)
+      .addScaledVector(vec(face.v),y).toArray(),changes));
+    const o=map(0,0),du=map(face.width,0).sub(o),dv=map(0,face.height).sub(o);
+    const w=du.length(),h=dv.length();
+    if(!w||!h||Math.abs(du.dot(dv))>1e-8*w*h||Math.abs(du.dot(vec(face.n)))>1e-8*w||
+       Math.abs(dv.dot(vec(face.n)))>1e-8*h||map(face.width,face.height).distanceTo(o.clone().add(du).add(dv))>1e-7)return;
+    face={...face,origin:o.toArray(),width:w,height:h,u:du.normalize().toArray(),v:dv.normalize().toArray()};
+  }
   const origin=vec(face.origin).applyMatrix4(matrix),u=dir(face.u),v=dir(face.v),n=dir(face.n);
   if(link.reverse)n.negate();
   const surface=parent.pose?.surface??(p?p.face:parent.interior?.position.face??"door");

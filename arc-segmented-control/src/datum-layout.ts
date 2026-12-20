@@ -1,3 +1,4 @@
+import {projectHoles,resizeBounds,type Profile,type Resolved} from "./profile-geometry";
 import interfaces from "./cabinet-interfaces.json" with {type:"json"};
 import {Box3, Matrix4, Quaternion, Vector3} from "three";
 import type {Hand, Mount, Rule, Size, Spec} from "./fitting-layout";
@@ -7,12 +8,14 @@ export const surfaces=Object.fromEntries(Object.entries(types).map(([id,b])=>[id
 export const templates = {fixed:"板面固定",through:"穿板安装",axis:"同轴安装",pair:"两点连接"};
 export type Surface = keyof typeof surfaces;
 export type Datum = {
+  profile?:Profile;
   surface:Surface; mode:keyof typeof templates; pin:Size; normal:Size; offset:number; pitch:number;
   host?:import("./mount-parents").ParentRule;
   fit?:{extend?:boolean;edge:boolean;clearance:number;contain:boolean};
   checkPlate?:boolean; end?:Size; to?:Rule; diameter?:number; bore?:number; depth?:number; twist:number;
 };
 export type MountPose = {
+  profile?:Resolved;
   surface:Surface; at:Size; rotation:[number,number,number,number]; target?:Size;
   mismatch?:number; span?:number; width:number; height:number; x:number; y:number;
   rect:[number,number,number,number]; issue:string;
@@ -70,7 +73,9 @@ export function solveMount(s:Spec,d:Datum,r:Rule,bounds:[Size,Size],index=0):Mou
   const next=d.mode==="pair"&&d.to&&d.end?position(d.to):undefined;
   const src=next?V(...d.end!).sub(pin):a,dst=next?next.point.clone().sub(point):normal;
   const mismatch=next?dst.length()-src.length():undefined;
-  let issue="";
+  const custom=d.profile&&resizeBounds(d.profile,bounds,d.pin,s,width,height);
+  if(custom)bounds=custom.bounds;
+  let issue=custom?.issue??"";
   if((d.mode==="axis"||d.mode==="through")&&d.diameter&&d.bore&&d.bore<d.diameter)
     issue="配合孔小于轴径 "+Number((d.diameter-d.bore).toFixed(3))+" mm";
   if(d.mode==="through"&&(d.depth??0)-d.offset<t-.001)issue||="穿入深度不足，板厚 "+t+" mm";
@@ -133,7 +138,15 @@ export function solveMount(s:Spec,d:Datum,r:Rule,bounds:[Size,Size],index=0):Mou
     },0);
     if(d.depth-d.offset>forward+.001) issue||="穿入深度超出零件轴向长度";
   }
-  return {surface:f?.surface??d.surface,at:point.toArray(),target:next?.point.toArray(),span:next?dst.length():undefined,
+  let profile:Resolved|undefined;
+  if(d.profile&&custom){
+    const {marks,issue:bad}=projectHoles(d.profile,rect,width,height);
+    issue||=bad;
+    const inverse=rotation.clone().invert();
+    profile={spans:custom.spans,stretch:custom.stretch,marks,
+      u:u.clone().applyQuaternion(inverse).toArray(),v:v.clone().applyQuaternion(inverse).toArray()};
+  }
+  return {profile,surface:f?.surface??d.surface,at:point.toArray(),target:next?.point.toArray(),span:next?dst.length():undefined,
     rotation:rotation.toArray(),x,y,width,height,mismatch,rect,issue,anchorShift,adjusted};
 }
 export function mountLabelOf(m:Mount){

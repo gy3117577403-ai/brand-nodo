@@ -10,7 +10,8 @@ export type Price = string | null;
 export type BomRow = {
   modelAsset?:string;
   mountLink?:import("./mount-parents").LinkResult;
-  mountEdition?:{sites?:import("./surface-sites").Sites;inTransit?:boolean;placement?:import("./mount-placement").Placement;number:number;revision:number;count:number;native?:boolean;moves:import("./review-pose").Changes};
+  companions?:{id:string;count:number}[];
+  mountEdition?:{profile?:import("./profile-geometry").Profile;sites?:import("./surface-sites").Sites;inTransit?:boolean;placement?:import("./mount-placement").Placement;number:number;revision:number;count:number;native?:boolean;moves:import("./review-pose").Changes};
   id: string; kind: ModelKind; path: string; depth: number; name: string; code: string;
   measure: string; unit: string; perUnit: number; quantity: number; factor: number;
   specification: string; modelCode: string; modelVersion?: number; modelStatus: string; drawing: string; material: string;

@@ -204,6 +204,8 @@ def review(db,company,data,roots,actor=None,now=None):
     clean={k:v for k,v in moves.items() if any(v)}
     need(not any(clean.get("0",editions.ZERO)[2:5]), "底座须贴合底板外侧，仅支持平移和绕竖轴旋转。")
     edition=dict(number=active["number"]+1,version=case["version"],moves=clean,count=1,plinth=deepcopy(r))
+    import mount_profiles
+    mount_profiles.preserve(edition, active)
     if active.get("sites"):
         edition["sites"]=deepcopy(active["sites"])
     sheet=reviews.build(db,company,key,scope,dims,edition,covers=selection)
@@ -273,16 +275,18 @@ def review(db,company,data,roots,actor=None,now=None):
             detail["memberChanges"]=modified
     else:
         need(not changed and not changing_cover, "请先保存或撤销修改。")
+        if action in ("member", "confirm"):
+            detail["drawingMatch"] = diff == {}
         if action=="member":
             role=data.get("member")
             need(role in ("one","two") and mesh and drawing and sources[role], "缺少匹配的焊件和总成原始资料。")
-            need(not diff, "当前规格与原图存在差异，请先核对。")
+            need(diff == {}, "请在柜宽 500、柜深 250 mm 的原规格核对并消除图纸差异。")
             need(role not in checked, "此规格已核对。",409)
             # Append a scoped acknowledgement. Never replace the parent verdict.
             detail.update(kitChange=True, memberCheck=dict(role=role,number=active["number"],proof=proof))
         elif action=="confirm":
             need(mesh and drawing, "缺少匹配的原模型或总装图，不能确认。")
-            need(not diff, "当前规格与原图存在差异，请先核对。")
+            need(diff == {}, "请在柜宽 500、柜深 250 mm 的原规格核对并消除图纸差异。")
             detail["state"]="confirmed"
             release=next((log for log in case["history"] if log.get("edition")==active and log["matches"]),None)
             if release:

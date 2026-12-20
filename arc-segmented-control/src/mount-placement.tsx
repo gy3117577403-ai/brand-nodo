@@ -99,7 +99,7 @@ function preview(trial:Trial,m:Mount,offer:Support,p:Draft){
     const rule:Rule={...m.rule,frame:undefined,face:p.board==="door:left"?"left":p.board==="door:right"?"right":spec.hinge,
       side:p.inside?"inside":"outside",across:p.layout.across,vertical:p.layout.vertical,x:p.x,y:p.y,turn:p.turn};
     const fitting={...m.material.fitting!,...(canopy?{canopy,size:offer.bounds[1],revision:0,rules:{}}:{}),
-      template:"panel" as const,datum:{...seatDatum(offer.datum,offer.bounds,p.layout),surface},
+      template:"panel" as const,datum:{...seatDatum(offer.datum,offer.bounds,p.layout),surface,profile:m.material.fitting?.datum?.profile},
       bounds:offer.bounds,digest:offer.digest};
     candidate=pose(spec,{...m.material,fitting},canopy?offer.bounds[1]:m.size,rule,m.index);
     const others=mounts.filter(x=>x.material.id!==m.material.id);

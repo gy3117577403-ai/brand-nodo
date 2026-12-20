@@ -21,7 +21,54 @@ const {advance,positions,collapse,reveal,nextLevel}=await import("../arc-segment
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {defaultFixing}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {exportList}=await import("../arc-segmented-control/src/explosion-export.ts");
+const {coordinate,resizeBounds,projectHoles,drawingFrame}=await import("../arc-segmented-control/src/profile-geometry.ts");
 hook.deregister();
+
+test("随动段保留两端，孔组基准随投影更新并报告越界",()=>{
+  const dim={axis:0,source:"width",value:-500,ends:10,step:{by:"width",cut:650,value:-490}};
+  const bounds=[[0,0,0],[100,60,5]];
+  const rule={sizes:[dim],links:[],holes:[]};
+  const resolve=width=>resizeBounds(rule,bounds,[50,30,0],{width},500,700);
+  assert.equal(resolve(649).spans[0],149);
+  const right={model:"AE-101",hinge:"right"};
+  assert.deepEqual(drawingFrame("left","right",right),{face:"right",flipX:true,flipY:false});
+  assert.deepEqual(drawingFrame("mount","right",right),{face:"mount",flipX:true,flipY:false});
+  assert.deepEqual(drawingFrame("top","right",right),{face:"top",flipX:true,flipY:true});
+  assert.deepEqual(drawingFrame("door","right",{model:"AE-202"}),{face:"door_right",flipX:true,flipY:false});
+  const part=resolve(650),stretch=part.stretch[0];
+  assert.equal(part.spans[0],160);
+  assert.equal(coordinate(50,stretch),50);
+  assert.equal(coordinate(10,stretch)-coordinate(0,stretch),10);
+  assert.equal(coordinate(100,stretch)-coordinate(90,stretch),10);
+  assert.match(resolve(510).issue,/保留量/);
+  const slot={type:"rect",width:10,height:5,x:10,y:12,across:"right",vertical:"top",nx:2,ny:2,dx:30,dy:20,points:[]};
+  const layout=h=>projectHoles({...rule,holes:[h]},[21,23,181,83],200,100);
+  assert.deepEqual(layout(slot).marks.map(p=>[p.x,p.y]),[[171,71],[171,51],[141,71],[141,51]]);
+  assert.match(layout({...slot,x:-50}).issue,/超出/);
+  assert.match(layout({...slot,x:20,type:"polygon",points:[[-17,0],[18,0],[18,5]]}).issue,/重叠/);
+});
+
+test("装配核对独立验证自定义孔组，缺少尺寸快照或导入轮廓不能升格",t=>{
+  const h={type:"circle",width:2,height:2,across:"center",vertical:"center",x:2,y:0,nx:2,ny:1,dx:4,dy:0,points:[]};
+  const profile={sizes:[{axis:0,source:"fixed",value:14,ends:1,step:null}],holes:[h],links:[]};
+  const r=record("new","new","panel",[10,10,7]);
+  r.fitting.bounds=[[-5,-5,0],[5,5,7]];
+  r.fitting.rules["AE-101"]={enabled:true,face:"right",side:"outside",turn:0,across:"center",vertical:"center",x:0,y:0};
+  r.fitting.datum={mode:"fixed",surface:"door",normal:[0,0,1],pin:[0,0,0],offset:0,pitch:0,twist:0,profile};
+  const sheet=sample("AE-101",[[r]]),row=sheet.rows[0];
+  row.mountLink={instances:[{profile:{spans:[14,10,7],holes:2}}]};
+  row.mountEdition={number:2,revision:3,moves:{},profile};
+  const f=fixture(t,sheet),m=f.plan.mounts[0];
+  const holes=m.pose.profile.marks.map(({x,y},i)=>({face:"door",id:"P"+i,type:"circle",diameter:2,
+    u:595-x,v:y,anchor:"left",anchorV:"bottom",sourceId:"drawing",sourceContourId:i}));
+  assert.equal(f.check()[0].result,"规则一致");
+  const match=f.check({holes})[0];
+  assert.ok(match.evidence,match.reason);
+  assert.equal(match.result,"规则一致");
+  assert.equal(f.check({holes:[holes[0],{...holes[1],diameter:3}]})[0].result,"孔位不符");
+  delete row.mountLink;
+  assert.equal(f.check({holes})[0].result,"待确认");
+});
 
 const mesh={parts:[{vertices:[[-5,-5,0],[5,-5,0],[0,5,0],[0,5,7]],triangles:[[0,1,2],[1,2,3]]}]};
 function record(code,modelCode="AE-PUR-"+code,template="panel",size=null){
@@ -283,14 +330,16 @@ test("AE-101 · 防雨顶先整体抬升，再拆支架，只有一条配料",t=
     height:54.63,front:0,pitchX:559,pitchY:170,issue:"",points:[]};
   sheet.fixingPlan={stations:[],settings:defaultFixing,wrap:1.5,outfit:{parts:[roof]}};
   const f=fixture(t,sheet),c=f.input(),rows=checkAssembly(c),tree=assemblyTree(f.plan.spec,c.reading,rows);
-  const cover=tree.nodes.get(itemId(rows[0])),support=tree.nodes.get("supports/"+rows[0].key);
+  const cover=tree.nodes.get(itemId(rows[0]));
+  const supports=["left","right"].map(side=>tree.nodes.get("support/"+side+"/"+rows[0].key));
   assert.equal(rows.length,1);assert.equal(cover.parent.name,"防雨顶总成");
-  assert.equal(cover.surfaces.length+support.surfaces.length,rows[0].instance.surfaces.length);
+  for(const support of supports)assert.ok(support?.surfaces.length&&support.parent===cover.parent);
+  assert.equal(cover.surfaces.length+supports.flatMap(u=>u.surfaces).length,rows[0].instance.surfaces.length);
   const p=new Map([[tree.root.id,1]]);
   const first=positions(tree,p,1);
-  assert.ok(first.get(cover).z>0&&first.get(cover).equals(first.get(support)));
+  assert.ok(first.get(cover).z>0&&supports.every(u=>first.get(cover).equals(first.get(u))));
   p.set(cover.parent.id,1);
-  assert.ok(positions(tree,p,1).get(support).z<first.get(support).z);
+  assert.ok(supports.every(u=>positions(tree,p,1).get(u).z<first.get(u).z));
 });
 test("MS821 · 按冻结的锁轴、锁杆和所属门扇核对，子件与父件分别报警",t=>{
   const sheet=sample("AE-101",[[large],[record("30199000155")],[record("30199000156")]]);

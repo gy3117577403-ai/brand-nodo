@@ -33,7 +33,9 @@ def releases(db, company):
                          ORDER BY revision DESC""", (company,))
     for item, scope, rev, stamp, raw in rows:
         record = json.loads(raw)
-        if record["state"] == "confirmed" or record.get("placementChange") or record.get("kitChange") or record.get("baseChange") or record.get("poseChange") or record.get("followerChange"):
+        changes = ("placementChange", "kitChange", "baseChange", "poseChange",
+                   "followerChange", "profileChange", "parameterRelease")
+        if record["state"] == "confirmed" or any(record.get(k) for k in changes):
             yield key_of(scope, item), rev, stamp, record["edition"]
 
 
@@ -42,10 +44,11 @@ def current(db, company):
     cases = None
     for key, rev, stamp, _ in releases(db, company):
         if cases is None:
-            from mount_reviews import subjects
-            cases = subjects(db, company)
+            from mount_reviews import index
+            cases = index(db, company)
         scope, item = key.split("|")
-        if stamp == cases.get(item, {}).get(scope, {}).get("stamp"):
+        case = cases.get(item, {}).get(scope, {})
+        if stamp == case.get("stamp") and not case.get("blocked"):
             result.setdefault(key, rev)
     return result
 
@@ -58,7 +61,13 @@ def project(db, company, base, chosen=None):
     if requested:
         valid = {k for k, rev, _, _ in releases(db, company) if requested.get(k) in (0,rev)}
         need(valid == set(requested), "安装规则版本不存在，请重新选择。", 409)
+        from mount_reviews import index
+        cases = index(db, company)
         for k, rev in requested.items():
+            if rev and policy.get(k) != rev:
+                scope, item = k.split("|")
+                need(not cases.get(item, {}).get(scope, {}).get("blocked"),
+                     "该装配规则已标记问题，请重新选择。",409)
             if rev:
                 policy[k] = rev
             else:

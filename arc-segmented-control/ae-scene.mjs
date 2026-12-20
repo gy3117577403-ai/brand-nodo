@@ -1,5 +1,9 @@
 import {readFileSync,writeFileSync} from "node:fs";
 import {Mesh,Vector3} from "three";
+import {jointGeometry} from "./src/hinge-geometry";
+import {rememberPiece,readAssembly} from "./src/explosion-scene";
+import {checkAssembly,installationResult} from "./src/explosion-check";
+import {lockDoors,disposeTree} from "./src/fitting-geometry";
 import {planAssembly,assemblySide,fixedToBody} from "./src/assembly-layout";
 import {accessory,locate,enclosure,sealPaths} from "./src/fitting-geometry";
 import {drive} from "./src/lock-rig";
@@ -11,12 +15,73 @@ import {buildRig} from "./src/control-rig";
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
 import {solveMount} from "./src/datum-layout";
 import {Matrix4,Quaternion} from "three";
-if(process.argv[2]==="--mount-check"||process.argv[2]==="--mount-links"){
-  const {sheet,parts}=JSON.parse(readFileSync(0,"utf8"));
+// Resolve only the requested SKU, including every occurrence. A calculation is
+// not a physical inspection and does not produce an approval or a cut operation.
+function trialPlan(sheet,parts=[]){
   const core=sheet.structurePlan,link=sheet.linkage?.settings;
   const records=sheet.rows.filter(r=>!r.depth).map(r=>({...r,version:r.modelVersion,meshUrl:r.modelAsset?"model":""}));
   const config=link&&{...link,fixing:sheet.fixingPlan?.settings??link.fixing};
-  const {mounts,checks}=planAssembly(sheet,records,parts,false,core?.gauge?.door,config,undefined,[],true);
+  return planAssembly(sheet,records,parts,false,core?.gauge?.door,config,undefined,[],true);
+}
+function conflict(m,mounts){
+  if(!m.pose)return "";
+  const other=mounts.find(b=>(!b.hardware||b.direction)&&m.rule.frame?.parent!==b.id&&
+    b.rule.frame?.parent!==m.id&&overlaps(m,b));
+  return other?"与"+other.material.name+"投影重叠":"";
+}
+// Read one catalog model per value, using only server-resolved asset paths.
+// Use the original (closed) assembly. Explosion travel never enters a measurement.
+const cache=new Map();
+function measureFeatures(sheet,key,plan,path,group){
+  if(!path||!group.length)return [];
+  if(!cache.has(path))cache.set(path,read(path));
+  const model=cache.get(path),assets={[key]:model};
+  const {base,doors}=enclosure(plan.spec,undefined,true,true,true);
+  try{
+    const pieces=new Map();
+    if(group.some(m=>m.hardware==="hinge"))jointGeometry(base,doors,plan.spec,group,false);
+    for(const m of group){
+      const object=accessory(model,m,plan.spec),piece={object,mesh:model,shape:""};
+      (fixedToBody(m)?base:doors[m.hand]).add(object);
+      locate(object,m,plan.spec,false);rememberPiece(piece,m);pieces.set(m.id,piece);
+    }
+    lockDoors(base,doors,plan.spec,plan.mounts,[]);
+    const lines=checkAssembly({plan,sheet,items:[],paused:[],errors:{},assets,reading:readAssembly(base,doors,pieces,false)});
+    return lines.filter(l=>l.row?.id===key).map(l=>({
+      index:(l.mount?.index??0)+1,state:installationResult(l),reason:l.reason,
+      items:l.audit?.items.map(a=>({label:a.title,state:a.state,reading:a.reading}))??[]
+    }));
+  }finally{disposeTree(base);}
+}
+function inspect({sheet,key,path}){
+  try{
+    const plan=trialPlan(sheet),{mounts,checks}=plan;
+    const group=mounts.filter(m=>m.material.id===key),problems=checks.filter(q=>q.row.id===key).map(q=>q.reason);
+    const ids=new Set(),parts=[];
+    for(const m of group){
+      if(ids.has(m.id))problems.push("同型号实例标识重复");
+      ids.add(m.id);
+      const {pose}=m,at=pose?.at;
+      if(at&&!at.every(Number.isFinite))problems.push("安装基准无效");
+      const issue=m.issue||pose?.issue||m.outfit?.warning||m.collision&&"运动范围冲突"||conflict(m,mounts);
+      if(issue)problems.push((m.index+1)+" 号 · "+issue);
+      const point=at?.map(n=>Number(n.toFixed(3)))??[];
+      const position=assemblySide(m).replace(/^柜顶$/,"顶板外侧").replace(/^柜底$/,"底板外侧")
+        .replace(/^顶部安装$/,"顶板").replace(/^底部安装$/,"底板").replace(/^左侧安装$/,"左侧板")+
+        (m.hardware==="hinge"&&Number.isFinite(m.y)?" · 中心距底 "+Number(m.y.toFixed(3))+" mm":"");
+      parts.push({index:m.index+1,position,point,parent:m.rule.frame?.parent??""});
+    }
+    let geometry=[];
+    try{geometry=measureFeatures(sheet,key,plan,path,group);}
+    catch{problems.push("未能读取本版模型的配合特征");}
+    return {parts,geometry,issues:[...new Set(problems)]};
+  }catch{return {parts:[],issues:["当前规格无法解析三维安装基准"]};}
+}
+if(process.argv[2]==="--mount-audit"){
+  process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0,"utf8")).map(inspect)));
+}else if(process.argv[2]==="--mount-check"||process.argv[2]==="--mount-links"){
+  const {sheet,parts}=JSON.parse(readFileSync(0,"utf8"));
+  const {mounts,checks}=trialPlan(sheet,parts);
   const findings=[];
   for(const m of mounts.filter(m=>m.pose)){
     const base={id:m.material.id,index:m.index,rect:m.pose.rect,face:m.pose.surface,hand:m.hand,
@@ -33,16 +98,17 @@ if(process.argv[2]==="--mount-check"||process.argv[2]==="--mount-links"){
     findings.push({id:row.id,name:row.name,index:0,face:row.fitting.datum.surface,rect:[],issue:reason,offer:row.fitting});
   if(process.argv[2]==="--mount-links"){
     const results=Object.create(null);
-    for(const row of sheet.rows)if(row.mountEdition?.placement?.host||row.mountEdition?.sites){
-      const pieces=mounts.filter(m=>m.material.id===row.id&&(row.mountEdition.sites||m.rule.frame));
+    for(const row of sheet.rows)if(row.mountEdition?.placement?.host||row.mountEdition?.sites||row.fitting?.datum?.profile){
+      const pieces=mounts.filter(m=>m.material.id===row.id&&(row.mountEdition.sites||m.rule.frame||m.pose?.profile));
       const placed=pieces.flatMap(m=>[...(m.site?[m]:[]),...Object.values(m.memberSites??{})]);
       const seats=Object.fromEntries(placed.map(m=>[m.site.role||String(m.index),{
         at:m.pose.at,rotation:m.pose.rotation,rect:m.pose.rect,span:[m.pose.width,m.pose.height],
         surface:m.pose.surface,hand:m.hand,parent:m.rule.frame?.parent
       }]));
       const issue=checks.find(c=>c.row.id===row.id)?.reason||pieces.find(p=>p.issue)?.issue||
+        (row.fitting?.datum?.profile&&pieces.map(m=>conflict(m,mounts)).find(Boolean))||
         (pieces.length!==row.perUnit?"配件数量与可用安装面不符":"");
-      results[row.id]={issue,...(row.mountEdition.sites?{sites:Object.keys(seats),seats}:{}),instances:pieces.map(m=>({frame:m.rule.frame,hand:m.hand}))};
+      results[row.id]={issue,...(row.mountEdition.sites?{sites:Object.keys(seats),seats}:{}),instances:pieces.map(m=>({frame:m.rule.frame,hand:m.hand,profile:m.pose?.profile&&{spans:m.pose.profile.spans,holes:m.pose.profile.marks.length,face:[m.pose.width,m.pose.height]}}))};
     }
     process.stdout.write(JSON.stringify(results));
   }else process.stdout.write(JSON.stringify(findings));

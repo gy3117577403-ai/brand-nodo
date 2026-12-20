@@ -66,6 +66,8 @@ export function solveSite(s:Spec,m:Mount,role:string,b:Binding,parents:Mount[]):
   if(!bounds)return failure("当前规格缺少可用的零件外形");
   const surface=(doorPanel(p.board)?"door":p.board) as Surface;
   const datum=seatDatum({mode:"fixed",normal:[0,0,1],pin:[0,0,0],offset:0,pitch:0,twist:0,surface},bounds,p.layout);
+  const profile=m.material.fitting?.datum?.profile;
+  if(profile)datum.profile=profile;
   if(link)datum.host=link;
   const size=bounds[1].map((v,i)=>v-bounds[0][i]) as Size;
   const fitting={revision:0,template:"panel" as const,datum,bounds,digest:source.digest,rules:{},size};

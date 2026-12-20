@@ -1,3 +1,4 @@
+import {ProfileLink,type ProfileStart} from "./mount-profile-editor";
 import {driveOf} from "./welded-assemblies";
 import {type DriveSettings,type FollowerRole} from "./ae-linkage";
 import {DriveFields,FollowerTabs,followerIssue} from "./mount-followers";
@@ -30,7 +31,7 @@ import {cabinetShortName} from "./material-zone";
 export function Status({row}:{row:Subject}){
   return <span className="mr-state" data-state={row.state}>{states[row.state]}</span>;
 }
-type Props={resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;
+type Props={openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;auditDims?:Dims;
   follower?:FollowerRole;chooseFollower?:(role?:FollowerRole)=>void;
   progress?:string;openKit?:()=>void;editScope:OpenScope;
   trialSwitch?:{options:{value:string;label:string}[];select:(next:string)=>void};
@@ -48,12 +49,12 @@ export function RuleDetail(props:Props){
 }
 function CanopySession(props:Props){
   const s=props.subject;
-  const canopy=useCanopyRules({s,template:s.entry.template!,initial:props.projectSize,data:props.data,
+  const canopy=useCanopyRules({s,template:s.entry.template!,initial:props.auditDims??props.projectSize,data:props.data,
     assigned:!!props.data.index[s.item.id]?.[s.scope],busy:props.busy,wait:props.wait,save:r=>props.save(r,false)});
   return <RuleSession {...props} canopy={canopy}/>;
 }
 
-function RuleSession({subject:s,follower,chooseFollower,resume,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty,progress,editScope,trialSwitch,openKit,canopy}:Props&{canopy?:CanopyRules}){
+function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,resume,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty,progress,editScope,trialSwitch,openKit,canopy}:Props&{canopy?:CanopyRules}){
   const relocated=roofSample(s.item)&&s.entry.active?.placement?.kind==="panel";
   const confirmedRelease=s.current?.confirmedRelease;
   const release=confirmedRelease?s.entry.history.find(log=>log.revision===confirmedRelease&&log.matches):s.current;
@@ -61,9 +62,9 @@ function RuleSession({subject:s,follower,chooseFollower,resume,data,siblings,bef
   const drive=driveOf(s)&&!!chooseFollower;
   const [driveRules,setDriveRules]=useState<DriveSettings>(s.entry.active?.followers?.settings??{});
   const driveDirty=drive&&JSON.stringify(driveRules)!==JSON.stringify(s.entry.active?.followers?.settings??{});
-  const [section,navigate]=useState<RuleSection>(follower?"size":"place");
+  const [section,navigate]=useState<RuleSection>(follower?"size":auditDims?"check":"place");
   const [tools,toolsAt]=useState<HTMLDivElement|null>(null);
-  const initialDims=resume?.dims??projectSize??s.current?.dims??example(s);
+  const initialDims=resume?.dims??auditDims??projectSize??s.current?.dims??example(s);
   const initialMoves=s.project?s.project.initial??s.entry.active?.moves??{}:s.current?.moves??s.entry.active?.moves??{};
   const [measure,resize]=useState(initialDims);
   const dims=canopy?.dims??measure;
@@ -221,7 +222,7 @@ function RuleSession({subject:s,follower,chooseFollower,resume,data,siblings,bef
   const canIssue=!modified||canConfirm;
   const lastConfirmed=s.state==="confirmed"&&(!fieldRelease||accepted);
   const testSize=lastConfirmed&&current&&displaySize(current.dims)!==displaySize(dims);
-  const status=first?"待选择安装面":dirty?"试装":testSize?"规则已确认 · 当前尺寸试装":
+  const status=first?"待选择安装面":s.entry.blocked&&!dirty?"已暂停带入":dirty?"试装":testSize?"规则已确认 · 当前尺寸试装":
     lastConfirmed?"已确认":s.state==="pending"&&live?"已生效":states[s.state];
   const usingCanopy=!!canopy&&!switched;
   const currentTrial=fitting.live??trial??trialData.prior??trialData.held;
@@ -317,6 +318,7 @@ function RuleSession({subject:s,follower,chooseFollower,resume,data,siblings,bef
         adjust={!live?.sites&&showingPose&&section==="place"&&!boardView?.value&&(!linked||driveUI&&!follower)} all={all} apply={adjust}/>
       <RulePanel tab={section} select={select} locked={!!report}
         tools={driveUI?<FollowerTabs s={s} role={follower} choose={chooseFollower}/>:undefined} scroll={canopy?.scroll} meta={panel?meta:undefined}>
+        {panel&&!follower&&<ProfileLink tab={section} s={s} dims={dims} disabled={dirty||busy||stale||original} open={openProfile}/>}
         {panel?<PartPanel section={section} tools={tools} panelEditor={!!placement||usingCanopy&&!s.tryScope} first={first}
           namedLocation={placement?locationName(placement):undefined}
           canopy={usingCanopy?canopy:undefined} branch={follower?driveBody:undefined}
@@ -341,23 +343,23 @@ function RuleSession({subject:s,follower,chooseFollower,resume,data,siblings,bef
               <button type="button" key={text} onClick={()=>write(v=>v.includes(text)?v:[v,text].filter(Boolean).join("，").slice(0,600))}>{text}</button>)}</div>
             {modified&&<p>保留当前校正，暂不确认。</p>}
           </div>:<>
-            {live&&!s.tryScope&&<div className="mr-reset"><strong>当前生效 V{version}</strong>
-              {(!!Object.keys(live.moves).length||live.followers||live.parameters||live.placement&&!s.entry.newPanel)&&<Button variant="secondary" size="sm" onClick={()=>rollback(1,{},dims)}><RotateCcw/>回退至 V1</Button>}</div>}
+            {live&&!s.tryScope&&<div className="mr-reset"><strong>{s.entry.blocked?"暂停带入":"当前生效"} V{version}</strong>
+              {(!!Object.keys(live.moves).length||!canopy&&live.profile||live.followers||live.parameters||live.placement&&!s.entry.newPanel)&&<Button variant="secondary" size="sm" onClick={()=>rollback(1,{},dims)}><RotateCcw/>回退至 V1</Button>}</div>}
             {canopy&&s.entry.parameterHistory?.map(log=><article className="mr-log" key={"draft"+log.revision}>
               <strong>参数草稿 · {log.revision}</strong><span>{displaySize(log.dims)}</span>
               <Button variant="secondary" size="sm" onClick={()=>{canopy.load(log);select("size");}}>载入试装</Button>
             </article>)}
             {!s.entry.history.length&&<div className="mr-message"><History/>还没有核对记录</div>}
             {s.entry.history.map(log=><article className="mr-log" key={log.revision}>
-              <strong>{log.edition?"装配 V"+log.edition.number+(log.edition.restore?" · 恢复 V"+log.edition.restore+" 的规则":""):"核对 "+log.revision} · {log.kitCheck?"人工确认 · "+kitNames[log.kitCheck.role]:log.kitChange?"内部规则":log.followerChange?"锁杆规则":log.placementChange?"安装位置":log.selected?"安装规则":states[log.state]}</strong>
+              <strong>{log.edition?"装配 V"+log.edition.number+(log.edition.restore?" · 恢复 V"+log.edition.restore+" 的规则":""):"核对 "+log.revision} · {log.kitCheck?"人工确认 · "+kitNames[log.kitCheck.role]:log.kitChange?"内部规则":log.profileChange?"随动与配套":log.followerChange?"锁杆规则":log.placementChange?"安装位置":log.selected?"安装规则":states[log.state]}</strong>
               <span>{({admin:"管理员",engineering:"技术岗"} as Record<string,string>)[log.actor]??log.actor} · {stamp(log.created)}</span>
               <small>{labels[s.scope]} · {displaySize(log.dims)} · {log.version?"模型 V"+log.version:"无模型"} · {log.rule?"规则 V"+log.rule:s.type}</small>
-              <p>{log.edition?.followers?log.edition.followers.slots.map(v=>{
+              <p>{log.profileChange?(log.edition?.profile?log.edition.profile.sizes.length+" 个随动轴 · "+log.edition.profile.links.length+" 种配套 · "+log.edition.profile.holes.length+" 组孔":"已移除随动与配套"):log.edition?.followers?log.edition.followers.slots.map(v=>{
                 const c=log.edition!.followers!.settings,t=v.role==="top"?"上":"下";
                 return t+"杆 "+v.code.slice(-3)+" · "+(c[`${v.role}Automatic`]===false?
                   "固定 "+c[`${v.role}Length`]+" mm":"边距 "+(c[`${v.role}Gap`]==null?"沿用原值":c[`${v.role}Gap`]+" mm"));
               }).join(" / "):log.kitCheck?"总成 V"+log.kitCheck.number:log.internalParts?log.internalParts.map(k=>kitNames[k]).join("、"):log.edition?.placement?placementText(log.edition.placement):log.selected?fieldNames(s.entry.template,log.selected)+(log.selected.includes("direction")?(log.moves[0]?.[5]===2?" · 门侧高、背侧低":" · 门侧低、背侧高"):""):(log.edition?.parameters?"安装规则 · ":"")+(summary(log.moves)||"沿用原位")}</p>{log.note&&<p>{log.note}</p>}
-              {!log.matches?<small>来源已变更，仅供对照</small>:!s.tryScope&&log.edition&&log.edition.number!==version&&(JSON.stringify(log.edition.followers)!==JSON.stringify(live?.followers)||JSON.stringify(log.edition.moves)!==JSON.stringify(live?.moves)||JSON.stringify(log.edition.parameters)!==JSON.stringify(live?.parameters)||JSON.stringify(log.edition.placement)!==JSON.stringify(live?.placement)||JSON.stringify(log.edition.roofKit?.rules)!==JSON.stringify(live?.roofKit?.rules))?
+              {!log.matches?<small>来源已变更，仅供对照</small>:!s.tryScope&&log.edition&&log.edition.number!==version&&(!canopy&&JSON.stringify(log.edition.profile)!==JSON.stringify(live?.profile)||JSON.stringify(log.edition.followers)!==JSON.stringify(live?.followers)||JSON.stringify(log.edition.moves)!==JSON.stringify(live?.moves)||JSON.stringify(log.edition.parameters)!==JSON.stringify(live?.parameters)||JSON.stringify(log.edition.placement)!==JSON.stringify(live?.placement)||JSON.stringify(log.edition.roofKit?.rules)!==JSON.stringify(live?.roofKit?.rules))?
                 <Button variant="secondary" size="sm" onClick={()=>rollback(log.edition!.number,log.moves,log.dims)}><RotateCcw/>回退至 V{log.edition.number}</Button>:!log.kitChange&&s.ready&&!live?.placement&&!log.edition?.placement&&log!==current&&
                 <Button variant="secondary" size="sm" onClick={()=>{size(log.dims);pick(0);edit(log.moves);select("place");}}>载入试装</Button>}
             </article>)}

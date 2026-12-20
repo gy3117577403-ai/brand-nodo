@@ -19,11 +19,11 @@ export const states={pending:"待核对",draft:"已校正",confirmed:"已确认"
 export type State=keyof typeof states;
 export type Result="pending"|"draft"|"confirmed"|"issue"|"missing";
 export type Dims=Record<Dim,number>;
-export type Edition={followers?:import("./ae-linkage").FollowerSet&{settings:import("./ae-linkage").DriveSettings};sites?:import("./surface-sites").Sites;windowRule?:import("./window-attachment").CoverRule;plinth?:import("./base-rule-data").BaseRule;roofKit?:{schema?:number;rules:import("./roof-kit-data").KitRules;parentRelease?:number};placement?:import("./mount-placement").Placement;baseRule?:import("./fitting-layout").Definition;fieldVersions?:Record<string,number>;parameters?:Parameters;number:number;moves:Changes;version:number;count:number;restore?:number};
-export type RecordEntry={followerChange?:boolean;memberChanges?:import("./welded-assemblies").Member[];
+export type Edition={profile?:import("./profile-geometry").Profile;inherited?:Record<string,{scope:string;number:number;field:number}>;followers?:import("./ae-linkage").FollowerSet&{settings:import("./ae-linkage").DriveSettings};sites?:import("./surface-sites").Sites;windowRule?:import("./window-attachment").CoverRule;plinth?:import("./base-rule-data").BaseRule;roofKit?:{schema?:number;rules:import("./roof-kit-data").KitRules;parentRelease?:number};placement?:import("./mount-placement").Placement;baseRule?:import("./fitting-layout").Definition;fieldVersions?:Record<string,number>;parameters?:Parameters;number:number;moves:Changes;version:number;count:number;restore?:number};
+export type RecordEntry={profileChange?:boolean;profileSamples?:import("./profile-geometry").Verification["results"];followerChange?:boolean;memberChanges?:import("./welded-assemblies").Member[];
   memberCheck?:{number:number;role:import("./welded-assemblies").Member;proof:string};baseChange?:boolean;kitChange?:boolean;internalParts?:import("./roof-kit-data").Role[];kitCheck?:{role:import("./roof-kit-data").Role;number:number};confirmedRelease?:number;parents?:{id:string;stamp:string;number:number}[];placementChange?:boolean;selected?:string[];remainingDraft?:RecordEntry;parameters?:Parameters;parameterDraft?:boolean;samples?:Dims[];scopeBatch?:number;actor:string;created:string;revision:number;state:Result;note:string;dims:Dims;moves:Changes;edition?:Edition;
-  version:number|null;rule:number;link:number;matches:boolean};
-export type ReviewCase=Pick<RecordEntry,"version"|"rule"|"link"|"revision">&{followerReverse?:boolean;newPanel?:boolean;stamp:string;history:RecordEntry[];active?:Edition;template?:ParameterTemplate;parameterDraft?:RuleDraft;parameterHistory?:RuleDraft[]};
+  version:number|null;rule:number;link:number;matches:boolean;drawingMatch?:boolean};
+export type ReviewCase=Pick<RecordEntry,"version"|"rule"|"link"|"revision">&{blocked?:boolean;followerReverse?:boolean;newPanel?:boolean;stamp:string;history:RecordEntry[];active?:Edition;template?:ParameterTemplate;parameterDraft?:RuleDraft;parameterHistory?:RuleDraft[]};
 export type Index=Record<string,Record<string,ReviewCase>>;
 export type Data=Awaited<ReturnType<typeof loadLibrary>>;
 export type ProjectTrial={
@@ -118,7 +118,8 @@ export function subjects(data:Data){
       })?head:undefined;
       // Field releases are independent of the whole-part technical review.
       const verdict=current?.selected?entry.history.find(log=>log.matches&&!log.selected&&!log.kitChange):current;
-      const state:State=verdict&&verdict.state!=="pending"&&!(current?.selected&&verdict.state==="confirmed")?verdict.state:reference?"reference":!available?"missing":
+      const legacyBase=k==="base"&&verdict?.state==="confirmed"&&!verdict.drawingMatch;
+      const state:State=legacyBase?"pending":verdict&&verdict.state!=="pending"&&!(current?.selected&&verdict.state==="confirmed")?verdict.state:reference?"reference":!available?"missing":
         !mapped?"undefined":!ready?"disabled":"pending";
       const usage=reference?[]:rulesIn(item,data.info,spec.model).map(r=>modes[r.mode]+" · "+describeRule(r,data.items));
       const target=entry.active?.sites?.["0"]?.placement??entry.active?.placement;

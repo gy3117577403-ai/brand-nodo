@@ -13,6 +13,7 @@ import material_catalog as catalog
 import material_fittings as fit
 import material_standards as standards
 import mount_editions as editions
+import mount_profiles
 import mount_followers
 import mount_review_views
 import mount_parameters
@@ -44,12 +45,58 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def linked_inputs(code, link):
+    """Only include the cabinet inputs used by this mechanism in its evidence."""
+    cfg = {**ae_linkage.DEFAULTS, **link.get("settings", {})}
+    fixing = cfg.get("fixing", {})
+    if code in LOCKS | RODS:
+        drive = {k: cfg[k] for k in sorted(mount_followers.DRIVE_FIELDS | {"lift", "automatic"}) if k in cfg}
+        return drive, fixing.get("structure", {}).get("panels", {}).get("lock")
+    if code in (hinges.HINGE, hinges.TUBE):
+        return cfg["hingeTop"], cfg["hingeBottom"]
+    if code == ae_linkage.SEAL:
+        return {k: cfg[k] for k in cfg if k.startswith("seal")}
+    if code in ae_outfit.CODES.values():
+        name = next(k for k, v in ae_outfit.CODES.items() if v == code)
+        name = "base" if name == "cover" else name
+        section = fixing.get("outfit", {})
+        keys = (name, "height", "heightOverride", "sides") if name == "base" else (name, name+"Rear")
+        return {k: section.get(k, ae_outfit.DEFAULT.get(k)) for k in keys}
+    # Keep other fixing inputs conservative, without linking seal/rod preferences.
+    return fixing
+
+
+def binding_stamp(source, link, scope, versions, saved):
+    # Preserve fingerprints on pre-upgrade records without updating history.
+    if not link:
+        return digest([source, {}, scope])
+    used = linked_inputs(source["code"], link)
+    original = digest([source, {}, scope])
+    canonical = original if used == linked_inputs(source["code"], {}) else digest([source, used, scope])
+    if not saved or canonical in saved:
+        return canonical
+    for v in versions:
+        if used == linked_inputs(source["code"], v):
+            stamp = digest([source, v, scope])
+            if stamp in saved:
+                return stamp
+    return canonical
+
+
 def subjects(db, company, offer=None):
     states = catalog.assignments(db, company)
     rules = fit.latest(db, company)
     usage = standards.latest(db, company)
     info = catalog.catalog(db, company)
     records = {}
+    versions, saved = {}, {}
+    if any(k[0].startswith("cabinet-linkage:") for k in rules):
+        for ref, value in db.execute("SELECT item,definition FROM material_fitting_rules WHERE company=? "
+                                     "AND version=? AND item LIKE 'cabinet-linkage:%' ORDER BY revision DESC",
+                                     (company, ae_linkage.VERSION)):
+            versions.setdefault(ref, []).append(json.loads(value))
+        for ref, scope, stamp in db.execute("SELECT DISTINCT item,scope,fingerprint FROM material_mount_reviews WHERE company=?", (company,)):
+            saved.setdefault((ref, scope), set()).add(stamp)
     for row in db.execute("SELECT id,kind,metadata FROM price_catalog WHERE company=? AND archived=0 "
                           "AND kind IN ('accessory','auxiliary')", (company,)):
         key = row["id"]
@@ -75,7 +122,8 @@ def subjects(db, company, offer=None):
         for scope in targets or ["reference"]:
             model = SCOPES.get(scope, ("", ""))[0]
             link = rules.get((ae_linkage.slot(model), ae_linkage.VERSION), {}) if model else {}
-            cases[scope] = dict(stamp=digest([source, link, scope]), version=v, rule=definition.get("revision", 0),
+            stamp = binding_stamp(source, link, scope, versions.get("cabinet-linkage:"+model, ()), saved.get((key, scope)))
+            cases[scope] = dict(stamp=stamp, version=v, rule=definition.get("revision", 0),
                                 link=link.get("revision", 0), revision=0, history=[])
             if item["code"] == standards.AE_LARGE_LOCK and model:
                 cases[scope]["followerReverse"] = link.get("settings", {}).get("reverse", False)
@@ -117,6 +165,8 @@ def index(db, company, offer=None):
             parameter_heads.add(stream)
         if detail.get("parameterDraft"):
             continue
+        if current and "blocked" not in case and not detail.get("kitCheck") and not detail.get("memberCheck") and detail.get("state") != "draft":
+            case["blocked"] = detail["state"] in ("issue", "missing", "pending") and "edition" not in detail
         if current and "edition" in detail and "active" not in case:
             case["active"] = detail["edition"]
         if (len(case["history"]) < 30 or (current and ("edition" in detail or "confirmedRelease" in detail
@@ -140,10 +190,10 @@ def confirmed_picks(db, company, model, items):
     records = index(db, company)
     for item in items:
         for scope, case in records.get(item["id"], {}).items():
-            if SCOPES.get(scope, (None,))[0] != model or not case["history"]:
+            if SCOPES.get(scope, (None,))[0] != model or not case["history"] or case.get("blocked"):
                 continue
             active = case.get("active")
-            review = next((log for log in case["history"] if not log.get("kitChange")), {})
+            review = next((log for log in case["history"] if log["matches"] and not log.get("kitChange") and log["state"]!="draft"), {})
             release = next((log for log in case["history"] if log["matches"] and
                             log.get("edition") and log["edition"] == active), None)
             if not release:
@@ -339,7 +389,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     policy.pop(editions.key_of(scope, key), None)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
                         None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None,
-                        trial_item=key if proposed else None)
+                        trial_item=key if proposed else None, ensure_trial_parts=True)
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -421,7 +471,35 @@ def parameter_check(db, company, data, state):
         selected, remaining = [], False
     else:
         correction, selected, remaining = mount_parameters.merge_selection(case, data.get("selected"), params, moves)
-    mount_roof_kit.inherit(correction, case.get("active"))
+    source = data.get("inherit")
+    previous = case.get("active") or {}
+    inherited = {k: v for k, v in previous.get("inherited", {}).items()
+                 if k not in selected and k in correction.get("fieldVersions", {})}
+    if source is not None:
+        other = {"AE-101:left":"AE-101:right", "AE-101:right":"AE-101:left"}.get(scope)
+        sibling = index(db, company).get(key, {}).get(other, {})
+        origin = sibling.get("active") or {}
+        need(not preview and other and state["assigned"] and not sibling.get("blocked")
+             and not origin.get("placement") and not origin.get("sites")
+             and source == dict(scope=other, stamp=sibling.get("stamp"), revision=sibling.get("revision"))
+             and origin.get("version") == case["version"], "另一门向已变化，请重新读取。", 409)
+        local = previous.get("fieldVersions", {})
+        # An earlier editor may have set the span/anchor directly instead of named edges.
+        protected = {edge for edges, _, *fields in mount_parameters.AXES
+                     if any(field in local for field in fields) for edge in edges}
+        need(not previous.get("sites") and set(selected) <= {"direction", *mount_parameters.EDGE_NAMES}
+             and all(k not in protected and k in origin.get("fieldVersions", {}) and k not in origin.get("inherited", {})
+                     and (k not in local or k in previous.get("inherited", {})) for k in selected),
+             "不能覆盖独立门向的参数。")
+        witness, _, _ = mount_parameters.merge_selection(case, selected,
+            origin.get("parameters") or case["template"]["defaults"], origin["moves"])
+        need(witness == correction, "共享参数与来源不符。")
+        inherited.update({k: dict(scope=other, number=origin["number"], field=origin["fieldVersions"][k])
+                          for k in selected})
+    if inherited:
+        correction["inherited"] = inherited
+    mount_roof_kit.inherit(correction, previous)
+    mount_profiles.preserve(correction, previous)
     moves = correction["moves"]
     effective = correction.get("parameters")
     results = []
@@ -505,7 +583,7 @@ def save_parameters(db, company, data, actor, now):
         detail.pop("parameters")
         if "parameters" in edition:
             detail["parameters"] = edition["parameters"]
-        detail.update(edition=edition, moves=edition["moves"], selected=verified["selected"])
+        detail.update(state="pending", parameterRelease=True, edition=edition, moves=edition["moves"], selected=verified["selected"])
         detail["checkedSizes"] = verified["results"]
     db.execute("INSERT INTO material_mount_reviews VALUES (?,?,?,?,?,?,?,?)",
                (company, key, scope, revision, case["stamp"], actor, now, encoded(detail)))
@@ -513,6 +591,11 @@ def save_parameters(db, company, data, actor, now):
 
 
 def trial(db, company, data, roots=None):
+    if data.get("operation") == "profile":
+        return mount_profiles.review(db, company, data)
+    if data.get("operation") == "libraryAudit":
+        import mount_audit
+        return mount_audit.report(db, company, data, roots)
     if data.get("operation") == "followers":
         return mount_followers.review(db, company, data)
     if data.get("operation") == "surface":
@@ -540,9 +623,10 @@ def trial(db, company, data, roots=None):
     need(restore is None or type(restore) is int and (restore == 1 or restore in versions or params),
          "请重新选择本模型的历史版本。", 409)
     active = versions.get(restore or max(versions, default=1))
-    if active and (active.get("sites") or active.get("followers")) and not params:
+    if active and (active.get("sites") or active.get("followers") or active.get("profile")) and not params:
         base = active
     if base is not None and base is not active:
+        mount_profiles.preserve(base, active)
         mount_roof_kit.inherit(base, state["entry"].get("active") if proposed else active)
     placed = active if active and (active.get("placement") or "windowRule" in active) else None
     request = mount_parents.sample(data)
@@ -599,6 +683,7 @@ def trial(db, company, data, roots=None):
         correction["parameters"] = params
     if active and active.get("followers"):
         correction["followers"] = active["followers"]
+    mount_profiles.preserve(correction, state["entry"].get("active") if proposed else active)
     mount_roof_kit.inherit(correction, state["entry"].get("active") if proposed else active)
     result = build(db, company, key, scope, dims, correction, proposed=proposed)
     if proposed:
@@ -625,6 +710,8 @@ def check_moves(row, moves, case):
 
 
 def save(db, company, data, actor, now, roots=None):
+    if data.get("operation") == "profile":
+        return mount_profiles.review(db, company, data, actor, now)
     if data.get("operation") == "followers":
         return mount_followers.review(db, company, data, actor, now)
     if data.get("operation") == "surface":
@@ -700,7 +787,8 @@ def save(db, company, data, actor, now, roots=None):
                     if k == editions.key_of(scope, key) and stamp == case["stamp"]]
         published = {v["number"]: v for _, v in releases}
         active = published.get(max(published, default=1), {"number": 1, "moves": {}})
-        need("plinth" not in active, "请使用底座规则编辑器核对并保存新版本。",409)
+        need("plinth" not in active and row["code"] != ae_outfit.CODES["base"],
+             "请使用底座规则编辑器核对并保存新版本。",409)
         restore = data.get("restore")
         clean = {i: a for i, a in moves.items() if any(a)}
         if restore is not None:
@@ -733,7 +821,7 @@ def save(db, company, data, actor, now, roots=None):
             preview = trial(db, company, dict(data, operation=None, publishPreview=False, previewMoves=moves))
             need(not ae_outfit.installation_check(preview, key), "当前参数规则存在装配异常，请重新核对。")
         if (active["moves"] != clean or params != active.get("parameters") or
-                restore and any(published.get(restore, {}).get(k) != active.get(k) for k in ("roofKit", "followers"))):
+                restore and any(published.get(restore, {}).get(k) != active.get(k) for k in ("roofKit", "followers", "profile"))):
             editions.validate(row, scope, clean, sheet)
             detail["edition"] = dict(number=active["number"]+1, moves=clean, version=case["version"],
                                      count=int(row["perUnit"]), **({"restore": restore} if restore else {}))
@@ -745,12 +833,17 @@ def save(db, company, data, actor, now, roots=None):
             if source.get("followers"):
                 detail["edition"]["followers"] = source["followers"]
             mount_roof_kit.inherit(detail["edition"], source)
+            mount_profiles.preserve(detail["edition"], source)
             if "fieldVersions" in source:
                 before = source["moves"].get("0", editions.ZERO)
                 after = clean.get("0", editions.ZERO)
                 detail["edition"]["fieldVersions"] = {
                     k: v for k, v in source["fieldVersions"].items()
                     if mount_parameters.pose_kept(k, before, after)}
+                kept = {k: v for k, v in source.get("inherited", {}).items()
+                        if k in detail["edition"]["fieldVersions"]}
+                if kept:
+                    detail["edition"]["inherited"] = kept
             if row.get("fitting"):
                 detail["edition"]["baseRule"] = row["fitting"]
             candidate = build(db, company, key, scope, dims, detail["edition"])

@@ -25,24 +25,25 @@ import {WindowFields,WindowSelector,toForm,resolveForm,type Form} from "./window
 import {WindowStage,type Readings} from "./window-stage";
 import {fixedCover,seatName,sameCover,type Face} from "./window-attachment";
 type PairLog={coverUpdate:{id:string;log:RecordEntry};baseUpdate?:RecordEntry};
-type Props={resume?:import("./surface-editor").Selection;cover?:Subject;savedPair:(v:PairLog)=>void;member?:Member;chooseMember:(role?:Member)=>void;switchDoor:(key:string)=>void;s:Subject;items:PriceRecord[];projectSize?:Dims;siblings:Subject[];editScope:OpenScope;
+import {ProfileLink,type ProfileStart} from "./mount-profile-editor";
+type Props={openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;cover?:Subject;savedPair:(v:PairLog)=>void;member?:Member;chooseMember:(role?:Member)=>void;switchDoor:(key:string)=>void;s:Subject;items:PriceRecord[];projectSize?:Dims;auditDims?:Dims;siblings:Subject[];editScope:OpenScope;
   before?:string;after?:string;visit:(key?:string)=>void;busy:boolean;wait:(v:boolean)=>void;
   onDirty:(v:boolean)=>void;saved:(log:RecordEntry)=>void};
 const titles={drawing:"原始图纸",list:"配套清单",history:"规则记录",issue:"标记问题"};
 type Popup=keyof typeof titles;
 const angles=[{value:"mount",label:"底座"},{value:"full",label:"整柜"},{value:"holes",label:"孔位"}];
 
-export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMember,switchDoor,projectSize,siblings,editScope,before,after,visit,busy,wait,onDirty,saved}:Props){
+export function BaseRuleEditor({auditDims,openProfile,s,items,cover,resume,savedPair,member,chooseMember,switchDoor,projectSize,siblings,editScope,before,after,visit,busy,wait,onDirty,saved}:Props){
   const sites=s.entry.active?.sites;
   const anchorSite=sites?.[member??"0"]?.placement;
   const active=release(s.entry.active),version=s.entry.active?.number??1;
   const scroller=useRef<HTMLDivElement>(null);
-  const [draft,set]=useState<BaseInput>(),[tab,select]=useState<Mode>("place");
-  const [dims,resize]=useState<Dims>(()=>resume?.dims??projectSize??s.current?.dims??example(s));
+  const [draft,set]=useState<BaseInput>(),[tab,select]=useState<Mode>(auditDims?"check":"place");
+  const [dims,resize]=useState<Dims>(()=>resume?.dims??auditDims??projectSize??s.current?.dims??example(s));
   const [sizing,showSizes]=useState(false);
   const [popup,open]=useState<Popup>(),[wide,enlarge]=useState(false);
   const [fault,fail]=useState(""),[note,write]=useState(""),[status,tell]=useState("");
-  const [view,see]=useState<View>("mount"),[pin,focus]=useState(-1);
+  const [view,see]=useState<View>(auditDims?"holes":"mount"),[pin,focus]=useState(-1);
   const saving=useRef(false),previous=useRef<Dims>(projectSize??example(s)),anchor=useRef<HTMLElement|null>(null);
   const [windows,showWindows]=useState(!!resume?.windows),[seats,install]=useState<Face[]>(resume?.windows?.seats??[]);
   const [current,point]=useState<Face|undefined>(resume?.windows?.side);
@@ -82,11 +83,12 @@ export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMemb
   useLayoutEffect(()=>{scroller.current?.scrollTo(0,0);},[windows]);
   useLayoutEffect(()=>{onDirty(dirty);},[dirty,onDirty]);
   const needsSample=input.baseRule.sample&&!active.baseRule.sample&&!sample(dims);
-  const memberChecked=!!member&&!!check?.checked.includes(member);
+  const memberChecked=sample(dims)&&!!member&&!!check?.checked.includes(member);
   const warn=!rule?"请填写左右和上下搭边":noView?"盖板视图不可用":check?.issues[0]||trial?.problem||
     (windows&&seats.some(k=>read[k]&&!read[k]?.ok)?"盖板与焊件孔位不一致":"");
   const different=!!check?.differences&&Object.keys(check.differences).length>0;
-  const confirmed=s.state==="confirmed";
+  const verified=s.state==="confirmed"&&!!s.current?.drawingMatch;
+  const confirmed=verified&&sample(dims);
   const missing=!!check&&(!check.drawing||!check.original||!!member&&!check.memberSources[member]);
   const ready=data.ready&&!busy&&!!check,canRelease=ready&&dirty&&(check?.changed||check?.covers?.changed)&&!warn&&!needsSample&&
     (!changedCover||!!check?.covers?.changed&&seats.length>0);
@@ -119,7 +121,7 @@ export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMemb
   }};
   async function submit(action:"release"|"issue"|"confirm"){
     if(!ready||!check||saving.current||(action==="release"?!canRelease:dirty))return;
-    if(action==="confirm"&&((member?memberChecked:confirmed)||warn||different||missing))return;
+    if(action==="confirm"&&((member?memberChecked:confirmed)||warn||different||!sample(dims)||missing))return;
     saving.current=true;wait(true);fail("");tell("");
     try{
       const log=await materialRequest<RecordEntry|PairLog>("mount-reviews",{...identity(s),dims,operation:"baseRule",action:member&&action==="confirm"?"member":action,member,
@@ -135,7 +137,7 @@ export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMemb
   }
   const source=boardView?.value;
   const currentPoint=part?.points[pin];
-  const previousCheck=confirmed&&s.current&&sizeText(s.current.dims)!==sizeText(dims);
+  const previousCheck=s.current?.state==="confirmed"&&!confirmed;
   const showPins=!source&&view==="holes";
   const roll=pose(input);
   const originalPosition=roll.every(v=>!v)&&input.baseRule.x==="center"&&input.baseRule.y==="back";
@@ -195,11 +197,12 @@ export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMemb
       </div>} meta={windows?<><span>盖板 V{cover?.entry.active?.number??1} · {changedCover?"试装":"当前规则"}</span>
         {seats.length>0&&<Button size="sm" variant="ghost" onClick={()=>{install([]);point(undefined);tell("");}}>全部移除</Button>}</>:member?<span data-confirmed={memberChecked&&!dirty||undefined}>
         {memberNames[member]} · {dirty?"试装":memberChecked?"已确认":anchorSite?"已生效":"待核对"}</span>:<>
-          <span data-confirmed={confirmed&&!dirty&&!previousCheck||undefined}>V{version} · {dirty?"试装":previousCheck?"规则已确认 · 当前尺寸试装":confirmed?"已确认":s.entry.active&&s.state==="pending"?"已生效":states[s.state]}</span>
+          <span data-confirmed={confirmed&&!dirty&&!previousCheck||undefined}>V{version} · {dirty?"试装":s.entry.blocked?"已暂停带入":previousCheck?verified?"原规格已确认 · 当前试装":"历史确认 · 未对图":confirmed?"已确认":s.entry.active&&s.state==="pending"?"已生效":states[s.state]}</span>
           {tab==="place"&&!sites&&<Button variant="ghost" size="sm" disabled={originalPosition}
             onClick={()=>{edit({baseRule:{...input.baseRule,x:"center",y:"back"},moves:{}});aim("mount");}}><RefreshCw/>恢复原位</Button>}
           {tab==="check"&&!dirty&&<Button size="sm" variant="ghost" disabled={!ready} onClick={()=>openSheet("issue")}><Flag/>标记问题</Button>}
         </>}>
+            {!windows&&!member&&<ProfileLink tab={tab} s={s} dims={dims} disabled={dirty||busy} open={openProfile}/>}
             {tab==="place"&&(windows?cover&&chosen?<SurfaceSelector s={cover} dims={dims} windows={{seats,side:chosen}} role={"window/"+chosen} trial={preview} location={seatName(chosen,roll[5])}/>:null:
               <SurfaceSelector s={s} dims={dims} trial={preview} role={member} name={member?memberNames[member]:"底座总成"}
                 board={{board:"bottom",inside:false}} location={member?"底座总成":"底板外侧"}/>)}
@@ -220,12 +223,13 @@ export function BaseRuleEditor({s,items,cover,resume,savedPair,member,chooseMemb
         <Button size="sm" variant="ghost" disabled={busy} onClick={()=>openSheet("history")}><History/>记录</Button>
       </div>
       <div className="br-status" role="status" data-warn={!!(fault||data.error||warn||needsSample||!dirty&&different)||undefined}>
+        {!message&&tab==="check"&&!dirty&&!sample(dims)&&!windows&&!sites&&<Button size="sm" variant="ghost" onClick={toggleSize}>按原规格核对 · 500 × 250</Button>}
         {message&&<>{!!(fault||data.error||warn||needsSample||!dirty&&different)&&<TriangleAlert/>}{message}</>}
       </div>
       <span className="mr-spacer"/>
       <RuleActions tab={tab} select={page} changed={dirty} busy={busy} undo={()=>{edit();writeForm(undefined);}} blocked={!canRelease}
         saveLabel={changedCover?changedBase?"保存底座和盖板":"保存盖板规则":"保存生效"}
-        save={()=>submit("release")} done={member?memberChecked:confirmed} unavailable={!ready||!!warn||different||missing||!!s.entry.active?.sites} confirm={windows||sites?undefined:()=>submit("confirm")}/>
+        save={()=>submit("release")} done={member?memberChecked:confirmed} unavailable={!ready||!!warn||different||!sample(dims)||missing||!!s.entry.active?.sites} confirm={windows||sites?undefined:()=>submit("confirm")}/>
     </footer>
     <Dialog open={!!popup} onOpenChange={v=>{if(!v&&!busy){open(undefined);fail("");}}}>
       <DialogContent className="arc-workbench-theme fit-dialog mr-dialog roof-popup br-dialog" data-page={popup} data-wide={wide||undefined}

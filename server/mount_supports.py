@@ -262,6 +262,8 @@ def save(db, company, data, actor, now, roots):
              and placement["side"] in offer["windows"], "请在当前配套底座上选择窗口。")
     if active.get("sites"):
         edition["sites"] = deepcopy(active["sites"])
+    import mount_profiles
+    mount_profiles.preserve(edition, active)
     candidate = reviews.build(db, company, key, scope, dims, edition)
     added = [w for w in candidate.get("warnings", []) if w not in origin.get("warnings", [])]
     need(not added, " · ".join(added[:2]))

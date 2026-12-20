@@ -59,13 +59,42 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
   const [together,link]=useState(()=>distances.left===distances.right);
   const linked=together&&distances.left===distances.right;
   const locked=edges.filter(k=>customAxis(rule.parameters,k));
-  const selected=changes(base.rule,rule,dims),dirty=selected.length>0;
+  const other=s.scope==="AE-101:left"?"AE-101:right":"AE-101:left";
+  const peer=assigned&&s.scope.startsWith("AE-101:")?data.index[s.item.id]?.[other]:undefined;
+  const from=peer?.active,local=s.entry.active;
+  const [shared,share]=useState<string[]>([]);
+  const common=from&&!peer?.blocked&&!from.placement&&!from.sites&&!local?.sites&&from.version===s.entry.version?
+    ["direction",...edges].filter(k=>{
+      if(!from.fieldVersions?.[k]||from.inherited?.[k])return false;
+      if(local?.fieldVersions?.[k]&&!local.inherited?.[k])return false;
+      if(local?.inherited?.[k]?.field===from.fieldVersions[k])return false;
+      return k==="direction"||(!customAxis(rule.parameters,k as Edge)&&!!from.parameters&&!customAxis(from.parameters,k as Edge)&&
+        !(axisOf(k as Edge)===xEdges?["spanX","x","dx","anchorX"]:["spanY","y","dy","anchorY"]).some(f=>local?.fieldVersions?.[f]));
+    }):[];
+  function inherit(){
+    if(!from||!common.length)return;
+    let parameters=rule.parameters;
+    const moves=structuredClone(rule.moves);
+    if(common.includes("direction")){
+      const move=moves[0]??[0,0,0,0,0,0];
+      move[5]=from.moves[0]?.[5]??0;moves[0]=move;
+    }
+    if(from.parameters){
+      const values={...distances},source=edgeDistances({parameters:from.parameters,moves:from.moves},dims);
+      for(const k of edges)if(common.includes(k))values[k]=source[k];
+      for(const k of ["left","front"] as const)if(axisOf(k).some(f=>common.includes(f)))
+        parameters=withEdges({parameters,moves},k,values);
+    }
+    set({...rule,parameters,moves});share(common);reset();
+  }
+  const selected=shared.length?shared:changes(base.rule,rule,dims),dirty=selected.length>0;
   const extra=!equal(rule.samples,dims);
   const available=extra&&rule.samples.length<12;
   const samples=available?[dims,...rule.samples]:rule.samples;
   const full=extra&&!available;
   const payload=preserveDraft(rule,selected,s.entry.parameterDraft,dims);
-  const input={...identity({...s,tryScope:true}),dims,samples,moves:payload.moves,parameters:payload.parameters,selected};
+  const input={...identity({...s,tryScope:true}),dims,samples,moves:payload.moves,parameters:payload.parameters,selected,
+    inherit:shared.length&&peer?{scope:other,stamp:peer.stamp,revision:peer.revision}:undefined};
   const key=JSON.stringify(input);
   const result=checked?.key===key?checked:undefined,report=result?.report;
   const stale=conflict||!!result?.stale;
@@ -97,6 +126,7 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
   function reset(){say(false);fail("");}
   function update(diff:Partial<WorkingRule>){
     if(busy)return;
+    if(shared.length&&!diff.samples)share([]);
     const next={...rule,...diff};
     if(JSON.stringify(next)===JSON.stringify(rule))return;
     const input=document.activeElement,field=input instanceof HTMLInputElement&&scroll.current?.contains(input)?input:null;
@@ -136,7 +166,7 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
         note:note.slice(0,600),acknowledged:true,syncScope:!assigned&&checked.change,check:checked.check});
       if(!log.edition)throw Error("未收到保存结果，请重新读取。");
       const next={...rule,parameters:log.edition.parameters??template.defaults,moves:log.edition.moves,samples};
-      set(next);accept({rule:next,dims});push([]);save(log);say(true);
+      share([]);set(next);accept({rule:next,dims});push([]);save(log);say(true);
     }catch(e){
       mark(e instanceof PriceRequestError&&e.status===409);fail(errorText(e));
     }finally{guard.current=false;wait(false);work(false);}
@@ -169,9 +199,14 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
       })}
     </div>
   </>;
-  function cancel(){set(base.rule);push([]);reset();pick(-1);buffer(false);}
+  function cancel(){share([]);set(base.rule);push([]);reset();pick(-1);buffer(false);}
   function fields(section:import("./rule-workspace").RuleSection,part?:import("./outfit-layout").OutfitPart){
     return <div className="par-control ur-roof" onBlurCapture={()=>{typing.current=null;}}>
+      {section==="size"&&!!common.length&&(!dirty||shared.length>0)&&<div className="ur-inherit">
+        <Button variant="secondary" size="sm" disabled={busy} onClick={shared.length?cancel:inherit}>
+          {shared.length?"取消继承":"继承"+labels[other].slice(-2)+" V"+from!.number+" 未设项"}</Button>
+        <span>{common.map(k=>template.edges?.[k]??template.items[k]).join("、")}</span>
+      </div>}
       <ParameterFields section={section} kitRules={s.entry.active?.roofKit?.schema===2?s.entry.active.roofKit.rules:undefined}
         rule={rule} template={template} dims={dims} update={update} edges={distances} linked={linked} link={link}
         changeEdge={changeEdge} items={data.items} itemId={s.item.id} part={part} pin={pin} pick={pick}/>

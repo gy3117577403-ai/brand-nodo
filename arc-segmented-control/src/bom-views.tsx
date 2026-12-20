@@ -1,3 +1,4 @@
+import {modes} from "./profile-geometry";
 import {seatName,memberLocation} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
 import {boardNames,faceTitle} from "./mount-faces";
@@ -50,11 +51,18 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
   const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>a.seat?seatName(a.seat.side,turn(a.seat.host)):sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
+  const paired=r.companions?.map(v=>(sheet.rows.find(p=>!p.depth&&p.id===v.id)?.name??v.id)+" × "+v.count);
+  const components=r.mountEdition?.profile?.links;
+  const readings=r.mountLink?.instances?.flatMap((m,i)=>m.profile?[
+    ["随动尺寸 "+(i+1),m.profile.spans.map(n=>Number(n.toFixed(3))).join(" × ")+" mm · 拟装 "+m.profile.holes+" 孔"]]:[])??[];
   const explanation=r.innerFollower?"随内门板带入":r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
     ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ...(r.mountEdition?[["装配规则","V"+r.mountEdition.number+" · "+(sheet.spec.model==="AE-202"?"双门":sheet.spec.hinge==="left"?"单门左开":"单门右开")]]:[]),
+    ...(paired?.length?[["配套来源",paired.join(" · ")]]:[]),
+    ...(components?.map(v=>[modes[v.mode],(items.find(p=>p.id===v.id)?.name??v.id)+(["exclude","optional"].includes(v.mode)?"":" × "+v.qty)])??[]),
+    ...readings,
     ...sites,
     ...(p?.kind==="base"&&!p.invalid?[["总成内含","底座焊件 1 × 1 · 底座焊件 2 × 1"],
       ...(["one","two"] as const).map((role,i)=>{

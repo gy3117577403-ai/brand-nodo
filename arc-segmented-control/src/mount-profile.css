@@ -1,0 +1,48 @@
+.mr-dialog .pr-editor{--text-sm:13px;--text-xs:12px;--text-field:13px;--control-height-sm:32px;--control-height-md:32px;--space-2:5px;--radius-control:8px}
+.pr-link,.pr-options-list button{width:100%;font:inherit;display:flex;align-items:center;gap:8px;color:inherit;cursor:pointer;text-align:left;border:0;background:none;transition:background 150ms}
+.pr-link{border-radius:10px;background:var(--mr-mark);color:var(--mr-main);padding:11px 12px;margin:0 0 12px;font-size:13px}
+.pr-link strong,.pr-options-list button span{margin-right:auto}
+.pr-link small{font-size:12px;color:var(--mr-sub)}
+.pr-link:hover:enabled,.pr-options-list button:hover{background:color-mix(in oklab,var(--mr-main) 14%,var(--mr-base))}
+.pr-link:disabled{opacity:.55;cursor:default}
+.ur-inherit{display:grid;gap:6px;margin-bottom:12px;color:var(--mr-sub);font-size:12px}
+.pr-editor .mr-detailbar>span,.pr-card small,.pr-heading small,.pr-body small,.pr-reading small,.pr-hint{font-size:12px;color:var(--mr-sub)}
+.pr-hint{display:flex;align-items:center;gap:6px}
+.pr-hint i{width:9px;height:9px;border-radius:50%;border:2px solid #e58016}
+.pr-body,.pr-card,.pr-points,.pr-samples{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);justify-items:stretch}
+.pr-body{padding:14px 0 6px}
+.pr-body>button{justify-self:start}
+.pr-body,.pr-card,.pr-reading{animation:pr-change 170ms ease-out}
+.pr-tabs{position:sticky;top:0;z-index:4;background:var(--mr-base);padding:3px 0 6px}
+.pr-editor .pr-card{padding:10px 12px 14px;border:1px solid var(--mr-line);border-radius:13px;gap:10px}
+.pr-card header,.pr-heading,.pr-reading>div,.pr-add{display:flex;align-items:center;gap:7px;justify-content:space-between}
+.pr-heading{margin:6px 0 12px}
+.pr-samples+.pr-heading{margin-top:22px}
+.pr-card header>strong,.pr-heading strong,.pr-reading b,.pr-link strong{font-size:13px;font-weight:600}
+.pr-card header>button,.pr-sample>button,.pr-point>button{padding-inline:6px;color:var(--mr-sub)}
+.pr-grid,.pr-point,.pr-sample{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.pr-point{grid-template-columns:repeat(2,minmax(0,1fr)) 26px}
+.pr-editor .pr-sample{grid-template-columns:repeat(3,minmax(0,1fr)) 26px;gap:4px}
+.pr-editor .pr-sample input,.pr-editor .pr-grid input{min-width:0;padding-inline:0;font-size:13px}
+.pr-editor .pr-sample{--control-height-sm:29px}
+.pr-editor .pr-grid label,.pr-editor .pr-sample label{font-size:12px;color:var(--mr-sub)}
+.pr-grid>div,.pr-sample>div,.pr-select{min-width:0;width:100%;max-width:100%}
+.mr-dialog .pr-select{height:32px;min-height:32px;justify-content:space-between;font-size:13px;padding-inline:10px}
+.arc-workbench-theme.pr-options{font-size:13px;z-index:390}
+.pr-catalog{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pr-search{display:flex;align-items:center;min-width:0;gap:8px;border:1px solid var(--mr-line);border-radius:9px;background:var(--mr-base);color:var(--mr-sub);height:34px;padding:0 10px;transition:border-color 150ms}
+.pr-search:focus-within{border-color:var(--mr-main);box-shadow:0 0 0 2px var(--mr-mark)}
+.mr-dialog .pr-search input{appearance:none;border:none;outline:none;box-shadow:none;background:transparent;font:inherit;color:var(--mr-ink);min-width:0;width:100%;padding:0}
+.pr-options-list{display:grid;max-height:290px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.pr-options-list button{padding:9px 10px;border-radius:9px;font-size:13px}
+.pr-options-list small,.pr-reading small{display:block;margin-top:3px}
+.pr-add{justify-content:start}
+.pr-apply{color:var(--mr-main);font:600 13px/1.5 var(--workspace-font-body);padding:1px 0;border:0;background:none;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.pr-apply:hover{text-decoration:underline}
+.pr-reading{border-top:1px solid var(--mr-line);padding:10px 0;line-height:1.55}
+.pr-reading span{margin-left:auto;color:var(--mr-sub);font-size:12px}
+.pr-reading svg{color:var(--mr-main)}
+.pr-reading p,.pr-reading[data-error=true] svg{font-size:12px;color:var(--warning,#ad681f);margin:3px 0}
+.pr-editor .br-status{max-width:55%;max-height:66px;overflow:auto;overflow-wrap:anywhere}
+@keyframes pr-change{from{opacity:.35;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pr-body,.pr-card,.pr-reading{animation:none}.pr-link,.pr-search,.pr-options-list button{transition:none}}

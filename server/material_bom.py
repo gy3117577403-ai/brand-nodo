@@ -257,6 +257,7 @@ def exceptions(edits, spec, items, info, warnings):
 def calculate(info, items, spec, units, edits, base=None):
     warnings = []
     selected, exceptions_, links, assemblies = exceptions(edits, spec, items, info, warnings)
+    exceptions_["assemblies"] = assemblies
     view = standards.resolve(info, items, dict(spec, selected=selected), True, changes=exceptions_)
     warnings.extend(view["warnings"])
     roots = {r["id"]: r for r in view["items"]}
@@ -279,6 +280,8 @@ def calculate(info, items, spec, units, edits, base=None):
                    group=top.get("group", ""), exclusive=top.get("exclusive", False),
                    edit=links.get(key) if not path else None, charged=charged,
                    rule=top.get("rule"), lockFollower=top.get("lockFollower", False))
+        if top.get("companions"):
+            row["companions"] = top["companions"]
         if top.get("innerFollower"):
             row["innerFollower"] = True
         if row["rule"]:
@@ -293,6 +296,19 @@ def calculate(info, items, spec, units, edits, base=None):
             missing.add(key)
         for child in definition.get("parts", []):
             k = child["id"]
+            scope = mount_editions.scope_of(spec)
+            recipe = item.get("_profiles",{}).get(scope,{})
+            rel = next((p for p in recipe.get("links",[]) if p["id"]==k),None)
+            if rel:
+                qty=rel["qty"]
+                if rel["mode"]=="fastener":
+                    qty *= sum(h["nx"]*h["ny"] for h in recipe["holes"])
+                if rel["mode"]=="exclude":
+                    warnings.append(item["name"]+" 的清单子件与装配规则互斥。")
+                elif rel["mode"]!="optional":
+                    expected=qty if rel["mode"]=="required" else per*qty
+                    if per*decimal(child["qty"])!=expected:
+                        warnings.append(item["name"]+" 的子件数量与配套规则不一致，已保留清单用量。")
             if not compatible(items.get(k), spec, info) or child["unit"] != items[k]["unit"]:
                 warnings.append(item["name"] + " 有失效子件，请核对总成组成。")
                 continue
@@ -324,7 +340,7 @@ def calculate(info, items, spec, units, edits, base=None):
         standard = key in baseline or edit.get("type") == "replace"
         source = {"replace": "替换", "add": "选配", "quantity": "改量"}.get(edit.get("type"))
         if not source:
-            source = "关联" if root["lockFollower"] or not standard else (
+            source = "关联" if root["lockFollower"] or root.get("companions") or not standard else (
                 "条件标配" if (root["rule"] or {}).get("mode") == "conditional" else "标配")
         cost, _ = visit(key, [], decimal(root["perUnit"]), 1, source, standard, True)
         known += decimal(amount(cost * units))
@@ -439,7 +455,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
 
 
 def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None):
+            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -466,6 +482,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if mount_policy is None:
             mount_policy = prior.get("mountPolicy", {}) if prior else mount_editions.current(db, company)
         mount_editions.pin_models(db, company, items, spec, mount_policy, project_parts)
+        import mount_profiles
+        mount_profiles.install(db, company, items, mount_policy, mount_trial, spec)
     title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
     commands = data.get("steps", [])
     need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
@@ -482,6 +500,11 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             latest = calculate(info, items, at, at_units, edits, base) if edits else base
         before = latest
         last_spec, last_units = at, at_units
+        if ensure_trial_parts and cmd.get("type")=="add" and any(
+                r.get("companions") and not r["depth"] and r["id"]==cmd.get("id") for r in before["rows"]):
+            # The trial material may already follow its required parent. This
+            # never bypasses the duplicate checks on explicit project edits.
+            continue
         reset_panel_selection(edits,cmd,at,items)
         label = apply(edits, cmd, before, at, info, items, prices)
         if cmd["type"]=="linkage" and cmd.get("panelLock") is True:
@@ -519,6 +542,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                 if r["id"] == trial_item and not r["depth"]:
                     need(ae_fixings.kind(r) == "weld" and r["perUnit"] == 1, "安装基准或数量已变化，请重新试装。", 409)
         mount_editions.attach(db, company, result, mount_policy, mount_trial, project_parts)
+        for part in result["rows"]:
+            mount_profiles.attach(part)
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)
         # Legacy price-only libraries do not opt old jobs into a new CAD interpreter.
         modeled = any(r.get("modelCode") for r in items.values())
@@ -561,7 +586,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             if work["kits"] or controls.get("kits") or entry.get("kits") or points.get("kits"):
                 result["total"] = result["cost"] = result["difference"] = None
     if any(r.get("mountEdition", {}).get("placement", {}).get("host") or
-           r.get("mountEdition", {}).get("sites") for r in result["rows"]):
+           r.get("mountEdition", {}).get("sites") or ((r.get("fitting") or {}).get("datum") or {}).get("profile") for r in result["rows"]):
         import mount_parents
         mount_parents.resolve(result, project_parts)
     result["check"] = hashlib.sha256(encoded(result).encode()).hexdigest()

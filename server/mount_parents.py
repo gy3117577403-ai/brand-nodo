@@ -191,7 +191,8 @@ def link(host, source):
 def resolve(sheet, parts):
     """Resolve the parent before its children through the same solver as the live preview."""
     rows = [r for r in sheet["rows"] if not r["depth"]]
-    targets = [r for r in rows if host_of(r.get("mountEdition")) or r.get("mountEdition", {}).get("sites")]
+    targets = [r for r in rows if host_of(r.get("mountEdition")) or r.get("mountEdition", {}).get("sites")
+               or ((r.get("fitting") or {}).get("datum") or {}).get("profile")]
     if not targets:
         return
     job = dict(sheet=dict(sheet, rows=rows), parts=parts)

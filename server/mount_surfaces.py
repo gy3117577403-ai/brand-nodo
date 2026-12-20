@@ -160,6 +160,10 @@ def review(db, company, data, roots, actor=None, now=None):
 
 def guard_machining(sheet):
     # A moved seat is not authority to cut the source sheet or the destination.
+    if sheet:
+        import mount_profiles
+        proposed = [r["name"] for r in sheet.get("rows",()) if mount_profiles.physical(r.get("mountEdition",{}).get("profile"))]
+        need(not proposed, "自定义尺寸和孔组只作装配核对，尚未关联加工图。" + "、".join(proposed))
     if not sheet or not any(r.get("mountEdition", {}).get("sites") for r in sheet.get("rows", ())):
         return
     import mount_reviews as reviews

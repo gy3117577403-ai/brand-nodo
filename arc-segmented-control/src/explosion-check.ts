@@ -1,4 +1,6 @@
 import * as T from "three";
+import {drawingFrame} from "./profile-geometry";
+import {mountingFace,type Surface,surfaces} from "./datum-layout";
 import {inspectWindow} from "./window-fit";
 import {assemblySide,fixedToBody,type Plan} from "./assembly-layout";
 import {lockLabel,lockMode,rootsOf,isLock} from "./assembly-choices";
@@ -131,6 +133,12 @@ function reference(c:CheckInput,row:BomRow,m:Mount){
       }
       ref=restored(link&&expected?{...rule,frame:expected.frame,face:expected.hand}:rule);
       ruleText=(link?link.name+" · "+link.label+" · ":"")+describe(rule);
+      if(ref.pose?.profile){
+        ruleText+=" · "+ref.pose.profile.spans.map(n=>Number(n.toFixed(3))).join(" × ")+" mm · "+ref.pose.profile.marks.length+" 孔";
+        const reading=expected?.profile;
+        if(!reading||reading.holes!==ref.pose.profile.marks.length||reading.spans.some((n,i)=>Math.abs(n-ref.pose!.profile!.spans[i])>noise))
+          reason||="缺少匹配的随动尺寸或孔组快照";
+      }
       if(manualRule&&standard){
         const before=restored(standard);
         manual=before.hand!==ref.hand||before.rule.side!==ref.rule.side||before.rotation!==ref.rotation||
@@ -190,15 +198,39 @@ function independent(h:CabinetHole,s:Spec){
   if(h.sourceId&&h.sourceContourId!=null&&Number.isInteger(h.sourceContourId)&&h.sourceContourId>=0&&!h.manualPlacement)
     return "导入轮廓 "+h.sourceContourId;
   const p=h.manualPlacement;
-  if(!p||p.copiedFrom||p.board.model!==s.model||!["door","door_right"].includes(h.face))return;
-  const size=panelSize(s);
+  if(!p||p.copiedFrom||p.board.model!==s.model)return;
+  const surface=h.face==="door_right"?"door":h.face;
+  if(!Object.hasOwn(surfaces,surface))return;
+  const size=surface==="door"?panelSize(s):mountingFace(s,surface as Surface);
   if(p.board.width!==size.width||p.board.height!==size.height||s.model==="AE-101"&&p.board.doorHinge!==s.hinge)return;
   const at=p.datum?holePointFromDatum(p.board,p.datum):p.edges?holePointFromEdges(p.board,h,p.edges):null;
   if(at&&Math.hypot(at.x-h.u,at.y-h.v)<noise)return "手工标注孔";
 }
 
 type HoleLink={ids:string[];expected:CabinetHole[]};
+function proposedGroup(c:CheckInput,m:Mount):HoleLink|undefined{
+  const mark=m.pose?.profile?.marks,profile=m.material.fitting?.datum?.profile;
+  if(!mark?.length||!profile||m.rule.frame||!m.pose||m.editionPose?.some(v=>v))return;
+  const {face,flipX,flipY}=drawingFrame(m.pose.surface,m.hand,c.plan.spec);
+  const {width,height}=m.pose;
+  const expected:CabinetHole[]=mark.map(p=>{
+    const h=profile.holes[p.group],base={id:"",face,anchor:"left",anchorV:"bottom",u:flipX?width-p.x:p.x,v:flipY?height-p.y:p.y} as const;
+    if(h.type==="circle")return {...base,type:"circle",diameter:h.width};
+    if(h.type==="rect")return {...base,type:"rectangle",width:h.width,height:h.height};
+    const xs=h.points.map(([x])=>x),ys=h.points.map(([,y])=>y);
+    return {...base,type:"profile",width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys),
+      contour:h.points.map(([x,y])=>[flipX?-x:x,flipY?-y:y,0] as [number,number,number])};
+  });
+  const ids:string[]=[];
+  for(const p of expected){
+    const choices=c.holes?.filter(h=>h.face===face&&independent(h,c.plan.spec)&&Math.hypot(h.u-p.u,h.v-p.v)<noise);
+    if(choices?.length===1)ids.push(choices[0].id);
+  }
+  return {ids,expected};
+}
 function openings(c:CheckInput,m:Mount):HoleLink{
+  const custom=proposedGroup(c,m);
+  if(custom)return custom;
   const {sheet,plan:{spec}}=c;
   const circle={anchor:"left",anchorV:"bottom",type:"circle",id:""} as const;
   if(kindOf(m))return {ids:sheet.lockPlan?.find(l=>l.id===m.id)?.reused??[],expected:lockPattern(m,spec)};
@@ -228,7 +260,7 @@ function observedMount(c:CheckInput,m:Mount,seen:Instance):Mount{
   return m;
 }
 function evidence(c:CheckInput,m:Mount,seen:Instance,claims:string[]){
-  if(m.editionPose?.some(v=>v)||m.pose)return {reason:"基准变换后的孔组尚需复核"};
+  if(m.editionPose?.some(v=>v)||m.pose&&!proposedGroup(c,m))return {reason:"基准变换后的孔组尚需复核"};
   const {expected,ids}=openings(c,observedMount(c,m,seen)),unmatched=expected.slice(),labels:string[]=[];
   if(!ids.length)return {reason:"没有独立孔位依据"};
   for(const id of ids){
@@ -298,6 +330,7 @@ function compare(line:CheckLine,c:CheckInput,claims:string[]){
   const check=evidence(c,basis.ref,seen,claims);
   if(check.conflict)return set("孔位不符",check.reason);
   line.evidence=check.proof;
+  if(m.pose?.profile)return set("规则一致",check.proof?"独立孔组相符，实体贴合与变长段仍需核对":check.reason+"，配合待确认");
   if(r.modelStatus==="pending")return set("规则一致","原位与规则相符，模型待工程核对，安装正确性待确认");
   if(check.proof)return set("已核对",check.reason);
   set("规则一致",check.reason+"，安装正确性待确认");

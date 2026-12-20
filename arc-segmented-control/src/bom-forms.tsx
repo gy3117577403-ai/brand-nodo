@@ -96,9 +96,15 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const part=chosen||row;
   const family=(p: PriceRecord)=>row?.group&&rulesIn(p,info,sheet.spec.model).some(r=>r.group===row.group)?1:0;
   const roots=new Set(sheet.rows.filter(r=>!r.depth).map(r=>r.id));
+  const peers=sheet.rows.filter(r=>!r.depth&&r.id!==row?.id&&r.mountEdition?.profile);
+  const companions=(p:PriceRecord)=>peers.flatMap(r=>r.mountEdition?.profile?.links
+    .filter(link=>link.id===p.id&&link.version===p.version).map(link=>({mode:link.mode,name:r.name}))??[]);
+  const excluded=(p:PriceRecord)=>companions(p).find(v=>v.mode==="exclude");
+  const paired=(p:PriceRecord)=>companions(p).find(v=>v.mode==="optional");
+  const conflict=picker&&chosen&&excluded(chosen);
   const pool=items.filter(p=>candidate(p,sheet.spec,info)&&!roots.has(p.id)&&p.id!==row?.id
       && (!assembly || !parts.some(c=>c.id===p.id)))
-    .sort((a,b)=>family(b)-family(a));
+    .sort((a,b)=>family(b)-family(a)||Number(!!paired(b))-Number(!!paired(a)));
   const filtered=pool.filter(p=>partText(p).toLowerCase().includes(search.trim().toLowerCase()));
   const swap=type==="add"&&chosen&&exchange(sheet,chosen.code);
   const advice=picker&&chosen?selection(sheet,chosen.code,row?.id):undefined;
@@ -107,7 +113,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
     setTarget(p.id); setCustom(false); setQty(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model));
   }
   function apply(){
-    if(advice?.state==="blocked")return;
+    if(conflict||advice?.state==="blocked")return;
     const action: Step={type:cancelGroup?"group":type,id:slot||row?.id||target,reason:reason.trim()};
     if(type==="replace")action.target=target;
     if(type==="quantity"||(picker&&(!automatic||custom)))action.qty=qty;
@@ -136,11 +142,12 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
           value={search} onChange={e=>{setSearch(e.target.value);setTarget("");}}/>
         <div className="bom-options bom-picker" role="group" aria-label="可用物料">
           {filtered.map(p=>{
-            const fit=selection(sheet,p.code,row?.id);
+            const fit=selection(sheet,p.code,row?.id),blocked=excluded(p),link=paired(p);
             return <label key={p.id} data-picked={target===p.id}>
-              <input type="radio" name="target" checked={target===p.id} onChange={()=>pick(p)}/>
+              <input type="radio" name="target" disabled={!!blocked} checked={target===p.id} onChange={()=>pick(p)}/>
               <span><strong>{p.name}</strong><small>{[p.kind==="accessory"?"自制":"采购",p.code,p.specification].filter(Boolean).join(" · ")}</small></span>
-              {fit&&<em className="ae-fit" data-state={fit.state} title={fit.reason}>
+              {blocked?<em className="ae-fit" data-state="blocked" title={blocked.name}>与{blocked.name}互斥</em>:
+                link?<em className="ae-fit" data-state="ok" title={link.name}>配套选件</em>:fit&&<em className="ae-fit" data-state={fit.state} title={fit.reason}>
                 {{ok:"可选",adjust:"需调整",blocked:"不适用"}[fit.state]}</em>}
               {priced&&<span>{amount(p.price)} / {p.unit}</span>}
             </label>;
@@ -186,7 +193,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
     <footer className="bom-line">
       <Button variant="secondary" type="button" size="sm" disabled={busy} onClick={cancel}>取消</Button>
       <Button variant={type==="remove"?"danger":"primary"} type="submit" size="sm"
-        disabled={busy||advice?.state==="blocked"||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>{swap?"预览换装":cancelGroup?"确认取消整组":"确认"+actions[type]}</Button>
+        disabled={busy||!!conflict||advice?.state==="blocked"||(picker&&!chosen)||(assembly&&!parts.length)}><Check size={15}/>{swap?"预览换装":cancelGroup?"确认取消整组":"确认"+actions[type]}</Button>
     </footer>
   </form>;
 }

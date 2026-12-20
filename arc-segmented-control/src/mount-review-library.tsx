@@ -1,4 +1,6 @@
+import {LibraryAudit} from "./mount-audit";
 import {SurfaceContext,SurfaceEditor,type Selection} from "./surface-editor";
+import {ProfileEditor,type ProfileStart} from "./mount-profile-editor";
 import {BaseRuleEditor} from "./mount-base-rule";
 import {outfitCodes} from "./outfit-layout";
 import {RoofKitEditor} from "./mount-roof-kit";
@@ -52,6 +54,9 @@ export function MountReviewLibrary({open,close,start}:Props){
   const [edit,manage]=useState<EditTarget>(),[item,preview]=useState<PriceRecord>();
   const [batch,continuous]=useState(false);
   const [wide,max]=useState(false),[small,fold]=useState(false);
+  const [audit,reviewAll]=useState(false);
+  const [auditTarget,showSample]=useState<{key:string;dims?:Dims}>();
+  const [profile,openProfile]=useState<ProfileStart>();
   const [surface,setSurface]=useState<Selection>(),[resume,rememberSeat]=useState<Selection>();
   const [inside,showInside]=useState<Child>();
   const [tree,expandTree]=useState<{query:string;value:Record<string,boolean>}>();
@@ -84,7 +89,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     const controller=new AbortController();
     const started=epoch.current;
     const warm=!initial.current?.project&&!initial.current?.id&&!reload?recent<Data>("mount-directory"):undefined;
-    fail("");say("");ask(undefined);change(false);focus("");showInside(undefined);continuous(false);
+    reviewAll(false);fail("");say("");ask(undefined);change(false);focus("");showInside(undefined);continuous(false);
     const initialise=(value:Data)=>{
       const prefs=read(value.directory);
       memory.current={last:prefs.last,top:prefs.top,side:prefs.side};
@@ -130,6 +135,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   },[notice]);
   const list=useMemo(()=>data?subjects(data):[],[data]);
   const entry=list.find(q=>q.key===active);
+  const auditDims=audit&&!inside&&entry&&auditTarget?.key===entry.key?auditTarget.dims:undefined;
   const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
   const view=useMemo(()=>data?makeDirectory(list,data.directory,data.info,filter,evidence,sort):undefined,
     [data,list,filter,evidence,sort]);
@@ -146,7 +152,8 @@ export function MountReviewLibrary({open,close,start}:Props){
   const leaveSeat=()=>{rememberSeat(surface);setSurface(undefined);change(false);ask(undefined);};
   const siblings=entry?list.filter(q=>q.item.id===entry.item.id&&(!batch||queue.includes(q.key))):[];
   const go=(key="")=>{
-    rememberSeat(undefined);setSurface(undefined);change(false);focus(key);showInside(undefined);ask(undefined);
+    showSample(undefined);
+    openProfile(undefined);rememberSeat(undefined);setSurface(undefined);change(false);focus(key);showInside(undefined);ask(undefined);
     if(key)memory.current.last=key;
   };
   // Material edits update the existing cases by identity, not by display order.
@@ -236,7 +243,7 @@ export function MountReviewLibrary({open,close,start}:Props){
       const box=scroll.getBoundingClientRect(),item=last.getBoundingClientRect();
       if(item.top<box.top+36||item.bottom>box.bottom)scroll.scrollTop+=item.top-box.top-box.height/2;
     }
-  },[open,active,!!data,waiting]);
+  },[open,active,!!data,waiting,audit]);
   function update(patch:Partial<Filter>){
     filterBy(old=>{
       const next={...old,...patch};
@@ -270,7 +277,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   function saved(log:RecordEntry,next:boolean){
     if(!data||!entry)return;
     const {item,entry:old,scope}=entry;
-    const revised={...old,revision:log.revision,active:log.edition??old.active,history:[log,...old.history].filter((e,i)=>i<30||e.matches&&(e.edition||e.confirmedRelease||e.kitCheck||e.memberCheck||e===entry.current))};
+    const revised={...old,blocked:log.kitChange&&!log.edition?old.blocked:log.state==="draft"?old.blocked:!log.edition&&["issue","missing","pending"].includes(log.state),revision:log.revision,active:log.edition??old.active,history:[log,...old.history].filter((e,i)=>i<30||e.matches&&(e.edition||e.confirmedRelease||e.kitCheck||e.memberCheck||e===entry.current))};
     if(log.selected){
       const draft=log.remainingDraft?{...log.remainingDraft,actor:log.actor,created:log.created,
         revision:log.revision,matches:true}:undefined;
@@ -313,7 +320,8 @@ export function MountReviewLibrary({open,close,start}:Props){
         if(!discard&&e.target instanceof Element&&e.target.closest(".par-callout input,.par-studio [role=spinbutton]")){
           e.preventDefault();return;
         }
-        if(discard||busy||trial||entry){e.preventDefault();if(discard)ask(undefined);else if(trial)guard(leaveTrial);else if(seat)guard(leaveSeat);else if(entry)visit();}}}>
+        if(audit&&!entry&&!discard&&!trial){e.preventDefault();reviewAll(false);return;}
+        if(discard||busy||trial||entry){e.preventDefault();if(discard)ask(undefined);else if(trial)guard(leaveTrial);else if(seat)guard(leaveSeat);else if(profile)guard(()=>{openProfile(undefined);change(false);});else if(entry)visit();}}}>
       <button className="mr-max" type="button" aria-label={wide?"还原窗口":"最大化"} onClick={()=>max(!wide)}>{wide?<Minimize2/>:<Maximize2/>}</button>
       {pendingSync&&syncError&&<div className="msr-sync" role="alert">
         {pendingSync.message}，读取失败。{syncError}
@@ -321,9 +329,13 @@ export function MountReviewLibrary({open,close,start}:Props){
       </div>}
       <SurfaceContext.Provider value={data?{data,open:value=>guard(()=>{change(false);setSurface(value);})}:undefined}>
       <div className="mr-body" inert={!!discard||syncing} aria-busy={syncing}>
+        {audit&&data&&<LibraryAudit hidden={!!entry} subjects={list} back={()=>reviewAll(false)} visit={(key,dims)=>{visit(key);showSample({key,dims});}}/>}
         {!data||!view||!props?<div className="mr-message" role="status">{error?<>{error}<Button onClick={again}>重新读取</Button></>:<><span className="mr-spin"/>正在读取装配规则…</>}</div>:
         trial?<ScopeTrial key={trial.id??"project"} editScope={editScope} selectScope={switchTrial} drafted={trialDrafted} data={data} list={list} request={trial} leave={leaveTrial} guard={guard} busy={busy}
           wait={wait} change={change} refresh={again} done={publishTrial}/>:
+        entry&&profile?<ProfileEditor key={entry.key+entry.entry.revision} s={entry} start={profile} data={data}
+          busy={busy} wait={wait} onDirty={change} exit={()=>guard(()=>{openProfile(undefined);change(false);})}
+          saved={log=>{saved(log,false);openProfile(undefined);}}/>:
         seat&&surface?<SurfaceEditor key={seat.key+":"+seat.entry.revision} s={seat} data={data} selection={surface} back={()=>guard(leaveSeat)} undo={leaveSeat}
           save={log=>{
             if(seat.key===entry?.key)saved(log,false);else savedPair({coverUpdate:{id:seat.item.id,log}});
@@ -338,7 +350,7 @@ export function MountReviewLibrary({open,close,start}:Props){
           busy={busy} wait={wait} onDirty={change} saved={log=>saved(log,false)}/>:
         entry?.ready&&entry.item.code===outfitCodes.base&&!entry.tryScope&&!entry.project&&
           entry.scope.startsWith("AE-101:")&&!entry.entry.active?.placement?
-          <BaseRuleEditor key={entry.key+":"+entry.entry.stamp} s={entry} items={data.items}
+          <BaseRuleEditor auditDims={auditDims} openProfile={openProfile} key={entry.key+":"+entry.entry.stamp} s={entry} items={data.items}
             cover={assemblyOption(list,entry,"window")} resume={resume}
             savedPair={savedPair}
             member={isMember(inside)?inside:undefined} chooseMember={v=>{showInside(v);if(v)branch(entry.item.id,true);}}
@@ -347,11 +359,11 @@ export function MountReviewLibrary({open,close,start}:Props){
             before={queue[selected-1]} after={queue[selected+1]} visit={visit} editScope={editScope}
             projectSize={entry.scope===start?.scope?start?.dims:undefined}
             busy={busy} wait={wait} onDirty={change} saved={log=>saved(log,false)}/>:
-        entry?<RuleDetail follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
+        entry?<RuleDetail auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
           projectSize={entry.scope===start?.scope?start?.dims:undefined}
           progress={batch?(selected+1)+" / "+queue.length:undefined}
           before={queue[selected-1]} after={queue[selected+1]} advance={!!following} visit={visit} save={saved} guard={guard}
-          busy={busy} wait={wait} onDirty={change} refresh={again}/>:<section className="md-library">
+          busy={busy} wait={wait} onDirty={change} refresh={again}/>:audit?null:<section className="md-library">
           <Toolbar {...props}/>
           <div className="md-main" data-fold={small||undefined} onScrollCapture={e=>{
             if(!open)return;
@@ -397,6 +409,7 @@ export function MountReviewLibrary({open,close,start}:Props){
                 <Progress value={view.done} max={Math.max(1,view.progress.length)} aria-labelledby="mr-progress-description"/></div>
               <small>{view.independent} 件可独立核对　·　{view.reference} 件仅参考</small>
               <span className="mr-spacer"/>
+              <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
               <Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}
                 title={"按当前筛选和排序核对 "+view.pending.length+" 个场景"}>
                 {waiting?"读取中":!view.pending.length?"当前无待核对项":view.done?"继续核对":"开始连续核对"}{!!view.pending.length&&<ArrowRight/>}</Button></>}
