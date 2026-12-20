@@ -2091,6 +2091,7 @@
   <script src="/staff-planning.js"></script>
   <script src="/staff-access.js"></script>
   <script src="/staff-accounts.js"></script>
+  <!-- NODO_BUSINESS_GROUPS -->
   <script src="/staff-management.js"></script>
   <script src="/staff-directory.js"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=sales-report-layout-20261215b">
@@ -6306,7 +6307,7 @@
       const route = new URLSearchParams(location.search);
       if(activeView===staffView){
         const tab=route.get("tab");
-        return navigationViews.staff?.[["access","roles","match"].includes(tab)?1:0]?.href ?? null;
+        return navigationViews.staff?.[["access","roles","match","business"].includes(tab)?1:0]?.href ?? null;
       }
       if (activeView === priceView) return workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
       if (canUseSales || activeView === homeView) return null;
@@ -6331,6 +6332,14 @@
       const add=(anchor,label,flow)=>byId(anchor)?.before(makeButton(label,flow));
       add("ow-actions","人员预排","订单全流程");
       add("sales-output-refresh","人员预排","销售报价");
+      if(window.NodoBusinessGroups){
+        const permissions=document.createElement("button");
+        permissions.type="button";
+        permissions.className="button mg-business-entry";
+        permissions.textContent="报价权限";
+        permissions.addEventListener("click",()=>openWorkspaceDestination(new URL(workspaceDestination({view:"staff",tab:"business"}))));
+        byId("sales-record").querySelector(".sales-record-top").append(permissions);
+      }
       add("sales-create-quote","人员预排","销售报价");
       add("order-business-refresh","人员预排","选择业务");
       add("business-record-action","人员预排","选择业务");

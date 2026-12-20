@@ -24,7 +24,7 @@ window.NodoStaffDirectory = function (host,navigate) {
   const admin=window.NodoStaffManagement(host,{escape,icon,identity,submit,apply,reload:load,navigate});
   function section(){
     const tab=new URLSearchParams(location.search).get("tab");
-    return ["access","match","identity","tree","units","jobs","roles","plans","log"].includes(tab)?tab:"accounts";
+    return ["access","business","match","identity","tree","units","jobs","roles","plans","log"].includes(tab)?tab:"accounts";
   }
   host.addEventListener("click",ev=>{
     if(ev.target.closest('[data-action="refresh"]'))load();
@@ -112,7 +112,7 @@ window.NodoStaffDirectory = function (host,navigate) {
   });
   async function submit(body) {
     const signal=controller.signal;
-    const inspect=["accountCheck","accountPreview","verify","portraitRead","businessCheck"].includes(body.action);
+    const inspect=["accountCheck","accountPreview","verify","portraitRead","businessCheck","groupCheck"].includes(body.action);
     let response;
     try {response=await request(signal,"POST",body);}
     catch {throw new Error(inspect?"连接中断，请重新检查。":"连接中断，请刷新核对保存结果。");}

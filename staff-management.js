@@ -3,7 +3,7 @@ window.NodoStaffManagement = function(host,hooks) {
   "use strict";
   const {escape:e,icon,identity}=hooks;
   const sections={tree:"组织架构",units:"部门管理",jobs:"岗位管理",roles:"角色模板",identity:"身份核对",match:"岗位建议",
-    access:"权限管理",accounts:"员工账号",plans:"业务预排",log:"变更记录"};
+    access:"权限管理",business:"业务权限",accounts:"员工账号",plans:"业务预排",log:"变更记录"};
   const values = map => Object.entries(map).map(([key,v])=>({...v,key}));
   const ref = (arr,key) => arr.find(x=>x.key===key);
   const list = arr => arr.filter(Boolean).join("、")||"—";
@@ -50,6 +50,8 @@ window.NodoStaffManagement = function(host,hooks) {
   const roleNames=p=>list(p.roles.map(k=>ref(roles,k)?.name));
   const unitPeople=u=>people.filter(p=>u.parent==null||p.dept.path.includes(u));
   const context=()=>({data,people,units,jobs,roles});
+  const business=window.NodoBusinessGroups?.(host,{...tools,context,person,open,save,fail,header,history,
+    nameOf,submit:hooks.submit,dialog:()=>currentDialog,labelTables,dirty:()=>{if(editor)editor.dirty=true;}});
   const review=window.NodoStaffAccess(host,{...tools,context,person,open,save,fail,notify,header,
     submit:hooks.submit,edit:staffEditor,bulkReview,assignRoles,dialog:()=>currentDialog});
   const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,bulkReview,
@@ -69,7 +71,7 @@ window.NodoStaffManagement = function(host,hooks) {
     for (const d of host.querySelectorAll("dialog[open]"))d.close();
     currentDialog=editor=data=units=people=jobs=roles=null;
     focusKey=query=viewFilter=orgFilter="";
-    saving=stale=false;planner.clear();review.clear();accounts.clear();
+    saving=stale=false;planner.clear();review.clear();accounts.clear();business?.reset();
   }
   function notify(message) {
     find(".mg-toast")?.remove();
@@ -144,7 +146,7 @@ window.NodoStaffManagement = function(host,hooks) {
     }
   }
   function header(extra="") {
-    const rights=["access","match","roles"].includes(section);
+    const rights=["access","match","roles","business"].includes(section);
     const home=rights?"access":"accounts";
     const back=section===home?"":`<button type="button" class="sd-icon" data-mg="goto" data-key="${home}" aria-label="返回${sections[home]}">${icon("left")}</button>`;
     const links=(rights?["log"]:["tree","units","jobs","identity","plans","log"])
@@ -563,9 +565,14 @@ window.NodoStaffManagement = function(host,hooks) {
       jobs:primary("新增岗位","job"),roles:primary("新增角色","role"),plans:primary("新建预排","plan")};
     if(["access","match","identity"].includes(section))return review.render(section==="access"?"verify":section);
     if(section==="accounts")return accounts.render();
+    if(section==="business"){
+      if(business&&data.business)return business.render();
+      section="access";
+      return review.render("verify");
+    }
     const counts={tree:`${units.length} 个组织节点　·　${people.length} 人`,units:`${units.length} 个组织节点`,
       jobs:`${jobs.length} 个岗位`,roles:`${roles.length} 个角色`,log:`${data.history.length} 次变更`};
-    const optionsBySection={log:{person:"员工",account:"账号准备",unit:"部门",job:"岗位",role:"角色",rule:"匹配规则",plan:"业务预排"}};
+    const optionsBySection={log:{person:"员工",account:"账号准备",unit:"部门",job:"岗位",role:"角色",rule:"匹配规则",plan:"业务预排",businessGroup:"业务权限"}};
     const filters=optionsBySection[section];
     const labels={tree:"搜索部门",units:"搜索部门或办理组",jobs:"搜索岗位",roles:"搜索角色、工作台或菜单",log:"搜索变更记录"};
     host.innerHTML=`<div class="sd-wrap">${header(add[section])}<section class="mg-layout sd-panel">
@@ -614,6 +621,7 @@ window.NodoStaffManagement = function(host,hooks) {
     if(cmd==="goto")return hooks.navigate(key==="accounts"?"":key);
     if(cmd==="roles-for"||cmd==="verify-for")return routeRights(cmd,key);
     if(cmd==="assign")return assignRoles([key]);
+    if(cmd.startsWith("bg-"))return business.handle(cmd.slice(3),key);
     if(cmd.startsWith("acct-")){
       if(editor?.dirty)return close();
       return accounts.handle(cmd.slice(5),key,btn);

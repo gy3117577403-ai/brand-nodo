@@ -153,7 +153,8 @@ window.NodoStaffAccess = function(host,tools) {
     tab=mode;
     const {units}=context();
     const deptList=units.filter(u=>u.parent!==null).map(u=>({key:u.key,name:u.full}));
-    const tools=tab==="verify"?action("岗位建议","goto","match")+action("角色模板","goto","roles"):"";
+    const business=window.NodoBusinessGroups&&context().data.business?action("业务权限","goto","business"):"";
+    const tools=tab==="verify"?action("岗位建议","goto","match")+action("角色模板","goto","roles")+business:"";
     host.innerHTML=`<div class="sd-wrap">${header(tools)}<section class="sd-panel mg-layout ac-page">
       <div class="ac-tools"><div class="ac-find">${search("搜索员工、岗位或角色",query,"acSearch")}
         ${select("acDept",deptList,dept,"全部部门",'aria-label="按部门筛选"')}</div></div>

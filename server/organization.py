@@ -16,6 +16,7 @@ import staff_identity as identity
 import staff_access as access
 import staff_matching as matching
 import staff_accounts as preparation
+import business_permissions
 import portraits
 
 
@@ -255,11 +256,13 @@ def views(state):
     return dict(units=units, people=people)
 
 
-def apply(state, command, catalog, taken):
+def apply(state, command, catalog, taken, database=None):
     action, data = command.get("action"), command.get("data")
     need(type(data) is dict, "请提供有效的编辑内容。")
     if action == "accountDraft":
         return preparation.change(state, data, command.get("reason"), catalog, taken)
+    if action == "businessGroup":
+        return business_permissions.change(state, data, catalog, command.get("reason"), database)
     if action == "accountEdit":
         fields(data, {"ids", "patch", "create", "portrait"})
         fields(data.get("patch"), PERSON - {"roles"})
@@ -299,6 +302,7 @@ def apply(state, command, catalog, taken):
                 del limits[rid]
     check_all(state)
     access.invalidate(state, catalog["teams"], event)
+    business_permissions.invalidate(state)
     preparation.invalidate(state, catalog, taken, event)
     return event
 
@@ -317,12 +321,16 @@ def session(database, base, company, actor, command=None, *, summary=False):
     path = store_path(database)
     key = directory.workspace_key(database)
     mark = directory.digest([key, base])
-    inspect = command is not None and command.get("action") in ("verify", "accountCheck", "accountPreview", "portraitRead", "businessCheck")
+    inspect = command is not None and command.get("action") in ("verify", "accountCheck", "accountPreview", "portraitRead", "businessCheck", "groupCheck")
     changing = command is not None and not inspect
     if command is not None:
         fields(command, {"revision", "action", "reason", "data"})
         need(type(command.get("revision")) is int, "缺少当前版本，请刷新。", 409)
     catalog = planning.catalog(database, company) if not summary else {}
+    def inspection(state):
+        if command["action"] == "groupCheck":
+            return business_permissions.verify(database, company, state, catalog, command.get("data"))
+        return preparation.inspect(state, catalog, company, command, taken)
     if inspect and command["action"] == "businessCheck":
         catalog["_database"] = database
     taken = preparation.reserved(database) if not summary and (not inspect or command["action"] != "verify") else set()
@@ -330,8 +338,8 @@ def session(database, base, company, actor, command=None, *, summary=False):
         state = initial(base, key)
         if inspect:
             need(command["revision"] == 0, "请刷新后重新核验。", 409)
-            return preparation.inspect(state, catalog, company, command, taken)
-        return result(state, base, catalog, 0, [], False, summary, taken)
+            return inspection(state)
+        return result(state, base, catalog, 0, [], False, summary, taken, database)
     uri = path.resolve().as_uri() + ("?mode=rwc" if changing else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=6)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -351,7 +359,7 @@ def session(database, base, company, actor, command=None, *, summary=False):
             content = encoded(state)
         if inspect:
             need(command["revision"] == revision, "权限已变更，请刷新后重新核验。", 409)
-            return preparation.inspect(state, catalog, company, command, taken)
+            return inspection(state)
         history = [] if summary else [json.loads(r[0]) for r in db.execute(
             "SELECT entry FROM history ORDER BY revision DESC")]
         if changing:
@@ -368,7 +376,7 @@ def session(database, base, company, actor, command=None, *, summary=False):
                 entry = dict(kind=original["kind"], title="撤销" + original["title"], ids=original["ids"],
                              target=original["target"], changes={})
             else:
-                entry = apply(state, command, catalog, taken)
+                entry = apply(state, command, catalog, taken, database)
                 previous = content
             revision += 1
             entry.update(revision=revision, actor=actor, reason=reason,
@@ -379,12 +387,12 @@ def session(database, base, company, actor, command=None, *, summary=False):
                        (mark, revision, content, previous, stamp))
             db.execute("INSERT INTO history VALUES(?,?)", (revision, encoded(entry)))
             history.insert(0, entry)
-        response = result(state, base, catalog, revision, history, previous is not None, summary, taken)
+        response = result(state, base, catalog, revision, history, previous is not None, summary, taken, database)
         db.commit()
         return response
 
 
-def result(state, base, catalog, revision, history, can_undo, summary, taken):
+def result(state, base, catalog, revision, history, can_undo, summary, taken, database):
     response = views(state)
     response["asOf"] = base["asOf"]
     if summary:
@@ -403,5 +411,6 @@ def result(state, base, catalog, revision, history, can_undo, summary, taken):
                         rules=state.get("rules", {}), proposals=matching.candidates(state))
         response["entries"] = {rid: preparation.entry_for(role) for rid, role in response["proposals"].items()}
         response["accountChecks"] = preparation.summaries(state, response["profiles"], taken)
+        response["business"] = business_permissions.overview(state, response["profiles"], database)
         response["personalAccounts"] = {}  # No provisioned principals in the preparation phase.
     return response

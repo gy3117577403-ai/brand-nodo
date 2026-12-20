@@ -55,8 +55,11 @@ def verified_state(database):
 
 
 def read_policy(database, office, actor, pid, company):
+    return policy_from_state(verified_state(database), office, actor, pid, company)
+
+
+def policy_from_state(state, office, actor, pid, company):
     import organization
-    state = verified_state(database)
     p = state["people"].get(pid)
     need(p and p["number"] and p["number"].casefold() == actor.username.casefold()
          and actor.team == organization.team_of(state, p), "账号与任职资料不一致。", 403)

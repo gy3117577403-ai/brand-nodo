@@ -56,6 +56,7 @@ import quick_quote
 import quote_calculation
 import quote_flow
 import quote_ledger
+import quote_members
 import quote_remarks
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
 
@@ -91,6 +92,7 @@ STATIC = {
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
     "/staff-planning.js", "/staff-access.js", "/staff-access.css",
     "/staff-accounts.js", "/staff-accounts.css",
+    "/staff-business.js", "/staff-business.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -183,7 +185,7 @@ def init(path):
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
-                         + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA)
+                         + quote_members.SCHEMA + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA)
         quote_flow.ensure_order_sources(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -1509,11 +1511,13 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
                    r.submitted_at,r.submitted_snapshot
             FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
             WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
+              AND NOT EXISTS(SELECT 1 FROM quote_member_work m WHERE m.quote_id=q.id
+                             AND m.reviewer<>'' AND m.reviewer<>?)
               AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
               AND NOT EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id)
               AND (NOT ? OR r.submitted_at IS NOT NULL)
             ORDER BY r.submitted_at, q.code""",
-        (COMPANY, db.owner if db.principal else SUPERVISOR_OWNER, *owners, pending_only),
+        (COMPANY, db.owner if db.principal else SUPERVISOR_OWNER, *owners, db.owner, pending_only),
     )
     items = []
     for row in rows:
@@ -1540,6 +1544,8 @@ def supervisor_review(db, qid, owners):
     ).fetchone()
     need(quote and allowed and quote["owner"] in owners and quote["owner"] != excluded_owner,
          "找不到可审批的销售人员报价。", 404)
+    need(not db.execute("SELECT 1 FROM quote_member_work WHERE quote_id=? AND reviewer<>'' AND reviewer<>?",
+                        (qid, db.owner)).fetchone(), "此报价已指定其他审批人。", 403)
     if db.principal:
         staff_business.review_quote(db.principal, COMPANY, quote["owner"])
     review = latest_review(db, qid)
@@ -1805,9 +1811,15 @@ class Handler(BaseHTTPRequestHandler):
             if employee is not None:
                 need(accounts.is_password_session(token) and self.principal.role != "admin",
                      "请使用已核实的员工身份。", 403)
-                need(path in {account_profile.PATH, WORKSPACE + "/order-work"},
+                member_page = reading and path in {"/", WORKBENCH_PAGE, quote_members.MEMBER_JS, quote_members.MEMBER_CSS}
+                need(member_page or path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/")
+                     or path in {account_profile.PATH, WORKSPACE + "/order-work"},
                      "该入口未向个人账号开放。", 403)
                 self.bound_employee = employee
+                if member_page and not self.principal.temporary:
+                    file = ROOT / ("sales-workbench/quote-members.html" if path in {"/", WORKBENCH_PAGE} else path[1:])
+                    self.reply(200, file.read_bytes(), MIMES[file.suffix])
+                    return True
             if self.principal.temporary:
                 if reading and not path.startswith("/api/"):
                     self.redirect("/account/password")
@@ -1924,6 +1936,8 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def serve_quote_ledger(self, route, origin):
+        if getattr(self, "bound_employee", None):
+            return quote_members.serve(self, route, origin, COMPANY)
         quote_flow.require_role(self.role)
         suffix = route.path.removeprefix(quote_ledger.BASE).strip("/")
         params = parse_qs(route.query)
@@ -2973,6 +2987,10 @@ class Handler(BaseHTTPRequestHandler):
                 if sales_page and staff_directory.available(self):
                     token = accounts.read_token(self.headers.get("Cookie"))
                     account["staffDirectory"] = accounts.is_password_session(token)
+                    if account["staffDirectory"]:
+                        body = body.replace(b"<!-- NODO_BUSINESS_GROUPS -->",
+                                            b'<link rel="stylesheet" href="/staff-business.css">'
+                                            b'<script src="/staff-business.js"></script>', 1)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
                 body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
