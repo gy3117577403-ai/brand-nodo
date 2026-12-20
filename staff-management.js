@@ -51,7 +51,7 @@ window.NodoStaffManagement = function(host,hooks) {
   const unitPeople=u=>people.filter(p=>u.parent==null||p.dept.path.includes(u));
   const context=()=>({data,people,units,jobs,roles});
   const business=window.NodoBusinessGroups?.(host,{...tools,context,person,open,save,fail,header,history,
-    nameOf,submit:hooks.submit,dialog:()=>currentDialog,labelTables,dirty:()=>{if(editor)editor.dirty=true;}});
+    nameOf,navigate:hooks.navigate,apply:hooks.apply,submit:hooks.submit,dialog:()=>currentDialog,labelTables,dirty:()=>{if(editor)editor.dirty=true;}});
   const review=window.NodoStaffAccess(host,{...tools,context,person,open,save,fail,notify,header,
     submit:hooks.submit,edit:staffEditor,bulkReview,assignRoles,dialog:()=>currentDialog});
   const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,bulkReview,
@@ -642,19 +642,22 @@ window.NodoStaffManagement = function(host,hooks) {
   });
   return {attach,reset,render,get section(){return section;},
     pauseEditor(){
-      detachEditor();accounts.pause();
+      detachEditor();accounts.pause();business?.pause();
       const picker=find(".mg-person-picker");
       if(picker){picker.close();picker.remove();}
       if(currentDialog){currentDialog.close();currentDialog.remove();}
     },
     restoreEditor(){
+      business?.restore();
       if(accountEditor)showEditor();
       if(currentDialog){host.append(currentDialog);currentDialog.showModal();}
     },
     go(key){
+      if(section==="business")business?.reset();
       endEditor();close(true);query=viewFilter=focusKey=orgFilter="";
       review.clear();accounts.attach();
       section=Object.hasOwn(sections,key)?key:"accounts";
     },
-    get title(){return sections[section];},get dirty(){return !!(accountEditor?.dirty||editor?.dirty);},get busy(){return saving;}};
+    get title(){return section==="business"&&business?.visible?"报价管理":sections[section];},
+    get holdPreview(){return !!business?.holdPreview;},get dirty(){return !!(accountEditor?.dirty||editor?.dirty||business?.dirty);},get busy(){return saving||!!business?.busy;}};
 };

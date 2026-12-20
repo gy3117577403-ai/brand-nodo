@@ -175,7 +175,7 @@ window.NodoStaffDirectory = function (host,navigate) {
     if(!active)return;
     if(document.hidden) {
       clearTip();
-      if(!admin.dirty||admin.busy)return clear();
+      if((!admin.dirty&&!admin.holdPreview)||admin.busy)return clear();
       if(heldEditor)return;
       heldEditor=true;
       clearInterval(expiry);controller.abort();admin.pauseEditor();host.replaceChildren();

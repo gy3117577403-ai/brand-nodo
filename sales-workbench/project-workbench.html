@@ -6336,7 +6336,7 @@
         const permissions=document.createElement("button");
         permissions.type="button";
         permissions.className="button mg-business-entry";
-        permissions.textContent="报价权限";
+        permissions.textContent="报价管理";
         permissions.addEventListener("click",()=>openWorkspaceDestination(new URL(workspaceDestination({view:"staff",tab:"business"}))));
         byId("sales-record").querySelector(".sales-record-top").append(permissions);
       }
