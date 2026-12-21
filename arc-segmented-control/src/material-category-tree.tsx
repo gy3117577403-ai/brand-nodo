@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";
 import { motionTokens } from "./arc/motion-tokens";
 import type { Entry, Item } from "./material-directory";
+import { boxOrder } from "./material-category-proposal";
 import "./material-category-tree.css";
 
 export type Branch = {
@@ -23,6 +24,8 @@ export function categoryBranches(entries: Entry[], items: Item[], filter: string
     buckets.get(name)!.push(item);
   }
   const words = query.split(/\s+/);
+  buckets.get("资料盒")?.sort((a, b) =>
+    (boxOrder.get(a.code) ?? boxOrder.size) - (boxOrder.get(b.code) ?? boxOrder.size));
   const branches: Branch[] = [];
   function add(name: string, tone: number, source: Item[], entry?: Entry) {
     const names = new Set<string>(), repeated = new Set<string>();
@@ -131,7 +134,9 @@ export function CategoryBranch({branch, query, mode, change, selected, onSelect,
     const spec = item.specification;
     const variant = spec && ((repeated.has(item.name) && !["标准规格","通用"].includes(spec)) ||
       (query && query.split(/\s+/).some(w => normalize(spec).includes(w) && !normalize(item.name).includes(w))));
-    const suffix = [variant && spec, token && item.code].filter(Boolean).join(" · ");
+    const paper = item.name.match(/^(A[34]) 资料盒$/)?.[1];
+    const description = paper && spec.startsWith(paper + " · ") ? spec.slice(paper.length + 3) : spec;
+    const suffix = [variant && description, token && item.code].filter(Boolean).join(" · ");
     return <li key={item.id} className="cm-leaf" data-picked={selected === item.id} data-material={item.id}>
       <button type="button" aria-pressed={selected === item.id} title={[item.name, spec, item.code].filter(Boolean).join(" · ")}
         tabIndex={-1} aria-expanded={selected === item.id} onClick={() => onSelect(selected === item.id ? "" : item.id)}>

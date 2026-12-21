@@ -47,6 +47,7 @@ export type PriceRecord = {
   effectiveFrom: string;
   modelCode: string;
   modelNote?: string;
+  material?: string;
   customModel?:boolean;
   modelFormat?:string;
   modelHistory?:{version:number;format:string;revision:number;fitting?:import("./fitting-layout").Definition}[];

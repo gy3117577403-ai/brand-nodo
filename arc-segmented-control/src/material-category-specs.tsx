@@ -64,7 +64,8 @@ function Geometry({mesh, record}: {mesh?: CabinetMesh; record?: PriceRecord}) {
   return <>
     {dimensions && <Field name="模型外形"><span>{dimensions.map(display).join(" × ")} mm</span><small>宽 × 深 × 高</small></Field>}
     {dimensions && <Field name="外形最长边">{display(Math.max(...dimensions))} mm</Field>}
-    {material && <Field name="图纸材质">{material}</Field>}
+    {record?.material ? <Field name="材质">{record.material}</Field>
+      : material && <Field name="图纸材质">{material}</Field>}
     {positive(thickness) && <Field name="模型板厚">{display(thickness)} mm</Field>}
     {positive(volume) && <Field name="模型体积">{display(volume / 1000)} cm³</Field>}
     <Field name="单重">未提供</Field>

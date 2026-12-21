@@ -24,11 +24,13 @@ DRAWING_BOX = AE_PROFILE["fastening"]["locateOnly"]
 # Samples are virtual. Opening the editor never creates assignments or makes an engineering release.
 SAMPLES = {
     ("JN-ATT-010", "JN-ATT-010", 1): ("box", [342.1, 430.8, 90]),
+    ("JN-ATT-010-SS", "JN-ATT-010-SS", 1): ("box", [342.1, 430.8, 90]),
     ("FJ.A4", "FJ.A4", 1): ("box", [270, 230, 30]),
     (DRAWING_BOX["code"], DRAWING_BOX["code"], DRAWING_BOX["version"]): ("box", DRAWING_BOX["size"]),
     ("30104000002", "JN-MS821-PLASTIC", 1): ("lock", [28, 117, 28]),
     ("30104000002", "JN-MS821-STAINLESS", 1): ("lock", [28, 117, 28]),
     ("JN-ATT-011", "JN-ATT-011", 1): ("box", [255.1, 307.8, 90]),
+    ("JN-ATT-011-SS", "JN-ATT-011-SS", 1): ("box", [255.1, 307.8, 90]),
     ("30102000002", "JN-MS813-ZINC", 1): ("lock", [31, 35, 35]),
     ("30102000002", "JN-MS813-STAINLESS", 1): ("lock", [31, 35, 35]),
 }

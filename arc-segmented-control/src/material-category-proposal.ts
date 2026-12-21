@@ -4,6 +4,16 @@ import type { Item } from "./material-directory";
 // variants in the diagram only. Neither names nor assignments are written back.
 type Reference = [Item["kind"], string, string, string, string?];
 type Group = { name: string; members: Reference[] };
+const boxes: Group = { name: "资料盒", members: [
+  ["accessory", "JN-ATT-010", "A3 · 碳钢", "A3 资料盒", "A3 资料盒（碳钢）"],
+  ["accessory", "JN-ATT-010-SS", "A3 · 304 不锈钢", "A3 资料盒", "A3 资料盒（304 不锈钢）"],
+  ["accessory", "JN-ATT-011", "A4 · 碳钢", "A4 资料盒", "A4 资料盒（碳钢）"],
+  ["accessory", "JN-ATT-011-SS", "A4 · 304 不锈钢", "A4 资料盒", "A4 资料盒（304 不锈钢）"],
+  ["accessory", "FJ.A4", "270 × 230 × 30 mm · 冷轧板", "A4 资料盒"],
+] };
+
+// Keep the two finishes adjacent in the live tree, without overriding any assignment.
+export const boxOrder = new Map(boxes.members.map(([, code], i) => [code, i]));
 const proposal: Group[] = [
   { name: "吊装件", members: [
     ["accessory", "FJ.AE.DHJQB.50", "Φ50 × Φ13.5 × 2 mm", "吊环加强板"],
@@ -58,11 +68,7 @@ const proposal: Group[] = [
     ["accessory", "FJ.AE.ZJ.800", "710 × 63 × 38 mm · 冷轧板 2.0 mm", "支架"],
     ["accessory", "FJ.AE.ATZJ1", "498 × 69 × 46.5 mm", "凹凸支架 1"],
   ] },
-  { name: "资料盒", members: [
-    ["accessory", "JN-ATT-010", "A3 · 碳钢", "A3 资料盒", "A3 资料盒（碳钢）"],
-    ["accessory", "JN-ATT-011", "A4 · 碳钢", "A4 资料盒", "A4 资料盒（碳钢）"],
-    ["accessory", "FJ.A4", "270 × 230 × 30 mm · 冷轧板", "A4 资料盒"],
-  ] },
+  boxes,
   { name: "面板", members: [
     ["accessory", "FJ.AE.1UMB", "498 × 69 × 10 mm", "1U 面板"],
   ] },

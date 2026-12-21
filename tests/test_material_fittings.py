@@ -186,6 +186,26 @@ class FittingTests(unittest.TestCase):
         self.assertNotIn("trialFit", self.bind([self.part(A)], "AE-202", "", 1000)[0])
         self.assertIn("trialFit", self.bind([self.part(A)], width=700)[0])
 
+    def test_stainless_document_boxes_have_independent_trial_rules(self):
+        import ae_fastening
+        for original, size in (("JN-ATT-010", [342.1, 430.8, 90]), ("JN-ATT-011", [255.1, 307.8, 90])):
+            code = original + "-SS"
+            meta = dict(code=code, modelCode=code, measure="piece", version=1, asset="sample", mesh=True)
+            trial = fitting.defaults(meta)
+            self.assertEqual((trial["template"], trial["size"]), ("box", size))
+            row = dict(id=code, code=code, modelCode=code, name=code, modelVersion=1, fitting=trial, perUnit=1)
+            for model, width in (("AE-101", 600), ("AE-202", 1200)):
+                spec = dict(model=model, width=width, height=800, depth=250, hinge="right")
+                box, = ae_fastening.boxes(dict(rows=[row], spec=spec), [], {})
+                self.assertEqual(box["size"], size)
+                self.assertIsNone(box["option"])
+                self.assertEqual(box["points"], [])
+            trial["rules"]["AE-101"]["y"] = 123
+            carbon = fitting.defaults(dict(meta, code=original, modelCode=original))
+            self.assertEqual(carbon["rules"]["AE-101"]["y"], 60)
+            self.assertEqual(fitting.defaults(dict(meta, version=2))["rules"], {})
+            self.assertEqual(fitting.defaults(dict(meta, modelCode=original))["rules"], {})
+
     def test_catalog_hides_prices_and_exposes_only_matching_models(self):
         def directory(role):
             return prices.directory(self.db, self.company, "accessory", role, self.root, None,
