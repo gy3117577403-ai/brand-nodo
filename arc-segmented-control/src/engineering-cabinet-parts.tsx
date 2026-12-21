@@ -97,9 +97,8 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
       <span><strong>{item.name}</strong>
-        {"part" in value && value.part.cabinetMount&&<small>{"roofRevision" in value.part.cabinetMount?"随本柜尺寸调整":"仅本柜"}</small>}
         {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
-          <strong className="mat-warning">不适用，请更换或移除</strong>}<small>{item.code || "—"}</small></span>
+          <strong className="mat-warning">不适用，请更换或移除</strong>}{item.code && <small>{item.code}</small>}</span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
     </button>;
   }
@@ -109,6 +108,8 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
+  if (!editing && !items.length && !standard.length && !compatibility.error) return null;
+
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
@@ -116,6 +117,7 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
+      if (!editing && !rows.length) return null;
       const label = partLabels[kind];
       return <section key={kind} className="eng-assembly-group" aria-label={label}>
         <div className="eng-assembly-heading">
@@ -123,8 +125,7 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
           {editing && <Button type="button" size="sm" variant="ghost" disabled={disabled}
             onClick={event => { opener.current = event.currentTarget; openPicker(kind); }}><Plus size={14} />添加</Button>}
         </div>
-        {rows.length ? <ul className="eng-config-rows">{rows.map(item => <li key={item.id}>{row(item, { part: item })}</li>)}</ul>
-          : <p className="eng-assembly-empty">{isAE(model)?"未手动添加":"暂无"+label}</p>}
+        {!!rows.length && <ul className="eng-config-rows">{rows.map(item => <li key={item.id}>{row(item, { part: item })}</li>)}</ul>}
       </section>;
     })}
     {!!standard.length && <details className="eng-assembly-standard">

@@ -48,7 +48,7 @@
 .asm-count .asm-alert-count { color:var(--asm-alert); }
 .asm-scroll { display:flex; flex-direction:column; }
 .asm-scroll>* { flex:none; }
-.asm-name,.asm-columns span,.asm-row .asm-pick span,.asm-row .asm-pick b {
+.asm-properties[data-minimized] .asm-name,.asm-columns span {
   text-overflow:ellipsis; white-space:nowrap; overflow:hidden; min-width:0;
 }
 .asm-title .asm-views,.auto-shell .asm-title button.asm-config { margin-left:auto; flex:none; }
@@ -102,10 +102,11 @@
 .asm-deleted span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .auto-shell .asm-deleted button { padding:5px 0; margin-left:auto; flex:none; font-size:12px; color:var(--asm-accent); }
 .auto-shell .asm-list .asm-row button.asm-pick {
-  height:36px; color:var(--asm-ink); font-size:13px; line-height:1.35; font-weight:500;
+  min-height:36px; height:auto; padding-block:6px; color:var(--asm-ink); font-size:13px; line-height:1.35; font-weight:500;
   transition:color .12s,background-color .12s;
 }
-.asm-pick span:first-child { display:flex; align-items:baseline; gap:4px; }
+.asm-row .asm-pick :is(span,b) { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.asm-pick span:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 4px; }
 .asm-pick b { font-weight:inherit; }
 .asm-pick small { flex:none; font-size:12px; font-weight:400; }
 .asm-pick span:nth-child(2) { color:var(--asm-quiet); font-size:12px; font-weight:400; }
@@ -141,7 +142,7 @@
 .auto-shell .asm-list .asm-views button[aria-pressed="true"] { color:var(--asm-violet); background:var(--asm-tint); }
 .asm-fields { padding:7px var(--asm-gap) 10px; display:flow-root; }
 .asm-properties .asm-title { gap:2px; padding:3px 4px 4px 11px; min-height:39px; border-bottom:1px solid var(--asm-edge); }
-.asm-properties .asm-name { flex:1; margin-left:3px; color:var(--asm-quiet); }
+.asm-properties .asm-name { flex:1; margin-left:3px; color:var(--asm-quiet); overflow-wrap:anywhere; }
 .auto-shell .asm-properties .asm-views { gap:0; }
 .auto-shell .asm-properties .asm-views button { padding-inline:4px; }
 .auto-shell .asm-properties .asm-title :is(.asm-fold,.asm-close) {
@@ -224,6 +225,12 @@
 @container assembly (width < 640px) {
   .auto-shell[data-engineering] .auto-split:not([data-folded]) { grid-template-columns:1fr; grid-template-rows:minmax(270px,1fr) 445px; overflow:auto; }
   .auto-shell[data-engineering] .auto-list.asm-dock { border-left:0; border-top:1px solid var(--asm-edge); }
+}
+@container assembly (width < 300px) {
+  .auto-shell .asm-catalog .asm-title:has(.ex-launch) { grid-template-columns:1fr auto; row-gap:4px; }
+  .auto-shell .asm-catalog .asm-title:has(.ex-launch) .asm-count { grid-area:1 / 2; justify-content:flex-end; }
+  .asm-properties:not([data-minimized]) .asm-title { display:grid; grid-template-columns:auto minmax(0,1fr) 24px 24px; }
+  .asm-properties:not([data-minimized]) .asm-views { grid-area:2 / 1 / auto / -1; margin:0; justify-content:space-evenly; }
 }
 @container engineering-cabinet (width < 720px) {
   .eng-cabinet-model>.auto-shell[data-engineering]:has(.asm-dock) { height:clamp(760px,100dvh,990px); }

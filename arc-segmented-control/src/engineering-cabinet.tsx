@@ -1124,15 +1124,18 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                   placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
                   onValueChange={value => edit({ doorHinge: value as DoorHinge })} />}
               </> : <strong className="eng-config-model">
-                {(visibleDraft ?? spec).model} · {(visibleDraft ?? spec).model === "AE-202" ? "双开门" : hingeName((visibleDraft ?? spec).doorHinge)}
+                {(visibleDraft ?? spec).model} · {(visibleDraft ?? spec).model === "AE-202" ? "双开门" : hingeName((visibleDraft ?? spec).doorHinge).split("（")[0]}
               </strong>}
-              <div className="eng-config-caption"><strong>外形尺寸</strong><small>mm</small></div>
-              {editing && draft ? <div className="eng-cabinet-fields">
+              {editing && draft ? <div className="eng-cabinet-fields" role="group" aria-label="尺寸（毫米）">
+                <small className="eng-dimension-unit" aria-hidden="true">mm</small>
                 {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number" step="any"
                   min={1} max={10000} value={draft.dimensions[key]}
                   onChange={event => edit({ dimensions: { ...draft.dimensions, [key]: event.target.value } })} />)}
-              </div> : <dl className="eng-config-dimensions">
-                {dimensionFields.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{(visibleDraft ?? spec).dimensions[key] || "—"}</dd></div>)}
+              </div> : <dl className="eng-config-dimensions" aria-label="尺寸（毫米）">
+                {dimensionFields.map(([key, label]) => <div key={key}>
+                  <dt>{label}{key === "depth" && <small className="eng-dimension-unit" aria-hidden="true">mm</small>}</dt>
+                  <dd>{(visibleDraft ?? spec).dimensions[key] || "—"}</dd>
+                </div>)}
               </dl>}
             </div> : <div className="eng-config-stock">
               {editing && draft && <Button variant="secondary" size="sm" onClick={event => {
@@ -1142,12 +1145,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               }}>调整箱体用料</Button>}
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
+            {local && revision && <div className="eng-spec-bom">
+              <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" modelRevision={revision.revision}
+                preview={()=>previewLocalBom(taskId,revision.revision)}/>
+            </div>}
           </section>
-          {local && revision && <div className="bound-bom-summary">
-            <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" modelRevision={revision.revision}
-              preview={()=>previewLocalBom(taskId,revision.revision)}/>
-            <small>已生成 V{revision.revision} · 按现行规则</small>
-          </div>}
           {!local && (selected?.materialBom || !historicalRevision&&task?.materialBom) && <div className="bound-bom-summary">
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>

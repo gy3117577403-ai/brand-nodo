@@ -441,7 +441,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           hingeView={showHinge?inspect:undefined} viewHinge={showHinge?view:undefined}
           change={fit.comparing?undefined:moveBox??adjust} manualHoles={manualHoles} lockOnly allowBox={!!moveBox&&!fit.comparing}
           linkage={config} highlightFoam={showFoam} onLift={fit.comparing?undefined:onLift} select={pickReview} open={door??inside} setOpen={setDoor} compact automatic/>
-        {!fit.active&&!fixed&&!lockSelected&&!showHinge&&<div className="auto-meta">{spec.model} · {refreshing?"正在更新…":cabinet&&!onLock?"CAD 试装":"单台试装"}</div>}
+        {!fit.active&&!fixed&&!lockSelected&&!showHinge&&(refreshing||!engineering)&&
+          <div className="auto-meta">{refreshing?"正在更新…":spec.model+" · "+(cabinet&&!onLock?"CAD 试装":"单台试装")}</div>}
         {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foam.issue||mm(foam.length)+" mm / 扇"}</div>}
         {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?(offsets?.sides==="none"?"仅定位，不开孔":offsets?.sides==="installed"?"按安装侧 · 2 × Ø5":"围板双侧预留 · 2 × Ø5"):inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
         {!fit.active&&selected&&!showHinge&&<div className="auto-caption">

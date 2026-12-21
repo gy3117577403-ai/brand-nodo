@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 10px;
+  padding: 6px 10px;
   border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--foreground);
@@ -26,9 +26,20 @@
 .eng-project-trigger:hover:not(:disabled), .eng-project-trigger[data-state="open"] { background: var(--surface-muted); }
 
 .eng-project-trigger span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+@container engineering-cabinet (width < 465px) {
+  .eng-cabinet-header:has(.eng-cabinet-tools[data-local]) {
+    grid-template-columns: minmax(0, 1fr) 108px;
+    gap: 8px;
+  }
+  .eng-cabinet-header:has(.eng-cabinet-tools[data-local]) :is(.eng-cabinet-project, .eng-project-picker) { display: contents; }
+  .eng-cabinet-header:has(.eng-cabinet-tools[data-local]) .eng-project-trigger { grid-column: 1 / -1; }
 }
 
 .eng-project-new { flex: none; }

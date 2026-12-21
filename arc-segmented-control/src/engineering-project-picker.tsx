@@ -181,7 +181,8 @@ export function ProjectPicker({ current, disabled = false, onPick, beforeCreate,
   }));
   const entries = groups.flatMap(group => group.entries);
   const activeId = active && entries.some(project => project.id === active) ? active : null;
-  const title = current ? current.name + " · " + current.detail : "选择工程";
+  const title = !current ? "选择工程" : !current.detail || current.name === current.detail || current.name.startsWith(current.detail + " ")
+    ? current.name : current.name + " · " + current.detail;
 
   function pick(project: ModelProject) {
     setOpen(false);

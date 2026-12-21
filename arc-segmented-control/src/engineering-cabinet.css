@@ -100,9 +100,8 @@
 .eng-cabinet-spec, .eng-cabinet-model { padding: 16px; min-width: 0; }
 .eng-config-basics, .eng-config-stock { display: grid; gap: 10px; margin-block-start: 13px; }
 .eng-config-model { font-size: 15px; color: var(--text); }
-.eng-config-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.eng-config-caption strong { font-size: 13px; }
-.eng-config-caption small, .eng-config-note { color: var(--muted); font-size: 12px; }
+.eng-dimension-unit, .eng-config-note { color: var(--muted); font-size: 12px; font-weight: 400; }
+.eng-cabinet-fields > .eng-dimension-unit { position: absolute; inset: 0 2px auto auto; pointer-events: none; }
 .eng-cabinet-spec > .eng-config-note { display: block; margin-block: 8px 0; }
 .eng-config-dimensions {
   display: grid;
@@ -113,8 +112,16 @@
 }
 .eng-config-dimensions div { padding: 8px 10px; min-width: 0; }
 .eng-config-dimensions div + div { border-inline-start: 1px solid var(--line); }
-.eng-config-dimensions dt { color: var(--muted); font-size: 12px; }
-.eng-config-dimensions dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.eng-config-dimensions dt { display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); font-size: 12px; }
+.eng-config-dimensions dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.eng-spec-bom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-block: 12px -6px; padding-block-start: 8px; border-top: 1px solid var(--line); }
+.eng-spec-bom > button { justify-content: flex-start; width: 100%; padding-inline: 3px; min-height: 32px; gap: 8px;
+  color: var(--text); background: transparent; border-color: transparent; box-shadow: none; font-size: 13px; }
+.eng-spec-bom > button:enabled:hover { background: var(--hover); }
+.eng-spec-bom > button > span { flex: 1; }
+.eng-spec-bom > button > span span { width: 100%; }
+.eng-spec-bom > button svg:last-child { margin-inline-start: auto; color: var(--muted); }
+.eng-spec-bom > [role="alert"] { color: var(--overdue); font-size: 12px; overflow-wrap: anywhere; }
 .eng-config-rows { list-style: none; padding: 0; margin: 0; }
 .eng-config-rows > li + li { border-block-start: 1px solid var(--line); }
 .eng-config-row {
@@ -204,6 +211,7 @@
 .eng-config-workflow:empty { display: none; }
 .eng-cabinet-model .eng-config-workflow { position: static; margin-top: 12px; }
 .eng-config-actions, .eng-config-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.eng-cabinet-side .eng-config-actions > button:only-child { grid-column: 1 / -1; min-height: 36px; font-size: 13px; }
 .eng-config-notice { padding: 7px 9px; background: var(--selected); color: var(--accent); border-radius: 7px; font-size: 12px; }
 .eng-config-notice small { display: block; margin-top: 2px; }
 .eng-config-dialog.arc-workbench-theme { width: min(calc(100vw - 28px), 490px); }
@@ -251,7 +259,7 @@
 .eng-cabinet-form h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 9px; font-size: 14px; }
 .eng-cabinet-form h3 small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .eng-cabinet-form p { margin: 8px 0 13px; }
-.eng-cabinet-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.eng-cabinet-fields { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .eng-cabinet-fields input { min-width: 0; width: 100%; font-variant-numeric: tabular-nums; }
 .eng-cabinet-message { margin: 11px 0 0; color: var(--muted); font-size: 13px; }
 .eng-cabinet-message[role="alert"] { color: var(--overdue); }
@@ -363,6 +371,13 @@
 .eng-assembly-header small { color: var(--accent); font-size: 12px; }
 .eng-assembly-group { margin-top: 8px; }
 .eng-assembly-group + .eng-assembly-group { border-top: 1px solid var(--line); padding-top: 8px; }
+.eng-assembly .eng-config-row { padding: 8px 3px; gap: 6px; line-height: 1.5; }
+.eng-assembly .eng-config-row :is(strong, small) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.eng-assembly .eng-config-row small { font-size: 12px; margin-top: 2px; }
+.eng-assembly .eng-config-row > span:nth-child(2) { font-weight: 500; }
+.eng-assembly :is(.eng-config-row, summary):focus-visible, .eng-spec-bom > button:focus-visible {
+  outline: 2px solid var(--eng-accent); outline-offset: 2px;
+}
 .eng-assembly-heading h3 { margin: 0; font-size: 13px; font-weight: 650; }
 .eng-assembly-heading > button { min-height: 26px; font-size: 12px; }
 .eng-assembly-list, .eng-assembly-standard ul { display: grid; gap: 5px; list-style: none; padding: 0; margin: 5px 0 0; }
@@ -373,7 +388,7 @@
 .eng-assembly-pick:hover .eng-assembly-name { text-decoration: underline; }
 .eng-assembly-name, .eng-assembly-info small, .eng-assembly-pick small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eng-assembly-name { font-size: 13px; font-weight: 650; }
-.eng-assembly-info small, .eng-assembly-pick small, .eng-assembly-note, .eng-assembly-empty, .eng-assembly-meta { color: var(--muted); font-size: 11px; }
+.eng-assembly-info small, .eng-assembly-pick small, .eng-assembly-note, .eng-assembly-meta { color: var(--muted); font-size: 11px; }
 .eng-assembly-quantity { flex: none; color: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .eng-assembly-meta { justify-content: start; margin-top: 4px; }
 .eng-assembly-state { flex: none; padding: 2px 5px; border-radius: 5px; background: var(--well); font-weight: 600; }
@@ -384,9 +399,10 @@
 .eng-assembly-edit button:hover:enabled { background: var(--hover); color: var(--accent); }
 .eng-assembly-edit button:disabled { opacity: .5; cursor: default; }
 .eng-assembly-note { display: flex; gap: 4px; align-items: center; margin: 4px 0 0; }
-.eng-assembly-empty { margin: 4px 0; }
-.eng-assembly-standard { margin-top: 5px; font-size: 12px; }
-.eng-assembly-standard summary { cursor: pointer; color: var(--text); }
+.eng-assembly-standard { margin-top: 6px; font-size: 13px; }
+.eng-assembly-group + .eng-assembly-standard { border-top: 1px solid var(--line); padding-top: 8px; }
+.eng-assembly-standard summary { cursor: pointer; color: var(--text); padding-block: 4px; }
+.eng-assembly-standard summary:hover { color: var(--eng-accent); }
 .eng-assembly-standard summary span, .eng-assembly-standard li span:last-child { color: var(--muted); }
 .eng-assembly-standard li { display: flex; justify-content: space-between; gap: 9px; }
 
