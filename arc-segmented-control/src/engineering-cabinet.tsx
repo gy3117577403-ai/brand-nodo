@@ -11,7 +11,7 @@ import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
 import {problems,blocks,type Problem} from "./ae-issues";
 import type {Note} from "./cabinet-review";
-import { ArrowLeft, ArrowUpRight, Box, FileText, Plus, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CircleAlert, CircleCheck, Clock3, FileText, History, Plus, Redo2, Save, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -157,6 +157,44 @@ function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: C
 
 function manualFormKey(meshUrl: string | null | undefined, face: string) {
   return meshUrl + "|" + face;
+}
+
+type DraftHistory = Pick<ReturnType<typeof useCabinetDraft>,"status"|"canUndo"|"canRedo">;
+
+function DraftToolbar({sync,retained,replay}:{
+  sync:DraftHistory; retained:boolean; replay?: (redo:boolean)=>void;
+}) {
+  const keyboardStep=useRef<HTMLButtonElement|null>(null);
+  useLayoutEffect(()=>{
+    const from=keyboardStep.current;
+    keyboardStep.current=null;
+    if(from?.disabled&&from.isConnected&&(document.activeElement===document.body||document.activeElement===from))
+      from.parentElement?.querySelector<HTMLButtonElement>("button:enabled")?.focus({preventScroll:true});
+  });
+  const pending=sync.status==="dirty"||sync.status==="saving";
+  const state=sync.status==="failed"?"failed":retained?"retained":pending?"saving":sync.status;
+  const Icon=state==="failed"?CircleAlert:state==="retained"?History:state==="saving"?Clock3:CircleCheck;
+  const text=state==="failed"?"暂存失败":state==="retained"?"已保留原版草稿":
+    state==="saving"?"正在暂存…":state==="saved"?"草稿已暂存":"";
+  return <div className="eng-draft-toolbar">
+    <span role="status" aria-atomic="true" data-state={state}>
+      {text&&<><Icon size={15} aria-hidden="true"/>{text}</>}
+    </span>
+    {replay&&<div className="eng-draft-history" role="group" aria-label="草稿操作"
+      onKeyDownCapture={event=>{
+        if(event.target instanceof HTMLButtonElement&&(event.key==="Enter"||event.key===" "||event.ctrlKey||event.metaKey))
+          keyboardStep.current=event.target;
+      }}>
+      <Button type="button" size="sm" variant="ghost" title="撤销 (Ctrl+Z)" aria-label="撤销"
+        aria-keyshortcuts="Control+Z Meta+Z" disabled={!sync.canUndo} onClick={()=>replay(false)}>
+        <Undo2 size={15} aria-hidden="true"/><span>撤销</span>
+      </Button>
+      <Button type="button" size="sm" variant="ghost" title="重做 (Ctrl+Y)" aria-label="重做"
+        aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" disabled={!sync.canRedo} onClick={()=>replay(true)}>
+        <Redo2 size={15} aria-hidden="true"/><span>重做</span>
+      </Button>
+    </div>}
+  </div>;
 }
 
 export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecTab }: {
@@ -972,7 +1010,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     emptyLabel={selected?.message || (modelMesh.loading ? "正在读取 CAD 网格…" : busy ? "正在生成核对三维" : workerHint || viewerHint ||
       (spec?.model === "AE-101" && !spec.doorHinge ? "请确认单开门方向" : "暂无归档三维"))} />;
 
-  const workflow = !historicalRevision && project && <div className="eng-config-workflow">
+  const workflow = !historicalRevision && project && <div className={visibleDraft?"eng-config-workflow eng-draft-card":"eng-config-workflow"}>
     {notice && <div className="eng-config-notice" role="status">
       <strong>{notice}</strong>
       {change?.decisionNote && <small>{change.decisionNote}</small>}
@@ -997,16 +1035,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onClick={() => removeMissingHole(hole)}>移除此孔</Button>}</div>)}
     </div>}
     {visibleDraft ? <>
-      <div className="eng-draft-status eng-replay" role="status">
-        {stale || historical ? "已保留原版草稿" : draftSync.status === "saving" || draftSync.status === "dirty"
-          ? "正在暂存…" : draftSync.status === "saved" ? "草稿已暂存" : ""}
-        {canReplay&&<span>
-          <button type="button" title="撤销 Ctrl+Z" disabled={!draftSync.canUndo} onClick={()=>replay(false)}><Undo2/>撤销</button>
-          <button type="button" title="重做 Ctrl+Y" disabled={!draftSync.canRedo} onClick={()=>replay(true)}><Redo2/>重做</button>
-        </span>}
-      </div>
+      <DraftToolbar sync={draftSync} retained={!!(stale || historical)} replay={canReplay ? replay : undefined}/>
       {working?.state === "failed" && <p className="eng-config-error" role="alert">{working.message}</p>}
-      {!historical && <div className="eng-config-actions">
+      {!historical && <div className="eng-config-actions" data-local={local || undefined}>
         <Button variant="secondary" size="sm" onClick={discard} disabled={busy || switching}>放弃草稿</Button>
         {!local && !stale && <Button variant="secondary" size="sm" onClick={() => void generate()}
           disabled={!editing || incomplete || Boolean(workerHint) || inProgress(working)}>
@@ -1014,7 +1045,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         </Button>}
         {local ? <Button ref={saveButton} variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
           loading={submitting && !revisionReview}
-          disabled={!editing || Boolean(!current && workerHint)}>{inProgress(working) ? "正在生成三维" : "保存修订"}</Button>
+          disabled={!editing || Boolean(!current && workerHint)}>
+          {inProgress(working) ? "正在生成三维" : <><Save size={15} aria-hidden="true"/>保存修订</>}
+        </Button>
           : !stale && <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
             disabled={!editing}>保存并送审</Button>}
       </div>}
@@ -1120,7 +1153,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
           <CabinetParts pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,apply:edit}:undefined}
-            replaceRef={replaceRef} localTrial={local&&editing&&visibleDraft?{project:taskId,draft:visibleDraft}:undefined} onTrial={openTrial} onLocateFix={id=>{
+            replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}

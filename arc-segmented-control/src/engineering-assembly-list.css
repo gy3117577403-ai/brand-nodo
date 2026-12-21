@@ -231,9 +231,6 @@
 @media (prefers-reduced-motion:reduce) {
   .auto-shell .asm-list .asm-row button.asm-pick { transition:none; }
 }
-.eng-replay button {border:0;background:none;font:inherit;color:#365d68;cursor:pointer;padding:5px 7px;border-radius:6px}
-.eng-replay button:disabled {color:#8996a6;cursor:default}
-.eng-replay button:not(:disabled):hover {background:#e9f5f3}
 .asm-dialog.eng-config-dialog.arc-workbench-theme {width:min(494px,calc(100vw - 28px))}
 .asm-dialog .asm-body {display:grid;gap:14px;max-height:calc(100dvh - 240px);overflow:auto;padding:2px}
 .asm-body p {margin:0;font-size:13px;line-height:1.65}
@@ -267,6 +264,4 @@
 :root[data-theme="dark"] .asm-impact {background:#30303d;color:#e0e3ed}
 :root[data-theme="dark"] .asm-impact strong {color:#a7e5db}
 :root[data-theme="dark"] .asm-dialog .mat-warning {color:#ffc787}
-:root[data-theme="dark"] .eng-replay button:not(:disabled) {color:#c8e8e4}
-:root[data-theme="dark"] .eng-replay button:not(:disabled):hover {background:#294746}
 @media(max-width:425px){.asm-variants button{padding:8px;gap:6px}.asm-variants button>svg:last-child{display:none}}

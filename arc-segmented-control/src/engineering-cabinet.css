@@ -148,6 +148,59 @@
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
+.eng-config-workflow.eng-draft-card {
+  container: draft-card / inline-size;
+  padding: 12px 15px 14px;
+  gap: 11px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 2px 5px rgb(20 40 65 / 3%);
+}
+.eng-draft-toolbar, .eng-draft-toolbar [role="status"], .eng-draft-history { display: flex; align-items: center; }
+.eng-draft-toolbar { justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.eng-draft-toolbar [role="status"] { gap: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.eng-draft-toolbar [data-state="saved"] svg { color: var(--eng-action); }
+.eng-draft-toolbar [data-state="failed"] { color: var(--overdue); }
+.eng-draft-toolbar svg { width: 15px; height: 15px; flex-shrink: 0; stroke-width: 1.9; }
+.eng-draft-history {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  background: var(--well);
+  border-radius: 10px;
+}
+.eng-draft-history::before {
+  content: "";
+  order: 1;
+  inline-size: 1px;
+  block-size: 13px;
+  margin-inline: 2px;
+  background: var(--edge);
+}
+.eng-draft-history button:last-child { order: 2; }
+.eng-draft-history button {
+  min-height: 28px;
+  height: 28px;
+  padding-inline: 7px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.eng-draft-history button:disabled { color: color-mix(in srgb,var(--muted) 74%,var(--surface)); opacity: 1; cursor: default; }
+.eng-draft-history button:enabled:hover { background: var(--surface); color: var(--eng-action); box-shadow: 0 1px 3px rgb(26 45 60 / 10%); }
+.eng-draft-history button:focus-visible { outline: 2px solid var(--eng-action); outline-offset: 1px; }
+.eng-draft-card .eng-config-actions > button { min-height: 36px; border-radius: 9px; font-size: 13px; font-weight: 500; }
+.eng-draft-card .eng-config-actions[data-local] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr); gap: 10px; }
+.eng-draft-card .eng-config-actions[data-local] > .eng-primary-action { font-weight: 600; }
+.eng-draft-card .eng-config-actions[data-local] > button:first-child { color: var(--secondary); }
+.eng-draft-card .eng-config-actions[data-local] > button:first-child:enabled:hover { color: var(--overdue); }
+@container draft-card (max-width: 238px) {
+  .eng-draft-history button { width: 32px; padding-inline: 0; }
+  .eng-draft-history button svg + span { display: none; }
+  .eng-draft-card .eng-config-actions[data-local] > button { padding-inline: 5px; }
+}
 .eng-config-workflow:empty { display: none; }
 .eng-cabinet-model .eng-config-workflow { position: static; margin-top: 12px; }
 .eng-config-actions, .eng-config-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

@@ -12,10 +12,7 @@ import { Drawer, useDrawerItem } from "./arc/drawer/drawer";
 import { CabinetSelection } from "./cabinet-selection-view";
 import type { PickProject } from "./cabinet-selection";
 import { Input } from "./arc/input/input";
-import {previewAssembly,type CabinetDraft,type CabinetPart,type EngineeringTask} from "./engineering-api";
-import {MountReviewLibrary} from "./mount-review-library";
-import type {ProjectTrial} from "./mount-review";
-import type {Changes} from "./review-pose";
+import type { CabinetDraft, CabinetPart, EngineeringTask } from "./engineering-api";
 import { modelKinds, type ModelKind, type PricePart, type PriceRecord } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
@@ -25,10 +22,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
-  localTrial?:PickProject;
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
@@ -45,7 +41,6 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
   onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
   const compatibility = useCompatibility({ model }, items.filter(p=>!p.cabinetMount||p.cabinetMount.model!==model), editing);
-  const [nonstandard,tryOn]=useState(false);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const activePicker=useDrawerItem(picking);
@@ -114,33 +109,10 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  const roof=items.find(i=>i.code===outfitCodes.weld);
-  function withRoof(i:PriceRecord,moves:Changes):CabinetPart[]{
-    const next:CabinetPart={id:i.id,code:i.code,kind:i.kind as ModelKind,version:i.version??null,
-      name:i.name,unit:i.unit,specification:i.specification,perUnit:1,origin:"engineering",
-      note:"",state:"draft",partId:null,...roof,cabinetMount:{model,moves}};
-    return roof?items.map(p=>p.id===roof.id?next:p):[...items,next];
-  }
-  const project:ProjectTrial|undefined=localTrial&&model==="AE-202"?{
-    scope:model,itemId:roof?.id,initial:roof?.cabinetMount?.moves,
-    dims:{width:Number(localTrial.draft.dimensions.width),height:Number(localTrial.draft.dimensions.height),
-      depth:Number(localTrial.draft.dimensions.depth)},
-    preview:async(i,moves,signal)=>{
-      if(roof&&roof.version!==i.version)throw Error("本柜保留原模型版本，请先核对防雨顶版本。");
-      if(items.some(p=>p.code===outfitCodes.slope))throw Error("本柜已有 FJD1，请先核对并移出原顶盖。");
-      return previewAssembly(localTrial.project,{...localTrial.draft,parts:withRoof(i,moves)},signal);
-    },
-    apply:(i,moves)=>{
-      onChange(withRoof(i,moves));tryOn(false);onLocateFix(trialId(i.id,0));
-    },
-  }:undefined;
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
         disabled={disabled} onClick={()=>onTrial()}><Box size={15}/>试装</Button>}</header>
-    {project&&editing&&<Button type="button" size="sm" variant="secondary" disabled={disabled}
-      onClick={()=>tryOn(true)}><Box size={15}/>防雨顶试装</Button>}
-    {nonstandard&&project&&editing&&<MountReviewLibrary open start={{project}} close={()=>tryOn(false)}/>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
@@ -181,7 +153,7 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
       {activePicker && pickerProject ?
-        <CabinetSelection key={activePicker.sequence} source={localTrial??pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
+        <CabinetSelection key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
           apply={(patch,id)=>{
             pickerProject.apply(patch);
