@@ -100,6 +100,8 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
   const stale=conflict||!!result?.stale;
   const error=failure||result?.error;
   const blocked=full?"已满 12 个规格，请移除一个旧规格":samples.length<2?"请再选一种试装尺寸":issue(report);
+  const problems=report&&!full&&samples.length>=2?
+    [...report.results.flatMap(row=>row.issues.map(msg=>dimsText(row.dims)+" · "+msg)),...report.missing]:[];
   // A fast click and the idle timer share one request for this exact door, edit and sample set.
   useEffect(()=>{
     if(full||conflict||!s.ready)return;
@@ -150,16 +152,16 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
     if(record)size(record.dims);
     pick(-1);
   }
-  async function submit(){
+  async function submit(rejected:(message:string)=>void){
     if(guard.current||busy||stale||!dirty||blocked)return;
     guard.current=true;wait(true);work(true);reset();
     try{
       const job=pending.current;
       const checked=report??(job?.key===key?await job.start():undefined);
-      if(!checked||issue(checked))return;
+      if(!checked||issue(checked)){rejected(checked?issue(checked):"多规格核对未完成，请检查试装结果。");return;}
       // Only the explicitly named scope action can add a cabinet to the material's range.
       if(checked.change!==(!assigned)||!checked.check){
-        mark(true);fail("适用柜型已变更，请重新读取。");return;
+        mark(true);fail("适用柜型已变更，请重新读取。");rejected("适用柜型已变更，请重新读取。");return;
       }
       const note=labels[s.scope]+" · "+describeChanges(template,rule,dims,selected);
       const log=await materialRequest<RecordEntry>("mount-reviews",{...input,operation:"parameters",state:"confirmed",
@@ -168,7 +170,7 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
       const next={...rule,parameters:log.edition.parameters??template.defaults,moves:log.edition.moves,samples};
       share([]);set(next);accept({rule:next,dims});push([]);save(log);say(true);
     }catch(e){
-      mark(e instanceof PriceRequestError&&e.status===409);fail(errorText(e));
+      mark(e instanceof PriceRequestError&&e.status===409);fail(errorText(e));rejected(errorText(e));
     }finally{guard.current=false;wait(false);work(false);}
   }
   function remove(d:Dims){
@@ -213,7 +215,7 @@ export function useCanopyRules({s,template,data,save,busy,wait,assigned,initial}
     </div>;
   }
   return {rule,dims,changeSize,fields,scroll,history,undo,cancel,load,dirty,buffered,saving,saved,
-    submit,stale,error,blocked,matrix,pin,pick,labels:{change:changeEdge,buffer,locked,linked},
+    submit,stale,error,blocked,problems,matrix,pin,pick,labels:{change:changeEdge,buffer,locked,linked},
     retry:()=>{remember(undefined);again(n=>n+1);},update};
 }
 export type CanopyRules=ReturnType<typeof useCanopyRules>;

@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {details,step,useRuleFeedback,type Reason} from "./rule-feedback";
 import {ArrowLeft,Check,ChevronDown,ChevronRight,Plus,SlidersHorizontal,TriangleAlert} from "lucide-react";
 import Button from "./arc/button/button";
 import Segments from "./arc/segmented-control/segmented-control";
@@ -57,6 +58,17 @@ export function ProfileEditor({s,data,start,exit,wait,busy,saved,onDirty}:{s:Sub
   const warning=problem||error||s.entry.blocked&&"当前版本已标记问题，请先处理"||issue&&measure(issue.dims)+" · "+issue.issues[0]||trial?.problem||
     (sameAxis?"试装规格须覆盖变化的柜体尺寸":"");
   const canSave=dirty&&ready&&!!check&&!warning&&!stale&&!busy;
+  const reasons:Reason[]=[];
+  const review=step("查看对照规格",()=>page("check")),sizes=step("查看尺寸规则",()=>page("size"));
+  if(stale)reasons.push(details("规则版本已变化","请退出当前编辑，重新读取最新的装配规则。"));
+  if(error||problem)reasons.push(details(error||problem,"请核实当前试装数据。",step("重新试装",trialData.retry)));
+  if(s.entry.blocked)reasons.push(details("当前版本已标记问题","请先在装配规则中处理已记录的问题。"));
+  for(const result of results??[])for(const message of result.issues)
+    reasons.push(details(measure(result.dims)+" · "+message,"请按对应规格核对安装特征、用量或尺寸范围。",review,sizes));
+  if(trial?.problem)reasons.push(details(trial.problem,"请核对配套和安装特征。",sizes,review));
+  if(sameAxis)reasons.push(details("对照规格未覆盖变化的柜体尺寸","请调整对照规格，使随动轴对应的尺寸有变化。",review));
+  if(ready&&!check)reasons.push(details("缺少多规格试装结果","请重新读取。",step("重新试装",trialData.retry)));
+  const help=useRuleFeedback({subject:s.item.name+" · 随动、配套与孔组",reasons,pending:trialData.busy});
   function select(t:RuleSection){if(t==="place")exit();else page(t);}
   async function submit(){
     if(!canSave||sending.current)return;
@@ -64,12 +76,14 @@ export function ProfileEditor({s,data,start,exit,wait,busy,saved,onDirty}:{s:Sub
     try{
       const record=await materialRequest<RecordEntry>("mount-reviews",{...identity(s),...draft,dims,operation:"profile",token:check.token});
       onDirty(false);saved(record);
-    }catch(e){fail(errorText(e));block(e instanceof PriceRequestError&&e.status===409);}
+    }catch(e){fail(errorText(e));block(e instanceof PriceRequestError&&e.status===409);help.show("save",errorText(e));}
     finally{sending.current=false;wait(false);}
   }
   const reading=results?.[0]?.instances[instance];
   return <section className="mr-detail br-editor ur-editor pr-editor" aria-label="配件规则" onKeyDown={e=>{
-    if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){e.preventDefault();void submit();}
+    if(e.currentTarget.contains(e.target as Node)&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){
+      e.preventDefault();if(dirty&&!busy&&!help.pending&&!canSave)help.show("save");else void submit();
+    }
   }}>
     <div className="mr-detailbar">
       <Button autoFocus variant="ghost" size="sm" disabled={busy} onClick={exit}><ArrowLeft/>返回装配规则</Button>
@@ -111,7 +125,8 @@ export function ProfileEditor({s,data,start,exit,wait,busy,saved,onDirty}:{s:Sub
       <div role="status" className="br-status" data-warn={!!warning||undefined}>{warning||(ready?results?.length+" 个规格 · 规则一致":"正在试装…")}</div>
       <span className="mr-spacer"/>
       {dirty&&tab!=="check"&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>page("check")}>查看核对</Button>}
-      <RuleActions tab={tab} select={select} busy={busy} changed={dirty} undo={()=>{edit(base);fail("");}} save={()=>void submit()} blocked={!canSave}/>
+      <RuleActions help={help} editOnly tab={tab} select={select} busy={busy} changed={dirty} undo={()=>{edit(base);fail("");}} save={()=>void submit()} blocked={!canSave}/>
     </footer>
+    {help.dialog}
   </section>;
 }

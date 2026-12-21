@@ -11,6 +11,7 @@ import {PanelMenu} from "./mount-board-picker";
 import {ParentList} from "./mount-parent-fields";
 import {paintBoards} from "./mount-board-thumbs";
 import {RuleActions,RulePanel,ValueLine,type RuleSection} from "./rule-workspace";
+import {details,step,useRuleFeedback} from "./rule-feedback";
 import {Sizes,TrialStage,useTrialData,type Trial} from "./mount-trial";
 import {partTitle} from "./part-review-data";
 import {axisText,seats} from "./mount-rule-layout";
@@ -127,10 +128,13 @@ export function SurfaceEditor({s,data,selection,back,undo,save,onDirty,busy,wait
       const record=await materialRequest<RecordEntry>("mount-reviews",{...identity(s),operation:"surface",...request,
         dims,sampleParent:parent,supportToken:e.offer?.token,...reset?{restoreSite:true}:{placement:pick}});
       onDirty(false);save(record);
-    }catch(error){fail(errorText(error));}
+    }catch(error){fail(errorText(error));help.show("save",errorText(error));}
     finally{wait(false);saving.current=false;}
   }
   const label=(selection.label===partTitle(s.item)?s.item.code:selection.label)+(e.offer?.kind==="panel"&&(e.offer.surface?.count??0)>1?" · "+(target.index+1)+" 号":"");
+  const help=useRuleFeedback({subject:label+" · 安装面",pending:trialData.busy||!!e.pending,
+    reasons:[details(problem||(!e.offer?"缺少当前安装面数据":"尚未匹配可用的安装位置"),
+      "请核对安装面、父件和当前实例。",step("查看安装位置",()=>select("place")),step("重新试装",trialData.retry))]});
   return <section className="mr-detail br-editor ur-editor" aria-label="安装面编辑">
     <div className="mr-detailbar site-bar">
       <Button size="sm" variant="ghost" disabled={busy} onClick={back}><ArrowLeft/>返回</Button>
@@ -165,7 +169,8 @@ export function SurfaceEditor({s,data,selection,back,undo,save,onDirty,busy,wait
       <div className="br-status" role="status" data-warn={!!problem||undefined}>
         {problem?<><TriangleAlert/><span title={problem}>{problem}</span></>:changed?"修改未保存":""}
       </div><span className="mr-spacer"/>
-      <RuleActions tab={tab} select={select} changed={changed} busy={busy} undo={undo} save={store} blocked={blocked}/>
+      <RuleActions help={help} editOnly tab={tab} select={select} changed={changed} busy={busy} undo={undo} save={store} blocked={blocked}/>
     </footer>
+    {help.dialog}
   </section>;
 }

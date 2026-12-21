@@ -14,7 +14,9 @@ import {Sizes,TrialStage,useTrialData} from "./mount-trial";
 import {Bill} from "./part-review";
 import {useOriginals} from "./roof-review";
 import {RoofDrawings} from "./roof-viewers";
-import {equal,release,sample,sizeText,pose,directions,type BaseInput,type Mode,type View} from "./base-rule-data";
+import {equal,release,sample,sizeText,pose,directions,type BaseInput,type Metric,type Mode,type View} from "./base-rule-data";
+import {details,step,useRuleFeedback,type Reason} from "./rule-feedback";
+import {drawingDifferences,useSampleCheck} from "./base-rule-feedback";
 import {PositionFields,DimensionFields,CheckFields} from "./base-rule-fields";
 import {RulePanel,RuleActions} from "./rule-workspace";
 import {memberNames,type Member} from "./welded-assemblies";
@@ -121,7 +123,7 @@ export function BaseRuleEditor({auditDims,openProfile,s,items,cover,resume,saved
   }};
   async function submit(action:"release"|"issue"|"confirm"){
     if(!ready||!check||saving.current||(action==="release"?!canRelease:dirty))return;
-    if(action==="confirm"&&((member?memberChecked:confirmed)||warn||different||!sample(dims)||missing))return;
+    if(action==="confirm"&&((member?memberChecked:confirmed)||warn||different||!sample(dims)||missing||sites||windows))return;
     saving.current=true;wait(true);fail("");tell("");
     try{
       const log=await materialRequest<RecordEntry|PairLog>("mount-reviews",{...identity(s),dims,operation:"baseRule",action:member&&action==="confirm"?"member":action,member,
@@ -132,7 +134,10 @@ export function BaseRuleEditor({auditDims,openProfile,s,items,cover,resume,saved
         saved(log);tell(log.edition?"V"+log.edition.number+" 已生效":action==="issue"?"问题已记录":"已人工确认");
       }
       writeForm(undefined);set(undefined);onDirty(false);open(undefined);
-    }catch(e){fail(errorText(e));}
+    }catch(e){
+      fail(errorText(e));
+      if(action!=="issue")help.show(action==="confirm"?"confirm":"save",errorText(e));
+    }
     finally{saving.current=false;wait(false);}
   }
   const source=boardView?.value;
@@ -142,6 +147,59 @@ export function BaseRuleEditor({auditDims,openProfile,s,items,cover,resume,saved
   const roll=pose(input);
   const originalPosition=roll.every(v=>!v)&&input.baseRule.x==="center"&&input.baseRule.y==="back";
   const side=s.scope.endsWith(":left")?"左开门":"右开门";
+  const [inspecting,inspect]=useState(false);
+  const atSample=sample(dims),originalDims={...dims,width:500,depth:250};
+  const peek=useSampleCheck(inspecting&&!atSample&&!windows&&!sites&&check?.drawing?
+    JSON.stringify({...identity(s),operation:"baseRule",dims:originalDims,...request}):undefined);
+  function locate(field:Metric){
+    if(!atSample)toggleSize();
+    if(member)assembly("size");else page("size");
+    requestAnimationFrame(()=>{
+      const row=scroller.current?.querySelector<HTMLElement>('[data-metric="'+field+'"]');
+      row?.focus({preventScroll:true});
+      row?.scrollIntoView({block:"center",behavior:"instant"});
+    });
+  }
+  const drawings=()=>openSheet("drawing");
+  const positions=step("查看安装位置",()=>page("place"));
+  const review=step("查看装配核对",()=>page("check"));
+  const adjust=step("查看尺寸规则",()=>page("size"));
+  const retryTrial=step("重新试装",data.retry);
+  const common:Reason[]=[];
+  if(data.error)common.push(details(data.error,"未取得当前试装结果，请重新读取。",retryTrial));
+  else if(!data.busy&&!check)common.push(details("缺少底座核对结果","请重新试装当前规格。",retryTrial));
+  for(const issue of [...check?.issues??[],trial?.problem,warn]){
+    if(issue)common.push(details(issue,"请核对安装基准、孔位及配套件。",positions,adjust));
+  }
+  const reasons:Reason[]=[];
+  if(dirty)reasons.push(details("当前修改尚未保存","请先保存规则或撤销修改，再核对生效版本。"));
+  if(windows)reasons.push(details("盖板随底座试装","此处只保存盖板规则。请回到底座核对总成。",step("返回底座",()=>assembly("check"))));
+  else if(sites)reasons.push(details("安装面已调整","原孔位已不适用，请核实当前安装面和实际配合。",positions));
+  else {
+    if(!atSample)reasons.push(details("当前试装规格与原图不一致",
+      <dl className="rf-values"><div><dt>当前试装柜</dt><dd>{sizeText(dims)}</dd></div>
+        <div><dt>原规格试装柜</dt><dd>{sizeText(originalDims)}</dd></div></dl>,
+      step("切换到原规格",toggleSize,true)));
+    if(check&&!check.drawing)reasons.push(details("缺少匹配版本的底座总装图","请核实图纸版本，补齐后再核对。",step("查看图纸",drawings)));
+    if(check&&!check.original)reasons.push(details("底座原模型缺失或版本不匹配","请核实物料模型和图纸的对应版本。",step("查看配套清单",()=>openSheet("list"))));
+    if(check&&member&&!check.memberSources[member])reasons.push(details(memberNames[member]+"缺少匹配的原始资料","请核对焊件原图和模型版本。",step("查看图纸",drawings)));
+    const evidence=atSample?check:peek?.check;
+    if(evidence)reasons.push(...drawingDifferences(evidence,locate,drawings));
+    if(!atSample&&inspecting&&check?.drawing){
+      if(!peek)reasons.push({title:"正在核对原规格的外形与孔距…"});
+      else if(peek.error||!evidence?.differences)reasons.push(details("原规格预核未完成",peek.error||"请切换到原规格查看完整结果。"));
+      for(const issue of evidence?.issues??[])reasons.push(details("原规格试装 · "+issue,"请切换到原规格核对。"));
+    }
+  }
+  reasons.push(...common);
+  const saveReasons=[...common];
+  if(needsSample)saveReasons.push(details("原图孔距只能在原规格保存","切换到柜宽 500、柜深 250 mm 后核对四个孔位。",step("切换到原规格",toggleSize)));
+  if(changedCover&&!seats.length)saveReasons.push(details("尚未选择盖板","请在盖板试装中选择安装位置。",step("盖板试装",openWindows)));
+  if(!saveReasons.length&&!canRelease&&dirty)saveReasons.push(details("未检测到可保存的规则变化","请核对修改的尺寸或重新试装。",review,retryTrial));
+  const help=useRuleFeedback({subject:[windows?"底座盖板":member?memberNames[member]:"底座","单开门",side].join(" · "),
+    reasons,saveReasons,inspect,pending:data.busy,history:()=>openSheet("history"),
+    resolved:ready&&atSample?(member?memberChecked:confirmed)?"原规格已确认，可返回查看确认记录。":"当前规格已通过检查。请返回后点击「确认无误」，本次未提交确认。":undefined,
+    report:!windows&&!member&&!dirty&&ready?()=>openSheet("issue"):undefined});
   const message=fault||data.error||warn||(missing&&!dirty&&tab==="check"?"原图或模型版本不匹配":"")||(needsSample?"请在原规格保存图纸孔距":status||
     (dirty?"修改未保存":different?"原图与试装尺寸有差异":member?"":s.current?.note||""));
   return <section className="mr-detail br-editor" data-windows={!!cover||undefined} aria-label={windows?"底座盖板试装":member?"底座总成结构":"底座安装规则"}>
@@ -227,10 +285,11 @@ export function BaseRuleEditor({auditDims,openProfile,s,items,cover,resume,saved
         {message&&<>{!!(fault||data.error||warn||needsSample||!dirty&&different)&&<TriangleAlert/>}{message}</>}
       </div>
       <span className="mr-spacer"/>
-      <RuleActions tab={tab} select={page} changed={dirty} busy={busy} undo={()=>{edit();writeForm(undefined);}} blocked={!canRelease}
+      <RuleActions help={help} tab={tab} select={page} changed={dirty} busy={busy} undo={()=>{edit();writeForm(undefined);}} blocked={!canRelease}
         saveLabel={changedCover?changedBase?"保存底座和盖板":"保存盖板规则":"保存生效"}
-        save={()=>submit("release")} done={member?memberChecked:confirmed} unavailable={!ready||!!warn||different||!sample(dims)||missing||!!s.entry.active?.sites} confirm={windows||sites?undefined:()=>submit("confirm")}/>
+        save={()=>submit("release")} done={!windows&&!sites&&(member?memberChecked:confirmed)} unavailable={!ready||!!warn||different||!atSample||missing||!!sites} confirm={windows||sites?undefined:()=>submit("confirm")}/>
     </footer>
+    {help.dialog}
     <Dialog open={!!popup} onOpenChange={v=>{if(!v&&!busy){open(undefined);fail("");}}}>
       <DialogContent className="arc-workbench-theme fit-dialog mr-dialog roof-popup br-dialog" data-page={popup} data-wide={wide||undefined}
         title={(windows&&popup!=="list"?"底座盖板":"底座")+" · "+(popup?titles[popup]:"")} closeLabel="关闭"

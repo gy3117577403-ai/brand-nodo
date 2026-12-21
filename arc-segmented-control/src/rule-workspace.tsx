@@ -1,5 +1,6 @@
 import {useLayoutEffect,useRef,type ReactNode,type RefObject} from "react";
-import {Check,ChevronRight,Undo2} from "lucide-react";
+import {ChevronRight,Undo2} from "lucide-react";
+import {RuleButton,type Feedback} from "./rule-feedback";
 import Button from "./arc/button/button";
 import Segments from "./arc/segmented-control/segmented-control";
 import "./mount-base-rule.css";
@@ -26,15 +27,21 @@ export function RulePanel({tab,select,meta,children,scroll,tools,locked,style=""
     {meta&&<div className="br-meta">{meta}</div>}
   </aside>;
 }
-export function RuleActions({tab,select,changed,busy,undo,save,confirm,done,saveLabel="保存生效",blocked,unavailable}:{
+export function RuleActions({tab,select,changed,busy,undo,save,confirm,done,saveLabel="保存生效",blocked,unavailable,help,editOnly}:{
   tab:RuleSection;select:(key:RuleSection)=>void;changed:boolean;busy:boolean;
   undo:()=>void;save:()=>void;confirm?:()=>void;done?:boolean;saveLabel?:string;blocked?:boolean;unavailable?:boolean;
+  help:Feedback;editOnly?:boolean;
 }){
   return changed?<><Button variant="ghost" size="sm" disabled={busy} onClick={undo}><Undo2/>撤销修改</Button>
-    <Button size="sm" loading={busy} disabled={busy||blocked} onClick={save}>{saveLabel}</Button></>:
-    tab!=="check"?<Button variant="secondary" size="sm" disabled={busy} onClick={()=>select("check")}>查看核对<ChevronRight/></Button>:
-    done||!confirm?<Button variant="secondary" size="sm" disabled={busy} onClick={()=>select("place")}>返回位置</Button>:
-      <Button size="sm" disabled={busy||unavailable} onClick={confirm}><Check/>确认无误</Button>;
+    {tab==="check"&&!editOnly&&!blocked&&<RuleButton help={help} busy={busy} blocked label="暂无法确认"/>}
+    <RuleButton help={help} busy={busy} blocked={!!blocked} save action={save} label={saveLabel}/></>:
+    tab!=="check"?<Button variant="secondary" size="sm" disabled={busy} onClick={event=>{
+      const tabs=event.currentTarget.closest(".br-editor")?.querySelector(".br-tabs");
+      select("check");
+      requestAnimationFrame(()=>tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus({preventScroll:true}));
+    }}>查看核对<ChevronRight/></Button>:
+    editOnly?<Button variant="secondary" size="sm" disabled={busy} onClick={()=>select("place")}>返回位置</Button>:
+      <RuleButton help={help} busy={busy} blocked={!!unavailable} done={done} action={confirm} label="确认无误"/>;
 }
 export function ValueLine({title,children}:{title:string;children:ReactNode}){
   return <div className="br-line rule-value"><span>{title}</span><div>{children}</div></div>;

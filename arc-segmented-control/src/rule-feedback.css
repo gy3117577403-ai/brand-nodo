@@ -1,0 +1,49 @@
+/* A child of the rule editor, above its full-window and drawing layers. */
+body>[data-state]:has(+.rule-feedback){z-index:410}
+.arc-workbench-theme.rule-feedback{
+  z-index:411;width:min(500px,calc(100vw - 28px));max-height:calc(100dvh - 36px);
+  display:flex;flex-direction:column;overflow:hidden;font-variant-numeric:tabular-nums;
+  --rf-muted:var(--secondary,var(--text-secondary));--rf-line:var(--edge,var(--border));
+  --rf-action:var(--eng-accent,var(--focus,var(--accent)));--rf-warn:var(--amber-ink,var(--warning));
+  color:var(--text,var(--foreground));background:var(--raised,var(--surface-raised));
+}
+.rule-feedback>div:first-child{flex:none;padding:18px 20px 15px;border-color:var(--rf-line)}
+.rule-feedback>div:first-child h2{font-size:17px;font-weight:650}
+.rule-feedback>div:first-child p{font-size:13px;color:var(--rf-muted);margin:4px 0 0}
+.rule-feedback>div:nth-child(2){padding:0;min-height:0;display:flex;flex-direction:column}
+.rf-body{overflow:auto;overscroll-behavior:contain;padding:2px 20px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.rf-body>div{padding:16px 0}
+.rf-body ol{list-style:none;padding:0;margin:0}
+.rf-body li{display:flex;gap:12px;padding:16px 0}
+.rf-body li+li{border-top:1px solid var(--rf-line)}
+.rf-number{flex:none;display:grid;place-items:center;width:25px;height:23px;font-weight:600;font-size:12px;
+  border-radius:7px;background:color-mix(in oklab,var(--rf-warn) 10%,transparent);color:var(--rf-warn)}
+.rf-reason{min-width:0;flex:1}
+.rf-reason strong{font-weight:600;font-size:14px}
+.rf-detail{margin-top:6px;color:var(--rf-muted)}
+.rf-links,.rf-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px}
+.rf-links{margin-top:6px}
+.rf-links button{display:inline-flex;align-items:center;gap:3px;padding:3px 0;border:0;background:none;
+  color:var(--rf-action);font:inherit;font-weight:550;cursor:pointer;border-radius:3px}
+.rf-links button:hover{text-decoration:underline;text-underline-offset:3px}
+.rf-links button:focus-visible{outline:2px solid var(--rf-action);outline-offset:2px}
+.rf-foot{flex:none;border-top:1px solid var(--rf-line);padding:12px 19px;justify-content:space-between}
+.rf-foot button:last-child{margin-left:auto;background:var(--eng-action,var(--action-bottom));color:var(--eng-action-ink,var(--action-ink));border-color:transparent}
+.br-editor .mr-foot button.rf-blocked,.msr-actions button.rf-blocked:last-child{color:var(--br-alert);border-color:color-mix(in oklab,var(--br-alert) 32%,transparent);
+  background:color-mix(in oklab,var(--br-alert) 7%,var(--mr-base));flex-shrink:0}
+.br-editor .mr-foot button.rf-blocked:hover{background:color-mix(in oklab,var(--br-alert) 13%,var(--mr-base))}
+.msr-actions button.rf-blocked,.br-editor .mr-foot button.rf-blocked{--br-alert:var(--amber-ink,var(--warning));--mr-base:var(--raised,var(--surface-raised))}
+.br-editor .mr-foot button.rf-confirm{background:var(--action-top);border-color:var(--action-top);color:var(--action-ink)}
+.br-editor .mr-foot button.rf-confirm:hover{background:var(--action-hover)}
+.rf-values{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:8px 0 0}
+.rf-values div{min-width:0}
+.rf-values dt{font-size:12px}
+.rf-values dd{color:var(--text,var(--foreground));margin:1px 0 0;font-weight:550}
+.rf-values dd[data-diff]{color:var(--rf-warn)}
+.rf-values+div{margin-top:7px}
+.br-measure[data-metric]:focus,.rk-fields [data-kit-field]:focus{outline:2px solid var(--mr-main);outline-offset:3px;border-radius:6px;background:var(--mr-mark)}
+@media(max-width:510px){
+  .rf-values{grid-template-columns:1fr}
+  .rf-body{padding-inline:14px}
+  .rf-body li{gap:8px}
+}

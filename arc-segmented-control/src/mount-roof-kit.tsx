@@ -1,5 +1,6 @@
 import {SurfaceSelector,SurfaceSummary,SurfaceAssembly} from "./surface-editor";
 import {RulePanel,type RuleSection} from "./rule-workspace";
+import {details,RuleButton,step,useRuleFeedback,type Reason} from "./rule-feedback";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {AlertCircle,ArrowLeft,Check,ChevronDown,ChevronRight,Copy,RefreshCcw} from "lucide-react";
 import Button from "./arc/button/button";
@@ -34,7 +35,7 @@ function Amount({label,n,change,min=0}:{label:string;n:number;change:(n:number)=
 }
 function Choice<T extends string>({label,value,items,change,missing}:{missing?:boolean;label:string;value:T;items:Record<T,string>;change:(v:T)=>void}){
   const options=Object.entries(items).map(([value,name])=>({value,label:String(name)}));
-  return <div className="mp-row" data-needed={missing||undefined}><span>{label}</span>
+  return <div className="mp-row" data-needed={missing||undefined} data-kit-field={label} tabIndex={-1}><span>{label}</span>
     <Select hideLabel label={label} value={value} options={options} onValueChange={v=>change(v as T)}/>
   </div>;
 }
@@ -200,15 +201,47 @@ export function RoofKitEditor({s,siblings,initial,back,parent,switchTo,busy,wait
   },[request,attempt]);
   const edit=(v?:KitRules)=>{report("");apply(v);};
   const sizeTo=(v:Dims)=>{resize(v);report("");};
+  const reasons:Reason[]=[];
+  const roleName={lid:"防雨顶板",left:"左固定板",right:"右固定板"};
+  const goTo=(part:Role,field:string)=>step(field,()=>{
+    choose(part);select(field==="横向定位"?"place":"size");
+    requestAnimationFrame(()=>{
+      const row=Array.from(scroll.current?.querySelectorAll<HTMLElement>("[data-kit-field]")??[])
+        .find(r=>r.dataset.kitField===(field==="孔距"?"纵向孔距":field));
+      row?.focus({preventScroll:true});row?.scrollIntoView({block:"center",behavior:"instant"});
+    });
+  });
+  const sample=step("回到 400 × 250",()=>sizeTo({...dims,width:400,depth:250}));
+  if(fault)reasons.push(details(fault,"请重新读取当前总成的试装结果。",step("重试",()=>retry(n=>n+1))));
+  if(current){
+    for(const part of kitRoles){
+      const fields=pending.filter(msg=>msg.startsWith(roleName[part]+" · ")).map(msg=>msg.split(" · ")[1]);
+      if(fields.length)reasons.push(details(roleName[part]+"尚未设置随动方式","当前规格无法生成安装孔，请逐项核对。",...fields.map(k=>goTo(part,k))));
+    }
+    for(const message of pending)if(!kitRoles.some(k=>message.startsWith(roleName[k]+" · ")))
+      reasons.push(details(message,"请核对当前规格和随动方式。",step("查看尺寸规则",()=>select("size"))));
+    if(pending.length)reasons[reasons.length-1].links?.push(sample);
+    for(const message of issues)reasons.push(details(message,"请核对总成的尺寸和配合关系。",step("查看尺寸规则",()=>select("size")),step("查看安装位置",()=>select("place"))));
+  }
+  const confirmReasons=[...reasons];
+  if(sites)confirmReasons.push(details("总成安装面已调整","原安装基准已不适用，请核对实际安装位置。",step("查看安装位置",()=>select("place"))));
+  if(dirty||publishing)confirmReasons.unshift(details(dirty?"内部规则尚未保存":"尚未保存总成试装规则",
+    "请先核对适用范围并保存，再逐件确认。"));
+  const verifiedSize=info?.reviews[role];
+  const reviewLog=s.entry.history.find(log=>log.kitCheck?.role===role&&log.kitCheck.number===info?.number&&log.matches);
+  const help=useRuleFeedback({subject:[s.item.name,kitNames[role],labels[s.scope]].join(" · "),
+    reasons:confirmReasons,saveReasons:reasons,pending:!current&&!fault,
+    record:verifiedSize&&<div><strong>{kitNames[role]} · 已确认</strong>
+      <div>确认规格　{size(verifiedSize)}</div>{reviewLog&&<div>核对时间　{reviewLog.created.replace("T"," ").slice(0,16)}</div>}</div>});
   async function submit(){
-    if(!info||live||!current||checked||busy||saving.current||issues.length||pending.length||fault)return;
+    if(!info||live||!current||checked||busy||saving.current||issues.length||pending.length||fault||sites&&!dirty&&!publishing)return;
     wait(true);saving.current=true;report("");
     try{
       const log=await materialRequest<RecordEntry>("mount-reviews",{...JSON.parse(request),token:info.token,
         accept:dirty||publishing?undefined:role});
       saved(log);apply(undefined);onDirty(false);
       report(log.edition?"内部规则 V"+log.edition.number+" 已生效":kitNames[role]+"已人工确认");
-    }catch(e){fail(errorText(e));}
+    }catch(e){fail(errorText(e));help.show(dirty||publishing?"save":"confirm",errorText(e));}
     finally{wait(false);saving.current=false;}
   }
   return <section className="mr-detail rk-detail br-editor ur-editor" aria-label="防雨顶总成结构">
@@ -234,7 +267,7 @@ export function RoofKitEditor({s,siblings,initial,back,parent,switchTo,busy,wait
           <div className="rk-await">
             <strong>{fault?"暂时无法试装":pending.length?"选择随动方式":"安装尺寸超出范围"}</strong>
             {pending.length>0&&kitRoles.map(k=>{
-              const short=k==="lid"?"防雨顶板":k==="left"?"左固定板":"右固定板";
+              const short=roleName[k];
               const fields=pending.filter(s=>s.startsWith(short)).map(s=>s.split(" · ")[1]);
               return fields.length?<button type="button" key={k} aria-pressed={role===k} onClick={()=>choose(k)}>
                 <b>{short}</b><span>{fields.join("、")}</span><ChevronRight/></button>:null;
@@ -280,10 +313,12 @@ export function RoofKitEditor({s,siblings,initial,back,parent,switchTo,busy,wait
            ["深",rules.lid.riseMode==="sample"||[rules.left,rules.right].some(r=>r.lengthMode==="sample"||r.pitchMode==="sample")]]
            .filter(v=>v[1]).map(([v])=>v==="宽"?"顶宽限 410":"顶深限 270").join(" · ")} mm</small>}
         {!dirty&&tab!=="check"?<Button variant="secondary" size="sm" disabled={busy} onClick={()=>select("check")}>查看核对<ChevronRight/></Button>:
-        sites&&!dirty&&!publishing?<Button size="sm" variant="secondary" onClick={()=>select("place")}>返回位置</Button>:
-        info&&<Button size="sm" variant={dirty||publishing?"primary":"secondary"}
-          disabled={!current||busy||!!fault||!!issues.length||!!pending.length||checked} onClick={submit}>
-          {busy?"保存中":dirty||publishing?(limited?"保存当前范围":"保存生效"):checked?<><Check/>本件已确认</>:"确认无误"}</Button>}</>}
+        <>{(dirty||publishing)&&tab==="check"&&current&&!reasons.length&&
+          <RuleButton help={help} busy={busy} blocked label="暂无法确认"/>}
+          <RuleButton help={help} busy={busy} save={dirty||publishing} done={checked&&!sites&&!fault}
+            blocked={!info||!current||checked||!!reasons.length||!!sites&&!dirty&&!publishing} action={submit}
+            label={dirty||publishing?(limited?"保存当前范围":"保存生效"):"确认无误"}/></>}</>}
     </footer>
+    {help.dialog}
   </section>;
 }

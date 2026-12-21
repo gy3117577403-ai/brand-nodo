@@ -14,6 +14,7 @@ import {partTitle} from "./part-review-data";
 import {errorText} from "./standard-config";
 import {canTrial,excludedModel,includesModel,matchesPreview,rangeText,sameTargets,scopeAllowed,targetLabel} from "./mount-scope-data";
 import "./mount-scope.css";
+import {details,RuleButton,step,useRuleFeedback,type Reason} from "./rule-feedback";
 
 export type OpenScope=(item:PriceRecord,trigger:HTMLButtonElement,review?:()=>void)=>void;
 export type ScopeTarget={item:PriceRecord;trigger:HTMLButtonElement;trialScope?:string;dirty?:boolean;review?:()=>void};
@@ -102,10 +103,19 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
     }catch(e){
       conflict(e instanceof PriceRequestError&&e.status===409);
       fail(errorText(e));
+      if(proposal)help.show("confirm",errorText(e));
     }finally{lock.current=false;wait(false);}
   }
   const dismiss=()=>{if(!lock.current)show(false);};
   const limited=blocked==="AE-202"?"单开门":"双开门";
+  const reasons:Reason[]=[];
+  const editRange=step("返回修改",()=>{preview(undefined);fail("");});
+  if(requiresDiscard&&!allowExit)reasons.push(details("当前试装有未保存的调整",
+    "同步会放弃本次调整。可先取消并保留试装，或核实后自行勾选放弃调整。",editRange));
+  if(mixed)reasons.push(details("双开门试装与原柜型变更需分开处理","请仅保留新增的双开门，再单独修改其他柜型。",editRange));
+  if(!canPreview)reasons.push(details(same?"适用柜型未变化":"当前柜型范围不适用",
+    blocked?"此物料在 AE 箱中仅适用于"+limited+"。":"请核对所选柜型及其启用状态。",editRange));
+  const help=useRuleFeedback({subject:partTitle(item)+" · 适用柜型",reasons});
   return <Dialog open={open} onOpenChange={value=>{if(!value)dismiss();}}>
     <DialogContent className="arc-workbench-theme mr-sub ms-range" style={origin} title={change?"确认适用柜型":"适用柜型"}
       closeLabel="关闭适用柜型" aria-describedby={undefined}
@@ -207,10 +217,12 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
           <Button type="button" size="sm" ref={back} variant="secondary" disabled={busy}
             onClick={()=>{if(proposal&&!stale){preview(undefined);fail("");}else dismiss();}}>{proposal&&!stale?"返回修改":"取消"}</Button>
           {stale?<Button type="button" size="sm" onClick={()=>{reload.current=true;dismiss();}}><RefreshCw size={14}/>重新读取</Button>:
+            change&&reasons.length?<RuleButton help={help} busy={busy} blocked label="暂无法确认"/>:
             <Button type="button" size="sm" loading={busy} disabled={!canPreview||busy||mixed||(requiresDiscard&&!allowExit)} onClick={enter&&!change?()=>start("AE-202"):submit}>
               {change?<><Check size={15}/>确认同步</>:<>{enter?trialScope==="AE-202"?"返回核对":"进入试装":"预览变更"}<ChevronRight size={15}/></>}</Button>}
         </div>
       </div>
+      {help.dialog}
     </DialogContent>
   </Dialog>;
 }

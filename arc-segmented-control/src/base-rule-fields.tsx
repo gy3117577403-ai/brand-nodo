@@ -74,7 +74,7 @@ function MetricRow({field,input,edit,trial,dims}:Props&{field:Metric}){
   values.fixed="固定尺寸";
   const set=(q:Measure)=>edit({...input,baseRule:{...r,[field]:q}});
   const override=r.sample&&sample(dims)&&hole;
-  return <div className="br-measure">
+  return <div className="br-measure" data-metric={field} tabIndex={-1}>
     <Line name={name}>{override?<strong>原规格 · 取总装图</strong>:<Choice name={name+"规则"} values={values} value={v.mode}
       set={mode=>{
         if(mode==="inherit")return set({mode});

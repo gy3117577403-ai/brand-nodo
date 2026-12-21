@@ -4,6 +4,7 @@ import {type DriveSettings,type FollowerRole} from "./ae-linkage";
 import {DriveFields,FollowerTabs,followerIssue} from "./mount-followers";
 import {useCanopyRules,type CanopyRules} from "./mount-parameter-studio";
 import {RuleActions,RulePanel,type RuleSection} from "./rule-workspace";
+import {details,RuleButton,step,useRuleFeedback,type Reason} from "./rule-feedback";
 import {TrialReview} from "./scope-trial-review";
 import {kitNames} from "./roof-kit-data";
 import {fieldNames} from "./mount-parameter-data";
@@ -106,10 +107,10 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
   const boardView=useBoardInspection(s.key+"/"+instance,!original&&panel&&!follower);
   const parts=trial?.pieces??[],selected=parts[instance]??parts[0];
   const source=facts(s,selected,trial?.sheet);
-  const position=displayBoards(boardEntries(data.directory,s),s.scope==="AE-202").filter(e=>e.id!=="unset");
+  const locationTags=displayBoards(boardEntries(data.directory,s),s.scope==="AE-202").filter(e=>e.id!=="unset");
   const category=data.directory.groups.find(g=>g.id===data.directory.links.groups[s.item.id]);
   if(category)source.push(["装配分类",category.name]);
-  if(position.length)source.push(["位置标签",position.map(e=>e.name).join("、")]);
+  if(locationTags.length)source.push(["位置标签",locationTags.map(e=>e.name).join("、")]);
   const parent=parentAssembly(s,data);
   const unsaved=driveDirty||changedPose||!!canopy?.dirty||!!canopy?.buffered||!s.project&&note!==initialNote||!!restore;
   const fitting=usePlacement(trial??trialData.held,!liveSubject.tryScope&&!s.project&&!preview&&panel&&!unsaved&&ready&&
@@ -170,7 +171,7 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
       const entry=await materialRequest<RecordEntry>("mount-reviews",{...identity(liveSubject),operation:"place",directRelease:true,
         dims,sampleParent,repair:!!trial?.sheet.repair,placement:fitting.draft,supportToken:fitting.offer!.token});
       onDirty(false);save(entry,false);
-    }catch(e){fail(errorText(e));outdated(e instanceof PriceRequestError&&e.status===409);}
+    }catch(e){fail(errorText(e));outdated(e instanceof PriceRequestError&&e.status===409);help.show("save",errorText(e));}
     finally{wait(false);mark(undefined);savingRef.current=false;}
   }
   async function store(state:Result,next:boolean,activate=false){
@@ -193,7 +194,10 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
         confirmRelease:accept?accept.revision:undefined,supportToken:trial?.sheet.support?.token,
         trialCheck:s.tryScope&&preview?trial?.sheet.trialCheck:undefined,restore:state==="confirmed"?restore:undefined});
       save(entry,next);flag(undefined);undo([]);write(entry.note);onDirty(false);revert(undefined);
-    }catch(e){fail(errorText(e));outdated(e instanceof PriceRequestError&&e.status===409);}
+    }catch(e){
+      fail(errorText(e));outdated(e instanceof PriceRequestError&&e.status===409);
+      if(state==="confirmed")help.show(activate||s.tryScope||restore?"save":"confirm",errorText(e));
+    }
     finally{wait(false);mark(undefined);savingRef.current=false;}
   }
   const sameModel=siblings.filter(a=>a.scope!=="reference");
@@ -235,6 +239,49 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
   const unavailable=!!follower||!!live?.sites||!canConfirm||!!problemText||conflicting||direct&&!canAccept;
   const blocked=switched?!canPlace:usingCanopy?!ready||!!problemText||!!canopy?.stale||!editingRoof:
     !canConfirm||conflicting||!!trial?.problem||!!(driveDirty&&(!driveEdit||!trial?.sheet.followerCheck?.token));
+  const canReview=s.ready&&!follower&&!first&&!relocated&&!live?.sites;
+  const trialBlocked=!canConfirm||!!faults.length||preview&&(!s.project&&!trial?.sheet.trialCheck||conflicting);
+  const position=step("查看安装位置",()=>select("place"));
+  const dimensions=step("查看尺寸规则",()=>select("size"));
+  const retryTrial=step("重新试装",()=>{fail("");trialData.retry();});
+  const reload=step("重新读取",()=>guard(refresh));
+  const common:Reason[]=[];
+  if(!s.ready)common.push(details(s.reason||"此物料尚未具备试装条件",
+    s.scope==="reference"?"请核对关联总成和适用柜型。":"请核实模型版本、柜型及安装规则。",position));
+  if(stale||usingCanopy&&canopy?.stale)common.push(details("装配依据已变更","重新读取后再核对当前版本。",reload));
+  if(problem)common.push(details(problem,"请核对当前规则后重试。",stale?reload:retryTrial));
+  if(trialData.error)common.push(details(trialData.error,"当前规格没有可用的试装结果。",retryTrial,position));
+  if(original)common.push(details("正在对比原位","结束对比后才能核对当前安装位置。",step("结束对比",()=>compare(false))));
+  if(orphan)common.push(details("校正位置与当前安装数量不一致","有校正记录找不到对应的安装实例，请核实数量和位置。",position));
+  if(first)common.push(details("尚未选择安装面","请先选择安装面并保存安装位置。",position));
+  if(relocated&&!restore)common.push(details("防雨顶已改装到其他板面","原顶板的四孔基准已不适用，请核对新的安装面。",position));
+  if(trial?.sheet.repair)common.push(details(trial.sheet.repair,"请重新核对安装面的选择。",position));
+  if(fitting.problem)common.push(details(fitting.problem,"请核对安装面和安装位置。",position));
+  if(driveProblem)common.push(details(driveProblem,"请核实锁体、传动轴和锁杆的配合。",dimensions,position));
+  if(usingCanopy&&canopy){
+    if(canopy.error)common.push(details(canopy.error,"请重新读取防雨顶的核对结果。",canopy.stale?reload:step("重试",canopy.retry)));
+    if(canopy.blocked)for(const msg of canopy.problems.length?canopy.problems:[canopy.blocked]){
+      common.push(details(msg,"请检查多规格核对中的试装尺寸与参数。",step("查看多规格核对",()=>select("check")),dimensions));
+    }
+  }
+  if(conflicting){
+    const pins=trial!.sheet.reviewPlate!.conflicts.map(i=>i+1).join("、");
+    common.push(details(pins+" 号孔靠近折边","请核实孔中心到折边的距离。",dimensions,position));
+  }
+  for(const msg of [trial?.problem,...faults])if(msg)common.push(details(msg,"请核对当前规格的安装基准及配套关系。",position,dimensions));
+  if(s.tryScope&&preview&&ready&&!s.project&&!trial?.sheet.trialCheck&&!faults.length)
+    common.push(details("缺少当前规格的核对结果","重新试装后才能保存为柜型规则。",retryTrial));
+  const reasons=[...common],saveReasons=[...common];
+  if(!s.tryScope&&(changed||poseDraft))reasons.unshift(details("有修改尚未保存","请先保存或撤销修改，再确认生效版本。"));
+  if(follower)reasons.push(details("随动件由锁体总成统一核对","请返回锁体核对传动和配套关系。",step("返回锁体",()=>chooseFollower?.())));
+  if(live?.sites)reasons.push(details("安装面已调整","原安装基准已不适用，请核对各部件的新安装面。",position));
+  if(direct&&releasing)reasons.push(details("当前试装位置与生效版不一致","请先查看生效版的安装位置及规则记录。",position,step("查看记录",()=>select("history"))));
+  if(switched&&!canPlace&&!fitting.problem)saveReasons.push(details(fitting.selected?.issue||"安装面尚未匹配当前部件","请重新选择可用的安装面和位置。",position));
+  if(driveDirty&&(!driveEdit||!trial?.sheet.followerCheck?.token))saveReasons.push(details("缺少本次随动核对结果","请检查总成和传动设置后重新试装。",dimensions,retryTrial));
+  if(usingCanopy&&!editingRoof&&dirty)saveReasons.push(details("防雨顶参数尚未生效","请检查输入的数值和适用范围。",dimensions));
+  const help=useRuleFeedback({subject:[s.item.name,s.item.specification,currentScope].filter(Boolean).join(" · "),reasons,saveReasons,
+    pending:trialData.busy||!!fitting.pending,history:()=>select("history"),
+    report:!follower&&!s.tryScope&&!dirty&&canIssue&&!stale?()=>flag("issue"):undefined});
   function reset(){
     if(fitting.draft)fitting.back();
     canopy?.cancel();compare(false);fail("");undo([]);revert(undefined);
@@ -243,7 +290,7 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
   function commit(){
     if(busy||blocked)return;
     if(placed){void savePosition();return;}
-    if(usingCanopy){void canopy?.submit();return;}
+    if(usingCanopy){void canopy?.submit(message=>help.show("save",message));return;}
     void store("confirmed",false,!restore&&!s.tryScope);
   }
   const driveUI=drive&&panel&&!placement&&!original;
@@ -276,8 +323,15 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
   return <section className={"mr-detail br-editor ur-editor"+(usingCanopy?" par-studio":"")} data-trial={s.tryScope||undefined} aria-label="装配规则编辑器" onKeyDown={e=>{
     if(!e.currentTarget.contains(e.target as Node)||e.nativeEvent.isComposing||e.defaultPrevented||busy||e.repeat)return;
     if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)&&panel){
-      e.preventDefault();if(changed||poseDraft)commit();else if(section!=="check")select("check");
-      else if(!unavailable&&!lastConfirmed)void store("confirmed",false);
+      e.preventDefault();
+      if(help.pending)return;
+      if(s.tryScope&&!editingRoof&&!switched){
+        if(trialBlocked)help.show(preview?"save":"confirm");else void store("confirmed",false);
+      }else if(changed||poseDraft){if(blocked)help.show("save");else commit();}
+      else if(section!=="check")select("check");
+      else if(lastConfirmed&&canReview)help.show("record");
+      else if(!canReview||unavailable)help.show();
+      else void store("confirmed",false);
       return;
     }
     if(trialSwitch&&panel&&e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
@@ -386,18 +440,18 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
         !panel?<Button size="sm" variant="secondary" onClick={()=>select(section)}>返回编辑</Button>:
         s.tryScope&&!editingRoof&&!switched?<>{!preview&&!s.project&&<Button size="sm" variant="secondary" disabled={!canConfirm||busy||!changed} onClick={()=>store("draft",false)}>保存试装草稿</Button>}
           {preview&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>select("place")}>返回位置</Button>}
-          <Button size="sm" disabled={busy||!canConfirm||!!faults.length||preview&&(!s.project&&!trial?.sheet.trialCheck||conflicting)}
-            loading={saving==="confirmed"} onClick={()=>store("confirmed",false)}>
-            {preview?s.project?"仅用于本柜":"保存为柜型规则":"查看核对"}</Button></>:
+          <RuleButton help={help} busy={busy} blocked={trialBlocked} save={preview} action={()=>store("confirmed",false)}
+            label={preview?s.project?"仅用于本柜":"保存为柜型规则":"查看核对"}/></>:
         <>
           {changed&&!driveDirty&&!canopy&&!switched&&!s.tryScope&&!restore&&s.ready&&<Button variant="ghost" size="sm"
             loading={saving==="draft"} disabled={busy||!canConfirm||!dirty} onClick={()=>store("draft",false)}>存草稿</Button>}
-          {poseDraft&&!changed?<Button size="sm" loading={busy} disabled={busy||blocked} onClick={commit}>保存生效</Button>:
-          <RuleActions tab={section} select={select} busy={busy} changed={changed} done={lastConfirmed}
+          {poseDraft&&!changed?<RuleButton help={help} busy={busy} blocked={blocked} save label="保存生效" action={commit}/>:
+          <RuleActions help={help} tab={section} select={select} busy={busy} changed={changed} done={lastConfirmed&&canReview}
             undo={reset} blocked={blocked} save={commit} unavailable={unavailable}
             saveLabel={restore?"确认回退":usingCanopy&&!assigned?"保存并适用"+scopeName(s.scope):"保存生效"}
-            confirm={!s.ready||follower||first||relocated||live?.sites?undefined:()=>store("confirmed",false)}/> }
+            confirm={canReview?()=>store("confirmed",false):undefined}/> }
         </>}
     </footer>
+    {help.dialog}
   </section>;
 }
