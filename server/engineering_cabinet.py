@@ -11,6 +11,7 @@ import uuid
 import ae_lockcuts
 import ae_hinges
 import ae_structure
+import cad_runtime
 import engineering_assembly as assembly
 import material_catalog
 import engineering_handedness as handedness
@@ -180,7 +181,14 @@ def synchronize(db, preview, exchange, worker, *, workspace=False, plate_review=
             if not acquired:
                 return {"state": "running", "stage": "核验并保存三维模型", "progress": 98}, ""
             mesh = None
-            message = openings.failure_message(status) if parameters.get("holes") else "模型生成失败，请核对规格后重试。"
+            message = cad_runtime.failure(status, folder) if state == "failed" else ""
+            if not message:
+                if parameters.get("holes"):
+                    message = openings.failure_message(status)
+                elif status.get("issues"):
+                    message = "装配校验未通过，请检查所选零件的安装位置和配合关系。"
+                else:
+                    message = "整柜模型计算失败，请检查建模任务记录。"
             if status.get("failure") == "cancelled":
                 message = jobs.CANCELLED
             if state == "done" and not status.get("issues"):
@@ -349,6 +357,8 @@ def queue_preview(db, task, payload, exchange, items, *, base_revision=None, bas
 def queue_model(db, project_id, payload, exchange, items, *, workspace=False, plate_review=False, base_revision=None, base_mesh=None):
     latest = items[0] if items else None
     need(not latest or latest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
+    problem = cad_runtime.problem()
+    need(not problem, problem, 503)
     need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
     params = payload["parameters"]
     holes = openings.with_sources(payload)

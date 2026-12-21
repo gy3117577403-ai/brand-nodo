@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import shutil
 import subprocess
 import sys
 
@@ -18,9 +17,9 @@ def legacy_root(exchange, override=None):
 
 
 def launch(folder, root, exchange, request):
+    import cad_runtime
     import engineering_jobs as jobs
-    uv = shutil.which("uv")
-    if not root or not uv or not (root / "scripts/draw/worker.py").is_file():
+    if not root or not (root / "scripts/draw/worker.py").is_file():
         raise ValueError("实体开孔计算资源尚未配置。")
     folder.mkdir(exist_ok=True, parents=True)
     marker = folder / "launched"
@@ -34,8 +33,11 @@ def launch(folder, root, exchange, request):
         return
 
     def run():
-        command = [uv, "tool", "run", "--offline", "--no-config", "--managed-python",
-                   "--python", "3.13", "--from", "cadgen==0.7.26", "python", "-I", "-B",
+        problem = cad_runtime.problem()
+        if problem:
+            fail(folder, status, problem)
+            return
+        command = [*cad_runtime.command(), "-I", "-B",
                    __file__, "worker", str(root), str(exchange), str(folder)]
         try:
             (folder / "request.json").write_text(request, encoding="utf-8")

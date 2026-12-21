@@ -8,7 +8,6 @@ import math
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import engineering_jobs as jobs
 import time
@@ -17,6 +16,7 @@ import xml.etree.ElementTree as xml
 import zipfile
 
 import ae_lockcuts
+import cad_runtime
 import price_library
 import engineering_cabinet as cabinet
 import engineering_handoff as engineering
@@ -81,10 +81,14 @@ def legacy_root(exchange, override=None):
     return override or (exchange.parent.parent if exchange else None)
 
 
-def engine_ready(root, exchange):
-    return bool(exchange and root and shutil.which("uv")
+def engine_resources(root, exchange):
+    return bool(exchange and root
                 and (root / "scripts/draw/worker.py").is_file()
                 and (root / ".nodo-draw/engineering/ae-cabinet/build.py").is_file())
+
+
+def engine_ready(root, exchange):
+    return engine_resources(root, exchange) and cad_runtime.available()
 
 
 def file_bytes(root, relative, limit=LIMIT):
@@ -261,8 +265,7 @@ def launch(folder, root, payload, source_hash):
         return
 
     def run():
-        command = ["uv", "tool", "run", "--offline", "--no-config", "--managed-python",
-                   "--python", "3.13", "--from", "cadgen==0.7.26", "python", "-I", "-B",
+        command = [*cad_runtime.command(), "-I", "-B",
                    str(Path(__file__).with_name("engineering_draw_cad.py")), str(root), str(folder)]
         failure = "startup"
         try:

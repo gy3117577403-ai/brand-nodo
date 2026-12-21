@@ -9,6 +9,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
+import cad_runtime
 import engineering_cabinet as cabinet
 import engineering_openings as openings
 from engineering_takeoff import output_folder, read_output
@@ -185,14 +186,13 @@ def start(db, project, face, data, exchange):
 
 
 def append_cross_layer_contours(path, kind, root, geometry):
-    if not (root / "scripts/draw/dxf_holes.py").is_file():
+    if not (root / "scripts/draw/dxf_holes.py").is_file() or cad_runtime.problem():
         return False
     try:
         source = (path / ("converted/source.dxf" if kind == "dwg" else "source.dxf")).resolve(strict=True)
         if not source.is_relative_to(path) or not source.is_file() or not 0 < source.stat().st_size <= 32 * 1024 * 1024:
             return False
-        command = ["uv", "tool", "run", "--offline", "--no-config", "--managed-python", "--python", "3.13",
-                   "--from", "cadgen==0.7.26", "python", "-I", "-B",
+        command = [*cad_runtime.command(), "-I", "-B",
                    str(Path(__file__).with_name("engineering_hole_cad.py")), str(root), str(source)]
         output = subprocess.run(command, capture_output=True, check=True, timeout=12,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

@@ -7,12 +7,12 @@ import math
 import os
 from pathlib import Path
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 
+import cad_runtime
 from workspace_common import encoded, need
 import material_fittings as fit
 import price_library as prices
@@ -73,9 +73,8 @@ def convert(data):
             source.write_bytes(raw)
             command = [sys.executable]
             if kind in ("step","stp"):
-                need(shutil.which("uv"), "此环境缺少 CAD 运行库，可先用 STL 试装。", 409)
-                command = ["uv","tool","run","--offline","--no-config","--managed-python",
-                           "--python","3.13","--from","cadgen==0.7.26","python"]
+                need(cad_runtime.available(), cad_runtime.problem() or "此环境缺少 CAD 运行库，可先用 STL 试装。", 409)
+                command = cad_runtime.command()
             proc = subprocess.run([*command, "-I", "-B", str(Path(__file__).with_name("fitting_import.py")),
                                    source.name],cwd=tmp,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                                   stdin=subprocess.DEVNULL, timeout=80,
