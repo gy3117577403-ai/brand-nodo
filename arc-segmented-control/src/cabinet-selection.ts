@@ -1,0 +1,151 @@
+import type { CabinetDraft, CabinetPart } from "./engineering-api";
+import type { PriceRecord, MaterialCatalog } from "./price-library-api";
+import { compareProposal } from "./material-category-proposal";
+import { hardware } from "./assembly-layout";
+import { eligible, getSpec, ruleKey, type Spec } from "./fitting-layout";
+import { rails, zone, insideModel } from "./interior-layout";
+import { innerAvailable, inner, innerCodes, innerModel } from "./inner-door-layout";
+import { isRoof, outfitCodes } from "./outfit-layout";
+import { initialCount, plateCode, eyeCode, wallCodes } from "./fixing-layout";
+import { crossCodes, cross } from "./crossbar-layout";
+import { rulesIn } from "./standard-config";
+import { locateOnly } from "./fastening-layout";
+
+export type PickProject = { project: string; draft: CabinetDraft };
+export type PickPage = "candidate" | "installed" | "all";
+export type PickState = "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考";
+export type CabinetEntry = {
+  p: PriceRecord; category: string; state: PickState; reason: string; installed?: CabinetPart;
+  required?: string; local?: string; caption: string; sort: number;
+};
+type Verdict = Pick<CabinetEntry, "state" | "reason" | "required">;
+const {base, cover, weld} = outfitCodes;
+const issue = (state: PickState, reason: string, required?: string): Verdict => ({state, reason, required});
+export const cabinetLabel = (d: CabinetDraft) => d.model === "AE-202" ? "双开门" :
+  d.doorHinge === "left" ? "单开门 · 左开" : d.doorHinge === "right" ? "单开门 · 右开" : "单开门";
+export const dimensionLabel = (d: CabinetDraft) =>
+  [d.dimensions.width, d.dimensions.height, d.dimensions.depth].map(v=>v || "—").join(" × ")+"\u00a0mm";
+// The drawing identifier is a search/display alias. Keep the original name and BOM code.
+export const pickerCode=(p:PriceRecord)=>locateOnly(p.code,p.version??0)?p.code+" · 图纸版":p.code||p.modelCode;
+export const initialUnits = (p: PriceRecord, d: CabinetDraft) => d.parts.find(x=>x.id===p.id)?.perUnit ?? initialCount(p.code,d.model);
+
+export function cabinetSpec(d: CabinetDraft): Spec {
+  return {...getSpec(d), gauge:d.sheetStock.door?.thickness, frameGauge:d.sheetStock.wrap?.thickness ?? d.sheetStock.body?.thickness};
+}
+
+// Same material families as quote_bom.dimensions. The project BOM rechecks every
+// selection against the live catalog, configured rules and exact project revision.
+function stockFamily(d: CabinetDraft) {
+  const body=d.sheetStock.body;
+  if(!body?.thickness)return "";
+  const grade=(body.grade || ({cold_rolled:"冷轧板",stainless:"不锈钢板",galvanized:"镀锌板"} as const)[body.category]).trim().toUpperCase();
+  if(["SPCC","SECC","冷轧板","冷轧钢板","碳钢","碳钢板","普钢"].includes(grade))return "steel";
+  if(["SUS304","SUS316","不锈钢板","不锈钢","不锈钢304","不锈钢316"].includes(grade))return "stainless";
+  if(["SGCC","镀锌板"].includes(grade))return "galvanized";
+  return "";
+}
+
+function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec: Spec, replacing?: string): Verdict {
+  if(!p.selectable)return issue("仅供参考","属于总成或参考模型，不能单独添加到整柜。");
+  if(!p.targets?.length)return issue("待配置","尚未指定适用柜型。请先在物料库核对适用范围。");
+  const {code,targets}=p;
+  const cabinet=info.cabinetIndex[d.model];
+  if(!cabinet?.active || p.applicable===false || !targets.some(t=>t==="*" || t===d.model || t===cabinet.parent)){
+    const names=targets.map(t=>info.cabinetIndex[t]?.name || t);
+    return issue("不适用","当前适用范围为"+names.join("、")+"，未包含"+cabinetLabel(d)+"。");
+  }
+  // The special double-door adapter cannot be inferred from family/universal tags.
+  if(d.model==="AE-202" && [eyeCode,plateCode,...Object.values(outfitCodes),...innerCodes].includes(code) &&
+    !(code===weld && targets.includes(d.model) && p.modelCode===code && p.version===1))
+    return issue("不适用","此版本未开放双开门独立装配。");
+  const family=stockFamily(d);
+  if(!family)return issue("待配置","请先补全柜体的板材牌号和厚度。");
+  const rules=rulesIn(p,info,d.model);
+  if(rules.length && !rules.some(rule=>!rule.variant || rule.variant===family))
+    return issue("不适用","当前柜体材质与此型号的配置要求不符。");
+  if(!p.meshUrl || !p.version || !p.fitting)
+    return issue("待配置",!p.meshUrl?"当前版本缺少可用三维模型。":"尚未配置此模型的装配规则。");
+  if(![d.dimensions.width,d.dimensions.height,d.dimensions.depth].every(v=>Number(v)>=1 && Number(v)<=10000) ||
+    (d.model==="AE-101"&&!d.doorHinge))
+    return issue("待配置","请先填写完整的柜体尺寸和开门方向。");
+  const rule=p.fitting.rules[ruleKey(spec,p.fitting.rules)];
+  if(!hardware(p)){
+    if(!rule?.enabled || !p.fitting.size)return issue("待配置","缺少"+cabinetLabel(d)+"的安装定位规则。");
+    if(!eligible(rule,spec))return issue("尺寸不符","当前宽、高或深度超出了该物料的安装规则范围。");
+  }
+  if(insideModel(p) && rails[code]){
+    const side=zone(spec,"left").clear, top=zone(spec,"top").clear;
+    if(rails[code]>Math.max(side,top))
+      return issue("尺寸不符","轨长 "+rails[code]+" mm，侧面净深 "+side+" mm，顶底净深 "+top+" mm。超过最大可用净深 "+
+        +Number((rails[code]-Math.max(side,top)).toFixed(2))+" mm。");
+  }
+  if(crossCodes.includes(code) && !p.fitting.revision && spec.width<cross.width+2*(spec.frameGauge??0))
+    return issue("尺寸不符","柜内净宽不足以容纳 "+cross.width+" mm 横装件。");
+  const present=(code:string)=>d.parts.some(i=>i.code===code && i.id!==replacing);
+  if(code===cover && !present(base))return issue("缺少配套","底座盖板需要先安装底座焊接总成。",base);
+  if(innerModel(p) && code!==inner.codes.leaf && !present(inner.codes.leaf))
+    return issue("缺少配套","请先选内门板，试装时将同时核对两款立柱。",inner.codes.leaf);
+  if(code===plateCode && !present(eyeCode))return issue("缺少配套","吊环加强板需要配套吊环，请先在采购件中核对。");
+  return issue("可试装", rails[code] ? "侧面净深 "+zone(spec,"left").clear+" mm，顶底净深 "+zone(spec,"top").clear+" mm。" : "");
+}
+
+export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string) {
+  const spec=cabinetSpec(d);
+  const source=records.filter(p=>p.kind==="accessory");
+  // Match the diagram by its full signature, never by an ambiguous name or code.
+  const {groups}=compareProposal(source.map(p=>({...p,kind:"accessory",targets:p.targets??[],version:p.version??0})));
+  const mapped=new Map<string,{category:string;sort:number;caption:string}>();
+  groups.forEach((g,index)=>g.leaves.forEach((l,position)=>{
+    if(l.item)mapped.set(l.item.id,{category:g.name,sort:index*1000+position,caption:l.caption});
+  }));
+  const entries:CabinetEntry[]=source.map(p=>{
+    const installed=d.parts.find(i=>i.id===p.id);
+    const placement=installed?.cabinetMount;
+    const revision=placement && "roofRevision" in placement ? placement.roofRevision : undefined;
+    const local=placement?.model===d.model ? (revision?"R"+revision+" · ":"")+"仅本柜" : undefined;
+    const assignment=mapped.get(p.id)??{category:p.purpose||"未分类",sort:groups.length*1000,caption:p.name};
+    const status=installed ? issue("已装配",local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
+      installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
+      : candidate(p,d,info,spec,replacing);
+    return {p,installed,local,...assignment,...status};
+  });
+  return entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
+}
+
+export const inPickPage=(entry:CabinetEntry,page:PickPage)=>page==="all" ||
+  (page==="installed" ? !!entry.installed : entry.state==="可试装");
+export function countLimit(p:PriceRecord) {
+  if(innerCodes.includes(p.code) || isRoof(p.code) || p.code===base)return 1;
+  if(wallCodes.includes(p.code)||p.code===cover)return 4;
+  if(p.code===plateCode)return 2;
+  return 12;
+}
+
+// Preflight and apply consume the very same change, including implicit followers,
+// existing local placements and the removal of incompatible canopies / covers.
+export function proposedParts(d:CabinetDraft,p:PriceRecord,quantity:number,catalog:PriceRecord[],replaceId?:string) {
+  const existing=d.parts.find(i=>i.id===p.id && i.version===p.version);
+  const item:CabinetPart=existing?{...existing,perUnit:quantity}:{
+    kind:"accessory",id:p.id,name:p.name,code:p.code,specification:p.specification,unit:p.unit,version:p.version,
+    perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:"",
+  };
+  const replace=replaceId ?? (isRoof(p.code)?d.parts.find(i=>isRoof(i.code))?.id:undefined) ?? p.id;
+  const old=d.parts.find(i=>i.id===replace);
+  const removeCover=old?.code===base && p.code!==base;
+  const removePosts=old?.code===inner.codes.leaf && !innerCodes.includes(p.code);
+  const parts=d.parts.flatMap(i=>i.id===replace?[item]:i.id===p.id || (removeCover && i.code===cover) ||
+    (removePosts && innerCodes.includes(i.code)) || (isRoof(p.code)&&isRoof(i.code)) ? [] : [i]);
+  if(!old)parts.push(item);
+  if(d.model==="AE-101" && p.code===inner.codes.leaf && innerAvailable(p)){
+    for(const code of [inner.codes.post03,inner.codes.post0301]){
+      if(parts.some(i=>i.code===code))continue;
+      const matches=catalog.filter(r=>r.kind==="accessory" && r.code===code && innerAvailable(r));
+      if(matches.length!==1)throw Error("缺少唯一可用的内门立柱 "+code+"，请核对配套物料。");
+      const {id,name,version,unit,specification}=matches[0];
+      parts.push({id,kind:"accessory",code,name,version,unit,specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""});
+    }
+  }
+  const releases=!existing && p.code===weld && p.confirmedMounts ?
+    Object.fromEntries(Object.entries(p.confirmedMounts).map(([scope,rev])=>[scope+"|"+p.id,rev])):undefined;
+  return {parts,releases};
+}

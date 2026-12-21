@@ -1,0 +1,183 @@
+import {useEffect, useMemo, useState} from "react";
+import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
+import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
+import {inspectCabinet} from "./cabinet-review";
+import {useAssemblyMeshes} from "./fitting-data";
+import {FittingStage} from "./fitting-stage";
+import type {Sheet} from "./bom-data";
+import {previewAssembly, type CabinetDraft} from "./engineering-api";
+import {activeHoles} from "./hole-policy";
+import {locateOnly} from "./fastening-layout";
+import {loadPrices, type MaterialCatalog, type PriceRecord} from "./price-library-api";
+import {materialsChanged} from "./material-management";
+import {errorText} from "./standard-config";
+import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
+import Button from "./arc/button/button";
+
+type Catalog={records:PriceRecord[];info:MaterialCatalog;model:string};
+export function useCabinetDirectory(d:CabinetDraft, visible:boolean, replaceId?:string) {
+  const [catalog,setCatalog]=useState<Catalog>();
+  const [error,fail]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  const retry=()=>setAttempt(v=>v+1);
+  useEffect(()=>{
+    if(!visible)return;
+    window.addEventListener(materialsChanged,retry);
+    window.addEventListener("focus",retry);
+    return ()=>{window.removeEventListener(materialsChanged,retry);window.removeEventListener("focus",retry);};
+  },[visible]);
+  useEffect(()=>{
+    if(!visible)return;
+    const ac=new AbortController(),signal=ac.signal;
+    fail("");
+    // The picker response deliberately omits read-only assembly children. Keep those
+    // in the full catalog, but only offer a real candidate returned for this project.
+    const scope={model:d.model};
+    Promise.all([loadPrices("accessory",undefined,signal),loadPrices("accessory",scope,signal),loadPrices("auxiliary",scope,signal)])
+      .then(([all,scoped,auxiliary])=>{
+        if(signal.aborted)return;
+        if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
+        const byId=new Map(scoped.items.map(r=>[r.id,r]));
+        const material=all.items.map(r=>{
+          const current=byId.get(r.id);
+          if(current&&(current.version!==r.version||current.managementVersion!==r.managementVersion))
+            throw Error("目录正在更新，请重新读取物料。");
+          return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
+        });
+        const next={model:d.model,info:all.materialCatalog,records:[...material,...auxiliary.items]};
+        setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
+      }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
+    return ()=>ac.abort();
+  },[d.model,attempt,visible]);
+  const current=catalog?.model===d.model?catalog:undefined;
+  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId):[],[current,d,replaceId]);
+  return {entries,records:current?.records,error,retry};
+}
+
+export type Change = ReturnType<typeof proposedParts>;
+export type TestInput={entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject};
+type Result={change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[]};
+export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
+  const {entry:{p},qty,records}=input;
+  const manual=activeHoles(after);
+  const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
+    sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
+  const installed=plan.mounts.filter(m=>m.material.id===p.id);
+  const notes=inspectCabinet(sheet,plan,manual).notes;
+  const problems=new Set<string>(sheet.trialIssues);
+  const conflicts=new Set<string>();
+  function pointTo(...ids:(string|undefined)[]){
+    for(const id of ids)if(id && plan.mounts.some(m=>m.id===id))conflicts.add(id);
+  }
+  const advice=new Set<string>();
+  if(locateOnly(p.code,p.version??0)){
+    advice.add("原图四点定位，固定方式和紧固件待核。暂不生成门板孔、焊点和紧固件。");
+  }else if(installed.some(m=>m.fastening?.mode==="locate")){
+    advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
+  }
+  const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
+  if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
+    problems.add("物料版本或整柜用量已变化，请重新核对。");
+  if(installed.length!==qty){
+    const missing=plan.checks.find(c=>c.row.id===p.id);
+    problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
+  }
+  for(const n of notes){
+    if(n.fit&&after.fitReview?.[n.fit.key])continue;
+    if(n.level==="干涉"||n.level==="缺项"){
+      problems.add(n.text);
+      pointTo(n.fit?.a,n.fit?.b,n.target);
+    }
+    else if((n.target && installed.some(m=>m.id===n.target)) || n.text.includes(p.name))advice.add(n.text);
+  }
+  for(const warning of sheet.warnings??[])advice.add(warning);
+  for(const gap of sheet.fitFindings??[])if(!after.fitReview?.[gap.key]){
+    problems.add(gap.title);
+    pointTo(gap.target,gap.other);
+  }
+  for(const finding of sheet.holeFindings??[])if(finding.level==="risk" && !finding.ignored)
+    advice.add(finding.point+" · "+finding.title);
+  return {change,sheet,plan,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
+}
+
+async function check(input:TestInput,signal:AbortSignal) {
+  const {entry,qty,replaceId,records,source:{draft,project}}=input;
+  const change=proposedParts(draft,entry.p,qty,records,replaceId);
+  const after={...draft,parts:change.parts,mountUpdates:{...change.releases,...draft.mountUpdates}};
+  const sheet=await previewAssembly(project,after,signal);
+  if(!signal.aborted)return inspectSelection(sheet,after,change,input);
+}
+
+export function useCabinetCheck(input?:TestInput){
+  const [job,setJob]=useState<{input:TestInput;result?:Result;error?:string}>();
+  const [attempt,run]=useState(0);
+  useEffect(()=>{
+    if(!input){setJob(undefined);return;}
+    const ac=new AbortController();
+    const timer=window.setTimeout(()=>{
+      check(input,ac.signal).then(result=>{
+        if(!ac.signal.aborted)setJob({input,result});
+      }).catch(e=>{if(!ac.signal.aborted)setJob({input,error:errorText(e)});});
+    },130);
+    return ()=>{window.clearTimeout(timer);ac.abort();};
+  },[input,attempt]);
+  const current=job?.input===input?job:undefined;
+  const mesh=useAssemblyMeshes(current?.result?.plan.mounts??[]);
+  const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
+  const error=current?.error || (missing?missing.material.name+"的三维模型读取失败。":"");
+  const ready=!!current?.result && !error && current.result.plan.mounts.every(m=>mesh.assets[m.material.id]);
+  return {result:current?.result,ready,error,assets:mesh.assets,retry:()=>{
+    setJob(undefined);run(v=>v+1);mesh.reload();
+  }};
+}
+export type CheckView=ReturnType<typeof useCabinetCheck>;
+
+export function CabinetTest({test,input}:{test:CheckView;input:TestInput}){
+  const [through,xray]=useState(false);
+  const [focus,zoom]=useState(0);
+  const [door,setDoor]=useState<boolean>();
+  const [choice,pick]=useState("");
+  const {entry:{p},source:{draft}}=input;
+  const {result,assets,error,ready}=test;
+  if(error)return <div role="alert" className="cp-empty"><AlertTriangle/><strong>未通过试装预检</strong>
+    <span>{error}</span><Button size="sm" variant="secondary" onClick={test.retry}><RotateCcw size={14}/>重新检查</Button></div>;
+  if(!result||!ready)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
+  const {plan,sheet,conflicts}=result;
+  const target=plan.mounts.filter(m=>m.material.id===p.id);
+  const picked=plan.mounts.find(m=>m.id===choice);
+  const ids=picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
+  const selected=plan.mounts.find(m=>m.id===ids[0]);
+  const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
+  const locate=()=>zoom(v=>v+1);
+  return <div className="cp-scene auto-canvas" aria-label="整柜试装预览">
+    <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={pick}
+      open={door??!!inside} setOpen={setDoor} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
+      inspection={{ids,through,isolate:false,focus,locate}} manualHoles={activeHoles(draft)} compact automatic/>
+    <div className="cp-view-actions">
+      <button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!conflicts.length&&!target.length}>
+        <Focus/>{conflicts.length?"定位冲突":"定位选件"}</button>
+      <button type="button" onClick={()=>xray(v=>!v)} aria-pressed={through}><Eye/>透视</button>
+    </div>
+  </div>;
+}
+
+export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
+  const {result,ready,error}=test;
+  if(!result||error)return null;
+  const {plan,problems,advice,change}=result;
+  const {source:{draft},entry:{p}}=input;
+  const mounted=plan.mounts.filter(m=>m.material.id===p.id);
+  const removed=draft.parts.filter(i=>!change.parts.some(v=>v.id===i.id));
+  const companions=change.parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));
+  return <>
+    {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
+    {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
+    {!!mounted.length && <p>安装位置　{[...new Set(mounted.map(assemblySide))].join("、")}</p>}
+    {problems.length?<div className="cp-warn" role="alert">
+      <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}
+    </div>:ready&&<strong className={advice.length?"":"cp-pass"} role="status">
+      {advice.length?"仍需核对":"本次试装通过"} · 已定位 {mounted.length} 件</strong>}
+    {!!advice.length&&<details className="cp-advice" open><summary>整柜待核事项 · {advice.length}</summary>
+      {advice.map(t=><p key={t}>{t}</p>)}</details>}
+  </>;
+}

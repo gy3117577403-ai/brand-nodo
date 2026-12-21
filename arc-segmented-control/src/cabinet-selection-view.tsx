@@ -1,0 +1,175 @@
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {ArrowLeft, ArrowRight, Box, Check, Focus, Minus, Plus, RotateCcw, X} from "lucide-react";
+import Button from "./arc/button/button";
+import {DrawerContent} from "./arc/drawer/drawer";
+import {ModelViewer} from "./price-model-viewer";
+import {cabinetLabel,countLimit,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
+import {CabinetBrowser,PickStatus} from "./cabinet-selection-list";
+import {CabinetTest,CheckFacts,useCabinetCheck,useCabinetDirectory, type Change} from "./cabinet-selection-check";
+import {rails} from "./interior-layout";
+import {outfitCodes} from "./outfit-layout";
+import "./cabinet-selection.css";
+
+type Props={
+  source:PickProject; replaceId?:string; visible:boolean; disabled:boolean;
+  apply:(change:Change,id:string)=>void; locate:(id:string)=>void; afterClose:()=>void;
+};
+export function CabinetSelection({source,replaceId,visible,disabled,apply,locate,afterClose}:Props){
+  const {draft,project}=source;
+  const [replace,changeTarget]=useState(replaceId);
+  const [page,setPage]=useState<PickPage>("candidate");
+  const [query,search]=useState("");
+  const [group,category]=useState("");
+  const [detail,view]=useState("");
+  const [selection,pick]=useState("");
+  const [units,edit]=useState("1");
+  const [testing,tryOn]=useState(false);
+  const [chosen,hold]=useState(false);
+  const [submitted,setSubmitted]=useState(false);
+  const {entries,records,error,retry}=useCabinetDirectory(draft,visible,replace);
+  const current=entries.find(e=>e.p.id===detail);
+  const selected=entries.find(e=>e.p.id===selection);
+  const old=draft.parts.find(i=>i.id===replace);
+  const staged=selected && (selected.state==="可试装" || selected.installed && !selected.local &&
+    selected.p.version===selected.installed.version && selected.p.selectable);
+  const max=selected?countLimit(selected.p):1;
+  const qty=Number(units);
+  const quantityIssue=(!/^\d+$/.test(units)||qty<1||qty>max)?(max===1?"此型号每台限 1 件。":"请输入 1–"+max+" 的整数用量。"):"";
+  const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
+    ?{entry:selected,qty,replaceId:replace,records,source:{project,draft}}:undefined,
+    [visible,staged,testing,selected,quantityIssue,qty,replace,records,project,draft]);
+  const test=useCabinetCheck(input);
+  const pass=!!input && test.ready && test.result?.problems.length===0;
+  const pending=pass && !!test.result?.advice.length;
+  const candidate=current?.state==="可试装";
+  const trying=!!current && current===selected && testing;
+  const sameQuantity=!!selected?.installed && qty===selected.installed.perUnit;
+  const origin=useRef<HTMLElement>(null);
+  const back=useRef<HTMLButtonElement>(null);
+  const previous=useRef("");
+  useLayoutEffect(()=>{
+    if(detail&&current && previous.current!==detail)back.current?.focus({preventScroll:true});
+    if(!detail && previous.current && origin.current?.isConnected)origin.current.focus({preventScroll:true});
+    previous.current=detail;
+  },[detail,current]);
+  useEffect(()=>{
+    if(records&&detail&&!current)view("");
+  },[records,current,detail]);
+  function clear(){
+    pick("");hold(false);edit("1");tryOn(false);
+  }
+  function leave(){
+    view("");
+    if(!chosen)clear();
+  }
+  function resetScope(next:PickPage,group=""){
+    setPage(next);category(group);search("");view("");clear();
+  }
+  function start(e:CabinetEntry){
+    const {p}=e;
+    if(p.id!==selection)edit(String(initialUnits(p,draft)));
+    pick(p.id);view(p.id);tryOn(true);hold(false);
+  }
+  function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){
+    origin.current=trigger;
+    if(trial)start(e);
+    else view(e.p.id);
+  }
+  function locateInstalled(e:CabinetEntry){
+    if(e.installed)locate(e.p.id);
+  }
+  function confirm(){
+    if(!pass||!test.result||!input||!selected||sameQuantity||submitted||disabled)return;
+    setSubmitted(true);
+    apply(test.result.change,selected.p.id);
+  }
+  function choose(){
+    if(!pass)return;
+    hold(true);view("");
+  }
+  function quantity(value:string){
+    edit(value);
+    if(chosen&&selected)start(selected);
+  }
+  const related=current?.required && entries.find(e=>e.p.code===current.required);
+  const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
+  const showUnits=!!selected && (trying || (!current && chosen));
+  const unitError=quantityIssue || (sameQuantity?"用量未变化。":"");
+  const blocked=trying && !!test.result?.problems.length;
+  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":"应用到变更";
+  const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
+  const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
+  return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title="选择自制件" description={context}
+    closeLabel="关闭自制件选料" onCloseAutoFocus={e=>{e.preventDefault();afterClose();}}
+    onEscapeKeyDown={event=>{
+      if(detail){event.preventDefault();leave();}
+      else if(query){event.preventDefault();search("");}
+    }}>
+    <div className="cp-shell">
+      {old&&<div className="cp-replace"><span>正在更换　<strong>{old.name}</strong>　{old.code}</span>
+        <button type="button" onClick={()=>{changeTarget(undefined);resetScope("candidate");}}>取消更换</button></div>}
+      {error?<div role="alert" className="cp-empty">{error}
+        <Button variant="secondary" size="sm" onClick={retry}><RotateCcw/>重新读取</Button></div>:
+        !records?<div className="cp-empty" role="status">正在核对本柜物料…</div>:
+        <CabinetBrowser entries={entries} query={query} search={search} page={page} setPage={setPage}
+          group={group} category={category} active={!current} selected={selection} passed={pass?selection:undefined} pending={pending}
+          inspect={inspect} locate={locateInstalled}/>}
+      {current&&<section className="cp-detail" key={current.p.id} aria-label="物料详情">
+        <div className="cp-back"><Button ref={back} size="sm" variant="ghost" onClick={leave}><ArrowLeft size={16}/>返回列表</Button>
+          <span>{trying?"整柜试装":"零件详情"}</span></div>
+        <div className="cp-preview">
+          <div className="cp-preview-stage">
+            {trying ? input?<CabinetTest key={selection} test={test} input={input}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
+              :visible&&<ModelViewer item={current.p}/>}
+          </div>
+          <aside className="cp-facts">
+            <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
+              <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
+              {current.local&&<span>　{current.local}</span>}</div>
+            <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
+            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local?"原规格":"规格"}</dt><dd>{current.p.specification||"—"}</dd>
+              <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
+              {current.installed&&<><dt>已装</dt><dd>{current.installed.perUnit} {current.p.unit} / 台
+                {current.installed.version!==current.p.version&&current.installed.version?" · V"+current.installed.version:""}</dd></>}
+            </dl>
+            {current.reason&&<p className={candidate||current.installed?"":"cp-warn"}>{current.reason}</p>}
+            {trying&&input&&<CheckFacts test={test} input={input}/>}
+            {related&&<Button size="sm" variant="secondary" onClick={()=>view(related.p.id)}>查看{related.p.name}<ArrowRight size={15}/></Button>}
+            {current.state==="尺寸不符"&&!!alternatives?.length&&<>
+              <p>本柜可试装　{alternatives.map(i=>rails[i.p.code]?"L"+rails[i.p.code]:i.p.name).join("、")}</p>
+              <Button size="sm" variant="secondary" onClick={()=>resetScope("candidate",current.category)}>查看适配型号<ArrowRight size={15}/></Button>
+            </>}
+            {current.p.code===outfitCodes.weld && current.state==="不适用" &&
+              <p>已有的本柜试装版本请在「已装配」中查看。</p>}
+          </aside>
+        </div>
+      </section>}
+      <footer className="cp-footer">
+        <div className="cp-current">
+          <small>{current?trying?"正在试装":"当前查看":"已选型号"}</small>
+          <strong>{current?.p.name||selected?.p.name||"尚未选择"}</strong>
+          {!current&&selected&&<button aria-label="清除已选型号" type="button" onClick={clear}><X size={15}/></button>}
+        </div>
+        {showUnits&&<label className="cp-quantity">每台用量
+          <span><button type="button" aria-label="减少用量" disabled={qty<=1} onClick={()=>quantity(String(Math.max(1,qty-1)))}><Minus/></button>
+            <input type="text" inputMode="numeric" value={units} onChange={e=>quantity(e.target.value)}
+              aria-label="每台用量" aria-invalid={!!quantityIssue} readOnly={max===1}/>
+            <button type="button" aria-label="增加用量" disabled={qty>=max} onClick={()=>quantity(String(Math.min(max,qty+1)))}><Plus/></button></span>
+          {selected.p.unit}</label>}
+        {showUnits&&unitError&&<span role="status" className="cp-quantity-error">{unitError}</span>}
+        {current&&!trying ? current.installed?<>
+          <Button size="sm" variant="secondary" onClick={()=>locateInstalled(current)}><Focus size={15}/>定位</Button>
+          {!current.local && current.p.selectable && current.installed.version===current.p.version && countLimit(current.p)>1 &&
+            <Button size="sm" variant="secondary" onClick={()=>{changeTarget(undefined);start(current);}}>修改用量</Button>}
+          <Button size="sm" onClick={()=>{changeTarget(current.p.id);resetScope("candidate");}}>更换型号</Button>
+        </>:candidate?<Button size="sm" onClick={()=>start(current)}><Box size={16}/>整柜试装</Button>:
+          <Button size="sm" variant="secondary" onClick={leave}>返回选料目录</Button>:
+          <>
+            {trying&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
+            <Button size="sm" disabled={!pass||!!unitError||disabled||submitted} onClick={confirm}>
+              {pass&&<Check size={16}/>}{caption}</Button>
+          </>}
+      </footer>
+    </div>
+  </DrawerContent>;
+}

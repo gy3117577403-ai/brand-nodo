@@ -8,7 +8,9 @@ import { Box, ChevronRight, Plus } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { Drawer } from "./arc/drawer/drawer";
+import { Drawer, useDrawerItem } from "./arc/drawer/drawer";
+import { CabinetSelection } from "./cabinet-selection-view";
+import type { PickProject } from "./cabinet-selection";
 import { Input } from "./arc/input/input";
 import {previewAssembly,type CabinetDraft,type CabinetPart,type EngineeringTask} from "./engineering-api";
 import {MountReviewLibrary} from "./mount-review-library";
@@ -23,8 +25,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
+  pickerProject?:PickProject;
   localTrial?:{project:string;draft:CabinetDraft};
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
@@ -45,6 +48,7 @@ export function CabinetParts({ localTrial,onTrial, onLocateFix, model, items, st
   const [nonstandard,tryOn]=useState(false);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
+  const activePicker=useDrawerItem(picking);
   const sequence = useRef(0);
   const opener = useRef<HTMLElement>(null);
   useImperativeHandle(replaceRef,()=>id=>{
@@ -176,8 +180,17 @@ export function CabinetParts({ localTrial,onTrial, onLocateFix, model, items, st
       </DialogContent>
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
-      <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
-        onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />
+      {activePicker?.kind==="accessory" && pickerProject ?
+        <CabinetSelection key={activePicker.sequence} source={pickerProject} replaceId={activePicker.replaceId}
+          visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
+          apply={({parts,releases},id)=>{
+            onChange(parts,releases);
+            setPicking(undefined);
+            onLocateFix(trialId(id,0));
+          }}
+          locate={id=>{setPicking(undefined);onLocateFix(trialId(id,0));}}/> :
+        <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
+          onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />}
     </Drawer>
   </section>;
 }
