@@ -102,7 +102,7 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
       <span><strong>{item.name}</strong>
-        {"part" in value && value.part.cabinetMount&&<small>仅本柜</small>}
+        {"part" in value && value.part.cabinetMount&&<small>{"roofRevision" in value.part.cabinetMount?"随本柜尺寸调整":"仅本柜"}</small>}
         {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
           <strong className="mat-warning">不适用，请更换或移除</strong>}<small>{item.code || "—"}</small></span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />

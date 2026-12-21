@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
 import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
@@ -9,7 +9,9 @@ import {previewAssembly, type CabinetDraft} from "./engineering-api";
 import {activeHoles} from "./hole-policy";
 import {locateOnly} from "./fastening-layout";
 import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
-import {checkedRoof,requireRoofRule,roofScope} from "./cabinet-roof-choice";
+import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
+import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
+import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {purchasePatch} from "./purchase-selection";
 import {materialsChanged} from "./material-management";
@@ -62,7 +64,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 
 export type Change = Partial<CabinetDraft>;
 export type TestInput={entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
-type Result={change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[]};
+type Result={change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
   const manual=activeHoles(after);
@@ -127,26 +129,35 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
 
 export async function verifyRoofEdition(d:CabinetDraft,id:string,signal:AbortSignal){
   const scope=roofScope(d);
-  const book=await materialRequest<Parameters<typeof requireRoofRule>[0]>("mount-trial",
-    {operation:"roofStandard",action:"read",scope,id},signal);
+  const book=await materialRequest<RoofBook>("mount-trial",
+    {operation:"roofStandard",action:"read",scope,id},signal).catch(error=>{
+      if(!signal.aborted && error instanceof TypeError)
+        throw Error("无法读取防雨顶装配规则，请检查连接后点「重新检查」。");
+      throw error;
+    });
   requireRoofRule(book,scope);
+  return book;
 }
 
 async function check(input:TestInput,signal:AbortSignal) {
   const {entry,qty,replaceId,records,source:{draft,project}}=input;
   let change:Change;
+  const book=entry.roofMount?await verifyRoofEdition(draft,entry.p.id,signal):undefined;
   if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
+  }else if(entry.roofMode){
+    change=fittedRoofChange(draft,entry);
   }else{
-    if(entry.roofMount)await verifyRoofEdition(draft,entry.p.id,signal);
     const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId,entry.roofMount);
     change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
   }
   const after={...draft,...change};
-  const sheet=await previewAssembly(project,after,signal);
-  if(entry.roofMount)checkedRoof(sheet,entry.p.id);
-  if(!signal.aborted)return inspectSelection(sheet,after,change,input);
+  const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
+    entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);
+  if(signal.aborted)return;
+  const roof=book?readRoofRules(sheet,after,entry.p.id,book,prior):undefined;
+  return {...inspectSelection(sheet,after,change,input),roof};
 }
 
 export function useCabinetCheck(input?:TestInput){
@@ -158,7 +169,8 @@ export function useCabinetCheck(input?:TestInput){
     const timer=window.setTimeout(()=>{
       check(input,ac.signal).then(result=>{
         if(!ac.signal.aborted)setJob({input,result});
-      }).catch(e=>{if(!ac.signal.aborted)setJob({input,error:errorText(e)});});
+      }).catch(e=>{if(!ac.signal.aborted)setJob({input,error:input.entry.roofMount&&e instanceof TypeError
+          ?"未取得完整的整柜试装数据，请重新检查。":errorText(e)});});
     },130);
     return ()=>{window.clearTimeout(timer);ac.abort();};
   },[input,attempt]);
@@ -173,31 +185,42 @@ export function useCabinetCheck(input?:TestInput){
 }
 export type CheckView=ReturnType<typeof useCabinetCheck>;
 
-export function CabinetTest({test,input}:{test:CheckView;input:TestInput}){
-  const [through,xray]=useState(false);
+export function CabinetTest({test,input,field,measure}:{test:CheckView;input:TestInput;field?:RuleField;measure?:(key?:RuleField)=>void}){
+  const layer=useRef<SVGSVGElement>(null);
+  const [through,xray]=useState<boolean>();
   const [focus,zoom]=useState(0);
   const [door,setDoor]=useState<boolean>();
   const [choice,pick]=useState("");
   const {entry:{p},source:{draft}}=input;
   const {result,assets,error,ready}=test;
+  const ruler=useMemo(()=>field&&result?.roof?{...measureRoof(result.roof,field),layer}:undefined,[field,result?.roof]);
+  useEffect(()=>{xray(undefined);if(field)pick("");},[field]);
   if(error)return <div role="alert" className="cp-empty"><AlertTriangle/><strong>未通过试装预检</strong>
     <span>{error}</span><Button size="sm" variant="secondary" onClick={test.retry}><RotateCcw size={14}/>重新检查</Button></div>;
   if(!result||!ready)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
   const {plan,sheet,conflicts}=result;
   const target=plan.mounts.filter(m=>m.material.id===p.id);
   const picked=plan.mounts.find(m=>m.id===choice);
-  const ids=picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
+  const ids=ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
-  const locate=()=>zoom(v=>v+1);
+  const locate=()=>{measure?.();zoom(v=>v+1);};
+  const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" aria-label="整柜试装预览">
-    <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={pick}
+    <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
       open={door??!!inside} setOpen={setDoor} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
-      inspection={{ids,through,isolate:false,focus,locate}} manualHoles={activeHoles(draft)} compact automatic/>
+      inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,
+        measure:measure?()=>measure(field?undefined:"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
+    {ruler&&<svg ref={layer} role="img" aria-label={ruler.label} className="cp-measure">
+      <g>{ruler.dots.map((_,i)=><g key={i}><circle r="6"/><path d="M-9 0H9M0 -9V9"/></g>)}</g>
+      <path className="cp-extension"/><path/><path className="cp-anchors"/>
+      <g><rect y="-14" height="28" rx="7"/><text y="4.5" textAnchor="middle">{ruler.label}</text></g>
+    </svg>}
     <div className="cp-view-actions">
       <button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!conflicts.length&&!target.length}>
-        <Focus/>{conflicts.length?"定位冲突":"定位选件"}</button>
-      <button type="button" onClick={()=>xray(v=>!v)} aria-pressed={through}><Eye/>透视</button>
+        <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>
+      <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
+      {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}
     </div>
   </div>;
 }
@@ -212,7 +235,6 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   const removed=input.baseline?[]:draft.parts.filter(i=>!parts.some(v=>v.id===i.id));
   const companions=input.baseline?[]:parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));
   const changes=input.baseline?difference(input.baseline,result.sheet):[];
-  const roof=input.entry.roofMount&&result.sheet.fixingPlan?.outfit?.parts.find(t=>t.item===p.id&&t.kind==="weld");
   const positions=mounted.map(m=>m.hardware==="ring"&&mounted.length===1&&Math.abs(m.x-plan.spec.width/2)<0.01
     ?"柜顶居中":assemblySide(m));
   return <>
@@ -220,12 +242,6 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
     {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
     {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
-    {roof&&<div className="cp-delta">
-      <strong>R2 · 本柜尺寸</strong>
-      <div>顶盖宽 × 深　{roof.width} × {roof.depth} mm</div>
-      <div>固定板　2 块，每块长 {roof.supportLength} mm</div>
-      <div>四孔中心距　{roof.pitchX} × {roof.pitchY} mm</div>
-    </div>}
     {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}

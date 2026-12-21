@@ -36,7 +36,8 @@ for (const [model,hand,scope] of [["AE-101","left","AE-101:left"],["AE-101","rig
     const [item]=roofRows(d,catalog,mount);
     assert.equal(roofScope(d),scope);
     assert.equal(item.category,"防雨顶");
-    assert.match(item.hint,/R2/);
+    assert.match(item.hint,/随柜宽、柜深调整/);
+    assert.equal(item.roofMount.roofRevision,2);
     assert.ok(inPickPage(item,"candidate"));
     assert.deepEqual(item.p.targets,["AE-101"]);
     const change=proposedParts(d,item.p,1,catalog,undefined,item.roofMount);
@@ -140,7 +141,7 @@ test("盖板随底座联动，改用量不覆盖仅本柜的防雨顶",()=>{
   assert.equal(single(cover,{parts:[part(base)]}).state,"可试装");
   assert.equal(single(cover,{parts:[part(base)]},base.id).state,"缺少配套");
   const installed=single(roof,{parts});
-  assert.equal(installed.local,"R2 · 仅本柜");
+  assert.equal(installed.local,"随本柜尺寸调整");
   assert.ok(!inPickPage(installed,"candidate") && inPickPage(installed,"installed"));
   const next=proposedParts(current,box,2,[]).parts;
   assert.equal(next[0],local);

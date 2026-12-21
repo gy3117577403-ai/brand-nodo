@@ -21,6 +21,7 @@ export type CabinetEntry = {
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
+  roofMode?:"fitted"|"compare";
 };
 type Verdict = Pick<CabinetEntry, "state" | "reason" | "required">;
 const {base, cover, weld} = outfitCodes;
@@ -75,7 +76,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   if(roofMount){
     if(d.parts.some(i=>i.code===eyeCode))
       return issue("互斥","吊环与防雨顶共用柜顶空间。请先移出吊环，再试装防雨顶。");
-    return issue("可试装","按已保存的 R2 规则随柜宽、柜深调整，整柜试装核对两块固定板和四孔位置。");
+    return issue("可试装","按装配规则随柜宽、柜深调整，整柜试装核对两块固定板和四孔位置。");
   }
   const rule=p.fitting.rules[ruleKey(spec,p.fitting.rules)];
   if(!hardware(p)){
@@ -114,17 +115,20 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
     const installed=d.parts.find(i=>i.id===p.id);
     const placement=installed?.cabinetMount;
     const revision=placement && "roofRevision" in placement ? placement.roofRevision : undefined;
-    const local=placement?.model===d.model ? (revision?"R"+revision+" · ":"")+"仅本柜" : undefined;
+    const local=placement?.model===d.model ? (revision?"随本柜尺寸调整":"仅本柜") : undefined;
     const assignment=mapped.get(p.id)??{category:p.purpose||"未分类",sort:groups.length*1000,caption:p.name};
-    const roofMount=!installed&&p.code===weld?rule:undefined;
-    const status=installed ? issue("已装配",local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
+    const canInspect=rule&&installed&&installed.version===p.version&&installed.perUnit===1&&
+      !installed.fitOverrides&&!installed.placement&&roofModel(p)&&roofs.length===1;
+    const roofMode:CabinetEntry["roofMode"]=!canInspect?undefined:projectRoof(d,placement)?"fitted":!placement?"compare":undefined;
+    const roofMount=(!installed||roofMode)&&p.code===weld?rule:undefined;
+    const status=installed ? issue("已装配",roofMode==="compare"?"现装沿用原图孔距。点「试装新版规则」查看本柜尺寸和孔距变化。":local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
       : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
       : candidate(p,d,info,spec,replacing,roofMount);
     const existing=isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
     const swap=!!existing&&status.state==="可试装";
-    const hint=swap?"替换 "+existing.name:roofMount&&status.state==="可试装"?"R2 · 随柜宽、柜深调整":undefined;
-    return {p,installed,local,roofMount,swap,hint,...assignment,...status};
+    const hint=swap?"替换 "+existing.name:roofMode==="compare"?"现装原版 · 可对比新规则":!installed&&roofMount&&status.state==="可试装"?"随柜宽、柜深调整":undefined;
+    return {p,installed,local,roofMount,roofMode,swap,hint,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];

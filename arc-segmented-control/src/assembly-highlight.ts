@@ -5,6 +5,7 @@ import {kindOf,lockPattern} from "./lock-pattern";
 import type {Doors} from "./fitting-geometry";
 
 export type Inspection = {
+  ruler?:import("./cabinet-measure").Ruler; measure?:()=>void;
   ids:string[]; parent?:string;parents?:string[];hover?:string; through:boolean; isolate:boolean; focus:number; minimized?:boolean;
   locate:()=>void;
 };
@@ -42,7 +43,9 @@ export function selectionPass(){
       const linked=m.direction&&!state.isolate&&locks.some(l=>l.hand===m.hand);
       if(main||linked||!state.isolate&&m.material.id===state.hover) {
         const risk=m.issue||m.collision||m.rod?.extension||m.outfit?.warning||warning(m.id);
-        add(root,risk?line:main?violet:linked?lilac:hover,main);
+        if(main&&state.ruler?.supports){
+          root.traverse(o=>{if(o.userData.support)add(o,risk?line:violet,true);});
+        }else add(root,risk?line:main?violet:linked?lilac:hover,main);
       }
     }
     const foam=state.ids.includes("foam");

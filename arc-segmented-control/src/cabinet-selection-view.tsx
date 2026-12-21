@@ -11,6 +11,8 @@ import {isLock} from "./assembly-choices";
 import {purchaseLimits} from "./purchase-selection";
 import {rails} from "./interior-layout";
 import "./cabinet-selection.css";
+import {AssemblyRulePanel} from "./cabinet-rule-panel";
+import type {RuleField} from "./cabinet-roof-rules";
 
 type Props={
   source:PickProject; kind:ModelKind; replaceId?:string; visible:boolean; disabled:boolean;
@@ -28,12 +30,13 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const [testing,tryOn]=useState(false);
   const [chosen,hold]=useState(false);
   const [submitted,setSubmitted]=useState(false);
+  const [field,measure]=useState<RuleField>();
   const purchase=kind==="auxiliary";
   const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
   const selected=entries.find(e=>e.p.id===selection);
   const old=draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
-  const staged=selected && (selected.state==="可试装" || selected.installed && !selected.local &&
+  const staged=selected && (selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
     selected.p.version===selected.installed.version && selected.p.selectable);
   const limits=(entry:CabinetEntry)=>sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
   const {min,max,step}=selected?limits(selected):{min:1,max:1,step:1};
@@ -48,7 +51,10 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const pending=pass && !!test.result?.advice.length;
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
-  const sameQuantity=!!selected?.installed && qty===selected.installed.perUnit;
+  const showRules=!!(trying&&input&&current?.roofMount);
+  const fitted=showRules&&current?.roofMode==="fitted";
+  const compare=showRules&&current?.roofMode==="compare";
+  const sameQuantity=!compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
   const back=useRef<HTMLButtonElement>(null);
   const previous=useRef("");
@@ -61,10 +67,10 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
     if(records&&detail&&!current)view("");
   },[records,current,detail]);
   function clear(){
-    pick("");hold(false);edit("1");tryOn(false);
+    measure(undefined);pick("");hold(false);edit("1");tryOn(false);
   }
   function leave(){
-    view("");
+    measure(undefined);view("");
     if(!chosen)clear();
   }
   function resetScope(next:PickPage,group=""){
@@ -72,25 +78,27 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   }
   function start(e:CabinetEntry){
     const {p}=e;
+    measure(undefined);
+    if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
     pick(p.id);view(p.id);tryOn(true);hold(false);
   }
   function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){
     origin.current=trigger;
-    if(trial)start(e);
+    if(trial||e.roofMount&&(!chosen||selection===e.p.id)&&(e.roofMode==="fitted"||e.state==="可试装"))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
     if(e.installed)locate(e.p.id);
   }
   function confirm(){
-    if(!pass||!test.result||!input||!selected||sameQuantity||submitted||disabled)return;
+    if(fitted||!pass||!test.result||!input||!selected||sameQuantity||submitted||disabled)return;
     setSubmitted(true);
     apply(test.result.change,selected.p.id);
   }
   function choose(){
     if(!pass)return;
-    hold(true);view("");
+    measure(undefined);hold(true);view("");
   }
   function quantity(value:string){
     edit(value);
@@ -101,9 +109,9 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
     && (isLock(current.p.code)||(!e.swap&&draft.parts.some(v=>v.id===current.p.id)))));
   const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
   const showUnits=!!selected && (trying || (!current && chosen));
-  const unitError=quantityIssue || (sameQuantity?"用量未变化。":"");
+  const unitError=quantityIssue || (sameQuantity&&!fitted?"用量未变化。":"");
   const blocked=trying && !!test.result?.problems.length;
-  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":"应用到变更";
+  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":compare?"应用新版到本柜":"应用到变更";
   const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
   const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
   return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={purchase?"选择采购件":"选择自制件"} description={context}
@@ -123,16 +131,17 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
           inspect={inspect} locate={locateInstalled}/>}
       {current&&<section className="cp-detail" key={current.p.id} aria-label="物料详情">
         <div className="cp-back"><Button ref={back} size="sm" variant="ghost" onClick={leave}><ArrowLeft size={16}/>返回列表</Button>
-          <span>{trying?"整柜试装":"零件详情"}</span></div>
-        <div className="cp-preview">
+          <span>{fitted?"本柜装配":compare?"对比装配规则":trying?"整柜试装":"零件详情"}</span></div>
+        <div className="cp-preview" data-rules={showRules||undefined}>
           <div className="cp-preview-stage">
-            {trying ? input?<CabinetTest key={selection} test={test} input={input}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
+            {trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
               :visible&&<ModelViewer item={current.p}/>}
           </div>
           <aside className="cp-facts" data-purchase-trial={purchase&&trying||undefined}>
+            {showRules&&input?<AssemblyRulePanel input={input} test={test} field={field} measure={measure}/>:<>
             <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
-              {(current.origin||current.local||current.roofMount)&&<span>　{current.origin||current.local||"R2 · 仅本柜"}</span>}</div>
+              {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
             <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{current.p.specification||"—"}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
@@ -146,12 +155,13 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
               <p>本柜可试装　{alternatives.map(i=>rails[i.p.code]?"L"+rails[i.p.code]:i.p.name).join("、")}</p>
               <Button size="sm" variant="secondary" onClick={()=>resetScope("candidate",current.category)}>查看适配型号<ArrowRight size={15}/></Button>
             </>}
+            </>}
           </aside>
         </div>
       </section>}
       <footer className="cp-footer">
         <div className="cp-current">
-          <small>{current?trying?current.swap?"正在换装":"正在试装":"当前查看":chosen&&selected?.swap?selected.hint:"已选型号"}</small>
+          <small>{current?fitted?"已装配":compare?"新版试装":trying?current.swap?"正在换装":"正在试装":"当前查看":chosen&&selected?.swap?selected.hint:"已选型号"}</small>
           <strong>{current?.p.name||selected?.p.name||"尚未选择"}</strong>
           {!current&&selected&&<button aria-label="清除已选型号" type="button" onClick={clear}><X size={15}/></button>}
         </div>
@@ -163,15 +173,17 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
             <button type="button" aria-label="增加用量" disabled={qty>=max} onClick={()=>quantity(String(Math.min(max,(Math.floor((qty||0)/step)+1)*step)))}><Plus/></button></span>
           {selected.p.unit}</label>}
         {showUnits&&unitError&&<span role="status" className="cp-quantity-error">{unitError}</span>}
-        {current&&!trying ? current.installed?<>
+        {current&&(!trying||fitted) ? current.installed?<>
           <Button size="sm" variant="secondary" onClick={()=>locateInstalled(current)}><Focus size={15}/>定位</Button>
+          {current.roofMode==="compare"&&<Button size="sm" onClick={()=>start(current)}>试装新版规则</Button>}
           {!current.local && current.p.selectable && current.installed.version===current.p.version && limits(current).max>limits(current).min &&
             <Button size="sm" variant="secondary" onClick={()=>{changeTarget(undefined);start(current);}}>修改用量</Button>}
-          {canReplace&&<Button size="sm" onClick={()=>{changeTarget(current.p.id);resetScope("candidate",purchase&&isLock(current.p.code)?current.category:"");}}>更换型号</Button>}
+          {canReplace&&<Button size="sm" variant={current.roofMode==="compare"?"secondary":"primary"} onClick={()=>{changeTarget(current.p.id);resetScope("candidate",purchase&&isLock(current.p.code)?current.category:"");}}>更换型号</Button>}
         </>:candidate?<Button size="sm" onClick={()=>start(current)}><Box size={16}/>{current.swap?"预览换装":"整柜试装"}</Button>:
           <Button size="sm" variant="secondary" onClick={leave}>返回选料目录</Button>:
           <>
-            {trying&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
+            {compare&&<Button size="sm" variant="secondary" onClick={leave}>保留原版</Button>}
+            {trying&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
             <Button size="sm" disabled={!pass||!!unitError||disabled||submitted} onClick={confirm}>
               {pass&&<Check size={16}/>}{caption}</Button>
           </>}

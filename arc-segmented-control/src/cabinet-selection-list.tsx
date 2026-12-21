@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react";
-import {ArrowRight, Box, ChevronRight, CircleAlert, Grid2X2, LayoutList, Focus, Search, X} from "lucide-react";
+import {ArrowRight, BookOpen, Box, ChevronRight, CircleAlert, Grid2X2, LayoutList, Focus, Search, X} from "lucide-react";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import {GridPoster, Preview, Thumbnail, posterKey} from "./mount-directory-parts";
 import type {PriceRecord} from "./price-library-api";
@@ -59,7 +59,7 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
     const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
-    const action=installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
+    const action=entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
       {grid?<button type="button" className="cp-poster" onClick={()=>p.meshUrl&&show(p)}
@@ -71,8 +71,8 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
-      onClick={e=>installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
-      {installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
+      onClick={e=>entry.roofMode?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
+      {entry.roofMode?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const spec=[(entry.local||entry.roofMount)&&p.specification?"原规格 "+p.specification:p.specification,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>

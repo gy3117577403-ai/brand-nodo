@@ -1,5 +1,6 @@
 import {pickParent,frameOverlay,type FaceHit,type FacePick} from "./mount-parent-pick";
 import {projectRoof} from "./mount-roof-labels";
+import {projectMeasure} from "./cabinet-measure";
 import {useWork,type CameraState} from "./ae-workflow";
 import {adjustPose,reviewBase,type Changes} from "./review-pose";
 import {projectHandles} from "./review-handles";
@@ -138,6 +139,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     magnification = 1;
     focus = undefined;
     pan.set(0,0,0);
+    if(props.inspection?.ruler){
+      [az,pitch]=props.inspection.ruler.angle;
+      return;
+    }
     const localFace=props.parentPick&&props.selected?.rule.frame;
     if(localFace){
       const [x,y,z]=localFace.n;
@@ -435,7 +440,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const frameRoof=fitting&&["installation","plan"].includes(props.reviewPose!.camera)&&!closeUp;
     const plinth=!board&&selected?.outfit?.kind==="base"&&props.reviewPose?.camera.startsWith("plinth-")&&
       props.reviewPose.camera!=="plinth-full"?selected.outfit:undefined;
-    if(plinth){
+    const ruler=props.inspection?.ruler;
+    if(ruler){
+      for(const p of ruler.box)include(new T.Vector3(...p));
+    }else if(plinth){
       const pin=plinth.points[props.reviewPose?.basePin??-1];
       if(pin){
         const pt=new T.Vector3(pin.x,pin.y,0);
@@ -576,11 +584,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const freeHeight = paramDock?Math.max(72,h-(props.reviewPose?.pins?116:94)):
       bottomDock ? Math.max(80,h-140) : h*.83;
     const mini=props.boardView?.mini;
-    const roomW=mini?w*.86:frameRoof?Math.max(w*.54,w-204):freeWidth;
+    const roomW=ruler?Math.max(w*.62,w-156):mini?w*.86:frameRoof?Math.max(w*.54,w-204):freeWidth;
     const toolSpace=props.boardView&&!props.reviewPose?.parameterView&&w<=560?Math.max(80,h-110):freeHeight;
-    const roomH=mini?h*.88:board?Math.max(70,h-120):frameRoof?Math.max(h*.48,h-172):Math.min(freeHeight,toolSpace);
+    const roomH=ruler?Math.max(h*.42,h-170):mini?h*.88:board?Math.max(70,h-120):frameRoof?Math.max(h*.48,h-172):Math.min(freeHeight,toolSpace);
     let unit = Math.max(size.x / roomW, size.y / roomH, .02) / magnification;
-    center.copy(pan).addScaledVector(right, mid.x-gutter*.5*unit).addScaledVector(up,mid.y).addScaledVector(dir,mid.z);
+    center.copy(pan).addScaledVector(right, mid.x-(ruler?19:gutter*.5)*unit).addScaledVector(up,mid.y+(ruler?5*unit:0)).addScaledVector(dir,mid.z);
     if(frameFrom){
       const progress=Math.max(0,Math.min(1,(time-frameFrom.start)/245));
       const ease=(1-progress)**3;
@@ -599,6 +607,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    if(ruler)projectMeasure(ruler,w,h,p=>point(new T.Vector3(...p)));
     const layer=props.reviewPose?.roofLabels?.target.current;
     if(layer&&fitting&&selected)projectRoof(layer,fitting,selected.editionPose,height,w,h,
       (x,y,z)=>point(new T.Vector3(x,y,z)));
@@ -744,7 +753,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       ...spec.structure?.entry?.config.plates.map(p=>Math.max(16,p.boss+p.gauge+2))??[])-4;
     // A translucent enclosure must not project an opaque door shadow onto
     // the mounting surface. Restore normal scene lighting on leaving inspection.
-    const inspecting=!!(props.boardView?.mini||props.boardView?.value);
+    const inspecting=!!(props.boardView?.mini||props.boardView?.value||props.inspection?.ruler);
     renderer.shadowMap.enabled=!inspecting;
     floor.visible=!inspecting&&(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
@@ -947,7 +956,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const parentChanged=props.parentPick&&(old.parentPick?.target!==props.parentPick.target||
       old.selected?.material.fitting?.datum?.host?.face!==selected?.material.fitting?.datum?.host?.face||
       old.selected?.material.fitting?.datum?.host?.reverse!==selected?.material.fitting?.datum?.host?.reverse);
-    if(parentChanged){
+    const measureChanged=props.inspection?.ruler?.key!==old.inspection?.ruler?.key;
+    if(parentChanged||measureChanged){
       home();
       if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
         const start=performance.now(),delta=az-priorAz;
@@ -1115,6 +1125,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if (!base || drag || !e.isPrimary) return;
     e.preventDefault(); canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
+    // When measuring, a drag over a part rotates the camera without picking it.
+    if(props.inspection?.ruler){
+      drag={x:e.clientX,y:e.clientY,yaw:az,pitch,center:pan.clone(),mode:e.button!==0||e.shiftKey?"pan":"rotate",moved:false};
+      return;
+    }
     cast(e);
     let node: T.Object3D | null = pickAt(e) ?? null;
     let device:Spot|undefined;
@@ -1177,7 +1192,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       props.controls.drag(drag.device,dx*unit,-dy*unit*factor,!drag.moved);
       drag.x=e.clientX;drag.y=e.clientY;drag.moved=true;return;
     }
-    if((props.boardView||props.windowPick)&&turn){turn=undefined;frameFrom=undefined;}
+    if((props.boardView||props.windowPick||props.inspection?.ruler)&&turn){turn=undefined;frameFrom=undefined;}
     drag.moved = true;
     const { item, local } = drag;
     if (drag.mode === "move" && item && local && (canMove(item) || canLift(item) || canShift(item) || canFix(item))) {
@@ -1234,7 +1249,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(d.parentHit)props.parentPick?.pick(d.parentHit.id,d.parentHit.at);
       else if(d.windowSide)props.windowPick?.pick(d.windowSide);
       else if(d.board)props.boardView?.pick(d.board);
-      else if(props.inspection&&!d.hit&&!d.surface&&!d.hand)props.select("");
+      else if(props.inspection&&!props.inspection.ruler&&!d.hit&&!d.surface&&!d.hand)props.select("");
     }
     delete canvas.dataset.tool;
     const m=props.selected;
@@ -1338,7 +1353,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     read:()=>base?readAssembly(base,doors,pieces,!!props.cabinet,[inspectionPlate,outline]):undefined,
     capture:():CameraState=>({az,pitch,zoom:magnification,x:pan.x,y:pan.y,z:pan.z,focus:focus&&{...focus}}),
     restore(v:CameraState){az=v.az;pitch=v.pitch;magnification=v.zoom;pan.set(v.x,v.y,v.z);focus=v.focus;draw();},
-    reset() { home(); draw(); },
+    reset() { frameFrom=undefined; home(); draw(); },
     inspect(view:LockView) {
       const m=props.selected;
       if (!m) return;
@@ -1484,9 +1499,11 @@ export function FittingStage(props: SceneProps) {
       {!props.windowPick?.side&&!props.boardView?.value&&!props.boardView?.mini&&!props.controls&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&<><button type="button" aria-label="正视" title="正视" onClick={() => {if(lock)choose("whole");else setInspect(undefined);live.current?.front();}}><Maximize/></button>
       <button type="button" aria-label="定位零件" title="定位零件" disabled={!props.selected}
         onClick={() => lock?choose(view==="whole"?"front":"whole"):live.current?.focus()}><Focus/></button>
+      {props.inspection?.measure? <button type="button" aria-label="显示尺寸" title="显示尺寸"
+        aria-pressed={!!props.inspection.ruler} onClick={props.inspection.measure}><Ruler/></button> :
       <button type="button" aria-label="显示尺寸" title="显示尺寸" disabled={view==="inside"||view==="holes"||props.automatic && (!props.selected || !!props.selected.hardware)} aria-pressed={show && !props.selected?.hardware} onClick={() => {
         setShow(!show); live.current?.guides(!show);
-      }}><Ruler/></button>
+      }}><Ruler/></button>}
       </>}
       <button type="button" aria-label="复位视角" title="复位视角" onClick={() => {setInspect(undefined);props.viewHinge?.("cabinet");props.viewFix?.("whole");live.current?.reset();}}><RotateCcw/></button>
     </div>
