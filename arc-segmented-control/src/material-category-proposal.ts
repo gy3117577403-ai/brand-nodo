@@ -55,6 +55,8 @@ const proposal: Group[] = [
     ["accessory", "JN-ATT-025", "标准规格", "玻璃门"],
     ["accessory", "JN-ATT-047", "标准规格", "侧门"],
     ["accessory", "JN-ATT-050", "标准规格", "门加强筋"],
+    ["accessory", "FJ.AE.ZJ.800", "710 × 63 × 38 mm · 冷轧板 2.0 mm", "支架"],
+    ["accessory", "FJ.AE.ATZJ1", "498 × 69 × 46.5 mm", "凹凸支架 1"],
   ] },
   { name: "资料盒", members: [
     ["accessory", "JN-ATT-010", "A3 · 碳钢", "A3 资料盒", "A3 资料盒（碳钢）"],
@@ -63,9 +65,6 @@ const proposal: Group[] = [
   ] },
   { name: "面板", members: [
     ["accessory", "FJ.AE.1UMB", "498 × 69 × 10 mm", "1U 面板"],
-  ] },
-  { name: "安装支架", members: [
-    ["accessory", "FJ.AE.ATZJ1", "498 × 69 × 46.5 mm", "凹凸支架 1"],
   ] },
   { name: "安装条", members: [
     ["accessory", "FJ.AE.AZT.477", "477 × 25 × 10 mm", "安装条", "安装条 477 mm"],

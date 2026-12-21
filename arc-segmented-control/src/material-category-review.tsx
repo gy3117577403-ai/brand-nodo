@@ -79,7 +79,7 @@ function ComparisonBranch({group, visible, chosen, decision, folded, toggle, sel
 
 export function CategoryReview({entries, items, revision, inspectorBack, back, wide, resize}: Props) {
   const {groups, counts, total, outside} = useMemo(() => compareProposal(items), [items]);
-  const key = "nodo.category-review.1." + revision;
+  const key = "nodo.category-review.2." + revision;
   const [progress,setProgress] = useState(() => readProgress(key));
   const [temporary, setTemporary] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
