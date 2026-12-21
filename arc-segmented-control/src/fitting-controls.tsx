@@ -50,6 +50,8 @@ export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:R
   const r = m.rule;
   const surface=m.pose?.surface??"door",label=surfaces[surface];
   const lock = m.profile === "lock", kind=kindOf(m);
+  const trial = m.material.fitting?.trialLock;
+  const faceCenter = kind === "MS821" || trial === "MS713-3A" || trial === "MS830";
   const options = (["x","y"] as const).map(axis => {
     const h = axis === "x", key = h ? "across" : "vertical", ratio = r[key]==="ratio";
     const title = h ? "水平" : "垂直";
@@ -72,7 +74,7 @@ export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:R
     {surface==="door"&&spec.model==="AE-202" && (change && !kind ? <Switch items={[["left","左门"],["right","右门"]]} label="安装门板"
       active={m.hand} pick={face=>change({...r,face})}/> : <strong>{leftRight(m.hand)}门</strong>)}
     {surface==="mount"?<strong>安装板正面</strong>:change && !lock ? <Switch items={[["inside",label+"内侧"],["outside",label+"外侧"]]} active={r.side} label="安装面"
-      pick={side=>change({...r,side})}/> : <span>{label}{r.side==="inside" ? "内侧" : "外侧"}{kind==="MS821"?" · 锁面中心":lock ? " · 锁芯中心" : ""}</span>}
+      pick={side=>change({...r,side})}/> : <span>{label}{r.side==="inside" ? "内侧" : "外侧"}{faceCenter?" · 锁面中心":lock ? " · 锁芯中心" : ""}</span>}
     <div className="fit-line"><b>定位</b>{change && kind && <button type="button" onClick={()=>change(recommended(m,spec))}>靠锁边对齐</button>}
       {change && kind!=="MS813" && <button type="button" title={kind?"上下换向":"旋转 90°"} onClick={()=>change({...r,turn:(r.turn+(kind?2:1))%4})}>
       <RotateCw/>{r.turn*90}°</button>}</div>

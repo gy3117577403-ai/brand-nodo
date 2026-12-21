@@ -35,6 +35,15 @@ SAMPLES = {
     ("30102000002", "JN-MS813-STAINLESS", 1): ("lock", [31, 35, 35]),
 }
 
+# First-edition position studies. The door footprint is the face, not the
+# bounding box of the rear cam / links. No entry in ae_lockcuts.MODELS.
+TRIAL_LOCKS = {
+    "JN-" + model + "-" + finish: (model, size)
+    for model, size in (("MS705-1", (28, 28, 29.8)), ("MS713-3A", (33.5, 92, 29.28)),
+                        ("MS830", (32, 201, 55.063)))
+    for finish in ("STEEL", "STAINLESS")
+}
+
 
 def locate_only(code, version):
     return code == DRAWING_BOX["code"] and version == DRAWING_BOX["version"]
@@ -58,7 +67,7 @@ def rule(value, template=None):
          value.get("across") in ("left", "right", "hinge", "latch", "center", "ratio") and
          value.get("vertical") in ("top", "bottom", "center", "ratio") and
          type(value.get("turn")) is int and value["turn"] in range(4), "请核对安装面、方向及定位方式。")
-    need(template != "lock" or value["side"] == "outside", "锁具按门板外侧的锁芯中心安装。")
+    need(template != "lock" or value["side"] == "outside", "锁具应安装在门板外侧。")
     out = {k: value[k] for k in ("enabled", "face", "side", "across", "vertical", "turn")}
     for field, anchor in (("x", "across"), ("y", "vertical")):
         out[field] = number(value.get(field), 0, 100) if out[anchor] == "ratio" else number(value.get(field))
@@ -140,7 +149,16 @@ def defaults(meta):
         return None
     if not meta.get("mesh") or not meta.get("asset") or not meta.get("version") or meta.get("measure") != "piece":
         return None
-    sample = SAMPLES.get((meta.get("code"), meta.get("modelCode"), meta["version"]))
+    code = meta.get("code")
+    if meta["version"] == 1 and code == meta.get("modelCode") and code in TRIAL_LOCKS:
+        model, size = TRIAL_LOCKS[code]
+        # The 705 drawing shows the tongue to the right. For a right hinge
+        # rotate the round lock toward the latch. Keep both escutcheons upright.
+        rules = {cabinet: dict(initial("lock"), x=58 if cabinet == "AE-101" else 36,
+                              turn=2 if model == "MS705-1" else 0, cut=False)
+                 for cabinet in MODELS}
+        return dict(template="lock", trialLock=model, size=list(size), revision=0, rules=rules)
+    sample = SAMPLES.get((code, meta.get("modelCode"), meta["version"]))
     template, size = sample if sample else ("panel", None)
     rules = {key: initial(template) for key in MODELS} if sample else {}
     if template == "lock":
@@ -247,6 +265,11 @@ def save(db, company, data, actor, now, root):
     need(all(0 < v < 10000 for v in size), "该模型无法按板面定位。")
     result = dict(template=base["template"], size=size, revision=current["revision"]+1,
                   rules={k: rule(v, base["template"]) for k, v in rules.items()}, digest=digest)
+    if base.get("trialLock"):
+        result["trialLock"] = base["trialLock"]
+        for position in result["rules"].values():
+            need(not position.get("cut"), "该款门锁仅供定位试装，不生成门板孔。")
+            position.update(cut=False)
     db.execute("INSERT INTO material_fitting_rules VALUES(?,?,?,?,?,?,?)",
                (company, row["id"], meta["version"], result["revision"], actor, now, encoded(result)))
     return result
@@ -317,7 +340,9 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
             continue
         definition = pinned(db,company,part,saved.get((part["id"], part["version"]), default))
         template, rules = definition["template"], definition["rules"]
-        upright = template == "lock" and meta.get("modelCode", "").startswith("JN-MS821-")
+        trial = definition.get("trialLock")
+        upright = template == "lock" and (meta.get("modelCode", "").startswith("JN-MS821-")
+                                           or trial in ("MS713-3A", "MS830"))
         back = template == "box" and meta.get("modelCode") == "FJ.A4"
         local = overrides(part.get("fitOverrides"), template)
         specific = local.get(rule_key(model, hinge, local), [])
@@ -339,6 +364,9 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
                     and part["code"] in AE_PROFILE["fastening"]["patterns"]):
                 custom = positions.get((part["id"], part["version"], i), custom)
             setting = dict(custom or base)
+            if trial:
+                need(not setting.get("cut"), "该款门锁仅供定位试装，不生成门板孔。")
+                setting.update(cut=False)
             if i % 2 and double and not custom:
                 setting["face"] = "right" if setting["face"] == "left" else "left"
             right = (setting["face"] if double else hinge) == "right"
@@ -366,6 +394,7 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
                                                  **({k:definition[k] for k in ("datum","bounds","placeholder")}
                                                     if definition.get("datum") else {}),
                                                  **({"lockModel": meta["modelCode"]} if template == "lock" else {}),
+                                                 **({"trialLock": trial} if trial else {}),
                                                  **({"upright": True} if upright else {}),
                                                  **({"back": True} if back else {})))
         else:
@@ -424,7 +453,10 @@ def preview_mesh(model, assembly, root, locks=(), structure=None):
             inside = rule["side"] == "inside"
             depth = face["origin"][1] + (face["thickness"] if inside else 0)
             reverse = bool(fit.get("back"))
-            center = (0, (hi[1]+lo[1])/2 if fit.get("upright") else 0, 0) if lock else (
+            # The trial models already use the face centre as (0,0,0). Off-centre
+            # transmission ends must not displace the lock on the door.
+            recenter = fit.get("upright") and not fit.get("trialLock")
+            center = (0, (hi[1]+lo[1])/2 if recenter else 0, 0) if lock else (
                 (lo[0]+hi[0])/2, (lo[1]+hi[1])/2, hi[2] if reverse else lo[2])
             sign = 1 if inside != reverse else -1
             c, s = (1, 0, -1, 0)[turn], (0, 1, 0, -1)[turn]

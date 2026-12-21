@@ -313,6 +313,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     return root;
   }
   const lock = m.profile === "lock";
+  const trialLock = lock && m.material.fitting?.trialLock;
   let faceStart=0;
   for (const part of mesh.parts) {
     if (!part.vertices || !part.triangles) continue;
@@ -320,7 +321,8 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     // The stainless version has fewer caps. Match named features, never array positions.
     const name=part.name??"";
     const core=name.includes("锁芯_工具孔"), tongue=small && name.startsWith("R_锁舌");
-    const color=lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
+    const color=trialLock && part.color?.length===3 ? "#"+new T.Color().fromArray(part.color).getHexString() :
+      lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
     object.userData.catalogPart=part.id;
     object.userData.faceStart=faceStart;faceStart+=part.triangles.length;
@@ -334,7 +336,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
       if (small && /^(H_连接轴|[HR]_锁舌)/.test(name)) {
         object.position.z=21-(spec?tongueDepth(spec):22);
       }
-      object.userData.detail=core||tongue||name.includes("锁芯环");
+      object.userData.detail=!!trialLock||core||tongue||name.includes("锁芯环");
     }
     object.userData.color = m.hardware==="plate"?"#c2904c":m.fix?"#607b92":color;
     if(m.direction) {

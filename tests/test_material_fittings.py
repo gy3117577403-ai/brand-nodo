@@ -206,6 +206,60 @@ class FittingTests(unittest.TestCase):
             self.assertEqual(fitting.defaults(dict(meta, version=2))["rules"], {})
             self.assertEqual(fitting.defaults(dict(meta, modelCode=original))["rules"], {})
 
+    def test_position_only_locks_keep_the_drawing_origin_and_do_not_cut(self):
+        import ae_lockcuts
+        for model, face in (("MS705-1", [28, 28]), ("MS713-3A", [33.5, 92]), ("MS830", [32, 201])):
+            for finish in ("STEEL", "STAINLESS"):
+                code = f"JN-{model}-{finish}"
+                meta = json.loads(prices.find(self.db, self.company, C)["metadata"])
+                meta.update(code=code, modelCode=code)
+                self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), C))
+                definition = fitting.defaults(meta)
+                self.assertEqual(definition["trialLock"], model)
+                self.assertEqual(definition["size"][:2], face)
+                self.assertEqual(fitting.defaults(dict(meta, version=2))["rules"], {})
+                self.assertEqual(fitting.defaults(dict(meta, modelCode="MS713-C"))["rules"], {})
+                row = dict(code=code, modelCode=code, modelVersion=1, depth=0, fitting=definition)
+                self.assertEqual(ae_lockcuts.resolve(dict(spec=dict(model="AE-101"), rows=[row]), [], {}), [])
+                for cabinet, hand, width in (("AE-101", "left", 600), ("AE-101", "right", 600),
+                                             ("AE-202", "right", 1000)):
+                    part, = self.bind([self.part(C)], cabinet, hand, width)
+                    placement = part["trialFit"]
+                    self.assertEqual(placement["trialLock"], model)
+                    position, = placement["instances"]
+                    self.assertFalse(position["cut"])
+                    self.assertEqual(position["side"], "outside")
+                    double = cabinet == "AE-202"
+                    mesh = fitting.preview_mesh(self.cabinet(double, hand, width), [part], self.root)
+                    lock, = mesh["parts"]
+                    origin, edge, top = lock["vertices"]
+                    # The synthetic mesh is not centred. Its first vertex is the door datum.
+                    self.assertEqual(origin[1:], [0, 400])
+                    self.assertEqual(origin[0], 538.5 if double else (60.5 if hand == "right" else 539.5))
+                    sign = -1 if model == "MS705-1" and hand == "right" else 1
+                    self.assertEqual(edge[0] - origin[0], sign)
+                    self.assertEqual(top[2] - origin[2], sign)
+
+    def test_position_trial_rule_edit_is_isolated_and_cannot_request_machining(self):
+        for key, finish in ((C, "STEEL"), (D, "STAINLESS")):
+            code = "JN-MS713-3A-" + finish
+            meta = json.loads(prices.find(self.db, self.company, key)["metadata"])
+            meta.update(code=code, modelCode=code)
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), key))
+        self.db.commit()
+        rules = fitting.defaults(meta)["rules"]
+        rules["AE-101"].update(cut=True)
+        with self.assertRaises(Problem):
+            self.save(rules, C)
+        rules["AE-101"].update(cut=False, x=63)
+        saved = self.save(rules, C)
+        self.assertEqual(saved["trialLock"], "MS713-3A")
+        for key, expected in ((C, 63), (D, 58)):
+            trial = self.bind([self.part(key)])[0]["trialFit"]
+            self.assertEqual(trial["instances"][0]["x"], expected)
+        with self.assertRaises(Problem):
+            self.bind([self.part(D, fitOverrides={"AE-101": [dict(rules["AE-101"], cut=True)]})])
+
     def test_catalog_hides_prices_and_exposes_only_matching_models(self):
         def directory(role):
             return prices.directory(self.db, self.company, "accessory", role, self.root, None,

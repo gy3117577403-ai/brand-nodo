@@ -7,6 +7,7 @@ import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 import type { CabinetMesh } from "./engineering-board-geometry";
 import { MeshViewport } from "./price-model-viewer";
+import { trialLockModel } from "./lock-catalog-view";
 import type { Entry, Item } from "./material-directory";
 import "./material-category-specs.css";
 
@@ -62,7 +63,8 @@ function Geometry({mesh, record}: {mesh?: CabinetMesh; record?: PriceRecord}) {
   const grams = volume && Number(density) * volume / 1000;
   const material = record?.modelNote?.match(/图纸预览\s*·\s*(不锈钢|冷轧板|碳钢|镀锌板|普钢)(?=[。\s·]|$)/)?.[1];
   return <>
-    {dimensions && <Field name="模型外形"><span>{dimensions.map(display).join(" × ")} mm</span><small>宽 × 深 × 高</small></Field>}
+    {dimensions && <Field name="模型外形"><span>{dimensions.map(display).join(" × ")} mm</span>
+      <small>{trialLockModel(mesh) ? "宽 × 高 × 深" : "宽 × 深 × 高"}</small></Field>}
     {dimensions && <Field name="外形最长边">{display(Math.max(...dimensions))} mm</Field>}
     {record?.material ? <Field name="材质">{record.material}</Field>
       : material && <Field name="图纸材质">{material}</Field>}

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { assetUrl, modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
+import { lockOrientation } from "./lock-catalog-view";
 
 type Mesh = { parts: unknown[] };
 type ActiveViewer = {
-  update(mesh: Mesh, open: boolean, paused: boolean, reset: number, options: { catalogPreview: true }): void;
+  update(mesh: Mesh, open: boolean, paused: boolean, reset: number, options: {
+    catalogPreview: true; orientation?: { view: "top" };
+  }): void;
   dispose(): void;
 };
 type AEViewer = { mount(host: HTMLElement): ActiveViewer };
@@ -86,7 +89,7 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
         if (request.signal.aborted) return;
         const viewer = runtime.mount(element);
         live.current = { viewer, mesh, reset: 0 };
-        viewer.update(mesh, false, false, 0, { catalogPreview: true });
+        viewer.update(mesh, false, false, 0, { catalogPreview: true, orientation: lockOrientation(mesh) });
         setState({ busy: false });
       } catch (error) {
         if (!request.signal.aborted) {
@@ -123,7 +126,8 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
       <span>拖动旋转 · 滚轮缩放</span>
       <Button size="sm" variant="secondary" disabled={traveling || state.busy || Boolean(state.error)} onClick={() => {
         const model = live.current;
-        if (model) model.viewer.update(model.mesh, false, false, ++model.reset, { catalogPreview: true });
+        if (model) model.viewer.update(model.mesh, false, false, ++model.reset,
+          { catalogPreview: true, orientation: lockOrientation(model.mesh) });
       }}><RotateCcw size={14} aria-hidden="true" />复位视角</Button>
     </div>}
   </div>;

@@ -16,7 +16,11 @@ export type Rule = {
   x: number; y: number; turn: number; cut?: boolean; allowance?: number;
   minWidth?: number; maxWidth?: number; minHeight?: number; maxHeight?: number; minDepth?: number; maxDepth?: number;
 };
-export type Definition = { canopy?:import("./outfit-layout").OutfitPart; datum?:import("./datum-layout").Datum; placeholder?:boolean; bounds?:[Size,Size]; digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules };
+export type Definition = {
+  trialLock?: "MS705-1" | "MS713-3A" | "MS830";
+  canopy?:import("./outfit-layout").OutfitPart; datum?:import("./datum-layout").Datum; placeholder?:boolean;
+  bounds?:[Size,Size]; digest?: string; revision: number; template: Profile; size: Size | null; rules: Rules;
+};
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { frozenFitting?:Definition; id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
@@ -145,7 +149,9 @@ export function pose(spec: Spec, material: PriceRecord, size: Size, rule: Rule, 
       w:r-l,h:t-b,rotation:rule.turn,issue:pose.issue,pose};
   }
   const lock = profile === "lock";
-  const flipLock = lock && hand === "left" && !material.modelCode?.startsWith("JN-MS821-");
+  const trial = material.fitting!.trialLock;
+  const upright = material.modelCode?.startsWith("JN-MS821-") || trial === "MS713-3A" || trial === "MS830";
+  const flipLock = lock && hand === "left" && !upright;
   const rotation = (rule.turn + (flipLock ? 2 : 0)) % 4;
   const [w, h] = rotation % 2 ? [size[1], size[0]] : size;
   const { width, height } = panelSize(spec);

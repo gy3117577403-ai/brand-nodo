@@ -5,7 +5,9 @@ import { archivedModel, baseRule, eligible, overlaps, pose, ruleKey, type Spec, 
 import { sizeOf } from "./fitting-geometry";
 import { onSnapshotClear } from "./workspace-snapshot";
 
-export const label = (p:PriceRecord) => p.modelCode?.startsWith("JN-MS813")
+export const label = (p:PriceRecord) => p.fitting?.trialLock
+  ? p.fitting.trialLock+" "+p.specification.replace(/配置$/, "")
+  : p.modelCode?.startsWith("JN-MS813")
   ? "MS813 " + (p.modelCode.endsWith("ZINC") ? "锌合金" : "不锈钢") : p.name;
 export const asTrial = (m:PriceRecord):TrialItem => ({ id:m.id, name:m.name, version:m.version, perUnit:1 });
 export type Pending = Record<string, Rules>;

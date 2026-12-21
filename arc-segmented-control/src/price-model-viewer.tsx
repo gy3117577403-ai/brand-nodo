@@ -1,4 +1,5 @@
 import {drawingPreview} from "./roof-drawing-mesh";
+import { lockOrientation } from "./lock-catalog-view";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
@@ -21,7 +22,7 @@ type ActiveViewer = {
   update(mesh: CabinetMesh, open: boolean, paused: boolean, reset: number, options: {
     catalogPreview: true;
     parts?: { selected: string[]; pick?: (id: string) => void; clear?: () => void };
-    orientation?: { restore: DoorInspection };
+    orientation?: { restore: DoorInspection } | { view: "top" };
   }): void;
   dispose(): void;
 };
@@ -54,7 +55,7 @@ function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, 
   } : undefined;
   model.viewer.update(model.mesh, doorsOpen, false, model.reset, {
     catalogPreview: true,
-    orientation: restore ? { restore } : undefined,
+    orientation: restore ? { restore } : lockOrientation(model.mesh),
     parts: selectedPart || onPartPick ? {
       selected: selectedPart ? [selectedPart] : [],
       pick: id => onPartPick?.(id),

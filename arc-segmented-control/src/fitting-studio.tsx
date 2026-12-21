@@ -104,7 +104,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
     if(m&&["wall","ring","plate"].includes(hardware(m)??""))setFixing({start:m});
   },[start,!!records.length,editing]);
   const samples = records.filter(r=>r.fitting!.template!=="panel").sort((a,b)=>a.modelCode.localeCompare(b.modelCode));
-  const first = records.find(m=>m.id===start) ?? samples.find(m=>m.fitting!.template === (preferLock?"lock":"box")) ?? samples[0] ?? records[0];
+  const first = records.find(m=>m.id===start) ?? samples.find(m=>!m.fitting!.trialLock && m.fitting!.template === (preferLock?"lock":"box")) ?? samples[0] ?? records[0];
   const visible = chosen.length ? records.filter(m=>chosen.includes(m.id)) : first ? [first] : [];
   const rows:TrialItem[] = items ? items.map(p=>({...p,fitOverrides:changes[p.id]??p.fitOverrides})) : visible.map(asTrial);
   const { mounts,assets,failure,absent,loading } = useTrial(spec,records,rows,editing ? pending : undefined);
@@ -132,6 +132,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const problem = conflict && (conflict===selected ? "" : label(conflict.material)+" · ") + conflict.issue;
   const invalid = (!!problem && (!editing || r?.enabled)) || !!failure || loading || !!status;
   const lock = current?.fitting!.template === "lock";
+  const trialLock = current?.fitting?.trialLock;
   const manualLock = mounts.some(m=>m.profile==="lock") && spec.height>lockLimit;
   const incomplete = !!items && (["width","height","depth"] as const).some(d=>!(Number(source?.dimensions?.[d])>0));
   const hingeUnknown = !!items && spec.model==="AE-101" && !["left","right"].includes(source?.doorHinge??"");
@@ -262,16 +263,18 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
             </div>}
             {current && <>
               <div className="fit-product"><Thumb m={current}/><div><strong>{current.name}</strong>
-                <small>{lock ? label(current) : current.code}</small></div></div>
+                <small>{trialLock ? current.specification : lock ? label(current) : current.code}</small></div></div>
               <div className="fit-tags"><span>{editing ? dirty(current) ? "未保存" : current.fitting!.revision ?
                 "规则 V"+current.fitting!.revision : r ? "示例尺寸" : hardware(current) ? "整柜自动定位" : "待设置" : viewOnly ? "仅预览" : "仅本工程"}</span>
-                {selected && <span>{selected.w} × {selected.h} mm</span>}</div>
+                {selected && <span>{trialLock ? "锁面 " : ""}{selected.w} × {selected.h} mm</span>}</div>
               {editing&&current.fitting?.datum?<><button type="button" className="fit-create" onClick={()=>define(true)}>编辑装配定义</button>
                 {definition&&<DefinitionStudio kind={current.kind as "accessory"|"auxiliary"} item={current} close={()=>define(false)} saved={()=>{define(false);close();}}/>}</>:<>
               {selected && <>
                 <Position spec={spec} m={selected} change={change}/>
                 <LockSettings spec={spec} m={selected} change={change}/>
-                {(lock || manualLock) && <span className={manualLock?"fit-warning":""}>{lockHint(spec)}</span>}
+                {trialLock ? <span>仅试装定位，不开孔。{trialLock==="MS830" ? "背座与门厚、双门传动接口待核。" :
+                  trialLock==="MS713-3A" ? "转轴和锁片位置待核。" : "锁舌尺寸和门板孔型待核。"}</span>
+                  : (lock || manualLock) && <span className={manualLock?"fit-warning":""}>{lockHint(spec)}</span>}
                 {editing && <MoreRules key={current.id+spec.model} rules={rules} spec={spec} apply={editRules}/>}
               </>}
               {editing && hardware(current) && <small>在 BOM 的「三维装配」中查看。保存门板规则将替代自动定位。</small>}
@@ -288,7 +291,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
               <div><button type="button" className="fit-danger" onClick={close}>放弃修改</button>
                 <button type="button" className="fit-primary" onClick={()=>setDiscard(false)}>继续编辑</button></div>
             </> : <>
-              {message && !(lock&&message===selected?.issue) ? <span className="fit-warning" role="alert"><AlertTriangle/>{message}
+              {message && !(lock&&!trialLock&&message===selected?.issue) ? <span className="fit-warning" role="alert"><AlertTriangle/>{message}
                 {conflict && conflict!==selected && <button type="button" onClick={()=>select(conflict.id)}>定位</button>}
                 {!lock && selected?.issue.includes("重叠") && spec.model==="AE-202" && change && <button type="button" onClick={()=>
                   change({...selected.rule,face:flip(selected.hand)})}>移至{leftRight(flip(selected.hand))}门</button>}</span>
