@@ -6,7 +6,7 @@ import {materialRequest,type PriceRecord} from "./price-library-api";
 import {CabinetBar,Switch,Value} from "./fitting-controls";
 import {FittingStage} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
-import {panelSize,positionRule,type Mount,type Rule,type Spec} from "./fitting-layout";
+import {archivedModel,panelSize,positionRule,type Mount,type Rule,type Spec} from "./fitting-layout";
 import {planAssembly} from "./assembly-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {innerTravel} from "./inner-door-geometry";
@@ -14,7 +14,7 @@ import {innerAvailable} from "./inner-door-layout";
 import type {Draft,Sheet,Step} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import type {OpenBom} from "./panel-studio";
-import {a3,a4,addBox,blank,boxRecord,fixture,innerDefault,isBox,label,moveBox,option,pointSteps,preview,
+import {a3,a4,addBox,blank,boxRecord,fixture,innerDefault,isBox,label,locateOnly,moveBox,option,pointSteps,preview,
   removeBox,replaceBox,startState,type Code,type DraftPoints,type Ground,type Mode,type Option,type View} from "./fastening-layout";
 import {FasteningStage} from "./fastening-stage";
 import "./fastening.css";
@@ -52,7 +52,7 @@ export function FasteningStudio(props:Props){
   return <Editor {...props} source={source} input={spec} resize={resize} requestError={error}/>;
 }
 
-function Editor({input,source,resize,sheet,records,close,current,technical,apply,toBom,manual=none,requestError}:
+function Editor({input,source,resize,sheet,records:catalog,close,current,technical,apply,toBom,manual=none,requestError}:
   Props&{input:Spec;source:Sheet;resize:(s:Spec)=>void;requestError:string}){
   const core=source.structurePlan!,link=source.linkage!;
   const opener=useRef(document.activeElement);
@@ -60,6 +60,11 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
   const dual=s.model==="AE-202",editable=!!(technical||apply||!sheet),canAdd=!!apply||!sheet;
   const ready=source.spec.model===s.model&&source.spec.width===s.width&&source.spec.height===s.height&&
     source.spec.depth===s.depth&&(dual||source.spec.hinge===s.hinge)&&!requestError;
+  const records=useMemo(()=>catalog.map(record=>{
+    if(record.code!==a4||!record.modelHistory?.length)return record;
+    const row=sheet?.rows.find(r=>!r.depth&&r.id===record.id);
+    return row?archivedModel(record,row.modelVersion,row.fitting)??record:record;
+  }),[catalog,sheet]);
   const available=records.filter(r=>boxRecord(r,s));
   const [initial]=useState(()=>{
     const d=startState(sheet,current);
@@ -105,7 +110,8 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
   const mounts=useMemo(()=>[...other,...plan.mounts],[other,plan]);
   const visible=useMemo(()=>({...plan,mounts}),[plan,mounts]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
-  const currentBox=plan.boxes.find(b=>b.index===i),m=currentBox?.mount,o=cfg.boxes[i];
+  const currentBox=plan.boxes.find(b=>b.index===i),m=currentBox?.mount,o=currentBox?.option??cfg.boxes[i];
+  const fixedPattern=m&&o&&locateOnly(m.material.code,o.version);
   const selected=m??mounts.find(v=>v.inner?.kind==="leaf");
   const {width:w,height:h}=panelSize(s);
   const markCount=cfg.boxes.reduce((n,b)=>n+(b.mode==="weld"?b.count:0),d.inner&&cfg.mark?7:0);
@@ -247,19 +253,23 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
                 {dim("距铰链边",(m.hand==="left"?m.x:w-m.x)-m.w/2,x=>position({across:"hinge",x}))}
                 {dim("距底边",m.y-m.h/2,y=>position({vertical:"bottom",y}))}
               </div>
-              <div className="mount-sub">固定方式</div>
-              <Switch label="资料盒固定方式" items={modes} active={o.mode} pick={mode=>patch({mode})}/>
+              {fixedPattern?<div className="mount-sub">仅定位 · 长圆孔 {fixture.locateOnly.slot.join(" × ")} mm</div>:<>
+                <div className="mount-sub">固定方式</div>
+                <Switch label="资料盒固定方式" items={modes} active={o.mode} pick={mode=>patch({mode})}/>
+              </>}
               <button type="button" className="entry-measure" onClick={()=>go(view==="points"?"detail":"points")}>
                 <span>{o.count} 点 · {o.dx} × {o.dy} mm</span>
-                <strong>{view==="points"?"看盒体":"看固定点"}</strong>
+                <strong>{view==="points"?"看盒体":fixedPattern?"看定位点":"看固定点"}</strong>
               </button>
               {m.material.code===a3&&<small className="mount-trial">A3 试装点距，按实物核对</small>}
               <details className="mount-detail">
                 <summary>点距与定位基准</summary>
-                <Switch label="固定点数量" items={[["4","四点"],["2","上排两点"]]} active={String(o.count)} pick={v=>patch({count:+v})}/>
-                <div className="entry-pair">
-                  {dim("横向点距",o.dx,dx=>patch({dx}),10,1000)}{dim("纵向点距",o.dy,dy=>patch({dy}),10,1000)}
-                </div>
+                {!fixedPattern&&<>
+                  <Switch label="固定点数量" items={[["4","四点"],["2","上排两点"]]} active={String(o.count)} pick={v=>patch({count:+v})}/>
+                  <div className="entry-pair">
+                    {dim("横向点距",o.dx,dx=>patch({dx}),10,1000)}{dim("纵向点距",o.dy,dy=>patch({dy}),10,1000)}
+                  </div>
+                </>}
                 <Switch label="水平基准" items={[["hinge","铰链边"],["center","居中"],["latch","锁边"]]} active={o.rule.across}
                   pick={across=>position(positionRule(s,m,across==="center"?w/2:m.x,m.y,{...o.rule,across}))}/>
                 <div className="entry-pair">
@@ -268,7 +278,7 @@ function Editor({input,source,resize,sheet,records,close,current,technical,apply
                 </div>
                 <button type="button" className="mount-reset" onClick={()=>patch(option(s,m.material,o.index))}><RotateCcw/>恢复试装位置和点距</button>
               </details>
-              {o.mode==="screw"&&<div className="entry-pair">
+              {!fixedPattern&&o.mode==="screw"&&<div className="entry-pair">
                 {dim("通孔直径",o.bore,bore=>patch({bore}),2,16)}<small>每盒 {o.count} 套紧固件</small>
               </div>}
             </fieldset>}

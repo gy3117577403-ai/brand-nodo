@@ -13,7 +13,7 @@ import {seats} from "./structure-layout";
 import { mm, pin, rodGuide, rodHalfSpan, rodProfile, rodSize, sealIssue, station, type LinkSettings } from "./ae-linkage";
 import type { BomRow, Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
-import { baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, pose, ruleKey, trialId,
+import { archivedModel, baseRule, eligible, initialRule, isAE, leftRight, overlaps, panelSize, pose, ruleKey, trialId,
   type Hand, type Mount, type Size, type Spec, type TrialItem } from "./fitting-layout";
 
 export type Check = { row: BomRow; reason: string };
@@ -106,9 +106,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     seen.add(row.id);
     const fail = (reason:string) => checks.push({row,reason});
     const latest=catalog.get(row.id), custom=overrides.get(row.id);
-    const archived=latest?.modelHistory?.find(h=>h.version===row.modelVersion);
-    const live=archived && latest?.meshUrl && row.fitting ? {...latest,version:archived.version,
-      meshUrl:latest.meshUrl.replace(/([?&]version=)\d+/, (_,k)=>k+archived.version)}:latest;
+    const live=latest&&row.fitting ? archivedModel(latest,row.modelVersion,row.fitting)??latest : latest;
     if (!row.modelVersion) { fail("未绑定三维模型"); continue; }
     if (!live?.meshUrl) { fail("模型不可用"); continue; }
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {

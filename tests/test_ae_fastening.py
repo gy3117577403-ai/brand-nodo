@@ -126,6 +126,20 @@ class FasteningTests(unittest.TestCase):
         self.assertEqual([k["perUnit"] for k in c["kits"]],[2,2])
         self.assertEqual(len({h["v"] for h in c["marks"]}),1)
 
+    def test_fj_a4_v2_slots_only_locate_the_box(self):
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.version',2) "
+                            "WHERE company=? AND id=?", (COMPANY,A4))
+        opt=box(mode="locate",version=2,x=22)
+        result=points(self.sample(config(opt),add(A4)))
+        self.assertFalse(result["issues"] or result["pending"] or result["check"])
+        self.assertFalse(result["holes"] or result["marks"] or result["kits"])
+        self.assertEqual({(p["u"],p["v"]) for p in result["boxes"][0]["points"]},
+                         {(u,v) for u in (149,402) for v in (90,260)})
+        for patch in (dict(mode="screw"),dict(mode="weld"),dict(count=2),dict(dx=250),dict(dy=175)):
+            with self.subTest(patch=patch), self.assertRaisesRegex(Problem,"仅支持原图四点定位"):
+                self.sample(config(dict(opt,**patch)),add(A4))
+
     def test_dual_mixed_mode_and_removed_instances(self):
         cfg=config(box(),box(mode="weld",side="left",index=1))
         s=self.sample(cfg,dict(add(A4),qty=2),spec=DOUBLE)

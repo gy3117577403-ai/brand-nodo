@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
 import { kindOf, lockFit } from "./lock-pattern";
-import { baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
+import { archivedModel, baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
 import { sizeOf } from "./fitting-geometry";
 import { onSnapshotClear } from "./workspace-snapshot";
 
@@ -103,10 +103,7 @@ export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pe
     if(!current)return;
     const pinned=p.frozenFitting?.datum?p.frozenFitting:undefined;
     if(current.version===p.version)return pinned?{...current,fitting:pinned}:current;
-    const archived=current.modelHistory?.find(m=>m.version===p.version);
-    if(!archived?.fitting||!current.meshUrl)return;
-    return {...current,version:archived.version,fitting:pinned??archived.fitting,
-      meshUrl:current.meshUrl.replace(/([?&]version=)\d+/,(_,key)=>key+archived.version)};
+    return archivedModel(current,p.version,pinned);
   });
   const sources = JSON.stringify(matches.flatMap(m => m ? [[m.id,m.meshUrl]] : []));
   useEffect(() => {

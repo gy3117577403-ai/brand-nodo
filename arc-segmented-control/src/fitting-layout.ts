@@ -53,6 +53,18 @@ export const flip = (side: Hand): Hand => side === "left" ? "right" : "left";
 export const trialId = (id: string, index: number) => id + "/" + index;
 export const leftRight = (side: Hand) => side === "left" ? "左" : "右";
 
+// A catalogue model can acquire an archive even when its original URL had no version query.
+export function archivedModel(item:PriceRecord, version:number|null|undefined, frozen?:Definition) {
+  const previous=item.modelHistory?.find(m=>m.version===version);
+  const fitting=frozen??previous?.fitting;
+  if(!previous||!item.meshUrl||!fitting)return;
+  const url=item.meshUrl;
+  const meshUrl=/[?&]version=\d+/.test(url)
+    ?url.replace(/([?&]version=)\d+/,(_,key)=>key+previous.version)
+    :url+(url.includes("?")?"&":"?")+"version="+previous.version;
+  return {...item,version:previous.version,fitting,meshUrl};
+}
+
 export function getSpec(source?: Source): Spec {
   const spec = { ...presets[isAE(source?.model) ? source.model : "AE-101"] };
   for (const d of dimensions) {

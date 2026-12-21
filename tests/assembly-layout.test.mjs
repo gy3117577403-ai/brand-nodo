@@ -8,7 +8,8 @@ const hook=registerHooks({resolve(name, context, next) {
 }});
 const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/assembly-layout.ts");
 const {defaultLink,rodProfile,foamPath,balancedLift,hitsRodEnd}=await import("../arc-segmented-control/src/ae-linkage.ts");
-const {initialRule,positionRule}=await import("../arc-segmented-control/src/fitting-layout.ts");
+const {initialRule,positionRule,archivedModel}=await import("../arc-segmented-control/src/fitting-layout.ts");
+const {groupsFor}=await import("../arc-segmented-control/src/ae-machining.ts");
 const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
@@ -1930,6 +1931,24 @@ test("AE A4 drawing centres follow the door and the hinge side without projectin
   assert.equal(points.moveBox(spec,m,298,140).x,0);
   assert.equal(points.moveBox(spec,m,320.5,155).y,40);
   assert.equal(tryPoints(spec,b,[{face:"door",u:200,v:130,type:"circle",id:"H12",diameter:8}]).holes.length,0);
+});
+test("FJ.A4 V2 keeps four location points out of machining and retains its V1 mesh",()=>{
+  const item={...a4,version:2,modelHistory:[{version:1,fitting:a4.fitting}]};
+  const source=sheet([[item]]),draft=points.addBox(points.startState(),spec,item);
+  const view=d=>points.preview(spec,d,source,[item],[]);
+  const plan=view(draft);
+  assert.deepEqual(plan.issues,[]);
+  assert.equal(plan.boxes[0].points.length,4);
+  const fastening={boxes:[{...plan.boxes[0],code:item.code}]};
+  assert.deepEqual(groupsFor({},{...source,structurePlan:{fastening}}),[]);
+  for(const patch of [{mode:"screw"},{mode:"weld"},{count:2},{dx:254},{dy:169}]){
+    const stale=view(points.replaceBox(draft,0,patch));
+    assert.match(stale.issues[0],/仅支持原图四点定位/);
+    assert.equal(stale.holes.length,0);
+    assert.equal(stale.mounts[0].fastening.mode,"locate");
+  }
+  assert.equal(archivedModel(item,1).meshUrl,"test?version=1");
+  assert.equal(planAssembly(sheet([[a4]]),[item]).mounts[0].material.meshUrl,"test?version=1");
 });
 test("two leaves use separate counters, machining and BOM deltas on copy and removal",()=>{
   const b=points.replaceBox(points.addBox(points.startState(),double,a4),0,{mode:"screw"});

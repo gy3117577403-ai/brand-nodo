@@ -24,6 +24,7 @@
   "fastening": {
     "ground":{"side":"auto","edge":45,"bottom":35,"length":14},
     "patterns":{"FJ.A4":{"dx":253,"dy":170},"JN-ATT-010":{"dx":300,"dy":350}},
+    "locateOnly":{"code":"FJ.A4","version":2,"size":[270,230,30],"slot":[11,7]},
     "count":4,"bore":5.5
   },
   "interior": {

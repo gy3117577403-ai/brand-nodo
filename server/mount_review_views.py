@@ -5,6 +5,7 @@ import ae_linkage as linkage
 import ae_lockcuts
 import ae_outfit
 import ae_structure
+import material_fittings as fit
 
 
 def axis(name, index, value, sign=1):
@@ -81,6 +82,9 @@ def doors(sheet, row, w, h, dual):
             mode = option["mode"]
             bore = option["bore"] if mode == "screw" else None
             desc = f"Ø{bore:g}" if bore else "焊接点" if mode == "weld" else "固定点"
+            if fit.locate_only(row.get("code"), option.get("version")):
+                length, width_mm = fit.DRAWING_BOX["slot"]
+                desc = f"长圆孔中心 {length} × {width_mm} mm"
             points = [mark(width-p["u"] if right else p["u"], p["v"], desc, diameter=bore)
                       for p in part["points"]]
             panels.append(panel(leaf+" · 正投影", "front", width, height, points))
@@ -92,6 +96,8 @@ def doors(sheet, row, w, h, dual):
         return view("lock", "联动孔位", seats, panels, "门外正视 · 仅核对锁孔轮廓，开孔在板面开孔中确认。",
                     turn=4 if big else None, related=related if big else [])
     action = {"screw":"联动孔位", "weld":"焊接点"}.get(mode, "定位点")
+    if fit.locate_only(row.get("code"), option.get("version")):
+        return view("box", action, seats, panels, "门内安装耳贴合门板，四个槽中心仅作定位，门板不加工。", turn=4, step=1)
     return view("box", action, seats, panels, "从门外看门内固定点，按正视方向标注。", turn=4, step=1)
 
 

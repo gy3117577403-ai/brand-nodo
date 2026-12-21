@@ -10,6 +10,8 @@ import type {Sheet,Step} from "./bom-data";
 
 export const fixture=profile.fastening;
 export const a4="FJ.A4",a3="JN-ATT-010";
+export const locateOnly=(code:string,version:number)=>
+  code===fixture.locateOnly.code&&version===fixture.locateOnly.version;
 export type Code=keyof typeof fixture.patterns;
 export const isBox=(code:string):code is Code=>code===a4||code===a3;
 export const label=(code:string)=>code===a4?"A4":"A3";
@@ -131,6 +133,10 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     const record=records.find(r=>r.id===o.id&&r.version===o.version);
     const fit=record?.fitting;
     if(!record||!fit?.size){issues.push("请核对资料盒模型版本");return;}
+    const fixed=locateOnly(record.code,o.version),pitch=fixture.patterns[a4];
+    const invalid=fixed&&(o.mode!=="locate"||o.count!==fixture.count||o.dx!==pitch.dx||o.dy!==pitch.dy);
+    // Keep a stale draft selectable so the user can reset it. Never preview its drill or hardware.
+    if(invalid)o={...o,...pitch,count:fixture.count,mode:"locate"};
     const m=pose(s,record,fit.size,o.rule,o.index);
     const u=m.hand==="right"?width-m.x:m.x,v=m.y;
     const a=u-m.w/2,b=v-m.h/2,c=u+m.w/2,e=v+m.h/2;
@@ -138,7 +144,8 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     const bore=o.mode==="screw"?o.bore:6;
     const g=panels?.groups.find(t=>sameFace(t.face,m.hand)&&a<t.bounds[2]+1&&c>t.bounds[0]-1&&b<t.bounds[3]+1&&e>t.bounds[1]-1);
     const hole=manual.find(t=>sameFace(t.face,m.hand)&&hit(t.u,t.v,t.type==="circle"?t.diameter:t.width,t.type==="circle"?t.diameter:t.height));
-    const issue=m.issue||(!eligible(o.rule,s)?"安装规则不适用":
+    const issue=m.issue||(invalid?"仅支持原图四点定位，请恢复试装位置和点距":
+      !eligible(o.rule,s)?"安装规则不适用":
       Math.min(a,b,width-c,height-e)<margin?"靠近折边或密封带":
       [inset,width-inset-(s.model==="AE-202"?35:0)].some(t=>a<t+7&&c>t-7)&&b<height-(panels?.brace.end??30)&&e>(panels?.brace.end??30)?"与门内弯角件重叠":
       o.dx+bore>m.size[0]||o.dy+bore>m.size[1]||Math.min(o.dx,o.dy)<=bore?"固定点超出盒体或间距不足":

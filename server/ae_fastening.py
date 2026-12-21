@@ -106,6 +106,11 @@ def boxes(sheet, parts, core):
                 opts = dict(id=row["id"],version=row["modelVersion"],index=i,rule=rule,
                             mode="locate", count=P["count"],bore=P["bore"],**pattern)
                 if selected and selected["version"]==row["modelVersion"]:
+                    # These are centres of existing slots in the part. They do not authorize
+                    # drilling the door, marking welds or adding hardware to the bill.
+                    if fit.locate_only(row["code"], row["modelVersion"]):
+                        need(all(selected[k] == opts[k] for k in ("mode", "count", "dx", "dy")),
+                             "FJ.A4 V2 仅支持原图四点定位，固定方式待确认。")
                     opts, rule = selected, selected["rule"]
             right = (rule["face"] if dual else hinge)=="right"
             x,y,w,h,turn = fit.pose("box",definition["size"],rule,right,width,height)

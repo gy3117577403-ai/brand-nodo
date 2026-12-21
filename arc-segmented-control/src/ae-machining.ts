@@ -7,6 +7,7 @@ import {drawings,lockHoles,ventHoles,pct,span} from "./panel-layout";
 import {defaultOutfit,outfitNames} from "./outfit-layout";
 import {trialFixings} from "./fixing-layout";
 import {mm} from "./ae-linkage";
+import {locateOnly} from "./fastening-layout";
 
 type Shift={u:number;v:number;refs:string[]};
 export type Operation={on:boolean;shift?:Shift};
@@ -103,7 +104,7 @@ export function groupsFor(draft:CabinetDraft,s:Sheet){
   const b=c?.fastening;
   b?.boxes.forEach(({points,option:o,code},i)=>{
     const weld=o.mode==="weld",id=o.id+"/"+o.index;
-    if(!points.length)return;
+    if(!points.length||locateOnly(code,o.version))return;
     groups.push({id,face:points[0].face,name:(code==="FJ.A4"?"A4":"A3")+" 资料盒 "+(i+1),on:o.mode==="screw",
       requiresChoice:o.mode==="locate",note:weld?"种焊不打孔":o.mode==="locate"?"改用螺钉固定 Ø"+o.bore+" · 需核对":undefined,
       holes:weld?[]:points.map((t,j)=>circle(t.face,t,o.bore,id+"/"+j)),apply(d,on){

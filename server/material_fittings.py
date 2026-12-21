@@ -20,16 +20,22 @@ CABINET_INTERFACES = json.loads((Path(__file__).resolve().parents[1] /
 MODELS = tuple(CABINET_INTERFACES["cabinets"])
 KEYS = (*MODELS, "AE-101:left", "AE-101:right")
 MAX_COPIES = 12
+DRAWING_BOX = AE_PROFILE["fastening"]["locateOnly"]
 # Samples are virtual. Opening the editor never creates assignments or makes an engineering release.
 SAMPLES = {
     ("JN-ATT-010", "JN-ATT-010", 1): ("box", [342.1, 430.8, 90]),
     ("FJ.A4", "FJ.A4", 1): ("box", [270, 230, 30]),
+    (DRAWING_BOX["code"], DRAWING_BOX["code"], DRAWING_BOX["version"]): ("box", DRAWING_BOX["size"]),
     ("30104000002", "JN-MS821-PLASTIC", 1): ("lock", [28, 117, 28]),
     ("30104000002", "JN-MS821-STAINLESS", 1): ("lock", [28, 117, 28]),
     ("JN-ATT-011", "JN-ATT-011", 1): ("box", [255.1, 307.8, 90]),
     ("30102000002", "JN-MS813-ZINC", 1): ("lock", [31, 35, 35]),
     ("30102000002", "JN-MS813-STAINLESS", 1): ("lock", [31, 35, 35]),
 }
+
+
+def locate_only(code, version):
+    return code == DRAWING_BOX["code"] and version == DRAWING_BOX["version"]
 
 
 def initial(template):
@@ -169,6 +175,9 @@ def describe(item, saved):
     for old in item.get("modelHistory", ()):
         if archived := saved.get((item["id"], old["version"])):
             old["fitting"] = archived
+        elif item.get("code") == DRAWING_BOX["code"] and old["version"] == 1:
+            # The original folded-box preview used a built-in rule, without a saved revision.
+            old["fitting"] = defaults(dict(item, mesh=True, asset=True, version=old["version"]))
     current = saved.get((item["id"], item.get("version")))
     if current:
         item["fitting"] = current
