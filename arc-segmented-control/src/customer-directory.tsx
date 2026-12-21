@@ -10,14 +10,13 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CustomerAction, RecycleDialog, RemovalDialog, type RemoveTarget } from "./customer-recycle";
 import { CustomerEditor } from "./customer-editor";
 import { DiscardDialog, PreflightPanel } from "./customer-tools";
-import { assignedStatus, available, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
+import { assignedStatus, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
   type Customer, type DirectoryOptions as Desk } from "./customers-api";
 import { CustomerProfile, ReadField, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
 type DirectoryOptions = {
   shortcutsHref?: string;
-  openInquiry?: (c:Customer) => void;
   openQuote: (c: Customer | undefined, name?: string) => void;
   select: (id?: string, scope?: string) => void; ownerId: string; ownerName: string; directoryHref: string; canUseDirectory?: boolean;
 };
@@ -35,7 +34,7 @@ function groupByCustomer<T extends {customerId?:string}>(records:T[]){
   }
   return index;
 }
-function CustomerDirectory({ active, id, requestedScope, documents, orders, openInquiry, openQuote, select, ownerId, ownerName,
+function CustomerDirectory({ active, id, requestedScope, documents, orders, openQuote, select, ownerId, ownerName,
   documentsPending, canUseDirectory = true, shortcutsHref, directoryHref }: DirectoryProps) {
   const { items, error, loaded, reload } = useCustomers(active && canUseDirectory);
   const [desk,setDesk]=useState<Desk>();
@@ -242,8 +241,6 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         <strong aria-current="page">{selected?.name || "客户详情"}</strong>
       </nav>
       <div className="customer-create-actions">
-        {quoteCustomer && openInquiry && !quoteCustomer.unfiled && available(quoteCustomer) &&
-          <Button type="button" size="sm" variant="secondary" onClick={()=>openInquiry(quoteCustomer)}>新建询价</Button>}
         {quoteCustomer&&<Button type="button" size="sm" className="customer-primary"
           onClick={()=>quoteCustomer.unfiled ? openQuote(undefined,quoteCustomer.name) : openQuote(quoteCustomer)}>
           <Plus size={16} aria-hidden="true"/>新建报价

@@ -60,10 +60,6 @@ export function mountComplaintTrigger(host: HTMLElement, onOpen: () => void) {
   );
 }
 
-export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void, disabled = false) {
-  mountHomeCreateButton(host, "新建询价", onOpen, disabled);
-}
-
 interface ScopeOption {
   value: string;
   label: string;

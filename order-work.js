@@ -80,8 +80,8 @@
     else await request(body);
     if (action === "verifyComplaint") {
       const updated = await refreshVerifications();
-      notify(updated ? (data.result === "pass" ? "验证通过，客诉已完成。" : "已退回处理。")
-        : "验证已保存，待办暂未更新，请刷新。");
+      notify(updated ? (data.result === "pass" ? "客诉已结案，已抄送相关部门。" : "已退回处理。")
+        : "结果已保存，待办暂未更新，请刷新。");
       return;
     }
     const refreshed = await api?.refresh?.().catch(() => false);
@@ -95,7 +95,7 @@
         verify:"整改已验收",rework:"已退回整改",take:"任务已接收",return:"已退回补资料",mark:"已标为已读"})[action] || "订单已更新");
   }
 
-  let verifications = [], managedVersion, verificationRequest, stopVerificationPoll;
+  let verifications = [], closureNotices = [], managedVersion, verificationRequest, stopVerificationPoll;
   const verificationListeners = new Set();
   function refreshVerifications() {
     if (!account) return Promise.resolve(false);
@@ -103,10 +103,13 @@
       const changed = managedVersion !== undefined && managedVersion !== result.managedVersion;
       const next = result.tasks;
       const changedTasks = JSON.stringify(next) !== JSON.stringify(verifications);
+      const notices = result.notices ?? [];
+      const changedNotices = JSON.stringify(notices) !== JSON.stringify(closureNotices);
       verifications = next;
+      closureNotices = notices;
       managedVersion ??= result.managedVersion;
-      if (!changed && !changedTasks) return true;
-      const refreshed = await Promise.all([...verificationListeners].map(update => update(next, changed)));
+      if (!changed && !changedTasks && !changedNotices) return true;
+      const refreshed = await Promise.all([...verificationListeners].map(update => update(next, changed, notices)));
       const synced = refreshed.every(value => value !== false);
       if (synced) managedVersion = result.managedVersion;
       return synced;
@@ -117,7 +120,7 @@
   function observeVerifications(update) {
     if (!account) return () => {};
     verificationListeners.add(update);
-    update(verifications, false);
+    update(verifications, false, closureNotices);
     const poll = () => { if (!document.hidden && !pending && !formState) void refreshVerifications(); };
     if (!stopVerificationPoll) {
       const interval = setInterval(poll, 5000);
@@ -144,14 +147,29 @@
       .filter(([,value])=>value).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("");
     const evidence = (item.materials || []).map(file =>
       `<li><a download href="/api/workspace/order-work?file=${encodeURIComponent(file.id)}">${esc(file.name)}</a></li>`).join("");
-    openForm({id:item.orderId, name:item.id, work:{actor:account.id, version:item.version}}, "verifyComplaint",
+    const form = openForm({id:item.orderId, name:item.id, work:{actor:account.id, version:item.version}}, "verifyComplaint",
       `<div class="fo-hint ow-wide"><strong>${esc(item.issue)}</strong>
         <p>${esc(item.description || item.issue)}</p>
         <small>${esc(responsibility.department)} / ${esc(responsibility.personName)}　截止 ${esc(item.due || "—")}</small></div>` +
       (handling ? '<dl class="complaint-facts ow-wide">' + handling + '</dl>' : "") +
       (evidence ? '<div class="ow-wide"><strong>客诉证据</strong><ul>' + evidence + '</ul></div>' : "") +
-      select("result","验证结果",[{id:"pass",name:"验证通过并完成"},{id:"return",name:"验证未通过，退回处理"}],"请选择",true) +
-      note("验证说明"), {ref,title:"验证客诉",submit:"提交验证结果"});
+      select("result","客户确认结果",[{id:"pass",name:"客户已确认，同意结案"},{id:"return",name:"退回继续处理"}],"请选择",true) +
+      field("confirmedBy","客户确认人","","text",'maxlength="100"') +
+      field("confirmedOn","客户确认日期",today(),"date",'max="'+today()+'" min="'+esc(item.openedOn || "")+'"') +
+      select("confirmedVia","客户确认方式",["电话","邮件","微信","书面签收","其他"],"请选择") +
+      note("客户确认依据或退回原因"), {ref,title:"记录客户确认",submit:"提交结果"});
+    if (!form) return;
+    const {result, confirmedBy, confirmedOn, confirmedVia} = form.elements;
+    function syncConfirmation() {
+      const close = result.value === "pass";
+      for (const input of [confirmedBy, confirmedOn, confirmedVia]) {
+        input.disabled = input.parentElement.hidden = !close;
+        input.required = close;
+      }
+      form.querySelector('[type="submit"]').textContent = close ? "确认结案" : "提交结果";
+    }
+    result.addEventListener("change", syncConfirmation);
+    syncConfirmation();
   }
 
   document.addEventListener("click", async event => {
@@ -167,15 +185,15 @@
   function engineeringVerifications(host) {
     const panel = document.createElement("section");
     panel.className = "ow-box ow-stack";
-    panel.innerHTML = '<div class="ow-row"><h2>我的待办</h2><span role="status" data-verification-count>客诉待验证 0 项</span></div><div data-verification-rows></div>';
+    panel.innerHTML = '<div class="ow-row"><h2>我的待办</h2><span role="status" data-verification-count>待客户确认 0 项</span></div><div data-verification-rows></div>';
     host.prepend(panel);
     return observeVerifications(tasks => {
       const active = document.activeElement?.dataset?.complaintVerify;
       const rows = panel.querySelector("[data-verification-rows]");
-      panel.querySelector("[data-verification-count]").textContent = `客诉待验证 ${tasks.length} 项`;
+      panel.querySelector("[data-verification-count]").textContent = `待客户确认 ${tasks.length} 项`;
       rows.innerHTML = tasks.map(item => `<div class="ow-row"><div><b>${esc(item.id)} · ${esc(item.issue)}</b>
-        <small>${esc(item.orderId)} · ${esc(item.verification.department)} / ${esc(item.verification.personName)} · 待验证</small></div>
-        <button class="ow-btn ow-primary" type="button" data-complaint-verify="${esc(item.id)}">去验证</button></div>`).join("")
+        <small>${esc(item.orderId)} · ${esc(item.verification.department)} / ${esc(item.verification.personName)} · 待客户确认</small></div>
+        <button class="ow-btn ow-primary" type="button" data-complaint-verify="${esc(item.id)}">记录客户确认</button></div>`).join("")
         || "<small>暂无客诉验证待办</small>";
       if (active) [...rows.querySelectorAll("[data-complaint-verify]")]
         .find(button => button.dataset.complaintVerify === active)?.focus({preventScroll:true});
@@ -423,16 +441,18 @@
       });
       const amounts = [...remaining].map(([unit, amount]) =>
         quantity.format(amount/order.delivery.scale) + (unit ? " " + unit : "")).join(" · ");
+      const reasons = (order.work.dueOverdueReasons ?? []).map(reason =>
+        "<small>" + esc([reason.kind, reason.kind === "发货批次逾期" ? reason.ref : "", reason.due].filter(Boolean).join(" · ")) + "</small>").join("");
       return `<tr><td><input type="checkbox" name="dueOrder" value="${index}" aria-label="选择订单 ${esc(order.id)}"
         ${order.id === currentId ? "checked" : ""}></td>
         <th scope="row"><strong>${esc(order.id)}</strong><small>${esc(order.name)}</small><small>${esc(order.customer)}</small></th>
-        <td>${esc(amounts)}</td><td>${esc(order.due)}</td>
+        <td><div class="ow-stack">${reasons}</div></td><td>${esc(amounts)}</td><td>${esc(order.due || "未填写")}</td>
         <td><span data-due-preview>—</span><small data-due-conflict hidden></small></td></tr>`;
     }).join("");
     const form = openForm(orders[0],"rescheduleDue",
       field("due","新的承诺交期","","date",`required min="${minimum}"`)+note("改期原因")+
       `<div class="fo-table ow-wide" tabindex="0" role="region" aria-label="可改期的逾期订单"><table>
-        <thead><tr><th scope="col">选择</th><th scope="col">订单 / 客户</th><th scope="col">待发货</th>
+        <thead><tr><th scope="col">选择</th><th scope="col">订单 / 客户</th><th scope="col">逾期环节</th><th scope="col">待发货</th>
           <th scope="col">原交期</th><th scope="col">新交期</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       {title:"修改交期",submit:"确认修改",subtitle:"确认后立即更新所选订单的承诺交期。",
         collect: values => ({

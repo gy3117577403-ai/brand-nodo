@@ -1926,8 +1926,8 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     });
   }
 
-  function openCreate({ inquiry = false, customer, customerName } = {}) {
-    intake?.open(inquiry ? "inquiry" : "quote", customer, customerName);
+  function openCreate({ customer, customerName } = {}) {
+    intake?.open(customer, customerName);
   }
   const createQuote = page.querySelector("#sales-create-quote");
   createQuote.disabled = !canUseSales;

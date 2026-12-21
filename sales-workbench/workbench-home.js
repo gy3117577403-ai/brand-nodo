@@ -74,7 +74,7 @@ const drawingStages = ["分配中", "待接收", "出图中"];
 const productionStages = ["待接收", "下料", "折弯", "焊接", "装配"];
 const qualityStages = ["待接收", "质检中", "质检完成"];
 const shipmentStages = ["质检完成", "待发货", "已发货"];
-const complaintStages = ["待受理", "处理中", "待验证", "完成"];
+const complaintStages = ["待受理", "处理中", "待客户确认", "完成"];
 
 function todoFlow(steps, stage) {
   const current = steps.indexOf(stage);
@@ -450,8 +450,9 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const deadlineAt = todoDeadline(item.due);
     rows.set(id, {
       id, docCode: item.id, title: item.issue || "客诉处理", context: item.issue || item.orderId || "客诉处理",
-      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理", label: item.status, tone: "amber",
-      flow: todoFlow(complaintStages, item.status),
+      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理",
+      label: item.status === "待验证" ? "待客户确认" : item.status, tone: "amber",
+      flow: todoFlow(complaintStages, item.status === "待验证" ? "待客户确认" : item.status),
       verificationAction: assignedCases.has(item.id),
       isExample: item.isExample, assignee: item.verification?.person && item.status === "待验证" ? item.verification.person : item.owner,
       owner: item.status === "待验证" && item.verification ? item.verification.personName : item.ownerName,

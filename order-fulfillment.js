@@ -14,7 +14,7 @@ window.NodoFulfillment = function (kit) {
     signContract:"确认合同签订",installment:"新增回款计划",payment:"登记回款",invoice:"登记开票",
     reverse:"冲正",complaint:"登记客诉",caseStep:"更新客诉",caseEvidence:"上传证据"};
   const roles = {factory:"生产经办人",inspector:"质检经办人",dispatcher:"发货经办人"};
-  const caseNext = status => ({待受理:"受理客诉",处理中:"提交验证",待验证:"调整验证责任"})[status];
+  const caseNext = status => ({待受理:"受理客诉",处理中:"提交客户确认",待验证:"调整结案责任"})[status];
   const access = (o,k) => o.work.ops?.includes(k);
   const btn = (o,k,ref="",text=labels[k],primary=false) => (k==="print" || access(o,k)) ?
     `<button type="button" class="ow-btn${primary?" ow-primary":""}" data-fo="${k}" data-id="${e(o.id)}" data-key="${e(ref)}">${e(text)}</button>` : "";
@@ -121,9 +121,13 @@ window.NodoFulfillment = function (kit) {
         <a class="invoice-journal-link" href="?${e(route.toString())}" aria-label="查看票据 ${e(r.number)}">
           <strong>${title}</strong><small>${summary}</small></a><div class="fo-buttons">${actions}</div></div>`;
     }).join("");
-    if (invoiceOnly) return card("开票记录",btn(o,"invoice","","登记开票",true),
-      `<div class="fo-facts">${attr("订单金额",money(f.total))}${attr("已开票金额",money(f.billed))}${attr("未开票金额",money(f.total-f.billed))}</div>`+
-      (journal||"<p>暂无开票凭证。</p>"),"journal");
+    if (invoiceOnly) {
+      const hint = !o.delivery?.complete && !w.delivered && o.stage!=="closed"
+        ? "<p>本单全部发货后可登记开票。</p>" : "";
+      return card("开票记录",btn(o,"invoice","","登记开票",true),
+        `<div class="fo-facts">${attr("订单金额",money(f.total))}${attr("已开票金额",money(f.billed))}${attr("未开票金额",money(f.total-f.billed))}</div>`+
+        hint+(journal||"<p>暂无开票凭证。</p>"),"journal");
+    }
     return card("回款与开票",btn(o,"invoice")+btn(o,"payment","","登记回款",true),
       `<div class="fo-facts">${attr("已回款",money(f.paid))}${attr("待收",money(f.total-f.paid))}
         ${attr("已开票",money(f.billed))}${attr("待开票",money(f.total-f.billed))}</div>`+
@@ -134,12 +138,12 @@ window.NodoFulfillment = function (kit) {
   }
   function complaints(o) {
     return card("客诉跟进",btn(o,"complaint"), (o.work.cases||[]).slice().reverse().map(x=>row(
-      e(x.issue)+"　"+badge(x.status,x.status==="已关闭"?"ok":x.severity==="高"?"warn":""),
+      e(x.issue)+"　"+badge(x.status==="待验证"?"待客户确认":x.status,x.status==="已关闭"?"ok":x.severity==="高"?"warn":""),
       e([x.id,x.severity+"优先级",x.due+" 截止",x.ownerName].join(" · "))+"<br>"+e(x.description)+
-      (x.verification?`<br>验证责任 ${e(x.verification.department)} / ${e(x.verification.personName)}`:"")+
+      (x.verification?`<br>结案责任 ${e(x.verification.department)} / ${e(x.verification.personName)}`:"")+
       x.timeline.slice(1).map(r=>`<br>${e(r.date)} · ${e(r.owner)} · ${e(r.label)}　${e(r.note)}`).join(""),
       file(x.file)+(x.status==="待验证" && x.verification?.person===account?.id
-        ? `<button class="ow-btn ow-primary" type="button" data-complaint-verify="${e(x.id)}">去验证</button>`:"")+
+        ? `<button class="ow-btn ow-primary" type="button" data-complaint-verify="${e(x.id)}">记录客户确认</button>`:"")+
       (x.status!=="已关闭"?btn(o,"caseStep",x.id,caseNext(x.status)):""),x.id)).join("")||"<p>本单暂无客诉</p>","cases");
   }
   function agreement(o) {
@@ -271,7 +275,9 @@ window.NodoFulfillment = function (kit) {
       actual("date","实际签订日期")+info("签订依据（与附件至少填一项）")+pickFile(false));
     if (["installment","invoice","payment"].includes(k)) {
       const limit=k==="installment"?f.available:f.total-(k==="payment"?f.paid:f.billed);
-      const input=field("money","金额（元）","","number",'required min="0.01" step="0.01" max="'+limit/100+'"');
+      const input=k==="invoice"
+        ? field("money","本单开票金额（元）",(limit/100).toFixed(2),"text","readonly")
+        : field("money","金额（元）","","number",'required min="0.01" step="0.01" max="'+limit/100+'"');
       if (k==="installment") return show(hint("可安排 "+money(limit)+" · 回款优先抵扣先到期的款项。")+
         required("title","分期名称")+dates("due","应收日期")+input,{submit:"保存计划"});
       const label=k==="payment"?"回款":"开票";
@@ -296,37 +302,37 @@ window.NodoFulfillment = function (kit) {
       const next={"待受理":["受理"],"处理中":["提交验证","保存处理记录"],"待验证":["调整验证责任"]}[r.status];
       const people=w.verificationPeople ?? {};
       const processing=r.status==="处理中";
+      const needsDepartment=processing||r.status==="待验证";
+      const labels={受理:"受理客诉",提交验证:"提交客户确认",调整验证责任:"调整结案责任"};
       const form=show(hint(e(r.issue)+" · "+e(r.status)+"<br>"+e(r.description))+
-        select("move","本次操作",next,"",true,next[0])+
+        select("move","本次操作",next.map(id=>({id,name:labels[id]||id})),"",true,next[0])+
         (processing?note("根因分析","rootCause",r.rootCause ?? "",false)+
-          field("responsibleDepartment","责任部门",r.responsibleDepartment ?? "","text",'maxlength="1500"')+
           field("responsibility","责任判定",r.responsibility ?? "","text",'maxlength="1500"')+
           note("纠正 / 预防措施","measures",r.measures ?? "",false):"")+
-        select("verifyDepartment","验证责任部门",Object.keys(people),"选择部门",true,r.verification?.department)+
-        select("verifyPerson","验证责任人",[],"选择责任人",true)+
+        (needsDepartment?select("responsibleDepartment","责任部门",Object.keys(people),"选择部门",false,
+          r.responsibleDepartment || r.verification?.department):"")+
+        select("verifyPerson","结案经办人",[],"选择责任人",true)+
         info("处理说明","note",true),{title:caseNext(r.status),submit:caseNext(r.status)});
       if (!form) return;
-      const {move,verifyDepartment,verifyPerson}=form.elements;
+      const {move,responsibleDepartment,verifyPerson}=form.elements;
       function showVerification() {
         const submitting=move.value==="提交验证";
         const verifying=submitting||move.value==="调整验证责任";
-        for (const input of [verifyDepartment,verifyPerson]) {
-          input.disabled=!verifying;
-          input.parentElement.hidden=!verifying;
-        }
-        for (const key of ["rootCause","responsibleDepartment","measures"]) {
+        verifyPerson.disabled=verifyPerson.parentElement.hidden=!verifying;
+        if (responsibleDepartment) responsibleDepartment.required=verifying;
+        for (const key of ["rootCause","measures"]) {
           if (form.elements[key]) form.elements[key].required=submitting;
         }
         move.hidden=next.length===1;
         move.parentElement.hidden=move.hidden;
         form.elements.note.required=!processing;
-        form.querySelector('[type="submit"]').textContent=move.value==="受理"?"受理客诉":move.value;
+        form.querySelector('[type="submit"]').textContent=labels[move.value]||move.value;
         const selected=verifyPerson.value || r.verification?.person;
         verifyPerson.replaceChildren(new Option("选择责任人",""),
-          ...(people[verifyDepartment.value] || []).map(p=>new Option(p.name,p.id,false,p.id===selected)));
+          ...(people[responsibleDepartment?.value] || []).map(p=>new Option(p.name,p.id,false,p.id===selected)));
       }
       move.addEventListener("change",showVerification);
-      verifyDepartment.addEventListener("change",showVerification);
+      responsibleDepartment?.addEventListener("change",showVerification);
       showVerification();
       return;
     }
@@ -666,7 +672,8 @@ window.NodoFulfillment = function (kit) {
       return {
         number: data.get("number"), date: data.get("date"), note: data.get("note"),
         orders: chosen.map(index => ({
-          id: orders[index].id, version: orders[index].work.version, money: data.get("allocation-" + index)
+          id: orders[index].id, version: orders[index].work.version,
+          money: ((orders[index].finance.total - orders[index].finance.billed)/100).toFixed(2)
         }))
       };
     }
@@ -674,17 +681,15 @@ window.NodoFulfillment = function (kit) {
       const balance = order.finance.total - order.finance.billed;
       return `<tr><td><input type="checkbox" name="batchOrder" value="${i}" aria-label="选择订单 ${e(order.id)}"></td>
         <th scope="row">${e(order.id)}<small>${e(order.name)}</small></th>
-        <td class="tabular">${money(balance)}</td>
-        <td><label class="ow-field"><input type="number" name="allocation-${i}" aria-label="${e(order.id)} 本单登记金额"
-          min="0.01" max="${balance/100}" step="0.01" value="${(balance/100).toFixed(2)}" required disabled></label></td></tr>`;
+        <td class="tabular">${money(balance)}</td></tr>`;
     }).join("");
     const form = openForm(orders[0],"invoiceBatch",
       field("number","发票号码","","text","required maxlength=100")+actual("date","开票日期")+
       `<div class="fo-table ow-wide" tabindex="0" role="region" aria-label="同客户可登记订单"><table>
         <thead><tr><th><input type="checkbox" data-invoice-select-all aria-label="全选订单"></th>
-          <th>订单 / 项目</th><th>未开票金额</th><th>本单登记金额（元）</th></tr></thead>
+          <th>订单 / 项目</th><th>本单开票金额</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
-      <div class="ow-hint ow-wide"><span>各单默认填入未开票金额，可按本张发票调整分摊。</span>
+      <div class="ow-hint ow-wide"><span>系统按每张订单的未开票余额一次登记。</span>
         <output aria-live="polite" data-invoice-batch-total></output></div>`+info("备注"),
       {title:"批量登记开票",submit:"确认批量登记",subtitle:customer,collect});
     if (!form) return;
@@ -695,11 +700,10 @@ window.NodoFulfillment = function (kit) {
     function update() {
       let count = 0, cents = 0;
       for (const box of boxes) {
-        const input = form.elements.namedItem("allocation-" + box.value);
-        input.disabled = !box.checked;
         if (box.checked) {
           count++;
-          cents += Math.round((Number(input.value) || 0) * 100);
+          const finance = orders[box.value].finance;
+          cents += finance.total - finance.billed;
         }
       }
       total.textContent = `已选 ${count} 张 · 合计 ${money(cents)}`;

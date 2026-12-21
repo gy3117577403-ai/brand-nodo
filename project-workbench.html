@@ -650,7 +650,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=159">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=progress-20261218">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=progress-quote-entry">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1105,7 +1105,6 @@
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
           <section id="home-workbench-kpis" aria-label="业务指标"></section>
-          <div id="home-create-inquiry"></div>
         </div>
         <div class="home-task-layout">
           <div class="home-workbench-primary">
@@ -1274,10 +1273,10 @@
   <link rel="stylesheet" href="/order-work.css">
   <link rel="stylesheet" href="/order-fulfillment.css">
   <script src="/order-fulfillment.js?v=finance-status-20261217"></script>
-  <script src="/order-work.js?v=finance-status-20261217"></script>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=progress-20261218"></script>
+  <script src="/order-work.js?v=complaint-invoice-stage-due"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=progress-quote-entry"></script>
   <script src="./workbench-queue.js?v=159"></script>
-  <script src="./workbench-sales.js?v=progress-20261218"></script>
+  <script src="./workbench-sales.js?v=progress-quote-entry"></script>
   <script src="./workbench-sales-orders.js?v=159"></script>
   <script src="./workbench-home.js?v=159"></script>
   <script>
@@ -1871,9 +1870,6 @@
         onRestored: () => applyWorkspaceLocation()
       });
       homeTasks = tasksForQuotes();
-      window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
-        salesWorkbench.openCreate({ inquiry: true });
-      });
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
         () => getHomeWorkbenchMetrics({
@@ -2078,6 +2074,10 @@
       else cell.remove();
     }
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceSidebar, navigationViews, currentChildHref, workspaceTools);
+    if (workspaceAccount && workspaceTools) window.NodoOrders?.observeVerifications((_tasks, _managed, notices) => {
+      workspaceTools.notifications = [...notices, ...getWorkspaceNotifications(homeTasks)];
+      syncWorkspaceNavigation();
+    });
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
@@ -2353,7 +2353,6 @@
         document.title = "客户管理 · 销售报价 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
           ownerId: homeOwnerId, ownerName: homeOwnerName,
-          openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
           directoryHref: workspaceDestination({ role: "sales", view: "customers" }), canUseDirectory: canUseSales,
           select: (customer, scope) => openWorkspaceDestination(new URL(workspaceDestination({

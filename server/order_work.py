@@ -160,8 +160,11 @@ class Order:
         work.pop("submitted", None)
         work.pop("previous", None)
         fulfillment.describe(self, order, work)
-        work["overduePromise"] = overdue_promise(self, order["delivery"], today())
-        work["canRescheduleDue"] = work["overduePromise"] and self.permits("订单管理", "编辑") and not pending_due(self)
+        as_of = today()
+        work["overduePromise"] = overdue_promise(self, order["delivery"], as_of)
+        work["dueOverdueReasons"] = due_overdue_reasons(self, order["delivery"], as_of, work["risks"])
+        work["canRescheduleDue"] = bool(work["dueOverdueReasons"] and self.permits("订单管理", "编辑")
+                                        and not pending_due(self))
         order["work"] = work
 
 
@@ -258,6 +261,27 @@ def overdue_promise(case, delivery, as_of):
             and any(item["sent"] < item["ordered"] for item in delivery["items"]))
 
 
+def due_overdue_reasons(case, delivery, as_of, risks=None):
+    if not case.active or delivery["complete"] or not any(part["sent"] < part["ordered"] for part in delivery["items"]):
+        return []
+    reasons = []
+    if overdue_promise(case, delivery, as_of):
+        reasons.append({"kind": "承诺交期逾期", "ref": "promise", "due": case.values["due"]})
+    deadline = case.values.get("deadline")
+    if deadline and deadline < as_of and (case.phase == "review" or case.local and case.phase in ("draft", "returned", "approved")):
+        reasons.append({"kind": "订单办理延期", "ref": "order", "due": deadline})
+    if risks is None:
+        risks = fulfillment.risks(case, delivery, None, as_of)
+    covered_batches = case.data.get("rescheduledBatchDelays", {})
+    for risk in risks:
+        kind, ref, due = risk["kind"], risk["ref"], risk["due"]
+        if kind in ("技术延期", "生产延期", "整改延期"):
+            reasons.append({"kind": kind, "ref": ref, "due": due})
+        elif kind == "交付逾期" and ref != "promise" and covered_batches.get(ref) != due:
+            reasons.append({"kind": "发货批次逾期", "ref": ref, "due": due})
+    return sorted(reasons, key=lambda item: (item["due"], item["ref"]))
+
+
 def pending_due(case):
     return (case.data.get("change") or {}).get("key") == "due"
 
@@ -280,18 +304,22 @@ def reschedule_due(db, company, actor, data, receipt):
             need(case.permits("订单管理", "编辑"), "当前账号无权修改本单交期。", 403)
             need(case.version == entry.get("version"), "订单已有更新，请重新打开改期窗口核对。", 409)
             delivery = fulfillment.progress(case)
-            need(overdue_promise(case, delivery, as_of), "仅可修改承诺交期已逾期且尚未发完的订单。", 409)
+            reasons = due_overdue_reasons(case, delivery, as_of)
+            need(reasons, "仅可修改承诺交期或办理环节已逾期且尚未发完的订单。", 409)
             need(not pending_due(case), "本单已有待处理的交期变更。", 409)
             later = next((batch for batch in delivery["batches"] if not batch["complete"] and batch["due"] > due), None)
             if later:
                 raise Problem(409, f"未发完的批次 {later['id']} 安排在 {later['due']}，请先调整该批次或改用较晚交期。")
         except Problem as exc:
             raise Problem(exc.status, f"{number}：{exc.message}") from exc
-        cases[number] = case
+        cases[number] = (case, reasons)
 
-    for case in cases.values():
-        previous = case.values["due"]
+    for case, reasons in cases.values():
+        previous = case.values.get("due")
         case.data.setdefault("fields", {})["due"] = due
+        covered = {item["ref"]: item["due"] for item in reasons if item["kind"] == "发货批次逾期"}
+        if covered:
+            case.data.setdefault("rescheduledBatchDelays", {}).update(covered)
         submitted = case.data.get("submitted")
         # The direct date change must not invalidate a separate order review already in progress.
         if case.phase == "review" and submitted and submitted.get("due") == previous:

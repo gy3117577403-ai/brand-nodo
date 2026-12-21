@@ -1,6 +1,7 @@
 """Order fulfillment ledger. All mutations share order_work's transaction, nonce and version."""
 from datetime import date
 from decimal import Decimal
+import json
 import re
 import uuid
 
@@ -451,7 +452,7 @@ def financial(c):
                 project=c.values["name"], customer=c.values["customer"], customerId=c.customer_id, payments=periods,
                 plannedAmount=limit/100, receivedAmount=paid/100, invoicedAmount=billed/100,
                 available=limit-consumed, due=due, paid=paid, billed=billed, total=limit,
-                invoiceStatus="已开票" if limit == billed else "部分开票" if billed else "待开票",
+                invoiceStatus="已开票" if billed >= limit else "待开票",
                 paymentTerms=c.values.get("contract", {}).get("payment", ""))
 
 
@@ -474,7 +475,8 @@ def commercial_actions(c):
             result.append("installment")
         if c.active and f["paid"] < f["total"] and c.permits("回款与开票", "登记回款"):
             result.append("payment")
-        if f["billed"] < f["total"] and c.permits("回款与开票", "登记开票"):
+        completed = c.source.get("stage") == "closed" or shipping_complete(c)
+        if completed and f["billed"] < f["total"] and c.permits("回款与开票", "登记开票"):
             result.append("invoice")
         if c.permits("回款与开票", "冲正") and any(
                 not r.get("reversal") and (c.active or r["kind"] == "invoice") for r in c.data.get("entries", [])):
@@ -491,7 +493,75 @@ def verification_people(c):
            for role, department in ROLES.items()
            if (person := operators.get(role)) in c.people and c.people[person].team == c.team},
     }
+    finance_people = {entry.get("actor") for entry in c.data.get("entries", [])
+                      if entry.get("kind") in ("invoice", "payment")}
+    departments["财务"] = [{"id": p.id, "name": p.name} for p in c.people.values()
+                          if p.id in finance_people and p.team == c.team]
     return {department: people for department, people in departments.items() if people}
+
+
+COPY_DEPARTMENTS = ("销售", "技术", "生产", "质检", "发货", "财务")
+DEPARTMENT_ALIASES = {"工厂": "生产", "质量": "质检", "交付": "发货"}
+ORDER_STAGE_DEPARTMENTS = {"sales": "销售", "technical": "技术", "production": "生产",
+                           "quality": "质检", "delivery": "发货"}
+
+
+def complaint_department(value):
+    return DEPARTMENT_ALIASES.get(value, value)
+
+
+def close_copy(c, department, registrar):
+    departments = {}
+    def include(name, person):
+        name = complaint_department(name)
+        if name not in COPY_DEPARTMENTS:
+            return
+        people = departments.setdefault(name, set())
+        if person in c.people and (c.people[person].team == c.team or person == c.owner):
+            people.add(person)
+
+    include("销售", c.owner)
+    include("销售", registrar)
+    include(department, c.actor.id)
+    for entry in c.data.get("events", []):
+        include(entry.get("stage"), entry.get("actor"))
+    for task in c.data.get("tasks", []):
+        if task.get("state") != "waiting":
+            include("生产" if task.get("department") == "工厂" else "技术", task.get("person"))
+    include(ORDER_STAGE_DEPARTMENTS.get(c.source.get("stage")), c.source.get("currentOwner"))
+    production = c.data.get("production") or {}
+    for role, people_worked in (
+        ("factory", production.get("started") or production.get("steps")),
+        ("inspector", production.get("qualityStarted") or production.get("inspections")),
+        ("dispatcher", c.data.get("shipments")),
+    ):
+        if people_worked:
+            include(ROLES[role], c.data.get("operators", {}).get(role))
+
+    for entry in c.data.get("entries", []):
+        if entry.get("kind") in ("invoice", "payment"):
+            include("财务", entry.get("actor"))
+
+    return {"departments": [name for name in COPY_DEPARTMENTS if name in departments],
+            "recipients": sorted(set().union(*departments.values()))}
+
+
+def case_notices(db, company, actor):
+    rows = db.execute("""
+        SELECT json_extract(item.value,'$.id') AS id, w.number AS number,
+               json_extract(item.value,'$.verificationResult.at') AS closed_at,
+               json_extract(item.value,'$.verification.department') AS department,
+               json_extract(item.value,'$.closeCopy.departments') AS departments
+        FROM order_work w, json_each(w.document,'$.cases') AS item
+        WHERE w.company=? AND json_extract(item.value,'$.status')='已关闭'
+          AND EXISTS (SELECT 1 FROM json_each(item.value,'$.closeCopy.recipients') WHERE value=?)
+        ORDER BY closed_at DESC, id DESC LIMIT 50
+    """, (company, actor.id))
+    return [dict(id=f"complaint-closed:{row['id']}", title="客诉已结案 · " + row["id"],
+                 description=row["number"] + " · " + row["department"] + "已记录客户确认",
+                 detail="抄送部门　" + "、".join(json.loads(row["departments"] or "[]")),
+                 time=row["closed_at"][:10], updated=row["closed_at"], tone="success")
+            for row in rows]
 
 
 def is_verifier(c, record):
@@ -528,7 +598,7 @@ def verification_inbox(db, company, actor):
                     "version": c.version,
                     "materials": files,
                 })
-    return {"tasks": tasks, "managedVersion": digest(managed)}
+    return {"tasks": tasks, "managedVersion": digest(managed), "notices": case_notices(db, company, actor)}
 
 
 def verify_case(c, record, data, today):
@@ -538,8 +608,19 @@ def verify_case(c, record, data, today):
     note = required_text(data.get("note"), 1500, "验证说明")
     department = record["verification"]["department"]
     if result == "pass":
-        record.update(status="已关闭", verificationResult=dict(by=c.actor.id, at=c.now, note=note))
-        label = "验证通过，客诉完成"
+        responsible = complaint_department(record.get("responsibleDepartment") or department)
+        need(department == responsible, "请先把结案责任人调整为责任部门人员。", 409)
+        customer_contact = required_text(data.get("confirmedBy"), 100, "客户确认人")
+        confirmation_date = day(data.get("confirmedOn"), "客户确认日期", today)
+        need(confirmation_date >= (record.get("openedOn") or confirmation_date), "客户确认日期不能早于客诉登记日期。")
+        channel = required_text(data.get("confirmedVia"), 50, "客户确认方式")
+        need(channel in ("电话", "邮件", "微信", "书面签收", "其他"), "请选择有效的客户确认方式。")
+        record.update(status="已关闭", owner=c.actor.id, ownerName=c.actor.name, responsibleDepartment=responsible,
+                      verificationResult=dict(by=c.actor.id, at=c.now, note=note,
+                                              customer=dict(contact=customer_contact, date=confirmation_date, channel=channel)),
+                      closeCopy=close_copy(c, department, record.get("registeredBy") or record.get("owner")))
+        label = "客户确认，客诉结案"
+        note = f"客户确认 · {customer_contact} · {confirmation_date} · {channel} · {note}"
     else:
         record["status"] = "处理中"
         record.pop("verification", None)
@@ -567,7 +648,10 @@ def commercial(c, action, data, today):
     elif action in ("payment", "invoice"):
         value = cents(data)
         f = financial(c)
-        need(value <= f["total"] - f["paid" if action == "payment" else "billed"], "登记金额超过本单剩余额度。")
+        if action == "invoice":
+            need(value == f["total"] - f["billed"], "开票金额须等于本单全部未开票金额。")
+        else:
+            need(value <= f["total"] - f["paid"], "登记金额超过本单剩余额度。")
         number = required_text(data.get("number"), 100, "凭证号")
         when = day(data.get("date"), "登记日期", today)
         entries = w.setdefault("entries", [])
@@ -594,7 +678,7 @@ def commercial(c, action, data, today):
         need(due >= today, "新客诉的处理期限不能早于今天。")
         channel = string(data.get("channel"), 80) or "客户反馈"
         record = dict(id=key("KS"), orderId=c.id, issue=issue, description=note, severity=severity, due=due, channel=channel,
-                      openedOn=today, customer=c.values["customer"], status="待受理", owner=c.actor.id,
+                      openedOn=today, customer=c.values["customer"], status="待受理", owner=c.actor.id, registeredBy=c.actor.id,
                       ownerName=c.actor.name, file=attachment(c, data, "整改资料"), timeline=[])
         w.setdefault("cases", []).append(record)
         case_history(c, record, "登记客诉", note, today)
@@ -626,12 +710,16 @@ def commercial(c, action, data, today):
                 note = "已提交根因、责任部门与纠正措施。"
         need(note, "请填写处理依据。")
         if move in ("提交验证", "调整验证责任"):
-            department = string(data.get("verifyDepartment"), 100)
+            department = complaint_department(string(data.get("verifyDepartment") or data.get("responsibleDepartment"), 100))
+            responsible = complaint_department(string(data.get("responsibleDepartment"), 100)
+                                                or record.get("responsibleDepartment") or department)
+            need(department == responsible, "请选择责任部门的结案经办人。")
             person = string(data.get("verifyPerson"), 100)
             candidate = next((p for p in verification_people(c).get(department, []) if p["id"] == person), None)
-            need(candidate, "请选择有效的验证责任部门和责任人。")
+            need(candidate, "请选择有效的责任部门和结案经办人。")
+            record["responsibleDepartment"] = responsible
             record["verification"] = dict(department=department, person=person, personName=candidate["name"])
-            note += " · 验证责任：" + department + " / " + candidate["name"]
+            note += " · 结案责任：" + department + " / " + candidate["name"]
         if move != "调整验证责任":
             record.update(owner=c.actor.id, ownerName=c.actor.name)
         record["status"] = choices[record["status"]][move]

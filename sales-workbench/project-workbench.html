@@ -2010,7 +2010,7 @@
                 <option value="issued">已开票</option>
                 <option value="unissued">未开票</option>
               </select>
-              <small id="finance-status-hint">「已开票」包含部分开票的订单。</small>
+              <small id="finance-status-hint">全部发货后，按整单未开票金额一次登记。</small>
             </label>
             <label class="ow-field ow-wide"><span>客户</span><select id="finance-customer-value"></select></label>
           </section>
@@ -2095,13 +2095,13 @@
   <script src="/staff-management.js"></script>
   <script src="/staff-directory.js"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=sales-report-layout-20261215b">
-  <script src="/order-fulfillment.js?v=finance-status-20261217"></script>
-  <script src="/order-work.js?v=finance-status-20261217"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-revision-sheet-20261218"></script>
+  <script src="/order-fulfillment.js?v=complaint-invoice"></script>
+  <script src="/order-work.js?v=complaint-invoice-stage-due"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-revision-sheet-quote-entry"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-revision-sheet-20261218"></script>
-  <script src="/sales-workbench/workbench-home.js?v=overdue-batch-alert-20261217"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-revision-sheet-quote-entry"></script>
+  <script src="/sales-workbench/workbench-home.js?v=complaint-invoice"></script>
   <script>
     "use strict";
 
@@ -2452,7 +2452,7 @@
       return Math.max(0, record.total - record.billed);
     }
     function invoiceStatus(record) {
-      return record.invoiceStatus || (record.billed <= 0 ? "待开票" : invoiceBalance(record) ? "部分开票" : "已开票");
+      return invoiceBalance(record) ? "待开票" : "已开票";
     }
     function businessComplaintOverdue(record) {
       return Boolean(record.due) && record.status !== "已关闭" && record.due < businessToday();
@@ -2461,7 +2461,9 @@
       return record.status === "已关闭" ? 3 : Math.max(0, complaintStages.indexOf(record.status));
     }
     function complaintStatus(record) {
-      return record.status === "已关闭" ? businessPill("完成", "green") : businessPill(record.status || "待受理");
+      if (record.status === "已关闭") return businessPill("完成", "green");
+      if (record.status === "待验证") return businessPill("待客户确认", "lavender");
+      return businessPill(record.status || "待受理");
     }
 
     const orderBusinessViews = {
@@ -3083,7 +3085,7 @@
     function complaintAction(record, order, primary = false) {
       if (record.status === "待验证" && record.verification?.person === homeOwnerId) {
         return `<button type="button" class="ow-btn${primary ? " ow-primary" : ""}"
-          data-complaint-verify="${textValue(record.id)}" aria-haspopup="dialog">去验证</button>`;
+          data-complaint-verify="${textValue(record.id)}" aria-haspopup="dialog">记录客户确认</button>`;
       }
       const action = fulfillment.caseNext(record.status);
       return order && action ? fulfillment.btn(order, "caseStep", record.id, action, primary) : "";
@@ -3367,7 +3369,7 @@
           const current = complaintStage(record);
           progress.hidden = false;
           progress.innerHTML = complaintStages.map((stage, index) =>
-            `<li${index === current ? ' aria-current="step"' : ""}>${stage}</li>`).join("");
+            `<li${index === current ? ' aria-current="step"' : ""}>${stage === "待验证" ? "待客户确认" : stage}</li>`).join("");
         }
       }
 
@@ -4015,7 +4017,7 @@
       const filtered = Boolean(financeCustomer || statusLabel);
       const records = allRecords.filter(item =>
         (!financeCustomer || financeCustomerKey(item) === financeCustomer) &&
-        (!statusLabel || (item.billed > 0) === (status === "issued")));
+        (!statusLabel || (invoiceBalance(item) === 0) === (status === "issued")));
       const requestedIndex = id ? records.findIndex(item => item.orderId === id) : -1;
       const index = requestedIndex < 0 && !loading && records.length && (filtered || !id) ? 0 : requestedIndex;
       const filter = byId("finance-filter-open");
@@ -4190,15 +4192,17 @@
       const upload = order && record.status !== "已关闭"
         ? fulfillment.btn(order, "caseEvidence", record.id, "点击或拖入附件") : "";
       const timeline = record.timeline ?? [];
+      const confirmed = record.verificationResult?.customer;
+      const copied = record.closeCopy?.departments ?? [];
       const stage = complaintStage(record);
       const remaining = record.due ? (Date.parse(record.due) - Date.parse(businessToday())) / 86400000 : null;
       const timing = record.status === "已关闭" ? "已完成" : remaining === null ? "未设置截止日" :
         remaining < 0 ? `已逾期 ${-remaining} 天` : remaining === 0 ? "今天截止" : `${remaining} 天后截止`;
       const nextText = [
         "受理后核对问题并记录处理情况。",
-        "填写根因、责任部门和纠正措施，选择验证部门与责任人。提交后进入待验证，由指定人员确认处理结果。",
-        "由指定责任人验证处理结果。验证通过后完成客诉，未通过则退回处理。",
-        "客诉已完成，处理记录已归档。"
+        "填写根因、责任部门和纠正措施，指定该部门的结案经办人。",
+        "责任部门完成整改并取得客户确认后，在这里记录确认信息并结案。",
+        "客诉已结案，处理记录已归档。"
       ][stage];
       const rectifications = order?.work.tasks?.filter(task => task.type === "issue") ?? [];
       return `
@@ -4223,7 +4227,7 @@
                   ${timeline.map((step, index) => `<li ${index === timeline.length - 1 && stage < 3 ? "data-current" : "data-done"}>
                     <span class="dot"></span><div><strong>${textValue(step.label)}</strong>
                     <p>${textValue(step.note || "")}</p><p class="business-meta">${textValue([businessDate(step.date), step.owner].filter(Boolean).join(" · "))}</p></div></li>`).join("")}
-                  ${["受理客诉", "提交验证", "验证通过 · 完成客诉"].slice(stage).map(label =>
+                  ${["受理客诉", "提交客户确认", "客户确认 · 结案"].slice(stage).map(label =>
                     `<li><span class="dot"></span><div><strong>${label}</strong></div></li>`).join("")}
                 </ol>
               </div>
@@ -4248,8 +4252,10 @@
                 <div><dt>来源渠道</dt><dd>${textValue(record.channel || "客户反馈")}</dd></div>
                 <div><dt>负责人</dt><dd>${ownerMarkup(record.owner, record.ownerName)}</dd></div>
                 <div><dt>责任判定</dt><dd>${textValue(record.responsibility || record.cause || "待判定")}</dd></div>
-                ${record.verification ? `<div><dt>验证责任部门</dt><dd>${textValue(record.verification.department)}</dd></div>
-                  <div><dt>验证责任人</dt><dd>${ownerMarkup(record.verification.person, record.verification.personName)}</dd></div>` : ""}
+                ${record.verification ? `<div><dt>结案部门</dt><dd>${textValue(record.verification.department)}</dd></div>
+                  <div><dt>结案经办人</dt><dd>${ownerMarkup(record.verification.person, record.verification.personName)}</dd></div>` : ""}
+                ${confirmed ? `<div><dt>客户确认</dt><dd>${textValue([confirmed.contact, confirmed.date, confirmed.channel].join(" · "))}</dd></div>` : ""}
+                ${copied.length ? `<div><dt>抄送部门</dt><dd>${textValue(copied.join("、"))}</dd></div>` : ""}
               </dl></div>
             </section>
             <section class="business-card">
@@ -5024,8 +5030,9 @@
     const onlyOverdueOrders = () => canUseSales && new URLSearchParams(location.search).get("orderDue") === "overdue";
 
     function overdueOrderRecords() {
-      return listRecords().filter(order => order.work?.overduePromise && scopeFilters[state.scope](order))
-        .sort((left,right) => left.due.localeCompare(right.due) || left.id.localeCompare(right.id));
+      return listRecords().filter(order => order.work?.dueOverdueReasons?.length && scopeFilters[state.scope](order))
+        .sort((left,right) => left.work.dueOverdueReasons[0].due.localeCompare(right.work.dueOverdueReasons[0].due)
+          || left.id.localeCompare(right.id));
     }
 
     function orderListIndex() {
@@ -5088,7 +5095,8 @@
       orderOverdueFilter.title = filtered ? "已筛选逾期订单，点击恢复全部订单" : "筛选逾期订单";
       orderRescheduleDue.hidden = !canFilterDue;
       orderRescheduleDue.disabled = !canFilterDue || !overdueOrderRecords().some(item => item.work.canRescheduleDue);
-      orderRescheduleDue.title = orderRescheduleDue.disabled ? "当前范围暂无可改期的逾期订单" : "修改逾期订单的承诺交期";
+      orderRescheduleDue.title = orderRescheduleDue.disabled ? "当前范围暂无可改期的逾期订单"
+        : "修改交期（适用于承诺交期或订单环节逾期）";
       const { ids, index } = orderListIndex();
       orderRecord.position.textContent = filtered && !ids.length ? "暂无逾期订单"
         : (index < 0 ? "—" : index + 1) + " / " + ids.length;
@@ -5643,7 +5651,7 @@
       if (activeView === priceView) current = "prices";
       if (activeView === staffView) current = "staff";
       if (renderWorkspaceNav) {
-        if (workspaceTools) workspaceTools.notifications = getWorkspaceNotifications(homeTasks);
+        if (workspaceTools) workspaceTools.notifications = [...complaintNotices, ...getWorkspaceNotifications(homeTasks)];
         renderWorkspaceNav(current, workspaceBrand.href);
         return;
       }
@@ -5758,7 +5766,7 @@
           : []
       }) : [];
     const complaintsAvailable = () => workbenchData.orderComplaints !== null || showingDemoOrders();
-    let complaintVerifications = [];
+    let complaintVerifications = [], complaintNotices = [];
     let homeTasks = [];
     let homeExamples = [];
     let renderHomeKpis;
@@ -5937,12 +5945,15 @@
           const scheduled = [...pending].map(id => orders.get(id)).filter(order => order?.delivery);
           fulfillment.shipmentSchedule(host, scheduled, orderSourceState(), shipmentTaskHref);
         } : undefined);
-      if (canUseSales) window.NodoOrders?.observeVerifications((tasks, managedChanged) => {
+      if (canUseSales) window.NodoOrders?.observeVerifications((tasks, managedChanged, notices) => {
+        const noticesChanged = complaintNotices !== notices;
         complaintVerifications = tasks;
+        complaintNotices = notices;
         homeTasks = tasksForQuotes();
         refreshHomeTodos();
         const route = new URLSearchParams(location.search);
         if (route.get("view") === "order-complaints") renderComplaintPage(route.get("complaint") || "", false);
+        if (noticesChanged && notices.length) syncWorkspaceNavigation();
         if (managedChanged) return salesWorkbench.refreshOrders();
       });
       if (canUseSales) {
@@ -6732,7 +6743,6 @@
           canUseDirectory: canUseSales,
           shortcutsHref: canUseSales ? shortcutsHref : undefined,
           directoryHref: workspaceDestination({ role: "sales", view: "customers" }),
-          openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
           select: (customer, scope) => openWorkspaceDestination(new URL(workspaceDestination({
             role: "sales", view: "customers", ...(customer ? { customer } : {}),

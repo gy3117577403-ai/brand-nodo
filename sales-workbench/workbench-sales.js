@@ -2463,8 +2463,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
   }
 
-  function openCreate({ inquiry = false, customer, customerName } = {}) {
-    intake?.open(inquiry ? "inquiry" : "quote", customer, customerName);
+  function openCreate({ customer, customerName } = {}) {
+    intake?.open(customer, customerName);
   }
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();

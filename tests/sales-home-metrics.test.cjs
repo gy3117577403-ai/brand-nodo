@@ -167,7 +167,7 @@ test("客诉台账、履约风险和系统待办合并为一条客诉，已关�
   const [verification] = tasks({ complaints:[item], complaintVerifications:[assigned] });
   assert.equal(verification.verificationAction,true);
   assert.equal(verification.assignee,"lin");
-  assert.equal(verification.label,"待验证");
+  assert.equal(verification.label,"待客户确认");
   assert.equal(tasks({ complaintVerifications:[assigned] }).length,1);
 });
 
