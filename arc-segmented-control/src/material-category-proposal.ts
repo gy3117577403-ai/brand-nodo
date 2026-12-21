@@ -61,7 +61,7 @@ const proposal: Group[] = [
   { name: "资料盒", members: [
     ["accessory", "JN-ATT-010", "A3 · 碳钢", "A3 资料盒", "A3 资料盒（碳钢）"],
     ["accessory", "JN-ATT-011", "A4 · 碳钢", "A4 资料盒", "A4 资料盒（碳钢）"],
-    ["accessory", "FJ.A4", "270 × 230 × 30 mm · 冷轧板", "A4 资料盒（图纸版）"],
+    ["accessory", "FJ.A4", "270 × 230 × 30 mm · 冷轧板", "A4 资料盒"],
   ] },
   { name: "面板", members: [
     ["accessory", "FJ.AE.1UMB", "498 × 69 × 10 mm", "1U 面板"],
