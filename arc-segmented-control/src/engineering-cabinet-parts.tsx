@@ -56,7 +56,7 @@ export function CabinetParts({ localTrial,onTrial, onLocateFix, model, items, st
 
   function openPicker(kind: ModelKind, replace?: CabinetPart) {
     setSelection(null);
-    setPicking({ kind, replaceId: replace?.id, sequence: ++sequence.current });
+    setPicking({ kind, replaceId: replace?.id, sequence: ++sequence.current, forCabinet: true });
   }
 
   function applyChoice(kind: ModelKind, choice: PricePart, fitting:Definition|undefined, catalog:PriceRecord[]) {

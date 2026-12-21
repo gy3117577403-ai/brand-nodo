@@ -14,7 +14,7 @@ import { Box } from "lucide-react";
 import { partLabels } from "./part-labels";
 
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
-export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: number };
+export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: number; forCabinet?: boolean };
 
 export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose, addLabel }: {
   picking?: MaterialPicking; context?: ModelContext; productUnit: string; addLabel?: string;
@@ -25,8 +25,8 @@ export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClos
     context={context} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} addLabel={addLabel} />;
 }
 
-function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, afterClose, addLabel = "加入清单" }: {
-  kind: ModelKind; initial?: PricePart; visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
+function MaterialChooser({ kind, initial, forCabinet, visible, context, productUnit, onAdd, afterClose, addLabel = "加入清单" }: MaterialPicking & {
+  visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart, fitting:PriceRecord["fitting"], items:PriceRecord[]) => void; afterClose: () => void;
 }) {
   const catalog = usePriceCatalog(kind, context ?? {});
@@ -90,7 +90,8 @@ function MaterialChooser({ kind, initial, visible, context, productUnit, onAdd, 
     }}
     onCloseAutoFocus={(event) => { event.preventDefault(); afterClose(); }}>
     <div className="price-pick-results" ref={scroller} hidden={Boolean(item)}>
-      <PriceCatalog kind={kind} data={catalog} onOpen={open} />
+      <PriceCatalog kind={kind} data={catalog} onOpen={open}
+        cabinetPicker={forCabinet ? { selectedId: choice?.id } : undefined} />
     </div>
     {item && <>
       <div className="price-pick-header">

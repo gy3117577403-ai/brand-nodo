@@ -436,6 +436,37 @@
 .price-pick-results { max-height: 66vh; padding: 0 3px 8px; overflow: auto; scrollbar-width: thin; }
 .price-pick-results .price-toolbar { margin-top: 4px; }
 .price-pick-results .price-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.price-pick-results .pc-grid-poster { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; }
+.price-pick-list {
+  --md-ink: var(--foreground);
+  --md-dim: var(--text-secondary);
+  --md-rule: color-mix(in oklab, var(--border) 68%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: clip;
+  background: var(--surface);
+  font-size: 13px;
+}
+.price-pick-list .price-table { min-width: 0; table-layout: fixed; }
+.price-pick-list .price-table th { position: sticky; top: 0; z-index: 1; }
+.price-pick-list th:first-child { width: 35%; }
+.price-pick-list th:last-child { width: 27%; }
+.price-pick-list th:nth-child(3):not(:last-child) { width: 16%; }
+.price-pick-list .price-table td { height: 54px; padding-block: 6px; overflow-wrap: anywhere; }
+.price-pick-list .md-item button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.price-pick-list .price-table-row:has([data-selected]) {
+  background: color-mix(in oklab, var(--focus) 9%, var(--surface));
+  box-shadow: inset 3px 0 var(--focus);
+}
+@media (max-width: 620px) {
+  .price-pick-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .price-pick-list :is(.price-table, tbody) { display: block; }
+  .price-pick-list .price-table-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 10px 12px; }
+  .price-pick-list .price-table-row + tr { border-top: 1px solid var(--border); }
+  .price-pick-list .price-table td { height: auto; padding: 0; border: 0; min-width: 0; }
+  .price-pick-list td:first-child { flex: 1 0 100%; }
+  .price-pick-list td:nth-child(2) { flex: 1 0 55%; color: var(--text-secondary); }
+}
 .price-pick-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .price-pick-footer {
   display: flex;

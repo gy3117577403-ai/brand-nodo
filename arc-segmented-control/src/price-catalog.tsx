@@ -2,6 +2,8 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
+import { Identity } from "./price-list-cells";
+import { GridPoster, Preview, posterKey } from "./mount-directory-parts";
 import { recent } from "./workspace-snapshot";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
@@ -79,6 +81,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
 export type CatalogProps = {
   kind: PriceKind;
   data: ReturnType<typeof usePriceCatalog>;
+  cabinetPicker?: { selectedId?: string };
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
   onCreate?: (element: HTMLElement) => void;
   toolbarHost?: HTMLDivElement | null;
@@ -112,10 +115,10 @@ export function PriceCatalog(props: CatalogProps) {
   return <OriginalCatalog {...props} />;
 }
 
-function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogProps) {
+function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPicker }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
-  const [mode, setMode] = useState<"grid" | "list">("grid");
+  const [mode, setMode] = useState<"grid" | "list">(cabinetPicker ? "list" : "grid");
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
   useEffect(() => {
@@ -192,7 +195,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
             {rows.map((item) => <Card key={item.id} className="price-card"
               title={item.name} description={[item.code, item.specification].filter(Boolean).join(" · ")}
               media={<div className="price-cover">
-                {item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
+                {cabinetPicker ? <GridPoster key={posterKey(item)} item={item}/> : item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
                   src={assetUrl(item.imageUrl)}
                   srcSet={item.image2x ? assetUrl(item.image2x) + " 2x" : undefined} /> : <Box size={30} aria-hidden="true" />}
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
@@ -208,6 +211,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
               {manager.action(item)}
             </Card>)}
           </div>
+            : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager}
+                selectedId={cabinetPicker.selectedId} open={open} />
             : <div className="price-table-wrap"><table className="price-table">
               <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>
                 {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
@@ -229,6 +234,39 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
               </tr>)}</tbody>
             </table></div>}
   </div>;
+}
+
+function CabinetPickList({rows, data, manager, selectedId, open}: {
+  rows: PriceRecord[]; data: CatalogProps["data"]; manager: ReturnType<typeof useMaterials>;
+  selectedId?: string; open: (item: PriceRecord, trigger: HTMLElement) => void;
+}) {
+  // Viewing the mesh is independent of the chooser's detail view and pending selection.
+  const [previewId, preview] = useState("");
+  const showPrice = data.items.some(item => !item.priceHidden);
+  return <>
+    <div className="pc-table price-pick-list">
+      <table className="price-table" aria-label="整柜选料">
+        <thead><tr>
+          <th scope="col">名称 / 型号</th><th scope="col">规格 / 材质</th>
+          {showPrice && <th scope="col">单价</th>}<th scope="col">适用柜型</th>
+        </tr></thead>
+        <tbody>{rows.map(item => <tr className="price-table-row" key={item.id} onClick={event => {
+          if ((event.target as Element).closest("button,a,input,label")) return;
+          const name = event.currentTarget.querySelector<HTMLButtonElement>(".md-name");
+          if (name) open(item, name);
+        }}>
+          <td><Identity row={{p:item, warnings:[]}} manager={manager} manage={false} code
+            selected={selectedId === item.id} open={open} preview={p=>preview(p.id)} /></td>
+          <td>{item.specification || "—"}
+            {!item.meshUrl && <small>{modelStatus[item.modelStatus] || "暂无三维模型"}</small>}
+          </td>
+          {showPrice && <td><UnitPrice item={item}/></td>}
+          <td><MaterialTags item={item} info={data.materialCatalog}/>{manager.badge(item)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <Preview item={rows.find(p=>p.id === previewId)} close={()=>preview("")}/>
+  </>;
 }
 
 export function ModelNavigation({ index, length, step, disabled = false }: {

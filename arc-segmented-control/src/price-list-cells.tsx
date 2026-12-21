@@ -19,7 +19,9 @@ const tones:Record<string,string>={"标配":"green","条件标配":"sky","选配
 const cabinetTones:Record<string,string>={"AE-101":"sky","AE-202":"violet",AE:"cyan",JA:"green",JE:"amber","*":"slate"};
 const palette=["sky","violet","teal","orchid","green","rose"];
 
-export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<RowProps,"info">&Detail&{code:boolean;selected:boolean}){
+export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<RowProps,"info"|"row">&Detail&{
+  row:Pick<Entry,"p"|"warnings">;code:boolean;selected:boolean;
+}){
   const {p,warnings}=row;
   const title=[p.name,p.code,p.specification].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined}>
