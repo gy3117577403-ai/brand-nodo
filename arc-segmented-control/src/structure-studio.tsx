@@ -96,9 +96,10 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
     source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,activeHoles,source.fixingPlan]);
   const {gauge,pad,studs,folded}=plan;
   const dim=sizing(spec),model=dim.suggested;
+  const board=dim.board(plan.wrap);
   const dimensions=[
     [dual?"每扇门":"门板",dim.leaf,gauge.door],["围板",dim.wrap,plan.wrap],
-    ["顶板",dim.board(plan.panel.top),plan.panel.top],["底板",dim.board(plan.panel.bottom),plan.panel.bottom],
+    ["顶板",board,plan.panel.top],["底板",board,plan.panel.bottom],
     ["安装板",[plan.width,plan.height],gauge.mount]
   ] as const;
   const seat=plan.slots[top?0:1];

@@ -70,10 +70,13 @@ def sizing(spec, wrap, panel):
         notes.append("安装板默认 2 mm，分界待核")
     if not all(low <= t <= 1.5 for t in (wrap,*panel.values())):
         notes.append("围板或顶底板超出推荐厚度，保留指定值")
+    # Both formed panels fit inside the wrap and end 0.1 mm before its rear inner face.
+    panel_width = round(w - 2 * wrap, 3)
+    panel_depth = round(d - SIZE["front"] - wrap - 0.1, 3)
     return dict(model=model, minimum=low, notes=notes,
                 leaf=[w/(2 if dual else 1)-SIZE["leafTrim"],h-SIZE["heightTrim"]],
                 wrap=[w,d-SIZE["front"],h],
-                **{k:[round(w-t,3),round(d-t-SIZE["front"],3)] for k,t in panel.items()})
+                **{k:[panel_width, panel_depth] for k in panel})
 
 
 def studs(w, h, cfg):

@@ -30,11 +30,28 @@ class ReviewTests(unittest.TestCase):
             p = core.plan(self.sheet(spec=s),{},stock=dict(top=dict(thickness=1.8),door=dict(thickness=2.2)))
             self.assertEqual(p["sizing"]["model"],model)
             self.assertEqual(p["sizing"]["leaf"],[width/2-5,544])
-            self.assertEqual(p["sizing"]["top"],[width-1.8,227.2])
+            self.assertEqual(p["panel"],dict(top=1.8,bottom=1.5))
+            for part in ("top","bottom"):
+                self.assertEqual(p["sizing"][part],[width-3,227.4])
             self.assertEqual(p["gauge"],dict(door=2.2,mount=2))
             self.assertIn("分界待核"," ".join(p["sizing"]["notes"]))
         for depth,minimum in ((249,1.2),(250,1.5)):
             self.assertEqual(core.sizing(dict(fx.SPEC,width=600,height=600,depth=depth),1.2,{})["minimum"],minimum)
+
+    def test_top_and_bottom_match_formed_drawing_dimensions(self):
+        for spec, expected in (
+            (dict(fx.SPEC, width=380, height=300, depth=210), [377,188.4]),
+            (dict(fx.SPEC, hinge="left"), [597,228.4]),
+            (dict(fx.SPEC, hinge="right"), [597,228.4]),
+            (dict(fx.DOUBLE, height=800, depth=300), [997,278.4]),
+        ):
+            with self.subTest(spec=spec):
+                dims = core.sizing(spec, 1.5, dict(top=1.5,bottom=1.5))
+                self.assertEqual(dims["top"], expected)
+                self.assertEqual(dims["bottom"], expected)
+        thin = core.sizing(fx.SPEC, 1.2, dict(top=1.5,bottom=1.8))
+        self.assertEqual(thin["top"], [597.6,228.7])
+        self.assertEqual(thin["bottom"], thin["top"])
 
     def test_copy_support_counts_and_old_row_has_no_automatic_kits(self):
         settings={cross.A:[dict(lift=0,offset=0,support=38),dict(lift=110,offset=12,support=38)]}

@@ -2001,6 +2001,21 @@ test("automatic assembly uses the reviewed box rule and the matching version onl
   assert.equal(planAssembly(data,[a4]).mounts[0].x,297.5);
 });
 
+test("AE formed top and bottom use the wrap gauge and the drawing's rear clearance",()=>{
+  for (const [cabinet,expected] of [
+    [{...spec,width:380,height:300,depth:210},[377,188.4]],
+    [{...spec,hinge:"left"},[597,228.4]],
+    [spec,[597,228.4]],
+    [{...double,height:800,depth:300},[997,278.4]]
+  ]) {
+    const plan=structureOf(cabinet);
+    assert.deepEqual(core.sizing(cabinet).board(plan.wrap),expected);
+  }
+  const mixed=structureOf(spec,{},{wrap:1.2,panel:{top:1.5,bottom:1.8}});
+  assert.deepEqual(core.sizing(spec).board(mixed.wrap),[597.6,228.7]);
+  assert.deepEqual(mixed.panel,{top:1.5,bottom:1.8});
+});
+
 test("AE width recommendations keep the middle band manual, the actual leaf and existing gauge cutoffs",()=>{
   for(const [width,expected] of [[800,"AE-101"],[801,""],[999,""],[1000,"AE-202"]])
     assert.equal(core.sizing({...spec,width}).suggested,expected);

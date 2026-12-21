@@ -10,8 +10,10 @@ export function sizing({width:w,height:h,depth:d,model}:{width:number;height:num
   const suggested:"AE-101"|"AE-202"|""=w<=size.singleMax?"AE-101":w>=size.doubleMin?"AE-202":"";
   const small=Math.max(w,h)<=size.small,dual=model==="AE-202";
   const minimum=small&&d<size.shallow?1.2:1.5;
+  // Formed top and bottom fit between the sides, with 0.1 mm at the rear of the wrap.
+  const board=(wrap:number)=>[mm(w-2*wrap),mm(d-size.front-wrap-0.1)];
   return {suggested,minimum,range:minimum===1.5?"1.5":"1.2–1.5",leaf:[w/(dual?2:1)-size.leafTrim,h-size.heightTrim],
-    wrap:[w,d-size.front,h],board:(t:number)=>[mm(w-t),mm(d-size.front-t)],recommended:{door:small?1.5:2,mount:h<size.small?2:2.5}};
+    wrap:[w,d-size.front,h],board,recommended:{door:small?1.5:2,mount:h<size.small?2:2.5}};
 }
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
 export type Pad=Pick<LinkSettings,"sealTop"|"sealBottom"|"sealX"|"sealDepth"|"sealWidth"|"sealHeight"|"sealThickness">;
