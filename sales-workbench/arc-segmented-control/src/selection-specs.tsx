@@ -124,7 +124,10 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     return ["frontDoor", f.frontDoor ? "产品目录中还没有该系列与前门的对应型号。" : "请选择前门，以确定产品编码。"];
   }
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
-  if (f.kind === "cabinet") {
+  if (f.kind === "accessory") {
+    if (!f.model.trim()) return ["model", "请填写独立附件的规格型号。"];
+    if (!/^[1-9]\d{0,7}$/.test(f.quantity.trim())) return ["quantity", "附件数量须为正整数。"];
+  } else if (f.kind === "cabinet") {
     if (f.model==="AE-101" && !["left","right"].includes(f.doorHinge)) return ["doorHinge", "请选择单开门的铰链方向。"];
     const incomplete = dimensionKeys.find(key => !isPositiveDimension(f[key]));
     if (incomplete) return [incomplete, "请按宽 × 深 × 高填写三个大于 0 的尺寸（mm）。"];

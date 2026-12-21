@@ -4478,6 +4478,149 @@
         "thumb": null
       }
     ],
-    "price_catalog": []
+    "price_catalog": [
+      {
+        "company": "nodo",
+        "id": "accessory-model-61201001",
+        "kind": "accessory",
+        "metadata": {
+          "code": "DEMO-AE-A01",
+          "name": "演示 · 安装板单发",
+          "specification": "400 × 300 × 2 mm",
+          "category": "柜内安装",
+          "unit": "件",
+          "modelCode": "",
+          "modelStatus": "",
+          "measure": "piece",
+          "effectiveFrom": "",
+          "asset": null,
+          "version": null,
+          "thumbnail": false,
+          "mesh": false,
+          "selectable": true
+        },
+        "price": null,
+        "basis": "参考价",
+        "note": "本地演示，尚未核定业务价。",
+        "revision": 1,
+        "archived": 0
+      },
+      {
+        "company": "nodo",
+        "id": "accessory-model-61201002",
+        "kind": "accessory",
+        "metadata": {
+          "code": "DEMO-AE-A02",
+          "name": "演示 · 侧板",
+          "specification": "600 × 400 × 1.5 mm",
+          "category": "柜内安装",
+          "unit": "件",
+          "modelCode": "",
+          "modelStatus": "",
+          "measure": "piece",
+          "effectiveFrom": "",
+          "asset": null,
+          "version": null,
+          "thumbnail": false,
+          "mesh": false,
+          "selectable": true
+        },
+        "price": null,
+        "basis": "参考价",
+        "note": "本地演示，尚未核定业务价。",
+        "revision": 1,
+        "archived": 0
+      },
+      {
+        "company": "nodo",
+        "id": "auxiliary-model-61201003",
+        "kind": "auxiliary",
+        "metadata": {
+          "code": "DEMO-AE-P01",
+          "name": "演示 · 柜门锁",
+          "specification": "拉手式 · 计件",
+          "category": "锁具与门控",
+          "unit": "件",
+          "modelCode": "",
+          "modelStatus": "",
+          "measure": "piece",
+          "effectiveFrom": "",
+          "asset": null,
+          "version": null,
+          "thumbnail": false,
+          "mesh": false,
+          "selectable": true
+        },
+        "price": null,
+        "basis": "参考价",
+        "note": "本地演示，尚未核定业务价。",
+        "revision": 1,
+        "archived": 0
+      },
+      {
+        "company": "nodo",
+        "id": "auxiliary-model-61201004",
+        "kind": "auxiliary",
+        "metadata": {
+          "code": "DEMO-AE-P02",
+          "name": "演示 · 门铰链",
+          "specification": "外装式 · 计件",
+          "category": "锁具与门控",
+          "unit": "件",
+          "modelCode": "",
+          "modelStatus": "",
+          "measure": "piece",
+          "effectiveFrom": "",
+          "asset": null,
+          "version": null,
+          "thumbnail": false,
+          "mesh": false,
+          "selectable": true
+        },
+        "price": null,
+        "basis": "参考价",
+        "note": "本地演示，尚未核定业务价。",
+        "revision": 1,
+        "archived": 0
+      }
+    ],
+    "material_assignments": [
+      {
+        "company": "nodo",
+        "item": "accessory-model-61201001",
+        "category": null,
+        "targets": [
+          "AE"
+        ],
+        "version": 1
+      },
+      {
+        "company": "nodo",
+        "item": "accessory-model-61201002",
+        "category": null,
+        "targets": [
+          "AE"
+        ],
+        "version": 1
+      },
+      {
+        "company": "nodo",
+        "item": "auxiliary-model-61201003",
+        "category": null,
+        "targets": [
+          "AE"
+        ],
+        "version": 1
+      },
+      {
+        "company": "nodo",
+        "item": "auxiliary-model-61201004",
+        "category": null,
+        "targets": [
+          "AE"
+        ],
+        "version": 1
+      }
+    ]
   }
 }

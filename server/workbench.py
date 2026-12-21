@@ -342,6 +342,8 @@ def register(db, header, parts):
         keys.add(key)
         numbers.add(number)
         revisions[key] = string(row.get("revisionLabel"))
+    need(not any(isinstance(row.get("selectionFields"), dict) and row["selectionFields"].get("kind") == "accessory"
+                 for row in rows), "请从柜体选型的「添加附件」中新增单独报价的附件。")
     info = {
         k: string(header.get(k), 500)
         for k in ("code", "customer", "subject", "due", "source", "owner", "company", "createdAt")
@@ -417,6 +419,8 @@ def register(db, header, parts):
 def checked_fields(data, files, confirm):
     need(isinstance(data, dict), "选型字段无效。")
     fields = {k: string(data.get(k)) for k in FIELD_NAMES}
+    if fields["kind"] == "accessory":
+        fields["accessoryFacePrice"] = string(data.get("accessoryFacePrice"), 20)
     if series := string(data.get("series"), 100):
         variant = string(data.get("variantCode"), 32)
         need((not variant and not series.startswith("JC:")) or
@@ -461,7 +465,7 @@ def checked_fields(data, files, confirm):
     else:
         need(fields["doorHinge"] in ("", "left", "right"), "请选择有效的单开门方向。")
     if confirm:
-        need(fields["kind"] in ("cabinet", "sheet", "other"), "请选择选型类别。")
+        need(fields["kind"] in ("cabinet", "sheet", "other", "accessory"), "请选择选型类别。")
         need(positive(fields["quantity"]) and fields["unit"], "请核对数量和单位。")
         if fields["kind"] == "cabinet":
             need(
@@ -475,6 +479,9 @@ def checked_fields(data, files, confirm):
                 fields["unit"] == "台" and float(fields["quantity"]).is_integer(),
                 "柜体数量按台填写正整数。",
             )
+        elif fields["kind"] == "accessory":
+            need(fields["model"], "请填写独立附件的规格型号。")
+            need(float(fields["quantity"]).is_integer(), "独立附件数量须为正整数。")
         elif fields["kind"] == "sheet":
             need(
                 fields["material"] and positive(fields["thickness"]) and fields["requirements"],
@@ -502,7 +509,12 @@ def save_line(db, qid, lid, data):
     need(status in MODES, "选型状态无效。")
     quick_review = bool(review and review["quick"])
     fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review)
+    if fields["kind"] != "cabinet":
+        guard_last_cabinet(doc["lines"], line)
     if status == "confirmed" and quick_review:
+        if fields["kind"] == "accessory":
+            need(fields["model"] and fields["unit"] and positive(fields["quantity"]) and float(fields["quantity"]).is_integer(),
+                 "请核对独立附件的规格型号、数量和单位。")
         check_sales_review_fields(fields)
     quote_remarks.set_remark(fields, data["fields"], line["fields"])
     if review:
@@ -812,6 +824,7 @@ def review_quote_sheet(qid, snapshot, round_, version, date, status):
             "key": line["key"], "name": line["name"], "quantity": float(fields["quantity"]), "unit": fields["unit"],
             "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
             "unitPriceCents": line["unitPriceCents"], "amountCents": amount, "note": fields.get("quoteRemark") or "",
+            **({"productKind": "accessory"} if fields.get("kind") == "accessory" else {}),
         })
     freight = snapshot.get("freightCents", 0)
     return {
@@ -870,6 +883,8 @@ def own_quote_review_states(db):
 
 
 def pricing_series(fields):
+    if fields.get("kind") == "accessory":
+        return "ACCESSORY"
     code = fields.get("series") or (fields.get("model") if fields.get("kind") == "cabinet" else "")
     return re.sub(r"_(?:SINGLE|DOUBLE)$", "", string(code, 100).upper())
 
@@ -889,7 +904,9 @@ def review_snapshot(doc):
     series_factors = pricing.get("seriesDiscountFactors", {})
     for line in doc["lines"]:
         series = pricing_series(line["fields"])
-        if series in series_factors or (series in quick_quote.AE_FACE_SERIES and "AE" in series_factors):
+        if series == "ACCESSORY" and not line["fields"].get("accessoryDiscountable"):
+            discounts[line["key"]] = 1
+        elif series in series_factors or (series in quick_quote.AE_FACE_SERIES and "AE" in series_factors):
             discounts[line["key"]] = saved_product_discount(pricing, line["key"], series)
     return {
         "code": doc["code"], "customer": doc["customer"],
@@ -945,7 +962,8 @@ def resubmit_quote_review(db, qid, data):
         need(generation_id and data.get("generationId") == generation_id, "请先重新生成并核对当前报价单。", 409)
     for line in doc["lines"]:
         quote_bom.guard_price(line["fields"])
-        quote_bom.require_business(quote_bom.selected(line["fields"]))
+        if line["fields"].get("kind") != "accessory":
+            quote_bom.require_business(quote_bom.selected(line["fields"]))
         if review["quick"]:
             check_sales_review_fields(line["fields"])
         else:
@@ -962,6 +980,9 @@ def require_review_editable(review):
 
 
 def check_sales_review_fields(fields):
+    if fields.get("kind") == "accessory":
+        quick_quote.standalone_accessory_price(fields)
+        return
     quote_bom.guard_price(fields)
     need(fields.get("series") in quick_quote.AE_FACE_SERIES, "请选择可核价的产品系列。")
     need(bool(fields.get("material")), "请选择材质。")
@@ -978,7 +999,8 @@ def prepared_sales_lines(db, doc, submitted, *, confirm=False):
         quote_bom.guard_price(line["fields"])
         fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted")
         quote_remarks.set_remark(fields, configuration, line["fields"])
-        fields["unit"] = "台"
+        if fields["kind"] != "accessory":
+            fields["unit"] = "台"
         check_sales_review_fields(fields)
         priced_fields = {**fields, "accessories": fields["catalogParts"].get("accessory", []),
                          "purchased": fields["catalogParts"].get("auxiliary", [])}
@@ -1036,7 +1058,10 @@ def submit_sales_review(db, qid, data):
     updated = documents(db, qid)
     need(quote_flow.review_total(updated["lines"], quote_flow.draft_freight_total(settings)) is not None, "整单报价金额无效。")
     header = json.loads(quote["header"])
-    product_discounts = {line["key"]: item["factor"] for line, item in checked}
+    product_discounts = {
+        line["key"]: item["factor"] if item["fields"]["kind"] != "accessory"
+        or item["fields"].get("accessoryDiscountable") else 1 for line, item in checked
+    }
     header["draftQuoteOutput"] = {"revision": 0, "edits": {}, **settings, "productDiscountFactors": product_discounts}
     snapshot = review_snapshot({**updated, "draftQuoteOutput": header["draftQuoteOutput"]})
     header["salesApprovalFlow"] = True
@@ -1098,7 +1123,8 @@ def mark_quote_generated(db, qid, data):
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
     for line in doc["lines"]:
         quote_bom.guard_price(line["fields"])
-        quote_bom.require_business(quote_bom.selected(line["fields"]))
+        if line["fields"].get("kind") != "accessory":
+            quote_bom.require_business(quote_bom.selected(line["fields"]))
     revisions = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
     output_revision = doc.get("draftQuoteOutput", {}).get("revision", 0)
     rows = data.get("lines")
@@ -1208,7 +1234,12 @@ def line_seed(row, number):
 
 def insert_draft_line(db, qid, key, seed, configuration=None):
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
-    if configuration and "catalogParts" in configuration:
+    if fields["kind"] == "accessory":
+        seed["standaloneAccessory"] = True
+        need(positive(fields["quantity"]) and float(fields["quantity"]).is_integer() and fields["unit"],
+             "请填写有效的附件数量和单位。")
+        fields = standalone_accessory_selection(db, {"fields": {}}, fields, configuration)
+    elif configuration and "catalogParts" in configuration:
         fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {}, cabinet=fields)
     quote_remarks.set_remark(fields, configuration or {}, {})
     db.execute(
@@ -1272,9 +1303,12 @@ def change_product(db, qid, data):
     line = lines[index]
     action = data.get("action")
     if action == "copy":
+        if line["fields"].get("kind") == "accessory":
+            need(any(item["fields"].get("kind") == "cabinet" for item in lines), "请先添加柜体，再复制独立附件。", 409)
         need(len(keys) < 1000, "本报价最多支持 1000 项产品。")
         keys.insert(index + 1, copy_product(db, qid, line, data))
     elif action == "delete":
+        guard_last_cabinet(lines, line)
         need(not line.get("engineering"), "该产品已有技术交接记录，不能删除。", 409)
         db.execute("DELETE FROM files WHERE quote_id=? AND line_id=?", (qid, key))
         db.execute("DELETE FROM lines WHERE quote_id=? AND id=?", (qid, key))
@@ -1294,8 +1328,24 @@ def change_product(db, qid, data):
     return documents(db, qid)
 
 
+def guard_last_cabinet(lines, line):
+    if line["fields"].get("kind") == "cabinet":
+        need(any(item["key"] != line["key"] and item["fields"].get("kind") == "cabinet" for item in lines)
+             or not any(item["fields"].get("kind") == "accessory" for item in lines),
+             "报价中还有单独报价的附件，请保留至少一个柜体。", 409)
+
+
+def append_accessory(data):
+    fields = data.get("selectionFields")
+    if fields is None:
+        return False
+    need(isinstance(fields, dict) and fields.get("kind") == "accessory", "新增附件的选型资料格式无效。")
+    return True
+
+
 def append_product(db, qid, data):
-    record(db, qid)
+    quote = record(db, qid)
+    need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
     review = latest_review(db, qid)
     need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
     key = uid(data.get("key"))
@@ -1304,7 +1354,8 @@ def append_product(db, qid, data):
         old_seed = json.loads(existing["seed"])
         retry_seed = line_seed(data, existing["ordinal"])
         need(
-            all(old_seed[field] == retry_seed[field] for field in ("name", "quantity", "unit")),
+            all(old_seed[field] == retry_seed[field] for field in ("name", "quantity", "unit"))
+            and old_seed.get("standaloneAccessory", False) == append_accessory(data),
             "该产品已保存，请刷新后再添加。", 409,
         )
         return documents(db, qid)
@@ -1316,13 +1367,61 @@ def append_product(db, qid, data):
         "SELECT COUNT(*), COALESCE(MAX(ordinal), 0) FROM lines WHERE quote_id=?", (qid,)
     ).fetchone()
     need(count < 1000, "本报价最多支持 1000 项产品。")
-    insert_draft_line(db, qid, key, line_seed(data, last + 1))
+    seed = line_seed(data, last + 1)
+    if append_accessory(data):
+        source = data.get("cabinetSource")
+        need(isinstance(source, dict), "请从柜体选型的「添加附件」中新增单独报价的附件。")
+        cabinet_id = uid(source.get("key"))
+        cabinet = next((line for line in documents(db, qid)["lines"] if line["key"] == cabinet_id), None)
+        need(cabinet and type(source.get("revision")) is int and source["revision"] == cabinet["revision"],
+             "柜体明细已变化，请重新载入。", 409)
+        if cabinet["fields"].get("kind") != "cabinet":
+            draft = source.get("fields")
+            need(isinstance(draft, dict) and draft.get("kind") == "cabinet",
+                 "请先选择柜体系列，再添加单独报价的附件。", 409)
+            save_line(db, qid, cabinet_id, {"fields": draft, "revision": source["revision"], "status": "draft"})
+        fields = {**data["selectionFields"], "quantity": seed["quantity"], "unit": seed["unit"]}
+        insert_draft_line(db, qid, key, seed, fields)
+    else:
+        insert_draft_line(db, qid, key, seed)
     invalidate_generated_sheet(db, qid)
     return documents(db, qid)
 
 
+def standalone_accessory_selection(db, line, fields, data):
+    picks = price_library.quote_picks(
+        db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {})
+    )
+    parts = [part for items in picks.values() for part in items]
+    need(len(parts) <= 1 and all(part["perUnit"] == 1 for part in parts),
+         "独立附件每行只能选择一个目录规格。")
+    fields["catalogParts"] = picks
+    fields["accessoryDiscountable"] = False
+    fields["accessoryCatalogPriced"] = False
+    if parts:
+        part = parts[0]
+        need(fields["unit"] == part["unit"] and fields["model"] == (part["specification"] or part["code"] or part["name"]),
+             "目录件按所选型号的规格和单位取价。定制规格请填写已核定的面价。")
+        record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
+                            (COMPANY, part["id"])).fetchone()
+        category = json.loads(record["metadata"]).get("category", "") if record else ""
+        description = " ".join((category, part["name"], part["code"]))
+        fields["accessoryDiscountable"] = (
+            category != "其他附件" and "安装板单发" not in description and "填充安装板" not in description
+            and "门安装条" not in description and any(token in description for token in quick_quote.DISCOUNTED_ACCESSORIES)
+        )
+        fields["accessoryCatalogPriced"] = part["basis"] == "业务价" and part["price"] is not None
+        if fields["accessoryCatalogPriced"]:
+            fields["accessoryFacePrice"] = ""
+    return fields
+
+
 def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
+    need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
+         "请从柜体选型的「添加附件」中新增单独报价的附件。")
+    if fields["kind"] == "accessory":
+        return standalone_accessory_selection(db, line, fields, data)
     if line["fields"].get("materialBom") and quote_bom.ae(fields):
         fields["catalogParts"] = line["fields"].get("catalogParts", {})
     else:
@@ -1483,7 +1582,8 @@ def save_quote_output(db, qid, data):
     if edits:
         for line in doc["lines"]:
             quote_bom.guard_price(line["fields"])
-            quote_bom.require_business(quote_bom.selected(line["fields"]))
+            if line["fields"].get("kind") != "accessory":
+                quote_bom.require_business(quote_bom.selected(line["fields"]))
         lines = {line["key"]: line for line in doc["lines"]}
         keys = set()
         for edit in edits:
@@ -1570,12 +1670,16 @@ def calculate_quote(db, qid, data):
 def calculate_sales_price(db, qid, data):
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
-    checked = list(calculation_rows(doc, data.get("lines")))
-    for line, item in checked:
+    checked = []
+    for line, item in calculation_rows(doc, data.get("lines")):
         quote_bom.guard_price(line["fields"])
         fields = item.get("fields")
         need(isinstance(fields, dict), "请检查选型明细。")
-        quote_bom.guard_price(dict(fields, kind="cabinet"))
+        if line["fields"].get("kind") == "accessory" or fields.get("kind") == "accessory":
+            fields = selection_fields(db, qid, line, fields, True, bind=False)
+        else:
+            quote_bom.guard_price(dict(fields, kind="cabinet"))
+        checked.append((line, {**item, "fields": fields}))
     return quick_quote.calculate_sales(db, COMPANY, checked)
 
 
@@ -1706,6 +1810,7 @@ def save_official_quote(db, quote, snapshot, number, at):
             "quantity": fields["quantity"], "unit": fields["unit"], "unitPriceCents": line["unitPriceCents"],
             "note": fields.get("quoteRemark") if "quoteRemark" in fields else quote_remarks.configuration_remark(fields),
             "fileId": original.get("id"), "drawing": original.get("name"), "revision": original.get("revisionLabel"),
+            **({"productKind": "accessory"} if fields.get("kind") == "accessory" else {}),
         })
     approved = {"schemaVersion": 1, "versions": [{
         "quoteId": qid, "number": number, "customer": snapshot["customer"], "subject": header.get("subject") or quote["code"],

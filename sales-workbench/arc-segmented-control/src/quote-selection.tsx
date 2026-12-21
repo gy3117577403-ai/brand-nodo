@@ -29,12 +29,13 @@ import { isAE, type TrialItem } from "./fitting-layout";
 import { modelKinds } from "./price-library-api";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { sendToCosting } from "./selection-api";
-import { QuoteMaterials } from "./quote-materials";
+import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coefficients";
 import { QuoteProductList } from "./quote-product-list";
 import { QuoteProductEntry } from "./quote-product-editors";
+import { QuoteAccessorySpecs } from "./quote-accessory-specs";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
 import { mergedSeries, selectedSeries, seriesLabel } from "./product-series";
 import {
@@ -130,6 +131,7 @@ type Props = {
 type DialogMode = "files" | "replace" | "associate" | null;
 type Calculation<T extends SalesPriceResult> = { signature: string; result: T; reviewRound?: number };
 function quoteProductSeries(fields: Specs) {
+  if (fields.kind === "accessory") return "";
   const raw = fields.series || (fields.kind === "cabinet" ? fields.model : "");
   const series = raw.trim().toUpperCase().replace(/_(SINGLE|DOUBLE)$/, "");
   if (fields.series || mergedSeries(series) === "AE") return series;
@@ -137,10 +139,21 @@ function quoteProductSeries(fields: Specs) {
 }
 
 function quotePricingGroup(fields: Specs) {
-  return mergedSeries(quoteProductSeries(fields));
+  return fields.kind === "accessory" ? "ACCESSORY" : mergedSeries(quoteProductSeries(fields));
 }
 
 function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
+  if (fields.kind === "accessory") {
+    const catalogParts = Object.fromEntries((["accessory", "auxiliary"] as const).flatMap(kind => {
+      const items = fields.catalogParts?.[kind];
+      return items?.length ? [[kind, items.map(({ id, revision, perUnit }) => ({ id, revision, perUnit }))]] : [];
+    }));
+    return {
+      kind: "accessory", quantity: fields.quantity.trim(), unit: fields.unit.trim(), model: fields.model.trim(),
+      material: fields.material.trim(), width: "", height: "", depth: "", extras: [], catalogParts,
+      accessoryFacePrice: (fields.accessoryFacePrice ?? "").trim(),
+    };
+  }
   return {
     series: quoteProductSeries(fields),
     quantity: fields.quantity,
@@ -156,7 +169,8 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
 }
 
 function quoteSalesSignature(lines: SalesPriceLine[], audit?: SalesPriceResult["priceAudit"]) {
-  return JSON.stringify(lines.map(({ key, fields, factor }) => ({ key, fields, factor: audit?.[key]?.factor ?? factor })));
+  return JSON.stringify(lines.map(({ key, fields, factor }) =>
+    ({ key, fields, factor: fields.kind === "accessory" ? factor : audit?.[key]?.factor ?? factor })));
 }
 
 function priceInCents(value: string) {
@@ -492,7 +506,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const pending = edits[item.key]?.fields;
     if (pending) return withCabinetUnit(pending);
     const fields = withCabinetUnit(item.fields);
-    return fields.thickness?.trim() ? fields : { ...fields, thickness: "1.5" };
+    return fields.kind === "accessory" || fields.thickness?.trim() ? fields : { ...fields, thickness: "1.5" };
   }
   const f = selectionFields(line);
   const unitPrice = buffer?.unitPrice ?? (line.unitPriceCents === undefined ? "" : (line.unitPriceCents / 100).toFixed(2));
@@ -514,13 +528,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const savedProductDiscount = (productKey: string) => discountSettings?.productDiscountFactors?.[productKey]
     ?? discountSettings?.discountFactor;
   const previousDiscount = (item: (typeof calculationLines)[number]) =>
-    savedSeriesDiscount(quoteProductSeries(item.fields)) ?? savedProductDiscount(item.key) ?? inheritedFactors?.get(item.key);
+    savedSeriesDiscount(quotePricingGroup(item.fields)) ?? savedSeriesDiscount(quoteProductSeries(item.fields))
+      ?? savedProductDiscount(item.key) ?? inheritedFactors?.get(item.key);
   const productsBySeries = new Map<string, { label: string; count: number; factors: Set<number> }>();
   for (const item of calculationLines) {
     const series = quotePricingGroup(item.fields);
     if (!series) continue;
     const option = selectedSeries(item.fields);
-    const label = option && option.label !== series ? option.label : series + " 系列";
+    const label = series === "ACCESSORY" ? "独立附件（适用类别）" : option && option.label !== series ? option.label : series + " 系列";
     const group = productsBySeries.get(series) ?? { label, count: 0, factors: new Set<number>() };
     group.count++;
     const factor = previousDiscount(item);
@@ -619,10 +634,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       id: item.key, number: item.number, name: finalLine.name, specification: finalLine.specification,
       materialName: item.fields.kind === "cabinet" ? "柜体" : undefined,
       material: item.fields.material, unit: finalLine.unit, quantity: finalLine.quantity,
+      type: item.fields.kind === "accessory" ? "独立附件" : undefined,
       unitPrice: finalLine.unitPriceCents / 100, amount: finalLine.amountCents / 100, discountFactor,
     };
     const priced = review ? undefined : quoteLines?.find(row => row.id === item.key);
-    if (priced) return { ...priced, number: item.number, name: item.name, discountFactor,
+    if (priced) return { ...priced, number: item.number, name: item.name,
+      discountFactor: item.fields.kind === "accessory" && priced.discount === false ? 1 : discountFactor,
       materialName: item.fields.kind === "cabinet" ? "柜体" : undefined };
     const fields = item.key === line.key ? f : item.fields;
     const sizes = [fields.width, fields.depth, fields.height];
@@ -632,9 +649,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       ? outputEdits?.[item.key]?.unitPriceCents ?? item.unitPriceCents : priceInCents(pendingPrice);
     return {
       id: item.key, number: item.number, name: item.name, materialName: fields.kind === "cabinet" ? "柜体" : undefined,
-      specification: sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined,
+      specification: fields.kind === "accessory" ? fields.model : sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined,
       material: fields.material || item.material, unit: fields.unit || item.unit,
-      quantity: fields.quantity || item.quantity, type: productDiscountType(fields, item.name)?.label, discountFactor,
+      quantity: fields.quantity || item.quantity, type: fields.kind === "accessory" ? "独立附件"
+        : productDiscountType(fields, item.name)?.label, discountFactor,
       unitPrice: price === undefined ? undefined : price / 100,
       amount: price !== undefined && Number.isFinite(quantity) && quantity > 0
         ? Math.round(price * quantity) / 100 : undefined,
@@ -724,12 +742,13 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         key: item.key, revision: item.revision, name: item.name, specification: row.specification ?? "",
         quantity, unit: row.unit, unitPriceCents: override?.unitPriceCents ?? Math.round(amountCents / quantity), amountCents, note,
         componentPrices: override?.componentPrices,
+        productKind: fields.kind,
       };
     }));
     if (alive.current) setCalculation({ signature: quoteSalesSignature(salesLines, checked.priceAudit), result: checked });
     return { quoteId: id, code: doc.code, customer: doc.customer, version: "未送审", freightCents,
       productFreightCents: savedProductFreight,
-      productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, factor])),
+      productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
       amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines, priceAudit: checked.priceAudit ?? {} };
   }
 
@@ -812,7 +831,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     }
     for (const [index, item] of calculationLines.entries()) {
       const series = salesLines[index].fields.series?.replace(/_(SINGLE|DOUBLE)$/, "");
-      if (mergedSeries(series ?? "") !== "AE") {
+      if (item.fields.kind !== "accessory" && mergedSeries(series ?? "") !== "AE") {
         showConfigurationIssue(item, "kind", series ? "当前核算支持 AE，请核对产品系列。" : "请选择产品系列。");
         return;
       }
@@ -918,6 +937,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const editableProducts = !readOnly && !approved && !awaitingReview && !doc.hasOfficialVersion &&
     doc.lines.every(item => !item.receipt && (revising || item.status !== "submitted"));
   const productBusy = busy || calculating;
+  const canAddStandaloneAccessory = editableProducts && !locked && f.kind === "cabinet";
+  const hasCabinetAttachmentPicker = f.kind !== "accessory" && !isBound(f) && (!line.fields.materialBom || f.detachBom);
+  const deletingLastCabinet = line.fields.kind === "cabinet" &&
+    !doc.lines.some(item => item.key !== line.key && item.fields.kind === "cabinet") &&
+    doc.lines.some(item => item.fields.kind === "accessory");
   function resetPricing() {
     setCalculation(null);
     setLegacyCalculation(null);
@@ -966,6 +990,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       const next = await appendQuoteProduct(id, product);
       if (!alive.current) return;
       resetPricing();
+      if (product.cabinetSource?.fields) forget(product.cabinetSource.key);
       setDoc(next);
       onChanged(next, true);
       choose(product.key);
@@ -976,6 +1001,28 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       if (alive.current) setBusy(false);
     }
   }
+  async function addStandaloneAccessory(accessory: StandaloneAccessory) {
+    if (!editableProducts || productBusy || f.kind !== "cabinet") {
+      throw new Error("当前柜体暂不能新增单独报价的附件。");
+    }
+    const { key, name, specification, quantity, unit, catalogParts } = accessory;
+    const selectionFields: Specs = {
+      kind: "accessory", model: specification, quantity, unit, catalogParts,
+      material: "", thickness: "", finish: "", color: "", frontDoor: "", rearDoor: "",
+      width: "", depth: "", height: "", requirements: "", drawingNo: "", baseHeight: "",
+      doorHinge: "", structure: "", extras: [], evidence: {},
+    };
+    await addProduct({
+      key, name, quantity, unit, selectionFields,
+      cabinetSource: {
+        key: line.key, revision: buffer?.revision ?? line.revision,
+        ...(line.fields.kind !== "cabinet" ? { fields: f } : {}),
+      },
+    });
+    requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
+      ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true }));
+  }
+
   async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void) {
     if (busy) return;
     setBusy(true);
@@ -1234,7 +1281,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {problem && error && <p className="quote-pricing-message" role="alert">{error}</p>}
-        {locked ? (
+        {f.kind === "accessory" && !locked ? (
+          <fieldset disabled={busy}><QuoteAccessorySpecs key={line.key} quoteId={id} lineId={line.key}
+            fields={f} onChange={edit} /></fieldset>
+        ) : locked ? (
           <div className="sel-read">
             {awaitingReview && <p><FileCheck2 size={16} />已提交销售主管审核</p>}
             <dl>
@@ -1245,6 +1295,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                     <MapPin size={13} />
                   </button>)}</dd>
               </div>}
+              {f.kind === "accessory" && <>
+                <div><dt>规格型号</dt><dd>{f.model || "—"}</dd></div>
+                <div><dt>单位</dt><dd>{f.unit || "—"}</dd></div>
+                {f.requirements && <div><dt>加工要求</dt><dd>{f.requirements}</dd></div>}
+              </>}
               {(Object.keys(labels) as SpecKey[]).filter(key => Boolean(f[key]) &&
                 !["unit", "drawingNo", "structure", "baseHeight", "model"].includes(key) &&
                 !(key === "requirements" && f.kind !== "sheet") &&
@@ -1274,15 +1329,17 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             />
           </fieldset>
         )}
-        <QuoteBom key={"bom-"+line.key} quote={id} fields={f} line={line} disabled={busy} edit={edit}
+        {f.kind !== "accessory" && <QuoteBom key={"bom-"+line.key} quote={id} fields={f} line={line} disabled={busy} edit={edit}
           locked={locked||!!review||!!line.engineering&&["pending","working","supplement"].includes(line.engineering.state)}
           unsaved={!!buffer} confirm={()=>store("confirmed")} fit={items=>setPreviewLine({key:line.key,items})}
-          send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>
-        {!isBound(f)&&(!line.fields.materialBom||f.detachBom)&&<QuoteMaterials key={"materials-"+line.key}
-          onPreview={isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
-          parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
-          base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
-          onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
+          send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>}
+        {(hasCabinetAttachmentPicker || canAddStandaloneAccessory) && <QuoteMaterials key={"materials-"+line.key}
+          onPreview={hasCabinetAttachmentPicker && isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
+          parts={hasCabinetAttachmentPicker ? f.catalogParts : undefined}
+          context={{ quote: id, line: line.key, model: f.model, series: f.series }}
+          base={f.unit || line.unit || "台"} disabled={productBusy} openAccessoryInitially={openAccessory}
+          onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
+          onChange={locked || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
           </TabsContent>
           <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>
             <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients key={id} ref={coefficientEditor} quoteId={id} finish={f.finish} lineKey={line.key} /></fieldset>
@@ -1419,9 +1476,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         )}
       </div>
       <div className="sel-workspace sel-workspace-with-products">
-        <aside className="sel-product-rail" aria-label="报价产品">
+        <aside className="sel-product-rail" aria-label="产品">
           <header>
-            <h2 ref={productsHeading} tabIndex={-1}>报价产品</h2>
+            <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
             <span className="sel-muted">{doc.lines.length} 项</span>
             {editableProducts && <div className="quote-product-tools">
               <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
@@ -1429,8 +1486,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
                 disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
               <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
-                title={line.engineering ? "已有技术交接记录，不能删除" : "删除「" + line.name + "」"}
-                disabled={productBusy || Boolean(line.engineering)}
+                title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
+                  ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
+                disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
                 onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
             </div>}
           </header>

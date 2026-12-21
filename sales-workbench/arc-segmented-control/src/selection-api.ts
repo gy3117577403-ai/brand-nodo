@@ -38,6 +38,8 @@ export type SpecKey =
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   variantCode?: string;
+  accessoryFacePrice?: string;
+  accessoryCatalogPriced?: boolean;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;
   extras: { name: string; perUnit: number }[];
@@ -153,7 +155,7 @@ export const statusNames: Record<LineStatus, string> = {
   missing: "待补件",
   submitted: "已确认",
 };
-export const kindNames: Record<string, string> = { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品" };
+export const kindNames: Record<string, string> = { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品", accessory: "独立附件" };
 export const workspaceApiOrigin = location.origin === "http://127.0.0.1:53251" ? "http://127.0.0.1:53252" : location.origin;
 const origin = workspaceApiOrigin;
 const base = origin + "/api/selection";
@@ -282,7 +284,10 @@ export async function replaceDraftDrawing(id: string, replaced: Original, file: 
   return sendDraftDrawing(id, file, { id: replaced.id, revisionLabel });
 }
 export const costingReceipts = () => request<Receipt[]>("/inbox");
-export interface NewQuoteProduct { key: string; name: string; quantity: string; unit: string }
+export interface NewQuoteProduct {
+  key: string; name: string; quantity: string; unit: string; selectionFields?: Specs;
+  cabinetSource?: { key: string; revision: number; fields?: Specs };
+}
 export type ProductAction = { key: string } & (
   | { action: "copy"; fields: Specs }
   | { action: "delete" }
@@ -388,6 +393,11 @@ export type SalesPriceLine = {
   factor: number;
   fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
     model?: string;
+    kind?: string;
+    unit?: string;
+    accessoryFacePrice?: string;
+    catalogParts?: Partial<Record<keyof QuoteParts,
+      Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[]>>;
     accessories?: Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[];
     purchased?: Pick<NonNullable<QuoteParts["auxiliary"]>[number], "id" | "revision" | "perUnit">[];
   };

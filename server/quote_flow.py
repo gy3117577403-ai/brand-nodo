@@ -136,7 +136,7 @@ def current_time():
 
 def cabinet_quantity(fields):
     """Count classified cabinet lines with recorded quantities."""
-    if not fields or any(field.get("kind") not in {"cabinet", "sheet", "other"} for field in fields):
+    if not fields or any(field.get("kind") not in {"cabinet", "sheet", "other", "accessory"} for field in fields):
         return None
     total = Decimal(0)
     for field in fields:
@@ -234,6 +234,7 @@ def snapshot_line(db, quote_id, line, notes):
         "quantity": float(quantity), "unit": required_text(line.get("unit"), 24, "计量单位"),
         "unitPriceCents": price, "amountCents": amount, "drawing": drawing,
         "revision": string(line.get("revision"), 80), "fileId": file_id,
+        **({"productKind": "accessory"} if line.get("productKind") == "accessory" else {}),
         **({"note": string(note, MAX_REMARK_LENGTH)} if note is not None else {}),
     }
 
@@ -697,6 +698,8 @@ def sales_order_line(item):
     for field in ("code", "specification", "material", "color", "packaging", "unit", "due", "drawingVersion", "erpCode", "note"):
         if field in item:
             line[field] = string(item[field], 1000 if field == "note" else 200)
+    if item.get("sourceQuoteLineId"):
+        line["sourceQuoteLineId"] = uid(item["sourceQuoteLineId"])
     for field in ("originalQuantity", "cancelledQuantity", "quantity"):
         if field in item:
             value = item[field]
@@ -868,7 +871,7 @@ def convert_to_sales_order(db, company, owner, version_id, data):
         freight += product_freight.get(line_id, 0)
         lines.append({
             **{key: line[key] for key in ("name", "specification", "unit", "unitPriceCents")},
-            "quantity": quantity, "amountCents": int(amount),
+            "quantity": quantity, "amountCents": int(amount), "sourceQuoteLineId": line_id,
             **({"drawingVersion": line["revision"]} if line.get("revision") else {}),
         })
     if order_id is None:

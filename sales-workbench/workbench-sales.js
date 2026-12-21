@@ -1625,8 +1625,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const header = table.tHead.rows[0];
     const body = table.tBodies[0];
     outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete;
-    outputAudit.querySelector("#sales-output-audit-edit-hint").hidden =
-      !outputEditors.some(({ line }) => sheet.priceAudit?.[line.key]);
+    const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
+    const audits = outputEditors.map(({ line }) => sheet.priceAudit?.[line.key]).filter(Boolean);
+    hint.hidden = !audits.length;
+    hint.textContent = audits.some(audit => audit.standalone)
+      ? "按单件金额修改核价分项，系统会重新计算折后单价。"
+      : "柜体和自制件按每台金额填写。修改后会重新计算折后单价。";
     table.style.setProperty("--audit-products", headings.length);
     while (header.cells.length > 1) header.deleteCell(-1);
     for (const name of headings) {
@@ -1672,7 +1676,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   function showGeneratedQuote(version, draft, reveal = true) {
     version = { ...version, lines: version.lines.map(line => ({
-      ...line, specification: line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
+      ...line, specification: line.productKind === "accessory" ? line.specification
+        : line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
     })) };
     outputSheet = version;
     outputEditors = [];

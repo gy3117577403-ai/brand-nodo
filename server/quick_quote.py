@@ -15,6 +15,7 @@ DIMENSIONS = (("width", "宽度"), ("height", "高度"), ("depth", "深度"))
 DECIMAL = re.compile(r"[0-9]{1,8}(?:\.[0-9]{1,8})?")
 CENT = Decimal("0.01")
 FACE_PRECISION = Decimal("0.000001")
+ACCESSORY_FACE_PRICE = re.compile(r"(?:[0-9]{1,9}(?:\.[0-9]{1,2})?|\.[0-9]{1,2})")
 DISCOUNTED_ACCESSORIES = ("底座", "侧板", "安装板", "填充板", "内门", "玻璃门", "通风顶罩", "防雨顶", "分段板", "无孔承板", "有孔承板")
 
 
@@ -68,6 +69,31 @@ def attachment_groups(db, company, line, fields, factor):
         yield part, unit, per_unit, eligible, money(money(unit * factor) * per_unit) if eligible else money(unit * per_unit)
 
 
+def standalone_accessory_price(fields):
+    parts = [part for items in fields.get("catalogParts", {}).values() for part in items]
+    if parts:
+        need(len(parts) == 1, "独立附件每行只能选择一个目录规格。")
+        if parts[0]["basis"] == "业务价" and parts[0]["price"] is not None:
+            return money(Decimal(parts[0]["price"]))
+    raw = fields.get("accessoryFacePrice", "")
+    need(ACCESSORY_FACE_PRICE.fullmatch(raw), "请填写独立附件的销售面价单价，最多保留两位小数。")
+    return money(Decimal(raw))
+
+
+def standalone_quote_row(line, fields, factor):
+    quantity = positive_field(fields, "quantity", "数量")
+    need(quantity == int(quantity), "独立附件数量须为正整数。")
+    need(fields["model"] and fields["unit"], "请填写独立附件的规格型号和单位。")
+    face = standalone_accessory_price(fields)
+    discountable = fields.get("accessoryDiscountable", False)
+    subtotal = money(face * Decimal(str(factor))) * quantity if discountable else face * quantity
+    need(subtotal * 100 <= 9_007_199_254_740_991, "附件金额超出可保存范围。")
+    return subtotal, dict(id=line["key"], number=line["number"], name=line["name"],
+                          specification=fields["model"], material=fields["material"],
+                          unit=fields["unit"], quantity=int(quantity), type="独立附件",
+                          discount=discountable, unitPrice=float(face), amount=float(subtotal))
+
+
 def component_unit_cents(audit, prices):
     factor = Decimal(str(audit["factor"]))
 
@@ -93,6 +119,19 @@ def calculate_sales(db, company, checked_rows):
         try:
             fields = item.get("fields")
             need(isinstance(fields, dict), "报价字段无效。")
+            if fields.get("kind") == "accessory":
+                subtotal, row = standalone_quote_row(line, fields, item["factor"])
+                details.append(row)
+                price_audit[line["key"]] = dict(
+                    standalone=True, cabinetCents=round(row["unitPrice"] * 100),
+                    cabinetDiscountedCents=int(subtotal * 100 / row["quantity"]),
+                    factor=item["factor"] if row["discount"] else 1, attachments=[]
+                )
+                (discounted if row["discount"] else fixed).append(
+                    dict(lineId=line["key"], name=line["name"], specification=row["specification"], amount=float(subtotal))
+                )
+                total += subtotal
+                continue
             series = string(fields.get("series"), 100).upper()
             series = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series)
             need(series, "请选择产品系列。")

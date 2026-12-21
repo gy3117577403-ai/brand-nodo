@@ -698,9 +698,12 @@ def source_drawings(c):
     originals = json.loads(c.approved or "{}").get("lines", [])
     selected = {}
     for i, line in enumerate(c.lines):
-        matches = [src for src in originals
-                   if all(line.get(k) == src.get(k) for k in ("name", "specification", "unit"))
-                   and (not line.get("drawingVersion") or line["drawingVersion"] == src.get("revision"))]
+        source_line = line.get("sourceQuoteLineId")
+        matches = [
+            src for src in originals if (not source_line or src.get("lineId") == source_line)
+            and all(line.get(k) == src.get(k) for k in ("name", "specification", "unit"))
+            and (not line.get("drawingVersion") or line["drawingVersion"] == src.get("revision"))
+        ]
         if len(matches) == 1 and matches[0].get("fileId") and matches[0].get("drawing"):
             selected[i] = matches[0]
     return selected

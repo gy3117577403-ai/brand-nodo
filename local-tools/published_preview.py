@@ -16,10 +16,11 @@ TABLES = {
     "message_posts": "seq company room author sent body mentions parent nonce checksum",
     "message_files": "company id post name size mime content thumb",
     "price_catalog": "company id kind metadata price basis note revision archived",
+    "material_assignments": "company item category targets version",
 }
 JSON_FIELDS = {
     "data", "fields", "header", "seed", "meta", "snapshot", "previous_snapshot", "submitted_snapshot",
-    "document", "pair", "mentions", "metadata",
+    "document", "pair", "mentions", "metadata", "targets",
 }
 
 
@@ -27,7 +28,9 @@ def restore(db):
     if db.execute("SELECT 1 FROM quotes LIMIT 1").fetchone() or db.execute("SELECT 1 FROM customers LIMIT 1").fetchone():
         raise ValueError("发布样例仅可用于全新的开发工作区。")
     payload = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-    if payload["schemaVersion"] != 1 or set(payload["tables"]) != TABLES.keys():
+    tables = payload["tables"]
+    required_tables = TABLES.keys() - {"material_assignments"}
+    if payload["schemaVersion"] != 1 or not required_tables <= tables.keys() <= TABLES.keys():
         raise ValueError("61201 发布样例格式不兼容。")
     people = {"member:" + row["username"]: row["id"] for row in db.execute(
         "SELECT id,username FROM office_accounts WHERE active=1"
@@ -37,7 +40,7 @@ def restore(db):
     for table, spec in TABLES.items():
         columns = spec.split()
         statement = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})"
-        for original in payload["tables"][table]:
+        for original in tables.get(table, []):
             row = substitute(original, people)
             if table == "message_rooms":
                 if row["id"] == messages.BULLETIN:
