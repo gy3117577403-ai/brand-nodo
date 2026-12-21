@@ -28,7 +28,7 @@ const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
-  localTrial?:{project:string;draft:CabinetDraft};
+  localTrial?:PickProject;
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
@@ -181,7 +181,7 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
       {activePicker && pickerProject ?
-        <CabinetSelection key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
+        <CabinetSelection key={activePicker.sequence} source={localTrial??pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
           apply={(patch,id)=>{
             pickerProject.apply(patch);
@@ -204,6 +204,7 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
   const [u, setU] = useState(String(part?.placement?.u ?? 0));
   const [v, setV] = useState(String(part?.placement?.v ?? 0));
   const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable" && !part.partId?.startsWith("fit_");
+  const fixedRoof = part?.code===outfitCodes.weld && !!part.cabinetMount;
   const amount = Number(quantity);
   const valid = amount > 0 && amount <= 10000 && (detail.unit === "米" || Number.isInteger(amount))
     && (!hasDatum || [u, v].every(value => value.trim() && Math.abs(Number(value)) <= 1000));
@@ -211,15 +212,15 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
   return <>
     <div className="eng-config-dialog-body">
       <dl className="eng-config-facts">
-        {detail.specification && <div><dt>规格</dt><dd>{detail.specification}</dd></div>}
+        {detail.specification && <div><dt>{fixedRoof?"原规格":"规格"}</dt><dd>{detail.specification}</dd></div>}
         {part?.version && <div><dt>模型版次</dt><dd>{partVersion(part.version)}</dd></div>}
-        {!editing && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}</dd></div>}
+        {(!editing||fixedRoof) && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}{fixedRoof?" · 每柜固定一套":""}</dd></div>}
         {part?.note && <div><dt>{hasDatum ? "安装位置" : "安装依据"}</dt><dd>{part.note}</dd></div>}
         {!editing && part?.placement && <div><dt>安装偏移</dt><dd>{part.placement.u} / {part.placement.v} mm</dd></div>}
       </dl>
       {editing && <>
-        <Input label={"每台用量（" + (detail.unit || "件") + "）"} type="number" min={0.001}
-          step={detail.unit === "米" ? ".001" : "1"} value={quantity} onChange={event => setQuantity(event.target.value)} />
+        {!fixedRoof && <Input label={"每台用量（" + (detail.unit || "件") + "）"} type="number" min={0.001}
+          step={detail.unit === "米" ? ".001" : "1"} value={quantity} onChange={event => setQuantity(event.target.value)} />}
         {hasDatum && <div className="eng-config-two">
           <Input label="横向偏移（mm）" type="number" value={u} onChange={event => setU(event.target.value)} />
           <Input label="纵向偏移（mm）" type="number" value={v} onChange={event => setV(event.target.value)} />
@@ -232,12 +233,12 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
     </div>
     <div className="eng-config-dialog-actions">
       {canLocate && <Button variant="ghost" size="sm" onClick={onLocate}>定位三维</Button>}
-      <Button variant="secondary" size="sm" onClick={onClose}>{editing ? "取消" : "关闭"}</Button>
-      {editing && part ? <Button variant="primary" size="sm" className="eng-primary-action" disabled={disabled || !valid}
+      <Button variant="secondary" size="sm" onClick={onClose}>{editing && !fixedRoof ? "取消" : "关闭"}</Button>
+      {editing && part && !fixedRoof ? <Button variant="primary" size="sm" className="eng-primary-action" disabled={disabled || !valid}
         onClick={() => onApply({
           ...part, perUnit: amount, placement: hasDatum && (Number(u) || Number(v)) ? { u: Number(u), v: Number(v) } : undefined,
         })}>应用到变更</Button>
-        : canRequest && <Button variant="primary" size="sm" onClick={onRequest}>申请变更</Button>}
+        : !editing && canRequest && <Button variant="primary" size="sm" onClick={onRequest}>申请变更</Button>}
     </div>
   </>;
 }

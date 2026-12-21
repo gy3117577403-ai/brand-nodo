@@ -30,20 +30,21 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
   const nav=useRef<HTMLElement>(null);
   const input=useRef<HTMLInputElement>(null);
   const words=norm(query).split(/\s+/).filter(Boolean);
-  const matches=entries.filter(({p,category,caption})=>{
-    const text=norm([category,p.name,pickerCode(p),p.modelCode,p.specification,caption].join(" "));
+  const matches=entries.filter(({p,category,caption,roofMount,local})=>{
+    const text=norm([category,p.name,pickerCode(p),p.modelCode,p.specification,caption,roofMount?"R2":local].join(" "));
     return words.every(w=>text.includes(w));
   });
   const available=matches.filter(x=>inPickPage(x,page));
   const counts=new Map<string,number>();
   if(purchase&&!query)for(const i of entries)counts.set(i.category,0);
+  if(!purchase&&page==="candidate")for(const i of matches)if(i.installed)counts.set(i.category,0);
   available.forEach(i=>counts.set(i.category,(counts.get(i.category)??0)+1));
   if(group&&!counts.has(group))counts.set(group,0);
   const rows=available.filter(i=>!group||i.category===group);
   const scopes=pages.map(([value,label])=>({value,label,accessory:<span className="cp-total">{matches.filter(r=>inPickPage(r,value)).length}</span>}));
   const all=[["",available.length] as const,...counts];
   const scope=(key:string)=>{setPage(key as PickPage);if(!purchase)category("");};
-  const withinGroup=matches.filter(e=>group&&e.category===group);
+  const alreadyInstalled=page==="candidate"&&matches.some(e=>e.installed&&(group?e.category===group:!!query));
   useEffect(()=>{if(list.current)list.current.scrollTop=0;},[page,query,group,grid]);
   useEffect(()=>{
     if(group)nav.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest"});
@@ -72,7 +73,7 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
       onClick={e=>installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
       {installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
-    const spec=[entry.local&&p.specification?"原规格 "+p.specification:p.specification,
+    const spec=[(entry.local||entry.roofMount)&&p.specification?"原规格 "+p.specification:p.specification,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
       {id}<div>{spec}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div><span>{entry.category}</span>{state}</div><footer>
@@ -113,12 +114,12 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
       <div className="cp-results" ref={list} aria-label="物料列表">
         <span className="cp-sr" role="status">{headline} · {group||"全部分类"} · {rows.length} 项</span>
         {!rows.length?<div className="cp-empty"><Search/>
-          <strong>{query?"未找到匹配的物料":purchase&&group?"「"+group+"」"+(page==="installed"?"暂无已装配件":"暂无本柜候选"):
+          <strong>{alreadyInstalled?"已装配，无需重复添加":query?"未找到匹配的物料":group?"「"+group+"」"+(page==="installed"?"暂无已装配件":"暂无本柜候选"):
             page==="installed"?"本柜尚未添加"+(purchase?"采购件":"自制件"):"没有符合当前条件的物料"}</strong>
-          {purchase&&page==="candidate"&&withinGroup.some(e=>e.installed)&&
-            <button type="button" onClick={()=>scope("installed")}>查看本类已装配件 <ArrowRight size={15}/></button>}
+          {alreadyInstalled&&
+            <button type="button" onClick={()=>setPage("installed")}>{group?"查看本类已装配件":"查看已装配件"} <ArrowRight size={15}/></button>}
           {query||group?<button type="button" onClick={reset}>清除条件</button>:null}
-          {page!=="all"&&<button type="button" onClick={()=>scope("all")}>{purchase&&group?"查看本类全部物料":"查看全部物料"} <ArrowRight size={15}/></button>}
+          {page!=="all"&&<button type="button" onClick={()=>setPage("all")}>{group?"查看本类全部物料":"查看全部物料"} <ArrowRight size={15}/></button>}
         </div>:grid?<div className="cp-grid">{rows.map(row)}</div>:
         <table className="cp-table" aria-label="整柜选料">
           <thead><tr><th scope="col">名称 / 型号</th><th scope="col">规格 / 材质</th><th scope="col">物料分类</th>

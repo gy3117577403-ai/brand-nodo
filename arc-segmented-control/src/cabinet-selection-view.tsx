@@ -10,7 +10,6 @@ import type {ModelKind} from "./price-library-api";
 import {isLock} from "./assembly-choices";
 import {purchaseLimits} from "./purchase-selection";
 import {rails} from "./interior-layout";
-import {outfitCodes} from "./outfit-layout";
 import "./cabinet-selection.css";
 
 type Props={
@@ -133,22 +132,20 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
           <aside className="cp-facts" data-purchase-trial={purchase&&trying||undefined}>
             <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
-              {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
+              {(current.origin||current.local||current.roofMount)&&<span>　{current.origin||current.local||"R2 · 仅本柜"}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
-            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local?"原规格":"规格"}</dt><dd>{current.p.specification||"—"}</dd>
+            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{current.p.specification||"—"}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
               {current.installed&&<><dt>已装</dt><dd>{current.installed.perUnit} {current.p.unit} / 台
                 {current.installed.version!==current.p.version&&current.installed.version?" · V"+current.installed.version:""}</dd></>}
             </dl>
-            {current.reason&&!(purchase&&trying&&test.result)&&<p className={candidate||current.installed?"":"cp-warn"}>{current.reason}</p>}
+            {current.reason&&!((purchase||current.roofMount)&&trying&&test.result)&&<p className={candidate||current.installed?"":"cp-warn"}>{current.reason}</p>}
             {trying&&input&&<CheckFacts test={test} input={input}/>}
             {related&&<Button size="sm" variant="secondary" onClick={()=>view(related.p.id)}>查看{related.p.name}<ArrowRight size={15}/></Button>}
             {current.state==="尺寸不符"&&!!alternatives?.length&&<>
               <p>本柜可试装　{alternatives.map(i=>rails[i.p.code]?"L"+rails[i.p.code]:i.p.name).join("、")}</p>
               <Button size="sm" variant="secondary" onClick={()=>resetScope("candidate",current.category)}>查看适配型号<ArrowRight size={15}/></Button>
             </>}
-            {current.p.code===outfitCodes.weld && current.state==="不适用" &&
-              <p>已有的本柜试装版本请在「已装配」中查看。</p>}
           </aside>
         </div>
       </section>}
@@ -158,11 +155,11 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
           <strong>{current?.p.name||selected?.p.name||"尚未选择"}</strong>
           {!current&&selected&&<button aria-label="清除已选型号" type="button" onClick={clear}><X size={15}/></button>}
         </div>
-        {showUnits&&purchase&&min===max&&<span className="cp-quantity">每台 {min} {selected.p.unit}</span>}
-        {showUnits&&(!purchase||min!==max)&&<label className="cp-quantity">每台用量
+        {showUnits&&min===max&&<span className="cp-quantity">每台 {min} {selected.p.unit}</span>}
+        {showUnits&&min!==max&&<label className="cp-quantity">每台用量
           <span><button type="button" aria-label="减少用量" disabled={qty<=min} onClick={()=>quantity(String(Math.max(min,(Math.ceil((qty||min)/step)-1)*step)))}><Minus/></button>
             <input type="text" inputMode="numeric" value={units} onChange={e=>quantity(e.target.value)}
-              aria-label="每台用量" aria-invalid={!!quantityIssue} readOnly={max===min}/>
+              aria-label="每台用量" aria-invalid={!!quantityIssue}/>
             <button type="button" aria-label="增加用量" disabled={qty>=max} onClick={()=>quantity(String(Math.min(max,(Math.floor((qty||0)/step)+1)*step)))}><Plus/></button></span>
           {selected.p.unit}</label>}
         {showUnits&&unitError&&<span role="status" className="cp-quantity-error">{unitError}</span>}

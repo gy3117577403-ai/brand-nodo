@@ -8,6 +8,7 @@ const hook=registerHooks({resolve(name,ctx,next){
 const {cabinetEntries,inPickPage,pickerCode,proposedParts}=await import("../arc-segmented-control/src/cabinet-selection.ts");
 const {innerCodes,inner}=await import("../arc-segmented-control/src/inner-door-layout.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
+const {checkedRoof,requireRoofRule,roofScope}=await import("../arc-segmented-control/src/cabinet-roof-choice.ts");
 hook.deregister();
 
 const models=["AE-101","AE-202"];
@@ -23,6 +24,68 @@ const box=make("FJ.A4",{version:2,name:"A4 资料盒",specification:"270 × 230 
 const rows=(items,extra={},replace)=>cabinetEntries(items,info,{...draft,...extra},replace);
 const single=(item,extra={},replace)=>rows([item],extra,replace)[0];
 const part=(item)=>proposedParts(draft,item,1,[item]).parts[0];
+
+const welded=make(outfitCodes.weld,{name:"防雨顶焊接总成",specification:"410 × 50 × 270.1 mm",
+  targets:["AE-101"],confirmedMounts:{"AE-101:left":1},fitting:{rules:{}}});
+const roofRows=(d,catalog,mount)=>cabinetEntries(catalog,info,d,undefined,"accessory",undefined,mount);
+for (const [model,hand,scope] of [["AE-101","left","AE-101:left"],["AE-101","right","AE-101:right"],["AE-202","","AE-202"]]){
+  test(scope+" 从手动选配选择、移出再选，保留 R2 且每柜仅一套",()=>{
+    const d={...draft,model,doorHinge:hand,dimensions:{...draft.dimensions,width:hand?"600":"1000"}};
+    const mount={model,roofRevision:2};
+    const catalog=[{...welded,applicable:model==="AE-101"}];
+    const [item]=roofRows(d,catalog,mount);
+    assert.equal(roofScope(d),scope);
+    assert.equal(item.category,"防雨顶");
+    assert.match(item.hint,/R2/);
+    assert.ok(inPickPage(item,"candidate"));
+    assert.deepEqual(item.p.targets,["AE-101"]);
+    const change=proposedParts(d,item.p,1,catalog,undefined,item.roofMount);
+    assert.equal(change.releases,undefined);
+    const next=JSON.parse(JSON.stringify({...d,parts:change.parts}));
+    assert.equal(next.parts.length,1);
+    assert.deepEqual(next.parts[0].cabinetMount,mount);
+    const [saved]=roofRows(next,catalog,mount);
+    assert.ok(inPickPage(saved,"installed")&&!inPickPage(saved,"candidate"));
+    assert.throws(()=>proposedParts(next,item.p,1,catalog,undefined,mount),/限一套/);
+    assert.throws(()=>proposedParts(d,item.p,2,catalog,undefined,mount),/限一套/);
+    assert.equal(roofRows({...next,parts:[]},catalog,mount)[0].state,"可试装");
+  });
+}
+
+test("试装绑定不放开其他型号、缺图版本、普通报价或未明确适用的柜型",()=>{
+  const dual={...draft,model:"AE-202"};
+  const mount={model:"AE-202",roofRevision:2};
+  const slope=make(outfitCodes.slope,{targets:["AE-101"]});
+  assert.equal(roofRows(dual,[welded])[0].state,"不适用");
+  assert.equal(roofRows(dual,[welded],{...mount,model:"AE-101"})[0].state,"不适用");
+  assert.equal(roofRows(dual,[welded],{...mount,roofRevision:1})[0].state,"不适用");
+  assert.equal(roofRows(dual,[slope],mount)[0].state,"不适用");
+  for(const other of [{version:2},{modelCode:"other"},{meshUrl:null},{fitting:null},{selectable:false}])
+    assert.equal(roofRows(dual,[{...welded,...other}],mount)[0].state,"待配置");
+  assert.ok(roofRows(dual,[welded,{...welded,id:"copy"}],mount).every(e=>!inPickPage(e,"candidate")));
+  const havingSlope={...dual,parts:[part(slope),part(box)]};
+  const [swap]=roofRows(havingSlope,[welded],mount);
+  assert.ok(swap.swap);
+  const {parts}=proposedParts(havingSlope,welded,1,[welded],undefined,mount);
+  assert.deepEqual(parts.map(i=>i.id),[welded.id,box.id]);
+  assert.equal(havingSlope.parts[0].id,slope.id);
+});
+
+test("R2 必须存在于本柜型规则库，预览须取得两块贴合固定板和四个不同孔位",()=>{
+  const book={scopes:["AE-202"],history:[{revision:2}]};
+  requireRoofRule(book,"AE-202");
+  assert.throws(()=>requireRoofRule(book,"AE-101:left"),/R2/);
+  assert.throws(()=>requireRoofRule({...book,history:[{revision:1}]},"AE-202"),/R2/);
+  const plates=["left","right"].map(role=>({role,height:17,gauge:1.5,length:222}));
+  const points=[0,1,2,3].map(i=>({x:i%2,y:i>>1}));
+  const top={kind:"weld",item:welded.id,roofRevision:2,roofSeat:{drop:15.5},supportLength:222,structure:{plates},points};
+  const check=(...parts)=>checkedRoof({fixingPlan:{outfit:{parts}}},welded.id);
+  assert.equal(check(top),top);
+  for(const bad of [{roofRevision:1},{roofSeat:{drop:0}},{structure:{plates:plates.slice(0,1)}},
+    {points:points.slice(1)},{points:points.map(()=>points[0])},{supportLength:300},{invalid:true}])
+    assert.throws(()=>check({...top,...bad}),/R2/);
+  assert.throws(()=>check(top,top),/R2/);
+});
 
 test("从分类图核对资料盒，保留原名和编码，重名或重复签名不能自动归类",()=>{
   const steel=make("JN-ATT-011",{name:"A4 资料盒",specification:"A4 · 碳钢",targets:[]});

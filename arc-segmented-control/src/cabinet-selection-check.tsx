@@ -8,7 +8,8 @@ import type {Sheet} from "./bom-data";
 import {previewAssembly, type CabinetDraft} from "./engineering-api";
 import {activeHoles} from "./hole-policy";
 import {locateOnly} from "./fastening-layout";
-import {loadPrices, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {checkedRoof,requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {difference,isLock} from "./assembly-choices";
 import {purchasePatch} from "./purchase-selection";
 import {materialsChanged} from "./material-management";
@@ -17,7 +18,7 @@ import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from ".
 import Button from "./arc/button/button";
 
 type Catalog={records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
-export function useCabinetDirectory({draft:d,project}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
+export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
   const [error,fail]=useState("");
@@ -55,7 +56,7 @@ export function useCabinetDirectory({draft:d,project}:PickProject,kind:ModelKind
     return ()=>ac.abort();
   },[d.model,kind,purchase,project,attempt,visible]);
   const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
-  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet):[],[current,d,replaceId,kind]);
+  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount):[],[current,d,replaceId,kind,roofMount]);
   return {entries,records:current?.records,sheet:current?.sheet,error,retry};
 }
 
@@ -124,6 +125,13 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   return {change,sheet,plan,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
 }
 
+export async function verifyRoofEdition(d:CabinetDraft,id:string,signal:AbortSignal){
+  const scope=roofScope(d);
+  const book=await materialRequest<Parameters<typeof requireRoofRule>[0]>("mount-trial",
+    {operation:"roofStandard",action:"read",scope,id},signal);
+  requireRoofRule(book,scope);
+}
+
 async function check(input:TestInput,signal:AbortSignal) {
   const {entry,qty,replaceId,records,source:{draft,project}}=input;
   let change:Change;
@@ -131,11 +139,13 @@ async function check(input:TestInput,signal:AbortSignal) {
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
   }else{
-    const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId);
+    if(entry.roofMount)await verifyRoofEdition(draft,entry.p.id,signal);
+    const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId,entry.roofMount);
     change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
   }
   const after={...draft,...change};
   const sheet=await previewAssembly(project,after,signal);
+  if(entry.roofMount)checkedRoof(sheet,entry.p.id);
   if(!signal.aborted)return inspectSelection(sheet,after,change,input);
 }
 
@@ -202,6 +212,7 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   const removed=input.baseline?[]:draft.parts.filter(i=>!parts.some(v=>v.id===i.id));
   const companions=input.baseline?[]:parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));
   const changes=input.baseline?difference(input.baseline,result.sheet):[];
+  const roof=input.entry.roofMount&&result.sheet.fixingPlan?.outfit?.parts.find(t=>t.item===p.id&&t.kind==="weld");
   const positions=mounted.map(m=>m.hardware==="ring"&&mounted.length===1&&Math.abs(m.x-plan.spec.width/2)<0.01
     ?"柜顶居中":assemblySide(m));
   return <>
@@ -209,6 +220,12 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
     {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
     {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
+    {roof&&<div className="cp-delta">
+      <strong>R2 · 本柜尺寸</strong>
+      <div>顶盖宽 × 深　{roof.width} × {roof.depth} mm</div>
+      <div>固定板　2 块，每块长 {roof.supportLength} mm</div>
+      <div>四孔中心距　{roof.pitchX} × {roof.pitchY} mm</div>
+    </div>}
     {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}

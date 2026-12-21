@@ -8,18 +8,19 @@ import { eligible, getSpec, ruleKey, type Spec } from "./fitting-layout";
 import { rails, zone, insideModel } from "./interior-layout";
 import { innerAvailable, inner, innerCodes, innerModel } from "./inner-door-layout";
 import { isRoof, outfitCodes } from "./outfit-layout";
+import {projectRoof,roofModel,type ProjectMount} from "./cabinet-roof-choice";
 import { initialCount, plateCode, eyeCode, wallCodes } from "./fixing-layout";
 import { crossCodes, cross } from "./crossbar-layout";
 import { rulesIn } from "./standard-config";
 import { locateOnly } from "./fastening-layout";
 
-export type PickProject = { project: string; draft: CabinetDraft };
+export type PickProject = { project: string; draft: CabinetDraft; roofMount?:ProjectMount };
 export type PickPage = "candidate" | "installed" | "all";
 export type PickState = "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考" | "随件配套" | "互斥";
 export type CabinetEntry = {
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
-  required?: string; local?: string; caption: string; sort: number;
+  required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
 };
 type Verdict = Pick<CabinetEntry, "state" | "reason" | "required">;
 const {base, cover, weld} = outfitCodes;
@@ -48,17 +49,17 @@ function stockFamily(d: CabinetDraft) {
   return "";
 }
 
-function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec: Spec, replacing?: string): Verdict {
+function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec: Spec, replacing?: string, roofMount?:ProjectMount): Verdict {
   if(!p.selectable)return issue("仅供参考","属于总成或参考模型，不能单独添加到整柜。");
-  if(!p.targets?.length)return issue("待配置","尚未指定适用柜型。请先在物料库核对适用范围。");
-  const {code,targets}=p;
+  const {code,targets=[]}=p;
+  if(!roofMount&&!targets.length)return issue("待配置","尚未指定适用柜型。请先在物料库核对适用范围。");
   const cabinet=info.cabinetIndex[d.model];
-  if(!cabinet?.active || p.applicable===false || !targets.some(t=>t==="*" || t===d.model || t===cabinet.parent)){
+  if(!cabinet?.active || (!roofMount&&(p.applicable===false || !targets.some(t=>t==="*" || t===d.model || t===cabinet.parent)))){
     const names=targets.map(t=>info.cabinetIndex[t]?.name || t);
     return issue("不适用","当前适用范围为"+names.join("、")+"，未包含"+cabinetLabel(d)+"。");
   }
   // The special double-door adapter cannot be inferred from family/universal tags.
-  if(d.model==="AE-202" && [eyeCode,plateCode,...Object.values(outfitCodes),...innerCodes].includes(code) &&
+  if(!roofMount && d.model==="AE-202" && [eyeCode,plateCode,...Object.values(outfitCodes),...innerCodes].includes(code) &&
     !(code===weld && targets.includes(d.model) && p.modelCode===code && p.version===1))
     return issue("不适用","此版本未开放双开门独立装配。");
   const family=stockFamily(d);
@@ -71,6 +72,11 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   if(![d.dimensions.width,d.dimensions.height,d.dimensions.depth].every(v=>Number(v)>=1 && Number(v)<=10000) ||
     (d.model==="AE-101"&&!d.doorHinge))
     return issue("待配置","请先填写完整的柜体尺寸和开门方向。");
+  if(roofMount){
+    if(d.parts.some(i=>i.code===eyeCode))
+      return issue("互斥","吊环与防雨顶共用柜顶空间。请先移出吊环，再试装防雨顶。");
+    return issue("可试装","按已保存的 R2 规则随柜宽、柜深调整，整柜试装核对两块固定板和四孔位置。");
+  }
   const rule=p.fitting.rules[ruleKey(spec,p.fitting.rules)];
   if(!hardware(p)){
     if(!rule?.enabled || !p.fitting.size)return issue("待配置","缺少"+cabinetLabel(d)+"的安装定位规则。");
@@ -93,9 +99,11 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
 }
 
 export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string,
-  kind:ModelKind="accessory",sheet?:Sheet) {
+  kind:ModelKind="accessory",sheet?:Sheet, mount?:ProjectMount) {
   const spec=cabinetSpec(d);
   const source=records.filter(p=>p.kind===kind);
+  const rule=kind==="accessory"?projectRoof(d,mount):undefined;
+  const roofs=source.filter(p=>p.code===weld);
   // Match the diagram by its full signature, never by an ambiguous name or code.
   const {groups}=compareProposal(source.map(p=>({...p,kind,targets:p.targets??[],version:p.version??0})));
   const mapped=new Map<string,{category:string;sort:number;caption:string}>();
@@ -108,10 +116,15 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
     const revision=placement && "roofRevision" in placement ? placement.roofRevision : undefined;
     const local=placement?.model===d.model ? (revision?"R"+revision+" · ":"")+"仅本柜" : undefined;
     const assignment=mapped.get(p.id)??{category:p.purpose||"未分类",sort:groups.length*1000,caption:p.name};
+    const roofMount=!installed&&p.code===weld?rule:undefined;
     const status=installed ? issue("已装配",local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
-      : candidate(p,d,info,spec,replacing);
-    return {p,installed,local,...assignment,...status};
+      : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
+      : candidate(p,d,info,spec,replacing,roofMount);
+    const existing=isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
+    const swap=!!existing&&status.state==="可试装";
+    const hint=swap?"替换 "+existing.name:roofMount&&status.state==="可试装"?"R2 · 随柜宽、柜深调整":undefined;
+    return {p,installed,local,roofMount,swap,hint,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];
@@ -129,12 +142,16 @@ export function countLimit(p:PriceRecord) {
 
 // Preflight and apply consume the very same change, including implicit followers,
 // existing local placements and the removal of incompatible canopies / covers.
-export function proposedParts(d:CabinetDraft,p:PriceRecord,quantity:number,catalog:PriceRecord[],replaceId?:string) {
+export function proposedParts(d:CabinetDraft,p:PriceRecord,quantity:number,catalog:PriceRecord[],replaceId?:string,roofMount?:ProjectMount) {
   const existing=d.parts.find(i=>i.id===p.id && i.version===p.version);
+  if(roofMount && (!projectRoof(d,roofMount)||!roofModel(p)||quantity!==1||
+    d.parts.some(i=>i.code===weld||i.code===eyeCode)||catalog.filter(i=>i.kind==="accessory"&&i.code===weld).length!==1))
+    throw Error("请核对本柜已装件和 R2 防雨顶版本，每柜限一套。");
   const item:CabinetPart=existing?{...existing,perUnit:quantity}:{
     kind:"accessory",id:p.id,name:p.name,code:p.code,specification:p.specification,unit:p.unit,version:p.version,
     perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:"",
   };
+  if(roofMount)item.cabinetMount=roofMount;
   const replace=replaceId ?? (isRoof(p.code)?d.parts.find(i=>isRoof(i.code))?.id:undefined) ?? p.id;
   const old=d.parts.find(i=>i.id===replace);
   const removeCover=old?.code===base && p.code!==base;
@@ -151,7 +168,7 @@ export function proposedParts(d:CabinetDraft,p:PriceRecord,quantity:number,catal
       parts.push({id,kind:"accessory",code,name,version,unit,specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""});
     }
   }
-  const releases=!existing && p.code===weld && p.confirmedMounts ?
+  const releases=!roofMount && !existing && p.code===weld && p.confirmedMounts ?
     Object.fromEntries(Object.entries(p.confirmedMounts).map(([scope,rev])=>[scope+"|"+p.id,rev])):undefined;
   return {parts,releases};
 }
