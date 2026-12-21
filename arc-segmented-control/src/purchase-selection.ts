@@ -1,0 +1,108 @@
+import type {CabinetDraft, CabinetPart} from "./engineering-api";
+import type {Sheet} from "./bom-data";
+import type {PriceRecord} from "./price-library-api";
+import type {CabinetEntry} from "./cabinet-selection";
+import {editRow, isLock, lockMode, lockPatch, lockSet, rootsOf} from "./assembly-choices";
+import {lockOptions} from "./assembly-locks";
+import {hardware} from "./assembly-layout";
+import {eyeCode} from "./fixing-layout";
+import {isRoof} from "./outfit-layout";
+
+const hinge="30209000001", tube="30209000002", seal="30215000004";
+const small="30102000002", large="30104000002";
+export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
+  const dual=sheet.spec.model==="AE-202";
+  if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
+  if(p.code===seal)return {min:2,step:1,max:2};
+  const max = p.code===tube?Math.min(12,sheet.hingePlan?.count??0):
+    p.code===small||p.code===eyeCode?2:p.code===large||lockSet(p.code)?1:12;
+  return {min:1,step:1,max};
+}
+
+// Read the resolved project BOM: standard parts and followers are not manual draft rows.
+export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraft,replacing?:string){
+  const roots=rootsOf(sheet);
+  const byId=new Map(roots.map(r=>[r.id,r]));
+  const lock=roots.find(r=>isLock(r.code));
+  const roof=roots.find(r=>isRoof(r.code));
+  const target=replacing?byId.get(replacing):undefined;
+  const variants=lockOptions(sheet,entries.map(e=>e.p));
+  const explicitLock=!["none","stock"].includes(lockMode(sheet));
+  for(const e of entries){
+    const {p}=e, row=byId.get(p.id), kind=hardware(p);
+    const rod=kind==="short"||kind==="long";
+    if(row){
+      e.row=row;
+      e.installed={perUnit:row.perUnit,version:row.modelVersion??null,unit:row.unit};
+      e.state="已装配";
+      const changed=d.assemblyOptions?.actions?.some(a=>a.id===p.id||a.target===p.id);
+      e.origin=rod||row.lockFollower?"随锁配套":isLock(p.code)&&explicitLock?"门板选配":
+        changed||d.parts.some(i=>i.id===p.id)?"手动选配":row.standard?"柜型标配":row.source;
+      if(row.modelVersion!==p.version){
+        e.reason="本柜保留已装版本，预览为库内当前模型。请点「定位」查看实际装配。";
+      }else if(rod){
+        e.reason="锁杆随 MS821 大锁配套，长度和位置随锁轴计算。请从门锁更换型号。";
+        e.required=large;
+      }else if(p.code===seal)e.reason="双开门上下中缝各 1 件，用量随柜型确定。";
+      else if(p.code===hinge)e.reason=sheet.spec.model==="AE-202"?"左右门铰链数量须相等，每扇至少 2 件。":"每扇门至少 2 件铰链。";
+      else if(isLock(p.code))e.reason=p.code===small?"可用单锁或上下双锁，更换门锁时重新核对孔位。":"上、下锁杆随大锁装配。";
+      else if(p.code===tube)e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan?.count+" 件。";
+      else if(p.code===eyeCode)e.reason="每台可装 1 或 2 件，吊环加强板随用量变化。";
+      else e.reason="已计入本柜清单，无需重复添加。";
+      continue;
+    }
+    if(e.state==="待配置"&&!p.meshUrl&&!p.targets?.length)e.reason="尚未指定适用柜型，也没有可用的三维模型。";
+    if(e.state!=="可试装")continue;
+    if(target && isLock(target.code)!==isLock(p.code)){
+      e.state="不适用";
+      e.reason="门锁使用独立换型规则，请先取消当前更换再选此项。";
+    }else if(rod){
+      e.state="随件配套";
+      e.required=large;
+      e.reason="由 MS821 大锁带入上、下锁杆，不能单独添加。";
+    }else if(isLock(p.code)){
+      if(!sheet.structurePlan || !variants.some(v=>v.article?.id===p.id)){
+        e.state="待配置";
+        e.reason="未匹配本柜的门锁型号、配置或安装位置，请核对整柜门锁设置。";
+      }else{
+        e.swap=!!lock||explicitLock;
+        e.hint=lock?"替换 "+lock.name:explicitLock?"替换门板图纸锁":"按门板设置选锁";
+        e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":"可选单锁或上下双锁。");
+      }
+    }else if(p.code===tube){
+      if(!sheet.hingePlan?.count||target?.code===hinge){
+        e.state="缺少配套";e.reason="需要先装配铰链，再选择 25 mm 铰链管。";e.required=hinge;
+      }else{
+        e.hint="本柜最多 "+sheet.hingePlan.count+" 件";
+        e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan.count+" 件。";
+      }
+    }else if(p.code===eyeCode && roof){
+      if(d.parts.some(i=>i.id===roof.id)&&!target){
+        e.swap=true;
+        e.hint="替换 "+roof.name;
+        e.reason="吊环与防雨顶互斥。换装后移出本柜防雨顶，随装吊环加强板。";
+      }else{
+        e.state="互斥";e.reason="本柜上方已有防雨顶，请先在整柜确认顶部换装。";
+      }
+    }
+  }
+  return entries;
+}
+
+export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string):Partial<CabinetDraft>{
+  const {p,row}=entry;
+  const {min,max,step}=purchaseLimits(p,sheet);
+  if(p.kind!=="auxiliary"||(!row&&entry.state!=="可试装")||!Number.isInteger(quantity)||
+    quantity<min||quantity>max||quantity%step!==0)throw Error("请核对采购件型号、适用范围和每台用量。");
+  if(isLock(p.code)){
+    if(!sheet.structurePlan)throw Error("请先核对门板装配设置。");
+    return lockPatch(sheet,d,p.code===small?"MS813":"MS821",quantity,undefined,p);
+  }
+  if(row)return editRow(d,row,{type:"quantity",id:row.id,qty:quantity});
+  const item:CabinetPart={id:p.id,kind:p.kind,code:p.code,name:p.name,version:p.version,unit:p.unit,
+    specification:p.specification,perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:""};
+  if(replaceId&&!d.parts.some(i=>i.id===replaceId&&i.kind==="auxiliary"))
+    throw Error("原采购件已变化，请重新打开选料。");
+  const parts=d.parts.filter(i=>!(p.code===eyeCode&&entry.swap&&isRoof(i.code)));
+  return {parts:replaceId?parts.map(i=>i.id===replaceId?item:i):[...parts,item]};
+}

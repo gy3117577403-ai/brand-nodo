@@ -1119,7 +1119,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft}:undefined}
+          <CabinetParts pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,apply:edit}:undefined}
             replaceRef={replaceRef} localTrial={local&&editing&&visibleDraft?{project:taskId,draft:visibleDraft}:undefined} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}

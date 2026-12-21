@@ -1,0 +1,105 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {registerHooks} from "node:module";
+
+const hooks=registerHooks({resolve(name,ctx,next){
+  return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
+}});
+const {cabinetEntries,inPickPage}=await import("../arc-segmented-control/src/cabinet-selection.ts");
+const {purchasePatch,purchaseLimits}=await import("../arc-segmented-control/src/purchase-selection.ts");
+hooks.deregister();
+
+const models=["AE-101","AE-202"];
+const info={cabinetIndex:Object.fromEntries(models.map(model=>[model,{active:true,parent:"AE",name:model}]))};
+const make=(code,extra={})=>({
+  id:code,code,kind:"auxiliary",name:code,category:"",specification:"通用",unit:"件",targets:["AE"],
+  modelCode:"AE-PUR-"+code,version:1,selectable:true,meshUrl:"mesh",applicable:true,
+  fitting:{template:"panel",rules:{},size:[10,10,10]},...extra,
+});
+const lock=(large,ss=false)=>{
+  const code=large?"30104000002":"30102000002", key=large?"MS821":"MS813";
+  return make(code,{id:code+(ss?"-ss":""),name:large?"MS821 大锁":"MS813 小方锁",
+    modelCode:"JN-"+key+"-"+(ss?"STAINLESS":large?"PLASTIC":"ZINC"),
+    specification:ss?"不锈钢配置":"普钢配置",
+    standard:{rules:models.map(target=>({target,variant:ss?"stainless":"steel"}))},
+    fitting:{template:"lock",size:[12,60,20],rules:{"AE-101":{enabled:true},"AE-202":{enabled:true}}}});
+};
+const base=(p,perUnit=1)=>({...p,perUnit,modelVersion:p.version,depth:0,source:"条件标配",standard:true});
+const small=lock(false),large=lock(true);
+const tube=make("30209000002",{name:"AE 箱铰链管",specification:"长度 25 mm"});
+const hinge=make("30209000001",{name:"AE 箱铰链配件",specification:"普钢配置"});
+const eye=make("30315000020",{name:"吊环",specification:"普钢配置",targets:["AE-101"]});
+const roof=make("FJ.FYD.400.250",{kind:"accessory",cabinetMount:{model:"AE-101",roofRevision:2}});
+const example=(dual=false)=>{
+  const model=models[+dual], width=dual?1000:600,count=dual?6:3;
+  const d={model,doorHinge:dual?"":"left",dimensions:{width:String(width),height:"800",depth:"250"},
+    sheetStock:{body:{thickness:1.5,grade:"SECC"}},parts:dual?[]:[roof]};
+  const sheet={spec:{model,width,height:800,depth:250,hinge:dual?"both":"left",material:"steel"},
+    rows:[base(hinge,count),base(small),...d.parts.map(p=>base(p))],
+    hingePlan:{count},structurePlan:{config:{}}};
+  const items=(list,replace)=>cabinetEntries(list,info,d,replace,"auxiliary",sheet);
+  return {d,sheet,items};
+};
+
+test("按分类图匹配采购件，排除自制件和未绑定、仅供参考的模型",()=>{
+  const {items}=example();
+  const unbound=make("JN-MS713-3A-STEEL",{targets:[],name:"MS713-3A 按钮锁",specification:"普钢配置"});
+  const ref=make("2519.000",{name:"门限位 2519.000",specification:"169 × 37.9 × 62.6 mm",selectable:false});
+  const earth=make("AE-REF-EARTH-200",{targets:[],meshUrl:null,name:"接地编织带 200 mm"});
+  const seal=make("30215000004",{modelCode:"JN-AE-DOUBLE-SEAL",targets:["AE-202"],name:"AE 箱双门密封胶"});
+  const all=items([earth,unbound,hinge,eye,ref,seal,roof]);
+  assert.deepEqual(all.map(e=>e.category),["吊装件","密封件","接地带","铰链","门限位器","门锁及锁杆"]);
+  assert.deepEqual(all.map(e=>e.state),["可试装","不适用","待配置","已装配","仅供参考","待配置"]);
+  assert.match(all[2].reason,/三维模型/);
+});
+
+test("同编码按材质及实际标配识别，切换材质不混入另一档锁",()=>{
+  const {d,sheet,items}=example();
+  const stainless=lock(true,true);
+  const choices=()=>items([small,large,stainless,lock(false,true)]).filter(r=>inPickPage(r,"candidate"));
+  assert.deepEqual(choices().map(r=>r.p.id),[large.id]);
+  d.sheetStock.body.grade="SUS304";sheet.spec.material="stainless";
+  sheet.rows=[base(lock(false,true))];
+  assert.deepEqual(choices().map(r=>r.p.id),[stainless.id]);
+});
+
+test("大锁替换小锁，沿用已保存定位和无关配件，禁止独立添加锁杆",()=>{
+  const {d,sheet,items}=example();
+  const rod=make("30199000155");
+  const key="AE-101:left|"+large.id;
+  const [entry,follower]=items([{...large,confirmedMounts:{"AE-101:left":7}},rod]);
+  assert.equal(entry.swap,true);
+  assert.equal(follower.state,"随件配套");
+  assert.throws(()=>purchasePatch(d,sheet,follower,1));
+  d.mountUpdates={[key]:3};
+  const patch=purchasePatch(d,sheet,entry,1);
+  assert.equal(patch.fixingSettings.structure.panels.lock.kind,"MS821");
+  assert.equal(patch.mountUpdates[key],3);
+  assert.deepEqual(patch.parts,[roof]);
+  assert.throws(()=>purchasePatch(d,sheet,entry,2));
+  sheet.rows=[base(large),{...base(rod),lockFollower:true}];
+  sheet.structurePlan.config.panels=patch.fixingSettings.structure.panels;
+  assert.deepEqual(items([large,rod]).map(r=>r.origin),["门板选配","随锁配套"]);
+});
+
+test("铰链管受实际铰链数限制，双门铰链数量成对调整",()=>{
+  const {d,sheet,items}=example(true);
+  const [joint,insert]=items([hinge,tube]);
+  assert.equal(joint.installed.perUnit,6);
+  assert.deepEqual(purchaseLimits(hinge,sheet),{min:4,step:2,max:12});
+  assert.throws(()=>purchasePatch(d,sheet,joint,5));
+  assert.throws(()=>purchasePatch(d,sheet,insert,7));
+  assert.equal(purchasePatch(d,sheet,insert,6).parts[0].kind,"auxiliary");
+  const patch=purchasePatch(d,sheet,joint,8);
+  assert.equal(patch.assemblyOptions.actions[0].qty,8);
+  assert.deepEqual(d.parts,[]);
+});
+
+test("吊环互斥时仅预演换装，保留原工程防雨顶，双门不提供吊环",()=>{
+  const {d,sheet,items}=example();
+  const [entry]=items([eye]);
+  assert.equal(entry.swap,true);
+  assert.deepEqual(purchasePatch(d,sheet,entry,2).parts.map(p=>p.code),[eye.code]);
+  assert.deepEqual(d.parts,[roof]);
+  assert.equal(example(true).items([eye])[0].state,"不适用");
+});

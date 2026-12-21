@@ -1,5 +1,7 @@
 import type { CabinetDraft, CabinetPart } from "./engineering-api";
-import type { PriceRecord, MaterialCatalog } from "./price-library-api";
+import type { PriceRecord, MaterialCatalog, ModelKind } from "./price-library-api";
+import type { BomRow, Sheet } from "./bom-data";
+import { purchaseEntries } from "./purchase-selection";
 import { compareProposal } from "./material-category-proposal";
 import { hardware } from "./assembly-layout";
 import { eligible, getSpec, ruleKey, type Spec } from "./fitting-layout";
@@ -13,9 +15,10 @@ import { locateOnly } from "./fastening-layout";
 
 export type PickProject = { project: string; draft: CabinetDraft };
 export type PickPage = "candidate" | "installed" | "all";
-export type PickState = "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考";
+export type PickState = "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考" | "随件配套" | "互斥";
 export type CabinetEntry = {
-  p: PriceRecord; category: string; state: PickState; reason: string; installed?: CabinetPart;
+  p: PriceRecord; category: string; state: PickState; reason: string;
+  installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number;
 };
 type Verdict = Pick<CabinetEntry, "state" | "reason" | "required">;
@@ -89,11 +92,12 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   return issue("可试装", rails[code] ? "侧面净深 "+zone(spec,"left").clear+" mm，顶底净深 "+zone(spec,"top").clear+" mm。" : "");
 }
 
-export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string) {
+export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string,
+  kind:ModelKind="accessory",sheet?:Sheet) {
   const spec=cabinetSpec(d);
-  const source=records.filter(p=>p.kind==="accessory");
+  const source=records.filter(p=>p.kind===kind);
   // Match the diagram by its full signature, never by an ambiguous name or code.
-  const {groups}=compareProposal(source.map(p=>({...p,kind:"accessory",targets:p.targets??[],version:p.version??0})));
+  const {groups}=compareProposal(source.map(p=>({...p,kind,targets:p.targets??[],version:p.version??0})));
   const mapped=new Map<string,{category:string;sort:number;caption:string}>();
   groups.forEach((g,index)=>g.leaves.forEach((l,position)=>{
     if(l.item)mapped.set(l.item.id,{category:g.name,sort:index*1000+position,caption:l.caption});
@@ -109,7 +113,9 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       : candidate(p,d,info,spec,replacing);
     return {p,installed,local,...assignment,...status};
   });
-  return entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
+  entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
+  if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];
+  return entries;
 }
 
 export const inPickPage=(entry:CabinetEntry,page:PickPage)=>page==="all" ||

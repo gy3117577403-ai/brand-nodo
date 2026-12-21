@@ -8,14 +8,17 @@ import type {Sheet} from "./bom-data";
 import {previewAssembly, type CabinetDraft} from "./engineering-api";
 import {activeHoles} from "./hole-policy";
 import {locateOnly} from "./fastening-layout";
-import {loadPrices, type MaterialCatalog, type PriceRecord} from "./price-library-api";
+import {loadPrices, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {difference,isLock} from "./assembly-choices";
+import {purchasePatch} from "./purchase-selection";
 import {materialsChanged} from "./material-management";
 import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={records:PriceRecord[];info:MaterialCatalog;model:string};
-export function useCabinetDirectory(d:CabinetDraft, visible:boolean, replaceId?:string) {
+type Catalog={records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+export function useCabinetDirectory({draft:d,project}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
+  const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
   const [error,fail]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -33,8 +36,10 @@ export function useCabinetDirectory(d:CabinetDraft, visible:boolean, replaceId?:
     // The picker response deliberately omits read-only assembly children. Keep those
     // in the full catalog, but only offer a real candidate returned for this project.
     const scope={model:d.model};
-    Promise.all([loadPrices("accessory",undefined,signal),loadPrices("accessory",scope,signal),loadPrices("auxiliary",scope,signal)])
-      .then(([all,scoped,auxiliary])=>{
+    const other=kind==="auxiliary"?"accessory":"auxiliary";
+    Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,scope,signal),
+      purchase?previewAssembly(project,purchase,signal):undefined])
+      .then(([all,scoped,related,sheet])=>{
         if(signal.aborted)return;
         if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
         const byId=new Map(scoped.items.map(r=>[r.id,r]));
@@ -44,18 +49,18 @@ export function useCabinetDirectory(d:CabinetDraft, visible:boolean, replaceId?:
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={model:d.model,info:all.materialCatalog,records:[...material,...auxiliary.items]};
+        const next={model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
-  },[d.model,attempt,visible]);
-  const current=catalog?.model===d.model?catalog:undefined;
-  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId):[],[current,d,replaceId]);
-  return {entries,records:current?.records,error,retry};
+  },[d.model,kind,purchase,project,attempt,visible]);
+  const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
+  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet):[],[current,d,replaceId,kind]);
+  return {entries,records:current?.records,sheet:current?.sheet,error,retry};
 }
 
-export type Change = ReturnType<typeof proposedParts>;
-export type TestInput={entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject};
+export type Change = Partial<CabinetDraft>;
+export type TestInput={entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[]};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -65,11 +70,30 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const installed=plan.mounts.filter(m=>m.material.id===p.id);
   const notes=inspectCabinet(sheet,plan,manual).notes;
   const problems=new Set<string>(sheet.trialIssues);
+  const hinges=sheet.hingePlan;
+  const tubeOver=input.baseline && hinges && hinges.tubeCount>hinges.count;
+  if(tubeOver)problems.add("本柜有 "+hinges.tubeCount+" 件铰链管，铰链只剩 "+hinges.count+" 件。请先减少铰链管用量。");
   const conflicts=new Set<string>();
   function pointTo(...ids:(string|undefined)[]){
     for(const id of ids)if(id && plan.mounts.some(m=>m.id===id))conflicts.add(id);
   }
   const advice=new Set<string>();
+  if(input.baseline){
+    for(const warning of sheet.warnings??[]){
+      if(!tubeOver || warning!==hinges.issue)problems.add(warning);
+    }
+    if(sheet.hingePlan?.issue&&!tubeOver)problems.add(sheet.hingePlan.issue);
+    if(isLock(p.code)){
+      for(const l of sheet.lockPlan??[]){
+        if(l.issue)problems.add(l.issue);
+        if(l.check&&!l.confirmed)advice.add("请核对双门小方锁与中缝锁扣的配合。");
+      }
+      for(const reason of sheet.structurePlan?.panels?.issues??[])problems.add(reason);
+      if(sheet.structurePlan?.panels?.pending.length)advice.add("门板孔组待技术核对。");
+      if(Object.keys(input.source.draft.lockRules??{}).length)advice.add("换锁将重算锁位和自动孔，请复核原手动定位。");
+    }
+    if(p.code==="30209000002"&&!sheet.hingePlan?.confirmed)advice.add("请核对 25 mm 铰链管与焊接凸点的贴合。");
+  }
   if(locateOnly(p.code,p.version??0)){
     advice.add("原图四点定位，固定方式和紧固件待核。暂不生成门板孔、焊点和紧固件。");
   }else if(installed.some(m=>m.fastening?.mode==="locate")){
@@ -80,17 +104,17 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     problems.add("物料版本或整柜用量已变化，请重新核对。");
   if(installed.length!==qty){
     const missing=plan.checks.find(c=>c.row.id===p.id);
-    problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
+    if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
   for(const n of notes){
     if(n.fit&&after.fitReview?.[n.fit.key])continue;
     if(n.level==="干涉"||n.level==="缺项"){
-      problems.add(n.text);
+      if(!tubeOver||!/(铰链管|采购管).*超过铰链数量/.test(n.text))problems.add(n.text);
       pointTo(n.fit?.a,n.fit?.b,n.target);
     }
     else if((n.target && installed.some(m=>m.id===n.target)) || n.text.includes(p.name))advice.add(n.text);
   }
-  for(const warning of sheet.warnings??[])advice.add(warning);
+  if(!input.baseline)for(const warning of sheet.warnings??[])advice.add(warning);
   for(const gap of sheet.fitFindings??[])if(!after.fitReview?.[gap.key]){
     problems.add(gap.title);
     pointTo(gap.target,gap.other);
@@ -102,8 +126,15 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
 
 async function check(input:TestInput,signal:AbortSignal) {
   const {entry,qty,replaceId,records,source:{draft,project}}=input;
-  const change=proposedParts(draft,entry.p,qty,records,replaceId);
-  const after={...draft,parts:change.parts,mountUpdates:{...change.releases,...draft.mountUpdates}};
+  let change:Change;
+  if(entry.p.kind==="auxiliary"){
+    if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
+    change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
+  }else{
+    const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId);
+    change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
+  }
+  const after={...draft,...change};
   const sheet=await previewAssembly(project,after,signal);
   if(!signal.aborted)return inspectSelection(sheet,after,change,input);
 }
@@ -167,17 +198,23 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   const {plan,problems,advice,change}=result;
   const {source:{draft},entry:{p}}=input;
   const mounted=plan.mounts.filter(m=>m.material.id===p.id);
-  const removed=draft.parts.filter(i=>!change.parts.some(v=>v.id===i.id));
-  const companions=change.parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));
+  const parts=change.parts??draft.parts;
+  const removed=input.baseline?[]:draft.parts.filter(i=>!parts.some(v=>v.id===i.id));
+  const companions=input.baseline?[]:parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));
+  const changes=input.baseline?difference(input.baseline,result.sheet):[];
+  const positions=mounted.map(m=>m.hardware==="ring"&&mounted.length===1&&Math.abs(m.x-plan.spec.width/2)<0.01
+    ?"柜顶居中":assemblySide(m));
   return <>
+    {!!changes.length&&<div className="cp-delta"><strong>{problems.length?"拟变更":isLock(p.code)?"应用后变更 · 门板选配":"应用后变更"}</strong>
+      {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
     {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
     {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
-    {!!mounted.length && <p>安装位置　{[...new Set(mounted.map(assemblySide))].join("、")}</p>}
+    {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}
     </div>:ready&&<strong className={advice.length?"":"cp-pass"} role="status">
       {advice.length?"仍需核对":"本次试装通过"} · 已定位 {mounted.length} 件</strong>}
-    {!!advice.length&&<details className="cp-advice" open><summary>整柜待核事项 · {advice.length}</summary>
+    {input.baseline&&advice.length===1?<p className="cp-advice">{advice[0]}</p>:!!advice.length&&<details className="cp-advice" open><summary>整柜待核事项 · {advice.length}</summary>
       {advice.map(t=><p key={t}>{t}</p>)}</details>}
   </>;
 }

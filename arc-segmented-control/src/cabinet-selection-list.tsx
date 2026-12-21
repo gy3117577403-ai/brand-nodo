@@ -8,14 +8,14 @@ import {norm} from "./material-category-proposal";
 
 export function PickStatus({entry,passed=false,pending=false}:{entry:CabinetEntry;passed?:boolean;pending?:boolean}){
   const good=passed||entry.installed;
-  const label=pending?"定位待核":passed?"试装通过":entry.state;
-  const tone=pending?"amber":good?"green":label==="可试装"?"blue":label==="尺寸不符"?"red":
+  const label=pending?"定位待核":passed?"试装通过":entry.swap?"可换装":entry.state;
+  const tone=pending?"amber":good?"green":label==="可试装"||label==="可换装"?"blue":label==="尺寸不符"||label==="互斥"?"red":
     label==="缺少配套"||label==="待配置"?"amber":"gray";
   return <span className="cp-status" data-tone={tone}>{label}</span>;
 }
 
 type BrowseProps={
-  entries: CabinetEntry[]; page: PickPage; setPage:(v:PickPage)=>void;
+  purchase:boolean; entries: CabinetEntry[]; page: PickPage; setPage:(v:PickPage)=>void;
   query: string; search:(v:string)=>void; group:string; category:(v:string)=>void;
   inspect:(entry:CabinetEntry,button:HTMLElement,trial:boolean)=>void;
   locate:(entry:CabinetEntry)=>void; selected?:string; active:boolean; passed?:string; pending:boolean;
@@ -23,7 +23,7 @@ type BrowseProps={
 const pages=[["candidate","本柜候选"],["installed","已装配"],["all","全部物料"]] as const;
 const title=(p:PriceRecord)=>[p.name,pickerCode(p),p.specification].filter(Boolean).join(" · ");
 const iconSize=16;
-export function CabinetBrowser({entries,page,setPage,query,search,group,category,inspect,locate,selected,active,passed,pending}:BrowseProps){
+export function CabinetBrowser({purchase,entries,page,setPage,query,search,group,category,inspect,locate,selected,active,passed,pending}:BrowseProps){
   const [preview,show]=useState<PriceRecord>();
   const [grid,setGrid]=useState(false);
   const list=useRef<HTMLDivElement>(null);
@@ -36,12 +36,14 @@ export function CabinetBrowser({entries,page,setPage,query,search,group,category
   });
   const available=matches.filter(x=>inPickPage(x,page));
   const counts=new Map<string,number>();
+  if(purchase&&!query)for(const i of entries)counts.set(i.category,0);
   available.forEach(i=>counts.set(i.category,(counts.get(i.category)??0)+1));
   if(group&&!counts.has(group))counts.set(group,0);
   const rows=available.filter(i=>!group||i.category===group);
   const scopes=pages.map(([value,label])=>({value,label,accessory:<span className="cp-total">{matches.filter(r=>inPickPage(r,value)).length}</span>}));
   const all=[["",available.length] as const,...counts];
-  const scope=(key:string)=>{setPage(key as PickPage);category("");};
+  const scope=(key:string)=>{setPage(key as PickPage);if(!purchase)category("");};
+  const withinGroup=matches.filter(e=>group&&e.category===group);
   useEffect(()=>{if(list.current)list.current.scrollTop=0;},[page,query,group,grid]);
   useEffect(()=>{
     if(group)nav.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest"});
@@ -55,31 +57,32 @@ export function CabinetBrowser({entries,page,setPage,query,search,group,category
     const {p,installed}=entry, approved=passed===p.id;
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
-    const action=installed?"定位":trial?"试装":"看原因";
+    const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
+    const action=installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
       {grid?<button type="button" className="cp-poster" onClick={()=>p.meshUrl&&show(p)}
         aria-label={"预览 "+name} aria-disabled={!p.meshUrl}><GridPoster key={posterKey(p)} item={p}/></button>:
-        <Thumbnail key={posterKey(p)} item={p} preview={()=>show(p)}/>}
+        <Thumbnail key={posterKey(p)} item={thumbnail} preview={()=>show(p)}/>}
       <button type="button" className="md-name" title={name} aria-label={"查看 "+name} onClick={e=>open(e.currentTarget)}>
         <strong>{p.name}</strong><small>{pickerCode(p)}</small>
       </button>
     </div>;
-    const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{entry.local&&<small>{entry.local}</small>}</>;
+    const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
       onClick={e=>installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
       {installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const spec=[entry.local&&p.specification?"原规格 "+p.specification:p.specification,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
-      {id}<div>{spec}</div><div><span>{entry.category}</span>{state}</div><footer>
+      {id}<div>{spec}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div><span>{entry.category}</span>{state}</div><footer>
         <button type="button" onClick={e=>open(e.currentTarget)}>详情<ChevronRight/></button>{go}</footer></article>;
     return <tr key={p.id} data-active={selectedRow} onClick={e=>{
       if((e.target as HTMLElement).closest("button"))return;
       const name=e.currentTarget.querySelector<HTMLButtonElement>(".md-name");
       if(name)open(name);
     }}>
-      <td>{id}</td><td>{spec}</td><td>{entry.category}</td>
+      <td>{id}</td><td>{spec}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</td><td>{entry.category}</td>
       <td>{state}</td><td>{go}</td>
     </tr>;
   };
@@ -110,9 +113,12 @@ export function CabinetBrowser({entries,page,setPage,query,search,group,category
       <div className="cp-results" ref={list} aria-label="物料列表">
         <span className="cp-sr" role="status">{headline} · {group||"全部分类"} · {rows.length} 项</span>
         {!rows.length?<div className="cp-empty"><Search/>
-          <strong>{query?"未找到匹配的物料":page==="installed"?"本柜尚未添加自制件":"没有符合当前条件的物料"}</strong>
+          <strong>{query?"未找到匹配的物料":purchase&&group?"「"+group+"」"+(page==="installed"?"暂无已装配件":"暂无本柜候选"):
+            page==="installed"?"本柜尚未添加"+(purchase?"采购件":"自制件"):"没有符合当前条件的物料"}</strong>
+          {purchase&&page==="candidate"&&withinGroup.some(e=>e.installed)&&
+            <button type="button" onClick={()=>scope("installed")}>查看本类已装配件 <ArrowRight size={15}/></button>}
           {query||group?<button type="button" onClick={reset}>清除条件</button>:null}
-          {page!=="all"&&<button type="button" onClick={()=>scope("all")}>查看全部物料 <ArrowRight size={15}/></button>}
+          {page!=="all"&&<button type="button" onClick={()=>scope("all")}>{purchase&&group?"查看本类全部物料":"查看全部物料"} <ArrowRight size={15}/></button>}
         </div>:grid?<div className="cp-grid">{rows.map(row)}</div>:
         <table className="cp-table" aria-label="整柜选料">
           <thead><tr><th scope="col">名称 / 型号</th><th scope="col">规格 / 材质</th><th scope="col">物料分类</th>

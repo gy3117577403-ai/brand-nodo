@@ -27,7 +27,7 @@ const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
 export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
-  pickerProject?:PickProject;
+  pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
   localTrial?:{project:string;draft:CabinetDraft};
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
@@ -180,11 +180,11 @@ export function CabinetParts({ pickerProject,localTrial,onTrial, onLocateFix, mo
       </DialogContent>
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
-      {activePicker?.kind==="accessory" && pickerProject ?
-        <CabinetSelection key={activePicker.sequence} source={pickerProject} replaceId={activePicker.replaceId}
+      {activePicker && pickerProject ?
+        <CabinetSelection key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
-          apply={({parts,releases},id)=>{
-            onChange(parts,releases);
+          apply={(patch,id)=>{
+            pickerProject.apply(patch);
             setPicking(undefined);
             onLocateFix(trialId(id,0));
           }}
