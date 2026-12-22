@@ -1,13 +1,13 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {ChevronDown, History, RefreshCw, Search} from "lucide-react";
+import {ChevronDown, History, RefreshCw, Search, CheckCheck, SlidersHorizontal, Settings2} from "lucide-react";
 import {Dialog, DialogContent, DialogTrigger} from "./arc/dialog/dialog";
 import "./release-center.css";
 
 type Release = {
   id:string; version:string; module:string; title:string; detail:string; author:string;
   time:string; kind:string; read:boolean; publisher:string; impact:string; action:string;
-  mode:string; commit?:string; source?:string; files?:string[];
+  tone?:string; mode:string; commit?:string; source?:string; files?:string[];
 };
 type Plan = Pick<Release,"title"|"author"|"time"|"detail"> & {
   source:string; commit:string; status:string; files:string[]; remaining:number;
@@ -57,6 +57,8 @@ function Plans({info,matches}:{info:Management; matches:(row:object)=>boolean}) 
 function Center({actor}:{actor:string}) {
   const [data,setData] = useState<Feed>();
   const [open,setOpen] = useState(false);
+  const [searching,showSearch] = useState(false);
+  const [filtering,showFilters] = useState(false);
   const [filter,select] = useState("全部");
   const [expanded,expand] = useState("");
   const [query,search] = useState("");
@@ -113,8 +115,7 @@ function Center({actor}:{actor:string}) {
   const matches=(row:object)=>Object.values(row).join(" ").toLowerCase().includes(query.trim().toLowerCase());
   const visible=rows.filter(r=>matches(r)&&(filter==="全部"||filter===r.module||
     filter==="未读"&&(!r.read||expanded===r.id)));
-  const current=rows[0];
-  const tabs=["全部","工程端","销售端","系统","未读",...(data?.management?[manage]:[])];
+  const tabs=["全部","工程端","销售端","系统","未读"];
   const reset=()=>{expand("");list.current?.scrollTo(0,0);};
   return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(v) void sync();}}>
     <DialogTrigger asChild>
@@ -124,17 +125,29 @@ function Center({actor}:{actor:string}) {
         {count>0&&<b>{count>99?"99+":count}</b>}
       </button>
     </DialogTrigger>
-    <DialogContent className="arc-workbench-theme rc-modal" title="更新中心" closeLabel="关闭更新中心"
-      description={current?current.version+"  ·  "+date(current.time)+"  北京时间":"软件更新记录"}>
+    <DialogContent className="arc-workbench-theme rc-modal" title={filter===manage ? manage : "更新中心"}
+      aria-describedby={undefined} closeLabel="关闭更新中心">
       <div id="release-center">
-        <div className="rc-bar">
-          <label><Search size={16}/><input type="search" aria-label="搜索更新" placeholder="搜索内容、人员或版本"
-            value={query} onChange={e=>{search(e.target.value);reset();}}/></label>
+        <div className="rc-tools">
+          <button type="button" title="搜索" aria-label="搜索" aria-pressed={searching}
+            onClick={()=>{showSearch(!searching);search("");reset();}}><Search size={16}/></button>
+          {filter!==manage&&<button type="button" title="筛选" aria-label="筛选" aria-pressed={filtering}
+            onClick={()=>{showFilters(!filtering);select("全部");reset();}}><SlidersHorizontal size={16}/></button>}
           <button className="rc-reload" type="button" aria-label="刷新" title="刷新" disabled={busy}
             onClick={()=>void sync()}><RefreshCw size={16}/></button>
+          {filter!==manage&&<button type="button" title="全部已读" aria-label="全部已读" disabled={!count||busy}
+            onClick={()=>{expand("");void sync(unread.map(r=>r.id));}}><CheckCheck size={17}/></button>}
+          {data?.management&&<button type="button" title={filter===manage?"返回更新中心":manage}
+            aria-label={filter===manage?"返回更新中心":manage} aria-pressed={filter===manage}
+            onClick={()=>{select(filter===manage?"全部":manage);showFilters(false);search("");reset();}}>
+            <Settings2 size={16}/></button>}
         </div>
-        <div className="rc-tabs">{tabs.map(name=><button key={name} type="button"
-          aria-pressed={name===filter} onClick={()=>{select(name);reset();}}>{name}</button>)}</div>
+        {searching&&<div className="rc-bar">
+          <label><Search size={16}/><input autoFocus type="search" aria-label="搜索更新" placeholder="搜索内容、人员或版本"
+            value={query} onChange={e=>{search(e.target.value);reset();}}/></label>
+        </div>}
+        {filtering&&filter!==manage&&<div className="rc-tabs">{tabs.map(name=><button key={name} type="button"
+          aria-pressed={name===filter} onClick={()=>{select(name);reset();}}>{name}</button>)}</div>}
         {message&&<div className="rc-feedback" role="alert">{message} <button type="button" onClick={()=>void sync()}>重试</button></div>}
         <div className="rc-list" ref={list}>
           {filter===manage && data?.management ? <Plans info={data.management} matches={matches}/> :
@@ -144,28 +157,16 @@ function Center({actor}:{actor:string}) {
                   expand(expanded===row.id?"":row.id);
                   if(!row.read) void sync([row.id]);
                 }}>
-                <span className="rc-meta"><span className="rc-tag">{row.module}</span><span>{row.kind}</span>
-                  <span>{row.version}</span>{!row.read&&<strong className="rc-new">未读</strong>}</span>
-                <strong className="rc-name">{row.title}</strong>
-                <span className="rc-by">{row.author} · {date(row.time)}</span><ChevronDown size={16}/>
+                <strong className="rc-name">{!row.read&&<i aria-label="未读"/>}{row.title}</strong>
+                <time dateTime={row.time} title="北京时间">{date(row.time)}</time>
+                <span className="rc-person" data-tone={row.tone||"gray"}>{row.publisher}</span>
+                <ChevronDown size={16}/>
               </button>
-              {expanded===row.id&&<div className="rc-detail">
-                <div className="rc-text">{row.detail}</div>
-                <dl><dt>影响范围</dt><dd>{row.impact}</dd><dt>使用提示</dt><dd>{row.action}</dd>
-                  <dt>发布人</dt><dd>{row.publisher}</dd><dt>登记方式</dt><dd>{row.mode}</dd>
-                  {row.commit&&<><dt>同步记录</dt><dd>{row.source} · {row.commit.slice(0,10)} · 已同步</dd></>}</dl>
-                {row.files&&<Files files={row.files}/>}
-              </div>}
+              {expanded===row.id&&<div className="rc-detail">{row.detail}</div>}
             </article>)}
           {filter!==manage&&!visible.length&&!message&&<p className="rc-empty">
             {!data?"正在读取更新…":data.unconfigured?"尚未接入发布记录":filter==="未读"?"没有符合条件的未读更新":"暂无符合条件的更新"}
           </p>}
-        </div>
-        <div className="rc-foot">
-          {filter===manage?<span>已上报 {data?.management?.plans.length??0} 项</span>:<>
-            <span aria-live="polite">{visible.length} 条记录 · {count} 条未读</span>
-            <button type="button" disabled={!count||busy} onClick={()=>{expand("");void sync(unread.map(r=>r.id));}}>全部已读</button>
-          </>}
         </div>
       </div>
     </DialogContent>

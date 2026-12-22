@@ -26,7 +26,7 @@ def scan(root):
 def feed(state, seen, manager, root):
     out = []
     for item in state["history"]:
-        row = {k: v for k, v in item.items() if manager or k not in ("files", "commit", "source")}
+        row = {k: v for k, v in item.items() if manager or k not in ("files", "commit", "source", "operator")}
         if not manager:
             row["publisher"] = "发布服务" if row["publisher"] == "root" else row["publisher"]
         row["read"] = row["id"] in seen

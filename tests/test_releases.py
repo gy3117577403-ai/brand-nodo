@@ -49,7 +49,8 @@ class Releases(unittest.TestCase):
         self.run_op("report", other)
         self.run_op("check")
         with patch.object(subprocess, "run", self.switch):
-            self.run_op("publish")
+            with patch.dict("os.environ", SSH_CONNECTION=""):
+                self.run_op("publish")
         state = self.state()
         self.assertEqual(len(state["history"]), 1)
         feed = releases.feed(state, set(), True, self.new)
@@ -62,6 +63,18 @@ class Releases(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "冲突"):
             self.run_op("publish", other)
         self.assertEqual(len(self.state()["history"]), 1)
+
+    def test_origin_comes_from_ssh_not_plan(self):
+        config = self.args.journal.with_name("publishers.json")
+        registry.save(config, {"192.0.2.7": {"name": "甲", "tone": "green"}})
+        state = self.state()
+        def identity(ip):
+            with patch.dict("os.environ", SSH_CONNECTION=ip):
+                return registry.identity(self.args.journal, state, "operator")
+        self.assertEqual(identity("192.0.2.7 111 192.0.2.9 22"), ("甲", "green"))
+        self.assertNotEqual(identity("192.0.2.8")[1], identity("192.0.2.9")[1])
+        self.assertEqual(identity("192.0.2.8")[1], "blue")
+        self.assertEqual(identity("")[1], "gray")
 
     def test_inherited_files_and_drift(self):
         (self.new / "shared.js").write_text("stale")

@@ -1,6 +1,7 @@
 """Shared release journal. Only the deployment account writes the journal."""
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -157,14 +158,35 @@ def preflight(state, plan, root, candidate):
     return expected
 
 
-def entry(state, plan, publisher, expected, mode):
+def identity(path, state, operator):
+    """The trusted SSH wrapper supplies the connection, never a browser or a plan."""
+    connection = os.getenv("SSH_CONNECTION", "").split()
+    try:
+        ip = str(ipaddress.ip_address(connection[0]))
+    except (IndexError, ValueError):
+        return operator, "gray"
+    config = path.with_name("publishers.json")
+    people = read(config) if config.exists() else {}
+    if ip in people:
+        person = people[ip]
+        return person["name"], person["tone"]
+    tones = state.setdefault("tones", {})
+    key = digest(ip.encode())
+    if key not in tones:
+        palette = ("blue", "purple", "amber", "rose", "cyan")
+        tones[key] = min(palette, key=lambda tone: list(tones.values()).count(tone))
+    return operator, tones[key]
+
+
+def entry(state, plan, publisher, expected, mode, tone="gray", operator=None):
     stamp = now()
     prefix = "V" + stamp[:10].replace("-", ".") + "."
     number = 1 + sum(r["version"].startswith(prefix) for r in state["history"])
     fields = ("title", "detail", "author", "kind", "module", "impact", "action", "commit")
     row = {k: plan[k] for k in fields}
     row.update(id=uuid.uuid4().hex, version=prefix + f"{number:02d}", time=stamp, source=plan["source"],
-               publisher=publisher, mode=mode, files=changed(state["manifest"], expected))
+               publisher=publisher, tone=tone, operator=operator or publisher,
+               mode=mode, files=changed(state["manifest"], expected))
     state["history"].insert(0, row)
     state.update(manifest=expected, revision=plan["commit"])
     state["plans"].pop(validate(plan), None)
@@ -191,13 +213,14 @@ def execute(args, plan, publisher):
         del state["plans"][key]
         save(path, state)
         return "已撤回"
+    name, tone = identity(path, state, publisher)
     if args.op == "adopt":
         # Explicit reconciliation of an out-of-band deployment. No partial baselines.
         actual = inventory(root)
         observed = {k: [state["manifest"].get(k), actual.get(k)] for k in changed(state["manifest"], actual)}
         check(plan["files"] == observed and plan["commit"] == revision(root)
               and plan["base"] == state["revision"], "补录必须与所有现场差异完全相符")
-        row = entry(state, plan, publisher, actual, "补录")
+        row = entry(state, plan, name, actual, "补录", tone, publisher)
         save(path, state)
         return row["version"]
     check(args.candidate is not None, "缺少候选目录")
@@ -217,7 +240,7 @@ def execute(args, plan, publisher):
                                          reason=str(exc) if isinstance(exc, ValueError) else "发布命令失败，需核实现场"))
         save(path, state)
         raise
-    row = entry(state, plan, publisher, expected, "发布")
+    row = entry(state, plan, name, expected, "发布", tone, publisher)
     save(path, state)
     return row["version"]
 
