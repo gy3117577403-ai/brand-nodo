@@ -5,6 +5,8 @@ import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 
+import {braceStandard,doorBraces} from "./door-brace";
+
 export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
 export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair"};
@@ -30,7 +32,7 @@ export function transmission(lock:Lock,height:number){
   return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
 }
 export type PanelSettings={brace:typeof drawings.brace;lock:Lock;vents:Vent[];approved?:string};
-export type PanelPlan={config:PanelSettings;brace:{length:number;count:number;inset:number;end:number;endBore:number};
+export type PanelPlan={config:PanelSettings;brace:{length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
 export const defaults:PanelSettings={brace:drawings.brace,lock:{...drawings.lock,kind:"stock"},vents:[]};
@@ -87,8 +89,9 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   const lift=sheet.linkage?.settings.lift??0;
   const stockRows=p.lock.kind==="stock"&&sheet.structurePlan?.config.panels&&sheet.structurePlan.config.panels.lock.kind!=="stock"?undefined:sheet.lockPlan;
   const {brace:b,vents}=p,lock=resolved(s,p.lock,stockRows,lift),{width:w,height:h}=panelSize(s);
-  const {inset,end}=b,inside=w-inset-(s.model==="AE-202"?35:0),length=s.height-2*end;
-  const brace={...b,length,count:Math.max(0,Math.floor((length-65)/25)+1),endBore:6};
+  const standard=sheet.structurePlan?.doorBraceRule??braceStandard;
+  const brace=doorBraces(s.height,s.model==="AE-202",standard,b);
+  const {inset,end}=brace,inside=w-brace.seam;
   const faults:string[]=[],groups:Group[]=[],cfg=sheet.linkage?.settings,core=sheet.structurePlan;
   const edge=cfg?.foam?Math.max(18,cfg.inset+cfg.radius):18;
   if(lock.keeper&&s.model!=="AE-202")faults.push("中缝锁扣仅适用于双门");

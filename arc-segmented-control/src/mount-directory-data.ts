@@ -15,6 +15,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
+  doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:import("./structure-layout").OuterDoorRule;
   wallRule?:import("./fixing-layout").WallRule;
   liftingRule?:import("./fixing-layout").LiftingRule;
@@ -155,14 +156,16 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const related=f.group==="related";
   const query=tidy(f.query);
   // Fixed structures are not orderable parts and have no review queue or price.
-  const structural=(rule:Directory["entryRule"]|Directory["outerDoorRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.entryRule||rule===d.flatEntryRule)&&f.kind==="accessory")&&!f.status&&
+  const structural=(rule:Directory["entryRule"]|Directory["outerDoorRule"]|Directory["doorBraceRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.entryRule||rule===d.flatEntryRule||rule===d.doorBraceRule)&&f.kind==="accessory")&&!f.status&&
     (!f.places.length||f.places.some(k=>places.includes(k)))&&
     (!f.scopes.length||f.scopes.some(k=>rule.scopes.includes(k)))&&
     Object.entries(f.advanced).every(([k,v])=>v===(k==="model"))&&
-    (!query||tidy([rule.name,rule.code,rule===d.outerDoorRule?"门板附件":rule===d.entryRule||rule===d.flatEntryRule?"底座组件":"箱体焊接 围板 种焊螺钉",words,...rule.scopes].join(" ")).includes(query));
+    (!query||tidy([rule.name,rule.code,rule===d.outerDoorRule||rule===d.doorBraceRule?"门板附件":rule===d.entryRule||rule===d.flatEntryRule?"底座组件":"箱体焊接 围板 种焊螺钉",words,...rule.scopes].join(" ")).includes(query));
   const flat=structural(d.flatEntryRule,["bottom"],"底板 底部进线 种焊螺柱 M5×12");
   const entry=structural(d.entryRule,["bottom"],"底板 底部进线 "+d.entryRule?.templates.map(t=>t.code).join(" "));
-  const outer=structural(d.outerDoorRule,["door",...Object.keys(leafNames).map(k=>"door:"+k)],"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
+  const doorPlaces=["door",...Object.keys(leafNames).map(k=>"door:"+k)];
+  const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔");
+  const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
   const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8x32 M8*32");
   const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6x16 M6*16");
   const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6x14 M6*14");
@@ -231,7 +234,8 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
   if(entry)counts.base=(counts.base??0)+1;
   const entryRule=entry&&(f.group==="base"||!f.group&&!!query)?d.entryRule:undefined;
-  if(outer)counts.door=(counts.door??0)+1;
+  if(outer||brace)counts.door=(counts.door??0)+Number(!!outer)+Number(!!brace);
+  const doorBraceRule=brace&&(f.group==="door"||!f.group&&!!query)?d.doorBraceRule:undefined;
   const outerDoorRule=outer&&(f.group==="door"||!f.group&&!!query)?d.outerDoorRule:undefined;
   if(post)counts.inner=(counts.inner??0)+1;
   const innerPostRule=post&&(f.group==="inner"||!f.group&&!!query)?d.innerPostRule:undefined;
@@ -268,7 +272,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
   const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
+  return {rows,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;

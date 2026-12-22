@@ -173,7 +173,7 @@ def attach_assembly(db, company, sheet, items):
     if sheet["spec"]["model"] not in MODELS:
         return
     from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
-    from mount_stud_rule import outer_door_registered
+    from mount_stud_rule import outer_door_registered, door_brace_registered
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
@@ -191,6 +191,9 @@ def attach_assembly(db, company, sheet, items):
         outer = outer_door_registered(db, company)
         if outer:
             sheet["outerDoorRule"] = outer
+        brace = door_brace_registered(db, company)
+        if brace:
+            sheet["doorBraceRule"] = brace
         inner = inner_registered(db, company)
         if inner:
             # A double-door cabinet may inspect the envelope but must never

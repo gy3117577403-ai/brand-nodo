@@ -119,6 +119,14 @@
       {"name":"国产 9802","fan":"9225","size":92,"pitch":101.5,"bore":6}
     ]
   },
+  "doorBraceRule":{
+    "family":"ae/door/brace","revision":1,"name":"弯角件","code":"FJ.WJJ",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],
+    "perLeaf":2,"end":30,"inset":31,"seamExtra":35,
+    "width":12,"depth":15,"thickness":1.5,"holeOffset":1,
+    "pitch":25,"bore":4.2,"minMargin":32.5,"endInset":6.5,"endBore":6,"pending":true,
+    "source":"AE 机箱结构流程图及门板焊接图。FJ.WJJ.240 标注 Ø6，FJ.WJJ.640 双门图标注 Ø5，端孔按 Ø6 试装。"
+  },
   "outerDoorRule":{
     "family":"ae/door/outer","revision":1,"name":"外门板","code":"AE04 / AE05",
     "scopes":["AE-101:left","AE-101:right","AE-202"],
