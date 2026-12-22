@@ -1,0 +1,114 @@
+import type {BomRow,Sheet} from "./bom-data";
+import type {Mount} from "./fitting-layout";
+import profile from "./ae-linkage.json" with {type:"json"};
+
+type Item={row?:BomRow;parts:Mount[]};
+const inner=profile.innerDoor.codes;
+const postCodes=[inner.post03,inner.post0301];
+
+// This is a projection for the assembly inspector only. The BOM order, quantities,
+// edit permissions and the distinction between manual and automatic rows stay intact.
+export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fixingPlan"]){
+  const byId=new Map<string,T>(),byInstance=new Map<string,T>();
+  for(const e of entries){
+    if(e.row)byId.set(e.row.id,e);
+    for(const m of e.parts)byInstance.set(m.id,e);
+  }
+  function unique(ids:(string|undefined)[]){
+    const keys=new Set(ids.filter((id):id is string=>!!id));
+    return keys.size===1?byId.get([...keys][0]):undefined;
+  }
+  function byCode(code:string){
+    return unique(entries.filter(e=>e.row?.code===code).map(e=>e.row!.id));
+  }
+  function instanceOwner(id:string){
+    return byInstance.get(id)?.row?.id??(byId.has(id)?id:id.replace(/\/\d+$/,""));
+  }
+
+  function resolve(e:T){
+    const r=e.row;
+    if(!r)return;
+    // A specific mounting surface takes priority over any quantity rule.
+    const p=r.mountEdition?.placement;
+    if(p?.kind==="panel"&&p.host)return byId.get(p.host.id);
+    if(p?.kind==="window")return byId.get(p.parent);
+    const hosts=[
+      ...e.parts.map(m=>m.outfit?.parent??m.carrier?.material.id),
+      ...fix?.outfit?.parts.filter(part=>part.item===r.id).map(part=>part.parent)??[],
+      ...e.parts.map(m=>m.rule?.frame?.parent).filter((v):v is string=>!!v).map(instanceOwner),
+      ...r.mountLink?.instances?.map(v=>v.frame?.parent).filter((v):v is string=>!!v).map(instanceOwner)??[]
+    ];
+    if(hosts.some(Boolean))return unique(hosts);
+
+    // A post can have been selected before the leaf. It is still installed on
+    // the same assembly, but it must not gain the automatic follower flag.
+    if(r.innerFollower||postCodes.includes(r.code)){
+      const kit=fix?.innerDoor?.parts;
+      if(kit?.length){
+        if(!kit.some(v=>v.item===r.id&&v.kind!=="leaf"))return;
+        return unique(kit.filter(v=>v.kind==="leaf").map(v=>v.item));
+      }
+      return byCode(inner.leaf);
+    }
+    if(r.lockFollower||e.parts.some(m=>m.direction)){
+      const family=profile.followerFamilies.find(f=>f.slots.some(slot=>slot.code===r.code));
+      if(family)return byCode(family.code);
+    }
+    const pair=fix?.liftingRule??profile.liftingRule;
+    if(r.code===pair.plate){
+      const points=fix?.stations?.filter(s=>s.kind==="ring")??[];
+      if(points.length)return unique(points.map(s=>s.item));
+    }
+    if(r.companions?.length)return unique(r.companions.map(c=>c.id));
+    if(r.rule?.qty.type==="follow"&&r.rule.qty.source)return byId.get(r.rule.qty.source);
+    if(r.code===pair.plate)return byCode(pair.code);
+  }
+
+  const parents=new Map<T,T>();
+  for(const e of entries){
+    const parent=resolve(e);
+    if(parent&&parent!==e)parents.set(e,parent);
+  }
+  // Broken, shared or cyclic links must never hide or duplicate a row.
+  const checked=new Set<T>();
+  for(const entry of entries){
+    const path=new Set<T>();
+    let next:T|undefined=entry;
+    while(next&&!checked.has(next)){
+      if(path.has(next)){
+        const start=next;
+        do{
+          const parent:T=parents.get(next)!;
+          parents.delete(next);
+          next=parent;
+        }while(next!==start);
+        break;
+      }
+      path.add(next);
+      next=parents.get(next);
+    }
+    for(const member of path)checked.add(member);
+  }
+  const children=new Map<T,T[]>(),roots:T[]=[];
+  for(const e of entries){
+    const parent=parents.get(e);
+    if(!parent){roots.push(e);continue;}
+    if(!children.has(parent))children.set(parent,[]);
+    children.get(parent)!.push(e);
+  }
+  const ordered:{entry:T;branches:boolean[]}[]=[];
+  function visit(entry:T,branches:boolean[]){
+    ordered.push({entry,branches});
+    const group=children.get(entry);
+    if(!group)return;
+    if(entry.row?.code===inner.leaf)
+      group.sort((a,b)=>postRank(a)-postRank(b));
+    group.forEach((item,i)=>visit(item,[...branches,i<group.length-1]));
+  }
+  function postRank(e:T){
+    const rank=postCodes.indexOf(e.row?.code??"");
+    return rank<0?postCodes.length:rank;
+  }
+  for(const root of roots)visit(root,[]);
+  return {ordered,parents};
+}
