@@ -314,7 +314,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const settings:Manage=(kind,mode)=>manage({kind,mode});
   const props=data&&view?{data,list,view,f:filter,update,manage:settings,folded:small,fold:()=>fold(!small),refresh:again}:undefined;
   const fields=Object.keys(filter.advanced) as Facet[];
-  const structureOnly=!!view?.studRule&&!view.rows.length;
+  const structureOnly=!!(view?.studRule||view?.earthRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
     <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
@@ -387,7 +387,8 @@ export function MountReviewLibrary({open,close,start}:Props){
               </div>}
               {evidence.problem&&<div className="md-failure" role="alert">{evidence.problem}<Button variant="ghost" size="sm" onClick={again}>重新读取</Button></div>}
               {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
-              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly}/>}
+              {view.earthRule&&<StudLibrary rule={view.earthRule} scopes={filter.scopes} alone={structureOnly&&!view.studRule}/>}
+              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.earthRule}/>}
               {!structureOnly&&<div className="md-table" ref={table} onClick={e=>{
                 const hit=e.target as HTMLElement;
                 if(!hit.closest("button")){

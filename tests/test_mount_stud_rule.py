@@ -3,6 +3,8 @@ import json
 import unittest
 
 import ae_structure
+import ae_fixings
+import ae_linkage
 import mount_directory
 import mount_reviews
 import mount_stud_rule as rules
@@ -28,6 +30,71 @@ class StudRuleTests(unittest.TestCase):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             return rules.register(self.db,self.company,"test","2026-12-22")
+
+    def earth(self):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return rules.register_earth(self.db,self.company,"test","2026-12-22")
+
+    def test_earth_registration_is_structural_and_does_not_revise_m8(self):
+        db=self.db
+        m8=self.register()
+        before=db.total_changes
+        self.assertIsNone(rules.earth_registered(db,self.company))
+        earth=self.earth()
+        self.assertEqual(earth,self.earth())
+        self.assertEqual(db.total_changes,before+1)
+        library=mount_directory.directory(db,self.company)
+        self.assertEqual(library["earthRule"],earth)
+        self.assertEqual(library["studRule"],m8)
+        self.assertIsNone(rules.earth_registered(db,"other"))
+        self.assertEqual(db.execute("SELECT count(*) FROM material_mount_reviews").fetchone()[0],0)
+        with db:
+            db.execute("UPDATE material_mount_structure SET detail='{}'")
+        with self.assertRaises(Problem):
+            self.earth()
+
+    def test_earth_datums_follow_both_sidewalls_through_independent_size_changes(self):
+        rule=self.earth()
+        for cabinet in [dict(fixture.SPEC,hinge="left"),dict(fixture.SPEC,hinge="right"),fixture.DOUBLE]:
+            for delta in [dict(width=1200 if cabinet["model"]=="AE-202" else 450),
+                          dict(height=600),dict(height=1100),dict(depth=150),dict(depth=350)]:
+                spec={**cabinet,**delta}
+                with self.subTest(spec=spec):
+                    s=self.lib.sheet(spec=spec,price=False)
+                    plan=s["structurePlan"]
+                    self.assertEqual(plan["earthRule"],rule)
+                    self.assertEqual(plan["issues"],[])
+                    self.assertEqual(plan["earth"],[62,30])
+                    self.assertEqual(plan["kits"][1],dict(name="接地种焊螺柱 M6×14",perUnit=2,unit="根"))
+                    payload=dict(parameters=dict(width=spec["width"],holes=[]))
+                    ae_structure.apply(payload,s,{},False)
+                    self.assertEqual(payload["parameters"]["structureMachining"]["earth"],[62,30])
+                    self.assertEqual(payload["parameters"]["holes"],[])
+
+    def test_custom_ground_is_project_scoped_and_conflicts_are_blocked(self):
+        self.earth()
+        spec=dict(fixture.DOUBLE,height=800,depth=250)
+        for bottom in (20,35):
+            cfg=dict(ae_fixings.DEFAULT,structure=dict(ae_structure.DEFAULT,earthBase=bottom))
+            s=self.lib.sheet(fixture.step(fixing=cfg),spec=spec)
+            self.assertEqual(s["structurePlan"]["earth"],[62,bottom])
+            self.assertEqual(s["structurePlan"]["earthRule"]["bottom"],30)
+            with self.assertRaisesRegex(Problem,"特殊订单"),self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                ae_linkage.save(self.db,self.company,dict(action="linkage",model="AE-202",revision=0,
+                    settings=dict(fixing=cfg)),"test","now")
+            for face in ("left","right"):
+                hole=dict(id="H90",type="circle",face=face,u=188,v=bottom,diameter=4)
+                with self.assertRaisesRegex(Problem,"接地螺柱靠近孔位 H90"):
+                    ae_structure.apply(dict(parameters=dict(width=1000,holes=[hole])),s,cfg,False)
+        s=self.lib.sheet(spec=spec)
+        self.assertEqual(s["structurePlan"]["earth"],[62,30])
+        plate=dict(width=980,height=765,anchor=4,dx=0,dz=0,count=0)
+        cfg=dict(structure=dict(ae_structure.DEFAULT,earthFront=204,mounting=plate))
+        self.assertIn("接地螺柱与安装板或折边重叠",ae_structure.plan(s,cfg)["issues"])
+        cfg["structure"]["earthFront"]=42
+        self.assertEqual(ae_structure.plan(s,cfg)["issues"],[])
 
     def test_registration_never_approves_reviews_or_changes_legacy_materials(self):
         db = self.db

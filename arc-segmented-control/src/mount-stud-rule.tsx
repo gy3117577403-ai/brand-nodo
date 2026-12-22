@@ -5,7 +5,8 @@ import {materialRequest} from "./price-library-api";
 import {Value,Switch} from "./fitting-controls";
 import {presets,type Spec} from "./fitting-layout";
 import {StructureStage} from "./structure-stage";
-import type {Structure} from "./structure-layout";
+import type {EarthRule,EarthSide,Structure} from "./structure-layout";
+import {EarthReadout} from "./earth-stud";
 import {standardWelds,studCount,studStandard,type StudRule} from "./mount-layout";
 import "./mount-stud-rule.css";
 
@@ -50,11 +51,14 @@ const cabinets:Record<string,[Spec,string]>={
   "AE-202":[presets["AE-202"],"双开门"]
 };
 
-function StudPreview({rule,scopes}:{rule:StudRule;scopes:string[]}){
+type LibraryRule=StudRule|EarthRule;
+function StudPreview({rule,scopes}:{rule:LibraryRule;scopes:string[]}){
+  const ground="frontPlane" in rule;
+  const [side,selectSide]=useState<EarthSide>("left");
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
   const key=available.includes(selected)?selected:available[0];
-  const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
+  const [size,resize]=useState<Partial<Pick<Spec,"width"|"height"|"depth">>>({});
   const spec={...cabinets[key][0],...size};
   const {width,height,depth,model,hinge}=spec;
   const [detail,view]=useState<"stud"|"plate">("stud");
@@ -67,12 +71,13 @@ function StudPreview({rule,scopes}:{rule:StudRule;scopes:string[]}){
       spec:{model,width,height,depth,hinge,door:model==="AE-101"?"single":"double",material:"steel",baseHeight:0,thickness:1.5},
     },ctrl.signal).then(sheet=>{
       const plan=sheet.structurePlan;
-      if(!plan?.studRule||plan.studRule.revision!==rule.revision||plan.studRule.family!==rule.family)
+      const active=ground?plan?.earthRule:plan?.studRule;
+      if(!plan||!active||active.revision!==rule.revision||active.family!==rule.family)
         throw new Error("装配规则版本已变化，请重新打开规则库。");
       if(!ctrl.signal.aborted)show({id,plan,spec});
     }).catch(e=>{if(!ctrl.signal.aborted)show({id,spec,error:e instanceof Error?e.message:"未能读取结构规则"});});
     return ()=>ctrl.abort();
-  },[id,model,width,height,depth,hinge,rule.family,rule.revision]);
+  },[id,model,width,height,depth,hinge,rule.family,rule.revision,ground]);
   const pending=result?.id!==id;
   return <div className="stud-library">
     <div className="stud-bar">
@@ -82,25 +87,29 @@ function StudPreview({rule,scopes}:{rule:StudRule;scopes:string[]}){
         <label>宽<Value label="柜体宽度" value={width} min={model==="AE-101"?250:800} max={model==="AE-101"?800:1200}
           change={v=>resize({...size,width:v})}/></label>
         <label>高<Value label="柜体高度" value={height} min={250} max={1200} change={v=>resize({...size,height:v})}/></label>
+        {ground&&<label>深<Value label="柜体深度" value={depth} min={150} max={350} change={v=>resize({...size,depth:v})}/></label>}
         <span>mm</span>
       </div>
     </div>
     {result?.plan?<div className="stud-library-main" aria-busy={pending} inert={pending}>
       <div className="stud-viewport">
-        <StructureStage spec={result.spec} p={result.plan} detail={detail} pull={0}/>
-        <Switch label="结构视图" items={[["stud","看焊点"],["plate","安装板"]]} active={detail} pick={view}/>
+        <StructureStage spec={result.spec} p={result.plan} detail={ground?"earth":detail} earthSide={side} pull={0}/>
+        {!ground&&<Switch label="结构视图" items={[["stud","看焊点"],["plate","安装板"]]} active={detail} pick={view}/>}
       </div>
-      <aside><h3>{rule.name}</h3><StudReadout spec={result.spec} plan={result.plan}/></aside>
+      <aside><h3>{rule.name}</h3>{ground?<EarthReadout spec={result.spec} plan={result.plan} side={side} selectSide={selectSide}/>:
+        <StudReadout spec={result.spec} plan={result.plan}/>}
+        {ground&&result.plan.issues.length>0&&<p className="fit-warning" role="alert">{result.plan.issues[0]}</p>}
+      </aside>
     </div>:!pending&&result?.error?<div role="alert" className="mr-message">{result.error}
       <button type="button" onClick={()=>retry(a=>a+1)}>重试</button></div>:
       <div className="mr-message" role="status">正在读取焊点…</div>}
   </div>;
 }
 
-export function StudLibrary({rule,scopes,alone}:{rule:StudRule;scopes:string[];alone:boolean}){
+export function StudLibrary({rule,scopes,alone}:{rule:LibraryRule;scopes:string[];alone:boolean}){
   const [open,expand]=useState(false);
   if(alone)return <StudPreview rule={rule} scopes={scopes}/>;
-  return <details className="stud-result" onToggle={e=>expand(e.currentTarget.open)}>
+  return <details name="mount-structure-rule" className="stud-result" onToggle={e=>expand(e.currentTarget.open)}>
     <summary><Crosshair size={16}/>{rule.name} · {rule.code}</summary>
     {open&&<StudPreview rule={rule} scopes={scopes}/>}
   </details>;

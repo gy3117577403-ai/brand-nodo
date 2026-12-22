@@ -573,6 +573,27 @@ test("plate gauge, bent sides and weld pattern follow independent thresholds",()
   }
 });
 
+test("M6 ground datums stay fixed on both sides, holes and plate returns can interfere",()=>{
+  for(const s of [{...spec,hinge:"left"},{...spec,hinge:"right"},double]){
+    for(const depth of [150,250,350])for(const height of [500,800,1100]){
+      const size={...s,height,depth};
+      const p=structureOf(size);
+      assert.deepEqual(p.earth,[62,30]);
+      assert.equal(p.kits[1].perUnit,2);
+      assert.deepEqual(p.issues,[]);
+      for(const face of ["left","right"]){
+        const holes=[{type:"circle",diameter:4,id:"H90",u:depth-62,v:35,face}];
+        assert.ok(structureOf(size,{earthBase:35},{},holes).issues.some(s=>s.includes("接地螺柱靠近孔位 H90")));
+        assert.deepEqual(structureOf(size,{earthBase:20},{},holes).issues,[]);
+      }
+    }
+  }
+  const mounting={...mountLayout.standard,width:980};
+  const s={...double,width:1000,height:800,depth:250};
+  assert.deepEqual(structureOf(s,{mounting}).issues,[]);
+  assert.ok(structureOf(s,{mounting,earthFront:204}).issues.includes("接地螺柱与安装板或折边重叠"));
+});
+
 test("M8 automatic welds use cabinet W and H even with a resized or offset mounting plate",()=>{
   for(const [w,pw,n] of [[599,560,4],[600,544,6],[600,545,6],[1000,945,6]]){
     const s={...(w===1000?double:spec),width:w,height:800};

@@ -16,6 +16,10 @@ export function sizing({width:w,height:h,depth:d,model}:{width:number;height:num
     wrap:[w,d-size.front,h],board,recommended:{door:small?1.5:2,mount:h<size.small?2:2.5}};
 }
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
+export const earthStandard={...profile.structure.earthRule,frontPlane:size.front,
+  front:coreDefault.earthFront,bottom:coreDefault.earthBase};
+export type EarthRule=typeof earthStandard;
+export type EarthSide="left"|"right";
 export type Pad=Pick<LinkSettings,"sealTop"|"sealBottom"|"sealX"|"sealDepth"|"sealWidth"|"sealHeight"|"sealThickness">;
 export type Core=typeof coreDefault & {mounting?:Mounting;pad?:Pad;fastening?:import("./fastening-layout").Config;entry?:import("./entry-layout").Config;controls?:import("./control-layout").Settings;panels?:import("./panel-layout").PanelSettings};
 export type CoreView="cabinet"|"plate"|"stud"|"slot";
@@ -24,7 +28,7 @@ export type XY=[number,number];
 type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
-  studRule?:StudRule;kits:{name:string;perUnit:number;unit:string}[]};
+  studRule?:StudRule;earthRule?:EarthRule;kits:{name:string;perUnit:number;unit:string}[]};
 export function padOf({sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness}:Pad):Pad{
   return {sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness};
 }
@@ -53,7 +57,8 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const gauge=(k:keyof Gauges)=>source.locked.includes(k)?source.gauge[k]:c[k]||recommended[k];
   const {b:{x:left,z:base,width:pw,height:ph},studs,issues}=mountLayout(s,c,source.studRule);
   const reverse=s.model==="AE-101"&&s.hinge==="right";
-  const y=20+c.earthFront,z=c.earthBase,wrap=source.wrap;
+  const earth=source.earthRule??earthStandard;
+  const y=earth.frontPlane+c.earthFront,z=c.earthBase,wrap=source.wrap;
   const folded=c.fold?c.fold===2:h>size.foldAbove;
   if(y>d-wrap-7||z>h-8)issues.push("接地螺柱超出侧板");
   if(d-25-(folded?c.lip:gauge("mount"))<24)issues.push("安装板与前框间距不足");
@@ -63,7 +68,7 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
     const near=(a:number,b:number,r:number)=>hole.type==="circle"?Math.hypot(a-u,b-v)<=r+hole.diameter!/2+.001:
       Math.hypot(Math.max(0,Math.abs(a-u)-hole.width!/2),Math.max(0,Math.abs(b-v)-hole.height!/2))<=r+.001;
     if(face==="back"&&studs.some(([a,b])=>near(reverse?w-a:a,b,6)))issues.push("安装板螺柱靠近孔位 "+id);
-    if((face==="left"||face==="right")&&near(d-y,z,5))issues.push("接地螺柱靠近孔位 "+id);
+    if((face==="left"||face==="right")&&near(d-y,z,earth.clearance))issues.push("接地螺柱靠近孔位 "+id);
     if(face==="mount"){
       const rx=(hole.type==="circle"?hole.diameter:hole.width)/2,ry=(hole.type==="circle"?hole.diameter:hole.height)/2;
       const x=reverse?pw-u:u;
@@ -73,10 +78,13 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
       if(folded&&Math.min(u,pw-u)<=1+gauge("mount")+rx)issues.push("安装板折边靠近孔位 "+id);
     }
   }
+  const t=gauge("mount"),back=d-25,stop=s.model==="AE-202"?10:12.5;
+  const keep=[[left,back-t,base,left+pw,back,base+ph]];
+  if(folded)for(const x of [left,left+pw-1-t])keep.push([x,back-c.lip,base+stop,x+t+1,back,base+ph-stop]);
+  const tip=wrap+earth.length;
+  if(keep.some(([a,b,c,x2,y2,z2])=>(a<tip||x2>w-tip)&&
+    Math.hypot(Math.max(0,b-y,y-y2),Math.max(0,c-z,z-z2))<earth.radius))issues.push("接地螺柱与安装板或折边重叠");
   if(groups){
-    const t=gauge("mount"),back=d-25,stop=s.model==="AE-202"?10:12.5;
-    const keep=[[left,back-t,base,left+pw,back,base+ph]];
-    if(folded)for(const x of [left,left+pw-1-t])keep.push([x,back-c.lip,base+stop,x+t+1,back,base+ph-stop]);
     for(const item of [...groups.interior?.parts??[],...groups.innerDoor?.parts??[],...groups.crossbars?.parts??[]]){
       const a=item.bounds, name="name" in item?item.name:item.kind==="leaf"?"内门板":"内门立柱";
       if(keep.some(b=>[0,1,2].every(k=>Math.min(a[k+3],b[k+3])-Math.max(a[k],b[k])>.005)))issues.push(name+"与安装板或折边重叠");

@@ -6,6 +6,7 @@ import {example, identity, isMain, labels, states, type Subject, type State} fro
 import {isLeaf as leafId,knownSupport,leafNames,type Design,type MountRegistry} from "./mount-registry";
 import {hardware} from "./assembly-layout";
 import type {StudRule} from "./mount-layout";
+import type {EarthRule} from "./structure-layout";
 import {partTitle} from "./part-review-data";
 import {errorText} from "./standard-config";
 import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sortable-data-table";
@@ -13,7 +14,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
-  studRule?:StudRule;
+  studRule?:StudRule;earthRule?:EarthRule;
   links:Record<Type,Record<string,string>>&{boards?:Record<string,string[]>};
   registry?:MountRegistry;formerPlaces?:Record<string,string[]>;revision:string;preferenceKey?:string
 };
@@ -149,11 +150,13 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const related=f.group==="related";
   const query=tidy(f.query);
   // Fixed structures are not orderable parts and have no review queue or price.
-  const rule=d.studRule;
-  const weld=rule&&!f.kind&&!f.status&&(!f.places.length||f.places.includes("back"))&&
+  const structural=(rule:StudRule|EarthRule|undefined,places:string[],words:string)=>rule&&!f.kind&&!f.status&&
+    (!f.places.length||f.places.some(k=>places.includes(k)))&&
     (!f.scopes.length||f.scopes.some(k=>rule.scopes.includes(k)))&&
     Object.entries(f.advanced).every(([k,v])=>v===(k==="model"))&&
-    (!query||tidy([rule.name,rule.code,rule.host,"种焊螺钉 安装板组件 箱体焊接 围板 背板 M8x32 M8*32",...rule.scopes].join(" ")).includes(query));
+    (!query||tidy([rule.name,rule.code,"箱体焊接 围板 种焊螺钉",words,...rule.scopes].join(" ")).includes(query));
+  const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8x32 M8*32");
+  const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6x14 M6*14");
   const {byParent,hidden}=assemblyIndex(list);
   const matchesChild=new Set<string>();
   if(query)for(const [key,children] of byParent){
@@ -216,7 +219,9 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
   counts.related=count(candidates.filter(s=>!isMain(s)));
   if(weld)counts.mount=(counts.mount??0)+1;
-  const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?rule:undefined;
+  if(ground)counts.inside=(counts.inside??0)+1;
+  const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?d.studRule:undefined;
+  const earthRule=ground&&(f.group==="inside"||!f.group&&!!query)?d.earthRule:undefined;
   const pool=matches.filter(inGroup);
   const totals=Object.fromEntries(["",...stateOrder].map(k=>[k,count(pool.filter(s=>!k||s.state===k))]));
   const progress=pool.filter(s=>s.ready);
@@ -246,7 +251,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
   const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,studRule,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
+  return {rows,studRule,earthRule,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;

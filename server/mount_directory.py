@@ -214,12 +214,14 @@ def snapshot(db, company, models=None):
 
 
 def directory(db, company):
-    from mount_stud_rule import registered
+    from mount_stud_rule import registered, earth_registered
     models = {}
     data, links = snapshot(db, company, models)
     stud_rule = registered(db, company)
+    earth_rule = earth_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
                 **({"studRule": stud_rule} if stud_rule else {}),
+                **({"earthRule": earth_rule} if earth_rule else {}),
                 registry=registry.library(reviews.catalog.catalog(db, company), models),
                 formerPlaces=PREVIOUS, revision=reviews.digest([data, links]))
 

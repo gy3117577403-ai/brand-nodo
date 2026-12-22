@@ -3,7 +3,7 @@ import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeomet
 import type {Spec,Size} from "./fitting-layout";
 import {opening} from "./fitting-panel";
 import {isPunch} from "./engineering-hole-placement";
-import {slot,type Structure,type Detail} from "./structure-layout";
+import {slot,type Structure,type Detail,type EarthSide} from "./structure-layout";
 
 const steel="#b8c9d6",base="#d8e2e9",brass="#bc8135",ink="#2e4959",accent="#137e80";
 function solid(root:T.Group,geo:T.BufferGeometry,position:Size,color:string,surface:string,edge=.36){
@@ -109,7 +109,7 @@ export function socket(root:T.Group,s:Spec,p:Structure,upper:boolean,span=s.widt
     box(root,[x,(11+5.7)/2,z(18.45)],[width,8.2,t],base,"slot").rotation.x=side*Math.PI/4;
   }
 }
-export function detailModel(s:Spec,p:Structure,mode:Detail,pull:number){
+export function detailModel(s:Spec,p:Structure,mode:Detail,pull:number,earthSide:EarthSide="left"){
   const root=new T.Group();
   const {width:w,depth:d,height:h}=s,t=mode==="top"?p.panel.top:mode==="bottom"?p.panel.bottom:p.wrap;
   if(mode==="top"||mode==="bottom"){
@@ -133,11 +133,13 @@ export function detailModel(s:Spec,p:Structure,mode:Detail,pull:number){
     return root;
   }
   if(mode==="earth"){
-    const [y,z]=p.earth;
-    box(root,[t/2,d/2+10,h/2],[t,d-20,h],base,"left");
-    box(root,[12,20+t/2,h/2],[24,t,h],steel,"left");
-    box(root,[26,d/2+10,t/2],[52,d-20,t],steel,"bottom");
-    shaft(root,[t+7,y,z],1,true);
+    const [y,z]=p.earth,sign=earthSide==="left"?1:-1;
+    const x=(offset:number)=>sign===1?offset:w-offset;
+    const floor=p.panel.bottom;
+    box(root,[x(t/2),d/2+10,h/2],[t,d-20,h],base,earthSide);
+    box(root,[x(t+12),20+t/2,h/2],[24,t,h],steel,earthSide);
+    box(root,[x(t+26),d/2+10,floor/2],[52,d-20,floor],steel,"bottom");
+    shaft(root,[x(t+7),y,z],sign,true);
     return root;
   }
   if(mode==="stud"){

@@ -17,6 +17,8 @@ import {ControlEditor} from "./control-studio";
 import {PanelEditor,type ApplyPanels,type OpenBom} from "./panel-studio";
 import {MountControls,StudControls} from "./mount-controls";
 import {StudReadout} from "./mount-stud-rule";
+import {EarthReadout,isSpecialGround} from "./earth-stud";
+import type {EarthSide} from "./structure-layout";
 import {boardRect,mountKey,pinHoles} from "./mount-layout";
 import {StructureStage} from "./structure-stage";
 import "./inner-door.css";
@@ -79,6 +81,8 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
   const opener=useRef(document.activeElement);
   const [mode,setMode]=useState<CoreView>(start??"cabinet");
   const [top,upper]=useState(true),[ground,earth]=useState(false),[open,door]=useState(true);
+  const [earthSide,selectSide]=useState<EarthSide>("left");
+  const [orderMode,setOrderMode]=useState(false);
   const [spread,explode]=useState(0),[separation,lift]=useState(24);
   const [version,revision]=useState(link.revision);
   const [base,reset]=useState<Core>(()=>({...stored.config,pad:padOf(stored.pad)}));
@@ -98,6 +102,8 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
     return structure(spec,values,stored,values.pad!,activeHoles,
       source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan);
   },[spec,values,stored,activeHoles,source.fixingPlan,canEdit]);
+  const orderEditable=canEdit&&!!sheet;
+  const customGround=orderMode||isSpecialGround(plan);
   const {gauge,pad,studs,folded}=plan;
   const dim=sizing(spec),model=dim.suggested;
   const board=dim.board(plan.wrap);
@@ -159,7 +165,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
       change={n=>edit({...values,pad:{...pad,[k]:n}})}/>mm</label>;
   }
   const plate=folded?"双侧折边":"平板";
-  const hint=mode==="slot"?"拖动胶块圆点微调":detail==="earth"?"拖动圆点调整两侧接地":values.mounting?.stations?"在右侧逐点调整":"拖动左下圆点，对称联动";
+  const hint=mode==="slot"?"拖动胶块圆点微调":detail==="earth"?orderEditable&&customGround?"拖动圆点调整两侧接地":"拖动旋转 · 滚轮缩放":values.mounting?.stations?"在右侧逐点调整":"拖动左下圆点，对称联动";
   const view=views.filter(([k])=>dual||k!=="slot");
   return <Dialog open onOpenChange={v=>{if(!v&&leave())close();}}>
     <DialogContent className="arc-workbench-theme fit-dialog" title={title} closeLabel={"关闭"+title}
@@ -172,13 +178,14 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
             if(s.model!==spec.model&&!leave())return;
             resize(s);fail("");say("");
           }}/>
-          <div className="fit-work" data-stud-view={detail==="stud"||undefined}>
+          <div className="fit-work" data-stud-view={mode==="stud"||undefined}>
             {mode==="cabinet"?<FittingStage spec={scene} mounts={mounts} assets={assets} compact automatic linked
               open={open} setOpen={door} select={pick} linkage={{...link.settings,...pad}} manualHoles={activeHoles} onFace={key=>{
                 if(key==="mount")inspect("plate");
                 if(key==="stud"||key==="earth"){inspect("stud");earth(key==="earth");}
                 if(key==="slot")inspect("slot");
-              }}/>:<StructureStage spec={scene} detail={detail} p={plan} edit={canEdit?edit:undefined}
+              }}/>:<StructureStage spec={scene} detail={detail} p={plan} earthSide={earthSide}
+                edit={(detail==="earth"?orderEditable&&customGround:canEdit)?edit:undefined}
                 pull={mode==="plate"?spread:mode==="slot"?separation:0}/>}
             <Switch items={view} label="基础结构视图" active={mode} pick={inspect}/>
             {mode==="cabinet"&&(loading||refreshing)&&!requestError&&<span className="fit-wait" role="status">正在装配…</span>}
@@ -248,10 +255,8 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
             {mode==="stud"&&<>
               <Switch label="螺柱类型" active={ground?"earth":"stud"} pick={v=>earth(v==="earth")}
                 items={[["stud","安装板 M8"],["earth","接地 M6"]]}/>
-              {ground?<fieldset disabled={!canEdit}><p className="core-stat">M6 × 14 <small>左右各 1 根</small></p>
-                {field("earthFront","距前折边")}{field("earthBase","距柜底")}
-                <small>围板标焊点，不打穿孔</small>
-              </fieldset>:<>
+              {ground?<EarthReadout plan={plan} spec={spec} side={earthSide} selectSide={selectSide}
+                edit={orderEditable?edit:undefined} custom={customGround} setCustom={setOrderMode}/>:<>
                 <StudReadout spec={spec} plan={plan}/>
                 {canEdit&&<details className="stud-custom"><summary>自定义焊点</summary>
                   <fieldset><StudControls spec={spec} plan={plan} edit={edit}/></fieldset>

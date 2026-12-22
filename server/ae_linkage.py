@@ -59,6 +59,14 @@ def save(db, company, data, actor, now):
     revision = defaults(fitting.latest(db, company), model)["revision"]
     need(type(data.get("revision")) is int and data["revision"] == revision, "联动规则已更新，请重新打开。", 409)
     result = dict(revision=revision+1, settings=settings(data.get("settings")))
+    # Per-order overrides travel with the project. They cannot become cabinet defaults.
+    core = result["settings"].get("fixing", {}).get("structure")
+    if core:
+        from mount_stud_rule import earth_registered
+        earth = earth_registered(db, company)
+        if earth:
+            need((core["earthFront"],core["earthBase"]) == (earth["front"],earth["bottom"]),
+                 "特殊订单的接地位置只能在当前工程中保存。")
     db.execute("INSERT INTO material_fitting_rules VALUES(?,?,?,?,?,?,?)",
                (company, key, VERSION, revision+1, actor, now, encoded(result)))
     return result

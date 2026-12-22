@@ -1,4 +1,4 @@
-"""Revisioned AE box weld standard. The mounting plate owns the record, not a new SKU."""
+"""Versioned AE weld standards for catalog items and the cabinet structure."""
 import hashlib
 import json
 
@@ -23,8 +23,45 @@ def standard():
                 edge=structure["defaults"]["edge"], end=structure["defaults"]["end"])
 
 
+def earth_standard():
+    structure = AE_PROFILE["structure"]
+    return dict(structure["earthRule"], frontPlane=AE_PROFILE["sizing"]["front"],
+                front=structure["defaults"]["earthFront"], bottom=structure["defaults"]["earthBase"])
+
+
 def fingerprint(rule):
     return hashlib.sha256(json.dumps(rule, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def earth_registered(db, company):
+    # The wrap is part of the cabinet, with no independent entry in price_catalog.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='material_mount_structure'").fetchone():
+        return None
+    expected = earth_standard()
+    row = db.execute("SELECT revision,fingerprint,detail FROM material_mount_structure "
+                     "WHERE company=? AND family=? ORDER BY revision DESC LIMIT 1",
+                     (company, expected["family"])).fetchone()
+    if not row:
+        return None
+    rule = json.loads(row[2])
+    need(row[0] == expected["revision"] and rule == expected and row[1] == fingerprint(rule),
+         "接地螺柱的规则版本不一致，请核对装配规则库。", 409)
+    return rule
+
+
+def register_earth(db, company, actor, now):
+    """Only an explicit registration can create a cabinet-level rule."""
+    need(db.in_transaction, "请在装配规则事务中登记接地螺柱。")
+    existing = earth_registered(db, company)
+    if existing:
+        return existing
+    rule = earth_standard()
+    db.execute("""CREATE TABLE IF NOT EXISTS material_mount_structure(
+        company TEXT NOT NULL, family TEXT NOT NULL, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+        actor TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(company,family,revision))""")
+    db.execute("INSERT INTO material_mount_structure(company,family,revision,fingerprint,actor,created,detail) "
+               "VALUES(?,?,?,?,?,?,?)", (company,rule["family"],rule["revision"],fingerprint(rule),actor,now,encoded(rule)))
+    return earth_registered(db,company)
 
 
 def registered(db, company):

@@ -75,6 +75,11 @@
   "sizing":{"singleMax":800,"doubleMin":1000,"small":600,"shallow":250,"foldAbove":800,
     "extraStudAt":600,"mountWidth":55,"mountHeight":35,"front":20,"leafTrim":5,"heightTrim":6},
   "structure": {
+    "earthRule": {
+      "family":"ae/box-weld/earth", "revision":1, "name":"接地种焊螺柱", "code":"M6×14",
+      "scopes":["AE-101:left","AE-101:right","AE-202"], "sides":["left","right"],
+      "source":"AE 机箱结构流程图", "length":14, "radius":3, "clearance":5
+    },
     "studRule": {
       "family":"ae/box-weld/m8", "revision":1, "host":"JN-ATT-002",
       "name":"安装板种焊螺柱", "code":"M8×32", "scopes":["AE-101:left","AE-101:right","AE-202"],

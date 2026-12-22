@@ -5,10 +5,10 @@ import * as T from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
 import {disposeTree} from "./fitting-geometry";
 import {detailModel} from "./structure-geometry";
-import {dragCore,type Core,type Detail,type Structure} from "./structure-layout";
+import {dragCore,earthStandard,type Core,type Detail,type Structure,type EarthSide} from "./structure-layout";
 import type {Spec} from "./fitting-layout";
 
-type Scene={spec:Spec;p:Structure;detail:Detail;pull:number;edit?:(v:Core,merge?:boolean)=>void};
+type Scene={spec:Spec;p:Structure;detail:Detail;pull:number;earthSide?:EarthSide;edit?:(v:Core,merge?:boolean)=>void};
 type Grab={x:number;y:number;initial:Scene;delta:(dx:number,dy:number)=>[number,number];moved:boolean};
 
 function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
@@ -32,10 +32,42 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
     const out=v.clone().project(camera);
     return new T.Vector2((out.x+1)*width/2,(1-out.y)*height/2);
   };
+  const guides=labels.querySelectorAll<SVGGElement>(".earth-guides g");
+  function dimensions(){
+    const {p,spec,earthSide}=state;
+    const sign=earthSide==="right"?-1:1;
+    const x=sign===1?p.wrap:spec.width-p.wrap;
+    const [y,z]=p.earth,front=(p.earthRule??earthStandard).frontPlane;
+    const project=(u:number,v:number)=>screen(new T.Vector3(x,u,v));
+    const center=project(y,z);
+    function measure(g:SVGGElement,a:T.Vector2,b:T.Vector2,c:T.Vector2,value:number){
+      const length=b.distanceTo(c),room=c.distanceTo(center);
+      const text=Number(value.toFixed(2))+" mm";
+      // Don't leave labels floating over the far side or an edge-on view.
+      const visible=(camera.position.x-controls.target.x)*sign>0&&length>26&&room>20&&
+        Math.abs(b.clone().sub(c).normalize().dot(center.clone().sub(c).normalize()))<.86;
+      g.style.display=visible?"":"none";
+      if(!visible)return;
+      const mid=b.clone().lerp(c,.5);
+      const dir=c.clone().sub(center).normalize();
+      const t=mid.addScaledVector(dir,12+Math.abs(dir.x)*text.length*3.6);
+      const edge=(pt:T.Vector2,n:number)=>pt.clone().addScaledVector(dir,n).toArray().join(" ");
+      if(t.x<text.length*4+3||t.x>width-text.length*4-3||t.y<12||t.y>height-12||
+        (t.x<83&&Math.abs(t.y-height/2)<88)){g.style.display="none";return;}
+      g.querySelector("path")!.setAttribute("d","M"+edge(a,0)+"L"+edge(b,4)+"M"+edge(b,0)+"L"+edge(c,0)+
+        "M"+edge(center,10)+"L"+edge(c,4));
+      const label=g.querySelector("text")!;
+      label.setAttribute("x",String(t.x));label.setAttribute("y",String(t.y));
+      if(label.textContent!==text)label.textContent=text;
+    }
+    measure(guides[0],project(front,z),project(front,z+15),project(y,z+15),y-front);
+    measure(guides[1],project(y,0),project(y+18,0),project(y+18,z),z);
+  }
   function draw(){
     frame=0;
     if(!width||!height)return;
     gpu.render(scene,camera);
+    if(state.detail==="earth")dimensions();
     if(state.detail==="plate"){
       const {p,spec,pull}=state,[left,base]=p.origin??[27.5,17.5];
       labels.querySelectorAll<HTMLElement>("[data-board-handle]").forEach(pin=>{
@@ -61,8 +93,8 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
     const {spec:{width:w,depth:d,height:h},detail,p}=state;
     const seat=detail==="top"||detail==="bottom",earth=detail==="earth";
     const focus=seat?new T.Vector3(w/2,5,detail==="top"?h-12:12):
-      earth?new T.Vector3(4,p.earth[0],p.earth[1]):close?start.clone():new T.Vector3(w/2,d-27,h/2);
-    const dir=seat?new T.Vector3(.43,-1,detail==="top"?-.49:.49):earth?new T.Vector3(1,-.35,.27):
+      earth?new T.Vector3(state.earthSide==="right"?w-4:4,p.earth[0],p.earth[1]):close?start.clone():new T.Vector3(w/2,d-27,h/2);
+    const dir=seat?new T.Vector3(.43,-1,detail==="top"?-.49:.49):earth?new T.Vector3(state.earthSide==="right"?-1:1,-.35,.27):
       close?new T.Vector3(-.7,-1,.47):detail==="plate"?new T.Vector3(.44,-1,.22):new T.Vector3(.1,-1,.07);
     const aspect=width/Math.max(height,1);
     const span=seat?Math.max(76,132/aspect):earth||close?Math.max(142,204/aspect):
@@ -77,18 +109,18 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
     const last=state;
     state=input;
     const {spec:s,p,detail,pull}=state;
-    const changes=last.detail!==detail||last.spec.width!==s.width||last.spec.height!==s.height||last.spec.depth!==s.depth;
+    const changes=last.detail!==detail||last.earthSide!==input.earthSide||
+      last.spec.width!==s.width||last.spec.height!==s.height||last.spec.depth!==s.depth;
     if(object&&last.p===p&&last.pull===pull&&!changes)return;
     if(object)disposeTree(object);
-    object=detailModel(s,p,detail,pull);scene.add(object);
+    object=detailModel(s,p,detail,pull,input.earthSide);scene.add(object);
     const [x,z]=p.studs[0],d=s.depth;
     if(detail==="top"||detail==="bottom"){
       const pad=p.pad;
       start.set(s.width/2+pad.sealX,pad.sealDepth-pull,detail==="top"?s.height-pad.sealTop-pad.sealHeight/2:pad.sealBottom+pad.sealHeight/2);
       reference.set(s.width/2,19,detail==="top"?s.height-5:5);
     }else if(detail==="earth"){
-      start.set(p.wrap+14,...p.earth);
-      reference.set(5,p.earth[0],p.earth[1]+19);
+      start.set(input.earthSide==="right"?s.width-p.wrap-14:p.wrap+14,...p.earth);
     }else{
       start.set(x,d-p.wrap-32,z);
       reference.set(x,d-25-pull,z+26);
@@ -185,7 +217,10 @@ export function StructureStage(props:Scene){
           const n=e.shiftKey?1:.1;
           edit(dragBoard(spec,p,i,e.key==="ArrowLeft"?-n:e.key==="ArrowRight"?n:0,e.key==="ArrowUp"?n:e.key==="ArrowDown"?-n:0));
         }}>{i===4?<Move/>:<i/>}</button>)}
-      <span hidden={!slot&&!ground&&!zoom}>{slot?"原槽 29 × 5":ground?"M6 × 14":"M8 × 32"}</span>
+      <span hidden={!slot&&!zoom}>{slot?"原槽 29 × 5":"M8 × 32"}</span>
+      <svg aria-hidden="true" className="earth-guides" style={{display:ground?"block":"none"}}>
+        <g><path/><text/></g><g><path/><text/></g>
+      </svg>
     </div>
     <div className="core-zoom">
       {plate&&<button type="button" aria-pressed={front} title="正视安装板" aria-label="正视安装板"
