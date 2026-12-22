@@ -153,14 +153,22 @@ def hits_rod_end(sheet, lock, bounds):
 def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     spec=sheet["spec"]
     cfg=core["config"].get("panels",DEFAULT)
-    b,lock=cfg["brace"],cfg["lock"]
+    rule=core.get("doorBraceRule") or sheet.get("doorBraceRule")
+    standard=rule or material_fittings.AE_PROFILE["doorBraceRule"]
+    b=cfg["brace"] if "panels" in core["config"] or not rule else {k:rule[k] for k in ("inset","end")}
+    lock=cfg["lock"]
     dual=spec["model"]=="AE-202"
     door="door_right" if dual else "door"
     width,height=dims(spec,door)
     length=spec["height"]-2*b["end"]
-    count=floor((length-65)/25)+1
+    count=max(0,floor((length-2*standard["minMargin"])/standard["pitch"])+1)
+    brace=dict(length=length,count=count,inset=b["inset"],end=b["end"],endBore=standard["endBore"])
+    if rule:
+        brace.update(perUnit=rule["perLeaf"]*(2 if dual else 1),
+                     first=(length-(count-1)*rule["pitch"])/2 if count else None,
+                     revision=rule["revision"],endPending=rule["pending"])
     inset=b["inset"]
-    right=width-inset-(35 if dual else 0)
+    right=width-inset-(standard["seamExtra"] if dual else 0)
     issues,groups,holes,reviews=[],[],[],[]
     kits=Counter()
     if "keeper" in lock:
@@ -347,7 +355,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     else:
         token=""
     return dict(**({"drive":drive} if drive else {}),config=cfg,double=dual,mirror=not dual and spec.get("hinge")=="right",
-                brace=dict(length=length,count=max(0,count),inset=inset,end=b["end"],endBore=6),
+                brace=brace,
                 groups=groups,holes=openings.normalize(holes),issues=list(dict.fromkeys(issues)),
                 kits=[dict(name=k,perUnit=v,unit="件") for k,v in kits.items()],
                 check=token,pending=reviews if token!=cfg.get("approved","") else [])
@@ -358,7 +366,8 @@ def describe(plan):
         return "原图"
     p=plan["config"]
     b=plan["brace"]
-    data=[f'弯角件 长 {b["length"]:g} · 距边 {b["inset"]:g} · 端孔 Ø6']
+    pending=" 试装待核" if b.get("endPending") else ""
+    data=[f'弯角件 长 {b["length"]:g} · 中线距门边 {b["inset"]:g} · 端孔 Ø{b["endBore"]:g}{pending}']
     faces=dict(door="左门" if plan.get("double") else "门板",door_right="右门",
                left="左侧板",right="右侧板",back="背板")
     if plan.get("mirror"):

@@ -95,7 +95,7 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
         object.add(model);
       }
     }
-    const b=cfg.brace,ref=active==="b1"?w-b.inset-(s.model==="AE-202"?35:0):b.inset;
+    const b=cfg.brace,ref=active==="b1"?w-plan.brace.seam:b.inset;
     start.set(flipped?w-ref:ref,inside?18:-1,b.end+3.5);
     for(const g of plan.groups){
       if(g.face!==f)continue;

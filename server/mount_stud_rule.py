@@ -92,6 +92,23 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def door_brace_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["doorBraceRule"], "弯角件")
+
+
+def register_door_brace(db, company, actor, now):
+    rule = AE_PROFILE["doorBraceRule"]
+    # These dimensions are fixed by the existing formed part and the flat pattern.
+    # Refuse to register a different manufacturing revision as the same trial.
+    template = dict(perLeaf=2, seamExtra=35, width=12, depth=15, thickness=1.5, holeOffset=1,
+                    pitch=25, bore=4.2, minMargin=32.5, endInset=6.5, endBore=6, pending=True)
+    need(all(rule[k] == v for k,v in template.items())
+         and AE_PROFILE["panels"]["brace"] == {"inset":rule["inset"], "end":rule["end"]}
+         and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"],
+         "弯角件基准与门板或原模型不符，请核对图纸。", 409)
+    return _register_structure(db, company, actor, now, rule, door_brace_registered)
+
+
 def outer_door_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["outerDoorRule"], "外门板")
 

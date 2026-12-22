@@ -212,6 +212,7 @@ def plan(sheet, config, manual=(), stock=None):
     return dict(version=1, config=cfg, width=pw, height=ph, **({"origin":[left,base]} if "mounting" in cfg else {}),
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel, door_rule),
                 **({"outerDoorRule":door_rule} if door_rule else {}),
+                **({"doorBraceRule":sheet["doorBraceRule"]} if sheet.get("doorBraceRule") else {}),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
                 panel=panel, **({"studRule":rule} if "studRule" in sheet else {}),

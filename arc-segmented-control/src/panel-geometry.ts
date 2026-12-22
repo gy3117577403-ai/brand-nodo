@@ -1,6 +1,7 @@
 import * as T from "three";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
+import {braceStandard,doorBraces} from "./door-brace";
 import {keepers,transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec} from "./fitting-layout";
@@ -39,22 +40,23 @@ export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
   parent.add(surf);
 }
 export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
-  const {inset,end}=cfg.brace,length=s.height-2*end;
+  const r=s.structure?.doorBraceRule??braceStandard;
+  const {inset,length,count,first,seam}=doorBraces(s.height,s.model==="AE-202",r,cfg.brace);
+  const half=r.width/2;
   const {width,height}=span(s,"door"),t=s.gauge??2;
   if(length<30)return;
-  const holes:CabinetHole[]=[6.5,length-6.5].map((v,i)=>({face:"brace",type:"circle",id:"e"+i,u:7,v,
-    diameter:6,anchor:"left",anchorV:"bottom"}));
-  const n=Math.floor((length-65)/25)+1;
+  const holes:CabinetHole[]=[r.endInset,length-r.endInset].map((v,i)=>({face:"brace",type:"circle",id:"e"+i,
+    u:half+r.holeOffset,v,diameter:r.endBore,anchor:"left",anchorV:"bottom"}));
   const flange=holes.slice();
-  for(let i=0;i<n;i++)flange.push({...holes[0],id:"r"+i,v:length/2+(i-(n-1)/2)*25,diameter:4.2} as CabinetHole);
+  for(let i=0;i<count;i++)flange.push({...holes[0],id:"r"+i,v:first+i*r.pitch,diameter:r.bore} as CabinetHole);
   for(const i of [0,1]){
-    const root=new T.Group(),cx=i?width-inset-(s.model==="AE-202"?35:0):inset;
+    const root=new T.Group(),cx=i?width-seam:inset;
     const paint=active[0]==="b"?invalid?"#db6657":"#25938f":"#879ea8";
-    root.scale.x=i?-1:1;root.position.set(cx-6*root.scale.x,t,(height-length)/2);
+    root.scale.x=i?-1:1;root.position.set(cx-half*root.scale.x,t,(height-length)/2);
     root.userData.pick="b"+i;
-    solid(root,piercedPanel(12,length,1.5,false,holes),active[0]==="b"?"#254959":"#627583",0,0,0,true);
-    block(root,1.5,12,length,paint,.75,7.5,length/2);
-    solid(root,piercedPanel(12,length,1.5,false,flange),paint,0,13.5,0,true);
+    solid(root,piercedPanel(r.width,length,r.thickness,false,holes),active[0]==="b"?"#254959":"#627583",0,0,0,true);
+    block(root,r.thickness,r.depth-2*r.thickness,length,paint,r.thickness/2,r.depth/2,length/2);
+    solid(root,piercedPanel(r.width,length,r.thickness,false,flange),paint,0,r.depth-r.thickness,0,true);
     parent.add(root);
   }
 }

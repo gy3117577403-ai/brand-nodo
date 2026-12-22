@@ -4,6 +4,8 @@ import type {Sheet} from "./bom-data";
 import {materialRequest} from "./price-library-api";
 import {Value,Switch} from "./fitting-controls";
 import {presets,type Spec} from "./fitting-layout";
+import {doorBraces,type DoorBraceRule} from "./door-brace";
+import profile from "./ae-linkage.json" with {type:"json"};
 import {sizing,type OuterDoorRule} from "./structure-layout";
 import {StructureStage} from "./structure-stage";
 import type {EarthRule,EarthSide,Structure} from "./structure-layout";
@@ -116,25 +118,49 @@ export function StudLibrary({rule,scopes,alone}:{rule:LibraryRule;scopes:string[
   </details>;
 }
 
-export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule;scopes:string[];alone:boolean}){
+function BraceReadout({rule,spec}:{rule:DoorBraceRule;spec:Spec}){
+  const dual=spec.model==="AE-202",b=doorBraces(spec.height,dual,rule);
+  const pair=(side:number,seam:number)=>(dual?[side,seam]:[side]).join(" / ")+" mm";
+  return <section className="stud-readout">
+    <header><strong>{rule.name} · {rule.code}.{b.length}</strong><b>每台 {b.perUnit} 根</b></header>
+    <dl>
+      <div><dt>外门板焊接</dt><dd>每扇 {rule.perLeaf} 根 · 左右各一</dd></div>
+      <div><dt>长度 H − {rule.end*2}</dt><dd>{b.length} mm</dd></div>
+      <div><dt>距柜顶 / 底</dt><dd>各 {b.end} mm · 距门端 {b.end-profile.outerDoorRule.endGap} mm</dd></div>
+      <div><dt>{dual?"侧边 / 中缝":"门边"}至中线</dt><dd>{pair(b.inset,b.seam)}</dd></div>
+      <div><dt>{dual?"侧边 / 中缝":"门边"}至孔心</dt><dd>{pair(b.hole,b.seamHole)}</dd></div>
+      <div><dt>每根排孔</dt><dd>{b.count} × Ø{rule.bore} · 孔距 {rule.pitch} mm</dd></div>
+      <div><dt>首末孔距端</dt><dd>各 {mm(b.first)} mm</dd></div>
+      <div><dt>两端接地孔</dt><dd>Ø{b.endBore} · 距端 {rule.endInset} mm{rule.pending&&" · 试装待核"}</dd></div>
+    </dl>
+    <details><summary>规则依据 · V{rule.revision}</summary>
+      <p>{rule.source}</p>
+      <p>截面 {rule.width} × {rule.depth} mm，厚 {rule.thickness} mm。H 取柜高，排孔居中，首末孔距端至少 {rule.minMargin} mm。</p>
+      <p>弯角件外缘距门边 {pair(b.inset-rule.width/2,b.seam-rule.width/2)}{dual?"，依次为铰链侧和中缝侧":""}。</p>
+    </details>
+  </section>;
+}
+
+export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBraceRule;scopes:string[];alone:boolean}){
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
   const key=available.includes(selected)?selected:available[0];
   const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
   const spec={...cabinets[key][0],...size},dual=spec.model==="AE-202";
-  const [w,h]=sizing(spec,rule).leaf;
+  const door="perLeaf" in rule?profile.outerDoorRule:rule;
+  const [w,h]=sizing(spec,door).leaf;
   const content=<div className="stud-library">
     <div className="stud-bar">
       <Switch label="适用柜型" items={available.map(k=>[k,cabinets[k][1]])} active={key}
         pick={k=>{select(k);resize({});}}/>
       <div className="fit-dims">
-        <label>宽<Value label="柜体宽度" value={spec.width} min={dual?rule.doubleMin:rule.singleMin}
-          max={dual?rule.doubleMax:rule.singleMax} change={v=>resize({...size,width:v})}/></label>
+        <label>宽<Value label="柜体宽度" value={spec.width} min={dual?door.doubleMin:door.singleMin}
+          max={dual?door.doubleMax:door.singleMax} change={v=>resize({...size,width:v})}/></label>
         <label>高<Value label="柜体高度" value={spec.height} min={300} max={1200} change={v=>resize({...size,height:v})}/></label>
         <span>mm</span>
       </div>
     </div>
-    <section className="stud-readout">
+    {"perLeaf" in rule?<BraceReadout rule={rule} spec={spec}/>:<section className="stud-readout">
       <header><strong>{rule.name} · {dual?"每扇":"单扇"}</strong><b>{w} × {h} mm</b></header>
       <dl>
         <div><dt>宽 × 高</dt><dd>({dual?"W/2":"W"} − {dual?rule.sideGap+rule.middleGap/2:2*rule.sideGap}) × (H − {2*rule.endGap})</dd></div>
@@ -144,7 +170,7 @@ export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule;scopes:
         <div><dt>开门</dt><dd>{dual?`右门先开 ${rule.lead}°，关门时左门先合 · `:cabinets[key][1]+" · "}{rule.limit}°</dd></div>
       </dl>
       <details><summary>规则依据</summary><p>{rule.source} · V{rule.revision}</p></details>
-    </section>
+    </section>}
   </div>;
   return alone?content:<details name="mount-structure-rule" className="stud-result">
     <summary><Crosshair size={16}/>{rule.name} · {rule.code}</summary>{content}

@@ -26,6 +26,36 @@ class StudRuleTests(unittest.TestCase):
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'0','','',1,0)",
                             (self.company,"plate","accessory",json.dumps(plate)))
 
+    def test_door_brace_trial_is_versioned_and_does_not_duplicate_a_sku(self):
+        db = self.db
+        self.assertIsNone(rules.door_brace_registered(db, self.company))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            rule = rules.register_door_brace(db, self.company, "test", "2026-12-23")
+            self.assertEqual(rules.register_door_brace(db, self.company, "test", "2026-12-23"), rule)
+        self.assertEqual(mount_directory.directory(db, self.company)["doorBraceRule"], rule)
+        self.assertEqual(db.execute("SELECT count(*) FROM material_mount_structure WHERE family=?",
+                                    (rule["family"],)).fetchone()[0], 1)
+        for model, side, w, h, rows, margin in (
+            ("AE-101", "left", 380, 300, 8, 32.5), ("AE-101", "right", 600, 700, 24, 32.5),
+            ("AE-101", "left", 600, 812, 28, 38.5), ("AE-202", "both", 1000, 800, 28, 32.5),
+            ("AE-202", "both", 1200, 1200, 44, 32.5)
+        ):
+            dual = model == "AE-202"
+            spec = dict(fixture.SPEC,model=model,width=w,height=h,hinge=side,door="double" if dual else "single")
+            sheet = self.lib.sheet(spec=spec, price=False)
+            core = sheet["structurePlan"]
+            self.assertEqual(core["doorBraceRule"], rule)
+            self.assertFalse(any(r.get("code","").startswith("FJ.WJJ") for r in sheet["rows"]))
+            brace = core["panels"]["brace"]
+            self.assertEqual((brace["length"], brace["count"], brace["first"]), (h-60, rows, margin))
+            self.assertEqual((brace["end"], brace["inset"], brace["perUnit"]), (30, 31, 4 if dual else 2))
+            self.assertEqual((brace["endBore"], brace["endPending"]), (6, True))
+        with db:
+            db.execute("UPDATE material_mount_structure SET fingerprint='wrong' WHERE family=?", (rule["family"],))
+        with self.assertRaises(Problem):
+            rules.door_brace_registered(db, self.company)
+
     def test_outer_leaf_rule_gaps_handover_and_project_stock(self):
         db = self.db
         self.assertIsNone(rules.outer_door_registered(db, self.company))

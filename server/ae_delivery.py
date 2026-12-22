@@ -93,6 +93,8 @@ def build_bill(request, mesh, scene):
     # A machining instance and its kit describe the same stud. Group equivalent
     # parts by local shape, independent of origin. Never collapse different hole layouts.
     groups = {}
+    brace = (core.get("panels") or {}).get("brace") or {}
+    trial = brace.get("endPending")
     for p in mesh["parts"]:
         ident, name = p["id"], p["name"]
         if p.get("accessoryId"):
@@ -128,9 +130,14 @@ def build_bill(request, mesh, scene):
             group_name = "门板" if group in ("brace","door","door_right","tube") else "箱体"
             kind = "采购" if group=="stud" else "自制"
             display = "门板加强件" if group=="brace" else name.lstrip("左右") if group=="tube" else name
+            note = "配套待核价" if group=="stud" else "按本版加工图核对"
+            if group=="brace" and trial:
+                display = "弯角件"
+                note = f'端孔 Ø{brace["endBore"]:g} 试装待核'
+
             row = add("cad/"+ident, kind, display,
-                      code, size, mat, 0, "根" if group=="stud" else "件",
-                      "结构",group_name,"配套待核价" if group=="stud" else "按本版加工图核对",
+                      code, size, mat, 0, "根" if group=="stud" or (group=="brace" and trial) else "件",
+                      "结构",group_name,note,
                       mark=mark, part=group)
             groups[mark] = row
         row = groups[mark]
@@ -139,6 +146,8 @@ def build_bill(request, mesh, scene):
         place(row,p,center,{"door":"左门" if spec["doors"]==2 or spec["hinge"]=="left" else "右门",
                             "door_right":"右门"}.get(p.get("group"),"箱体"),
               "种焊" if group=="stud" else "实体中心")
+    if brace.get("perUnit") and sum(r["per"] for r in rows if r.get("part")=="brace") != brace["perUnit"]:
+        raise ValueError("弯角件数量与门板装配规则不符")
     placements = defaultdict(list)
     for p in scene["placements"]:
         placements[p["item"]].append(p)

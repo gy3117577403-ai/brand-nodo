@@ -1,3 +1,4 @@
+import {braceStandard} from "./door-brace";
 import {avoidVent} from "./ae-smart";
 import {useRef,useState} from "react";
 import {AlertTriangle,Check,ChevronRight,Copy,Fan,FlipHorizontal2,KeyRound,PanelLeft,Plus,ScanLine,Trash2,Undo2} from "lucide-react";
@@ -60,6 +61,7 @@ function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],
 
 export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assembly,manual=[],resize,onPanels,technical,requestError,toBom}:Props){
   const opener=useRef(document.activeElement),base=source.structurePlan!,link=source.linkage!;
+  const rule=base.doorBraceRule??braceStandard;
   const original=base.config.panels??defaults,dual=s.model==="AE-202",primary=mainFace(s);
   const [draft,transfer]=useState<Draft>();
   const [cfg,update]=useState<PanelSettings>(original);
@@ -194,7 +196,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
             {page==="whole"&&<>
               <div className="core-index">
                 <button type="button" onClick={()=>go("door","l0")}><KeyRound/><span>门锁<small>{summary}</small></span><ChevronRight/></button>
-                <button type="button" onClick={()=>go("door","b0")}><PanelLeft/><span>弯角件<small>{plan.brace.length} mm · {dual?4:2} 根</small></span><ChevronRight/></button>
+                <button type="button" onClick={()=>go("door","b0")}><PanelLeft/><span>弯角件<small>{plan.brace.length} mm · {plan.brace.perUnit} 根</small></span><ChevronRight/></button>
                 <button type="button" onClick={()=>go("vent")}><Fan/><span>风机与滤网<small>{vents.length?vents.length+" 组 · "+ventsOnly.reduce((n,g)=>n+g.holes.length,0)+" 孔":"选择安装面并添加"}</small></span><ChevronRight/></button>
                 <button type="button" onClick={()=>go("holes")}><ScanLine/><span>查看孔位<small>{holes.length} 个联动孔</small></span><ChevronRight/></button>
               </div>
@@ -206,10 +208,11 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
                 <legend>两侧对称</legend>
                 {dual&&<Switch label="查看弯角件" active={otherLeaf?"right":"left"} items={[["left","左门"],["right","右门"]]}
                   pick={v=>switchLeaf(v==="right")}/>}
-                {mmField("距门边",brace.inset,inset=>edit({...cfg,brace:{...brace,inset}}),26,500)}
-                {mmField("上下留量",brace.end,end=>edit({...cfg,brace:{...brace,end}}),20,500)}
-                <div className="core-stat">{plan.brace.length} <small>mm · 每扇 2 根</small></div>
-                <small>排孔 {plan.brace.count} × Ø4.2 · 间距 25 mm · 端孔 Ø6</small>
+                {mmField("中线距门边",brace.inset,inset=>edit({...cfg,brace:{...brace,inset}}),26,500)}
+                {mmField("距柜顶 / 底",brace.end,end=>edit({...cfg,brace:{...brace,end}}),20,500)}
+                <div className="core-stat">{plan.brace.length} <small>mm · 每扇 {rule.perLeaf} 根</small></div>
+                <small>排孔 {plan.brace.count} × Ø{rule.bore} · 间距 {rule.pitch} mm</small>
+                <small>端孔 Ø{rule.endBore}{base.doorBraceRule?.pending&&" · 试装待核"}</small>
                 <small>焊接固定，门板不打孔</small>
               </fieldset>:<fieldset disabled={!editable}>
                 <legend>{dual?"右侧主动门":"门板锁边"}</legend>
@@ -304,7 +307,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
               <details className="panels-source"><summary>其他孔位与焊点</summary>
                 <small>原图保留 · 铰链预留孔{dual?"、中缝槽口":""}</small>
                 <small>手工 {manual.filter(v=>!v.sourceId).length} · 导入 {manual.filter(v=>v.sourceId).length} · 安装件 {source.fixingPlan?.holes.length??0}</small>
-                <small>焊接 · 弯角件 {dual?4:2} 根，螺柱 {base.studs.length+2} 点{base.controls?.config.mark?" · 门控与照明 "+base.controls.marks.length+" 点":""}</small>
+                <small>焊接 · 弯角件 {plan.brace.perUnit} 根，螺柱 {base.studs.length+2} 点{base.controls?.config.mark?" · 门控与照明 "+base.controls.marks.length+" 点":""}</small>
                 {manual.map(row=><small key={row.id}>{row.id} · {faces.includes(row.face as Face)?faceName(s,row.face as Face):row.face} · {mm(row.u)} × {mm(row.v)}</small>)}
               </details>
               {!groups.length&&<small className="panels-note">暂未安装门锁或通风件</small>}
